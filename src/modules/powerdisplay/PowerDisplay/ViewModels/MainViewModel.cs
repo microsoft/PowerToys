@@ -73,13 +73,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public partial bool IsProfilesLoading { get; private set; }
 
     /// <summary>
-    /// Event triggered when UI refresh is requested due to settings changes
-    /// </summary>
-    public event EventHandler? UIRefreshRequested;
-
-    /// <summary>
     /// Event triggered when initial monitor discovery is completed.
-    /// Used by MainWindow to know when data is ready for display.
+    /// Used by the flyout host to know when data is ready for display.
     /// </summary>
     public event EventHandler? InitializationCompleted;
 

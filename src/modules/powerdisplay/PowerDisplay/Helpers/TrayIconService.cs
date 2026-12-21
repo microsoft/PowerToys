@@ -4,6 +4,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using ManagedCommon;
@@ -45,6 +46,7 @@ namespace PowerDisplay.Helpers
         private const uint MaxSampleAgeMs = 500;
 
         private readonly SettingsUtils _settingsUtils;
+        private readonly Func<bool> _handleLeftButtonDownAction;
         private readonly Action _toggleWindowAction;
         private readonly Action _exitAction;
         private readonly Action _openSettingsAction;
@@ -67,6 +69,7 @@ namespace PowerDisplay.Helpers
         private bool _mouseWheelListenerConstructionFailed;
         private bool _sampleDispatchFailureLogged;
         private bool _boundsFailureLogged;
+        private bool _suppressNextLeftButtonUp;
 
         /// <summary>
         /// Raised on the UI thread with the signed number of complete wheel notches delivered over
@@ -91,11 +94,13 @@ namespace PowerDisplay.Helpers
 
         public TrayIconService(
             SettingsUtils settingsUtils,
+            Func<bool> handleLeftButtonDownAction,
             Action toggleWindowAction,
             Action exitAction,
             Action openSettingsAction)
         {
             _settingsUtils = settingsUtils;
+            _handleLeftButtonDownAction = handleLeftButtonDownAction;
             _toggleWindowAction = toggleWindowAction;
             _exitAction = exitAction;
             _openSettingsAction = openSettingsAction;
@@ -105,6 +110,13 @@ namespace PowerDisplay.Helpers
             // restarts. We need to know when that happens to be able to bring our
             // notification area icon back
             _wmTaskbarRestart = RegisterWindowMessageNative("TaskbarCreated");
+        }
+
+        internal Rectangle? TryGetTrayIconBounds()
+        {
+            return TryQueryTrayIconBounds(out var bounds)
+                ? Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom)
+                : null;
         }
 
         public void SetupTrayIcon(bool? showSystemTrayIcon = null)
@@ -184,6 +196,7 @@ namespace PowerDisplay.Helpers
 
         public void Destroy()
         {
+            _suppressNextLeftButtonUp = false;
             DisposeMouseWheelListener();
             InvalidateMouseWheelHover(disarm: false);
 
@@ -574,8 +587,22 @@ namespace PowerDisplay.Helpers
                                 }
 
                                 break;
+                            case PInvoke.WM_LBUTTONDOWN:
+                                // Capture whether this press is dismissing an open/closing flyout so the
+                                // following WM_LBUTTONUP does not immediately reopen it.
+                                _suppressNextLeftButtonUp = _handleLeftButtonDownAction();
+                                break;
                             case PInvoke.WM_LBUTTONUP:
-                                _toggleWindowAction?.Invoke();
+                                if (_suppressNextLeftButtonUp)
+                                {
+                                    _suppressNextLeftButtonUp = false;
+                                }
+                                else
+                                {
+                                    SetForegroundWindow(_hwnd);
+                                    _toggleWindowAction?.Invoke();
+                                }
+
                                 break;
                             case WmMouseMove:
                                 HandleTrayMouseMove();

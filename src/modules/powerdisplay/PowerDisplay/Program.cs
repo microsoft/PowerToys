@@ -133,25 +133,19 @@ namespace PowerDisplay
         /// <summary>
         /// Called when an existing instance is activated by another process.
         /// This happens when Quick Access or other launchers start the process while one is already running.
-        /// We toggle the window to show it - this allows Quick Access launch to work properly.
+        /// We toggle the flyout to show it - this allows Quick Access launch to work properly.
         /// </summary>
         private static void OnActivated(object? sender, AppActivationArguments args)
         {
-            Logger.LogInfo("OnActivated: Redirect activation received - toggling window");
+            Logger.LogInfo("OnActivated: Redirect activation received - toggling flyout");
 
-            // Toggle the main window on redirect activation
-            if (_app?.MainWindow is MainWindow mainWindow)
+            if (_app is not null)
             {
-                // Dispatch to UI thread since OnActivated may be called from a different thread
-                mainWindow.DispatcherQueue.TryEnqueue(() =>
-                {
-                    Logger.LogTrace("OnActivated: Toggling window from redirect activation");
-                    mainWindow.ToggleWindow();
-                });
+                _app.RequestExternalToggle();
             }
             else
             {
-                Logger.LogWarning("OnActivated: MainWindow not available for toggle");
+                Logger.LogWarning("OnActivated: App instance not available for toggle");
             }
         }
     }

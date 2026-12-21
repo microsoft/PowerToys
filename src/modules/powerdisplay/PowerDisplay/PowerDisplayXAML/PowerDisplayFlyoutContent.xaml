@@ -1,5 +1,5 @@
-﻿<winuiex:WindowEx
-    x:Class="PowerDisplay.MainWindow"
+<UserControl
+    x:Class="PowerDisplay.PowerDisplayFlyoutContent"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:animatedVisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
@@ -7,18 +7,7 @@
     xmlns:local="using:PowerDisplay"
     xmlns:models="using:PowerDisplay.Models"
     xmlns:ui="using:CommunityToolkit.WinUI"
-    xmlns:vm="using:PowerDisplay.ViewModels"
-    xmlns:winuiex="using:WinUIEx"
-    MinWidth="0"
-    MinHeight="0"
-    IsMaximizable="False"
-    IsMinimizable="False"
-    IsResizable="False"
-    IsTitleBarVisible="False">
-    <winuiex:WindowEx.SystemBackdrop>
-        <DesktopAcrylicBackdrop />
-    </winuiex:WindowEx.SystemBackdrop>
-
+    xmlns:vm="using:PowerDisplay.ViewModels">
     <Grid
         x:Name="RootGrid"
         IsTabStop="True"
@@ -119,10 +108,10 @@
                 </Setter>
             </Style>
         </Grid.Resources>
-        <Border x:Name="MainContainer">
+        <Border x:Name="MainContainer" SizeChanged="MainContainer_SizeChanged">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                     <RowDefinition Height="{StaticResource FlyoutStatusBarHeight}" />
                 </Grid.RowDefinitions>
 
@@ -660,55 +649,6 @@
                                                         <ComboBoxItem x:Uid="RotationOptionLandscapeFlipped" />
                                                         <ComboBoxItem x:Uid="RotationOptionPortraitFlipped" />
                                                     </ComboBox>
-                                                    <!--  Normal (0°)  -->
-                                                    <!--<ToggleButton
-                                                            x:Uid="RotateNormalTooltip"
-                                                            HorizontalAlignment="Stretch"
-                                                            Click="{x:Bind HandleRotation0Click}"
-                                                            IsChecked="{x:Bind IsRotation0, Mode=OneWay}"
-                                                            IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
-                                                            IsTabStop="True">
-                                                            <FontIcon FontSize="{StaticResource FlyoutRotationGlyphFontSize}" Glyph="&#xE74A;" />
-                                                        </ToggleButton>
-                                                    -->
-                                                    <!--  Left (270°)  -->
-                                                    <!--
-                                                        <ToggleButton
-                                                            x:Uid="RotateLeftTooltip"
-                                                            Grid.Column="1"
-                                                            HorizontalAlignment="Stretch"
-                                                            Click="{x:Bind HandleRotation3Click}"
-                                                            IsChecked="{x:Bind IsRotation3, Mode=OneWay}"
-                                                            IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
-                                                            IsTabStop="True">
-                                                            <FontIcon FontSize="{StaticResource FlyoutRotationGlyphFontSize}" Glyph="&#xE76B;" />
-                                                        </ToggleButton>
-                                                    -->
-                                                    <!--  Right (90°)  -->
-                                                    <!--
-                                                        <ToggleButton
-                                                            x:Uid="RotateRightTooltip"
-                                                            Grid.Column="2"
-                                                            HorizontalAlignment="Stretch"
-                                                            Click="{x:Bind HandleRotation1Click}"
-                                                            IsChecked="{x:Bind IsRotation1, Mode=OneWay}"
-                                                            IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
-                                                            IsTabStop="True">
-                                                            <FontIcon FontSize="{StaticResource FlyoutRotationGlyphFontSize}" Glyph="&#xE76C;" />
-                                                        </ToggleButton>
-                                                    -->
-                                                    <!--  Inverted (180°)  -->
-                                                    <!--
-                                                        <ToggleButton
-                                                            x:Uid="RotateInvertedTooltip"
-                                                            Grid.Column="3"
-                                                            HorizontalAlignment="Stretch"
-                                                            Click="{x:Bind HandleRotation2Click}"
-                                                            IsChecked="{x:Bind IsRotation2, Mode=OneWay}"
-                                                            IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
-                                                            IsTabStop="True">
-                                                            <FontIcon FontSize="{StaticResource FlyoutRotationGlyphFontSize}" Glyph="&#xE74B;" />
-                                                        </ToggleButton>-->
                                                 </Grid>
                                             </StackPanel>
                                         </DataTemplate>
@@ -852,4 +792,4 @@
             </Grid>
         </Border>
     </Grid>
-</winuiex:WindowEx>
+</UserControl>

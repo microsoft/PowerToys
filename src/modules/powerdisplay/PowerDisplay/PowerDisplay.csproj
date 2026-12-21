@@ -61,10 +61,12 @@
     <Folder Include="PowerDisplayXAML\" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="DesktopFlyouts.WinUI" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <!-- Keep a direct reference to the central pin so CPM transitive pinning does not fail restore with NU1109 against DesktopFlyouts.WinUI. -->
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="WmiLight" />
-	<PackageReference Include="WinUIEx" />
+    <PackageReference Include="WinUIEx" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
     <PackageReference Include="CommunityToolkit.WinUI.Animations" />
     <PackageReference Include="CommunityToolkit.WinUI.Extensions" />
