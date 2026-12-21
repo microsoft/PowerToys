@@ -4,6 +4,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using ImageResizer.Models;
 using ImageResizer.Properties;
@@ -31,6 +32,55 @@ namespace ImageResizer.Utilities
         public void UnknownContainerFormatFallsBackToPng()
         {
             Assert.AreEqual(BitmapEncoder.PngEncoderId, CodecHelper.GetEncoderIdFromLegacyGuid(Guid.Empty));
+        }
+
+        [TestMethod]
+        public void SupportsMultipleFramesMatchesEncoderCapabilities()
+        {
+            Assert.IsTrue(CodecHelper.SupportsMultipleFrames(BitmapEncoder.GifEncoderId));
+            Assert.IsTrue(CodecHelper.SupportsMultipleFrames(BitmapEncoder.TiffEncoderId));
+            Assert.IsFalse(CodecHelper.SupportsMultipleFrames(BitmapEncoder.JpegEncoderId));
+            Assert.IsFalse(CodecHelper.SupportsMultipleFrames(BitmapEncoder.PngEncoderId));
+            Assert.IsFalse(CodecHelper.SupportsMultipleFrames(BitmapEncoder.BmpEncoderId));
+            Assert.IsFalse(CodecHelper.SupportsMultipleFrames(BitmapEncoder.JpegXREncoderId));
+        }
+
+        [TestMethod]
+        [DataRow(".ico", true)]
+        [DataRow(".ICO", true)]
+        [DataRow(".webp", true)]
+        [DataRow(".WebP", true)]
+        [DataRow(".png", true)]
+        [DataRow(".jpg", true)]
+        [DataRow(".gif", true)]
+        [DataRow(".tif", true)]
+        [DataRow(".txt", false)]
+        [DataRow(".dll", false)]
+        [DataRow(".pdf", false)]
+        [DataRow("*", false)]
+        [DataRow(".*", false)]
+        [DataRow("ico", false)]
+        [DataRow("", false)]
+        [DataRow("   ", false)]
+        [DataRow(null, false)]
+        public void IsSupportedInputExtensionValidatesExtensions(string extension, bool expected)
+        {
+            Assert.AreEqual(expected, CodecHelper.IsSupportedInputExtension(extension));
+        }
+
+        [TestMethod]
+        public void GetSupportedInputExtensionsReturnsWellFormedUniqueExtensions()
+        {
+            var extensions = CodecHelper.GetSupportedInputExtensions();
+
+            CollectionAssert.Contains(extensions.ToList(), ".ico");
+            CollectionAssert.Contains(extensions.ToList(), ".webp");
+            Assert.AreEqual(extensions.Count, extensions.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            foreach (var extension in extensions)
+            {
+                Assert.IsTrue(extension.Length >= 2 && extension[0] == '.', $"Unexpected extension '{extension}'.");
+                Assert.IsFalse(extension.Contains('*', StringComparison.Ordinal), $"Extension '{extension}' must not contain wildcards.");
+            }
         }
 
         [TestMethod]

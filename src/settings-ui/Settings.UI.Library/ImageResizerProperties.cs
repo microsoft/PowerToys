@@ -19,6 +19,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ImageresizerShrinkOnly = new BoolProperty(false);
             ImageresizerReplace = new BoolProperty(false);
             ImageresizerIgnoreOrientation = new BoolProperty(true);
+            ImageresizerRemoveMetadata = new BoolProperty(false);
             ImageresizerJpegQualityLevel = new IntProperty(90);
             ImageresizerPngInterlaceOption = new IntProperty();
             ImageresizerTiffCompressOption = new IntProperty();
@@ -27,6 +28,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ImageresizerKeepDateModified = new BoolProperty();
             ImageresizerFallbackEncoder = new StringProperty(new System.Guid("19e4a5aa-5662-4fc5-a0c0-1758028e1057").ToString());
             ImageresizerCustomSize = new ImageResizerCustomSizeProperty(new ImageSize(4, "custom", ResizeFit.Fit, 1024, 640, ResizeUnit.Pixel));
+            ImageresizerAiSize = new ImageResizerAiSizeProperty(new ImageResizerAiSize(2));
         }
 
         public ImageResizerProperties(Func<string, string> resourceLoader)
@@ -58,6 +60,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("imageresizer_ignoreOrientation")]
         public BoolProperty ImageresizerIgnoreOrientation { get; set; }
 
+        [JsonPropertyName("imageresizer_removeMetadata")]
+        public BoolProperty ImageresizerRemoveMetadata { get; set; }
+
         [JsonPropertyName("imageresizer_jpegQualityLevel")]
         public IntProperty ImageresizerJpegQualityLevel { get; set; }
 
@@ -83,6 +88,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("imageresizer_customSize")]
         [CmdConfigureIgnoreAttribute]
         public ImageResizerCustomSizeProperty ImageresizerCustomSize { get; set; }
+
+        [JsonPropertyName("imageresizer_aiSize")]
+        [CmdConfigureIgnoreAttribute]
+        public ImageResizerAiSizeProperty ImageresizerAiSize { get; set; }
 
         public string ToJsonString()
         {

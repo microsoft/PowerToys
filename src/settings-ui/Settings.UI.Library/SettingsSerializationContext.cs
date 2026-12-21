@@ -147,6 +147,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     [JsonSerializable(typeof(AdvancedPasteTranscodeAction))]
     [JsonSerializable(typeof(ImageResizerSizes))]
     [JsonSerializable(typeof(ImageResizerCustomSizeProperty))]
+    [JsonSerializable(typeof(ImageResizerAiSize))]
+    [JsonSerializable(typeof(ImageResizerAiSizeProperty))]
     [JsonSerializable(typeof(KeyboardKeysProperty))]
     [JsonSerializable(typeof(MonitorInfo))]
     [JsonSerializable(typeof(PowerDisplayActionMessage))]

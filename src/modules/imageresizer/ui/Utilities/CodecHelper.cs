@@ -15,6 +15,14 @@ namespace ImageResizer.Utilities
     /// </summary>
     internal static class CodecHelper
     {
+        private static readonly string[] CoreSupportedInputExtensions =
+        [
+            ".bmp", ".dib", ".exif", ".gif", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg",
+            ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp", ".webp",
+        ];
+
+        private static readonly Lazy<HashSet<string>> SupportedInputExtensions = new(BuildSupportedInputExtensions);
+
         // Legacy container format GUID (stored in settings JSON) -> WinRT Encoder ID
         private static readonly Dictionary<Guid, Guid> LegacyGuidToEncoderId = new()
         {
@@ -88,5 +96,67 @@ namespace ImageResizer.Utilities
         /// </summary>
         public static bool CanEncode(Guid encoderId)
             => EncoderExtensions.ContainsKey(encoderId);
+
+        /// <summary>
+        /// Checks whether the given encoder ID supports encoding multiple frames.
+        /// </summary>
+        public static bool SupportsMultipleFrames(Guid encoderId)
+            => encoderId == BitmapEncoder.GifEncoderId || encoderId == BitmapEncoder.TiffEncoderId;
+
+        /// <summary>
+        /// Checks whether the given file extension corresponds to a supported input image format.
+        /// </summary>
+        public static bool IsSupportedInputExtension(string extension)
+            => !string.IsNullOrWhiteSpace(extension) && SupportedInputExtensions.Value.Contains(extension);
+
+        /// <summary>
+        /// Returns all supported input image file extensions, sorted alphabetically.
+        /// </summary>
+        public static IReadOnlyList<string> GetSupportedInputExtensions()
+            => SupportedInputExtensions.Value.OrderBy(ext => ext, StringComparer.OrdinalIgnoreCase).ToArray();
+
+        private static HashSet<string> BuildSupportedInputExtensions()
+        {
+            var extensions = new HashSet<string>(CoreSupportedInputExtensions, StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                foreach (var codec in BitmapDecoder.GetDecoderInformationEnumerator())
+                {
+                    foreach (var rawExtension in codec.FileExtensions)
+                    {
+                        var extension = rawExtension?.Trim();
+                        if (IsValidFileExtension(extension))
+                        {
+                            extensions.Add(extension.ToLowerInvariant());
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to the core extension set if WIC decoder enumeration is unavailable.
+            }
+
+            return extensions;
+        }
+
+        private static bool IsValidFileExtension(string extension)
+        {
+            if (string.IsNullOrEmpty(extension) || extension.Length < 2 || extension[0] != '.')
+            {
+                return false;
+            }
+
+            for (int i = 1; i < extension.Length; i++)
+            {
+                if (!char.IsAsciiLetterOrDigit(extension[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 }

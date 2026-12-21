@@ -12,14 +12,30 @@ using System.Threading.Tasks;
 using ImageResizer.Properties;
 using ImageResizer.Test;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Windows.Graphics.Imaging;
 
 namespace ImageResizer.Models
 {
     [TestClass]
     public class ResizeOperationTests : IDisposable
     {
-        // Known legacy container format GUID for PNG, used as FallbackEncoder value in settings JSON
+        // Known legacy container format GUIDs, used as FallbackEncoder values in settings JSON
+        private static readonly Guid JpegContainerFormatGuid = new Guid("19e4a5aa-5662-4fc5-a0c0-1758028e1057");
         private static readonly Guid PngContainerFormatGuid = new Guid("1b7cfaf4-713f-473c-bbcd-6137425faeaf");
+        private static readonly Guid BmpContainerFormatGuid = new Guid("0af1d87e-fcfe-4188-bdeb-a7906471cbe3");
+        private static readonly Guid TiffContainerFormatGuid = new Guid("163bcc30-e2e9-4f0b-961d-a3e9fdb788a3");
+        private static readonly Guid JpegXrContainerFormatGuid = new Guid("57a37caa-367a-4540-916b-f183c5093a4b");
+        private static readonly Guid GifContainerFormatGuid = new Guid("1f8a5601-7d4d-4cbd-9c82-1bc8d4eeb9a5");
+
+        // Minimal 32x32 lossless VP8L WebP (solid red) verified against WIC.
+        private static readonly byte[] MinimalRedWebpBytes =
+        [
+            0x52, 0x49, 0x46, 0x46, 0x1A, 0x00, 0x00, 0x00,
+            0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C,
+            0x0D, 0x00, 0x00, 0x00, 0x2F, 0x1F, 0xC0, 0x07,
+            0x00, 0x28, 0x40, 0xFF, 0x0B, 0xD0, 0xFF, 0x02,
+            0x00, 0x00,
+        ];
 
         private static readonly string[] CommentPropertyQuery = new[] { "System.Comment" };
         private static readonly string[] DateTakenPropertyQuery = new[] { "System.Photo.DateTaken" };
@@ -141,6 +157,200 @@ namespace ImageResizer.Models
             await operation.ExecuteAsync();
 
             CollectionAssert.Contains(_directory.FileNames.ToList(), "Test (Test).png");
+        }
+
+        [TestMethod]
+        [DataRow("jpeg")]
+        [DataRow("png")]
+        [DataRow("bmp")]
+        [DataRow("jxr")]
+        [DataRow("gif")]
+        [DataRow("tiff")]
+        public async Task ExecuteMultiFrameIcoUsesLargestFrameWithFallbackEncoder(string format)
+        {
+            var (fallbackGuid, expectedExtension, expectedDecoderId) = GetFallbackFormatInfo(format);
+            using var inputDirectory = new TestDirectory();
+            var source = Path.Combine(inputDirectory, "multi.ico");
+            WriteMultiFrameIco(source);
+
+            await AssertEx.ImageAsync(
+                source,
+                decoder =>
+                {
+                    Assert.AreEqual(BitmapDecoder.IcoDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(3u, decoder.FrameCount);
+                });
+
+            var operation = new ResizeOperation(
+                source,
+                _directory,
+                Settings(
+                    s =>
+                    {
+                        s.FallbackEncoder = fallbackGuid;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 64;
+                        s.SelectedSize.Height = 64;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            var output = _directory.File();
+            Assert.AreEqual(expectedExtension, Path.GetExtension(output));
+            await AssertEx.ImageAsync(
+                output,
+                async decoder =>
+                {
+                    Assert.AreEqual(expectedDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(1u, decoder.FrameCount);
+                    Assert.AreEqual(64u, decoder.PixelWidth);
+                    Assert.AreEqual(64u, decoder.PixelHeight);
+
+                    // The largest frame (128x128) is solid red, while smaller frames are blue/green.
+                    var pixel = await decoder.GetFirstPixelAsync();
+                    Assert.IsTrue(
+                        pixel.R > 200 && pixel.G < 50 && pixel.B < 50,
+                        $"Expected red pixel from largest ICO frame, got RGB=({pixel.R}, {pixel.G}, {pixel.B}).");
+                });
+        }
+
+        [TestMethod]
+        public async Task ExecuteMultiFrameIcoHonorsShrinkOnlyAndFilenameTokensUsingLargestFrame()
+        {
+            using var inputDirectory = new TestDirectory();
+            var source = Path.Combine(inputDirectory, "multi.ico");
+            WriteMultiFrameIco(source);
+
+            var operation = new ResizeOperation(
+                source,
+                _directory,
+                Settings(
+                    s =>
+                    {
+                        s.FallbackEncoder = JpegContainerFormatGuid;
+                        s.ShrinkOnly = true;
+                        s.FileName = "%1_%5x%6";
+                        s.SelectedSize.Fit = ResizeFit.Fit;
+                        s.SelectedSize.Width = 64;
+                        s.SelectedSize.Height = 64;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            CollectionAssert.Contains(_directory.FileNames.ToList(), "multi_64x64.jpg");
+            await AssertEx.ImageAsync(
+                _directory.File(),
+                async decoder =>
+                {
+                    Assert.AreEqual(BitmapDecoder.JpegDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(64u, decoder.PixelWidth);
+                    Assert.AreEqual(64u, decoder.PixelHeight);
+
+                    var pixel = await decoder.GetFirstPixelAsync();
+                    Assert.IsTrue(
+                        pixel.R > 200 && pixel.G < 50 && pixel.B < 50,
+                        $"Expected red pixel from largest ICO frame, got RGB=({pixel.R}, {pixel.G}, {pixel.B}).");
+                });
+        }
+
+        [TestMethod]
+        [DataRow("jpeg")]
+        [DataRow("png")]
+        public async Task ExecuteWebpWithFallbackEncoderProducesValidImage(string format)
+        {
+            bool hasWebpDecoder = BitmapDecoder.GetDecoderInformationEnumerator()
+                .Any(codec => codec.FileExtensions.Contains(".webp", StringComparer.OrdinalIgnoreCase));
+            if (!hasWebpDecoder)
+            {
+                Assert.Inconclusive("WIC WebP decoder is not installed on this machine.");
+            }
+
+            var (fallbackGuid, expectedExtension, expectedDecoderId) = GetFallbackFormatInfo(format);
+            using var inputDirectory = new TestDirectory();
+            var source = Path.Combine(inputDirectory, "sample.webp");
+            File.WriteAllBytes(source, MinimalRedWebpBytes);
+
+            var operation = new ResizeOperation(
+                source,
+                _directory,
+                Settings(
+                    s =>
+                    {
+                        s.FallbackEncoder = fallbackGuid;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 16;
+                        s.SelectedSize.Height = 16;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            var output = _directory.File();
+            Assert.AreEqual(expectedExtension, Path.GetExtension(output));
+            await AssertEx.ImageAsync(
+                output,
+                decoder =>
+                {
+                    Assert.AreEqual(expectedDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(1u, decoder.FrameCount);
+                    Assert.AreEqual(16u, decoder.PixelWidth);
+                    Assert.AreEqual(16u, decoder.PixelHeight);
+                });
+        }
+
+        [TestMethod]
+        public async Task ExecuteCleansUpPartialOutputFileWhenEncodingFails()
+        {
+            using var inputDirectory = new TestDirectory();
+            var source = Path.Combine(inputDirectory, "overflow.tif");
+            WriteTwoPageOverflowDpiTiff(source);
+
+            await AssertEx.ImageAsync(
+                source,
+                decoder => Assert.AreEqual(2u, decoder.FrameCount));
+
+            var operation = new ResizeOperation(
+                source,
+                _directory,
+                Settings(
+                    s =>
+                    {
+                        s.IgnoreOrientation = false;
+                        s.SelectedSize.Unit = ResizeUnit.Inch;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 32;
+                        s.SelectedSize.Height = 16;
+                    }));
+
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => operation.ExecuteAsync());
+
+            Assert.AreEqual(0, _directory.FileNames.Count(), "Partial output file should be removed when encoding fails.");
+        }
+
+        [TestMethod]
+        public async Task ExecuteWithReplacePreservesOriginalAndCleansUpPartialOutputWhenEncodingFails()
+        {
+            var source = Path.Combine(_directory, "overflow.tif");
+            WriteTwoPageOverflowDpiTiff(source);
+            var originalBytes = File.ReadAllBytes(source);
+
+            var operation = new ResizeOperation(
+                source,
+                null,
+                Settings(
+                    s =>
+                    {
+                        s.Replace = true;
+                        s.IgnoreOrientation = false;
+                        s.SelectedSize.Unit = ResizeUnit.Inch;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 32;
+                        s.SelectedSize.Height = 16;
+                    }));
+
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => operation.ExecuteAsync());
+
+            Assert.AreEqual("overflow.tif", _directory.FileNames.Single());
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(source));
         }
 
         [TestMethod]
@@ -703,6 +913,154 @@ namespace ImageResizer.Models
             await operation.ExecuteAsync();
 
             Assert.IsTrue(File.Exists(_directory + @"\nul_.png"));
+        }
+
+        private static (Guid FallbackGuid, string ExpectedExtension, Guid ExpectedDecoderId) GetFallbackFormatInfo(string format)
+            => format switch
+            {
+                "jpeg" => (JpegContainerFormatGuid, ".jpg", BitmapDecoder.JpegDecoderId),
+                "png" => (PngContainerFormatGuid, ".png", BitmapDecoder.PngDecoderId),
+                "bmp" => (BmpContainerFormatGuid, ".bmp", BitmapDecoder.BmpDecoderId),
+                "jxr" => (JpegXrContainerFormatGuid, ".jxr", BitmapDecoder.JpegXRDecoderId),
+                "gif" => (GifContainerFormatGuid, ".gif", BitmapDecoder.GifDecoderId),
+                "tiff" => (TiffContainerFormatGuid, ".tiff", BitmapDecoder.TiffDecoderId),
+                _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unexpected fallback format."),
+            };
+
+        private static void WriteMultiFrameIco(string path)
+        {
+            (int Width, int Height, byte[] Data)[] frames =
+            [
+                (16, 16, BuildIcoDibFrame(16, 16, red: 0, green: 0, blue: 255)),
+                (32, 32, BuildIcoDibFrame(32, 32, red: 0, green: 255, blue: 0)),
+                (128, 128, BuildIcoDibFrame(128, 128, red: 255, green: 0, blue: 0)),
+            ];
+
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write((ushort)0);
+            writer.Write((ushort)1);
+            writer.Write((ushort)frames.Length);
+
+            var offset = (uint)(6 + (frames.Length * 16));
+            foreach (var frame in frames)
+            {
+                writer.Write((byte)(frame.Width == 256 ? 0 : frame.Width));
+                writer.Write((byte)(frame.Height == 256 ? 0 : frame.Height));
+                writer.Write((byte)0);
+                writer.Write((byte)0);
+                writer.Write((ushort)1);
+                writer.Write((ushort)32);
+                writer.Write((uint)frame.Data.Length);
+                writer.Write(offset);
+                offset += (uint)frame.Data.Length;
+            }
+
+            foreach (var frame in frames)
+            {
+                writer.Write(frame.Data);
+            }
+        }
+
+        private static byte[] BuildIcoDibFrame(int width, int height, byte red, byte green, byte blue)
+        {
+            var andStride = ((width + 31) / 32) * 4;
+            var xorSize = width * height * 4;
+            var andSize = andStride * height;
+
+            using var stream = new MemoryStream(40 + xorSize + andSize);
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write(40u);
+                writer.Write(width);
+                writer.Write(height * 2);
+                writer.Write((ushort)1);
+                writer.Write((ushort)32);
+                writer.Write(0u);
+                writer.Write((uint)xorSize);
+                writer.Write(0);
+                writer.Write(0);
+                writer.Write(0u);
+                writer.Write(0u);
+
+                for (var i = 0; i < width * height; i++)
+                {
+                    writer.Write(blue);
+                    writer.Write(green);
+                    writer.Write(red);
+                    writer.Write((byte)255);
+                }
+
+                writer.Write(new byte[andSize]);
+            }
+
+            return stream.ToArray();
+        }
+
+        private static void WriteTwoPageOverflowDpiTiff(string path)
+        {
+            // Page 0 has 1 DPI (valid scaled size), while page 1 has 100,000,000 DPI
+            // so CalculateDimensions throws after the destination file has been created
+            // and page 0 has been encoded.
+            const int width = 16;
+            const int height = 16;
+            const ushort entryCount = 13;
+            const int pageSize = 2 + (entryCount * 12) + 4 + 6 + 8 + 8 + (width * height * 3);
+
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write((byte)'I');
+            writer.Write((byte)'I');
+            writer.Write((ushort)42);
+            writer.Write(8u);
+
+            for (var page = 0; page < 2; page++)
+            {
+                var baseOffset = (uint)(8 + (page * pageSize));
+                var bitsOffset = baseOffset + 2 + (entryCount * 12) + 4;
+                var xResOffset = bitsOffset + 6;
+                var yResOffset = xResOffset + 8;
+                var pixelOffset = yResOffset + 8;
+                var nextIfd = page == 0 ? baseOffset + (uint)pageSize : 0u;
+                var dpi = page == 0 ? 1u : 100_000_000u;
+
+                writer.Write(entryCount);
+                WriteTiffEntry(writer, 256, 4, 1, width);
+                WriteTiffEntry(writer, 257, 4, 1, height);
+                WriteTiffEntry(writer, 258, 3, 3, bitsOffset);
+                WriteTiffEntry(writer, 259, 3, 1, 1);
+                WriteTiffEntry(writer, 262, 3, 1, 2);
+                WriteTiffEntry(writer, 273, 4, 1, pixelOffset);
+                WriteTiffEntry(writer, 277, 3, 1, 3);
+                WriteTiffEntry(writer, 278, 4, 1, height);
+                WriteTiffEntry(writer, 279, 4, 1, width * height * 3);
+                WriteTiffEntry(writer, 282, 5, 1, xResOffset);
+                WriteTiffEntry(writer, 283, 5, 1, yResOffset);
+                WriteTiffEntry(writer, 284, 3, 1, 1);
+                WriteTiffEntry(writer, 296, 3, 1, 2);
+                writer.Write(nextIfd);
+
+                writer.Write((ushort)8);
+                writer.Write((ushort)8);
+                writer.Write((ushort)8);
+                writer.Write(dpi);
+                writer.Write(1u);
+                writer.Write(dpi);
+                writer.Write(1u);
+
+                for (var pixel = 0; pixel < width * height; pixel++)
+                {
+                    writer.Write((byte)255);
+                    writer.Write((byte)0);
+                    writer.Write((byte)0);
+                }
+            }
+        }
+
+        private static void WriteTiffEntry(BinaryWriter writer, ushort tag, ushort type, uint count, uint value)
+        {
+            writer.Write(tag);
+            writer.Write(type);
+            writer.Write(count);
+            writer.Write(value);
         }
 
         private static Settings Settings(Action<Settings> action = null)

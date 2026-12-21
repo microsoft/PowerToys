@@ -26,6 +26,7 @@ namespace ImageResizer.Models
     public class ResizeBatchTests
     {
         private static readonly string EOL = Environment.NewLine;
+        private static readonly byte[] WebpHeaderBytes = [0x52, 0x49, 0x46, 0x46];
 
         [TestMethod]
         public void FromCommandLineWorks()
@@ -53,6 +54,35 @@ namespace ImageResizer.Models
             CollectionAssert.AreEquivalent(new List<string> { "Test.jpg", "Test.png", "Test.gif" }, files);
 
             Assert.AreEqual("OutputDir", result.DestinationDirectory);
+        }
+
+        [TestMethod]
+        public void FromCommandLineAcceptsIcoAndWebpFiles()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var webpFile = Path.Combine(directory, "photo.webp");
+            File.WriteAllBytes(webpFile, WebpHeaderBytes);
+
+            var result = ResizeBatch.FromCommandLine(
+                new StringReader(webpFile),
+                [icoFile]);
+
+            CollectionAssert.AreEquivalent(new[] { icoFile, webpFile }, result.Files.ToArray());
+        }
+
+        [TestMethod]
+        public void FromCliOptionsWithDiagnostics_AcceptsIcoAndWebpFiles()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var webpFile = Path.Combine(directory, "photo.webp");
+            File.WriteAllBytes(webpFile, WebpHeaderBytes);
+
+            var batch = ResizeBatch.FromCliOptionsWithDiagnostics(null, Options(icoFile, webpFile));
+
+            Assert.AreEqual(0, batch.InputErrors.Count);
+            CollectionAssert.AreEqual(new[] { icoFile, webpFile }, batch.Files.ToArray());
         }
 
         [TestMethod]
@@ -341,10 +371,13 @@ namespace ImageResizer.Models
         }
 
         private static string CopyTestImage(TestDirectory directory, string fileName)
+            => CopyTestFile(directory, "Test.jpg", fileName);
+
+        private static string CopyTestFile(TestDirectory directory, string sourceFileName, string destinationFileName)
         {
             var sourceDirectory = Path.GetDirectoryName(typeof(ResizeBatchTests).Assembly.Location);
-            var destination = Path.Combine(directory, fileName);
-            File.Copy(Path.Combine(sourceDirectory, "Test.jpg"), destination);
+            var destination = Path.Combine(directory, destinationFileName);
+            File.Copy(Path.Combine(sourceDirectory, sourceFileName), destination);
             return destination;
         }
 

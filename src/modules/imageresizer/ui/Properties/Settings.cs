@@ -304,8 +304,9 @@ namespace ImageResizer.Properties
             }
         }
 
-        private class AllSizesCollection : IEnumerable<ResizeSize>, INotifyCollectionChanged, INotifyPropertyChanged
+        private class AllSizesCollection : IEnumerable<ResizeSize>, IList, INotifyCollectionChanged, INotifyPropertyChanged
         {
+            private readonly object _syncRoot = new();
             private readonly Settings _settings;
             private ObservableCollection<ResizeSize> _sizes;
             private CustomSize _customSize;
@@ -347,7 +348,16 @@ namespace ImageResizer.Properties
             }
 
             public event NotifyCollectionChangedEventHandler CollectionChanged;
+
             public event PropertyChangedEventHandler PropertyChanged;
+
+            public bool IsReadOnly => true;
+
+            public bool IsFixedSize => false;
+
+            public bool IsSynchronized => false;
+
+            public object SyncRoot => _syncRoot;
 
             public int Count
                 => _sizes.Count + 1 + (ImageResizer.App.AiAvailabilityState != AiAvailabilityState.NotSupported ? 1 : 0);
@@ -356,7 +366,7 @@ namespace ImageResizer.Properties
             {
                 get
                 {
-                    if (index < _sizes.Count)
+                    if (index >= 0 && index < _sizes.Count)
                     {
                         return _sizes[index];
                     }
@@ -374,6 +384,63 @@ namespace ImageResizer.Properties
                     }
                 }
             }
+
+            object IList.this[int index]
+            {
+                get => this[index];
+                set => throw new NotSupportedException();
+            }
+
+            public bool Contains(object value)
+                => IndexOf(value) >= 0;
+
+            public int IndexOf(object value)
+            {
+                for (int i = 0; i < Count; i++)
+                {
+                    if (Equals(this[i], value))
+                    {
+                        return i;
+                    }
+                }
+
+                return -1;
+            }
+
+            public void CopyTo(Array array, int index)
+            {
+                ArgumentNullException.ThrowIfNull(array);
+                if (array.Rank != 1)
+                {
+                    throw new ArgumentException("Only single-dimensional arrays are supported.", nameof(array));
+                }
+
+                ArgumentOutOfRangeException.ThrowIfNegative(index);
+                if (array.Length - index < Count)
+                {
+                    throw new ArgumentException("Destination array is not long enough.", nameof(array));
+                }
+
+                for (int i = 0; i < Count; i++)
+                {
+                    array.SetValue(this[i], index + i);
+                }
+            }
+
+            int IList.Add(object value)
+                => throw new NotSupportedException();
+
+            void IList.Clear()
+                => throw new NotSupportedException();
+
+            void IList.Insert(int index, object value)
+                => throw new NotSupportedException();
+
+            void IList.Remove(object value)
+                => throw new NotSupportedException();
+
+            void IList.RemoveAt(int index)
+                => throw new NotSupportedException();
 
             public IEnumerator<ResizeSize> GetEnumerator()
                 => new AllSizesEnumerator(this);

@@ -81,17 +81,26 @@ namespace ImageResizer.Models
 
                 var encoderGuid = encoderId.Value;
 
+                // ICO containers store resolution variants of a single icon rather than animation
+                // frames. Pick the highest-resolution frame up front so dimension calculations,
+                // ShrinkOnly, and filename tokens match the encoded frame.
+                var selectedFrame = decoder.DecoderInformation?.CodecId == BitmapDecoder.IcoDecoderId && decoder.FrameCount > 1
+                    ? await SelectLargestFrameAsync(decoder)
+                    : null;
+
                 if (_settings.SelectedSize is AiSize)
                 {
-                    path = await ExecuteAiAsync(decoder, winrtInputStream, encoderGuid);
+                    path = await ExecuteAiAsync(decoder, selectedFrame, winrtInputStream, encoderGuid);
                 }
                 else
                 {
-                    var originalWidth = (int)decoder.PixelWidth;
-                    var originalHeight = (int)decoder.PixelHeight;
+                    var originalWidth = (int)(selectedFrame?.PixelWidth ?? decoder.PixelWidth);
+                    var originalHeight = (int)(selectedFrame?.PixelHeight ?? decoder.PixelHeight);
+                    var dpiX = selectedFrame?.DpiX ?? decoder.DpiX;
+                    var dpiY = selectedFrame?.DpiY ?? decoder.DpiY;
 
                     var (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
-                        CalculateDimensions(originalWidth, originalHeight, decoder.DpiX, decoder.DpiY);
+                        CalculateDimensions(originalWidth, originalHeight, dpiX, dpiY);
 
                     var (outputWidth, outputHeight) = noTransformNeeded
                         ? (originalWidth, originalHeight)
@@ -100,55 +109,55 @@ namespace ImageResizer.Models
                             : ((int)scaledWidth, (int)scaledHeight);
 
                     path = GetDestinationPath(encoderGuid, outputWidth, outputHeight);
-                    _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
 
-                    using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
-                    {
-                        var winrtOutputStream = outputStream.AsRandomAccessStream();
+                    await WriteOutputFileAsync(
+                        path,
+                        async winrtOutputStream =>
+                        {
+                            // Transcoding cannot accept codec options, and a transform on a
+                            // transcode encoder only affects its first frame.
+                            bool forceFresh = (encoderGuid == BitmapEncoder.JpegEncoderId && !noTransformNeeded)
+                                || (encoderGuid == BitmapEncoder.PngEncoderId && _settings.PngInterlaceOption != PngInterlaceOption.Default)
+                                || (encoderGuid == BitmapEncoder.TiffEncoderId && (_settings.TiffCompressOption != TiffCompressOption.Default || decoder.FrameCount > 1));
 
-                        // Transcoding cannot accept codec options, and a transform on a
-                        // transcode encoder only affects its first frame.
-                        bool forceFresh = (encoderGuid == BitmapEncoder.JpegEncoderId && !noTransformNeeded)
-                            || (encoderGuid == BitmapEncoder.PngEncoderId && _settings.PngInterlaceOption != PngInterlaceOption.Default)
-                            || (encoderGuid == BitmapEncoder.TiffEncoderId && (_settings.TiffCompressOption != TiffCompressOption.Default || decoder.FrameCount > 1));
-
-                        await EncodeToStreamAsync(
-                            decoder,
-                            winrtInputStream,
-                            winrtOutputStream,
-                            encoderGuid,
-                            forceFresh,
-                            async (encoder, isTranscode) =>
-                            {
-                                if (isTranscode)
+                            await EncodeToStreamAsync(
+                                decoder,
+                                winrtInputStream,
+                                winrtOutputStream,
+                                encoderGuid,
+                                forceFresh,
+                                async (encoder, isTranscode) =>
                                 {
-                                    if (!noTransformNeeded)
+                                    if (isTranscode)
                                     {
-                                        encoder.BitmapTransform.ScaledWidth = scaledWidth;
-                                        encoder.BitmapTransform.ScaledHeight = scaledHeight;
-                                        encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
-
-                                        if (cropBounds.HasValue)
+                                        if (!noTransformNeeded)
                                         {
-                                            encoder.BitmapTransform.Bounds = cropBounds.Value;
+                                            encoder.BitmapTransform.ScaledWidth = scaledWidth;
+                                            encoder.BitmapTransform.ScaledHeight = scaledHeight;
+                                            encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+
+                                            if (cropBounds.HasValue)
+                                            {
+                                                encoder.BitmapTransform.Bounds = cropBounds.Value;
+                                            }
                                         }
                                     }
-                                }
-                                else
-                                {
-                                    await EncodeFramesAsync(
-                                        encoder,
-                                        decoder,
-                                        encoderGuid,
-                                        scaledWidth,
-                                        scaledHeight,
-                                        cropBounds,
-                                        noTransformNeeded,
-                                        originalWidth,
-                                        originalHeight);
-                                }
-                            });
-                    }
+                                    else
+                                    {
+                                        await EncodeFramesAsync(
+                                            encoder,
+                                            decoder,
+                                            selectedFrame,
+                                            encoderGuid,
+                                            scaledWidth,
+                                            scaledHeight,
+                                            cropBounds,
+                                            noTransformNeeded,
+                                            originalWidth,
+                                            originalHeight);
+                                    }
+                                });
+                        });
                 }
             }
 
@@ -171,13 +180,17 @@ namespace ImageResizer.Models
             }
         }
 
-        private async Task<string> ExecuteAiAsync(BitmapDecoder decoder, IRandomAccessStream winrtInputStream, Guid encoderGuid)
+        private async Task<string> ExecuteAiAsync(
+            BitmapDecoder decoder,
+            BitmapFrame selectedFrame,
+            IRandomAccessStream winrtInputStream,
+            Guid encoderGuid)
         {
             try
             {
-                using var softwareBitmap = await decoder.GetSoftwareBitmapAsync(
-                    BitmapPixelFormat.Bgra8,
-                    BitmapAlphaMode.Premultiplied);
+                using var softwareBitmap = selectedFrame != null
+                    ? await selectedFrame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
+                    : await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
 
                 using var aiResult = _aiSuperResolutionService.ApplySuperResolution(
                     softwareBitmap,
@@ -193,26 +206,28 @@ namespace ImageResizer.Models
                 var outputHeight = aiResult.PixelHeight;
 
                 var path = GetDestinationPath(encoderGuid, outputWidth, outputHeight);
-                _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
 
-                using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
-                {
-                    var winrtOutputStream = outputStream.AsRandomAccessStream();
-
-                    // SetSoftwareBitmap requires a fresh encoder; the transcode encoder only
-                    // accepts BitmapTransform. Also forces quality to apply for JPEG output.
-                    await EncodeToStreamAsync(
-                        decoder,
-                        winrtInputStream,
-                        winrtOutputStream,
-                        encoderGuid,
-                        forceFresh: true,
-                        async (encoder, _) =>
-                        {
-                            encoder.SetSoftwareBitmap(aiResult);
-                            await CopyFrameMetadataAsync(() => decoder.BitmapProperties, encoder, encoderGuid);
-                        });
-                }
+                await WriteOutputFileAsync(
+                    path,
+                    async winrtOutputStream =>
+                    {
+                        // SetSoftwareBitmap requires a fresh encoder; the transcode encoder only
+                        // accepts BitmapTransform. Also forces quality to apply for JPEG output.
+                        await EncodeToStreamAsync(
+                            decoder,
+                            winrtInputStream,
+                            winrtOutputStream,
+                            encoderGuid,
+                            forceFresh: true,
+                            async (encoder, _) =>
+                            {
+                                encoder.SetSoftwareBitmap(aiResult);
+                                await CopyFrameMetadataAsync(
+                                    () => selectedFrame != null ? selectedFrame.BitmapProperties : decoder.BitmapProperties,
+                                    encoder,
+                                    encoderGuid);
+                            });
+                    });
 
                 return path;
             }
@@ -221,6 +236,66 @@ namespace ImageResizer.Models
                 var errorMessage = string.Format(CultureInfo.CurrentCulture, AiErrorFormat, ex.Message);
                 throw new InvalidOperationException(errorMessage, ex);
             }
+        }
+
+        private async Task WriteOutputFileAsync(string path, Func<IRandomAccessStream, Task> encodeAsync)
+        {
+            _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
+
+            bool fileCreated = false;
+            bool completed = false;
+            try
+            {
+                using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+                {
+                    fileCreated = true;
+                    using var winrtOutputStream = outputStream.AsRandomAccessStream();
+                    await encodeAsync(winrtOutputStream);
+                }
+
+                completed = true;
+            }
+            finally
+            {
+                if (fileCreated && !completed)
+                {
+                    TryDeleteFile(path);
+                }
+            }
+        }
+
+        private void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (_fileSystem.File.Exists(path))
+                {
+                    _fileSystem.File.Delete(path);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup so partial output does not mask the encoding failure.
+            }
+        }
+
+        private static async Task<BitmapFrame> SelectLargestFrameAsync(BitmapDecoder decoder)
+        {
+            BitmapFrame bestFrame = await decoder.GetFrameAsync(0);
+            ulong bestArea = (ulong)bestFrame.PixelWidth * bestFrame.PixelHeight;
+
+            for (uint i = 1; i < decoder.FrameCount; i++)
+            {
+                var candidate = await decoder.GetFrameAsync(i);
+                ulong candidateArea = (ulong)candidate.PixelWidth * candidate.PixelHeight;
+                if (candidateArea > bestArea)
+                {
+                    bestFrame = candidate;
+                    bestArea = candidateArea;
+                }
+            }
+
+            return bestFrame;
         }
 
         private async Task EncodeToStreamAsync(
@@ -297,6 +372,7 @@ namespace ImageResizer.Models
         private async Task EncodeFramesAsync(
             BitmapEncoder encoder,
             BitmapDecoder decoder,
+            BitmapFrame selectedFrame,
             Guid encoderGuid,
             uint scaledWidth,
             uint scaledHeight,
@@ -305,7 +381,27 @@ namespace ImageResizer.Models
             int originalWidth,
             int originalHeight)
         {
-            for (uint i = 0; i < decoder.FrameCount; i++)
+            if (selectedFrame != null)
+            {
+                await EncodeFrameAsync(
+                    encoder,
+                    decoder,
+                    selectedFrame,
+                    encoderGuid,
+                    scaledWidth,
+                    scaledHeight,
+                    cropBounds,
+                    noTransformNeeded,
+                    originalWidth,
+                    originalHeight);
+                return;
+            }
+
+            uint frameCount = CodecHelper.SupportsMultipleFrames(encoderGuid)
+                ? decoder.FrameCount
+                : Math.Min(decoder.FrameCount, 1u);
+
+            for (uint i = 0; i < frameCount; i++)
             {
                 if (i > 0)
                 {
@@ -321,66 +417,91 @@ namespace ImageResizer.Models
                 }
 
                 var frame = await decoder.GetFrameAsync(i);
-                if (encoderGuid == BitmapEncoder.TiffEncoderId)
-                {
-                    originalWidth = (int)frame.PixelWidth;
-                    originalHeight = (int)frame.PixelHeight;
-                    (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
-                        CalculateDimensions(originalWidth, originalHeight, frame.DpiX, frame.DpiY);
-                }
-
-                var transform = new BitmapTransform
-                {
-                    ScaledWidth = noTransformNeeded ? (uint)originalWidth : scaledWidth,
-                    ScaledHeight = noTransformNeeded ? (uint)originalHeight : scaledHeight,
-                    InterpolationMode = BitmapInterpolationMode.Fant,
-                };
-
-                if (!noTransformNeeded && cropBounds.HasValue)
-                {
-                    transform.Bounds = cropBounds.Value;
-                }
-
-                uint outWidth = cropBounds?.Width ?? (noTransformNeeded ? (uint)originalWidth : scaledWidth);
-                uint outHeight = cropBounds?.Height ?? (noTransformNeeded ? (uint)originalHeight : scaledHeight);
-                var pixelFormat = (encoderGuid == BitmapEncoder.PngEncoderId || encoderGuid == BitmapEncoder.TiffEncoderId)
-                    && frame.BitmapPixelFormat is BitmapPixelFormat.Rgba16 or BitmapPixelFormat.Gray16
-                        ? BitmapPixelFormat.Rgba16
-                        : BitmapPixelFormat.Bgra8;
-                var alphaMode = pixelFormat == BitmapPixelFormat.Bgra8
-                    ? BitmapAlphaMode.Premultiplied
-                    : frame.BitmapAlphaMode;
-
-                // TIFF's WinRT encoder cannot retain an embedded ICC profile,
-                // even when its IFD metadata is copied. Encode sRGB samples so
-                // selecting a compression option does not change displayed colors.
-                var colorManagementMode = encoderGuid == BitmapEncoder.TiffEncoderId
-                    ? ColorManagementMode.ColorManageToSRgb
-                    : ColorManagementMode.DoNotColorManage;
-                var pixelData = await frame.GetPixelDataAsync(
-                    pixelFormat,
-                    alphaMode,
-                    transform,
-                    ExifOrientationMode.IgnoreExifOrientation,
-                    colorManagementMode);
-
-                encoder.SetPixelData(
-                    pixelFormat,
-                    alphaMode,
-                    outWidth,
-                    outHeight,
-                    frame.DpiX,
-                    frame.DpiY,
-                    pixelData.DetachPixelData());
-
-                // GoToNextFrameAsync commits the current frame, so copy its metadata
-                // before advancing rather than copying the first frame onto the last.
-                await CopyFrameMetadataAsync(
-                    () => frame.BitmapProperties,
+                await EncodeFrameAsync(
                     encoder,
+                    decoder,
+                    frame,
                     encoderGuid,
-                    copyNativeMetadata: CodecHelper.GetEncoderIdForDecoder(decoder) == encoderGuid);
+                    scaledWidth,
+                    scaledHeight,
+                    cropBounds,
+                    noTransformNeeded,
+                    originalWidth,
+                    originalHeight);
             }
+        }
+
+        private async Task EncodeFrameAsync(
+            BitmapEncoder encoder,
+            BitmapDecoder decoder,
+            BitmapFrame frame,
+            Guid encoderGuid,
+            uint scaledWidth,
+            uint scaledHeight,
+            BitmapBounds? cropBounds,
+            bool noTransformNeeded,
+            int originalWidth,
+            int originalHeight)
+        {
+            if (encoderGuid == BitmapEncoder.TiffEncoderId)
+            {
+                originalWidth = (int)frame.PixelWidth;
+                originalHeight = (int)frame.PixelHeight;
+                (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
+                    CalculateDimensions(originalWidth, originalHeight, frame.DpiX, frame.DpiY);
+            }
+
+            var transform = new BitmapTransform
+            {
+                ScaledWidth = noTransformNeeded ? (uint)originalWidth : scaledWidth,
+                ScaledHeight = noTransformNeeded ? (uint)originalHeight : scaledHeight,
+                InterpolationMode = BitmapInterpolationMode.Fant,
+            };
+
+            if (!noTransformNeeded && cropBounds.HasValue)
+            {
+                transform.Bounds = cropBounds.Value;
+            }
+
+            uint outWidth = cropBounds?.Width ?? (noTransformNeeded ? (uint)originalWidth : scaledWidth);
+            uint outHeight = cropBounds?.Height ?? (noTransformNeeded ? (uint)originalHeight : scaledHeight);
+            var pixelFormat = (encoderGuid == BitmapEncoder.PngEncoderId || encoderGuid == BitmapEncoder.TiffEncoderId)
+                && frame.BitmapPixelFormat is BitmapPixelFormat.Rgba16 or BitmapPixelFormat.Gray16
+                    ? BitmapPixelFormat.Rgba16
+                    : BitmapPixelFormat.Bgra8;
+            var alphaMode = pixelFormat == BitmapPixelFormat.Bgra8
+                ? BitmapAlphaMode.Premultiplied
+                : frame.BitmapAlphaMode;
+
+            // TIFF's WinRT encoder cannot retain an embedded ICC profile,
+            // even when its IFD metadata is copied. Encode sRGB samples so
+            // selecting a compression option does not change displayed colors.
+            var colorManagementMode = encoderGuid == BitmapEncoder.TiffEncoderId
+                ? ColorManagementMode.ColorManageToSRgb
+                : ColorManagementMode.DoNotColorManage;
+            var pixelData = await frame.GetPixelDataAsync(
+                pixelFormat,
+                alphaMode,
+                transform,
+                ExifOrientationMode.IgnoreExifOrientation,
+                colorManagementMode);
+
+            encoder.SetPixelData(
+                pixelFormat,
+                alphaMode,
+                outWidth,
+                outHeight,
+                frame.DpiX,
+                frame.DpiY,
+                pixelData.DetachPixelData());
+
+            // GoToNextFrameAsync commits the current frame, so copy its metadata
+            // before advancing rather than copying the first frame onto the last.
+            await CopyFrameMetadataAsync(
+                () => frame.BitmapProperties,
+                encoder,
+                encoderGuid,
+                copyNativeMetadata: CodecHelper.GetEncoderIdForDecoder(decoder) == encoderGuid);
         }
 
         private static readonly string[] KnownMetadataProperties =

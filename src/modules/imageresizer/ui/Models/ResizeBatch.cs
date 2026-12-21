@@ -18,6 +18,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ImageResizer.Properties;
 using ImageResizer.Services;
+using ImageResizer.Utilities;
 using Microsoft.Win32.SafeHandles;
 
 namespace ImageResizer.Models
@@ -46,12 +47,6 @@ namespace ImageResizer.Models
             _aiSuperResolutionService = null;
         }
 
-        private static readonly HashSet<string> ValidImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".bmp", ".dib", ".gif", ".jfif", ".jpe", ".jpeg", ".jpg",
-            ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp",
-        };
-
         /// <summary>
         /// Validates if a file path is a supported image format.
         /// </summary>
@@ -70,7 +65,7 @@ namespace ImageResizer.Models
             }
 
             var ext = Path.GetExtension(path);
-            return ValidImageExtensions.Contains(ext);
+            return CodecHelper.IsSupportedInputExtension(ext);
         }
 
         /// <summary>
@@ -239,7 +234,7 @@ namespace ImageResizer.Models
                 return;
             }
 
-            if (!ValidImageExtensions.Contains(Path.GetExtension(normalizedPath)))
+            if (!CodecHelper.IsSupportedInputExtension(Path.GetExtension(normalizedPath)))
             {
                 AddInputError(batch, input, Resources.CLI_ErrorUnsupportedFileType);
                 return;

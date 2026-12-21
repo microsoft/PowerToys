@@ -4,6 +4,8 @@
 // See the LICENSE file in the project root for more information.  Code forked from Brice Lambson's https://github.com/bricelam/ImageResizer/
 #pragma warning restore IDE0073
 
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -742,6 +744,119 @@ namespace ImageResizer.Properties
             Assert.AreEqual(0, settings.Sizes[0].Id, "First size should keep its original ID.");
             Assert.AreEqual(1, settings.Sizes[1].Id, "Second size should have been assigned a new unique ID.");
             Assert.AreEqual(0, settings.SelectedSizeIndex, "SelectedSizeIndex should still refer to the first size.");
+        }
+
+        [TestMethod]
+        public void AllSizesImplementsReadOnlyIList()
+        {
+            Assert.AreEqual(AiAvailabilityState.NotSupported, App.AiAvailabilityState);
+
+            var settings = new Settings
+            {
+                CustomSize = new CustomSize(),
+            };
+            settings.Sizes.Clear();
+            var small = new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel);
+            var large = new ResizeSize(1, "Large", ResizeFit.Fit, 1920, 1080, ResizeUnit.Pixel);
+            settings.Sizes.Add(small);
+            settings.Sizes.Add(large);
+
+            var list = settings.AllSizes as IList;
+            Assert.IsNotNull(list, "AllSizes must implement IList so WinUI 3 projects INotifyCollectionChanged to IObservableVector.");
+            Assert.IsTrue(list.IsReadOnly);
+            Assert.IsFalse(list.IsFixedSize);
+            Assert.IsFalse(list.IsSynchronized);
+            Assert.IsNotNull(list.SyncRoot);
+            Assert.AreEqual(3, list.Count);
+            Assert.AreSame(small, list[0]);
+            Assert.AreSame(large, list[1]);
+            Assert.AreSame(settings.CustomSize, list[2]);
+
+            Assert.AreEqual(0, list.IndexOf(small));
+            Assert.AreEqual(1, list.IndexOf(large));
+            Assert.AreEqual(2, list.IndexOf(settings.CustomSize));
+            Assert.AreEqual(-1, list.IndexOf(new ResizeSize()));
+            Assert.AreEqual(-1, list.IndexOf("not a size"));
+            Assert.AreEqual(-1, list.IndexOf(null));
+            Assert.IsTrue(list.Contains(small));
+            Assert.IsTrue(list.Contains(settings.CustomSize));
+            Assert.IsFalse(list.Contains(new ResizeSize()));
+            Assert.IsFalse(list.Contains("not a size"));
+
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _ = list[-1]);
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _ = list[list.Count]);
+
+            var destination = new object[4];
+            list.CopyTo(destination, 1);
+            Assert.IsNull(destination[0]);
+            Assert.AreSame(small, destination[1]);
+            Assert.AreSame(large, destination[2]);
+            Assert.AreSame(settings.CustomSize, destination[3]);
+
+            Assert.ThrowsExactly<ArgumentNullException>(() => list.CopyTo(null, 0));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => list.CopyTo(new object[3], -1));
+            Assert.ThrowsExactly<ArgumentException>(() => list.CopyTo(new object[2], 0));
+            Assert.ThrowsExactly<ArgumentException>(() => list.CopyTo(Array.CreateInstance(typeof(object), 3, 1), 0));
+
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Add(new ResizeSize()));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Clear());
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Insert(0, new ResizeSize()));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Remove(small));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.RemoveAt(0));
+            Assert.ThrowsExactly<NotSupportedException>(() => list[0] = new ResizeSize());
+        }
+
+        [TestMethod]
+        public void AllSizesIListReflectsHotReloadPresetChangesWithValidNotifications()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.Sizes.Add(new ResizeSize(1, "Medium", ResizeFit.Fit, 1280, 720, ResizeUnit.Pixel));
+            settings.Save();
+            settings.Reload();
+            settings.SelectedSizeIndex = 1;
+
+            var list = (IList)settings.AllSizes;
+            var ncc = (INotifyCollectionChanged)settings.AllSizes;
+            var actions = new List<NotifyCollectionChangedAction>();
+            ncc.CollectionChanged += (_, e) =>
+            {
+                actions.Add(e.Action);
+                if (e.Action == NotifyCollectionChangedAction.Add)
+                {
+                    Assert.IsTrue(e.NewStartingIndex >= 0 && e.NewStartingIndex < list.Count);
+                    Assert.AreSame(e.NewItems[0], list[e.NewStartingIndex]);
+                }
+                else if (e.Action == NotifyCollectionChangedAction.Remove)
+                {
+                    Assert.IsTrue(e.OldStartingIndex >= 0 && e.OldStartingIndex <= list.Count);
+                }
+                else if (e.Action == NotifyCollectionChangedAction.Replace)
+                {
+                    Assert.IsTrue(e.NewStartingIndex >= 0 && e.NewStartingIndex < list.Count);
+                    Assert.AreSame(e.NewItems[0], list[e.NewStartingIndex]);
+                }
+            };
+
+            // Simulate Settings UI removing "Small", renaming "Medium", and adding "Ultra".
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.Sizes.RemoveAt(0);
+            wrapper.Properties.Sizes[0].Name = "Medium-Renamed";
+            wrapper.Properties.Sizes.Add(new ResizeSize(2, "Ultra", ResizeFit.Fit, 3840, 2160, ResizeUnit.Pixel));
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Reload();
+
+            CollectionAssert.Contains(actions, NotifyCollectionChangedAction.Reset);
+            CollectionAssert.Contains(actions, NotifyCollectionChangedAction.Add);
+            Assert.AreEqual(3, list.Count);
+            Assert.AreEqual("Medium-Renamed", ((ResizeSize)list[0]).Name);
+            Assert.AreEqual("Ultra", ((ResizeSize)list[1]).Name);
+            Assert.AreSame(settings.CustomSize, list[2]);
+            Assert.AreEqual(0, settings.SelectedSizeIndex);
+            Assert.AreEqual("Medium-Renamed", settings.SelectedSize.Name);
         }
 
         [TestCleanup]

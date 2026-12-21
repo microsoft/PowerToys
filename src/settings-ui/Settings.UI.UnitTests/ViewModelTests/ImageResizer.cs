@@ -444,5 +444,118 @@ namespace ViewModelTests
             Assert.IsFalse(emptyNameSize.Name.StartsWith("Custom", StringComparison.InvariantCulture));
             Assert.IsFalse(nullNameSize.Name.StartsWith("Custom", StringComparison.InvariantCulture));
         }
+
+        [TestMethod]
+        public void SavingSettingsFromViewModelPreservesRemoveMetadataAndAiSize()
+        {
+            // Arrange
+            var fileSystemMock = new MockFileSystem();
+            var settingsUtils = new SettingsUtils(fileSystemMock);
+            var settingsPath = settingsUtils.GetSettingsFilePath(ImageResizerSettings.ModuleName);
+            const string initialJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_selectedSizeIndex": { "value": 1 },
+                    "imageresizer_shrinkOnly": { "value": true },
+                    "imageresizer_replace": { "value": false },
+                    "imageresizer_ignoreOrientation": { "value": true },
+                    "imageresizer_removeMetadata": { "value": true },
+                    "imageresizer_jpegQualityLevel": { "value": 90 },
+                    "imageresizer_pngInterlaceOption": { "value": 0 },
+                    "imageresizer_tiffCompressOption": { "value": 0 },
+                    "imageresizer_fileName": { "value": "%1 (%2)" },
+                    "imageresizer_sizes": {
+                      "value": [
+                        { "Id": 0, "name": "Small", "fit": 1, "width": 854, "height": 480, "unit": 3 }
+                      ]
+                    },
+                    "imageresizer_keepDateModified": { "value": false },
+                    "imageresizer_fallbackEncoder": { "value": "19e4a5aa-5662-4fc5-a0c0-1758028e1057" },
+                    "imageresizer_customSize": {
+                      "value": { "Id": 4, "name": "custom", "fit": 1, "width": 1024, "height": 640, "unit": 3 }
+                    },
+                    "imageresizer_aiSize": {
+                      "value": {
+                        "scale": 4,
+                        "name": "AI Super Resolution",
+                        "ShowHeight": true,
+                        "HasAuto": true,
+                        "Id": 0,
+                        "fit": 1,
+                        "width": 0,
+                        "height": 0,
+                        "unit": 3
+                      }
+                    }
+                  }
+                }
+                """;
+            fileSystemMock.AddFile(settingsPath, new MockFileData(initialJson));
+            Func<string, int> sendMockIPCConfigMSG = msg => 0;
+            var viewModel = new ImageResizerViewModel(
+                settingsUtils,
+                SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object),
+                sendMockIPCConfigMSG,
+                name => name);
+
+            // Act - save unrelated settings and preset changes from Settings UI
+            viewModel.PngInterlaceOption = 1;
+            viewModel.JPEGQualityLevel = 80;
+            viewModel.Encoder = 0;
+            viewModel.AddImageSize("New size");
+
+            // Assert - persisted JSON retains imageresizer_removeMetadata and imageresizer_aiSize
+            var savedJson = fileSystemMock.File.ReadAllText(settingsPath);
+            using (var document = JsonDocument.Parse(savedJson))
+            {
+                var properties = document.RootElement.GetProperty("properties");
+                Assert.IsTrue(properties.GetProperty("imageresizer_removeMetadata").GetProperty("value").GetBoolean());
+
+                var aiSizeValue = properties.GetProperty("imageresizer_aiSize").GetProperty("value");
+                Assert.AreEqual(4, aiSizeValue.GetProperty("scale").GetInt32());
+                Assert.AreEqual("AI Super Resolution", aiSizeValue.GetProperty("name").GetString());
+                Assert.AreEqual(0, aiSizeValue.GetProperty("Id").GetInt32());
+                Assert.AreEqual((int)ResizeFit.Fit, aiSizeValue.GetProperty("fit").GetInt32());
+                Assert.AreEqual(0d, aiSizeValue.GetProperty("width").GetDouble());
+                Assert.AreEqual(0d, aiSizeValue.GetProperty("height").GetDouble());
+                Assert.AreEqual((int)ResizeUnit.Pixel, aiSizeValue.GetProperty("unit").GetInt32());
+            }
+
+            var reloaded = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.IsTrue(reloaded.Properties.ImageresizerRemoveMetadata.Value);
+            Assert.AreEqual(4, reloaded.Properties.ImageresizerAiSize.Value.Scale);
+            Assert.AreEqual("AI Super Resolution", reloaded.Properties.ImageresizerAiSize.Value.Name);
+            Assert.AreEqual(1, reloaded.Properties.ImageresizerPngInterlaceOption.Value);
+            Assert.AreEqual(80, reloaded.Properties.ImageresizerJpegQualityLevel.Value);
+            Assert.AreEqual(2, reloaded.Properties.ImageresizerSizes.Value.Count);
+        }
+
+        [TestMethod]
+        public void DeserializingSettingsWithoutRemoveMetadataAndAiSizeUsesDefaults()
+        {
+            const string legacyJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_selectedSizeIndex": { "value": 0 },
+                    "imageresizer_jpegQualityLevel": { "value": 90 }
+                  }
+                }
+                """;
+
+            var settings = JsonSerializer.Deserialize(legacyJson, SettingsSerializationContext.Default.ImageResizerSettings);
+
+            Assert.IsNotNull(settings);
+            Assert.IsNotNull(settings.Properties.ImageresizerRemoveMetadata);
+            Assert.IsFalse(settings.Properties.ImageresizerRemoveMetadata.Value);
+            Assert.IsNotNull(settings.Properties.ImageresizerAiSize);
+            Assert.IsNotNull(settings.Properties.ImageresizerAiSize.Value);
+            Assert.AreEqual(2, settings.Properties.ImageresizerAiSize.Value.Scale);
+            Assert.AreEqual(ResizeFit.Fit, settings.Properties.ImageresizerAiSize.Value.Fit);
+            Assert.AreEqual(ResizeUnit.Pixel, settings.Properties.ImageresizerAiSize.Value.Unit);
+        }
     }
 }
