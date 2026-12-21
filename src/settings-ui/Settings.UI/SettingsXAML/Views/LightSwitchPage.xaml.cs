@@ -499,8 +499,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             double longitude = this.LongitudeBox.Value;
 
             this.ViewModel.UpdateSunTimes(latitude, longitude);
-
-            this.SunriseModeChartState();
         }
 
         private void ViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -679,19 +677,15 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             {
                 case "FixedHours":
                     VisualStateManager.GoToState(this, "ManualState", true);
-                    this.TimelineCard.Visibility = Visibility.Visible;
                     break;
                 case "SunsetToSunrise":
                     VisualStateManager.GoToState(this, "SunsetToSunriseState", true);
-                    this.SunriseModeChartState();
                     break;
                 case "FollowNightLight":
                     VisualStateManager.GoToState(this, "FollowNightLightState", true);
-                    TimelineCard.Visibility = Visibility.Collapsed;
                     break;
                 default:
                     VisualStateManager.GoToState(this, "OffState", true);
-                    this.TimelineCard.Visibility = Visibility.Collapsed;
                     break;
             }
         }
@@ -705,20 +699,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             catch (Exception ex)
             {
                 Logger.LogError("Error while trying to open the system night light settings", ex);
-            }
-        }
-
-        private void SunriseModeChartState()
-        {
-            if (this.ViewModel.Latitude != "0.0" && this.ViewModel.Longitude != "0.0")
-            {
-                this.TimelineCard.Visibility = Visibility.Visible;
-                this.LocationWarningBar.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                this.TimelineCard.Visibility = Visibility.Collapsed;
-                this.LocationWarningBar.Visibility = Visibility.Visible;
             }
         }
 
