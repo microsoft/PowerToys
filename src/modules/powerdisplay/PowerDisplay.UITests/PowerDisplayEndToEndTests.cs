@@ -72,7 +72,7 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
         }
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreState()
     {
         try

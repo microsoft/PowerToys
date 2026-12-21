@@ -352,7 +352,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsFalse(_dummyProxyApp.IsWebApplication());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ignore")]
         public void FunctionFilterWebApplicationShouldReturnFalseWhenSearchingForTheMainApp(string query)
         {
@@ -361,7 +361,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsFalse(_chrome.FilterWebApplication(query));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("edge", true)]
         [DataRow("EDGE", true)]
         [DataRow("msedge", true)]
@@ -374,7 +374,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.AreEqual(_pinnedWebpage.FilterWebApplication(query), result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("chrome", true)]
         [DataRow("CHROME", true)]
         [DataRow("Google", true)]
@@ -385,7 +385,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.AreEqual(_twitterChromePwa.FilterWebApplication(query), result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("twitter", 0, false)]
         [DataRow("Twit", 0, false)]
         [DataRow("TWITTER", 0, false)]
@@ -418,7 +418,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Command Prompt")]
         [DataRow("cmd")]
         [DataRow("cmd.exe")]
@@ -429,7 +429,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsTrue(_commandPrompt.QueryEqualsNameForRunCommands(query));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("explorer")]
         [DataRow("explorer.exe")]
         public void Win32ApplicationsShouldNotFilterWhenExecutingNameOrNameIsUsed(string query)
@@ -438,7 +438,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsTrue(_fileExplorer.QueryEqualsNameForRunCommands(query));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("cmd")]
         [DataRow("Cmd")]
         [DataRow("CMD")]
@@ -451,7 +451,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsTrue(_cmdRunCommand.QueryEqualsNameForRunCommands(query));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ımaging")]
         public void Win32ApplicationsShouldNotHaveIncorrectPathWhenExecuting(string query)
         {
@@ -618,7 +618,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.IsFalse(result.Title.Equals(_cmderRunCommand.Description, StringComparison.Ordinal));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("C:\\Program Files\\dummy.exe", Win32Program.ApplicationType.Win32Application)]
         [DataRow("C:\\Program Files\\dummy.msc", Win32Program.ApplicationType.Win32Application)]
         [DataRow("C:\\Program Files\\dummy.lnk", Win32Program.ApplicationType.ShortcutApplication)]
@@ -635,7 +635,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             Assert.AreEqual(Win32Program.GetAppTypeFromPath(path), result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null)]
         [DataRow("")]
         [DataRow("ping 1.1.1.1")]
@@ -647,8 +647,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Programs
             // Act
             List<ContextMenuResult> contextMenuResults = _dummyInternetShortcutApp.ContextMenus(argument, mock.Object);
 
-            // Assert (Should always return if the above does not throw any exception)
-            Assert.IsTrue(true);
+            Assert.IsNotEmpty(contextMenuResults);
         }
     }
 }

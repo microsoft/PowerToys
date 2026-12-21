@@ -62,7 +62,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(longForm.Height, shortForm.Height);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--unit", "Centimeter", ResizeUnit.Centimeter)]
         [DataRow("--unit", "Inch", ResizeUnit.Inch)]
         [DataRow("--unit", "Percent", ResizeUnit.Percent)]
@@ -81,7 +81,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(expected, options.Unit);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--fit", "Fill", ResizeFit.Fill)]
         [DataRow("--fit", "Fit", ResizeFit.Fit)]
         [DataRow("--fit", "Stretch", ResizeFit.Stretch)]
@@ -291,7 +291,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(ResizeFit.Fit, options.Fit);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--unit", "Bogus")]
         [DataRow("--fit", "Bogus")]
         [DataRow("--unit", "99")]
@@ -319,7 +319,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Fit);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-u", "--unit")]
         [DataRow("-f", "--fit")]
         public void Parse_WithUndefinedEnumAndShortAlias_ReturnsLocalizedError(string alias, string option)
@@ -365,7 +365,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Fit);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--size", "abc")]
         [DataRow("--quality", "abc")]
         [DataRow("-q", "abc")]
@@ -380,7 +380,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.JpegQualityLevel);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--size", "-1")]
         [DataRow("--quality", "0")]
         [DataRow("--quality", "101")]
@@ -393,7 +393,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.JpegQualityLevel);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("[suggest]", "abc")]
         [DataRow("[suggest:30]", "abc")]
         [DataRow("[suggest]", "-1")]
@@ -406,7 +406,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Width);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("[suggest]")]
         [DataRow("[suggest:30]")]
         public void Parse_WithCompletionDirectiveAndMissingResponseFile_ReturnsError(string directive)
@@ -616,7 +616,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.ProgressLines);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only", nameof(CliOptions.ShrinkOnly))]
         [DataRow("--replace", nameof(CliOptions.Replace))]
         [DataRow("-r", nameof(CliOptions.Replace))]
@@ -635,7 +635,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only=true", null, nameof(CliOptions.ShrinkOnly))]
         [DataRow("--shrink-only", "true", nameof(CliOptions.ShrinkOnly))]
         [DataRow("--replace=true", null, nameof(CliOptions.Replace))]
@@ -664,7 +664,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only=false", null, nameof(CliOptions.ShrinkOnly))]
         [DataRow("--shrink-only", "false", nameof(CliOptions.ShrinkOnly))]
         [DataRow("--replace=false", null, nameof(CliOptions.Replace))]
@@ -694,7 +694,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--replace=false", null)]
         [DataRow("--replace", "false")]
         [DataRow("-r=false", null)]
@@ -728,7 +728,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("photo.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only=maybe", "maybe", "--shrink-only", nameof(CliOptions.ShrinkOnly))]
         [DataRow("--replace=maybe", "maybe", "--replace", nameof(CliOptions.Replace))]
         [DataRow("--replace:maybe", "maybe", "--replace", nameof(CliOptions.Replace))]
@@ -773,7 +773,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--replace=true", "--replace=false")]
         [DataRow("--replace=false", "--replace=false")]
         public void Parse_WithDuplicateExplicitBooleanValues_ReturnsError(string first, string second)
@@ -805,7 +805,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-rmaybe")]
         [DataRow("-?maybe")]
         [DataRow("-r?maybe")]
@@ -819,7 +819,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsFalse(options.ShowHelp);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-d", "--replace=maybe", "-d", "outDir", "src.png")]
         [DataRow("--filename", "--replace=maybe", "--filename=ok", "src.png", null)]
         [DataRow("--filename=", "--replace=maybe", "--filename=ok", "src.png", null)]
@@ -846,7 +846,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--width", "--replace=maybe")]
         [DataRow("--filename", "--replace=maybe")]
         public void Parse_WithMissingOptionArgumentFollowedByInvalidBoolean_ReturnsBothErrorsAndClearsBoolean(
@@ -865,7 +865,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--filename", null)]
         [DataRow("-d", null)]
         [DataRow("--filename=", null)]
@@ -883,7 +883,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("--replace=maybe", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-r?=false", true, false)]
         [DataRow("-r?:false", true, false)]
         [DataRow("-?r=false", false, true)]
@@ -902,7 +902,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-?r=maybe", "maybe", "--replace", null, true)]
         [DataRow("-?r:maybe", "maybe", "--replace", null, true)]
         [DataRow("-r?=maybe", "maybe", "--help", true, false)]
@@ -937,7 +937,7 @@ namespace ImageResizer.Tests.Models
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null, null, false)]
         [DataRow("--help", null, true)]
         [DataRow("-?", null, true)]
@@ -963,7 +963,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null, null, false)]
         [DataRow("--show-config", null, true)]
         [DataRow("--config", null, true)]
@@ -987,7 +987,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual("test.jpg", options.Files.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--help=maybe", "maybe", "--help")]
         [DataRow("-?=maybe", "maybe", "--help")]
         [DataRow("/?=maybe", "maybe", "--help")]
@@ -1013,7 +1013,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsFalse(options.ShowConfig);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-rtrue")]
         [DataRow("-rTRUE")]
         public void Parse_WithAttachedTrueBooleanValue_PreservesCompatibility(string argument)
@@ -1035,7 +1035,7 @@ namespace ImageResizer.Tests.Models
             StringAssert.Contains(options.ParseErrors[0], "-rphoto.jpg");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-d", "-n", "-?r=maybe")]
         [DataRow("--filename", "-d", "-?r=maybe")]
         [DataRow("--filename", "/d", "-?r=maybe")]
@@ -1089,7 +1089,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-d", "-n", "-rphoto.jpg")]
         [DataRow("--filename", "-d", "-rphoto.jpg")]
         [DataRow("--filename", "--filename", "-rphoto.jpg")]
@@ -1119,7 +1119,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-d", "-n", "-rn", "-?r=maybe", "-n", "-?r=maybe")]
         [DataRow("-d", "-n", "-rn", "-rphoto.jpg", "-n", "-rphoto.jpg")]
         [DataRow("--filename", "-d", "-rd", "-?r=maybe", "-?r=maybe", "-d")]
@@ -1150,7 +1150,7 @@ namespace ImageResizer.Tests.Models
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-?r=maybe")]
         [DataRow("-rphoto.jpg")]
         public void Parse_WithNonBooleanOptionFollowedByEmptySeparatedOption_DoesNotConsumeEmptySeparatedOption(string fileNameValue)
@@ -1234,7 +1234,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-=photo.jpg")]
         [DataRow("-:photo.jpg")]
         [DataRow("-=-d")]
@@ -1278,7 +1278,7 @@ namespace ImageResizer.Tests.Models
             Assert.IsNull(options.Replace);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--replace=--bogus", "--bogus", "--replace")]
         [DataRow("-r=-bogus", "-bogus", "--replace")]
         [DataRow("-?r=-bogus", "-bogus", "--replace")]
@@ -1372,7 +1372,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(0, emptyOptions.Files.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-=--replace=maybe")]
         [DataRow("-:--replace=maybe")]
         public void Parse_WithDashSeparatorPrefixedOptionLikeValueAfterGreedyOption_DoesNotReportFalsePositive(string value)
@@ -1404,7 +1404,7 @@ namespace ImageResizer.Tests.Models
             CollectionAssert.Contains(options.Files.ToList(), "photo.jpg");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-r-bogus")]
         [DataRow("-r-d")]
         [DataRow("-r--")]
@@ -1519,7 +1519,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(1, options.ParseErrors.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("NaN")]
         [DataRow("Infinity")]
         [DataRow("-Infinity")]
@@ -1554,7 +1554,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(1, options.ParseErrors.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("en-US")]
         [DataRow("en-HK")]
         public void Parse_WithGroupedDimensionAboveInt32Range_ReturnsError(string cultureName)

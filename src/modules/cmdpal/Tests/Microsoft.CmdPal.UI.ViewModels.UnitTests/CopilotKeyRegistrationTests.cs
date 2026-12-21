@@ -72,7 +72,7 @@ public class CopilotKeyRegistrationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Package.appxmanifest")]
     [DataRow("Package-Dev.appxmanifest")]
     public void Manifest_SingleTapMatchesWindowMessageAndLaunchFallback(string manifestName)

@@ -40,21 +40,20 @@ public partial class BookmarkResolverTests
         File.WriteAllText(Path.Combine(_testDirPath, "app.exe"), "This is a test text file.");
     }
 
-    [ClassCleanup]
-    public static void ClassCleanup()
+    internal static void RemoveTestFiles()
     {
         if (Directory.Exists(_testDirPath))
         {
             Directory.Delete(_testDirPath, true);
         }
 
-        if (File.Exists(Path.Combine(_userHomeDirPath, "file.txt")))
+        if (_userHomeDirPath is not null && File.Exists(Path.Combine(_userHomeDirPath, "file.txt")))
         {
             File.Delete(Path.Combine(_userHomeDirPath, "file.txt"));
         }
     }
 
-    // must be public static to be used as DataTestMethod data source
+    // must be public static to be used as a data source
     public static string FromCase(MethodInfo method, object[] data)
         => data is [PlaceholderClassificationCase c]
             ? c.Name
@@ -69,7 +68,6 @@ public partial class BookmarkResolverTests
         var classification = await resolver.TryClassifyAsync(c.Input, CancellationToken.None);
 
         // Assert
-        Assert.IsNotNull(classification);
         Assert.AreEqual(c.ExpectSuccess, classification.Success, "Success flag mismatch.");
 
         if (c.ExpectSuccess)

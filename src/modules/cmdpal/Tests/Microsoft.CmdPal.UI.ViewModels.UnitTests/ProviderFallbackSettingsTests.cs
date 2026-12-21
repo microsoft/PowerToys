@@ -160,7 +160,7 @@ public partial class ProviderFallbackSettingsTests
         Assert.AreEqual(writesAfterFirstLoad + 1, settingsService.WriteCount);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, true)]
     [DataRow(false, true)]
     [DataRow(true, false)]

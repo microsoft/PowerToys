@@ -28,7 +28,7 @@ namespace ViewModelTests
             // Precondition: GlobalHotkeyConflictManager.Instance is null in unit tests, so
             // PageViewModelBase's constructor does not leave a lingering event subscription
             // when the derived constructor throws.
-            var ex = Assert.ThrowsException<ArgumentNullException>(() =>
+            var ex = Assert.ThrowsExactly<ArgumentNullException>(() =>
             {
                 using var viewModel = new ShortcutConflictViewModel(
                     settingsUtils.Object,

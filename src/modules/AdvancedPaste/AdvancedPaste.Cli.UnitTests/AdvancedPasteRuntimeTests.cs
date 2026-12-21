@@ -122,7 +122,7 @@ public class AdvancedPasteRuntimeTests
         Assert.AreEqual("active", executor.LastPasteFormat?.ProviderId);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("markdown")]
     [DataRow("paste-with-ai")]
     public async Task HtmlOnlyInput_ReachesTextCompatibleExecutor(string action)
@@ -142,7 +142,7 @@ public class AdvancedPasteRuntimeTests
         Assert.IsTrue(executor.LastPasteFormat?.IsEnabled);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("paste-as-png-file", PasteFormats.PasteAsPngFile)]
     [DataRow("paste-as-jpg-file", PasteFormats.PasteAsJpgFile)]
     public async Task ImageFileActions_WithImageInput_ReachExecutor(string action, PasteFormats expectedFormat)
@@ -187,7 +187,7 @@ public class AdvancedPasteRuntimeTests
             },
         };
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void GetProviders_ReportsDefaultAndPolicyWithoutExecutingAI(bool activeProviderSet)
@@ -231,7 +231,7 @@ public class AdvancedPasteRuntimeTests
         Assert.AreEqual(0, runtime.GetProviders().Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("paste-with-ai")]
     [DataRow("fix-spelling-and-grammar")]
     [DataRow(null)]

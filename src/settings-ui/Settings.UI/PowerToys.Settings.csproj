@@ -91,12 +91,9 @@
 		<PackageReference Include="CommunityToolkit.WinUI.Converters" />
 		<PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" />
 		<PackageReference Include="WinUIEx" />
-		<!-- Including MessagePack to force version, since it's used by StreamJsonRpc but contains vulnerabilities. After StreamJsonRpc updates the version of MessagePack, we can upgrade StreamJsonRpc instead. -->
-		<PackageReference Include="MessagePack" />
 		<PackageReference Include="Microsoft.WindowsAppSDK" />
 		<PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
 		<PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" />
-		<PackageReference Include="StreamJsonRpc" />
 		<!-- HACK: Microsoft.Extensions.Hosting is referenced, even if it is not used, to force dll versions to be the same as in other projects. Really only needed since the Experimentation APIs that are added in CI reference some net standard 2.0 assemblies. -->
 		<PackageReference Include="Microsoft.Extensions.Hosting" />
 		<!-- HACK: To make sure the version pulled in by Microsoft.Extensions.Hosting is current. -->
@@ -153,13 +150,6 @@
 	</PropertyGroup>
 
 	<!-- No RID/Platform plumbing needed here. XamlIndexBuilder handles generation after its own Build. -->
-
-	<PropertyGroup>
-		<!-- TODO: fix issues and reenable -->
-		<!-- These are caused by streamjsonrpc dependency on Microsoft.VisualStudio.Threading.Analyzers -->
-		<!-- We might want to add that to the project and fix the issues as well -->
-		<NoWarn>VSTHRD002;VSTHRD110;VSTHRD100;VSTHRD200;VSTHRD101</NoWarn>
-	</PropertyGroup>
 
 	<!-- Include the search index only if generation is enabled and the file exists (prevents accidentally embedding stale indices) -->
 
