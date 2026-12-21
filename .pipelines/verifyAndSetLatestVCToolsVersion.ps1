@@ -26,7 +26,8 @@ If ($Null -Eq (Get-Item $PackageVCToolPath -ErrorAction:Ignore)) {
 
     If ([Version]$LatestVCToolsVersion -Ne $LatestActualVCToolsVersion) {
         Write-Output "VC Tools Mismatch: Directory = $LatestActualVCToolsVersion, Package = $LatestVCToolsVersion"
-        $LatestVCToolsVersion = $LatestActualVCToolsVersion.ToString(3)
+        $fieldCount = if ($LatestActualVCToolsVersion.Build -lt 0) { 2 } else { 3 }
+        $LatestVCToolsVersion = $LatestActualVCToolsVersion.ToString($fieldCount)
     }
 }
 
