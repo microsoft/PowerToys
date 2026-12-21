@@ -260,7 +260,9 @@ function Set-PtInputProfile {
     $loaded = @([PtInputLayout]::LoadedLayouts())
     $expectedHklVal = [Convert]::ToInt64($Klid, 16)
     $isAvailable = ($entries -contains $profileTag) -or
-        (@($loaded | Where-Object { (($_ -band 0xFFFF) -eq $LangId) -and ((($_ -shr 16) -band 0xFFFF) -eq ($expectedHklVal -band 0xFFFF)) }).Count -gt 0)
+        ($expectedHklVal -le 0xFFFF -and @($loaded | Where-Object {
+            (($_ -band 0xFFFF) -eq $LangId) -and ((($_ -shr 16) -band 0xFFFF) -eq $expectedHklVal)
+        }).Count -gt 0)
     if (-not $isAvailable) {
         throw "Requested input profile '$profileTag' is not installed/enabled in User Profile; no installation attempted."
     }

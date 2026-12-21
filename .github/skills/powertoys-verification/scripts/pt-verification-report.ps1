@@ -2071,7 +2071,7 @@ function Import-PtAssertionInventory {
     $assertionIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $items=@(foreach($block in $blocks){
         $trimmed=$block.Trim()
-        $headerMatch=[regex]::Match($trimmed,'\A- \[ \] \*\*([^\r\n]+?)\*\* \[ID: ([^\]]+)\] \[ADMIN: (NO|YES)\](?: \[CLARITY: (CLEAR|REWRITTEN)\])?(?:\n|\z)')
+        $headerMatch=[regex]::Match($trimmed,'\A- \[ \] \*\*([^\r\n]+?)\*\* \[ID: ([^\]]+)\] \[ADMIN: (NO|YES)\](?: \[CLARITY: (CLEAR|REWRITTEN|VAGUE-[A-Z0-9-]+)\])?(?:\n|\z)')
         if(-not $headerMatch.Success){
             $badId=[regex]::Match($trimmed,'\[ID: ([^\]]+)\]').Groups[1].Value
             if($badId -and $trimmed -notmatch '\[ADMIN: (NO|YES)\]'){throw "Missing admin metadata for $badId"}

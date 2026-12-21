@@ -164,8 +164,8 @@ function Wait-PtCondition {
     )
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $result = & $Probe
-        if ($result) { return $result }
+        $ptConditionValue = & $Probe
+        if ($ptConditionValue) { return $ptConditionValue }
         $remaining = $TimeoutSeconds * 1000 - $clock.Elapsed.TotalMilliseconds
         if ($remaining -le 0) { break }
         Start-Sleep -Milliseconds ([int][Math]::Min($PollMilliseconds, $remaining))

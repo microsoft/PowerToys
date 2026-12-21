@@ -54,14 +54,14 @@ function Assert-PtLocalSafePath {
 }
 
 function Write-PtAtomicText {
-    <#.SYNOPSIS Atomically write UTF-8 (no BOM) text via a same-directory temp file and overwrite-move. #>
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Content)
+    <#.SYNOPSIS Publish UTF-8 text by same-directory rename. Use -Create for one-shot receipts. #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Content, [switch]$Create)
     $dir = [IO.Path]::GetDirectoryName($Path)
     if ($dir -and -not [IO.Directory]::Exists($dir)) { [IO.Directory]::CreateDirectory($dir) | Out-Null }
     $tmp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
     try {
         [IO.File]::WriteAllText($tmp, $Content, [Text.UTF8Encoding]::new($false))
-        [IO.File]::Move($tmp, $Path, $true)
+        [IO.File]::Move($tmp, $Path, (-not $Create))
     } finally {
         if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
     }

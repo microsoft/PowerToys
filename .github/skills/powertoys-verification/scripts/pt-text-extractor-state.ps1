@@ -108,9 +108,11 @@ function Test-PtJsonElementEqual {
 }
 
 function Get-PtTextExtractorOwnedState {
-    param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][AllowEmptyString()][string]$PreferredLanguage)
+    param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][AllowEmptyString()][string]$PreferredLanguage,[switch]$AllowUnchanged)
     $current=Get-PtFileSetSnapshot -Path $State.Original.FileState.Path -FileNames @('settings.json') -MaxBytes 1MB
     if($current.FileState.Files.Count -ne 1){throw 'Settings disappeared during the declared UI action.'}
+    if($AllowUnchanged -and $current.FileState.Files[0].Sha256 -cin @(
+        $State.Expected.FileState.Files[0].Sha256,$State.Original.FileState.Files[0].Sha256)){return $current}
     $expected=Get-PtTextExtractorDocument $State.Expected
     $actual=Get-PtTextExtractorDocument $current
     if($actual.version -cnotin @($expected.version,'1.0')){throw 'Unexpected settings version after UI action.'}
@@ -130,10 +132,10 @@ function Get-PtTextExtractorOwnedState {
 }
 
 function Wait-PtTextExtractorOwnedState {
-    param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][AllowEmptyString()][string]$PreferredLanguage)
+    param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][AllowEmptyString()][string]$PreferredLanguage,[switch]$AllowUnchanged)
     $settled=@{Hash='';Since=[Diagnostics.Stopwatch]::StartNew();Snapshot=$null}
     Wait-PtCondition -Description 'declared OCR settings write settled' -TimeoutSeconds 5 -PollMilliseconds 100 -Probe {
-        $current=Get-PtTextExtractorOwnedState -State $State -PreferredLanguage $PreferredLanguage
+        $current=Get-PtTextExtractorOwnedState -State $State -PreferredLanguage $PreferredLanguage -AllowUnchanged:$AllowUnchanged
         $hash=$current.FileState.Files[0].Sha256
         if($hash -cne $settled.Hash){$settled.Hash=$hash;$settled.Since.Restart()}
         if($settled.Since.ElapsedMilliseconds -ge 700){$current}
@@ -157,21 +159,16 @@ function Invoke-PtTextExtractorPreferenceChange {
     if($current.FileState.Files[0].Sha256 -cne $state.Expected.FileState.Files[0].Sha256){throw 'Settings changed outside the transaction; no UI action issued.'}
     $state.Pending=[pscustomobject]@{PreferredLanguage=$PreferredLanguage}
     Write-PtTextExtractorRecovery $RecoveryPath $state
-    $failure=$null
-    try{& $Action @ArgumentList|Out-Null}catch{$failure=$_}
     try{
-        $current=Get-PtFileSetSnapshot -Path $state.Expected.FileState.Path -FileNames @('settings.json') -MaxBytes 1MB
-        if($failure -and $current.FileState.Files[0].Sha256 -ceq $state.Expected.FileState.Files[0].Sha256){
-            $state.Pending=$null
-        }else{
-            $state.Expected=Wait-PtTextExtractorOwnedState -State $state -PreferredLanguage $PreferredLanguage
-            $state.Pending=$null;$state.Phase='Changed'
-        }
+        & $Action @ArgumentList|Out-Null
+        $state.Expected=Wait-PtTextExtractorOwnedState -State $state -PreferredLanguage $PreferredLanguage
+        $state.Pending=$null;$state.Phase='Changed'
         Write-PtTextExtractorRecovery $RecoveryPath $state
     }catch{
-        if($failure){$failure.Exception.Data['PostStateFailure']=$_.Exception.Message}else{$failure=$_}
+        # A dispatched UI write can still arrive after the callback throws.
+        $_.Exception.Data['TextExtractorRecoveryPath']=$RecoveryPath
+        throw
     }
-    if($failure){$failure.Exception.Data['TextExtractorRecoveryPath']=$RecoveryPath;throw $failure}
     [pscustomobject]@{RecoveryPath=$RecoveryPath;ExpectedSha256=$state.Expected.FileState.Files[0].Sha256;Phase=$state.Phase}
 }
 
@@ -179,15 +176,11 @@ function Restore-PtTextExtractorFile {
     param([Parameter(Mandatory)][string]$RecoveryPath)
     $state=Read-PtTextExtractorRecovery $RecoveryPath
     if($state.Pending){
-        $current=Get-PtFileSetSnapshot -Path $state.Expected.FileState.Path -FileNames @('settings.json') -MaxBytes 1MB
-        if($current.FileState.Files[0].Sha256 -cne $state.Expected.FileState.Files[0].Sha256){
-            $state.Expected=Wait-PtTextExtractorOwnedState -State $state -PreferredLanguage $state.Pending.PreferredLanguage
-        }
-        $state.Pending=$null
+        $state.Expected=Wait-PtTextExtractorOwnedState -State $state -PreferredLanguage $state.Pending.PreferredLanguage -AllowUnchanged
         Write-PtTextExtractorRecovery $RecoveryPath $state
     }
     $receipt=Restore-PtFileSetSnapshot -Snapshot $state.Original -ExpectedState $state.Expected -OwnedFileNames @('settings.json') -MaxBytes 1MB
-    $state.Expected=$state.Original;$state.Phase='FileRestored'
+    $state.Pending=$null;$state.Expected=$state.Original;$state.Phase='FileRestored'
     Write-PtTextExtractorRecovery $RecoveryPath $state
     $receipt
 }

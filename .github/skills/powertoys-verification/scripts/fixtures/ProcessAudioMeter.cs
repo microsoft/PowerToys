@@ -132,8 +132,12 @@ public sealed class PtProcessAudioMeter : IDisposable
             {
                 CheckIdentity();
                 float peak = 0;
-                foreach (IntPtr volume in volumes)
+                for (int i = 0; i < managers.Count; i++)
                 {
+                    int before = result.AttributedSamples;
+                    peak = Math.Max(peak, ReadSessions(managers[i]));
+                    if (result.AttributedSamples == before) { continue; }
+                    IntPtr volume = volumes[i];
                     float scalar; int muted;
                     Check(Method<Scalar>(volume, 9)(volume, out scalar));
                     Check(Method<Integer>(volume, 15)(volume, out muted));
@@ -141,7 +145,6 @@ public sealed class PtProcessAudioMeter : IDisposable
                     result.Muted |= muted != 0;
                 }
 
-                foreach (IntPtr manager in managers) { peak = Math.Max(peak, ReadSessions(manager)); }
                 if (result.Polls == 0) { result.InitialPeak = peak; }
                 result.MaxPeak = Math.Max(result.MaxPeak, peak);
                 result.Polls++;

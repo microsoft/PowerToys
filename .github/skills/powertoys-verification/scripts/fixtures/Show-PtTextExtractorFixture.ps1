@@ -7,6 +7,7 @@ param(
     [string]$LanguageSample = ''
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\pt-file-io.ps1"
 if (-not [IO.Path]::IsPathFullyQualified($StateDirectory) -or
     -not (Test-Path -LiteralPath $StateDirectory -PathType Container) -or
     (Test-Path -LiteralPath (Join-Path $StateDirectory 'ready.json'))) {
@@ -54,11 +55,12 @@ $form.Add_Shown({
         $rect = $label.RectangleToScreen($label.ClientRectangle)
         $regions[$label.Name] = @{Left=$rect.Left;Top=$rect.Top;Width=$rect.Width;Height=$rect.Height;Text=$label.Text}
     }
-    @{
+    $ready = @{
         ProcessId=$PID;Hwnd=$form.Handle.ToInt64();Dpi=$form.DeviceDpi;DeviceName=$screen.DeviceName
         Bounds=@{Left=$form.Left;Top=$form.Top;Width=$form.Width;Height=$form.Height}
         Regions=$regions
-    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $StateDirectory 'ready.json')
+    } | ConvertTo-Json -Depth 5
+    Write-PtAtomicText -Path (Join-Path $StateDirectory 'ready.json') -Content $ready -Create
 })
 try { [Windows.Forms.Application]::Run($form) }
 finally { $form.Dispose(); $font.Dispose() }

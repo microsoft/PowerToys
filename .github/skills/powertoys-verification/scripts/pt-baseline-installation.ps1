@@ -266,7 +266,7 @@ function Get-PtBaselineBootState {
 
 function Assert-PtBaselineQuiescent {
     # Do not enumerate titles/command lines or stop processes. The caller owns normal, identity-checked shutdown.
-    $processes = @(Get-Process -Name 'PowerToys*', 'Microsoft.CmdPal*' -ErrorAction SilentlyContinue)
+    $processes = @(Get-Process -Name 'PowerToys*', 'Microsoft.CmdPal*', 'FancyZonesCLI', 'FileLocksmithCLI' -ErrorAction SilentlyContinue)
     if ($processes.Count) { throw "PowerToys/companion processes remain (PIDs: $($processes.Id -join ', ')); refuse installer execution." }
 }
 
@@ -357,14 +357,13 @@ function Invoke-PtBaselineInstaller {
     Save-PtBaselineSession $Session 'InstallerRunning'
     if (-not $process.WaitForExit(600000)) { throw 'Installer is still running; retain recovery and do not launch another installer.' }
     $process.Refresh()
+    $afterBoot = Get-PtBaselineBootState
+    $Session.RebootRequired = $process.ExitCode -in @(3010, 1641) -or $afterBoot.RebootPending
+    $Session.Boot = $afterBoot.Boot
     $Session.Installer.Completed = $true
     $Session.Installer.ExitCode = $process.ExitCode
-    Save-PtBaselineSession $Session 'InstallerCompleted'
-    $afterBoot = Get-PtBaselineBootState
-    if ($process.ExitCode -in @(3010, 1641) -or $afterBoot.RebootPending) {
-        $Session.RebootRequired = $true
-        $Session.Boot = $afterBoot.Boot
-        Save-PtBaselineSession $Session 'RebootRequired'
+    Save-PtBaselineSession $Session $(if ($Session.RebootRequired) { 'RebootRequired' } else { 'InstallerCompleted' })
+    if ($Session.RebootRequired) {
         throw 'Installer requires a reboot; no automatic reboot or further mutation.'
     }
     if ($process.ExitCode -ne 0) { throw "PowerToys $Operation failed: exit $($process.ExitCode)." }

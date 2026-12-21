@@ -118,19 +118,44 @@ function Get-PtRegistrySnapshot {
 
 function Restore-PtRegistrySnapshot {
     <# .SYNOPSIS
-    Restore only captured HKCU values; retain unrelated values and detect key-existence conflicts.
+    Restore only selected HKCU values still at their attributed post-state. Quiesce writers first.
     #>
-    param([Parameter(Mandatory)]$Snapshot)
+    param([Parameter(Mandatory)]$Snapshot, [Parameter(Mandatory)]$ExpectedState)
     if (-not $Snapshot.subKey.Trim('\') -or $Snapshot.subKey.StartsWith('\')) { throw 'Refusing a root registry restore.' }
+    if ($Snapshot.subKey -ine $ExpectedState.subKey -or $Snapshot.values.Count -ne $ExpectedState.values.Count) {
+        throw 'Registry snapshots must select the same key and values.'
+    }
     $current = Get-PtRegistrySnapshot -SubKey $Snapshot.subKey -ValueNames @($Snapshot.values.name)
-    if (($current | ConvertTo-Json -Depth 10 -Compress) -ceq ($Snapshot | ConvertTo-Json -Depth 10 -Compress)) { return $current }
+    if ($current.keyExists -ne $Snapshot.keyExists -and $current.keyExists -ne $ExpectedState.keyExists) {
+        throw 'Registry key existence changed outside the declared operation.'
+    }
+    $changes = @(for ($i = 0; $i -lt $Snapshot.values.Count; $i++) {
+        $value = $Snapshot.values[$i]
+        $expected = $ExpectedState.values[$i]
+        if ($value.name -cne $expected.name) { throw 'Registry snapshots must use the same ordered value names.' }
+        $observed = ConvertTo-Json $current.values[$i] -Depth 10 -Compress
+        if ($observed -ceq (ConvertTo-Json $value -Depth 10 -Compress)) { continue }
+        if ($observed -cne (ConvertTo-Json $expected -Depth 10 -Compress)) {
+            throw "Registry restore conflict for '$($value.name)'; no values written."
+        }
+        $value
+    })
+    if (-not $changes.Count -and $current.keyExists -eq $Snapshot.keyExists) { return $current }
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Snapshot.subKey, $true)
     if ($null -eq $key -and ($Snapshot.keyExists -or @($Snapshot.values | Where-Object exists).Count)) {
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($Snapshot.subKey)
     }
     if ($null -ne $key) {
         try {
-            foreach ($value in $Snapshot.values) {
+            if (-not $Snapshot.keyExists -and ($key.SubKeyCount -or @($key.GetValueNames() | Where-Object { $_ -notin $Snapshot.values.name }).Count)) {
+                throw 'Registry restore conflict: unrelated contents in run-created key.'
+            }
+            foreach ($value in $changes) {
+                $fresh = Get-PtRegistrySnapshot -SubKey $Snapshot.subKey -ValueNames @($value.name)
+                $prior = $current.values | Where-Object name -CEQ $value.name
+                if ((ConvertTo-Json $fresh.values[0] -Depth 10 -Compress) -cne (ConvertTo-Json $prior -Depth 10 -Compress)) {
+                    throw 'Registry value changed after precheck; restoration may be partial.'
+                }
                 if (-not $value.exists) { $key.DeleteValue($value.name, $false); continue }
                 $kind = [Microsoft.Win32.RegistryValueKind]$value.kind
                 $raw = switch ($value.kind) {

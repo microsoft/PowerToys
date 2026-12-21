@@ -343,6 +343,23 @@ function Set-PtFancyZonesBoolean {
     $result
 }
 
+function Get-PtFancyZonesGeneralRollback {
+    param($Context)
+    $original=$Context.OriginalGeneral
+    if(-not $original){return}
+    $settings=Get-PtFancyZonesSnapshotJson $original 'settings.json'
+    if(-not $Context.Host -or $settings.enabled.FancyZones -ne $true){return $original}
+
+    # Leave the off bit in sync with Runner until the Settings toggle starts the host.
+    $settings.enabled.FancyZones=$false
+    $disabled=Get-PtFancyZonesSnapshotJson $Context.ExpectedGeneral 'settings.json'
+    if(-not (Test-PtFancyZonesJsonEqual $settings $disabled)){throw 'Unexpected general settings changes while FancyZones was disabled.'}
+    $copy=ConvertFrom-PtReportJson (ConvertTo-Json $original -Depth 12)
+    $copy.FileState.Files=@($copy.FileState.Files|Where-Object RelativePath -CNE 'settings.json')+
+        @($Context.ExpectedGeneral.FileState.Files|Where-Object RelativePath -CEQ 'settings.json')
+    $copy
+}
+
 function New-PtFancyZonesCleanupPlan {
     param([Parameter(Mandatory)]$Context,[Parameter(Mandatory)][scriptblock]$SetEnabled)
     if(-not [object]::ReferenceEquals($Context,$global:FzCase)){throw 'Cleanup requires the active finite-case context.'}
@@ -402,13 +419,30 @@ function New-PtFancyZonesCleanupPlan {
         @{Id='general-files';Phase='Files';DependsOn=@('host','editor','settings-ui');Arguments=@();Action={
             $context=$global:FzCase
             if($context.OriginalGeneral){
-                $receipt=Restore-PtFileSetSnapshot $context.OriginalGeneral $context.ExpectedGeneral $context.OriginalGeneral.FileNames
+                $baseline=Get-PtFancyZonesGeneralRollback $context
+                $receipt=Restore-PtFileSetSnapshot $baseline $context.ExpectedGeneral $baseline.FileNames
                 if(-not $receipt.SelectedFilesMatchBaseline){throw 'General comparison differs.'}
             }
         };Verify={
             $context=$global:FzCase
             if(-not $context.OriginalGeneral){return $true}
-            (Restore-PtFileSetSnapshot $context.OriginalGeneral $context.OriginalGeneral @()).SelectedFilesMatchBaseline
+            $baseline=Get-PtFancyZonesGeneralRollback $context
+            (Restore-PtFileSetSnapshot $baseline $baseline @()).SelectedFilesMatchBaseline
+        }},
+        @{Id='enablement';Phase='Lifecycle';DependsOn=@('module-files','general-files');Arguments=@($SetEnabled);Action={
+            param($setEnabled)
+            $context=$global:FzCase
+            if($context.Host -and $context.OriginalGeneral -and (Get-PtFancyZonesSnapshotJson $context.OriginalGeneral 'settings.json').enabled.FancyZones -eq $true){
+                try{& $setEnabled $true|Out-Null}
+                finally{if($context.SettingsSnapshot){$context.SettingsRestoration=Restore-PtSettingsUiSnapshot $context.SettingsSnapshot}}
+            }
+        };Verify={
+            $context=$global:FzCase
+            if(-not $context.Host -or -not $context.OriginalGeneral){return $true}
+            $enabled=(Get-PtFancyZonesSnapshotJson $context.OriginalGeneral 'settings.json').enabled.FancyZones
+            $enabled -is [bool] -and @(Get-PtResourceProcessCandidates $context.HostPath).Count -eq [int]$enabled -and
+                (Restore-PtFileSetSnapshot $context.OriginalGeneral $context.OriginalGeneral @()).SelectedFilesMatchBaseline -and
+                (-not $context.OriginalModule -or (Restore-PtFileSetSnapshot $context.OriginalModule $context.OriginalModule @()).SelectedFilesMatchBaseline)
         }},
         @{Id='desktop-input';Phase='Windows';DependsOn=@('task-view','surface','settings-ui');Arguments=@();Action={
             $context=$global:FzCase

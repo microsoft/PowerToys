@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\pt-file-io.ps1"
 if (Test-Path -LiteralPath $OutputFile) { throw 'Fixture identity output must not already exist.' }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [void][Windows.Forms.Application]::SetHighDpiMode([Windows.Forms.HighDpiMode]::PerMonitorV2)
@@ -34,9 +35,10 @@ try {
         $forms += $form
         $form.Show()
     }
-    @($forms | ForEach-Object {
+    $ready = @($forms | ForEach-Object {
         [pscustomobject]@{ Title = $_.Text; Hwnd = $_.Handle.ToInt64(); ProcessId = $PID }
-    }) | ConvertTo-Json | Set-Content -LiteralPath $OutputFile
+    }) | ConvertTo-Json
+    Write-PtAtomicText -Path $OutputFile -Content $ready -Create
     [Windows.Forms.Application]::Run($context)
 }
 finally {

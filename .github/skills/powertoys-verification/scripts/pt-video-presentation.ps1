@@ -99,6 +99,8 @@ function Join-PtVideoPresentation {
     <#
     .SYNOPSIS
     Concatenates compatible presentation segments, validates metadata + full decode, extracts review PNGs, and writes a delivery manifest.
+    .PARAMETER RemoveDerivedSegments
+    Delete only disposable New-PtVideoSegment outputs after successful delivery. Raw inputs are never removed.
     #>
     [CmdletBinding()]
     param(
@@ -109,15 +111,22 @@ function Join-PtVideoPresentation {
         [string]$ManifestPath,
         [string]$FFmpegPath = 'ffmpeg',
         [string]$FFprobePath = 'ffprobe',
-        [switch]$KeepSegments
+        [switch]$KeepSegments,
+        [switch]$RemoveDerivedSegments
     )
     if (-not $Segments.Count) { throw 'At least one segment is required.' }
+    if ($KeepSegments -and $RemoveDerivedSegments) { throw 'Choose only one segment retention option.' }
     $fullOut = [IO.Path]::GetFullPath($OutputPath)
     $outDir = Split-Path -Parent $fullOut
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
     $playlistPath = Join-Path $outDir ("playlist-$([guid]::NewGuid().ToString('N').Substring(0,8)).txt")
-    $segmentFiles = @($Segments | ForEach-Object { if ($_ -is [string]) { [IO.Path]::GetFullPath($_) } else { $_.OutputPath } })
+    $segmentFiles = @($Segments | ForEach-Object { if ($_ -is [string]) { [IO.Path]::GetFullPath($_) } else { [IO.Path]::GetFullPath($_.OutputPath) } })
+    $sourcesToKeep = @($Segments | ForEach-Object { if ($_ -is [string]) { [IO.Path]::GetFullPath($_) } else { [IO.Path]::GetFullPath($_.SourcePath) } })
+    $manifestTarget = if ($ManifestPath) { [IO.Path]::GetFullPath($ManifestPath) } else { Join-Path $outDir 'delivery-manifest.json' }
+    if ($fullOut -in $segmentFiles + $sourcesToKeep -or $manifestTarget -in $segmentFiles + $sourcesToKeep -or $manifestTarget -eq $fullOut) {
+        throw 'Presentation outputs must be distinct from inputs and each other.'
+    }
     $succeeded = $false
     try {
         # Always use `-safe 0` with escaped paths so filenames with spaces or non-ASCII characters work reliably.
@@ -149,7 +158,6 @@ function Join-PtVideoPresentation {
         }
 
         $encoderVer = ((& $FFmpegPath -version) | Select-Object -First 1)
-        $manifestTarget = if ($ManifestPath) { $ManifestPath } else { Join-Path $outDir 'delivery-manifest.json' }
         $sources = @(foreach ($seg in $Segments) {
             if ($seg -is [string]) {
                 [ordered]@{ Segment = (Split-Path -Leaf $seg); Path = $seg; Sha256 = (Get-FileHash -LiteralPath $seg -Algorithm SHA256).Hash }
@@ -186,9 +194,9 @@ function Join-PtVideoPresentation {
         }
     } finally {
         Remove-Item -LiteralPath $playlistPath -Force -ErrorAction SilentlyContinue
-        if ($succeeded -and -not $KeepSegments) {
-            foreach ($sf in $segmentFiles) {
-                if ($sf -ne $fullOut) { Remove-Item -LiteralPath $sf -Force -ErrorAction SilentlyContinue }
+        if ($succeeded -and $RemoveDerivedSegments) {
+            foreach ($sf in ($segmentFiles | Sort-Object -Unique)) {
+                if ($sf -notin $sourcesToKeep) { Remove-Item -LiteralPath $sf -Force -ErrorAction Stop }
             }
         }
     }

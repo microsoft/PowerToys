@@ -477,7 +477,9 @@ prepare labeled segments. Prefer [`pt-video-presentation.ps1`](../scripts/pt-vid
 (`New-PtVideoSegment` / `Join-PtVideoPresentation`), which handles Windows `drawtext` escaping
 (`fontfile='C\:/Windows/Fonts/segoeui.ttf'` and `\:` for literal colons in `text='...'`),
 uniform scaling/cropping, stream-copy concatenation, full decode validation, review PNG
-extraction, and `delivery-manifest.json` SHA-256 provenance. When no local encoder is
+extraction, and `delivery-manifest.json` SHA-256 provenance. Inputs are kept by default.
+Use `-RemoveDerivedSegments` only for disposable `New-PtVideoSegment` outputs, never
+registered evidence. Raw input paths are retained. When no local encoder is
 installed, `winget install --id Gyan.FFmpeg.Essentials --exact` provides a hash-verified
 `ffmpeg`/`ffprobe` build. After making segments with compatible codecs, dimensions, time
 bases and pixel formats, the final assembly can use:

@@ -159,6 +159,7 @@ function Open-PtExplorerContextMenu {
         if (-not $item) { Start-Sleep -Milliseconds 500; continue }
         try { Invoke-PtWinApp -Arguments @('focus',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
         Start-Sleep -Milliseconds 200
+        if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
         [PtCtx]::ShiftF10()
         $menu = $null
         for ($poll = 0; $poll -lt 12 -and -not $menu; $poll++) {
@@ -178,6 +179,7 @@ function Open-PtExplorerContextMenu {
         if ($menu) {
             $names = Get-PtContextMenuItems -MenuHwnd $menu.hwnd
             if ($names -match '^(Open|Cut|Copy|Delete|Rename)$') { return $menu.hwnd }
+            if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
             [PtCtx]::EscKey(); Start-Sleep -Milliseconds 400
         }
         Start-Sleep -Milliseconds 500
@@ -195,6 +197,7 @@ function Open-PtBackgroundContextMenu {
     if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop is locked / no foreground (GetForegroundWindow()=0). Unlock and retry.' }
     for ($try = 1; $try -le $MaxTries; $try++) {
         [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd); Start-Sleep -Milliseconds 400
+        if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
         [PtCtx]::EscKey(); Start-Sleep -Milliseconds 200
         $listSel = try {
             (Invoke-PtWinApp -Arguments @('search','Items View','-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
@@ -204,6 +207,7 @@ function Open-PtBackgroundContextMenu {
             try { Invoke-PtWinApp -Arguments @('focus',$listSel,'-w',"$ExplorerHwnd") | Out-Null } catch { }
             Start-Sleep -Milliseconds 200
         }
+        if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
         [PtCtx]::ShiftF10()
         $menu = $null
         for ($poll = 0; $poll -lt 12 -and -not $menu; $poll++) {
@@ -213,6 +217,7 @@ function Open-PtBackgroundContextMenu {
         if ($menu) {
             $names = Get-PtContextMenuItems -MenuHwnd $menu.hwnd
             if ($names -match '^(View|Sort by|Group by)$') { return $menu.hwnd }
+            if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
             [PtCtx]::EscKey(); Start-Sleep -Milliseconds 400
         }
         Start-Sleep -Milliseconds 500

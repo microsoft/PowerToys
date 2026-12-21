@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$StateDirectory,[switch]$Churn,[switch]$Observation,[string]$InputLanguage)
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\pt-file-io.ps1"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $originalInputLanguage = [Windows.Forms.InputLanguage]::CurrentInputLanguage
 $selectedInputLanguage = $null
@@ -94,13 +95,14 @@ $form.Add_Shown({
     $form.Activate()
     if ($selectedInputLanguage) { [Windows.Forms.InputLanguage]::CurrentInputLanguage = $selectedInputLanguage }
     $edit.Focus()
-    [pscustomobject]@{
+    $ready = [pscustomobject]@{
         hwnd = $form.Handle.ToInt64(); otherHwnd = $other.Handle.ToInt64()
         processId = $PID; stopwatchFrequency = [Diagnostics.Stopwatch]::Frequency
         originalInputLanguage = $originalInputLanguage.Handle.ToInt64()
         inputLanguage = [Windows.Forms.InputLanguage]::CurrentInputLanguage.Handle.ToInt64()
         inputCulture = [Windows.Forms.InputLanguage]::CurrentInputLanguage.Culture.Name
-    } | ConvertTo-Json | Set-Content -LiteralPath "$StateDirectory\ready.json"
+    } | ConvertTo-Json
+    Write-PtAtomicText -Path "$StateDirectory\ready.json" -Content $ready -Create
 })
 try { [Windows.Forms.Application]::Run($form) }
 finally {
