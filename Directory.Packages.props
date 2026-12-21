@@ -99,7 +99,7 @@
     <!-- Must be at least the OpenAI version required by Microsoft.Extensions.AI.OpenAI (which tracks DotNetRuntimePackageVersion); transitive pinning turns a lower pin into an NU1109 restore error. -->
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="ReverseMarkdown" Version="4.1.0" />
-    <PackageVersion Include="ScipBe.Common.Office.OneNote" Version="3.0.1" />
+    <PackageVersion Include="ScipBe.Common.Office.OneNote" Version="3.1.1" />
     <PackageVersion Include="ScreenRecorderLib" Version="6.6.0" />
     <PackageVersion Include="SharpCompress" Version="0.50.12" />
     <PackageVersion Include="Shmuelie.WinRTServer" Version="2.1.1" />
