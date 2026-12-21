@@ -68,6 +68,41 @@ public class IconPathConverterTests
     }
 
     [TestMethod]
+    [DataRow("https://example.com/photo.jpg")]
+    [DataRow("http://example.com/image?id=42")]
+    [DataRow("ms-appx:///Assets/image.png")]
+    public void BitmapUriDecodeSizeDependsOnPlacement(string uri)
+    {
+        using var icon = IconPathConverter.Prepare(uri, null, 64);
+        using var preview = IconPathConverter.Prepare(uri, null, 512, decodeMode: ImageDecodeMode.Preview);
+        using var original = IconPathConverter.Prepare(uri, null, 256, decodeMode: ImageDecodeMode.Original);
+
+        Assert.AreEqual(64, icon.TargetSize);
+        Assert.AreEqual(IconPathConverter.PreparedIconKind.BitmapUri, preview.Kind);
+        Assert.AreEqual(256, preview.TargetSize);
+        Assert.AreEqual(0, original.TargetSize);
+    }
+
+    [TestMethod]
+    public void OriginalDecodeAppliesOnlyToBitmapUris()
+    {
+        using var bitmap = IconPathConverter.Prepare(@"C:\Images\photo.jpg", null, 256, decodeMode: ImageDecodeMode.Original);
+        Assert.AreEqual(IconPathConverter.PreparedIconKind.BitmapUri, bitmap.Kind);
+        Assert.AreEqual(0, bitmap.TargetSize);
+
+        using var svg = IconPathConverter.Prepare("ms-appx:///Assets/icon.svg", null, 256, decodeMode: ImageDecodeMode.Original);
+        Assert.AreEqual(IconPathConverter.PreparedIconKind.SvgUri, svg.Kind);
+        Assert.AreEqual(256, svg.TargetSize);
+
+        using var glyph = IconPathConverter.Prepare("\uE700", null, 256, decodeMode: ImageDecodeMode.Original);
+        Assert.AreEqual(IconPathConverter.PreparedIconKind.Glyph, glyph.Kind);
+        Assert.AreEqual(256, glyph.TargetSize);
+
+        using var previewSvg = IconPathConverter.Prepare("https://example.com/icon.svg", null, 64, decodeMode: ImageDecodeMode.Preview);
+        Assert.AreEqual(64, previewSvg.TargetSize);
+    }
+
+    [TestMethod]
     public void FallbackPreparationPreservesCandidateOrderAndFontSettings()
     {
         using var prepared = IconPathConverter.PrepareFirstAvailable(

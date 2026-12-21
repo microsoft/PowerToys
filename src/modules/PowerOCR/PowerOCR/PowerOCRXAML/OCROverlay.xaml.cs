@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 
+using ManagedCommon;
 using Microsoft.UI.Windowing;
 using PowerOCR.Models;
 using PowerOCR.Services;
@@ -83,6 +84,10 @@ public sealed partial class OCROverlay : WindowEx
     {
         OverlayContent.ShowError(message);
     }
+
+    internal bool IsShowing(DisplayCapture capture) => ReferenceEquals(_capture, capture);
+
+    internal void PlayHaptic(HapticWaveform waveform) => OverlayContent.PlayHaptic(waveform);
 
     /// <summary>
     /// Removes the WinUI host from the desktop before either rendering surface is torn down.

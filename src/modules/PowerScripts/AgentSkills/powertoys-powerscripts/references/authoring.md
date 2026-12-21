@@ -40,7 +40,6 @@ $options = @{
     runtime = 'powershell'
     input = 'text'
     output = 'text'
-    parameters = @()
 } | ConvertTo-Json -Depth 10 -Compress
 $createdJson = $options | & $hostPath template create --configure @rootArgs
 if ($LASTEXITCODE -ne 0) { throw 'Creation failed; inspect stderr.' }
@@ -53,8 +52,10 @@ also gives `guidePath`; the descriptor path is `entryPath + '.tool.json'`.
 Creation neither grants trust nor configures bindings.
 
 Options: `runtime` (`powershell`/`python`), `input`/`output`
-(`none`/`text`/`files`/`image`/`audio`), `fileExtensions`, `minFiles`, `maxFiles`,
-`parameters`. Creation's `maxFiles: 0` omits the schema maximum.
+(`none`/`text`/`files`/`image`/`audio`), `fileExtensions`, `minFiles`, and `maxFiles`.
+Creation's `maxFiles: 0` omits the schema maximum. General templates scaffold only
+primary input and output. If a script needs named options, edit its descriptor and
+implementation after creation.
 
 For a known PowerToys operation, inspect the entries with a `commandId` returned by `template list`
 instead of generating a wrapper script or selecting an executable yourself. For example,
@@ -71,7 +72,7 @@ configured before a hotkey can run silently.
 Editable PowerShell CLI recipes are a different catalogue: use `template cli-list`
 and pass the selected `id` as `cliContent`, not `operation.commandId`.
 
-A parameter entry has `name`, `schema`, and `required`, for example:
+A module CLI template parameter entry has `name`, `schema`, and `required`, for example:
 
 ```json
 {"name":"limit","schema":{"type":"integer","minimum":1,"default":10},"required":true}

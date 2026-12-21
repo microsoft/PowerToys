@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../FileExplorerScriptsPolicy.h"
+
 using namespace Microsoft::WRL;
 using namespace winrt::Windows::Data::Json;
 
@@ -24,28 +26,9 @@ namespace
 {
     HMODULE moduleHandle;
 
-    std::optional<bool> ReadPolicy(const wchar_t* key, const wchar_t* name)
-    {
-        // Match Host's 64-bit machine-before-user policy resolution. Malformed or unreadable values cannot enable the menu.
-        for (const auto hive : { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER })
-        {
-            DWORD value{};
-            DWORD size = sizeof(value);
-            const auto result = RegGetValueW(hive, key, name, RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_DWORD, nullptr, &value, &size);
-            if (result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND)
-            {
-                return result == ERROR_SUCCESS && size == sizeof(value) && value == 1;
-            }
-        }
-        return std::nullopt;
-    }
-
     bool DisabledByPolicy()
     {
-        constexpr auto key = L"Software\\Policies\\PowerToys";
-        const auto module = ReadPolicy(key, L"ConfigureEnabledUtilityPowerScripts");
-        return !(module ? module : ReadPolicy(key, L"ConfigureGlobalUtilityEnabledState")).value_or(true) ||
-               !ReadPolicy(L"Software\\Policies\\PowerToys\\PowerScripts\\Consumers", L"file-explorer").value_or(true);
+        return !explorer_scripts::ModulePolicy().value_or(true) || !explorer_scripts::ConsumerPolicy().value_or(true);
     }
 
     winrt::handle OpenCatalogue(const std::filesystem::path& path)

@@ -63,16 +63,37 @@ internal static class ExplorerSettings
         return (setting.ValueKind == JsonValueKind.Object ? setting.GetProperty("value") : setting).GetBoolean();
     }
 
-    public static bool IsParentEnabled()
+    public static bool IsParentEnabled() => IsParentEnabled(Path.Combine(Path.GetDirectoryName(DirectoryPath)!, "settings.json"));
+
+    public static void EnsureParentEnabled()
     {
-        var path = Path.Combine(Path.GetDirectoryName(DirectoryPath)!, "settings.json");
-        if (!File.Exists(path))
+        if (!IsParentEnabled())
+        {
+            throw new InvalidOperationException("File Explorer Add-ons is disabled.");
+        }
+    }
+
+    internal static bool IsParentEnabled(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            using var document = JsonDocument.Parse(reader.ReadToEnd());
+            return ReadParentEnabled(document.RootElement);
+        }
+        catch (FileNotFoundException)
         {
             return true;
         }
-
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return !document.RootElement.TryGetProperty("enabled", out var enabled) ||
-            !enabled.TryGetProperty("File Explorer Preview", out var value) || value.GetBoolean();
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
     }
+
+    internal static bool ReadParentEnabled(JsonElement root) =>
+        !root.TryGetProperty("enabled", out var enabled) ||
+        ((!enabled.TryGetProperty("File Explorer", out var runner) || runner.GetBoolean()) &&
+         (!enabled.TryGetProperty("File Explorer Preview", out var settings) || settings.GetBoolean()));
 }

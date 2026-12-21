@@ -31,6 +31,7 @@ public class PowerOCRTests : UITestBase
               "shift": true,
               "code": 84
             },
+            "DefaultCaptureMode": 0,
             "PreferredLanguage": ""
           }
         }
@@ -221,6 +222,69 @@ public class PowerOCRTests : UITestBase
         var settings = Microsoft.PowerToys.UITest.Session.FromProcess("PowerToys.Settings");
         Assert.IsTrue(ReadLanguageItems(settings).Count > 0, "Settings should offer OCR languages.");
         KeyboardHelper.SendKeys(Key.Esc);
+    }
+
+    [TestMethod]
+    [TestCategory("PowerOCR Settings")]
+    public void DefaultCaptureModeSettingsTest()
+    {
+        Step("Warming the OCR process with the seeded Normal mode");
+        var overlay = Activate();
+        int warmPid = overlay.ProcessId;
+        AssertCaptureModeToggles(overlay, "Off", "Off", "The seeded Normal mode");
+        SendOverlayKey(overlay, Key.Esc);
+        AssertOverlayClosed();
+
+        Step("Selecting Table in the Settings default capture mode dropdown");
+        Assert.IsTrue(
+            WindowControl.WaitForForeground(new IntPtr(Session.WindowHandle), requiredConsecutiveMatches: 2),
+            $"Settings (HWND {Session.WindowHandle}) should own input before opening the dropdown; foreground: {WindowControl.GetForegroundWindowInfo()}");
+        var combo = Find<ComboBox>(By.AccessibilityId("TextExtractorDefaultCaptureModeComboBox"));
+        combo.Invoke(msPostAction: 0);
+
+        // The items live in a PopupHost window, and By.Name also matches the card description.
+        var settings = Microsoft.PowerToys.UITest.Session.FromProcess("PowerToys.Settings");
+        var table = WaitHelper.WaitForStable(
+            () => settings.FindAll<Element>(By.Name("Table"), 0)
+                .Where(item => item.Name == "Table" && item.ControlType == "ListItem" &&
+                    item.ClassName.EndsWith("ComboBoxItem", StringComparison.Ordinal) &&
+                    item.Width > 0 && item.Height > 0 && item.Displayed)
+                .DistinctBy(item => item.Selector)
+                .ToArray(),
+            items => items is { Length: 1 },
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 2,
+            shouldRetryException: ShellMenu.IsTransientElementException);
+        Assert.IsTrue(
+            table.Succeeded,
+            $"The dropdown should show exactly one 'Table' item; observed {table.LastObservation?.Length ?? 0}, error: {table.LastException?.Message ?? "none"}. Foreground: {WindowControl.GetForegroundWindowInfo()}");
+        table.LastObservation![0].Invoke(msPostAction: 0);
+        Step("Waiting for settings.json to store Table (2)");
+        WaitForSavedCaptureMode(2);
+
+        // Open at once: a UI check here would let the 300 ms debounced reload finish and hide a stale read.
+        overlay = Activate();
+        Assert.AreEqual(warmPid, overlay.ProcessId, "The overlay should open in the same running process, so the fresh read is tested, not a cold start.");
+
+        // The session's toggles are set once before its windows exist, so this wait cannot pick up a later reload.
+        AssertCaptureModeToggles(overlay, "On", "Off", "The first overlay after selecting Table");
+        if (!combo.WaitForValue("Table", timeoutMS: 5_000))
+        {
+            Assert.Fail($"The Settings dropdown should show Table; observed '{combo.SelectedText}'.");
+        }
+
+        Step("Pressing T to turn Table off for this capture only");
+        SendOverlayKey(overlay, Key.T);
+        AssertCaptureModeToggles(overlay, "Off", "Off", "After pressing T");
+        SendOverlayKey(overlay, Key.Esc);
+        AssertOverlayClosed();
+        WaitForSavedCaptureMode(2);
+
+        Step("Opening the next overlay");
+        overlay = Activate();
+        AssertCaptureModeToggles(overlay, "On", "Off", "The next overlay");
+        SendOverlayKey(overlay, Key.Esc);
+        AssertOverlayClosed();
     }
 
     [TestMethod]
@@ -659,6 +723,49 @@ public class PowerOCRTests : UITestBase
     private static void AssertToggleState(Element element, string expected, string message)
     {
         Assert.IsTrue(element.WaitForProperty("ToggleState", expected, 5_000), message);
+    }
+
+    private static void AssertCaptureModeToggles(Session overlay, string table, string singleLine, string when)
+    {
+        foreach (var (id, expected) in new[] { ("TableToggleButton", table), ("SingleLineToggleButton", singleLine) })
+        {
+            var toggle = overlay.Find<Element>(By.AccessibilityId(id));
+            if (!toggle.WaitForProperty("ToggleState", expected, 5_000))
+            {
+                Assert.Fail($"{when}: {id} should be {expected}; observed '{toggle.GetProperty("ToggleState")}'. Foreground: {WindowControl.GetForegroundWindowInfo()}");
+            }
+        }
+    }
+
+    private static void SendOverlayKey(Session overlay, Key key)
+    {
+        var foreground = WaitHelper.WaitForStable(
+            WindowControl.GetForegroundWindowInfo,
+            info => info.ProcessId == overlay.ProcessId,
+            timeoutMS: 5_000,
+            requiredConsecutiveMatches: 2);
+        Assert.IsTrue(foreground.Succeeded, $"Text Extractor (PID {overlay.ProcessId}) should own input before {key}; foreground: {foreground.LastObservation}.");
+        KeyboardHelper.SendKeys(key);
+    }
+
+    private static void WaitForSavedCaptureMode(int expected)
+    {
+        string path = Path.Combine(SettingsConfigHelper.PowerToysSettingsRoot, "TextExtractor", "settings.json");
+
+        // Settings saves in place: share the read, retry a half-written file, and take the first
+        // complete sample, because more samples would only delay the activation that tests R2.
+        var saved = WaitHelper.WaitForStable(
+            () =>
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var settings = JsonDocument.Parse(stream);
+                return (settings.RootElement.GetProperty("properties").TryGetProperty("DefaultCaptureMode", out var mode) &&
+                    mode.ValueKind == JsonValueKind.Number && mode.TryGetInt32(out int value)) ? value : (int?)null;
+            },
+            mode => mode == expected,
+            timeoutMS: 5_000,
+            shouldRetryException: error => error is IOException or JsonException);
+        Assert.IsTrue(saved.Succeeded, $"settings.json should store DefaultCaptureMode as the number {expected}; observed {saved.LastObservation?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no number"}, error: {saved.LastException?.Message ?? "none"}.");
     }
 
     private Session Activate(params Key[] keys)

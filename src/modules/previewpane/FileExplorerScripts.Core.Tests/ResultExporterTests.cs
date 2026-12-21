@@ -144,10 +144,11 @@ public sealed class ResultExporterTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => Export(new PowerScriptTransformResult { Text = "data" }, PowerScriptIO.Text, fixture, token: cancellation.Token));
-        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Export(new PowerScriptTransformResult { ExitCode = 7, StdErr = "diagnostic-" + new string('e', 6000) }, PowerScriptIO.None, fixture));
-        StringAssert.Contains(error.Message, "diagnostic-");
+        var error = await Assert.ThrowsExactlyAsync<ScriptExecutionException>(() => Export(new PowerScriptTransformResult { ExitCode = 7, StdErr = "diagnostic-" + new string('e', 6000) }, PowerScriptIO.None, fixture));
+        StringAssert.Contains(error.Diagnostics, "diagnostic-");
+        Assert.IsFalse(error.ToString().Contains("diagnostic-", StringComparison.Ordinal));
         StringAssert.Contains(error.Message, "exit 7");
-        Assert.IsTrue(error.Message.Length < 2400);
+        Assert.AreEqual(2048, error.Diagnostics.Length);
         Assert.AreEqual(0, Directory.GetFiles(fixture.Destination).Length);
         Assert.AreEqual(0, (await Export(new PowerScriptTransformResult(), PowerScriptIO.None, fixture)).Count);
     }

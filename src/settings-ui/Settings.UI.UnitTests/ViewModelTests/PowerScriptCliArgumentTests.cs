@@ -18,6 +18,16 @@ public class PowerScriptCliArgumentTests
     private static readonly string[] CliModuleIds = { "settings", "awake" };
 
     [TestMethod]
+    [DataRow("Advanced Paste: transform text locally", "Transform text locally")]
+    [DataRow("Advanced Paste: AI: summarize text", "AI: summarize text")]
+    [DataRow("Query: list actions", "Query: list actions")]
+    public void ActionLabelRemovesOnlyTheSelectedModulePrefix(string name, string expected)
+    {
+        var template = new PowerScriptOperationTemplate { Group = "Advanced Paste", Name = name };
+        Assert.AreEqual(expected, template.ActionLabel);
+    }
+
+    [TestMethod]
     public void CliModulesGroupInterleavedActionsWithoutLosingTheirOrder()
     {
         var first = new PowerScriptOperationTemplate { Id = "settings-query", ModuleId = "settings", Group = "Settings" };

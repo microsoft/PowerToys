@@ -29,9 +29,7 @@ public static class ResultExporter
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Succeeded)
         {
-            var diagnostics = result.StdErr ?? string.Empty;
-            diagnostics = diagnostics[..Math.Min(diagnostics.Length, 2048)];
-            throw new InvalidOperationException($"PowerScripts failed (exit {result.ExitCode}). Review the script's trust, policy and runtime in PowerScripts. {diagnostics}");
+            throw new ScriptExecutionException(result.ExitCode, result.StdErr ?? string.Empty);
         }
 
         var selection = inputs.ToArray();

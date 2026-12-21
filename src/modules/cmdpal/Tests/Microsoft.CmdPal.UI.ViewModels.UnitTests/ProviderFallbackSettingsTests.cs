@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,9 +49,9 @@ public partial class ProviderFallbackSettingsTests
     }
 
     [TestMethod]
-    [DataRow(FallbackId, true)]
-    [DataRow(PowerScriptsFallbackId, false)]
-    public async Task LoadTopLevelCommands_BuiltInResultsFallback_UsesPerIdGroupingDefault(string fallbackId, bool includeInGlobalResults)
+    [DataRow(FallbackId)]
+    [DataRow(PowerScriptsFallbackId)]
+    public async Task LoadTopLevelCommands_BuiltInResultsFallback_UsesResultHandlerGroupingDefault(string fallbackId)
     {
         var settingsService = new FakeSettingsService();
         await using var services = CreateServices(settingsService);
@@ -62,10 +61,10 @@ public partial class ProviderFallbackSettingsTests
 
         var fallbackSettings = settingsService.Settings.ProviderSettings[ProviderId].FallbackCommands[fallbackId];
         Assert.IsTrue(fallbackSettings.IsEnabled);
-        Assert.AreEqual(includeInGlobalResults, fallbackSettings.IncludeInGlobalResults);
+        Assert.IsFalse(fallbackSettings.IncludeInGlobalResults);
         Assert.IsTrue(wrapper.FallbackItems[0].HasFallbackQueryHandler);
-        Assert.AreEqual(includeInGlobalResults, wrapper.FallbackItems[0].IncludeInGlobalResults);
-        Assert.AreEqual(includeInGlobalResults, settingsService.Settings.GetGlobalFallbacks().Contains(fallbackId));
+        Assert.IsFalse(wrapper.FallbackItems[0].IncludeInGlobalResults);
+        CollectionAssert.DoesNotContain(settingsService.Settings.GetGlobalFallbacks(), fallbackId);
     }
 
     [TestMethod]

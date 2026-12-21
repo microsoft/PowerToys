@@ -4474,6 +4474,22 @@ Activate by holding the key for the character you want to add an accent to, then
   <data name="TextExtractor_Languages.Header" xml:space="preserve">
     <value>Preferred language</value>
   </data>
+  <data name="TextExtractor_DefaultCaptureMode.Header" xml:space="preserve">
+    <value>Default capture mode</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode.Description" xml:space="preserve">
+    <value>Sets the default format for text from a selected region. Press S or T to temporarily toggle single line or table for the current capture.</value>
+    <comment>S and T are keyboard keys. Do not localize them.</comment>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_SingleLine.Content" xml:space="preserve">
+    <value>Single line</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_Table.Content" xml:space="preserve">
+    <value>Table</value>
+  </data>
   <data name="Alternate_OOBE_AlwaysOnTop_Description.Text" xml:space="preserve">
     <value>Pin a window so that:</value>
   </data>
@@ -7410,32 +7426,6 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_TemplateMaximumFiles.Header" xml:space="preserve"><value>Maximum input files (required; 0 means unlimited)</value></data>
   <data name="PowerScripts_TemplateInvalidFileCount" xml:space="preserve"><value>Enter a whole-number file count. The minimum must be at least 1; maximum 0 means unlimited.</value></data>
   <data name="PowerScripts_TemplateFolderFailed" xml:space="preserve"><value>The script was created, but its folder could not be opened.</value></data>
-  <data name="PowerScripts_TemplateParameters.Text" xml:space="preserve"><value>Parameters</value></data>
-  <data name="PowerScripts_TemplateParametersHelp.Text" xml:space="preserve"><value>Add named options for consumers to collect when running your script. Choose a type, optional choices and defaults. Names must start with a letter and use only letters, digits or underscores.</value></data>
-  <data name="PowerScripts_TemplateParameterAdd.Content" xml:space="preserve"><value>Add parameter</value></data>
-  <data name="PowerScripts_TemplateParameterRemove.Content" xml:space="preserve"><value>Remove parameter</value></data>
-  <data name="PowerScripts_TemplateParameterName.Header" xml:space="preserve"><value>Name (required)</value></data>
-  <data name="PowerScripts_TemplateParameterHeader" xml:space="preserve"><value>Parameter</value></data>
-  <data name="PowerScripts_TemplateParameterType.Header" xml:space="preserve"><value>Type (required)</value></data>
-  <data name="PowerScripts_TemplateParameterType.PlaceholderText" xml:space="preserve"><value>Choose a type</value></data>
-  <data name="PowerScripts_TemplateParameterString.Content" xml:space="preserve"><value>String</value></data>
-  <data name="PowerScripts_TemplateParameterInteger.Content" xml:space="preserve"><value>Integer</value></data>
-  <data name="PowerScripts_TemplateParameterBoolean.Content" xml:space="preserve"><value>Boolean</value></data>
-  <data name="PowerScripts_TemplateParameterFile.Content" xml:space="preserve"><value>File path</value></data>
-  <data name="PowerScripts_TemplateParameterTitle.Header" xml:space="preserve"><value>Display name (optional)</value></data>
-  <data name="PowerScripts_TemplateParameterDescription.Header" xml:space="preserve"><value>Description (optional)</value></data>
-  <data name="PowerScripts_TemplateParameterRequired.Content" xml:space="preserve"><value>Required</value></data>
-  <data name="PowerScripts_TemplateParameterEnum.Header" xml:space="preserve"><value>Allowed values (enum, optional)</value></data>
-  <data name="PowerScripts_TemplateParameterEnumHelp.Text" xml:space="preserve"><value>One value per line. Leave blank to accept any string. A default must match one of these values exactly.</value></data>
-  <data name="PowerScripts_TemplateParameterMinimum.Header" xml:space="preserve"><value>Minimum (optional)</value></data>
-  <data name="PowerScripts_TemplateParameterMaximum.Header" xml:space="preserve"><value>Maximum (optional)</value></data>
-  <data name="PowerScripts_TemplateParameterExtensions.Header" xml:space="preserve"><value>Allowed file extensions (optional; for example .txt, .json)</value></data>
-  <data name="PowerScripts_TemplateParameterHasDefault.Content" xml:space="preserve"><value>Provide a default value (optional)</value></data>
-  <data name="PowerScripts_TemplateParameterDefaultHelp.Text" xml:space="preserve"><value>A required parameter without a default must be provided when running the script. File paths normally come from a file picker. An optional parameter without a default can be omitted.</value></data>
-  <data name="PowerScripts_TemplateParameterDefault.Header" xml:space="preserve"><value>Default value</value></data>
-  <data name="PowerScripts_TemplateParameterBooleanDefault.Header" xml:space="preserve"><value>Default value</value></data>
-  <data name="PowerScripts_TemplateParameterBooleanDefault.OnContent" xml:space="preserve"><value>True</value></data>
-  <data name="PowerScripts_TemplateParameterBooleanDefault.OffContent" xml:space="preserve"><value>False</value></data>
   <data name="PowerScripts_TemplateParameterInvalidInteger" xml:space="preserve"><value>Enter a 32-bit whole number for parameter '{0}'.</value></data>
   <data name="PowerScripts_PythonEnvironmentGroup.Header" xml:space="preserve">
     <value>Python environment</value>

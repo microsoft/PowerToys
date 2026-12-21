@@ -17,6 +17,35 @@ namespace BugReportToolUnitTests
     TEST_CLASS (ReportSanitizerTests)
     {
     public:
+        TEST_METHOD (CopiesOtherDiagnosticsWithoutOpeningPowerScriptsData)
+        {
+            TemporaryDirectory temporary;
+            const auto settings = temporary.path / L"settings";
+            const auto report = temporary.path / L"report";
+            const auto lock = settings / L"PowerScripts/linux-session/session.lock";
+            Write(lock, "");
+            Write(settings / L"PowerScripts/scripts/test.ps1", "private script");
+            Write(settings / L"File Explorer/powerscripts/Requests/test.json", "private selection");
+            Write(settings / L"File Explorer/settings.json", "preview settings");
+            Write(settings / L"Other/logs/test.log", "diagnostic");
+            const auto handle = CreateFileW(lock.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+            try
+            {
+                ReportSanitizer::CopyReportableSettings(settings, report);
+            }
+            catch (...)
+            {
+                CloseHandle(handle);
+                throw;
+            }
+            CloseHandle(handle);
+            Assert::IsFalse(std::filesystem::exists(report / L"PowerScripts"));
+            Assert::IsFalse(std::filesystem::exists(report / L"File Explorer/PowerScripts"));
+            AssertTextEquals("preview settings", Read(report / L"File Explorer/settings.json"));
+            AssertTextEquals("diagnostic", Read(report / L"Other/logs/test.log"));
+        }
+
         TEST_METHOD (SanitizesCurrentAndLegacySettings)
         {
             AssertTextEquals(

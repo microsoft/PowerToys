@@ -49,7 +49,7 @@ public sealed partial class App : Application, IDisposable
         }
 
         Logger.InitializeLogger("\\File Explorer\\PowerScripts\\Logs");
-        UnhandledException += (_, e) => Logger.LogError("Unhandled Explorer PowerScripts exception.", e.Exception);
+        UnhandledException += (_, e) => LogFailure(e.Exception);
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -66,18 +66,7 @@ public sealed partial class App : Application, IDisposable
                 using var lifetime = new CatalogueLifetime(int.Parse(arguments[2], CultureInfo.InvariantCulture));
                 using var stopping = lifetime.Token.Register(() => _shutdown.Cancel());
                 lifetime.Token.ThrowIfCancellationRequested();
-                try
-                {
-                    using var warmup = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-                    warmup.CancelAfter(TimeSpan.FromSeconds(10));
-                    await _client.ListAsync(warmup.Token);
-                }
-                catch (Exception exception) when (exception is IOException or InvalidOperationException or Win32Exception or System.Text.Json.JsonException or OperationCanceledException)
-                {
-                    Logger.LogError("Unable to prewarm the Explorer PowerScripts Host. Catalogue refresh will report its current availability.", exception);
-                }
-
-                await CatalogueWorker.RunAsync(int.Parse(arguments[2], CultureInfo.InvariantCulture), lifetime.Token);
+                await CatalogueWorker.RunAsync(int.Parse(arguments[2], CultureInfo.InvariantCulture), _client, lifetime.Token);
             }
             else if (arguments.Length == 3 && arguments[1] == "--request")
             {
@@ -94,15 +83,8 @@ public sealed partial class App : Application, IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or Win32Exception or System.Text.Json.JsonException or COMException or NotSupportedException)
         {
-            Logger.LogError("Explorer PowerScript could not complete.", exception);
-            if (watching)
-            {
-                if (MessageBoxW(IntPtr.Zero, exception.Message, Strings.Get("Failed"), 0x10) == 0)
-                {
-                    Logger.LogError("Unable to display the Explorer PowerScripts error.");
-                }
-            }
-            else
+            LogFailure(exception);
+            if (!watching)
             {
                 _window?.Close();
                 _window = null;
@@ -156,7 +138,7 @@ public sealed partial class App : Application, IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or Win32Exception or System.Text.Json.JsonException or COMException or NotSupportedException)
         {
-            Logger.LogError("Explorer PowerScript could not complete.", exception);
+            LogFailure(exception);
             if (!_shutdown.IsCancellationRequested)
             {
                 _window?.Close();
@@ -179,6 +161,13 @@ public sealed partial class App : Application, IDisposable
         }
     }
 
+    private void LogFailure(Exception exception)
+    {
+        Logger.LogError(exception is ScriptExecutionException failure
+            ? $"Explorer PowerScript failed at {_lastStage} (exit {failure.ExitCode})."
+            : $"Explorer PowerScript failed at {_lastStage} ({exception.GetType().Name}).");
+    }
+
     private async Task RunRequestAsync(InvocationRequest request)
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -187,10 +176,7 @@ public sealed partial class App : Application, IDisposable
             throw new InvalidOperationException("Run PowerScripts from a non-elevated File Explorer window.");
         }
 
-        if (!ExplorerSettings.IsParentEnabled())
-        {
-            throw new InvalidOperationException("File Explorer Add-ons is disabled.");
-        }
+        ExplorerSettings.EnsureParentEnabled();
 
         var service = new ExplorerScriptService(_client);
         using var discoveryTimeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
@@ -275,6 +261,8 @@ public sealed partial class App : Application, IDisposable
         System.Collections.Generic.IReadOnlyList<string> outputs;
         try
         {
+            // Settings may have changed while the parameter or destination picker was open.
+            ExplorerSettings.EnsureParentEnabled();
             outputs = await service.ExecuteAsync(script, request.Files, parameters, destination, progress, cancellation.Token);
         }
         catch (OperationCanceledException exception)
@@ -306,7 +294,7 @@ public sealed partial class App : Application, IDisposable
         }
         catch (Exception exception) when (exception is COMException or InvalidOperationException or ArgumentException)
         {
-            Logger.LogError("The PowerScript completed, but its notification failed.", exception);
+            Logger.LogError($"The PowerScript completed, but its notification failed ({exception.GetType().Name}).");
             if (MessageBoxW(IntPtr.Zero, Strings.Get("NotificationFailed") + Environment.NewLine + destination, Strings.Get("Completed"), 0x40) == 0)
             {
                 Logger.LogError("Unable to display the completed PowerScript notification warning.");

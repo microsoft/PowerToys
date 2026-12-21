@@ -1336,117 +1336,6 @@ Once ready, ask what I want to automate and use the skill to help author and val
   <data name="PowerScripts_NewScript_Unsandboxed.Text" xml:space="preserve">
     <value>Runs outside the sandbox, with your permissions.</value>
   </data>
-  <data name="PowerScripts_NewScript_ParametersHeading.Text" xml:space="preserve">
-    <value>Parameters</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParametersHint.Text" xml:space="preserve">
-    <value>Options people set before it runs, like a size or a folder</value>
-  </data>
-  <data name="PowerScripts_NewScript_Add.Text" xml:space="preserve">
-    <value>Add</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Add text parameter</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddTextLabel.Text" xml:space="preserve">
-    <value>Text</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeSegText.Content" xml:space="preserve">
-    <value>Text</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddNumber.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Add number parameter</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddNumberLabel.Text" xml:space="preserve">
-    <value>Number</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeSegNumber.Content" xml:space="preserve">
-    <value>Number</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddBoolean.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Add on/off parameter</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddBooleanLabel.Text" xml:space="preserve">
-    <value>On/off</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeSegBoolean.Content" xml:space="preserve">
-    <value>On/off</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddFile.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Add file parameter</value>
-  </data>
-  <data name="PowerScripts_NewScript_AddFileLabel.Text" xml:space="preserve">
-    <value>File</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeSegFile.Content" xml:space="preserve">
-    <value>File</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamType.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Type</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamName.Header" xml:space="preserve">
-    <value>Name</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamName.PlaceholderText" xml:space="preserve">
-    <value>What your code calls it, like Size</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamTitle.Header" xml:space="preserve">
-    <value>Display name</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamTitle.PlaceholderText" xml:space="preserve">
-    <value>What people see, like Image size</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamDescription.Header" xml:space="preserve">
-    <value>Description</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamDescription.PlaceholderText" xml:space="preserve">
-    <value>Shown under it when it runs</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamRequired.Content" xml:space="preserve">
-    <value>Required</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamRequiredHint.Text" xml:space="preserve">
-    <value>It won't run until this is filled in</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamChoices.Header" xml:space="preserve">
-    <value>Choices</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamChoices.PlaceholderText" xml:space="preserve">
-    <value>One per line. Leave empty to allow any text.</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamMinimum.Header" xml:space="preserve">
-    <value>Minimum</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamMinimum.PlaceholderText" xml:space="preserve">
-    <value>None</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamMaximum.Header" xml:space="preserve">
-    <value>Maximum</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamMaximum.PlaceholderText" xml:space="preserve">
-    <value>None</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamLimitsHint.Text" xml:space="preserve">
-    <value>Leave either empty for no limit</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamFileTypes.Header" xml:space="preserve">
-    <value>File types</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamFileTypes.PlaceholderText" xml:space="preserve">
-    <value>.txt, .json</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamSetDefault.Content" xml:space="preserve">
-    <value>Set a default</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamSetDefaultHint.Text" xml:space="preserve">
-    <value>Filled in ahead of time. People can change it.</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamDefault.Header" xml:space="preserve">
-    <value>Default</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParamRemove.Text" xml:space="preserve">
-    <value>Remove</value>
-  </data>
   <data name="PowerScripts_NewScript_OptionsHeading.Text" xml:space="preserve">
     <value>Options</value>
   </data>
@@ -1651,57 +1540,6 @@ Once ready, ask what I want to automate and use the skill to help author and val
   <data name="PowerScripts_NewScript_InputFillsMany" xml:space="preserve">
     <value>Fills the {0} options.</value>
   </data>
-  <data name="PowerScripts_NewScript_ParameterUntitled" xml:space="preserve">
-    <value>Untitled</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterListOf" xml:space="preserve">
-    <value>List of {0}</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterRequired" xml:space="preserve">
-    <value>Required</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterOptional" xml:space="preserve">
-    <value>Optional</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterDefaultOn" xml:space="preserve">
-    <value>Default on</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterDefaultOff" xml:space="preserve">
-    <value>Default off</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterDefault" xml:space="preserve">
-    <value>Default {0}</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeText" xml:space="preserve">
-    <value>Text</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeNumber" xml:space="preserve">
-    <value>Number</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeBoolean" xml:space="preserve">
-    <value>On/off</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeFile" xml:space="preserve">
-    <value>File</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypePick" xml:space="preserve">
-    <value>Pick a type</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeTextHelp" xml:space="preserve">
-    <value>Any text. Add choices to make it a list.</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeNumberHelp" xml:space="preserve">
-    <value>A whole number. Set limits if you need them.</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeBooleanHelp" xml:space="preserve">
-    <value>A switch that's on or off.</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeFileHelp" xml:space="preserve">
-    <value>A file people pick.</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypePickHelp" xml:space="preserve">
-    <value>Pick the kind of value it takes.</value>
-  </data>
   <data name="PowerScripts_NewScript_OptionUsesText" xml:space="preserve">
     <value>Uses the text it takes</value>
   </data>
@@ -1713,12 +1551,6 @@ Once ready, ask what I want to automate and use the skill to help author and val
   </data>
   <data name="PowerScripts_NewScript_IconName" xml:space="preserve">
     <value>Icon, {0}</value>
-  </data>
-  <data name="PowerScripts_NewScript_ParameterNameInvalid" xml:space="preserve">
-    <value>Start with a letter; use letters, digits or underscores. Names must be unique.</value>
-  </data>
-  <data name="PowerScripts_NewScript_TypeRequired" xml:space="preserve">
-    <value>Choose a type.</value>
   </data>
   <data name="PowerScripts_NewScript_ExtensionsInvalid" xml:space="preserve">
     <value>Use extensions like .txt or *.png, separated by commas.</value>

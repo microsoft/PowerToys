@@ -147,6 +147,7 @@ public class ScriptTemplateTests
                 Assert.AreNotEqual(first.EntryPath, second.EntryPath);
                 Assert.IsTrue(File.ReadAllText(first.GuidePath).Contains("MXC", StringComparison.Ordinal));
                 var manifest = ToolDescriptorParser.TryParseFile(first.EntryPath + ".tool.json")!;
+                Assert.AreEqual(0, manifest.Parameters.Count);
                 Assert.AreEqual(0, ManifestValidator.Validate(manifest, string.Empty).Count);
                 Assert.IsTrue(File.ReadAllText(first.EntryPath).Contains("OutputEncoding", StringComparison.Ordinal));
             }
@@ -218,7 +219,7 @@ public class ScriptTemplateTests
 
     [DataTestMethod]
     [DynamicData(nameof(ConfiguredCombinations), DynamicDataSourceType.Method)]
-    public void ConfiguredCreationMatchesSelectedContractWithoutPolicyChanges(string runtime, string input, string output, bool withParameters)
+    public void ConfiguredCreationMatchesSelectedContractWithoutPolicyChanges(string runtime, string input, string output)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-configured-" + Guid.NewGuid().ToString("N"));
         try
@@ -231,12 +232,12 @@ public class ScriptTemplateTests
                 input,
                 output,
                 MinFiles: input == "files" ? 2 : 1,
-                MaxFiles: input == "files" ? 5 : 0,
-                Parameters: withParameters ? ExampleParameters() : null);
+                MaxFiles: input == "files" ? 5 : 0);
             var created = ScriptTemplates.Create(root, options);
             var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
             Assert.AreEqual(0, ManifestValidator.Validate(manifest, string.Empty).Count);
             Assert.AreEqual("My script", manifest.Name);
+            Assert.AreEqual(0, manifest.Parameters.Count);
             Assert.AreEqual(options.Description, manifest.Description);
             Assert.IsNull(manifest.Icon);
             Assert.IsFalse(File.Exists(Path.Combine(Path.GetDirectoryName(created.EntryPath)!, "icon.ico")));
@@ -283,10 +284,7 @@ public class ScriptTemplateTests
             {
                 foreach (var output in shapes)
                 {
-                    foreach (var withParameters in new[] { false, true })
-                    {
-                        yield return new object[] { runtime, input, output, withParameters };
-                    }
+                    yield return new object[] { runtime, input, output };
                 }
             }
         }
@@ -339,59 +337,8 @@ public class ScriptTemplateTests
     }
 
     [DataTestMethod]
-    [DataRow("powershell")]
-    [DataRow("python")]
-    public void ParameterExamplesUseNativeBindingsOrTypedPythonComments(string runtime)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "ps-parameter-comments-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var parameters = new[]
-            {
-                new ScriptTemplateParameter("class", new() { Type = "integer", Default = JsonSerializer.SerializeToElement(3) }),
-                new ScriptTemplateParameter("enabled", new() { Type = "boolean", Default = JsonSerializer.SerializeToElement(false) }),
-                new ScriptTemplateParameter("label", new() { Type = "string", Default = JsonSerializer.SerializeToElement("example") }),
-                new ScriptTemplateParameter("optional", new() { Type = "string" }),
-            };
-            var created = ScriptTemplates.Create(root, new("Parameters", Runtime: runtime, Parameters: parameters));
-            var script = File.ReadAllText(created.EntryPath);
-            if (runtime == "python")
-            {
-                StringAssert.Contains(script, "# Retrieve parameters; edit their definitions in script.py.tool.json.");
-                foreach (var parameter in parameters)
-                {
-                    StringAssert.Contains(script, $"# parameter_{parameter.Name} contains parameter \"{parameter.Name}\" ({parameter.Schema.Type}).");
-                }
-            }
-            else
-            {
-                var start = script.IndexOf("param(", StringComparison.Ordinal);
-                var end = script.IndexOf("\n)", start, StringComparison.Ordinal);
-                Assert.IsFalse(script[start..end].Contains('#'));
-                StringAssert.Contains(script, "[int]$class");
-                StringAssert.Contains(script, "[bool]$enabled");
-                StringAssert.Contains(script, "[string]$label");
-            }
-
-            var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
-            manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
-            var result = ExecuteExample(manifest, new PythonTransformInput());
-            Assert.AreEqual(0, result.ExitCode, result.StdErr);
-            StringAssert.Contains(result.StdErr, "\"class\":");
-            Assert.IsFalse(result.StdErr.Contains("\"optional\":", StringComparison.Ordinal));
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
-        }
-    }
-
-    [DataTestMethod]
     [DynamicData(nameof(ConfiguredCombinations), DynamicDataSourceType.Method)]
-    public void GeneratedExamplesExecuteWithUsefulResults(string runtime, string input, string output, bool withParameters)
+    public void GeneratedExamplesExecuteWithUsefulResults(string runtime, string input, string output)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-execution-" + Guid.NewGuid().ToString("N"));
         List<string>? outputPaths = null;
@@ -399,7 +346,7 @@ public class ScriptTemplateTests
         {
             var created = ScriptTemplates.Create(
                 root,
-                new("Example", Runtime: runtime, Input: input, Output: output, Parameters: withParameters ? ExampleParameters() : null));
+                new("Example", Runtime: runtime, Input: input, Output: output));
             var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
             manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
             var selected = Path.Combine(root, "\u6587\u4ef6 one.txt");
@@ -419,18 +366,6 @@ public class ScriptTemplateTests
             var result = ExecuteExample(manifest, request);
             outputPaths = result.FilePaths;
             Assert.AreEqual(0, result.ExitCode, result.StdErr);
-            if (withParameters)
-            {
-                var summary = result.StdErr.Split('\n').First(line => line.StartsWith("Parameters: ", StringComparison.Ordinal));
-                using var answers = JsonDocument.Parse(summary["Parameters: ".Length..]);
-                Assert.AreEqual(0, answers.RootElement.GetProperty("count").GetInt32());
-                Assert.IsFalse(answers.RootElement.GetProperty("enabled").GetBoolean());
-                Assert.AreEqual("short", answers.RootElement.GetProperty("mode").GetString());
-                Assert.AreEqual(string.Empty, answers.RootElement.GetProperty("empty").GetString());
-                Assert.AreEqual("$(throw 'must remain data') \u4e16\u754c", answers.RootElement.GetProperty("label").GetString());
-                Assert.IsFalse(answers.RootElement.TryGetProperty("omitted", out _));
-            }
-
             if (output == "none")
             {
                 Assert.IsNull(result.Text);
@@ -466,11 +401,7 @@ public class ScriptTemplateTests
 
                 if (input == "text")
                 {
-                    StringAssert.StartsWith(content, output == "text" ? text.ToUpperInvariant() : text);
-                    if (!withParameters)
-                    {
-                        Assert.AreEqual(output == "text" ? text.ToUpperInvariant() : text, content.TrimEnd('\r', '\n'));
-                    }
+                    Assert.AreEqual(output == "text" ? text.ToUpperInvariant() : text, content.TrimEnd('\r', '\n'));
                 }
                 else if (input == "files")
                 {
@@ -487,8 +418,6 @@ public class ScriptTemplateTests
                 {
                     StringAssert.StartsWith(content, "Hello from your new PowerScript.");
                 }
-
-                Assert.AreEqual(withParameters, content.Contains("Parameters: ", StringComparison.Ordinal));
             }
             else
             {
@@ -530,27 +459,26 @@ public class ScriptTemplateTests
     [DataRow("powershell", "audio")]
     [DataRow("python", "image")]
     [DataRow("python", "audio")]
-    public void GeneratedMediaDependsOnInputAndTypedAnswers(string runtime, string output)
+    public void GeneratedMediaDependsOnInput(string runtime, string output)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-influence-" + Guid.NewGuid().ToString("N"));
         try
         {
             var created = ScriptTemplates.Create(
                 root,
-                new("Example", Runtime: runtime, Input: "text", Output: output, Parameters: new[] { new ScriptTemplateParameter("label", new() { Type = "string" }) }));
+                new("Example", Runtime: runtime, Input: "text", Output: output));
             var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
             manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
-            string Run(string text, string label)
+            string Run(string text)
             {
-                var result = ExecuteExample(manifest, new() { Text = text, Params = new() { ["label"] = label } });
+                var result = ExecuteExample(manifest, new() { Text = text });
                 Assert.AreEqual(0, result.ExitCode, result.StdErr);
                 return (output == "image" ? result.Image!.Value : result.Audio!.Value).GetProperty("data").GetString()!;
             }
 
-            var first = Run("alpha", "first");
-            Assert.AreEqual(first, Run("alpha", "first"));
-            Assert.AreNotEqual(first, Run("beta", "first"));
-            Assert.AreNotEqual(first, Run("alpha", "second"));
+            var first = Run("alpha");
+            Assert.AreEqual(first, Run("alpha"));
+            Assert.AreNotEqual(first, Run("beta"));
         }
         finally
         {
@@ -560,16 +488,6 @@ public class ScriptTemplateTests
             }
         }
     }
-
-    private static ScriptTemplateParameter[] ExampleParameters() => new[]
-    {
-        new ScriptTemplateParameter("count", new() { Type = "integer", Default = JsonSerializer.SerializeToElement(0) }, Required: true),
-        new ScriptTemplateParameter("enabled", new() { Type = "boolean", Default = JsonSerializer.SerializeToElement(false) }),
-        new ScriptTemplateParameter("label", new() { Type = "string", Default = JsonSerializer.SerializeToElement("$(throw 'must remain data') \u4e16\u754c") }),
-        new ScriptTemplateParameter("mode", new() { Type = "string", Enum = new() { "short", "full" }, Default = JsonSerializer.SerializeToElement("short") }),
-        new ScriptTemplateParameter("empty", new() { Type = "string", Default = JsonSerializer.SerializeToElement(string.Empty) }),
-        new ScriptTemplateParameter("omitted", new() { Type = "string" }),
-    };
 
     private static PythonTransformResult ExecuteExample(PowerScriptManifest manifest, PythonTransformInput input)
     {
@@ -721,86 +639,35 @@ public class ScriptTemplateTests
     }
 
     [TestMethod]
-    [DataRow("powershell")]
-    [DataRow("python")]
-    public void ConfiguredParametersPreserveTypesChoicesDefaultsAndRequiredFlags(string runtime)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "ps-template-parameters-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var parameters = new[]
-            {
-                new ScriptTemplateParameter("count", new() { Type = "integer", Minimum = 0, Maximum = 4, Default = JsonSerializer.SerializeToElement(0) }, Required: true),
-                new ScriptTemplateParameter("enabled", new() { Type = "boolean", Default = JsonSerializer.SerializeToElement(false) }),
-                new ScriptTemplateParameter("mode", new() { Type = "string", Title = "Mode", Description = "Output style", Enum = new() { "short", "full" }, Default = JsonSerializer.SerializeToElement("short") }),
-                new ScriptTemplateParameter("label", new() { Type = "string", Default = JsonSerializer.SerializeToElement(string.Empty) }),
-                new ScriptTemplateParameter("source", new() { Type = "string", Format = "file-path" }, FileExtensions: "TXT;*.json"),
-            };
-            var created = ScriptTemplates.Create(root, new("Typed options", Runtime: runtime, Parameters: parameters));
-            var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
-            var input = PythonTransformInput.Parse(manifest, "{}").CreateRequest(manifest);
-            Assert.AreEqual(0, input["parameters"]!["count"]!.GetValue<int>());
-            Assert.IsFalse(input["parameters"]!["enabled"]!.GetValue<bool>());
-            Assert.AreEqual(string.Empty, input["parameters"]!["label"]!.GetValue<string>());
-            Assert.AreEqual("short", input["parameters"]!["mode"]!.GetValue<string>());
-            Assert.AreEqual(5, manifest.Parameters.Count);
-            Assert.IsTrue(manifest.Parameters.Single(p => p.Name == "count").IsRequired);
-            Assert.AreEqual("Mode", manifest.Parameters.Single(p => p.Name == "mode").Label);
-            CollectionAssert.Contains(manifest.Capabilities, "fileRead");
-            var extensions = manifest.InputSchema.Properties!["parameters"].Properties!["source"].PowerScript!.Extensions;
-            CollectionAssert.AreEqual((string[])[".txt", ".json"], extensions!);
-            if (runtime == "powershell")
-            {
-                var code = File.ReadAllText(created.EntryPath);
-                StringAssert.Contains(code, "[int]$count");
-                StringAssert.Contains(code, "[bool]$enabled");
-                StringAssert.Contains(code, "[string]$mode");
-            }
-            else
-            {
-                StringAssert.Contains(File.ReadAllText(created.EntryPath), "parameters = request['parameters']");
-            }
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
-        }
-    }
-
-    [TestMethod]
     [DataRow("")]
     [DataRow("bad-name")]
     [DataRow("x);throw 'injected';#")]
     [DataRow("PID")]
     [DataRow("ErrorActionPreference")]
-    public void UnsafeParameterNamesNeverPublishPackages(string name)
+    public void UnsafeCliParameterNamesNeverPublishPackages(string name)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-parameter-invalid-" + Guid.NewGuid().ToString("N"));
         Assert.ThrowsException<ArgumentException>(
             () => ScriptTemplates.Create(
             root,
-            new("Invalid", Parameters: new[] { new ScriptTemplateParameter(name, new() { Type = "string" }) })));
+            new("Invalid", CliContent: "fancyzones", Parameters: new[] { new ScriptTemplateParameter(name, new() { Type = "string" }) })));
         Assert.IsFalse(Directory.Exists(root));
     }
 
     [TestMethod]
     [DataRow("duplicate")]
-    [DataRow("primary")]
     [DataRow("enum-default")]
     [DataRow("typed-default")]
     [DataRow("bounds")]
-    public void InvalidParameterContractsNeverPublishPackages(string failure)
+    public void InvalidCliParameterContractsNeverPublishPackages(string failure)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-contract-invalid-" + Guid.NewGuid().ToString("N"));
         var schema = new JsonSchemaProperty { Type = "string" };
-        var parameters = new List<ScriptTemplateParameter> { new(failure == "primary" ? "Text" : "mode", schema) };
+        var parameters = new List<ScriptTemplateParameter> { new("mode", schema) };
         if (failure == "duplicate")
         {
             parameters.Add(new("MODE", new() { Type = "string" }));
-            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Invalid", Parameters: parameters)));
+            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
         }
         else
         {
@@ -821,37 +688,29 @@ public class ScriptTemplateTests
                 schema.Maximum = 1;
             }
 
-            Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", Input: "text", Parameters: parameters)));
+            Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
         }
 
         Assert.IsFalse(Directory.Exists(root));
     }
 
     [TestMethod]
-    public void GeneratedPowerShellBindsParametersWithoutEmbeddingDefaultValuesAsCode()
+    [DataRow(null)]
+    [DataRow("greeting")]
+    [DataRow("image-echo")]
+    public void GeneralCreationRejectsCustomParametersBeforePublishing(string? id)
     {
-        var root = Path.Combine(Path.GetTempPath(), "ps-template-bindings-" + Guid.NewGuid().ToString("N"));
-        const string literal = "$(throw 'must remain data')";
-        try
+        var root = Path.Combine(Path.GetTempPath(), "ps-template-options-" + Guid.NewGuid().ToString("N"));
+        var options = new ScriptTemplateOptions("Example", Parameters: [new("count", new() { Type = "integer" })]);
+        if (id is null)
         {
-            var created = ScriptTemplates.Create(
-                root,
-                new("Bindings", Parameters: new[] { new ScriptTemplateParameter("content", new() { Type = "string", Default = JsonSerializer.SerializeToElement(literal) }), new ScriptTemplateParameter("count", new() { Type = "integer", Default = JsonSerializer.SerializeToElement(0) }), new ScriptTemplateParameter("enabled", new() { Type = "boolean", Default = JsonSerializer.SerializeToElement(false) }), }));
-            var code = File.ReadAllText(created.EntryPath);
-            Assert.IsFalse(code.Contains(literal, StringComparison.Ordinal));
-            File.WriteAllText(created.EntryPath, code.Replace("Write-Output $__powerscriptContent", "Write-Output ($content + '|' + $count.GetType().Name + '|' + $enabled.GetType().Name)", StringComparison.Ordinal));
-            var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
-            manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
-            var result = new ScriptExecutor(new MxcSettings { Enabled = false, RiskAccepted = true }).Execute(manifest);
-            Assert.AreEqual(0, result.ExitCode, result.StdErr);
-            Assert.AreEqual(literal + "|Int32|Boolean", result.StdOut.Trim());
+            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, options));
         }
-        finally
+        else
         {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
+            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(id, root, options));
         }
+
+        Assert.IsFalse(Directory.Exists(root));
     }
 }

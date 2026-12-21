@@ -1,0 +1,12 @@
+<desktopflyouts:DesktopFlyout
+    x:Class="Microsoft.PowerToys.QuickAccess.Flyout.QuickAccessFlyout"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:desktopflyouts="using:DesktopFlyouts"
+    Width="400"
+    ActivationMode="Activate">
+
+    <desktopflyouts:DesktopFlyoutIsland Height="516">
+        <Frame x:Name="ContentFrame" Loaded="ContentFrame_Loaded" />
+    </desktopflyouts:DesktopFlyoutIsland>
+</desktopflyouts:DesktopFlyout>

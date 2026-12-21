@@ -67,8 +67,8 @@ internal static class Program
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or COMException or System.ComponentModel.Win32Exception)
         {
             Logger.InitializeLogger("\\File Explorer\\PowerScripts\\Logs");
-            Logger.LogError("Unable to start or redirect Explorer PowerScripts.", exception);
-            if (MessageBoxW(IntPtr.Zero, exception.Message, Strings.Get("Failed"), 0x10) == 0)
+            Logger.LogError($"Unable to start or redirect Explorer PowerScripts ({exception.GetType().Name}).");
+            if (!(arguments.Length == 2 && arguments[0] == "--watch") && MessageBoxW(IntPtr.Zero, exception.Message, Strings.Get("Failed"), 0x10) == 0)
             {
                 Logger.LogError("Unable to display the Explorer PowerScripts startup failure.");
             }

@@ -18,7 +18,7 @@ public static partial class ScriptTemplates
 
     public static IReadOnlyList<ScriptTemplate> All { get; } = Array.AsReadOnly(new[]
     {
-        new ScriptTemplate("greeting", "Greeting with parameters", "No primary input → text. Learn identity, typed parameters, defaults and discovery. Runs with all MXC restrictions enabled."),
+        new ScriptTemplate("greeting", "Return a greeting", "No input → text. Return a greeting without reading files or accessing the network."),
         new ScriptTemplate("report", "Create a text file", "No primary input → files. Learn file output, UTF-8 and fileWrite capabilities. Writes only to the isolated temporary workspace; no policy relaxation."),
         new ScriptTemplate("file-info", "Describe selected files", "Files → text. Choose which file extensions to accept and return each selected file's name and size. No policy relaxation.", AcceptsFiles: true),
         new ScriptTemplate("image-echo", "Pass through an image", "Image → image. Learn MIME types and base64 media without temporary input files. No codec dependencies or policy relaxation."),
@@ -58,6 +58,7 @@ public static partial class ScriptTemplates
 
         var template = All.SingleOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal))
             ?? throw new ArgumentException("Unknown script template.", nameof(id));
+        RejectGeneralTemplateParameters(options);
         if (id is "image-echo" or "audio-echo" or "video-info")
         {
             var shape = id == "image-echo" ? "image" : id == "audio-echo" ? "audio" : "files";
@@ -67,14 +68,8 @@ public static partial class ScriptTemplates
                 id == "video-info" ? options?.FileExtensions ?? ".mp4,.webm,.mov,.mkv" : options?.FileExtensions,
                 Input: shape,
                 Output: id == "video-info" ? "text" : shape,
-                Parameters: options?.Parameters,
                 IconPreset: options?.IconPreset,
                 IconSource: options?.IconSource));
-        }
-
-        if (options?.Parameters is { Count: > 0 })
-        {
-            throw new ArgumentException("Custom parameters require configured creation; this educational template already defines its own arguments.", nameof(options));
         }
 
         var descriptor = JsonNode.Parse(ReadAsset(template.Id, "script.ps1.tool.json"))!.AsObject();
@@ -99,6 +94,14 @@ public static partial class ScriptTemplates
             template.Id,
             options?.IconPreset,
             options?.IconSource);
+    }
+
+    private static void RejectGeneralTemplateParameters(ScriptTemplateOptions? options)
+    {
+        if (options?.Parameters is { Count: > 0 })
+        {
+            throw new ArgumentException("Only PowerToys module CLI templates accept parameter definitions during creation.", nameof(options));
+        }
     }
 
     private static CreatedScriptTemplate CreatePackage(

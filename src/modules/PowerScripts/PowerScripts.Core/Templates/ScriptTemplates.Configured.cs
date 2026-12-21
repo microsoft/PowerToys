@@ -44,6 +44,11 @@ public static partial class ScriptTemplates
             return CreateOperation(scriptsRoot, options);
         }
 
+        if (options.CliContent is null)
+        {
+            RejectGeneralTemplateParameters(options);
+        }
+
         if (options.Runtime is not ("powershell" or "python") ||
             options.Input is not ("none" or "text" or "files" or "image" or "audio") ||
             options.Output is not ("none" or "text" or "files" or "image" or "audio"))
@@ -73,7 +78,7 @@ public static partial class ScriptTemplates
                 capabilities.Add(capability);
             }
         }
-        else if (options.Input == "files" || options.Parameters?.Any(parameter => parameter?.Schema?.IsFileParameter == true) == true)
+        else if (options.Input == "files")
         {
             capabilities.Add("fileRead");
         }
@@ -84,7 +89,11 @@ public static partial class ScriptTemplates
         }
 
         var inputSchema = CreateSchema(options.Input, options);
-        AddParameters(inputSchema, options.Parameters);
+        if (options.CliContent is not null)
+        {
+            AddParameters(inputSchema, options.Parameters);
+        }
+
         var descriptor = new JsonObject
         {
             ["inputSchema"] = inputSchema,
@@ -231,7 +240,6 @@ public static partial class ScriptTemplates
 
     private static string CreatePowerShell(ScriptTemplateOptions options)
     {
-        var bindings = new List<string>();
         var primary = options.Input switch
         {
             "text" => "[string]$Text = ''",
@@ -240,19 +248,7 @@ public static partial class ScriptTemplates
             "audio" => "[object]$Audio",
             _ => null,
         };
-        if (primary is not null)
-        {
-            bindings.Add(primary);
-        }
-
-        foreach (var parameter in options.Parameters ?? Array.Empty<ScriptTemplateParameter>())
-        {
-            var type = parameter.Schema.Type switch { "integer" => "int", "boolean" => "bool", _ => "string" };
-            bindings.Add($"[{type}]${parameter.Name}");
-        }
-
-        var declaration = bindings.Count == 0 ? string.Empty :
-            "param(\n    " + string.Join(",\n    ", bindings) + "\n)\n";
+        var declaration = primary is null ? string.Empty : $"param(\n    {primary}\n)\n";
         var retrieval = options.Input switch
         {
             "files" => """
@@ -319,25 +315,6 @@ public static partial class ScriptTemplates
             "image" or "audio" => CreatePowerShellMedia(options.Output),
             _ => """[Console]::Error.WriteLine("Completed input inspection.`n" + $__powerscriptContent)""",
         };
-        var parameters = string.Empty;
-        var parameterSummary = string.Empty;
-        if (options.Parameters is { Count: > 0 })
-        {
-            var assignments = string.Join(
-                Environment.NewLine,
-                options.Parameters.Select(parameter => $"if ($PSBoundParameters.ContainsKey('{parameter.Name}')) {{ $__powerscriptOptions['{parameter.Name}'] = ${parameter.Name} }}"));
-            parameters = $$"""
-                $__powerscriptOptions = [ordered]@{}
-                {{assignments}}
-                """;
-            parameterSummary = """
-                $__powerscriptOptionSummary = 'Parameters: ' + (ConvertTo-Json -InputObject $__powerscriptOptions -Depth 4 -Compress)
-                $__powerscriptContent += "`n" + $__powerscriptOptionSummary
-                # Diagnostics go to stderr; stdout is reserved for the result.
-                [Console]::Error.WriteLine($__powerscriptOptionSummary)
-                """;
-        }
-
         return $"""
             # Edit the sibling script.ps1.tool.json to change the contract; see README.md.
             # Example: {DescribeExample(options)}
@@ -345,11 +322,9 @@ public static partial class ScriptTemplates
             [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
             $ErrorActionPreference = 'Stop'
             {retrieval}
-            {parameters}
 
             # Example processing; replace with your own task.
             {input}
-            {parameterSummary}
 
             {DescribeOutputContract(options)}
             {output}
@@ -411,18 +386,6 @@ public static partial class ScriptTemplates
             "image" or "audio" => CreatePythonMedia(options.Output),
             _ => """print('Completed input inspection.\n' + content, file=sys.stderr)""",
         };
-        var parameters = options.Parameters is { Count: > 0 } ? $$"""
-            # Retrieve parameters; edit their definitions in script.py.tool.json.
-            parameters = request['parameters']
-            {{string.Join(Environment.NewLine, options.Parameters.Select(parameter =>
-                $"# parameter_{parameter.Name} contains parameter \"{parameter.Name}\" ({parameter.Schema.Type}).\nparameter_{parameter.Name} = parameters.get('{parameter.Name}')"))}}
-            """ : string.Empty;
-        var parameterSummary = options.Parameters is { Count: > 0 } ? """
-            option_summary = 'Parameters: ' + json.dumps(parameters, ensure_ascii=False)
-            content += '\n' + option_summary
-            # Diagnostics go to stderr; stdout is reserved for the result.
-            print(option_summary, file=sys.stderr)
-            """ : string.Empty;
         var imports = new List<string> { "import json", "import sys" };
         if (options.Input == "files")
         {
@@ -441,18 +404,16 @@ public static partial class ScriptTemplates
         }
 
         return $"""
-            # Edit script.py.tool.json to change the input, options or output contract.
+            # Edit script.py.tool.json to change the input or output contract.
             # Example: {DescribeExample(options)}
             {string.Join(Environment.NewLine, imports)}
 
             # Retrieve the Host request into request.
             request = json.load(sys.stdin)
             {retrieval}
-            {parameters}
 
             # Example processing; replace with your own task.
             {input}
-            {parameterSummary}
 
             {DescribeOutputContract(options)}
             {output}
@@ -516,33 +477,13 @@ public static partial class ScriptTemplates
         For no primary input, the example starts from a greeting. File input uses names and sizes,
         not file contents. Inline media summaries include a digest of the original bytes.
         Visual fingerprints and notification tones are diagnostic examples, not OCR, transcription,
-        speech synthesis, or transcoding. Their appearance or pitch is derived from the input
-        summary and supplied parameters.
+        speech synthesis, or transcoding. Their appearance or pitch is derived from the input summary.
         Matching media is returned byte-for-byte; exporting media preserves its format and bytes.
-
-        With no parameters, no questions are asked. With parameters, the example reads the typed
-        answers, includes them in text/report/fingerprint/tone output, and writes them to stderr.
-        Media round trips and exports keep the original bytes; their answers are demonstrated
-        in stderr only. Parameter names do not imply actions (for example, `count` does not
-        automatically repeat work). Replace the marked example task with your own logic.
-        Optional answers without defaults may be absent: check `$PSBoundParameters.ContainsKey("name")`
-        in PowerShell or `"name" in parameters` in Python before using them.
-        Required answers without defaults must be provided before execution.
-        Do not use passwords or other secrets as demonstration parameters.
 
         ## Schemas
 
         Both `inputSchema` and `outputSchema` are required closed JSON Schema objects.
         Declare one required primary field: `text`, `files`, `image`, or `audio`, or neither for no primary data.
-        Add named options in `inputSchema.properties.parameters`, an object with its own `properties`,
-        `required` list and `additionalProperties: false`. Supported options are string, integer and boolean.
-        String options support `enum`, `minLength`, `maxLength` and `pattern`; integers support
-        `minimum` and `maximum`. Defaults are applied by PowerScripts. `format: "file-path"` enables a picker.
-        Parameters selected during creation are already declared in the descriptor and PowerShell `param(...)`.
-        In Python, read them from `parameters` using their exact names, for example `parameters.get("count")`.
-        Parameter names start with a letter, contain only letters, digits or underscores, and are unique
-        ignoring case. PowerShell automatic variable names and the active primary input name are reserved.
-        Defaults and enum values remain data in the descriptor, never executable script text.
         Use `minItems` / `maxItems` on a files array and `x-powerscript.extensions` on its string `items`.
         Omit `maxItems` for no limit. Restrictions are enforced on invocation and output, not just discovery.
         Unsupported schema keywords are rejected rather than silently ignored.
@@ -550,12 +491,11 @@ public static partial class ScriptTemplates
         ## Script arguments and results
 
         Runtime is inferred from `.ps1` or `.py`; there is no entry function setting.
-        PowerShell uses native `param(...)`: `$Text` or `$Files` for primary input, plus named options.
+        PowerShell uses native `param(...)`: `$Text` or `$Files` for text or file input.
         `POWERSCRIPTS_FILES` contains the complete newline-separated selection.
         Python executes top-level statements and reads the complete request with `json.load(sys.stdin)`.
-        Use `request["files"]`, `request["text"]` and `request["parameters"]` as declared.
+        Use `request["files"]` or `request["text"]` as declared.
         For exactly one file, the template extracts `$Files[0]` or `request["files"][0]` for you.
-        Parameters retain JSON boolean and integer types; Python does not receive keyword arguments.
         Text output is literal stdout. File output is a JSON object `{"files": ["absolute path"]}`.
         No-output scripts emit no result; send diagnostics to stderr.
         Image/audio values contain `mimeType` and base64 `data`, never a file path.

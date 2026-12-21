@@ -12,6 +12,8 @@
 
 #define DEFAULT_FLAGS 0
 
+constexpr HRESULT PowerRenameInvalidRegularExpression = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x201);
+
 class CPowerRenameRegEx : public IPowerRenameRegEx
 {
 public:
@@ -35,6 +37,7 @@ public:
     IFACEMETHODIMP ResetMetadata();
     IFACEMETHODIMP GetMetadataType(_Out_ PowerRenameLib::MetadataType* metadataType);
     IFACEMETHODIMP Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, unsigned long& enumIndex);
+    IFACEMETHODIMP GetSearchTermValid(_Out_ bool* valid);
     
     // Get current metadata type based on flags
     PowerRenameLib::MetadataType GetMetadataType() const;
@@ -51,6 +54,7 @@ protected:
     void _OnFileTimeChanged();
     void _OnMetadataChanged();
     HRESULT _OnEnumerateOrRandomizeItemsChanged();
+    void _ValidateSearchTerm();
     PowerRenameLib::MetadataType _GetMetadataTypeFromFlags() const;
 
     size_t _Find(std::wstring data, std::wstring toSearch, bool caseInsensitive, size_t pos);
@@ -58,6 +62,7 @@ protected:
     bool _useBoostLib = false;
     DWORD m_flags = DEFAULT_FLAGS;
     PWSTR m_searchTerm = nullptr;
+    bool m_searchTermValid = true;
     PWSTR m_replaceTerm = nullptr;
     std::wstring m_RawReplaceTerm; 
 

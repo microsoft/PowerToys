@@ -12,6 +12,8 @@ namespace ReportSanitizer
 {
     inline constexpr std::size_t MaxRegexFileSize = 1024 * 1024;
 
+    void CopyReportableSettings(const std::filesystem::path& settingsDirectory, const std::filesystem::path& reportDirectory);
+
     // If a failed staging file or folder cannot be deleted, throw to stop report creation.
     std::vector<std::filesystem::path> Sanitize(const std::filesystem::path& reportDirectory);
 }

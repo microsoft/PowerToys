@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <thread>
 
 namespace
 {
@@ -84,6 +85,7 @@ namespace
 #undef RegGetValueW
 #undef GetFileAttributesW
 #undef SHGetKnownFolderPath
+#include "../powerpreview/ExplorerIntegration.h"
 
 namespace
 {
@@ -118,6 +120,93 @@ namespace
 
         std::filesystem::path root;
     };
+
+    void VerifyIntegrationLifetime(const std::filesystem::path& root)
+    {
+        const auto general = root / L"settings.json";
+        const auto module = root / L"PowerScripts";
+        const auto config = module / L"config.json";
+        std::ofstream(general) << R"({"enabled":{"PowerScripts":true}})";
+
+        wil::unique_event stop{ wil::EventOptions::ManualReset };
+        wil::unique_event enabled{ wil::EventOptions::None }, disabled{ wil::EventOptions::None };
+        std::exception_ptr failure;
+        std::thread watcher([&] {
+            try
+            {
+                winrt::init_apartment();
+                auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
+                explorer_scripts::WatchIntegration(root, stop.get(), [&](bool active) {
+                    (active ? enabled : disabled).SetEvent();
+                });
+            }
+            catch (...)
+            {
+                failure = std::current_exception();
+            }
+        });
+        auto finish = wil::scope_exit([&] {
+            stop.SetEvent();
+            watcher.join();
+        });
+        const auto await = [](const auto& event) {
+            if (WaitForSingleObject(event.get(), 5000) != WAIT_OBJECT_0)
+            {
+                throw std::runtime_error("Missed Explorer integration state transition.");
+            }
+        };
+        await(disabled);
+        std::filesystem::create_directory(module);
+        std::ofstream(config) << R"({"consumers":{"file-explorer":true}})";
+        await(enabled);
+        disabled.ResetEvent();
+        wil::unique_hfile lockedGeneral{ CreateFileW(general.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        winrt::check_bool(static_cast<bool>(lockedGeneral));
+        if (explorer_scripts::RefreshIntegration(root, [](bool) { throw std::runtime_error("An unreadable setting must neither start nor stop the worker."); }))
+        {
+            throw std::runtime_error("An unreadable setting must schedule a retry.");
+        }
+        std::ofstream(config.wstring() + L".tmp") << R"({"consumers":{"file-explorer":false}})";
+        winrt::check_bool(ReplaceFileW(config.c_str(), (config.wstring() + L".tmp").c_str(), nullptr, 0, nullptr, nullptr));
+        await(disabled);
+        lockedGeneral.reset();
+        enabled.ResetEvent();
+        std::ofstream(config) << R"({"consumers":{"file-explorer":true}})";
+        await(enabled);
+        disabled.ResetEvent();
+        wil::unique_hfile lockedConfig{ CreateFileW(config.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        winrt::check_bool(static_cast<bool>(lockedConfig));
+        std::ofstream(general) << R"({"enabled":{"PowerScripts":false}})";
+        await(disabled);
+        stop.SetEvent();
+        watcher.join();
+        finish.release();
+        lockedConfig.reset();
+        if (failure)
+        {
+            std::rethrow_exception(failure);
+        }
+        modulePolicy = 1;
+        consumerPolicy = 1;
+        if (explorer_scripts::ReadEnabled(root) != true)
+        {
+            throw std::runtime_error("Enabled policy must override disabled module preference.");
+        }
+        consumerPolicy = 0;
+        if (explorer_scripts::ReadEnabled(root) != false)
+        {
+            throw std::runtime_error("Disabled Explorer policy must override opt-in.");
+        }
+        consumerPolicy = 1;
+        std::ofstream(general) << R"({"enabled":{"File Explorer":false,"File Explorer Preview":true}})";
+        if (explorer_scripts::ReadEnabled(root) != false)
+        {
+            throw std::runtime_error("A forced consumer policy must not override its disabled parent.");
+        }
+        modulePolicy.reset();
+        consumerPolicy.reset();
+        std::wcout << L"PASS live Explorer opt-in, opt-out, module disable and policy precedence\n";
+    }
 
     void VerifyCacheSharing()
     {
@@ -433,6 +522,7 @@ int wmain(int argc, wchar_t** argv)
         if (isolated)
         {
             fixture = std::make_unique<CatalogueFixture>();
+            VerifyIntegrationLifetime(fixture->root);
             VerifyCacheSharing();
             VerifySelectionContract(fixture->root);
         }

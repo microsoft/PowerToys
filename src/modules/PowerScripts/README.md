@@ -301,28 +301,9 @@ entry. The Script details command bar includes **Run** for an installed script.
 
 The creation page generates editable packages for all 50 PowerShell/Python runtime/input/output
 combinations. Creation never runs code, grants trust, or changes isolation.
-Add named parameters with string, integer, boolean, or file-path types, display
-names/descriptions, required flags and typed defaults. Strings optionally declare
-enum choices (one per line); integers support optional minimum/maximum bounds;
-file parameters support extension filters. Parameters become the closed
-`inputSchema.properties.parameters` object and matching PowerShell arguments;
-Python accesses them through `parameters`. Defaults remain descriptor data.
-Names must start with a letter, contain only letters/digits/underscores, be unique
-ignoring case, and avoid PowerShell automatic variables and the active primary name.
-For CLI creation, add `parameters` entries such as
-`{"name":"count","schema":{"type":"integer","minimum":1,"default":2},"required":true}`
-to the configuration request. File-path entries can also specify `fileExtensions`.
-Choose **Create Script** to start with a blank contract. Enter your own details and
-explicitly choose the runtime, input/output types, and each parameter's name and type.
-For file input, also enter the minimum and maximum file counts. The same generator is ready for a future sentence-based
-creation UI: input maps to `input`, questions to the `parameters` list (empty
-means "ask nothing"), result to `output`, and runtime to `runtime`.
-The form keeps the existing single-column layout and parameter expanders.
-Defaults are optional: a required parameter without a default must be supplied
-at invocation, while an optional parameter without a default may be omitted.
-An explicit default can be an empty string, zero, or false; it is not the same
-as an omitted default. Auxiliary file paths are collected by the consumer, through a picker or
-an existing-file path field such as Command Palette's.
+General PowerShell and Python templates use only the selected primary input and output.
+For file input you can also set extension filters and file counts. To add named options to an
+existing script, edit its descriptor and implementation; see the schema documentation above.
 The form's maximum-file value 0 means unlimited and generates an *omitted*
 `maxItems`; it is not serialized as `maxItems: 0`.
 The CLI equivalent is `template create --configure`, reading creation options
@@ -340,18 +321,12 @@ Each educational selection generates a runnable example and a README explaining 
 | Image | Inspect MIME/size/digest | MIME/size/SHA-256 report | Export original image | Unchanged image | Image-digest tone WAV |
 | Audio | Inspect MIME/size/digest | MIME/size/SHA-256 report | Export original audio | Audio-digest fingerprint PNG | Unchanged audio |
 
-This matrix works in both runtimes, with or without typed questions: 100
-representative combinations. Python uses only its standard library; PowerShell
+This matrix covers all 50 combinations in the two runtimes. Python uses only its standard library; PowerShell
 uses built-in Windows/.NET APIs. Visual fingerprints are 64 x 64 PNGs and tones
 are quiet, 0.25-second PCM WAVs. These are input-driven diagnostic examples,
 **not** OCR, transcription, speech synthesis, or transcoding.
 No-result examples perform input inspection and write diagnostics to stderr,
 not stdout or a persistent log. They do not modify selected files.
-Parameters are read as typed values and included in reports, fingerprints,
-tones and stderr. Media round trips/exports preserve the original bytes and
-demonstrate parameters in stderr only. Arbitrary names do not invent behavior:
-authors replace the marked task with their own logic. Omitted optional answers
-stay absent, while false, zero and empty-string defaults retain their meaning.
 Generated output files use the temporary workspace, never the source package.
 
 The catalogue supports name search, sorting, and independent input/output filters.

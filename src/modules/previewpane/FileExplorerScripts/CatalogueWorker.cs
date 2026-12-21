@@ -17,7 +17,7 @@ namespace FileExplorerScripts;
 
 internal static class CatalogueWorker
 {
-    public static async Task RunAsync(int runnerId, CancellationToken cancellationToken)
+    public static async Task RunAsync(int runnerId, PowerScriptsClient client, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var singleton = new Mutex(false, @"Local\PowerToys.FileExplorerScripts.Catalogue." + runnerId, out var created);
@@ -29,18 +29,23 @@ internal static class CatalogueWorker
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await ShellRegistration.RegisterAsync();
-            cancellationToken.ThrowIfCancellationRequested();
-            using var client = new PowerScriptsClient("file-explorer", reuseHost: true);
             var defaultIconPath = Path.Combine(AppContext.BaseDirectory, "PowerToys.FileExplorerScripts.exe");
-            string? lastError = null;
+            var registered = false;
+            Type? lastError = null;
             while (true)
             {
+                var enabled = false;
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                    var enabled = ExplorerSettings.IsParentEnabled() && (await client.GetConsumerStateAsync(timeout.Token)).IsEnabled;
+                    enabled = ExplorerSettings.IsParentEnabled() && (await client.GetConsumerStateAsync(timeout.Token)).IsEnabled;
+                    if (enabled && !registered)
+                    {
+                        await ShellRegistration.RegisterAsync();
+                        registered = true;
+                    }
+
                     var scripts = enabled ? await client.ListAsync(timeout.Token) : [];
                     var fileScripts = scripts.Where(item => item.Input is PowerScriptIO.Files or PowerScriptIO.Image or PowerScriptIO.Audio).Take(1025).ToArray();
                     var showParameters = ExplorerSettings.ShowParameters();
@@ -100,10 +105,10 @@ internal static class CatalogueWorker
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or Win32Exception or OperationCanceledException)
                 {
-                    if (lastError != exception.Message)
+                    if (lastError != exception.GetType())
                     {
-                        Logger.LogError("Unable to refresh Explorer PowerScripts catalogue.", exception);
-                        lastError = exception.Message;
+                        Logger.LogError($"Unable to refresh Explorer PowerScripts catalogue ({exception.GetType().Name}).");
+                        lastError = exception.GetType();
                     }
 
                     try
@@ -111,8 +116,8 @@ internal static class CatalogueWorker
                         await WriteCacheAsync(
                             writer =>
                         {
-                            writer.WriteBoolean("enabled", true);
-                            writer.WriteString("error", exception.Message);
+                            writer.WriteBoolean("enabled", enabled);
+                            writer.WriteString("error", Strings.Get("Failed"));
                             writer.WriteString("more", Strings.Get("Failed"));
                             writer.WriteStartArray("scripts");
                             writer.WriteEndArray();

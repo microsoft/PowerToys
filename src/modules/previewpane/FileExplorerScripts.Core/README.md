@@ -88,7 +88,8 @@ or on cancellation an `OperationCanceledException`, reports the committed count;
 complete outputs. Staging files are deleted on errors/cancellation. If deletion itself
 fails, `TemporaryPath`/`CleanupError` in exception data identify the cleanup failure.
 Failures before export begins do not carry partial-output data.
-Nonzero Host exit codes raise `InvalidOperationException` with at most 2048 stderr characters.
+Nonzero script exit codes raise `ScriptExecutionException`. Its `ExitCode` is safe to log;
+`Diagnostics` contains up to 2048 stderr characters for the user's error details, not for logs.
 
 ## Client contract gaps
 

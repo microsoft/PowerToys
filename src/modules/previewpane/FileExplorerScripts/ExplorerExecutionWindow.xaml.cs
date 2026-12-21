@@ -127,6 +127,11 @@ public sealed partial class ExplorerExecutionWindow : Window
         var details = new StringBuilder(exception.ToString());
         for (Exception? current = exception; current is not null; current = current.InnerException)
         {
+            if (current is ScriptExecutionException failure && !string.IsNullOrEmpty(failure.Diagnostics))
+            {
+                details.AppendLine().AppendLine(failure.Diagnostics);
+            }
+
             if (current.Data["ExportedPaths"] is IEnumerable<string> paths)
             {
                 details.AppendLine().AppendLine(Strings.Get("RetainedOutputs"));

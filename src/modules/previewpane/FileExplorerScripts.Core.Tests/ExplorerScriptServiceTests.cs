@@ -238,9 +238,9 @@ public sealed class ExplorerScriptServiceTests
         var script = (await service.GetApplicableScriptsAsync([fixture.Input])).Single();
         var progress = new StageCollector();
         var parameters = new Dictionary<string, JsonElement> { ["amount"] = JsonSerializer.SerializeToElement(2) };
-        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsExactlyAsync<ScriptExecutionException>(() =>
             service.ExecuteAsync(script, [fixture.Input], parameters, fixture.Destination, progress));
-        StringAssert.Contains(exception.Message, "Example script failure.");
+        StringAssert.Contains(exception.Diagnostics, "Example script failure.");
         Assert.AreEqual(2, progress.Stages.Count);
         Assert.AreEqual(ExplorerScriptStage.Running, progress.Stages[^1]);
         Assert.AreEqual(0, Directory.GetFiles(fixture.Destination).Length);

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace PowerScripts.Core;
 
@@ -28,20 +29,19 @@ public static class ModuleState
     /// settings; a legacy module preference is used only when that flag has never been recorded.
     /// Missing preferences default off, and malformed or unreadable general settings fail closed.
     /// </summary>
-    public static bool IsPowerScriptsEnabled()
-    {
-        var policy = PowerScriptsPolicies.ReadUtility("PowerScripts");
-        if (policy.HasValue)
-        {
-            return policy.Value;
-        }
+    public static bool IsPowerScriptsEnabled() =>
+        PowerScriptsPolicies.ReadUtility("PowerScripts") ?? IsUserEnabled();
 
+    internal static bool IsUserEnabled(JsonObject? config = null)
+    {
         if (string.Equals(Environment.GetEnvironmentVariable(IgnoreEnabledEnvironmentVariable), "1", StringComparison.Ordinal))
         {
             return true;
         }
 
-        return IsPowerScriptsEnabled(PowerScriptsPaths.PowerToysSettingsFilePath, PowerScriptsPaths.ReadEnabledOverride());
+        bool? legacyEnabled = config is null ? PowerScriptsPaths.ReadEnabledOverride() :
+            config["enabled"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) ? enabled : null;
+        return IsPowerScriptsEnabled(PowerScriptsPaths.PowerToysSettingsFilePath, legacyEnabled);
     }
 
     /// <summary>

@@ -117,6 +117,10 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="NewRemappingBtn.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>New remapping</value>
+    <comment>Accessible name for the button that creates a new key or shortcut remapping</comment>
+  </data>
   <data name="NewRemappingBtn_Text.Text" xml:space="preserve">
     <value>New</value>
   </data>

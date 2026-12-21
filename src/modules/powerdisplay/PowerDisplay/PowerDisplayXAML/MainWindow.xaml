@@ -22,8 +22,11 @@
     <Grid
         x:Name="RootGrid"
         IsTabStop="True"
-        KeyDown="RootGrid_KeyDown"
+        KeyboardAcceleratorPlacementMode="Hidden"
         TabFocusNavigation="Local">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="EscapeAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
         <Grid.Resources>
             <GridLength x:Key="FlyoutStatusBarHeight">48</GridLength>
             <x:Double x:Key="FlyoutSeparatorHeight">1</x:Double>

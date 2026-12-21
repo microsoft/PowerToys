@@ -11,6 +11,29 @@ namespace FileExplorerScripts.Core.Tests;
 public sealed class ExplorerSettingsTests
 {
     [TestMethod]
+    [DataRow("""{"enabled":{}}""", true)]
+    [DataRow("""{"enabled":{"File Explorer":false,"File Explorer Preview":true}}""", false)]
+    [DataRow("""{"enabled":{"File Explorer":true,"File Explorer Preview":false}}""", false)]
+    public void ParentDisabledByRunnerOrSettingsBlocksRequests(string json, bool expected)
+    {
+        using var document = JsonDocument.Parse(json);
+        Assert.AreEqual(expected, ExplorerSettings.ReadParentEnabled(document.RootElement));
+    }
+
+    [TestMethod]
+    public void LockedParentSettingsDoNotAdmitANewRequest()
+    {
+        using var fixture = new Fixture();
+        var path = fixture.Write("settings.json", """{"enabled":{"File Explorer":true}}""");
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.ThrowsExactly<IOException>(() => ExplorerSettings.IsParentEnabled(path));
+        }
+
+        Assert.IsTrue(ExplorerSettings.IsParentEnabled(path));
+    }
+
+    [TestMethod]
     [DataRow("""{"properties":{}}""", 2)]
     [DataRow("""{"properties":{"powerscripts-status-delay-seconds":{"value":0}}}""", 0)]
     [DataRow("""{"properties":{"powerscripts-status-delay-seconds":{"value":7}}}""", 7)]

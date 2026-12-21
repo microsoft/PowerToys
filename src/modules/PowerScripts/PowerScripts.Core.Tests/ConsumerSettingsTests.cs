@@ -100,6 +100,17 @@ public sealed class ConsumerSettingsTests
     }
 
     [TestMethod]
+    public void ConsumerSaveIsRejectedIfModuleWasDisabledWhileWaitingToUpdate()
+    {
+        var moduleEnabled = true;
+        var store = new MemoryStore(() => moduleEnabled = false);
+        var settings = new ConsumerSettings(store, (_, _) => null, () => moduleEnabled, () => false);
+
+        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("file-explorer", true));
+        Assert.IsNull(store.ReadBlob(PowerScriptsPaths.ConfigFileName));
+    }
+
+    [TestMethod]
     public void SavingMigratesLegacyChoiceAndPreservesUnrelatedConfiguration()
     {
         var store = new MemoryStore();
@@ -156,6 +167,28 @@ public sealed class ConsumerSettingsTests
         Assert.IsFalse(snapshot.Consumers.Single(item => item.Id == "keyboard-manager").IsEnabled);
         Assert.IsFalse(snapshot.Consumers.Single(item => item.Id == "file-explorer").IsEnabled);
         Assert.AreEqual(configuration, store.ReadBlob("config.json"), "Reading an old configuration must not rewrite it.");
+    }
+
+    [TestMethod]
+    public void RefreshUsesOnePreferenceSnapshotEvenWhenSettingsChangeDuringPolicyResolution()
+    {
+        var store = new MemoryStore();
+        const string before = """{"consumers":{"advanced-paste":false,"keyboard-manager":false,"command-palette":false,"file-explorer":false}}""";
+        const string after = """{"consumers":{"advanced-paste":true,"keyboard-manager":true,"command-palette":true,"file-explorer":true}}""";
+        store.WriteBlob(PowerScriptsPaths.ConfigFileName, before);
+        bool? ReadPolicy(string key, string name)
+        {
+            if (key == PowerScriptsPolicies.ConsumersKey && name == "advanced-paste")
+            {
+                store.WriteBlob(PowerScriptsPaths.ConfigFileName, after);
+            }
+
+            return null;
+        }
+
+        var settings = new ConsumerSettings(store, ReadPolicy, () => true, () => false);
+        Assert.IsTrue(settings.GetSnapshot().Consumers.All(consumer => !consumer.UserEnabled));
+        Assert.IsTrue(settings.GetSnapshot().Consumers.All(consumer => consumer.UserEnabled));
     }
 
     [TestMethod]
@@ -269,7 +302,11 @@ public sealed class ConsumerSettingsTests
         {
             var store = new FileSettingsStore(directory.FullName);
             var extra = new string('x', 16384);
-            store.WriteBlob(PowerScriptsPaths.ConfigFileName, new JsonObject { ["unknown"] = extra }.ToJsonString());
+            store.WriteBlob(PowerScriptsPaths.ConfigFileName, new JsonObject
+            {
+                ["unknown"] = extra,
+                ["consumers"] = new JsonObject { ["keyboard-manager"] = false },
+            }.ToJsonString());
             var settings = new ConsumerSettings(store, (_, _) => null, () => true, () => false);
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe"))
             {
@@ -295,6 +332,13 @@ public sealed class ConsumerSettingsTests
                     Assert.AreEqual(folder, (string?)config["scriptsRoot"]);
                     Assert.AreEqual(enabled, (bool?)config["consumers"]?["file-explorer"]);
                     Assert.AreEqual(extra, (string?)config["unknown"]);
+
+                    await worker.StandardInput.WriteLineAsync(folder);
+                    var snapshot = settings.GetSnapshot();
+                    Assert.IsFalse(snapshot.Consumers.Single(consumer => consumer.Id == "keyboard-manager").UserEnabled);
+                    Assert.AreEqual(enabled, snapshot.Consumers.Single(consumer => consumer.Id == "file-explorer").UserEnabled);
+                    Assert.IsFalse(settings.Get("keyboard-manager").UserEnabled);
+                    Assert.AreEqual("saved", await worker.StandardOutput.ReadLineAsync(timeout.Token));
                 }
             }
             finally
@@ -306,6 +350,34 @@ public sealed class ConsumerSettingsTests
                     await worker.WaitForExitAsync();
                 }
             }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void RefreshDefaultsOnlyForMissingConfigAndNeverWritesIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("powerscripts-config-");
+        try
+        {
+            var store = new FileSettingsStore(Path.Combine(directory.FullName, "PowerScripts"));
+            var settings = new ConsumerSettings(store, (_, _) => null, () => true, () => false);
+            Assert.IsFalse(settings.Get("file-explorer").UserEnabled);
+            Assert.IsFalse(Directory.Exists(store.BaseDirectory));
+
+            const string original = """{"consumers":{"file-explorer":true}}""";
+            store.WriteBlob(PowerScriptsPaths.ConfigFileName, original);
+            var path = Path.Combine(store.BaseDirectory, PowerScriptsPaths.ConfigFileName);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.ThrowsException<IOException>(() => settings.GetSnapshot());
+            }
+
+            Assert.IsTrue(settings.Get("file-explorer").UserEnabled);
+            Assert.AreEqual(original, File.ReadAllText(path));
         }
         finally
         {

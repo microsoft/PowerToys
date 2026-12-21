@@ -29,12 +29,10 @@ public enum ProviderSearchWeight
 
 public record ProviderSettings
 {
-    // List of built-in fallbacks that should not have global results enabled by default
+    // Built-in single-command fallbacks that stay out of the main results by default.
     private static readonly string[] _excludedBuiltInFallbacks = [
-        "com.microsoft.cmdpal.builtin.indexer.fallback",
         "com.microsoft.cmdpal.builtin.calculator.fallback",
         "com.microsoft.cmdpal.builtin.remotedesktop.fallback",
-        "com.microsoft.cmdpal.builtin.powerscripts.fallback",
         ];
 
     public bool IsEnabled { get; init; } = true;
@@ -101,9 +99,10 @@ public record ProviderSettings
             {
                 if (!string.IsNullOrEmpty(fallback.Id) && !builder.ContainsKey(fallback.Id))
                 {
-                    var enableGlobalResults = (wrapper.Extension is null)
+                    var hasResultHandler = fallback.HasFallbackQueryHandler;
+                    var enableGlobalResults = !hasResultHandler && (wrapper.Extension is null)
                         && !_excludedBuiltInFallbacks.Contains(fallback.Id);
-                    uint? maximumVisibleItemCount = fallback.HasFallbackQueryHandler
+                    uint? maximumVisibleItemCount = hasResultHandler
                         ? FallbackResultQueryManager.InitialRequestedItemCount
                         : null;
                     builder[fallback.Id] = new FallbackSettings(

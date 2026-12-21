@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="zoomit-body" x1="0" y1="40" x2="0" y2="145" gradientUnits="userSpaceOnUse">
+      <stop offset="0.1" stop-color="#BEBFBE"/>
+      <stop offset="0.38" stop-color="#B4B4B4"/>
+      <stop offset="0.57" stop-color="#A8A8A8"/>
+      <stop offset="0.78" stop-color="#989898"/>
+      <stop offset="1" stop-color="#868686"/>
+    </linearGradient>
+    <linearGradient id="zoomit-ring" x1="52" y1="133.5" x2="146" y2="86.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F17200"/>
+      <stop offset="1" stop-color="#DB6000"/>
+    </linearGradient>
+    <linearGradient id="zoomit-handle" x1="136" y1="151.5" x2="152" y2="167.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D95B00"/>
+      <stop offset="1" stop-color="#EF7100"/>
+    </linearGradient>
+    <clipPath id="zoomit-window">
+      <rect x="1.2" y="1.2" width="189.6" height="144.9" rx="3"/>
+    </clipPath>
+    <clipPath id="zoomit-lens">
+      <circle cx="99.4" cy="110.2" r="40.8"/>
+    </clipPath>
+    <filter id="zoomit-bar-shadow" x="0" y="40" width="192" height="100" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="0.8"/>
+    </filter>
+    <filter id="zoomit-window-shadow" x="0" y="0" width="192" height="150" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="0.6"/>
+    </filter>
+  </defs>
+  <rect x="1.2" y="2" width="189.6" height="144.9" rx="3" fill="#000" fill-opacity="0.25" filter="url(#zoomit-window-shadow)"/>
+  <g clip-path="url(#zoomit-window)">
+    <rect x="1.2" y="39.4" width="189.6" height="106.7" fill="url(#zoomit-body)"/>
+    <rect x="1.2" y="1.2" width="189.6" height="38.2" fill="#0078D4"/>
+  </g>
+  <g fill="#000" fill-opacity="0.12" filter="url(#zoomit-bar-shadow)">
+    <rect x="16.5" y="52.9" width="157.5" height="11.2" rx="5.6"/>
+    <rect x="16.5" y="83.4" width="158.9" height="11.2" rx="5.6"/>
+    <rect x="16.5" y="114" width="155.6" height="11.2" rx="5.6"/>
+  </g>
+  <g fill="#fff">
+    <rect x="16.5" y="52.9" width="157.5" height="11.2" rx="5.6"/>
+    <rect x="16.5" y="83.4" width="158.9" height="11.2" rx="5.6"/>
+    <rect x="16.5" y="114" width="155.6" height="11.2" rx="5.6"/>
+  </g>
+  <g clip-path="url(#zoomit-lens)">
+    <g clip-path="url(#zoomit-window)">
+      <rect x="58" y="79.5" width="82" height="18.5" fill="#fff"/>
+      <rect x="58" y="111" width="82" height="18.5" fill="#fff"/>
+    </g>
+    <circle cx="99.4" cy="110.2" r="40.8" fill="#C4F3FF" fill-opacity="0.44"/>
+    <path fill-rule="evenodd" d="M55 65H145V160H55ZM52.6 116.2A40.8 40.8 0 1 0 134.2 116.2A40.8 40.8 0 1 0 52.6 116.2Z" fill="#C5F1FF" fill-opacity="0.52"/>
+  </g>
+  <path d="M131 146.1L166.6 181.7" stroke="url(#zoomit-handle)" stroke-width="17.7" stroke-linecap="round"/>
+  <circle cx="99.4" cy="110.2" r="46.45" stroke="url(#zoomit-ring)" stroke-width="11.4"/>
+</svg>

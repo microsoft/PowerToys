@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <common/SettingsAPI/settings_objects.h>
 #include "powerpreview.h"
+#include "ExplorerIntegration.h"
 #include "trace.h"
 #include "Generated Files/resource.h"
 #include <common/notifications/dont_show_again.h>
@@ -106,7 +107,7 @@ PowerPreviewModule::PowerPreviewModule() :
 // Destroy the powertoy and free memory.
 void PowerPreviewModule::destroy()
 {
-    stop_scripts_consumer();
+    stop_scripts_monitor();
     if (m_scriptsJob)
     {
         CloseHandle(m_scriptsJob);
@@ -184,17 +185,26 @@ void PowerPreviewModule::enable()
 {
     if (!m_enabled)
     {
+        try
+        {
+            apply_settings(PowerToysSettings::PowerToyValues::load_from_settings_file(get_key()));
+        }
+        catch (std::exception const& e)
+        {
+            Trace::InitSetErrorLoadingFile(e.what());
+        }
+
         Trace::EnabledPowerPreview(true);
     }
 
     m_enabled = true;
-    start_scripts_consumer();
+    start_scripts_monitor();
 }
 
 // Disable active preview handlers.
 void PowerPreviewModule::disable()
 {
-    stop_scripts_consumer();
+    stop_scripts_monitor();
     for (auto& fileExplorerModule : m_fileExplorerModules)
     {
         if (!fileExplorerModule.registryChanges.unApply())
@@ -215,6 +225,81 @@ void PowerPreviewModule::disable()
 bool PowerPreviewModule::is_enabled()
 {
     return m_enabled;
+}
+
+void PowerPreviewModule::start_scripts_monitor()
+{
+    std::scoped_lock lock(m_scriptsMonitorMutex);
+    if (m_scriptsMonitor.joinable())
+    {
+        return;
+    }
+
+    try
+    {
+        m_scriptsMonitorStop.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!m_scriptsMonitorStop)
+        {
+            winrt::throw_last_error();
+        }
+        m_scriptsMonitor = std::thread([this] {
+            try
+            {
+                winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
+                const auto root = PTSettingsHelper::get_root_save_folder_location();
+                const auto apply = [this](bool enabled) {
+                    if (enabled)
+                    {
+                        start_scripts_consumer();
+                    }
+                    else
+                    {
+                        stop_scripts_consumer();
+                    }
+                };
+                bool warned = false;
+                do
+                {
+                    try
+                    {
+                        explorer_scripts::WatchIntegration(root, m_scriptsMonitorStop.get(), apply);
+                        break;
+                    }
+                    catch (...)
+                    {
+                        // Some profiles allow policy reads but not change notifications.
+                        if (!warned)
+                        {
+                            Logger::warn(L"Explorer PowerScripts settings notifications unavailable; retrying periodically.");
+                            warned = true;
+                        }
+                        explorer_scripts::RefreshIntegration(root, apply);
+                    }
+                } while (WaitForSingleObject(m_scriptsMonitorStop.get(), 30000) == WAIT_TIMEOUT);
+            }
+            catch (...)
+            {
+                Logger::error(L"Unable to monitor Explorer PowerScripts settings; stopping its catalogue.");
+            }
+            stop_scripts_consumer();
+        });
+    }
+    catch (...)
+    {
+        Logger::error(L"Unable to start the Explorer PowerScripts settings monitor.");
+    }
+}
+
+void PowerPreviewModule::stop_scripts_monitor()
+{
+    std::scoped_lock lock(m_scriptsMonitorMutex);
+    if (m_scriptsMonitor.joinable())
+    {
+        SetEvent(m_scriptsMonitorStop.get());
+        m_scriptsMonitor.join();
+    }
+    m_scriptsMonitorStop.reset();
 }
 
 void PowerPreviewModule::start_scripts_consumer()
@@ -372,7 +457,8 @@ void PowerPreviewModule::apply_settings(const PowerToysSettings::PowerToyValues&
         }
 
         // Skip if no need to update
-        if (module_new_state == fileExplorerModule.registryChanges.isApplied())
+        const bool wasApplied = fileExplorerModule.registryChanges.isApplied();
+        if (module_new_state == wasApplied)
         {
             continue;
         }
@@ -383,12 +469,12 @@ void PowerPreviewModule::apply_settings(const PowerToysSettings::PowerToyValues&
         if (updated)
         {
             notifyShell = true;
-            Trace::PowerPreviewSettingsUpdated(fileExplorerModule.settingName.c_str(), !*toggle, *toggle, true);
+            Trace::PowerPreviewSettingsUpdated(fileExplorerModule.settingName.c_str(), wasApplied, module_new_state, true);
         }
         else
         {
-            Logger::error(L"Couldn't {} file explorer module {} during apply_settings", *toggle ? L"enable " : L"disable", fileExplorerModule.settingName);
-            Trace::PowerPreviewSettingsUpdateFailed(fileExplorerModule.settingName.c_str(), !*toggle, *toggle, true);
+            Logger::error(L"Couldn't {} file explorer module {} during apply_settings", module_new_state ? L"enable " : L"disable", fileExplorerModule.settingName);
+            Trace::PowerPreviewSettingsUpdateFailed(fileExplorerModule.settingName.c_str(), wasApplied, module_new_state, true);
         }
     }
     if (notifyShell)

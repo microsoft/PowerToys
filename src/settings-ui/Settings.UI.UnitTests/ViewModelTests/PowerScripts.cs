@@ -367,6 +367,8 @@ namespace ViewModelTests
 
             public string ReadBlob(string key) => inner.ReadBlob(key);
 
+            public string ReadBlobSnapshot(string key) => inner.ReadBlobSnapshot(key);
+
             public void WriteBlob(string key, string contents) => inner.WriteBlob(key, contents);
 
             public bool UpdateBlob(string key, Func<string, string> update)
