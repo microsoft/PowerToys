@@ -15,11 +15,10 @@
 ```powershell
 # MUST run non-elevated (see the elevation warning below) — from an elevated agent shell use:
 #   . "$skill\scripts\pt-nonelevated.ps1"; Start-PtNonElevated -Exe $peekExe -Arguments '"<file>"'
-Start-Process "$env:LOCALAPPDATA\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe" -ArgumentList "<file>"
+Start-Process "$env:LOCALAPPDATA\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe" -ArgumentList '"<file>"'
 ```
-**Source**: `Peek.UI\PeekXAML\App.xaml.cs:106-134` — when last arg is not int (=runner PID) and is an existing file, it sets `_launchedFromCli=true`, builds `SelectedItemByPath`, calls `OnShowPeek()`. Bypasses hotkey + Explorer foreground.
 
-**Use for**: single-file previewer rendering tests (Recipes 1-2) and the CLI-accepts-path assertion (Recipe 8).
+Use a single path for preview and launch tests (Recipes 1–2 and 8). For arrow-key navigation (Recipe 10), pass multiple paths in one invocation with `-ArgumentList '"<file1>" "<file2>"'`. Peek cycles through the valid paths in argument order.
 
 > **⚠️ ELEVATION — launch Peek NON-ELEVATED for previewer tests.** If you `Start-Process` the exe
 > from an **elevated** agent shell, Peek runs at high IL and its **WebView2** host fails to
@@ -32,10 +31,8 @@ Start-Process "$env:LOCALAPPDATA\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe" -Ar
 > on 0.100.1.0: elevated → NRE + endless Busy; non-elevated → `PreviewBrowser` + `RootWebArea` render.
 > The Shell-COM + Ctrl+Space path (entry-path 2) already spawns Peek non-elevated via the runner.
 
-**Cannot use for**: navigation tests (Recipes 4-7, 10-11) — source has `if (_isFromCli) return;` guard that disables arrow navigation, and CLI mode spawns a fresh process every call (no pin-state-across-reopen).
-
 ### 2. Shell.Application COM + Ctrl+Space — Explorer-driven, supports navigation
-This is the canonical "do what a real user would do" path that drives all the navigation/pin tests.
+The CLI process exits when you close Peek. Use Explorer for tests that reopen the same Peek instance or depend on the Explorer selection.
 
 ```powershell
 # Dot-source helpers first
@@ -79,7 +76,7 @@ Wakes the resident Peek process (different from CLI back-door — respects curre
 | 7 | Unpinned reopen uses default position | unpinned → Esc-close → reopen | new window at default, not the stale pinned coords |
 | 8 | `Peek.UI.exe <file>` CLI opens Peek | entry-path 1 | covered by #1 across file types |
 | 9 | Concurrent Peek sessions don't crash/interfere | launch `Peek.UI.exe` several times on different files, leaving windows open | each spawns its own process/window; no error in `Peek\Logs` |
-| 10 | Arrow keys cycle between selected files | Shell COM multi-file selection → Ctrl+Space → `Send-PtChord` Right/Left | window title updates to each file in sequence, wraps at the ends |
+| 10 | Arrow keys cycle through files | Multi-file CLI launch (entry-path 1) or Explorer selection + Ctrl+Space (entry-path 2) → `Send-PtChord` Right/Left | window title updates to each file in sequence, wraps at the ends |
 | 11 | Multi-file selection scopes navigation | select a subset of a folder → navigate | only the selected files cycle, not the rest |
 | 12 | Activation-hotkey reassignment takes effect | edit `Peek\settings.json` `properties.ActivationShortcut` → `Restart-PtRunner` (**not hot-reloaded** — see Gotchas) → press the new chord, then the old chord | new chord opens Peek; old chord does nothing |
 
@@ -89,7 +86,7 @@ Wakes the resident Peek process (different from CLI back-door — respects curre
 
 ## BLOCKED traps (single source of truth)
 
-If the agent only tried the CLI back-door and marked the pin / navigation tests BLOCKED → **misdiagnosis**, try entry-path #2 (Shell.Application COM + Ctrl+Space).
+If navigation appears stuck, check that Peek received at least two valid paths in the same CLI call. For pin or selection tests, try entry-path 2 before marking the test BLOCKED.
 
 If the agent tried Shell COM + Ctrl+Space and got `GetForegroundWindow()=0` + `SendInput → ACCESS_DENIED (5)` → **environment**, not framework. The session has no attached input desktop (RDP minimized, screen locked, screensaver). See `SKILL.md` pitfall #7 and `references/environment-setup.md`. Mark BLK-ENV with mitigation citation.
 
@@ -99,7 +96,7 @@ Module quirks that mislead driving:
 - **PinButton spawns a `PopupHost` teaching-tip** (~192x63) that surfaces first in `list-windows`. Match by title suffix `- Peek`, or cache the Peek HWND before invoking PinButton.
 - **Win11 Notepad tabs/session-restore** muddy open-with-default tests: spawned Notepad restores prior tabs. Match `"<file> - Notepad"` explicitly.
 - **Don't `Stop-Process PowerToys.Peek.UI`** to close between iterations — bypasses the pin-save handler. Use Esc / `winapp ui invoke CloseButton`.
-- CLI back-door does NOT support navigation (`_isFromCli` guard); use Shell COM + Ctrl+Space for nav. Don't OCR when UIA exposes `ImagePreview`/`PreviewBrowser`/`PinButton`.
+- Don't OCR when UIA exposes `ImagePreview`/`PreviewBrowser`/`PinButton`.
 
 ## Fixture files needed
 
@@ -115,6 +112,7 @@ Put these in a workspace `fixtures/` folder before starting:
 
 ## Source citations
 
-- `src\modules\Peek\Peek.UI\PeekXAML\App.xaml.cs:106-134` — CLI arg parsing, `_isFromCli` flag, OnShowPeek call.
-- `src\modules\Peek\Peek.UI\PeekXAML\Models\NavigationManager.cs` — `if (_isFromCli) return;` guards.
+- `src\modules\peek\Peek.UI\PeekXAML\App.xaml.cs` — `TryHandleCliLaunch` collects valid paths. `OnShowPeek` passes `_launchedFromCli` to `MainWindow.Toggle` as `exitAfterClose`.
+- `src\modules\peek\Peek.UI\PeekXAML\MainWindow.xaml.cs` — `Uninitialize` exits the process when `_exitAfterClose` is set.
+- `src\modules\peek\Peek.UI\MainWindowViewModel.cs` — `InitializeFromCliPaths` builds the item list. `AttemptPreviousNavigation` and `AttemptNextNavigation` call `Navigate`.
 - `src\common\interop\shared_constants.h` — `ShowPeekEvent` name.

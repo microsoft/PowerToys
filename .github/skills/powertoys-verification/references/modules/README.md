@@ -15,7 +15,7 @@ Some flows are common to several modules and live in their own top-level docs (n
 
 ## Why per-module (not just one big SKILL.md)
 
-- Each module has its own quirks (Peek's `_isFromCli` guard, CmdPal's TextChanged-broken state, PT Run's mini-popup HWND, Workspaces' snapshot-elevation rules). Bundling all of them into the global SKILL.md bloats context and forces every verification to load 25+ KB of mostly-irrelevant text.
+- Each module has its own quirks (Peek's multi-file CLI navigation, CmdPal's TextChanged-broken state, PT Run's mini-popup HWND, Workspaces' snapshot-elevation rules). Bundling all of them into the global SKILL.md bloats context and forces every verification to load 25+ KB of mostly-irrelevant text.
 - A profile lets a focused verification run with only the relevant 5-10 KB.
 - New gotchas discovered during a module verification round get added to that module's profile, not the global one — keeps the global doc stable.
 
