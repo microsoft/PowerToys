@@ -122,36 +122,6 @@ const wchar_t* PowerPreviewModule::get_key()
     return app_key.c_str();
 }
 
-// Return JSON with the configuration options.
-bool PowerPreviewModule::get_config(_Out_ wchar_t* buffer, _Out_ int* buffer_size)
-{
-    HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-    // Create a Settings object.
-    PowerToysSettings::Settings settings(hinstance, get_name());
-
-    // General Settings.
-    settings.set_description(GET_RESOURCE_STRING(IDS_GENERAL_DESCRIPTION));
-    settings.set_icon_key(GET_RESOURCE_STRING(IDS_ICON_KEY_NAME));
-    settings.set_overview_link(L"https://aka.ms/PowerToysOverview_FileExplorerAddOns");
-
-    // Preview Pane: Settings Group Header.
-    settings.add_header_szLarge(
-        GET_RESOURCE_STRING(IDS_PRVPANE_FILE_PREV_STTNGS_GROUP_HEADER_ID),
-        GET_RESOURCE_STRING(IDS_PRVPANE_FILE_PREV_STTNGS_GROUP_DESC),
-        GET_RESOURCE_STRING(IDS_PRVPANE_FILE_PREV_STTNGS_GROUP_TEXT));
-
-    for (auto& fileExplorerModule : m_fileExplorerModules)
-    {
-        settings.add_bool_toggle(
-            fileExplorerModule.settingName,
-            fileExplorerModule.settingDescription,
-            fileExplorerModule.registryChanges.isApplied());
-    }
-
-    return settings.serialize_to_buffer(buffer, buffer_size);
-}
-
 // Called by the runner to pass the updated settings values as a serialized JSON.
 void PowerPreviewModule::set_config(const wchar_t* config)
 {
