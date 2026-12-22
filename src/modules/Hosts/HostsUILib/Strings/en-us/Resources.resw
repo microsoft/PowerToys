@@ -357,4 +357,12 @@
   <data name="RestartAsAdmin.Content" xml:space="preserve">
     <value>Restart as administrator</value>
   </data>
+  <data name="EntryState_Inactive" xml:space="preserve">
+    <value>Inactive</value>
+    <comment>Announced by screen readers for an entry that is turned off</comment>
+  </data>
+  <data name="EntryState_Duplicate" xml:space="preserve">
+    <value>Duplicate entry</value>
+    <comment>Announced by screen readers for an entry that duplicates another entry</comment>
+  </data>
 </root>

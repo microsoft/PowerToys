@@ -619,6 +619,44 @@ namespace KeyboardManagerEditorUI.Settings
         internal static (EditorSettings Settings, string? ActiveProfile) CaptureTelemetrySnapshot() =>
             (EditorSettings, _mappingService?.ConfigurationName);
 
+        public static bool TrySetSortOrder(MappingSortOrder sortOrder)
+        {
+            if (!Enum.IsDefined(sortOrder))
+            {
+                return false;
+            }
+
+            using FileStream? transactionLock = TryAcquireMappingTransactionLock();
+            if (transactionLock == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                TryReloadSettings();
+                EditorSettings updatedSettings = CloneSettings();
+                if (updatedSettings.SortOrder == sortOrder)
+                {
+                    EditorSettings = updatedSettings;
+                    return true;
+                }
+
+                updatedSettings.SortOrder = sortOrder;
+                if (!WriteSettings(updatedSettings))
+                {
+                    return false;
+                }
+
+                EditorSettings = updatedSettings;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings) =>
             IsMappingInProfile(shortcutSettings, _mappingService?.ConfigurationName, EditorSettings.ActiveProfile);
 
@@ -663,6 +701,12 @@ namespace KeyboardManagerEditorUI.Settings
             if (settings.ActiveProfile is null)
             {
                 settings.ActiveProfile = string.Empty;
+                changed = true;
+            }
+
+            if (!Enum.IsDefined(settings.SortOrder))
+            {
+                settings.SortOrder = MappingSortOrder.Default;
                 changed = true;
             }
 

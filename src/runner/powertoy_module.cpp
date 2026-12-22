@@ -5,6 +5,7 @@
 #include <common/logger/logger.h>
 #include <common/utils/package.h>
 #include <common/utils/winapi_error.h>
+#include <cwchar>
 
 namespace
 {
@@ -28,7 +29,7 @@ const ModuleRegistration* find_known_module(std::wstring_view key)
 {
     for (const auto& registration : known_modules())
     {
-        if (registration.key == key)
+        if (registration.key == key || registration.settings_key() == key)
         {
             return &registration;
         }
@@ -61,16 +62,21 @@ PowertoyModule* find_loaded_module(const std::wstring& key)
     return loaded != modules().end() ? &loaded->second : nullptr;
 }
 
-PowertoyModule* load_known_module(const std::wstring& key)
+PowertoyModule* load_known_module(const std::wstring& key, [[maybe_unused]] bool showLoadError)
 {
     const auto* registration = find_known_module(key);
+    if (!registration)
+    {
+        return nullptr;
+    }
+    const std::wstring runtimeKey{ registration->key };
     {
         std::scoped_lock lock(modules_mutex());
-        if (const auto loaded = modules().find(key); loaded != modules().end())
+        if (const auto loaded = modules().find(runtimeKey); loaded != modules().end())
         {
             return &loaded->second;
         }
-        if (!registration || !loadingAllowed)
+        if (!loadingAllowed)
         {
             return nullptr;
         }
@@ -83,7 +89,7 @@ PowertoyModule* load_known_module(const std::wstring& key)
     {
         auto module = load_powertoy(path);
         std::scoped_lock lock(modules_mutex());
-        return &modules().emplace(key, std::move(module)).first->second;
+        return &modules().emplace(runtimeKey, std::move(module)).first->second;
     }
     catch (const winrt::hresult_error& error)
     {
@@ -95,13 +101,16 @@ PowertoyModule* load_known_module(const std::wstring& key)
     }
 
 #ifndef _DEBUG
-    const std::wstring message = L"Failed to load " + std::wstring(path);
-    MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
+    if (showLoadError)
+    {
+        const std::wstring message = L"Failed to load " + std::wstring(path);
+        MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
+    }
 #endif
     return nullptr;
 }
 
-PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled)
+PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled, bool showLoadError)
 {
     const auto* registration = find_known_module(key);
     if (!registration)
@@ -109,11 +118,22 @@ PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enab
         return nullptr;
     }
     enabled = registration->apply_policy(enabled);
-    if (auto* loaded = find_loaded_module(key))
+    if (auto* loaded = find_loaded_module(std::wstring{ registration->key }))
     {
         return loaded;
     }
-    return enabled ? load_known_module(key) : nullptr;
+    return enabled ? load_known_module(key, showLoadError) : nullptr;
+}
+
+json::JsonObject get_module_state_snapshot(const StartupModulePlan& startupPlan)
+{
+    json::JsonObject states;
+    for (const auto& registration : known_modules())
+    {
+        const bool enabled = std::find(startupPlan.enabledModules.begin(), startupPlan.enabledModules.end(), &registration) != startupPlan.enabledModules.end();
+        states.SetNamedValue(std::wstring{ registration.key }, json::value(enabled));
+    }
+    return states;
 }
 
 PowertoyModule load_powertoy(const std::wstring_view filename)
@@ -134,14 +154,51 @@ PowertoyModule load_powertoy(const std::wstring_view filename)
     return PowertoyModule(pt_module, handle);
 }
 
-json::JsonObject PowertoyModule::json_config() const
+std::optional<json::JsonObject> PowertoyModule::json_config() const
 {
-    int size = 0;
-    pt_module->get_config(nullptr, &size);
-    std::wstring result;
-    result.resize(static_cast<size_t>(size) - 1);
-    pt_module->get_config(result.data(), &size);
-    return json::JsonObject::Parse(result);
+    if (!pt_module)
+    {
+        return std::nullopt;
+    }
+
+    int required_size = 0;
+    pt_module->get_config(nullptr, &required_size);
+
+    constexpr int max_attempts = 4;
+    for (int attempt = 0; attempt < max_attempts; ++attempt)
+    {
+        if (required_size <= 1)
+        {
+            return std::nullopt;
+        }
+
+        const size_t capacity = static_cast<size_t>(required_size);
+        // Use a raw buffer with one extra sentinel null character (instead of std::wstring)
+        // so the parsed view is always null-terminated (required by C++/WinRT hstring views)
+        // and Debug CRT wcscpy_s fill bytes stay strictly within capacity.
+        std::vector<wchar_t> buffer(capacity + 1, L'\0');
+        int buffer_size = required_size;
+        if (pt_module->get_config(buffer.data(), &buffer_size))
+        {
+            buffer[capacity] = L'\0';
+            const size_t length = wcsnlen(buffer.data(), capacity);
+            if (length == 0)
+            {
+                return std::nullopt;
+            }
+
+            return json::JsonObject::Parse(std::wstring_view(buffer.data(), length));
+        }
+
+        if (buffer_size <= required_size)
+        {
+            return std::nullopt;
+        }
+
+        required_size = buffer_size;
+    }
+
+    return std::nullopt;
 }
 
 PowertoyModule::PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle) :

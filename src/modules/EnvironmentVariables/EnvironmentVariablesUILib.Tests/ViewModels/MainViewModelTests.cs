@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -26,6 +28,10 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
         private static readonly string[] ExpansionInputs = { "%ROOT%", "user", "system" };
         private static readonly string[] ComposedPathExpansionInputs = { "%DRAFT%", "%USER%", "%BACKUP%", "%SYSTEM%" };
         private static readonly string[] AddedDefaultNames = { "Added", "Zed" };
+        private static readonly string[] ReloadedUserNames = { "A", "C" };
+        private static readonly string[] ReloadedDefaultNames = { "A", "C", "S" };
+        private static readonly string[] DraftPathListEntries = { @"C:\One", @"C:\Two" };
+        private static readonly NotifyCollectionChangedAction[] SingleRemoveAction = { NotifyCollectionChangedAction.Remove };
         private static readonly string[] EditedListEntries = { "%ROOT%", "tail" };
         private static readonly string[] ActiveProfileDeletes = { "TMP", "TMP_PowerToys_Active", "PATH", "PATH_PowerToys_Active" };
         private static readonly string[] AuthoredPathEntries = { "path1", "path2", "path3" };
@@ -34,6 +40,133 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             ("TMP", "override", VariablesSetType.Duplicate),
             ("TMP_PowerToys_Old", "original", VariablesSetType.User),
         };
+
+        [TestMethod]
+        public void Reload_UpdatesExistingRowsInPlace()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.User["A"] = "one";
+            fixture.Environment.User["B"] = "two";
+            fixture.Environment.Machine["S"] = "system";
+            var vm = fixture.CreateViewModel();
+            vm.LoadEnvironmentVariables();
+            var userVariables = vm.UserDefaultSet.Variables;
+            var a = userVariables.Single(x => x.Name == "A");
+            var applied = vm.AppliedVariables;
+            var appliedA = applied.Single(x => x.Name == "A");
+            var appliedS = applied.Single(x => x.Name == "S");
+
+            fixture.Environment.User["A"] = "changed";
+            fixture.Environment.User.Remove("B");
+            fixture.Environment.User["C"] = "three";
+            vm.LoadEnvironmentVariables();
+
+            Assert.AreSame(userVariables, vm.UserDefaultSet.Variables);
+            CollectionAssert.AreEqual(ReloadedUserNames, userVariables.Select(x => x.Name).ToArray());
+            Assert.AreSame(a, userVariables[0]);
+            Assert.AreEqual("changed", a.Values);
+            Assert.AreEqual("changed", a.ValuesList.Single().Text);
+            Assert.AreSame(applied, vm.AppliedVariables);
+            Assert.AreSame(appliedA, applied.Single(x => x.Name == "A"));
+            Assert.AreSame(appliedS, applied.Single(x => x.Name == "S"));
+            Assert.AreEqual("changed", appliedA.Values);
+            Assert.IsFalse(applied.Any(x => x.Name == "B"));
+            CollectionAssert.AreEquivalent(ReloadedDefaultNames, vm.DefaultVariables.Variables.Select(x => x.Name).ToArray());
+        }
+
+        [TestMethod]
+        public void AddDefault_DraftListVariableInitializesValuesList()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            var vm = fixture.CreateViewModel();
+            vm.LoadEnvironmentVariables();
+            var draft = new Variable(string.Empty, string.Empty, VariablesSetType.User)
+            {
+                Name = "PATH",
+                Values = @"C:\One;C:\Two",
+            };
+
+            vm.AddDefaultVariable(draft, VariablesSetType.User);
+
+            var added = vm.UserDefaultSet.Variables.Single(x => x.Name == "PATH");
+            Assert.AreSame(draft, added);
+            Assert.IsTrue(added.ShowAsList);
+            CollectionAssert.AreEqual(DraftPathListEntries, added.ValuesList.Select(x => x.Text).ToArray());
+        }
+
+        [TestMethod]
+        public void Reload_ProfileAppliedVariableDoesNotChurnIsAppliedFromProfileNotifications()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            LoadActive(fixture, out var vm);
+            var userTmp = vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP");
+            Assert.IsTrue(userTmp.IsAppliedFromProfile);
+            Assert.IsFalse(userTmp.IsEditable);
+            var changedProperties = new List<string?>();
+            userTmp.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            vm.LoadEnvironmentVariables();
+
+            Assert.AreSame(userTmp, vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP"));
+            Assert.IsTrue(userTmp.IsAppliedFromProfile);
+            Assert.IsFalse(userTmp.IsEditable);
+            Assert.AreEqual(0, changedProperties.Count);
+        }
+
+        [TestMethod]
+        public void Reload_RemovingLeadingVariableEmitsRemoveWithoutMoveNotifications()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.User["A"] = "1";
+            fixture.Environment.User["B"] = "2";
+            fixture.Environment.User["C"] = "3";
+            fixture.Environment.User["D"] = "4";
+            var vm = fixture.CreateViewModel();
+            vm.LoadEnvironmentVariables();
+            var userActions = new List<NotifyCollectionChangedAction>();
+            var appliedActions = new List<NotifyCollectionChangedAction>();
+            vm.UserDefaultSet.Variables.CollectionChanged += (_, args) => userActions.Add(args.Action);
+            vm.AppliedVariables.CollectionChanged += (_, args) => appliedActions.Add(args.Action);
+
+            fixture.Environment.User.Remove("A");
+            vm.LoadEnvironmentVariables();
+
+            CollectionAssert.AreEqual(SingleRemoveAction, userActions.ToArray());
+            CollectionAssert.AreEqual(SingleRemoveAction, appliedActions.ToArray());
+        }
+
+        [TestMethod]
+        public void SystemWrite_HostWriterIsUsedWhenNotElevated()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.Machine["S"] = "system";
+            var host = new HostSystemWriter();
+            var vm = fixture.CreateViewModel(elevationHelper: host);
+            vm.LoadEnvironmentVariables();
+            fixture.Environment.Operations.Clear();
+
+            Assert.IsTrue(vm.CanWriteSystemVariables);
+            Assert.IsFalse(vm.CanRequestElevation);
+            Assert.IsTrue(vm.SystemDefaultSet.Variables.Single().IsEditable);
+
+            vm.AddDefaultVariable(new Variable("ADDED", "%ROOT%", VariablesSetType.System), VariablesSetType.System);
+
+            CollectionAssert.AreEqual(new[] { ("ADDED", "%ROOT%", RegistryValueKind.ExpandString) }, host.Writes);
+            Assert.IsFalse(fixture.Environment.Operations.Any(x => x.Operation is "Write" or "Delete"));
+            Assert.AreEqual(1, fixture.Environment.Notifications.Count);
+        }
+
+        [TestMethod]
+        public void SystemWrite_DefaultHelperKeepsRegistryPathAndElevationGate()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.Machine["S"] = "system";
+            var vm = fixture.CreateViewModel(elevated: false);
+            vm.LoadEnvironmentVariables();
+
+            Assert.IsFalse(vm.CanWriteSystemVariables);
+            Assert.IsFalse(vm.SystemDefaultSet.Variables.Single().IsEditable);
+        }
 
         [TestMethod]
         public void DisabledPolicy_LoadDoesNotReadEnvironmentOrProfiles()
@@ -77,7 +210,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, false, false, true)]
         [DataRow(VariablesSetType.User, false, true, false)]
         [DataRow(VariablesSetType.User, true, false, true)]
@@ -102,7 +235,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Environment.Opens.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, true)]
         [DataRow(true, false)]
         public void ElevationSnapshot_ExistingVmKeepsCaptureWhileVariableReadsLatestHolder(bool firstElevation, bool secondElevation)
@@ -122,7 +255,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Work.SaveCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(EnvironmentState.Unchanged, false)]
         [DataRow(EnvironmentState.ChangedOnStartup, false)]
         [DataRow(EnvironmentState.EnvironmentMessageReceived, true)]
@@ -138,7 +271,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(expected, vm.IsInfoBarButtonVisible);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("list", false)]
         [DataRow("member", false)]
         [DataRow("variables", true)]
@@ -210,7 +343,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(1, fixture.Logger.Entries.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task DefaultReadFailure_PropagatesOutsideLoadCatchAndRetainsAlreadySubmittedRejectionWork(bool failFinalRead)
@@ -242,7 +375,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
                 }
             };
 
-            var observed = Assert.ThrowsException<InvalidOperationException>(() => vm.LoadEnvironmentVariables());
+            var observed = Assert.ThrowsExactly<InvalidOperationException>(() => vm.LoadEnvironmentVariables());
             fixture.Environment.BeforeOperation = null;
 
             Assert.AreSame(failure, observed);
@@ -282,7 +415,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, false)]
         [DataRow(VariablesSetType.User, true)]
         [DataRow(VariablesSetType.System, false)]
@@ -336,10 +469,10 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             }
             else
             {
-                Assert.AreNotSame(previousProjection, vm.AppliedVariables);
+                Assert.AreSame(previousProjection, vm.AppliedVariables);
                 CollectionAssert.AreEqual(AddedDefaultNames, set.Variables.Select(x => x.Name).ToArray());
                 Assert.AreEqual("%ROOT%", set.Variables[0].Values);
-                Assert.AreNotSame(draft, set.Variables[0]);
+                Assert.AreSame(draft, set.Variables[0]);
                 Assert.AreEqual(@"C:\Expanded", vm.AppliedVariables.Single(x => x.Name == "Added").Values);
                 Assert.AreEqual(0, fixture.Logger.Entries.Count);
             }
@@ -391,7 +524,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             };
             fixture.Environment.BeforeNotify = failNotify;
 
-            var observed = Assert.ThrowsException<System.IO.IOException>(() => vm.AddDefaultVariable(draft, VariablesSetType.User));
+            var observed = Assert.ThrowsExactly<System.IO.IOException>(() => vm.AddDefaultVariable(draft, VariablesSetType.User));
 
             Assert.AreSame(failure, observed);
             Assert.AreEqual(1, notifyAttempts);
@@ -453,11 +586,11 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
 
             Assert.AreSame(userSet, vm.UserDefaultSet);
             Assert.AreSame(systemSet, vm.SystemDefaultSet);
-            Assert.AreNotSame(oldUserVariables, userSet.Variables);
-            Assert.AreNotSame(oldSystemVariables, systemSet.Variables);
-            Assert.AreNotSame(oldUser, userSet.Variables.Single(x => x.Name == "KEEP"));
-            Assert.AreNotSame(oldSystem, systemSet.Variables.Single());
-            Assert.AreNotSame(oldProjection, vm.AppliedVariables);
+            Assert.AreSame(oldUserVariables, userSet.Variables);
+            Assert.AreSame(oldSystemVariables, systemSet.Variables);
+            Assert.AreSame(oldUser, userSet.Variables.Single(x => x.Name == "KEEP"));
+            Assert.AreSame(oldSystem, systemSet.Variables.Single());
+            Assert.AreSame(oldProjection, vm.AppliedVariables);
             Assert.AreEqual(2, userSet.Variables.Count);
             Assert.AreEqual(1, systemSet.Variables.Count);
             Assert.AreEqual(3, vm.AppliedVariables.Count);
@@ -467,7 +600,6 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(vm.DefaultVariables.Variables.Contains(loaded));
             Assert.AreEqual(("KEEP", "user sentinel"), (oldUser.Name, oldUser.Values));
             Assert.AreEqual(("MachineOnly", "machine sentinel"), (oldSystem.Name, oldSystem.Values));
-            CollectionAssert.AreEqual(oldProjectionValues, oldProjection.Select(x => (x.Name, x.Values, x.ParentType)).ToArray());
             Assert.AreEqual(2, fixture.Environment.User.Count);
             Assert.AreEqual(1, fixture.Environment.Machine.Count);
             Assert.AreEqual(raw, fixture.Environment.User["ADDED"]);
@@ -679,7 +811,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void EditUnchanged_DefaultAndInactiveProfileSubmitNoWorkTelemetryOrSave(bool inProfile)
@@ -706,7 +838,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Environment.Notifications.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, "NEW")]
         [DataRow(VariablesSetType.User, "tmp")]
         [DataRow(VariablesSetType.System, "NEW")]
@@ -751,14 +883,14 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreSame(previousProjection, vm.AppliedVariables);
             Assert.AreEqual(1, fixture.Work.RefreshReceiptCount);
             fixture.Work.DrainRefreshes();
-            Assert.AreNotSame(previousProjection, vm.AppliedVariables);
+            Assert.AreSame(previousProjection, vm.AppliedVariables);
             Assert.AreEqual(@"C:\Expanded;tail", vm.AppliedVariables.Single(x => x.Name == newName).Values);
             Assert.AreEqual("%ROOT%;tail", set.Variables.Single().Values);
             await fixture.Work.CompleteSaveAsync(0);
             Assert.AreEqual(0, fixture.Service.Writes.Single().Length);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User)]
         [DataRow(VariablesSetType.System)]
         public async Task EditDefault_RenameWriteFailureLosesOldValueAndRefreshesWithoutRollback(VariablesSetType type)
@@ -816,7 +948,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Work.DrainRefreshes();
             await fixture.Work.CompleteSaveAsync(0);
 
-            Assert.AreNotSame(previousProjection, vm.AppliedVariables);
+            Assert.AreSame(previousProjection, vm.AppliedVariables);
             Assert.AreEqual(("NEW", "%NEW%;;"), (original.Name, original.Values));
             Assert.AreEqual(1, set.Variables.Count);
             Assert.AreEqual(("KEEP", "%KEEP%;"), (set.Variables[0].Name, set.Variables[0].Values));
@@ -910,7 +1042,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Work.DrainRefreshes();
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("valid", EnvironmentState.EnvironmentMessageReceived)]
         [DataRow("name", EnvironmentState.ProfileNameInvalid)]
         [DataRow("variable", EnvironmentState.ProfileNotApplicable)]
@@ -951,7 +1083,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             CollectionAssert.AreEqual(new[] { old, added }, fixture.Service.Writes.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("active")]
         [DataRow("disabled")]
         [DataRow("enabled-noncurrent")]
@@ -1013,7 +1145,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreSame(selection == "active" ? other : active, fixture.Service.Writes.Single().Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true, false)]
         [DataRow(false, true)]
         [DataRow(true, true)]
@@ -1058,7 +1190,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, false, "new", null)]
         [DataRow(true, false, null, null)]
         [DataRow(false, true, "new", "after-original")]
@@ -1108,7 +1240,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Work.DrainRefreshes();
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("name", EnvironmentState.ProfileNameInvalid)]
         [DataRow("variable", EnvironmentState.ProfileNotApplicable)]
         [DataRow("mismatch", EnvironmentState.ChangedOnStartup)]
@@ -1144,7 +1276,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             CollectionAssert.AreEqual(new[] { rejected, later }, fixture.Service.Writes.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void ReloadNoEnabledOrReadFailure_RetainsOldReferenceAndWarning(bool fail)
@@ -1222,7 +1354,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(1, fixture.Work.SaveCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task DeleteDefault_RemovesModelImmediatelyButFailedWriteCanReappearOnRefresh(bool failDelete)
@@ -1252,7 +1384,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(failDelete ? VariablesSetType.Duplicate : VariablesSetType.System, vm.AppliedVariables.Single().ParentType);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task EditVariable_NotificationFaultPreservesCommittedStateAndAttemptsRefresh(bool acceptRefresh)
@@ -1314,7 +1446,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
 
             if (acceptRefresh)
             {
-                Assert.AreNotSame(previousProjection, vm.AppliedVariables);
+                Assert.AreSame(previousProjection, vm.AppliedVariables);
                 Assert.AreEqual(expanded, vm.AppliedVariables.Single(variable => variable.Name == "TMP").Values);
             }
             else
@@ -1352,7 +1484,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Environment.BeforeNotify = () => throw failure;
             vm.AddProfile(Profile("Test", true, "TMP", "new"));
 
-            var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => fixture.Work.CompleteActionAsync(0));
+            var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Work.CompleteActionAsync(0));
 
             Assert.AreSame(failure, observed);
             Assert.AreEqual(1, fixture.Work.RefreshReceiptCount);
@@ -1384,7 +1516,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsFalse(vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP_PowerToys_Other").IsAppliedFromProfile);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("S", "U", "S;U")]
         [DataRow("S", "", "S;")]
         [DataRow("", "U", ";U")]
@@ -1497,7 +1629,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual("%SYSTEM%", system.Values);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, "new", "original")]
         [DataRow(true, "original", "old")]
         public async Task SwitchDistinctProfiles_SharedValueAndBackupFollowWholeActionReleaseOrder(
@@ -1855,7 +1987,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task FreshRealServiceLoad_ReconstructsOwnershipAndEditabilityForElevation(bool elevated)
@@ -2124,7 +2256,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("missing", null)]
         [DataRow("[]", null)]
         [DataRow("null", typeof(NullReferenceException))]
@@ -2193,7 +2325,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task RealServiceReload_RawMismatchRejectsSubscribedProfileAndSerializesDisabledState(bool hasOldActive)
@@ -2338,7 +2470,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public async Task AddEnabledProfile_EffectFailurePersistsAndReconcilesWithoutRollback(bool failBackup)
@@ -2505,7 +2637,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public async Task DisableProfile_EffectFailureSurvivesDisabledJsonAndFreshLoad(bool failBackupDelete)
@@ -2870,6 +3002,23 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Work.ActionCount);
             Assert.AreEqual(0, fixture.Work.SaveCount);
             return old;
+        }
+
+        private sealed class HostSystemWriter : IElevationHelper
+        {
+            public System.Collections.Generic.List<(string Name, string Value, RegistryValueKind Kind)> Writes { get; } = new();
+
+            public bool IsElevated => false;
+
+            public bool CanRequestElevation => true;
+
+            public bool CanWriteSystemVariables => true;
+
+            public bool WriteSystemVariable(string name, string value, RegistryValueKind kind)
+            {
+                Writes.Add((name, value, kind));
+                return true;
+            }
         }
 
         private static ProfileVariablesSet Profile(string name, bool enabled, string variableName, string value)

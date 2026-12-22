@@ -20,15 +20,16 @@ public sealed partial class PowerRenameTests
 {
     private const string Uppercase = "toggleButton_upperCase";
     private const string Lowercase = "toggleButton_lowerCase";
+    private const string SentenceCase = "toggleButton_sentenceCase";
     private const string TitleCase = "toggleButton_titleCase";
     private const string CapitalizeEachWord = "toggleButton_capitalize";
     private const string IncludeFiles = "toggleButton_includeFiles";
     private const string IncludeFolders = "toggleButton_includeFolders";
     private const string IncludeSubfolders = "toggleButton_includeSubfolders";
 
-    private static readonly string[] TextFormattingModes = { Uppercase, Lowercase, TitleCase, CapitalizeEachWord };
+    private static readonly string[] TextFormattingModes = { Uppercase, Lowercase, SentenceCase, TitleCase, CapitalizeEachWord };
 
-    [TestMethod("PowerRename.Preview.SearchAndReplace")]
+    [TestMethod(DisplayName = "PowerRename.Preview.SearchAndReplace")]
     [TestCategory("PowerRename")]
     public void SearchAndReplaceUpdatesThePreview()
     {
@@ -47,7 +48,7 @@ public sealed partial class PowerRenameTests
         ApplyRenameAndAssertEntries(window, folder, "replaced.txt");
     }
 
-    [TestMethod("PowerRename.TextFormatting.MutuallyExclusive")]
+    [TestMethod(DisplayName = "PowerRename.TextFormatting.MutuallyExclusive")]
     [TestCategory("PowerRename")]
     public void TextFormattingModesAreMutuallyExclusive()
     {
@@ -68,10 +69,11 @@ public sealed partial class PowerRenameTests
         }
     }
 
-    [TestMethod("PowerRename.TextFormatting.Rename")]
+    [TestMethod(DisplayName = "PowerRename.TextFormatting.Rename")]
     [TestCategory("PowerRename")]
     [DataRow(Uppercase, "HELLO WORLD.TXT")]
     [DataRow(Lowercase, "hello world.txt")]
+    [DataRow(SentenceCase, "Hello world.TXT")]
     [DataRow(TitleCase, "Hello World.TXT")]
     public void TextFormattingRenamesUsingTheSelectedMode(string modeAutomationId, string expectedName)
     {
@@ -86,7 +88,7 @@ public sealed partial class PowerRenameTests
         ApplyRenameAndAssertEntries(window, folder, expectedName);
     }
 
-    [TestMethod("PowerRename.Exclude.FilesFoldersSubfolders")]
+    [TestMethod(DisplayName = "PowerRename.Exclude.FilesFoldersSubfolders")]
     [TestCategory("PowerRename")]
     public void ExcludingFilesFoldersAndSubfolderItemsFiltersTheRename()
     {
@@ -127,7 +129,7 @@ public sealed partial class PowerRenameTests
         WaitForRenamedCount(window, 0);
     }
 
-    [TestMethod("PowerRename.ApplyTo.Scope")]
+    [TestMethod(DisplayName = "PowerRename.ApplyTo.Scope")]
     [TestCategory("PowerRename")]
     [DataRow("RenamePartsFilenameAndExtension", "info.info")]
     [DataRow("RenamePartsFilenameOnly", "info.data")]
@@ -148,7 +150,7 @@ public sealed partial class PowerRenameTests
         ApplyRenameAndAssertEntries(window, folder, expectedName);
     }
 
-    [TestMethod("PowerRename.Enumerate.AdvancedCounter")]
+    [TestMethod(DisplayName = "PowerRename.Enumerate.AdvancedCounter")]
     [TestCategory("PowerRename")]
     public void EnumerateItemsHonoursAdvancedCounterSyntax()
     {
@@ -171,7 +173,7 @@ public sealed partial class PowerRenameTests
         ApplyRenameAndAssertEntries(window, folder, "item_0010.txt", "item_0012.txt", "item_0014.txt");
     }
 
-    [TestMethod("PowerRename.Search.CaseSensitive")]
+    [TestMethod(DisplayName = "PowerRename.Search.CaseSensitive")]
     [TestCategory("PowerRename")]
     public void CaseSensitiveSearchOnlyMatchesTheExactCasing()
     {
@@ -194,7 +196,7 @@ public sealed partial class PowerRenameTests
         ApplyRenameAndAssertEntries(window, folder, "match1.txt");
     }
 
-    [TestMethod("PowerRename.Search.MatchAllOccurrences")]
+    [TestMethod(DisplayName = "PowerRename.Search.MatchAllOccurrences")]
     [TestCategory("PowerRename")]
     public void MatchAllOccurrencesReplacesEveryMatch()
     {

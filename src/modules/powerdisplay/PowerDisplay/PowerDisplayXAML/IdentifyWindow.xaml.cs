@@ -25,7 +25,7 @@ namespace PowerDisplay.PowerDisplayXAML
             NumberText.Text = displayText;
             try
             {
-                this.SetIsShownInSwitchers(false);
+                this.AppWindow.IsShownInSwitchers = false;
             }
             catch (NotImplementedException)
             {

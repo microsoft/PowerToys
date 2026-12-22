@@ -343,6 +343,10 @@ For automated queueing and monitoring, use the [UI-test pipeline CI skill](../..
 
 ### Automatic PR sharding
 
+Changes under `src\Monaco\` or to `src\Monaco.props` count Peek, File Explorer add-ons, and Registry
+Preview as affected modules. This selects `Peek.UITests`, `PreviewPane.UITests`, and
+`RegistryPreview.UITests`, including for npm manifest- or lockfile-only dependency updates.
+
 PR CI resolves the affected suites and plans each platform separately, including for large PRs
 from `main` to `stable`. With up to 45 estimated minutes of suite work, it uses one worker. Larger
 selections get up to three workers per platform, never more than the number of eligible suites.

@@ -10,7 +10,7 @@ namespace MouseWithoutBorders.UnitTests;
 [TestClass]
 public sealed class SandboxStartupErrorTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("WindowsSandboxClient.exe", "#32770")]
     [DataRow("WindowsSandbox.exe", "WindowsForms10.Window")]
     [DataRow("Unrelated.exe", "#32770")]

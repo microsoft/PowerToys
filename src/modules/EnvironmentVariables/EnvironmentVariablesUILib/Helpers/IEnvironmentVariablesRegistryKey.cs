@@ -10,7 +10,10 @@ using Microsoft.Win32;
 
 namespace EnvironmentVariablesUILib.Helpers
 {
-    internal interface IEnvironmentVariablesRegistryKey : IDisposable
+    /// <summary>
+    /// An open environment registry key returned by <see cref="IEnvironmentVariablesEnvironment.OpenKey"/>.
+    /// </summary>
+    public interface IEnvironmentVariablesRegistryKey : IDisposable
     {
         string[] GetValueNames();
 

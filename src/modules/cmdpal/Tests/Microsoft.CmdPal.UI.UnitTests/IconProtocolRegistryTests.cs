@@ -61,7 +61,7 @@ public class IconProtocolRegistryTests
         Assert.AreEqual(IconProtocolProcessingResult.ResultKind.Empty, processingResult.Kind);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|Swatch|#FF0067C0|", "GeneratedSwatch", true)]
     [DataRow("|Initials|CP|#FF0067C0|circle|", "GeneratedInitials", false)]
     public void BuiltInRegistryFindsGeneratedIconProcessor(
@@ -114,7 +114,7 @@ public class IconProtocolRegistryTests
         Assert.AreEqual(IconPathConverter.PreparedIconKind.SvgData, preparedIcon.Kind);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|Svg|<svg/>", "SvgInline")]
     [DataRow("|Svg|C:\\Icons\\sample.svg", "SvgFile")]
     [DataRow("|ThemedSvg|warning|<svg/>", "ThemedSvgInline")]
@@ -147,7 +147,7 @@ public class IconProtocolRegistryTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("\uE700")]
@@ -194,23 +194,23 @@ public class IconProtocolRegistryTests
             ]);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("Test|")]
     public void ValidationRejectsMalformedProtocolPrefixes(string? prefix)
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             IconProtocolRegistry.ValidateProcessors([new TestProcessor([prefix!])]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|Test|", "|Test|")]
     [DataRow("|Icon", "|IconX|")]
     [DataRow("|Icon|", "|Icon|Variant|")]
     public void ValidationRejectsDuplicateOrOverlappingProtocolPrefixes(string first, string second)
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             IconProtocolRegistry.ValidateProcessors(
                 [new TestProcessor(first), new TestProcessor(second)]));
     }
@@ -218,7 +218,7 @@ public class IconProtocolRegistryTests
     [TestMethod]
     public void ValidationRejectsProcessorWithoutProtocolPrefixes()
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             IconProtocolRegistry.ValidateProcessors([new TestProcessor()]));
     }
 
