@@ -135,48 +135,15 @@
                                             </StackPanel>
                                         </Grid>
                                     </controls:WorkspaceCard.Description>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button
-                                            x:Uid="LaunchBtn"
-                                            Click="LaunchButton_Click"
-                                            Tag="{x:Bind}">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <FontIcon FontSize="16" Glyph="&#xE8A7;" />
-                                                <TextBlock x:Uid="LaunchLabel" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
-                                        <Button
-                                            x:Uid="MoreOptionsBtn"
-                                            AutomationProperties.AutomationId="MoreButton"
-                                            Style="{StaticResource SubtleButtonStyle}">
-                                            <ToolTipService.ToolTip>
-                                                <TextBlock x:Uid="AppMoreOptionsToolTip" />
-                                            </ToolTipService.ToolTip>
-                                            <FontIcon FontSize="16" Glyph="&#xE712;" />
-                                            <Button.Flyout>
-                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                                    <MenuFlyoutItem
-                                                        x:Uid="EditFlyoutItem"
-                                                        AutomationProperties.AutomationId="EditWorkspaceMenuItem"
-                                                        Click="EditMenuItem_Click"
-                                                        Tag="{x:Bind}">
-                                                        <MenuFlyoutItem.Icon>
-                                                            <FontIcon Glyph="&#xE70F;" />
-                                                        </MenuFlyoutItem.Icon>
-                                                    </MenuFlyoutItem>
-                                                    <MenuFlyoutItem
-                                                        x:Uid="DeleteFlyoutItem"
-                                                        AutomationProperties.AutomationId="DeleteWorkspaceMenuItem"
-                                                        Click="DeleteMenuItem_Click"
-                                                        Tag="{x:Bind}">
-                                                        <MenuFlyoutItem.Icon>
-                                                            <FontIcon Glyph="&#xE74D;" />
-                                                        </MenuFlyoutItem.Icon>
-                                                    </MenuFlyoutItem>
-                                                </MenuFlyout>
-                                            </Button.Flyout>
-                                        </Button>
-                                    </StackPanel>
+                                    <Button
+                                        x:Uid="LaunchBtn"
+                                        Click="LaunchButton_Click"
+                                        Tag="{x:Bind}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE8A7;" />
+                                            <TextBlock x:Uid="LaunchLabel" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
                                 </controls:WorkspaceCard>
                             </DataTemplate>
                         </ItemsRepeater.ItemTemplate>

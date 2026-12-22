@@ -12,7 +12,7 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="AddBackFlyoutItem.Text" xml:space="preserve">
+  <data name="AddBack" xml:space="preserve">
     <value>Add back</value>
   </data>
   <data name="Admin" xml:space="preserve">
@@ -149,9 +149,6 @@
   </data>
   <data name="MonthsAgo" xml:space="preserve">
     <value>months ago</value>
-  </data>
-  <data name="MoreOptions" xml:space="preserve">
-    <value>More options for</value>
   </data>
   <data name="MoveIfExist" xml:space="preserve">
     <value>Move existing windows</value>
@@ -354,13 +351,7 @@
   <data name="LaunchLabel.Text" xml:space="preserve">
     <value>Launch</value>
   </data>
-  <data name="EditFlyoutItem.Text" xml:space="preserve">
-    <value>Edit</value>
-  </data>
-  <data name="DeleteFlyoutItem.Text" xml:space="preserve">
-    <value>Delete</value>
-  </data>
-  <data name="RemoveFlyoutItem.Text" xml:space="preserve">
+  <data name="Remove" xml:space="preserve">
     <value>Remove</value>
   </data>
   <data name="LeftLabel.Text" xml:space="preserve">
@@ -395,12 +386,6 @@
   </data>
   <data name="SortByButtonToolTip.Text" xml:space="preserve">
     <value>Sort by</value>
-  </data>
-  <data name="MoreOptionsBtn.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>More options</value>
-  </data>
-  <data name="AppMoreOptionsToolTip.Text" xml:space="preserve">
-    <value>More options</value>
   </data>
   <data name="CliArgsTextBox.Header" xml:space="preserve">
     <value>CLI arguments</value>

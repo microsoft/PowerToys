@@ -329,20 +329,18 @@ namespace WorkspacesLauncherUI.UnitTests
 
         [TestMethod]
         [TestCategory("Deserialization")]
-        [ExpectedException(typeof(JsonException))]
         public void IpcMessage_MalformedJson_ThrowsJsonException()
         {
             var parser = new AppLaunchData();
-            parser.Deserialize("not valid json {{{");
+            Assert.ThrowsExactly<JsonException>(() => parser.Deserialize("not valid json {{{"));
         }
 
         [TestMethod]
         [TestCategory("Deserialization")]
-        [ExpectedException(typeof(JsonException))]
         public void IpcMessage_EmptyPayload_ThrowsJsonException()
         {
             var parser = new AppLaunchData();
-            parser.Deserialize(string.Empty);
+            Assert.ThrowsExactly<JsonException>(() => parser.Deserialize(string.Empty));
         }
 
         [TestMethod]

@@ -23,7 +23,7 @@ public class FuzzyMatcherPinyinLogicTests
         FuzzyStringMatcher.ClearCache();
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("bj", "北京")]
     [DataRow("sh", "上海")]
     [DataRow("nihao", "你好")]

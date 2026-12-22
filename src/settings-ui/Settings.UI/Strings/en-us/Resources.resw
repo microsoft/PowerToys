@@ -7018,6 +7018,33 @@ Text uses the current drawing color.</value>
   <data name="GrabAndMove_ShowGeometry.Description" xml:space="preserve">
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
+  <data name="GrabAndMove_OneFingerMove.Header" xml:space="preserve">
+    <value>Move windows</value>
+  </data>
+  <data name="GrabAndMove_OneFingerMove.Description" xml:space="preserve">
+    <value>Hold the modifier key and slide one finger on the touchpad or touchscreen to move a window.</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Header" xml:space="preserve">
+    <value>Resize windows with two fingers</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Description" xml:space="preserve">
+    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Header" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Description" xml:space="preserve">
+    <value>For drag, start outside the center of the window and slide both fingers together. For pinch, spread two fingers apart or bring them together.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGestureComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerDrag.Content" xml:space="preserve">
+    <value>Two-finger drag</value>
+  </data>
+  <data name="GrabAndMove_PinchResize.Content" xml:space="preserve">
+    <value>Pinch to resize</value>
+  </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key</value>
     <comment>Controls both nearest-edge and opposite-edge resizing with the activation modifier key.</comment>

@@ -11,7 +11,7 @@ namespace Microsoft.Plugin.Folder.Sources.Tests
     [TestClass]
     public class FolderHelperTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(@"%SYSTEMDRIVE%", true)]
         [DataRow(@"%O%S", false)]
         [DataRow(@"abcd", false)]

@@ -132,7 +132,7 @@ public class CustomClockIdTests
         Assert.AreEqual(5, item.MoreCommands.Length);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("en-US")]
     [DataRow("de-DE")]
     public void CustomClockFormatOptions_AppendExampleUsingCurrentCulture(string cultureName)
@@ -213,7 +213,7 @@ public class CustomClockIdTests
         Assert.AreEqual(text, DateTimeOffset.UnixEpoch.ToString(format, CultureInfo.InvariantCulture));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("en-US")]
     [DataRow("de-DE")]
     [DataRow("it-IT")]
@@ -268,7 +268,7 @@ public class CustomClockIdTests
         Assert.AreEqual(time.UtcDateTime.ToString(format, CultureInfo.CurrentCulture), rendered);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(-7, "14:05 -07:00")]
     [DataRow(9, "06:05 +09:00")]
     public void CustomClockDisplay_PreservesSelectedOffset(int offsetHours, string expected)
@@ -283,7 +283,7 @@ public class CustomClockIdTests
         Assert.AreEqual(time.UtcDateTime.ToString("F", CultureInfo.CurrentCulture), CustomClockDisplay.Format(time, "U", settings));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(25, "+25h")]
     [DataRow(-26, "−26h")]
     public void CustomClockDisplay_OffsetDifferenceDoesNotWrapAt24Hours(int hours, string expected)
@@ -291,7 +291,7 @@ public class CustomClockIdTests
         Assert.AreEqual(expected, CustomClockDisplay.FormatOffsetDifference(TimeSpan.FromHours(hours)));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(-8)]
     [DataRow(0)]
     [DataRow(9)]
@@ -336,7 +336,7 @@ public class CustomClockIdTests
         Assert.AreEqual(TimeSpan.FromHours(-7), summer.Offset);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("T")]
     [DataRow("s")]
     [DataRow("R")]
@@ -357,7 +357,7 @@ public class CustomClockIdTests
         Assert.IsTrue(CustomClockDisplay.RequiresSecondUpdates(clock));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("yyyy-MM-dd HH:mm")]
     [DataRow("HH:mm 'seconds'")]
     [DataRow("HH:mm \"seconds\"")]
@@ -368,7 +368,7 @@ public class CustomClockIdTests
         Assert.IsFalse(CustomClockDisplay.RequiresSecondUpdates(clock));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("%")]
     [DataRow("UTC:%")]
     [DataRow("WOY %")]
@@ -378,7 +378,7 @@ public class CustomClockIdTests
         var manager = new CustomClockManager(statePath);
         var clock = new CustomClock { TitleFormat = format };
 
-        Assert.ThrowsException<ArgumentException>(() => manager.Save(clock));
+        Assert.ThrowsExactly<ArgumentException>(() => manager.Save(clock));
     }
 
     [TestMethod]
@@ -387,7 +387,7 @@ public class CustomClockIdTests
         var statePath = Path.Combine(Path.GetTempPath(), $"custom-clocks-{Guid.NewGuid()}.json");
         var manager = new CustomClockManager(statePath);
 
-        Assert.ThrowsException<ArgumentException>(() => manager.Save(new CustomClock { CopyFormat = "UTC:%" }));
+        Assert.ThrowsExactly<ArgumentException>(() => manager.Save(new CustomClock { CopyFormat = "UTC:%" }));
     }
 
     [TestMethod]

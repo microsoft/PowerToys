@@ -50,7 +50,7 @@ namespace Hosts.Tests
             Assert.AreEqual(hostsContent, backupContent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(-10, -10)]
         [DataRow(-10, 0)]
         [DataRow(-10, 10)]
@@ -74,7 +74,7 @@ namespace Hosts.Tests
             Assert.AreEqual(31, fileSystem.Directory.GetFiles(BackupPath).Length);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(-10, 30)]
         [DataRow(0, 30)]
         [DataRow(10, 10)]
@@ -93,7 +93,7 @@ namespace Hosts.Tests
             Assert.AreEqual(expectedBackups + 1, fileSystem.Directory.GetFiles(BackupPath).Length);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(-10, -10, 30)]
         [DataRow(-10, 0, 30)]
         [DataRow(-10, 10, 5)]

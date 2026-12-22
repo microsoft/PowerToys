@@ -12,10 +12,6 @@
     mc:Ignorable="d">
     <Page.Resources>
         <toolkit:BoolToVisibilityConverter x:Key="BoolToVis" />
-        <toolkit:BoolToVisibilityConverter
-            x:Key="InverseBoolToVis"
-            FalseValue="Visible"
-            TrueValue="Collapsed" />
         <toolkit:BoolToObjectConverter
             x:Key="BoolToOpacity"
             FalseValue="0.4"
@@ -34,19 +30,35 @@
         </DataTemplate>
 
         <DataTemplate x:Key="appTemplate" x:DataType="models:Application">
-            <Grid DataContext="{x:Bind}">
-                <!--  The expander stays enabled so the more options menu can add a removed app back.  -->
+            <Grid
+                x:Name="AppRowGrid"
+                DataContext="{x:Bind}"
+                SizeChanged="AppRowGrid_SizeChanged">
+                <Button
+                    x:Name="ToggleApplicationInclusionButton"
+                    Margin="0,18,52,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    AutomationProperties.AutomationId="ToggleApplicationInclusionButton"
+                    AutomationProperties.Name="{x:Bind DeleteButtonAccessibleName, Mode=OneWay}"
+                    Canvas.ZIndex="1"
+                    Click="DeleteButtonClicked"
+                    Content="{x:Bind DeleteButtonContent, Mode=OneWay}"
+                    Loaded="ToggleApplicationInclusionButton_Loaded"
+                    SizeChanged="ToggleApplicationInclusionButton_SizeChanged"
+                    Tag="{x:Bind}" />
                 <tkcontrols:SettingsExpander
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     AutomationProperties.AutomationId="{x:Bind AppName, Mode=OneWay}"
                     AutomationProperties.Name="{x:Bind AppName, Mode=OneWay}"
+                    IsEnabled="{x:Bind IsIncluded, Mode=OneWay}"
                     IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}">
                     <tkcontrols:SettingsExpander.HeaderIcon>
                         <ImageIcon Opacity="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}" Source="{x:Bind IconImage, Mode=OneWay}" />
                     </tkcontrols:SettingsExpander.HeaderIcon>
                     <tkcontrols:SettingsExpander.Header>
-                        <StackPanel Opacity="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}" Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{x:Bind AppName, Mode=OneWay}" />
                             <TextBlock
                                 Margin="8,0,0,0"
@@ -74,46 +86,14 @@
                             Text="{x:Bind AppMainParams, Mode=OneWay}"
                             Visibility="{x:Bind IsAppMainParamVisible, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
                     </tkcontrols:SettingsExpander.Description>
-                    <Button
-                        HorizontalAlignment="Right"
-                        AutomationProperties.AutomationId="AppMoreOptionsButton"
-                        AutomationProperties.Name="{x:Bind MoreOptionsAccessibleName, Mode=OneWay}"
-                        Style="{StaticResource SubtleButtonStyle}">
-                        <ToolTipService.ToolTip>
-                            <TextBlock x:Uid="AppMoreOptionsToolTip" />
-                        </ToolTipService.ToolTip>
-                        <FontIcon FontSize="16" Glyph="&#xE712;" />
-                        <Button.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem
-                                    x:Uid="RemoveFlyoutItem"
-                                    AutomationProperties.AutomationId="RemoveApplicationMenuItem"
-                                    Click="DeleteButtonClicked"
-                                    Tag="{x:Bind}"
-                                    Visibility="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToVis}}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE74D;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem
-                                    x:Uid="AddBackFlyoutItem"
-                                    AutomationProperties.AutomationId="AddBackApplicationMenuItem"
-                                    Click="DeleteButtonClicked"
-                                    Tag="{x:Bind}"
-                                    Visibility="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource InverseBoolToVis}}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE710;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                            </MenuFlyout>
-                        </Button.Flyout>
-                    </Button>
+                    <Border
+                        x:Name="ToggleApplicationInclusionSpacer"
+                        IsHitTestVisible="False"
+                        Loaded="ToggleApplicationInclusionSpacer_Loaded"
+                        SizeChanged="ToggleApplicationInclusionSpacer_SizeChanged" />
                     <tkcontrols:SettingsExpander.Items>
 
-                        <tkcontrols:SettingsCard
-                            x:Uid="LaunchAsAdminCard"
-                            ContentAlignment="Left"
-                            IsEnabled="{x:Bind IsIncluded, Mode=OneWay}">
+                        <tkcontrols:SettingsCard x:Uid="LaunchAsAdminCard" ContentAlignment="Left">
                             <CheckBox
                                 x:Uid="LaunchAsAdminLabel"
                                 MinWidth="12"
@@ -124,8 +104,7 @@
                         <tkcontrols:SettingsCard
                             x:Uid="CliArgsTextBox"
                             HorizontalContentAlignment="Stretch"
-                            ContentAlignment="Vertical"
-                            IsEnabled="{x:Bind IsIncluded, Mode=OneWay}">
+                            ContentAlignment="Vertical">
                             <TextBox
                                 x:Uid="CliArgsInput"
                                 HorizontalAlignment="Stretch"
@@ -135,7 +114,7 @@
                                 TextChanged="CommandLineTextBox_TextChanged" />
                         </tkcontrols:SettingsCard>
 
-                        <tkcontrols:SettingsCard x:Uid="WindowPositionComboBox" IsEnabled="{x:Bind IsIncluded, Mode=OneWay}">
+                        <tkcontrols:SettingsCard x:Uid="WindowPositionComboBox">
                             <ComboBox
                                 x:Uid="WindowPositionInput"
                                 VerticalAlignment="Center"
@@ -146,10 +125,7 @@
                                 <ComboBoxItem x:Uid="MinimizedItem" />
                             </ComboBox>
                         </tkcontrols:SettingsCard>
-                        <tkcontrols:SettingsCard
-                            x:Uid="PositionHeader"
-                            IsEnabled="{x:Bind IsIncluded, Mode=OneWay}"
-                            Visibility="{x:Bind EditPositionEnabled, Mode=OneWay, Converter={StaticResource BoolToVis}}">
+                        <tkcontrols:SettingsCard x:Uid="PositionHeader" Visibility="{x:Bind EditPositionEnabled, Mode=OneWay, Converter={StaticResource BoolToVis}}">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBlock
                                     x:Uid="LeftLabel"

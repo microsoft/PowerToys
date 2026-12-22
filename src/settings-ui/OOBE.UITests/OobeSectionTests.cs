@@ -34,7 +34,7 @@ public sealed class OobeSectionTests : UITestBase
         OobeTestHelper.RequireForeground(welcome);
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void ClearOnboardingSession()
     {
         sharedWelcome = null;

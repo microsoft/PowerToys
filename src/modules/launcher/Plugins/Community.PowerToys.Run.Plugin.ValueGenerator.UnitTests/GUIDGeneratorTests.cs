@@ -90,7 +90,7 @@ namespace Community.PowerToys.Run.Plugin.ValueGenerator.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(3, "ns:DNS", "abc", "5bd670ce-29c8-3369-a8a1-10ce44c7259e")]
         [DataRow(3, "ns:URL", "abc", "874a8cb4-4e91-3055-a476-3d3e2ffe375f")]
         [DataRow(3, "ns:OID", "abc", "5557cd36-6b67-38ac-83fe-825f5905fc15")]

@@ -59,7 +59,7 @@ namespace MeasureToolUI
 
             try
             {
-                this.SetIsShownInSwitchers(false);
+                this.AppWindow.IsShownInSwitchers = false;
             }
             catch (NotImplementedException)
             {

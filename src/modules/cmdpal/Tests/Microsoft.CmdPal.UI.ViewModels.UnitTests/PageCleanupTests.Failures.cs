@@ -15,7 +15,7 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
 public sealed partial class PageCleanupTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]
@@ -98,7 +98,7 @@ public sealed partial class PageCleanupTests
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task CleanupCompletesAndRemainsTerminalWhenTeardownThrows(bool failStopHook)

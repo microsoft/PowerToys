@@ -9,7 +9,7 @@ namespace Microsoft.CommandPalette.Extensions.Toolkit.UnitTests;
 [TestClass]
 public class FuzzyMatcherValidationTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null, "haystack")]
     [DataRow("", "haystack")]
     [DataRow("needle", null)]
@@ -22,7 +22,7 @@ public class FuzzyMatcherValidationTests
         Assert.AreEqual(0, FuzzyStringMatcher.ScoreFuzzy(needle!, haystack!, allowNonContiguousMatches: false, removeDiacritics: false));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null, "haystack")]
     [DataRow("", "haystack")]
     [DataRow("needle", null)]

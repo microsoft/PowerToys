@@ -737,4 +737,6 @@ void start_enabled_powertoys()
     {
         unapply_registry_preview_shell_verb_if_present();
     }
+
+    Trace::ModuleStateSnapshot(get_product_version(), startup_plan);
 }

@@ -444,7 +444,7 @@ namespace WorkspacesEditor.UnitTests
             CollectionAssert.AreEqual(new List<bool> { false, true, false, true }, notifications);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true, false)]
         [DataRow(false, true)]
         public void CanBeSaved_StorageLoadedMaximizedAndMinimizedZeroPositionAppsAreValidUnlessMonitorMissing(bool maximized, bool minimized)

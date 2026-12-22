@@ -10,7 +10,7 @@ namespace Microsoft.CmdPal.UI.UnitTests;
 [TestClass]
 public sealed class CompactModeLayoutTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, true, false, true)]
     [DataRow(true, false, true, false)]
     [DataRow(false, false, true, true)]
@@ -26,7 +26,7 @@ public sealed class CompactModeLayoutTests
             CompactModeLayout.ShouldUpdateForPageChange(isRootPage, queryChanged, contentChanged));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false, true, false, false, true)]
     [DataRow(true, true, true, false, false, true)]
     [DataRow(true, false, false, false, true, false)]

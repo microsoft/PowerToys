@@ -172,8 +172,8 @@ public sealed partial class ScoringThroughputHarnessTests
 
     /// <summary>
     /// Splits a single <see cref="MainListPage.ScoreTopLevelItem"/> into fuzzy DP scoring, tier
-    /// classification, and frecency lookup so the overhaul's added cost is visible. Asserts only
-    /// the direction of the extension-score delta, which holds regardless of the machine.
+    /// classification, and frecency lookup. Timings are diagnostic. The score difference for
+    /// each item must equal the contribution of its extension name.
     /// </summary>
     [TestMethod]
     public void PerItemScore_SubAttribution_DpVsTierVsFrecency()
@@ -181,7 +181,6 @@ public sealed partial class ScoringThroughputHarnessTests
         var apps = BuildCatalog(AppCount, "app");
         var matcher = CreateMatcher();
         var history = SeedHistory(apps, HistorySeedCount);
-        var scoringFn = BuildScoringFunction(history, matcher);
 
         // Precompute targets once, like the live cached path, so this measures matcher.Score and
         // not target construction.
@@ -190,6 +189,8 @@ public sealed partial class ScoringThroughputHarnessTests
         var extensionTargets = apps.Select(a => matcher.PrecomputeTarget($"{a.Title} Extension")).ToArray();
         var ids = apps.Select(a => a.Id).ToArray();
         var inProcApps = apps.Select(item => new InProcObject<IListItem>(item)).ToArray();
+        var twoDpScores = new int[apps.Length];
+        var threeDpScores = new int[apps.Length];
 
         TestContext.WriteLine("Per-item sub-attribution (nanoseconds/item, averaged over the app catalog):");
         TestContext.WriteLine("query | full score | 2 DP | 3 DP | extDelta | classifyTier | wordBoundary | frecency");
@@ -210,7 +211,7 @@ public sealed partial class ScoringThroughputHarnessTests
             {
                 for (var i = 0; i < apps.Length; i++)
                 {
-                    _ = matcher.Score(query, titleTargets[i]) + matcher.Score(query, subtitleTargets[i]);
+                    twoDpScores[i] = matcher.Score(query, titleTargets[i]) + matcher.Score(query, subtitleTargets[i]);
                 }
             });
 
@@ -218,7 +219,7 @@ public sealed partial class ScoringThroughputHarnessTests
             {
                 for (var i = 0; i < apps.Length; i++)
                 {
-                    _ = matcher.Score(query, titleTargets[i]) + matcher.Score(query, subtitleTargets[i]) + matcher.Score(query, extensionTargets[i]);
+                    threeDpScores[i] = matcher.Score(query, titleTargets[i]) + matcher.Score(query, subtitleTargets[i]) + matcher.Score(query, extensionTargets[i]);
                 }
             });
 
@@ -250,8 +251,10 @@ public sealed partial class ScoringThroughputHarnessTests
             TestContext.WriteLine(
                 $"{raw,-8}| {fullNs,10:F1} | {twoDpNs,6:F1} | {threeDpNs,6:F1} | {extDelta,8:F1} | {classifyNs,12:F1} | {wordBoundaryNs,12:F1} | {frecencyNs,8:F1}");
 
-            // Adding a third DP score can't make the measurement cheaper.
-            Assert.IsTrue(threeDpNs >= twoDpNs * 0.5, "Three DP scores should not be dramatically cheaper than two; extension scoring is real added work.");
+            for (var i = 0; i < apps.Length; i++)
+            {
+                Assert.AreEqual(matcher.Score(query, extensionTargets[i]), threeDpScores[i] - twoDpScores[i], $"Unexpected extension score for '{ids[i]}' and query '{raw}'.");
+            }
         }
     }
 

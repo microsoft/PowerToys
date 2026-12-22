@@ -26,7 +26,7 @@ public class FilenameMaskRuleProviderTests
         Assert.AreEqual("Mask filename in any path", ruleList[0].Description);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"C:\Users\Alice\Documents\secret.txt", @"C:\Users\Alice\Documents\se****.txt")]
     [DataRow(@"logs\error-report.log", @"logs\er**********.log")]
     [DataRow(@"/var/logs/trace.json", @"/var/logs/tr***.json")]
@@ -42,7 +42,7 @@ public class FilenameMaskRuleProviderTests
         Assert.AreEqual(expected, result);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("C:\\Users\\Alice\\Documents\\", "C:\\Users\\Alice\\Documents\\")]
     [DataRow(@"C:\Users\Alice\PowerToys\CmdPal\Logs\1.2.3.4", @"C:\Users\Alice\PowerToys\CmdPal\Logs\1.2.3.4")]
     [DataRow(@"C:\Users\Alice\appsettings.json", @"C:\Users\Alice\appsettings.json")]
