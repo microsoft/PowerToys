@@ -593,15 +593,17 @@ public partial class MainViewModel
             // - InputSource / ColorTemperature / PowerState: always disabled by default. These can leave
             //   the monitor in a state recoverable only via physical buttons; users opt-in via the
             //   Settings UI checkbox, which raises a confirmation dialog (HandleDangerousFeatureClickAsync).
-            // - RefreshRate: always enabled. The flyout hides it unless the current mode offers more
-            //   than one rate, so the preference survives resolution changes.
+            // - RefreshRate: disabled by default; users opt in via the Settings UI checkbox. Once
+            //   enabled, the flyout hides it unless the current mode offers more than one rate and
+            //   the display source is verified and not shared, so the preference survives resolution
+            //   and topology changes.
             // ApplyPreservedUserSettings will override these with saved user preferences if they exist.
             EnableContrast = vm.VcpCapabilitiesInfo?.SupportedVcpCodes.ContainsKey(0x12) ?? false,
             EnableVolume = vm.VcpCapabilitiesInfo?.SupportedVcpCodes.ContainsKey(0x62) ?? false,
             EnableInputSource = false,
             EnableColorTemperature = false,
             EnablePowerState = false,
-            EnableRefreshRate = true,
+            EnableRefreshRate = false,
 
             // Monitor number for display name formatting
             MonitorNumber = vm.MonitorNumber,
