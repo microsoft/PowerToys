@@ -24,9 +24,9 @@ Use explicit PASS, WARNING, or FAILURE wording. A successful live run ends with 
 `verify-draft-preview-release.ps1` remains strictly packaging and draft-metadata verification. Do not conflate a packaging PASS with behavioral sign-off.
 
 - **When not requested (default):** State `Behavioral PR verification: Not requested (default off)` in the user handoff (and in any appended review notes). Do not imply that runtime behavior was tested.
-- **When requested:** Follow [preview PR verification](./preview-pr-verification.md), link the Scenario B batch index (`pr-verification/index.html` or the caller's archive `index.html`), and report these five outcomes independently:
+- **When requested:** Follow [preview PR verification](./preview-pr-verification.md). When at least one PR is verified and `Export-PtBatchReport` succeeds, link the Scenario B batch index (`pr-verification/index.html` or the caller's archive `index.html`); when zero PRs are eligible or the stage stops as `BLOCKED` before executing any PR, link `pr-verification/selection.json` instead of promising an `index.html`. Report these five outcomes independently:
   1. **Packaging & draft validation:** `verify-draft-preview-release.ps1` status (`PASS` / `FAILURE`).
-  2. **Product behavior verdicts:** per-PR counts and links (`PASS`, `FAIL` with `product` vs `checklist` cause, `BLOCKED`, `SKIPPED`).
+  2. **Product behavior verdicts:** per-PR counts and links (`PASS`, `FAIL` with `product` vs `checklist` cause, `BLOCKED`, `SKIPPED`), or explicit `No eligible PRs` / stage-level `BLOCKED` reason.
   3. **Visual/video coverage:** `Produced`, `Exempt`, `Blocked`, and `Missing` counts. Missing required video withholds complete sign-off without relabeling an independently established product PASS as FAIL.
   4. **Remaining / unverified scope:** deferred PRs above `MAX_AUTO`, UI-exempt PRs (with the non-UI checks actually run), removed PRs, and unattributed commits.
   5. **Restoration & archive integrity:** machine restoration status, unresolved recovery obligations, and `Test-PtVerificationArchive` validation results.

@@ -11,17 +11,17 @@ Users trigger this stage in natural language—either directly in chat with the 
 Examples:
 
 - *"Prepare a Dev preview for ADO build `<URL or ID>` and verify the PRs using Scenario B."*
-- *"Prepare a Dev preview for build `<ID>` and validate PRs `#51234` and `#51235` against the installed build."*
-- *"Prepare a Dev preview for build `<ID>`, install the candidate build with rollback, and verify FancyZones PRs."*
+- *"Prepare a Dev preview for build `<ID>` and validate PRs `#51234` and `#51235` against the installed candidate build."*
+- *"Prepare a Dev preview for build `<ID>` and verify FancyZones PRs against the installed candidate build."*
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | Behavioral PR verification | No | `off` | Opt-in toggle. Ordinary preview requests skip this stage and report `Not requested (default off)`. |
 | Branch scope | No | `refs/heads/main` (Dev preview) | Designed for Dev previews (`main`). Do not run automatically on `stable` (`Release preview`) builds; if explicitly requested for a `stable` preview, apply this same exact-candidate contract. |
-| PR scope | No | All `added` PRs from `delta-prs.json` (up to `MAX_AUTO = 25`) | Accepts explicit PR numbers, module/area filters, or label filters. Must remain a subset of canonical `delta-prs.json`. |
-| Candidate deployment authority | No | `not granted` | Required before installing or replacing PowerToys with the downloaded ADO candidate installer from `<run directory>\assets\`. |
-| Archive directory | No | `Generated Files/ReleaseNotes/preview-<buildId>/pr-verification/` | Root directory for `selection.json`, Scenario B's `index.html`, and per-PR `{Module}-PR{Number}/` archives. Caller may supply another archive path (for example under OneDrive `PowerToys\PR-Validation`). |
-| Resume existing batch | No | `true` | On rerun for the same `buildId` and `sourceCommit`, preserve existing per-PR archives and verify only remaining or explicitly requested PRs. |
+| PR scope | No | All `added` PRs from `delta-prs.json` (up to `MAX_AUTO = 25`) | Accepts explicit PR numbers, module/area filters, label filters, or a `MAX_AUTO` override. Membership must remain a subset of canonical `delta-prs.json`. |
+| Candidate build prerequisite | Yes (for candidate-artifact sign-off) | Installed externally | The exact validated ADO candidate build must already be installed externally with verifiable provenance (see Step 2). Local ADO candidate deployment is not performed by this workflow because Scenario B's guarded baseline lifecycle accepts only official GitHub release installers. |
+| Archive directory | No | `Generated Files/ReleaseNotes/preview-<buildId>/pr-verification/` | Root directory for `selection.json`, Scenario B's `index.html` (when at least one PR is verified), and unique per-PR archives. Caller may supply another archive path (for example under OneDrive `PowerToys\PR-Validation`). |
+| Resume / retry behavior | No | Preserve completed archives | On rerun for the same `buildId` and `sourceCommit`, preserve already completed/sealed PR archives, continue with unverified PRs (or resume only a compatible, unsealed workspace), and allocate a new unique archive directory for any explicit retry of a completed PR. |
 
 ## Prerequisites and execution order
 
@@ -34,7 +34,7 @@ If build resolution, delta calculation, asset integrity, or draft packaging fail
 
 ## Step 1 — Select PRs from canonical semantic delta
 
-Source candidate PRs exclusively from `<run directory>\delta-prs.json` in canonical order (`sorted_prs.csv` / `delta-prs.json`):
+Take canonical PR **membership** exclusively from `<run directory>\delta-prs.json` (`added` PRs), and **order** the selected PR numbers using `<run directory>\sorted_prs.csv` to match the skill's PR-order convention (falling back to `delta-prs.json` order only if a PR is absent from `sorted_prs.csv`):
 
 - **Do not re-parse `release-notes.md`** to discover PR numbers.
 - **Do not substitute other PRs** outside `delta-prs.json`.
@@ -58,6 +58,8 @@ Write `<archiveDirectory>\selection.json` as a lightweight local handoff manifes
   "deltaMode": "same-lineage | branch-transition",
   "requestedScope": "all | explicit | module | label",
   "maxAuto": 25,
+  "status": "ready | no-candidates | blocked",
+  "statusReason": null,
   "selectedPrNumbers": [],
   "deferredPrNumbers": [],
   "removedPrNumbers": [],
@@ -66,14 +68,20 @@ Write `<archiveDirectory>\selection.json` as a lightweight local handoff manifes
 }
 ```
 
+### Empty candidate set
+
+If `selectedPrNumbers` is empty (either `delta-prs.json` has zero added PRs, or the caller's explicit PR, module/area, or label filter matches zero PRs in `delta-prs.json`):
+
+- Write `selection.json` with `"status": "no-candidates"` and the exact reason in `statusReason`.
+- **Do not invoke `Export-PtBatchReport`** (it rejects empty batches) and do not promise an `index.html`.
+- Preserve the completed packaging verification result and report the `No eligible PRs to verify` outcome alongside `removed-prs.json` and `unattributed-commits.json`.
+
 ### Size gate (`MAX_AUTO = 25`)
 
-Apply Scenario B's guardrail (`MAX_AUTO = 25`, tunable when the caller specifies an explicit limit):
+Apply Scenario B's guardrail (`MAX_AUTO = 25`, tunable when the caller specifies an explicit limit) consistently across both direct-chat and `Prepare Preview Release` agent runs, respecting `preview-release.md`'s rule against mid-run questions:
 
-- **`N <= MAX_AUTO`:** Proceed sequentially through the selected PRs in canonical order.
-- **`N > MAX_AUTO` without an explicit scope:** **Stop and do not blind-loop.**
-  - **Interactive mode:** Present the candidate PRs grouped by module/area with counts and ask the user to scope by module, label, or explicit PR subset before driving. Record unverified PRs in `deferredPrNumbers`.
-  - **Unattended mode** (including the `Prepare Preview Release` agent): Record the grouped queue in `selection.json` (`deferredPrNumbers`) and stop behavioral verification as `BLOCKED (scope exceeds MAX_AUTO)` without guessing a subset or failing the unpublished draft.
+- **`1 <= N <= MAX_AUTO`:** Proceed sequentially through `selectedPrNumbers` in `sorted_prs.csv` order.
+- **`N > MAX_AUTO` without an explicit scope:** **Stop and do not blind-loop or ask mid-run.** Write `"status": "blocked"`, `"statusReason": "scope exceeds MAX_AUTO"`, and the module/area-grouped queue into `selection.json` (`deferredPrNumbers`), preserve the completed draft and packaging verification, do not invoke `Export-PtBatchReport` on an empty batch, and surface the grouped counts in the final review so the caller can re-invoke with an explicit PR subset, module/area filter, label filter, or `MAX_AUTO` override.
 
 ### Select checks by change, not label
 
@@ -87,29 +95,37 @@ Follow Scenario B's change-based selection rules:
 
 Follow the [Scenario B bits contract](../../powertoys-verification/references/scenarios/index.md#pr-validation) with strict release-artifact provenance. For Dev preview sign-off, the bits under test must be the **exact ADO candidate build** (`$context.version` @ `$context.sourceCommit`) validated in Step 7:
 
-1. **Prove inclusion before driving:** Verify the installed PowerToys path, binary PE version, file SHA-256 / product identity, and commit provenance against `release-context.json` and `assets-manifest.json`. A PR's merged status or a three-component tag string alone is **not** inclusion proof.
-2. **Exact candidate is already installed:**
+1. **Prove inclusion before driving:** `assets-manifest.json` records SHA-256 hashes of the downloaded installer EXEs and ZIPs (not extracted Runner or module binaries), while `release-context.json` identifies the ADO `buildId`, `version`, and `sourceCommit`. Neither file alone proves that the currently installed binaries came from that installer. Establish a verifiable link between the running installation and the validated candidate installer using one of:
+   - **Authenticated installer-payload comparison:** confirm valid Microsoft Authenticode signatures, exact four-component PE file/product versions, and SHA-256 matches between the installed Runner/target binaries and the payloads extracted or inspected from the validated candidate installer in `<run directory>\assets\`; or
+   - **Retained deployment receipt:** verify an external installation receipt recorded when that exact validated installer (`assets-manifest.json` installer SHA-256, `buildId`, and `sourceCommit`) was installed, corroborated by the currently running binaries' paths, versions, and SHA-256 hashes.
+
+   A PR's merged status or a version string alone is **not** inclusion proof. If neither verifiable link can be established, block exact-candidate sign-off rather than assuming the running binaries match the candidate.
+
+2. **Exact candidate is already installed with verified provenance:**
    - Declare `BITS: installed shipped artifact <version> (read-only)`.
    - Drive read-only per Scenario B Step 2a (artifact immutable; capture pre-state and restore in `finally{}`).
-3. **Exact candidate is not installed:**
+
+3. **Exact candidate is not installed (or provenance cannot be verified):**
    - **Do not silently fall back to Scenario B Step 2b** (building individual PR heads in detached worktrees) and claim Dev preview artifact sign-off. Rebuilding individual PR revisions produces separate PR-level evidence, not proof that the signed ADO release artifact works.
-   - **Candidate deployment requires explicit authority:** Installing the downloaded ADO candidate installer from `<run directory>\assets\` is allowed only when the caller explicitly grants deployment and restoration authority, with captured pre-install state, a verified rollback installer/plan, and verified post-run restoration. Do **not** require or provision a VM, and do **not** modify a shared machine's installation without authorization.
-   - **Without deployment authority:** Stop behavioral execution as `BLOCKED (candidate build not installed; deployment authority not granted)` while preserving the completed packaging verification and unpublished draft.
+   - **Do not perform unguarded local ADO candidate installation:** Scenario B's [baseline-installation.md](../../powertoys-verification/references/guides/baseline-installation.md) lifecycle is limited to official GitHub release comparison baselines and rejects local or non-GitHub-release installers. Do **not** require or provision a VM, and do **not** run an ad hoc installer swap over an existing installation.
+   - **Block until installed externally:** Record `"status": "blocked"` in `selection.json` (`BLOCKED: exact candidate build not installed externally or provenance unverified`) without invoking `Export-PtBatchReport` on an empty batch, while preserving the completed packaging verification and unpublished draft.
    - **Explicit local PR spot-check request:** Only if the caller explicitly asks to validate individual PR revisions via local worktree builds instead of the ADO candidate artifact, follow Scenario B Step 2b (`BITS: local build of <Module> @ <sha/branch>, sideloaded`) and clearly label the result as **PR-revision evidence, not candidate-artifact sign-off**.
 
 ## Step 3 — Execute Scenario B per PR
 
 Delegate runtime verification to `.github/skills/powertoys-verification/` without duplicating its engine, scripts, or report schema:
 
-- **One folder per PR:** Store each PR's archive at `<archiveDirectory>\<Module>-PR<Number>\` (`report.html`, `details.md`, and structured evidence archive).
+- **Unique archive per execution:** Store each PR's initial run under `<archiveDirectory>\<Module>-PR<Number>\` (`report.html`, `details.md`, and structured evidence archive). Scenario B's recorder rejects existing workspaces, completed/sealed runs cannot accept new attempts, and exports refuse overwrites:
+  - **Resume:** Preserve completed/sealed PR archives untouched and execute only unverified PRs (reserve workspace reuse strictly for compatible, unsealed resumes).
+  - **Explicit retry of a completed PR:** Allocate a new unique archive directory (for example `<archiveDirectory>\<Module>-PR<Number>-<yyyyMMdd-HHmmss>\`) so earlier evidence stays intact, and point the batch entry at the new archive.
 - **Derive checks from each PR:** Read `gh pr view` and `gh pr diff` to derive observable claims and directly affected regression risks. Do not impose a fixed assertion quota, do not expand into a full Scenario A module checklist, and do not enforce a minimum `winapp` command count.
-- **Record provenance:** Call `Set-PtVerificationPrContext` with the PR metadata, exact candidate build provenance (`buildId`, `version`, `sourceCommit`, installed path/hash), and comparison mode.
+- **Record provenance:** Call `Set-PtVerificationPrContext` with the PR metadata, exact candidate build provenance (`buildId`, `version`, `sourceCommit`, installed path/hash, and payload comparison or deployment receipt reference), and comparison mode.
 - **Video-first visual evidence:** Read [PR visual evidence](../../powertoys-verification/references/guides/visual-evidence.md) and freeze the PR video plan before driving. Changed visual/UX behavior requires video by default (including static UI changes) with assertion-to-time-range links; screenshots supplement video rather than replacing it. Use explicit exemptions only for genuinely non-visual changes or explicit caller exclusions, and record evidence-backed blockers when capture is unavailable.
 - **Honest baseline comparison:** Keep the **release semantic comparison baseline** (`previous-release.json`) distinct from the **behavioral BEFORE baseline**:
   - Perform at most one quick best-effort BEFORE check if an older PowerToys build is already installed.
   - If it reproduces BEFORE, capture BEFORE -> AFTER evidence and record `-ComparisonMode BeforeAfter`.
   - If it does not reproduce, is outside the affected range, or the PR is a new feature or dependency update, stop chasing BEFORE immediately and record `-ComparisonMode AfterOnly` with the exact reason. Never bisect, manufacture a baseline, swap releases automatically, or block target checks because BEFORE did not reproduce.
-  - Explicit official baseline comparisons require `Resolve-PtBaselineRelease`, `New-PtBaselineInstallationPlan`, and `Invoke-PtBaselineComparison` from [baseline-installation.md](../../powertoys-verification/references/guides/baseline-installation.md) with explicit installation authority.
+  - Explicit official GitHub release baseline comparisons (never local ADO candidates) require `Resolve-PtBaselineRelease`, `New-PtBaselineInstallationPlan`, and `Invoke-PtBaselineComparison` from [baseline-installation.md](../../powertoys-verification/references/guides/baseline-installation.md) with explicit installation authority.
 - **Shared state, failure isolation, and cleanup:**
   - Consult any recovery handoff and follow [session-safety.md](../../powertoys-verification/references/guides/session-safety.md) and [clipboard-guard.md](../../powertoys-verification/references/guides/clipboard-guard.md).
   - Serialize UI-driving PRs so shared PowerToys settings, Runner state, and desktop focus never collide.
@@ -119,16 +135,17 @@ Delegate runtime verification to `.github/skills/powertoys-verification/` withou
 
 ## Step 4 — Validate archive, generate batch index, and report independently
 
-1. **Validate archives:** Run `Test-PtVerificationArchive` on each generated PR archive to confirm manifest coverage, relative paths, and integrity records.
-2. **Generate batch index:** Run `Export-PtBatchReport` to write `<archiveDirectory>\index.html` accounting for every selected PR, UI-exempt PRs, any `deferredPrNumbers` queue above `MAX_AUTO`, and any unresolved recovery obligations.
-3. **Keep private and shared artifacts separate:** Follow [visual-evidence.md](../../powertoys-verification/references/guides/visual-evidence.md#8-archive-review-and-publish) to keep private canonical evidence separate from any sanitized sharing/review copy, each validated with its own integrity records.
-4. **Report five independent dimensions** in the handoff described by [preview-reporting.md](./preview-reporting.md):
+1. **Zero executed PRs (`no-candidates` or pre-execution `BLOCKED`):** Skip `Test-PtVerificationArchive` and `Export-PtBatchReport` (do not pass an empty batch to `Export-PtBatchReport` or promise an `index.html`). Keep `selection.json` as the audit record and report the outcome in item 5 below.
+2. **Validate archives (when at least one PR was processed):** Run `Test-PtVerificationArchive` on each generated PR archive to confirm manifest coverage, relative paths, and integrity records.
+3. **Generate batch index (when at least one PR was processed):** Run `Export-PtBatchReport` to write `<archiveDirectory>\index.html` accounting for every processed PR (pointing each retried PR at its latest unique archive), UI-exempt PRs, any `deferredPrNumbers` queue above `MAX_AUTO`, and any unresolved recovery obligations.
+4. **Keep private and shared artifacts separate:** Follow [visual-evidence.md](../../powertoys-verification/references/guides/visual-evidence.md#8-archive-review-and-publish) to keep private canonical evidence separate from any sanitized sharing/review copy, each validated with its own integrity records.
+5. **Report five independent dimensions** in the handoff described by [preview-reporting.md](./preview-reporting.md):
    - Packaging & draft validation (`verify-draft-preview-release.ps1`)
-   - Product behavior verdicts (`PASS`, `FAIL(product|checklist)`, `BLOCKED(BLK-*)`, `SKIPPED(SKIP-ADMIN|SKIP-POLICY)`)
+   - Product behavior verdicts (`PASS`, `FAIL(product|checklist)`, `BLOCKED(BLK-*)`, `SKIPPED(SKIP-ADMIN|SKIP-POLICY)`), or explicit `No eligible PRs` / stage-level `BLOCKED` status
    - Visual/video coverage (`Produced`, `Exempt`, `Blocked`, `Missing` — missing required video withholds complete sign-off without relabeling an independently established product `PASS` as `FAIL`)
    - Remaining / unverified scope (deferred PRs, UI-exempt PRs, removed PRs, unattributed commits)
    - Restoration & archive integrity (restoration verification, unresolved obligations, `Test-PtVerificationArchive` status)
-5. **Publication boundaries:**
+6. **Publication boundaries:**
    - Never upload `pr-verification/` files as GitHub release assets.
    - Never post PR comments, reviews, or media uploads without separate human approval of the exact content.
    - Never publish the draft release.

@@ -41,8 +41,8 @@ Generated Files/ReleaseNotes/preview-<buildId>/
 ├── final-review.md
 └── pr-verification/             # Optional; created only when PR verification is requested
     ├── selection.json           # Local scope, build provenance, and deferred queue
-    ├── index.html               # Scenario B batch report (Export-PtBatchReport)
-    └── <Module>-PR<Number>/     # Per-PR Scenario B archive (report.html, details.md, media)
+    ├── index.html               # Scenario B batch report (when >= 1 PR is verified)
+    └── <Module>-PR<Number>.../  # Unique per-PR Scenario B archive (report.html, details.md, media)
 ```
 
 ## When to Use This Skill
