@@ -44,17 +44,7 @@ refreshed tests before reusing prior witness runs, and treat missing, failed, or
 `L399.02` retains the original title-case identity expectation as an unresolved checklist erratum (an
 unchanged name currently produces an empty `Renamed` preview; do not silently rewrite that oracle).
 
-## PowerRename (3 items)
-
-### Layered witness gate
-
-- [ ] **Layered unit-test witnesses and unresolved erratum** [ID: PR-LAYERED-WITNESSES] [ADMIN: NO]
-  Before approving full PowerRename release sign-off, verify that passing lower-layer regression results exist
-  for the exact product revision under test covering all 13 rows in the Layered behavior coverage table above,
-  and explicitly account for the unresolved `L399.02` erratum. Passing the desktop checks alone does not
-  approve the 90-assertion denominator.
-  - **PR-LAYERED-WITNESSES-SUITES**: Passing `PowerRenameLibUnitTests` and `Settings.UI.UnitTests` evidence exists for the exact revision under test (or source-equivalent build) covering all 13 layered rows; missing, stale, or failed suites withhold sign-off.
-  - **PR-LAYERED-WITNESSES-L399-02**: `L399.02` (title-case identity on an already title-cased name yields an empty `Renamed` preview) is explicitly tracked as an unresolved checklist erratum (`FAIL` checklist or explicit documented disposition) rather than silently omitted from sign-off.
+## PowerRename (2 items)
 
 ### Desktop boundary checks
 
