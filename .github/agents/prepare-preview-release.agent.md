@@ -2,7 +2,7 @@
 description: 'Prepares a PowerToys GitHub draft preview release with a three-component tag from an Azure DevOps release-candidate build'
 name: 'Prepare Preview Release'
 tools: ['read', 'edit', 'search', 'execute', 'github/*', 'agent']
-argument-hint: 'Azure DevOps build URL or build ID'
+argument-hint: 'Azure DevOps build URL or build ID (optionally add PR verification instructions)'
 infer: false
 ---
 
@@ -81,4 +81,12 @@ Generated Files/ReleaseNotes/preview-<buildId>/
 
 The directory must contain the build context, baseline, delta JSON, normalized PR data, release notes, local-only release manifest, asset manifest, hashes, and final review report described by the skill.
 
-Finish by returning the draft URL and the concise contents of `final-review.md`. Human involvement begins only after the complete draft is ready.
+## Optional behavioral PR verification
+
+Behavioral PR verification is **off by default**. Run it only when the user explicitly requests PR verification alongside the build URL or ID, following [preview PR verification](../skills/release-note-generation/references/preview-pr-verification.md) and delegating execution to [powertoys-verification](../skills/powertoys-verification/SKILL.md) (Scenario B) after asset and draft packaging verification succeed.
+
+- Keep packaging verification and behavioral verification independent. Never block draft creation or publish a release based on behavioral results.
+- Because this agent runs autonomously without asking mid-run, if the canonical `delta-prs.json` count exceeds `MAX_AUTO` (25) without an explicit scope, or if the exact ADO candidate build is not installed and deployment/restoration authority was not explicitly granted, record behavioral verification as `BLOCKED` with the grouped queue or missing authority rather than guessing a subset, silently rebuilding PR heads as release sign-off, or mutating an unauthorized installation.
+- Keep verification artifacts under `Generated Files/ReleaseNotes/preview-<buildId>/pr-verification/` (or the caller-specified archive). Never upload verification files as GitHub release assets, and never post PR comments, reviews, or media without separate human approval of exact content.
+
+Finish by returning the draft URL and the concise contents of `final-review.md` (plus the independent behavioral verification summary and `index.html` link when requested, or `Behavioral PR verification: Not requested (default off)` when omitted). Human involvement begins only after the complete draft is ready.
