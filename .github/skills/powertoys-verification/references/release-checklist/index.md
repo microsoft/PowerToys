@@ -21,10 +21,10 @@ One file per module; a verification run loads only its module's file.
 | New+ | 9 / 9 | `new-plus.md` |
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
-| PowerRename | 2 / 3 (layered unit-test witnesses + 2 desktop checks) | `power-rename.md` |
+| PowerRename | 3 / 6 (layered witness gate + 2 desktop checks) | `power-rename.md` |
 | PowerToys Settings | 25 / 50 | `settings.md` |
 | Quick Accent | 18 / 56 | `quick-accent.md` |
-| Registry Preview | 13 / 28 | `registry-preview.md` |
+| Registry Preview | 13 / 27 | `registry-preview.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
 | Workspaces | 34 / 65 | `workspaces.md` |

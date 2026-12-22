@@ -126,11 +126,9 @@
 
 - [ ] **Close without a teardown failure** [ID: RP-CLOSE] [ADMIN: NO]
   Close a clean owned editor normally and verify its window/process exit without
-  a crash. On an authorized fault-injection build containing the closing-handler
-  guard, also exercise missing placement state or a teardown exception and verify
-  no WinRT fail-fast escapes. Do not corrupt installed state to manufacture that condition.
-  - **RP-CLOSE.normal**: Normal closure of a clean owned editor exits its window/process without a crash.
-  - **RP-CLOSE.fault**: On an authorized fault-injection build, missing placement state or a teardown exception does not escape the guarded closing handler as a WinRT fail-fast. Do not modify installed bits/state to induce it.
+  a crash. Do not corrupt installed state or sideload a fault-injection build in
+  Scenario A; fault-injection coverage of the closing-handler guard belongs to a
+  separately authorized build workflow.
 
 - [ ] **Caption buttons follow the theme** [ID: RP-THEME] [ADMIN: NO]
   On a supported Windows version and build containing the preferred-title-bar-theme

@@ -110,6 +110,13 @@ try {
     $runners = @($ptProcs | Where-Object { $_.ProcessName -eq 'PowerToys' })
     if ($runners.Count -eq 0) {
         "  PowerToys Runner               = not running in session $($me.SessionId)"
+        if ($ptProcs.Count -gt 0) {
+            Write-Host "  WARN - $($ptProcs.Count) orphaned/unverified PowerToys module process(es) remain without Runner (can compete on settings.json):" -ForegroundColor Yellow
+            foreach ($p in $ptProcs) {
+                $pp = try { $p.MainModule.FileName } catch { '<unreadable path>' }
+                Write-Host "    PID $($p.Id) ($($p.ProcessName): $pp)" -ForegroundColor Yellow
+            }
+        }
     } else {
         $runnerPath = try { $runners[0].MainModule.FileName } catch { $null }
         $runnerDir = if ($runnerPath) { [IO.Path]::GetDirectoryName($runnerPath).TrimEnd('\') + '\' } else { $null }

@@ -44,7 +44,17 @@ refreshed tests before reusing prior witness runs, and treat missing, failed, or
 `L399.02` retains the original title-case identity expectation as an unresolved checklist erratum (an
 unchanged name currently produces an empty `Renamed` preview; do not silently rewrite that oracle).
 
-## PowerRename (2 items)
+## PowerRename (3 items)
+
+### Layered witness gate
+
+- [ ] **Layered unit-test witnesses and unresolved erratum** [ID: PR-LAYERED-WITNESSES] [ADMIN: NO]
+  Before approving full PowerRename release sign-off, verify that passing lower-layer regression results exist
+  for the exact product revision under test covering all 13 rows in the Layered behavior coverage table above,
+  and explicitly account for the unresolved `L399.02` erratum. Passing the desktop checks alone does not
+  approve the 90-assertion denominator.
+  - **PR-LAYERED-WITNESSES-SUITES**: Passing `PowerRenameLibUnitTests` and `Settings.UI.UnitTests` evidence exists for the exact revision under test (or source-equivalent build) covering all 13 layered rows; missing, stale, or failed suites withhold sign-off.
+  - **PR-LAYERED-WITNESSES-L399-02**: `L399.02` (title-case identity on an already title-cased name yields an empty `Renamed` preview) is explicitly tracked as an unresolved checklist erratum (`FAIL` checklist or explicit documented disposition) rather than silently omitted from sign-off.
 
 ### Desktop boundary checks
 
@@ -61,8 +71,8 @@ Two desktop scenarios verify the live Explorer/WinUI boundaries that lower-layer
   - **PR-UI-LAUNCH-APPLY**: In the launched PowerRename window, entering a matching Search/Replace updates the preview `Renamed` column, invoking **Apply** renames both owned files on disk with original contents preserved, and closing leaves owned fixtures clean.
 
 - [ ] **Search autocomplete popup** [ID: PR-UI-MRU] [ADMIN: NO]
-  With owned recorded search history (`search-mru.json`), enable auto-complete through Settings, relaunch
-  PowerRename, focus the Search Edit (`textBox_search`), and type a matching prefix as real user input:
-  verify the actual suggestions popup appears with matching prior terms (`L396.01`). Disable auto-complete
-  through Settings, relaunch, and type the same prefix: verify no suggestions popup appears (`L396.02`). A
-  backing-vector getter (`SearchMRU()`) is insufficient. (Companion UI test: `AutoCompleteOffersPreviousTermsOnlyWhileEnabled`.)
+  With owned recorded search history (`search-mru.json`), test both auto-complete states through Settings and
+  relaunch PowerRename between checks; a backing-vector getter (`SearchMRU()`) is insufficient. (Companion UI
+  test: `AutoCompleteOffersPreviousTermsOnlyWhileEnabled`.)
+  - **PR-UI-MRU-ENABLED**: With auto-complete enabled through Settings and PowerRename launched with owned history, focusing `textBox_search` and typing a matching prefix as real user input displays the suggestions popup with matching prior terms (`L396.01`).
+  - **PR-UI-MRU-DISABLED**: With auto-complete disabled through Settings and PowerRename relaunched, focusing `textBox_search` and typing the same prefix as real user input displays no suggestions popup (`L396.02`).

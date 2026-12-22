@@ -147,7 +147,7 @@ function Stop-PtWorkspacesFixtureSession {
         try {
             $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
             if ($process -and $process.StartTime.ToUniversalTime() -eq $record.StartTimeUtc) {
-                if ($process.MainWindowHandle) {
+                if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
                     $null = $process.CloseMainWindow()
                     $null = $process.WaitForExit($GracePeriodMilliseconds)
                 }

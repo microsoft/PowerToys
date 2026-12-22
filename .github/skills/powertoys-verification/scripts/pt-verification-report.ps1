@@ -2112,7 +2112,7 @@ function Import-PtAssertionInventory {
     param([Parameter(Mandatory)][string]$ChecklistPath)
     $source=[IO.File]::ReadAllText($ChecklistPath).Replace("`r`n","`n")
     $hash=Get-PtReportHash ([Text.Encoding]::UTF8.GetBytes($source))
-    $blocks=@([regex]::Matches($source,'(?ms)^- \[ \].*?(?=^- \[ \]|^#{2,3} |\z)')|ForEach-Object Value)
+    $blocks=@([regex]::Matches($source,'(?ms)^- \[[ xX]\].*?(?=^- \[[ xX]\]|^#{2,3} |\z)')|ForEach-Object Value)
     if(-not $blocks.Count){throw 'Checklist must contain at least one scenario.'}
     $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $assertionIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
