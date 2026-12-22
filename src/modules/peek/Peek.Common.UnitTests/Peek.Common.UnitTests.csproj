@@ -23,6 +23,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Peek.Common\Peek.Common.csproj" />
+    <Compile Include="..\Peek.UI\Models\NavigationPacer.cs" Link="Models\NavigationPacer.cs" />
+    <Compile Include="..\Peek.UI\Models\NavigationDirection.cs" Link="Models\NavigationDirection.cs" />
+    <Compile Include="..\Peek.UI\Models\INavigationPacerTimer.cs" Link="Models\INavigationPacerTimer.cs" />
+    <Compile Include="..\Peek.UI\Helpers\LaunchMonitorTarget.cs" Link="Helpers\LaunchMonitorTarget.cs" />
+    <Compile Include="..\Peek.UI\Helpers\WindowPlacementHelper.cs" Link="Helpers\WindowPlacementHelper.cs" />
   </ItemGroup>
 
 </Project>
