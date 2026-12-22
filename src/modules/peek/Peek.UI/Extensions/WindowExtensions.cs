@@ -67,6 +67,9 @@ namespace Peek.UI.Extensions
             var cx = (info.rcMonitor.left + info.rcMonitor.right) / 2;
             var cy = (info.rcMonitor.bottom + info.rcMonitor.top) / 2;
 
+            const SET_WINDOW_POS_FLAGS placementFlags =
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER;
+
             void MoveToTargetMonitor()
             {
                 // Keep the window within the target monitor so Windows updates Peek's
@@ -78,11 +81,13 @@ namespace Peek.UI.Extensions
 
                 if (moveWidth == currentWidth && moveHeight == currentHeight)
                 {
-                    SetWindowPosOrThrow(hwndToCenter, default(HWND), moveLeft, moveTop, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+                    SetWindowPosOrThrow(
+                        hwndToCenter, default, moveLeft, moveTop, 0, 0, placementFlags | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
                 }
                 else
                 {
-                    SetWindowPosOrThrow(hwndToCenter, default(HWND), moveLeft, moveTop, moveWidth, moveHeight, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                    SetWindowPosOrThrow(
+                        hwndToCenter, default, moveLeft, moveTop, moveWidth, moveHeight, placementFlags);
                 }
             }
 
@@ -114,7 +119,8 @@ namespace Peek.UI.Extensions
                     var left = cx - (w / 2);
                     var top = cy - (h / 2);
 
-                    SetWindowPosOrThrow(hwndToCenter, default(HWND), left, top, w, h, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                    SetWindowPosOrThrow(
+                        hwndToCenter, default, left, top, w, h, placementFlags);
                 });
         }
 
