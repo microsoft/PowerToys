@@ -32,7 +32,7 @@ One file per module; a verification run loads only its module's file.
 
 Every checklist uses **Legend -> brief Fixtures & conventions -> functional categories**.
 Multi-assertion scenarios declare stable child IDs inline as `  - **<id>**: <expectation>` sub-bullets (single-check scenarios emit one `<Id>.behavior` assertion automatically via `Import-PtAssertionInventory -ChecklistPath <md>`).
-For the full checklist Markdown schema, parser rules, examples, and validation steps, see [`references/README.md`](../README.md#authoring-a-release-checklist-referencesrelease-checklistmodulemd).
+For the full checklist Markdown schema, parser rules, examples, and validation steps, see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../../../instructions/powertoys-verification-authoring.instructions.md).
 Run every required input and entry route in a merged case, not a representative sample.
 Keep source-history analysis in the original authoring/run inputs, not in a second checklist appendix.
 

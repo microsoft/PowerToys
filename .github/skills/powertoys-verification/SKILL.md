@@ -31,7 +31,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
    for statistics, retrospective and final review. Do not recreate the exporter by hand.
 
 **On-demand references (load only when relevant):**
-- [References layout & authoring guide](references/README.md) — directory layout and exact schemas for module profiles (`references/modules/*.md`) and release checklists (`references/release-checklist/*.md`).
+- [References layout & profile catalog](references/README.md) — directory layout and 22-module profile catalog (see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../instructions/powertoys-verification-authoring.instructions.md) for profile/checklist authoring schemas).
 - [Recorder reference](references/guides/recorder-reference.md) — exact API signatures, corrections, recovery and archive internals.
 - **`references/guides/winapp-ui-testing.md`** — PowerToys-specific `winapp ui` gotchas (scoped queries, DataTemplate ListItem, PostMessage/SendInput, sparse UIA trees).
 - **`references/guides/explorer-context-menu-flow.md`** — when the module registers an Explorer right-click entry (PowerRename, File Locksmith, Image Resizer, New+, Preview Pane, Registry Preview).
