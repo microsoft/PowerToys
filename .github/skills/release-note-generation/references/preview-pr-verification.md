@@ -38,7 +38,7 @@ Take canonical PR **membership** exclusively from `<run directory>\delta-prs.jso
 
 - **Do not re-parse `release-notes.md`** to discover PR numbers.
 - **Do not substitute other PRs** outside `delta-prs.json`.
-- **Evaluate scope filters against full GitHub PR metadata:** `delta-prs.json` provides membership without labels or file lists, and `sorted_prs.csv` keeps only normalized release-note labels (omitting labels such as `Needs-Verification`). Apply module/area and label filters against each candidate PR's full GitHub labels and changed files (for example from `milestone_prs.json` or `gh pr view <N> --repo microsoft/PowerToys --json labels,files`), keeping only PRs present in `delta-prs.json`.
+- **Evaluate scope filters against unfiltered GitHub PR metadata:** `delta-prs.json` provides membership without labels or file lists, and both `sorted_prs.csv` and `milestone_prs.json` contain label-filtered release-note rows (omitting labels such as `Needs-Verification`) without changed-file lists. Apply module/area and label filters against each candidate PR's unfiltered GitHub labels and changed files (via `gh pr view <N> --repo microsoft/PowerToys --json labels,files` or a separate raw unfiltered metadata cache created for this stage), keeping only PRs present in `delta-prs.json`.
 - **Keep delta categories distinct:**
   - `delta-prs.json` (`added`) — behavioral verification candidates.
   - `removed-prs.json` — baseline-only PRs absent from the target commit; list in remaining/review scope, not as newly added behavioral targets.
