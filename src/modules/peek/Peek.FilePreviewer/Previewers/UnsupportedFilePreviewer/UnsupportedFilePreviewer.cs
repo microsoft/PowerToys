@@ -101,13 +101,20 @@ namespace Peek.FilePreviewer.Previewers
             // Update immediately-available metadata and clear async properties so stale
             // values from the previous item are not displayed during navigation.
             Preview.FileName = item.Name;
-            Preview.DateModified = item.DateModified?.ToString(CultureInfo.CurrentCulture);
+            Preview.DateModified = null;
             Preview.FileType = null;
             Preview.FileSize = null;
             Preview.FolderContents = null;
             Preview.FolderScanState = FolderScanState.Idle;
             Preview.IsFolder = item is FolderItem;
             Preview.IconPreview = DefaultIcon;
+
+            // The Loaded state displays the new item's placeholder while the remaining
+            // metadata loads.
+            if (State == PreviewState.Error)
+            {
+                State = PreviewState.Loaded;
+            }
         }
 
         private DispatcherQueue? Dispatcher { get; }

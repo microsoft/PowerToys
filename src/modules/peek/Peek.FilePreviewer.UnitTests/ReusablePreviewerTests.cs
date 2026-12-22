@@ -5,6 +5,7 @@
 #nullable enable
 
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,8 @@ namespace Peek.FilePreviewer.UnitTests
         // Test stubs and seam subclasses.
         private sealed class MockFileSystemItem : IFileSystemItem
         {
+            private DateTime? _dateModified = DateTime.Now;
+
             public string Path { get; set; } = @"C:\test\sample.jpg";
 
             public string Name { get; set; } = "sample.jpg";
@@ -35,7 +38,18 @@ namespace Peek.FilePreviewer.UnitTests
 
             public string ParsingName { get; set; } = @"C:\test\sample.jpg";
 
-            public DateTime? DateModified { get; set; } = DateTime.Now;
+            public int DateModifiedReadCount { get; private set; }
+
+            public DateTime? DateModified
+            {
+                get
+                {
+                    DateModifiedReadCount++;
+                    return _dateModified;
+                }
+
+                set => _dateModified = value;
+            }
 
             public ulong FileSizeBytes { get; set; } = 1024;
 
@@ -249,14 +263,16 @@ namespace Peek.FilePreviewer.UnitTests
         }
 
         [TestMethod]
-        [DataRow(FolderScanState.Scanning)]
-        [DataRow(FolderScanState.PartialError)]
-        [DataRow(FolderScanState.Completed)]
-        public void UnsupportedFilePreviewer_Rebind_ResetsFolderMetadataBeforeLoading(FolderScanState previousState)
+        [DataRow(FolderScanState.Scanning, PreviewState.Loaded)]
+        [DataRow(FolderScanState.PartialError, PreviewState.Loaded)]
+        [DataRow(FolderScanState.Completed, PreviewState.Loaded)]
+        [DataRow(FolderScanState.Idle, PreviewState.Error)]
+        public void UnsupportedFilePreviewer_Rebind_ResetsFolderMetadataBeforeLoading(
+            FolderScanState previousState, PreviewState previousPreviewState)
         {
             var folderA = new FolderItem(@"C:\test\folderA", "folderA", @"C:\test\folderA");
             var folderB = new FolderItem(@"C:\test\folderB", "folderB", @"C:\test\folderB");
-            var previewer = new UnsupportedFilePreviewer(folderA) { State = PreviewState.Loaded };
+            var previewer = new UnsupportedFilePreviewer(folderA) { State = previousPreviewState };
             previewer.Preview.IsFolder = true;
             previewer.Preview.FolderContents = "Old folder counts";
             previewer.Preview.FolderScanState = previousState;
@@ -657,7 +673,7 @@ namespace Peek.FilePreviewer.UnitTests
 
         // UnsupportedFilePreviewer race condition test.
         [TestMethod]
-        public void UnsupportedFilePreviewer_Rebind_ClearsAsyncPropertiesImmediately()
+        public async Task UnsupportedFilePreviewer_Rebind_ClearsMetadataAndReadsDateOnceOnLoad()
         {
             DateTime updatedDateModified = new(2024, 4, 4);
 
@@ -675,7 +691,8 @@ namespace Peek.FilePreviewer.UnitTests
                 DateModified = updatedDateModified,
             };
 
-            var previewer = new UnsupportedFilePreviewer(itemA);
+            var previewer = new TestableUnsupportedFilePreviewer(itemA);
+            previewer.Preview.DateModified = "Old date";
             previewer.Preview.FileType = "Old Type A";
             previewer.Preview.FileSize = "100 MB";
 
@@ -683,12 +700,15 @@ namespace Peek.FilePreviewer.UnitTests
             previewer.Rebind(itemB, double.NaN);
 
             Assert.AreEqual("fileB.abc", previewer.Preview.FileName);
-            Assert.AreEqual(
-                updatedDateModified,
-                previewer.Item.DateModified,
-                "DateModified should be updated immediately after rebind.");
+            Assert.IsNull(previewer.Preview.DateModified);
+            Assert.AreEqual(0, itemB.DateModifiedReadCount);
             Assert.IsNull(previewer.Preview.FileType, "Stale FileType should be cleared immediately after rebind.");
             Assert.IsNull(previewer.Preview.FileSize, "Stale FileSize should be cleared immediately after rebind.");
+
+            await previewer.LoadPreviewAsync(CancellationToken.None);
+
+            Assert.AreEqual(1, itemB.DateModifiedReadCount);
+            Assert.AreEqual(updatedDateModified.ToString(CultureInfo.CurrentCulture), previewer.Preview.DateModified);
         }
     }
 }
