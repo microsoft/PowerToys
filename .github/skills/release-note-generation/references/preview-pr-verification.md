@@ -18,10 +18,10 @@ Examples:
 | --- | --- | --- | --- |
 | Behavioral PR verification | No | `off` | Opt-in toggle. Ordinary preview requests skip this stage and report `Not requested (default off)`. |
 | Branch scope | No | `refs/heads/main` (Dev preview) | Designed for Dev previews (`main`). Do not run automatically on `stable` (`Release preview`) builds; if explicitly requested for a `stable` preview, apply this same exact-candidate contract. |
-| PR scope | No | All `added` PRs from `delta-prs.json` (up to `MAX_AUTO = 25`) | Accepts explicit PR numbers, module/area filters, label filters, or a `MAX_AUTO` override. Membership must remain a subset of canonical `delta-prs.json`. |
-| Candidate build prerequisite | Yes (for candidate-artifact sign-off) | Installed externally | The exact validated ADO candidate build must already be installed externally with verifiable provenance (see Step 2). Local ADO candidate deployment is not performed by this workflow because Scenario B's guarded baseline lifecycle accepts only official GitHub release installers. |
+| PR scope | No | All `added` PRs from `delta-prs.json` (up to effective `MAX_AUTO`, default `25`) | Accepts explicit PR numbers, module/area filters, label filters, or a `MAX_AUTO` numeric override. Membership must remain a subset of canonical `delta-prs.json`; module/area and label filters evaluate against full GitHub PR labels and changed files, not normalized release-note columns. |
+| Candidate build prerequisite | Yes (for candidate-artifact sign-off) | Installed externally | The exact validated ADO candidate build must already be installed externally with verifiable provenance (see Step 2). Local ADO candidate deployment is not performed by this workflow because Scenario B's guarded baseline lifecycle accepts only official GitHub release installers. (Not required when the caller explicitly requests local PR-revision spot-checks instead of candidate-artifact sign-off.) |
 | Archive directory | No | `Generated Files/ReleaseNotes/preview-<buildId>/pr-verification/` | Root directory for `selection.json`, Scenario B's `index.html` (when at least one PR is verified), and unique per-PR archives. Caller may supply another archive path (for example under OneDrive `PowerToys\PR-Validation`). |
-| Resume / retry behavior | No | Preserve completed archives | On rerun for the same `buildId` and `sourceCommit`, preserve already completed/sealed PR archives, continue with unverified PRs (or resume only a compatible, unsealed workspace), and allocate a new unique archive directory for any explicit retry of a completed PR. |
+| Resume / retry behavior | No | Reuse only matching archives | On rerun for the same `buildId` and `sourceCommit`, reuse a completed/sealed PR archive only when its `BITS:` mode and build provenance also match the current request (never reuse local PR-revision spot-check archives as candidate-artifact sign-off). Otherwise preserve earlier archives untouched and allocate a new unique archive directory for the fresh run or explicit retry. |
 
 ## Prerequisites and execution order
 
@@ -38,6 +38,7 @@ Take canonical PR **membership** exclusively from `<run directory>\delta-prs.jso
 
 - **Do not re-parse `release-notes.md`** to discover PR numbers.
 - **Do not substitute other PRs** outside `delta-prs.json`.
+- **Evaluate scope filters against full GitHub PR metadata:** `delta-prs.json` provides membership without labels or file lists, and `sorted_prs.csv` keeps only normalized release-note labels (omitting labels such as `Needs-Verification`). Apply module/area and label filters against each candidate PR's full GitHub labels and changed files (for example from `milestone_prs.json` or `gh pr view <N> --repo microsoft/PowerToys --json labels,files`), keeping only PRs present in `delta-prs.json`.
 - **Keep delta categories distinct:**
   - `delta-prs.json` (`added`) — behavioral verification candidates.
   - `removed-prs.json` — baseline-only PRs absent from the target commit; list in remaining/review scope, not as newly added behavioral targets.
@@ -57,6 +58,7 @@ Write `<archiveDirectory>\selection.json` as a lightweight local handoff manifes
   "previousSourceCommit": "<40-char SHA>",
   "deltaMode": "same-lineage | branch-transition",
   "requestedScope": "all | explicit | module | label",
+  "verificationMode": "candidate-artifact | local-pr-spot-check",
   "maxAuto": 25,
   "status": "ready | no-candidates | blocked",
   "statusReason": null,
@@ -70,7 +72,7 @@ Write `<archiveDirectory>\selection.json` as a lightweight local handoff manifes
 
 ### Empty candidate set
 
-If `selectedPrNumbers` is empty (either `delta-prs.json` has zero added PRs, or the caller's explicit PR, module/area, or label filter matches zero PRs in `delta-prs.json`):
+Let `N` be the post-filter candidate count after applying any explicit PR list, module/area filter, or label filter against `delta-prs.json`. If `N == 0` (either `delta-prs.json` has zero added PRs, or the filter matches zero PRs in `delta-prs.json`):
 
 - Write `selection.json` with `"status": "no-candidates"` and the exact reason in `statusReason`.
 - **Do not invoke `Export-PtBatchReport`** (it rejects empty batches) and do not promise an `index.html`.
@@ -78,10 +80,10 @@ If `selectedPrNumbers` is empty (either `delta-prs.json` has zero added PRs, or 
 
 ### Size gate (`MAX_AUTO = 25`)
 
-Apply Scenario B's guardrail (`MAX_AUTO = 25`, tunable when the caller specifies an explicit limit) consistently across both direct-chat and `Prepare Preview Release` agent runs, respecting `preview-release.md`'s rule against mid-run questions:
+Let `effectiveLimit` be `MAX_AUTO` (default `25`, or the caller's explicit numeric override). Apply this guardrail uniformly to **every** scope (unfiltered, module/area-filtered, label-filtered, or explicit PR subset) across both direct-chat and `Prepare Preview Release` agent runs, respecting `preview-release.md`'s rule against mid-run questions:
 
-- **`1 <= N <= MAX_AUTO`:** Proceed sequentially through `selectedPrNumbers` in `sorted_prs.csv` order.
-- **`N > MAX_AUTO` without an explicit scope:** **Stop and do not blind-loop or ask mid-run.** Write `"status": "blocked"`, `"statusReason": "scope exceeds MAX_AUTO"`, and the module/area-grouped queue into `selection.json` (`deferredPrNumbers`), preserve the completed draft and packaging verification, do not invoke `Export-PtBatchReport` on an empty batch, and surface the grouped counts in the final review so the caller can re-invoke with an explicit PR subset, module/area filter, label filter, or `MAX_AUTO` override.
+- **`1 <= N <= effectiveLimit`:** Proceed sequentially through `selectedPrNumbers` in `sorted_prs.csv` order.
+- **`N > effectiveLimit`:** **Stop and do not blind-loop or ask mid-run.** Write `"status": "blocked"`, `"maxAuto": effectiveLimit`, `"statusReason": "post-filter candidate count exceeds effective MAX_AUTO"`, and the module/area-grouped queue into `selection.json` (`deferredPrNumbers`), preserve the completed draft and packaging verification, do not invoke `Export-PtBatchReport` on an empty batch, and surface the grouped counts in the final review so the caller can re-invoke with a narrower filter or a higher explicit `MAX_AUTO` limit.
 
 ### Select checks by change, not label
 
@@ -116,8 +118,8 @@ Follow the [Scenario B bits contract](../../powertoys-verification/references/sc
 Delegate runtime verification to `.github/skills/powertoys-verification/` without duplicating its engine, scripts, or report schema:
 
 - **Unique archive per execution:** Store each PR's initial run under `<archiveDirectory>\<Module>-PR<Number>\` (`report.html`, `details.md`, and structured evidence archive). Scenario B's recorder rejects existing workspaces, completed/sealed runs cannot accept new attempts, and exports refuse overwrites:
-  - **Resume:** Preserve completed/sealed PR archives untouched and execute only unverified PRs (reserve workspace reuse strictly for compatible, unsealed resumes).
-  - **Explicit retry of a completed PR:** Allocate a new unique archive directory (for example `<archiveDirectory>\<Module>-PR<Number>-<yyyyMMdd-HHmmss>\`) so earlier evidence stays intact, and point the batch entry at the new archive.
+  - **Resume:** Reuse a completed/sealed PR archive **only** when its recorded `buildId`, `sourceCommit`, `BITS:` mode (`installed shipped artifact` vs. `local build`), and build provenance all match the current run—never reuse a local PR-revision spot-check archive as candidate-artifact sign-off. Reserve workspace reuse strictly for compatible, unsealed resumes with matching `BITS:` mode and provenance.
+  - **Mode/provenance mismatch or explicit retry:** Preserve earlier archives untouched, allocate a new unique archive directory (for example `<archiveDirectory>\<Module>-PR<Number>-<yyyyMMdd-HHmmss>\`) for the fresh run, and point the batch entry at the new archive.
 - **Derive checks from each PR:** Read `gh pr view` and `gh pr diff` to derive observable claims and directly affected regression risks. Do not impose a fixed assertion quota, do not expand into a full Scenario A module checklist, and do not enforce a minimum `winapp` command count.
 - **Record provenance:** Call `Set-PtVerificationPrContext` with the PR metadata, exact candidate build provenance (`buildId`, `version`, `sourceCommit`, installed path/hash, and payload comparison or deployment receipt reference), and comparison mode.
 - **Video-first visual evidence:** Read [PR visual evidence](../../powertoys-verification/references/guides/visual-evidence.md) and freeze the PR video plan before driving. Changed visual/UX behavior requires video by default (including static UI changes) with assertion-to-time-range links; screenshots supplement video rather than replacing it. Use explicit exemptions only for genuinely non-visual changes or explicit caller exclusions, and record evidence-backed blockers when capture is unavailable.

@@ -173,8 +173,8 @@ For build `0.102.2991.0`, use `Release preview v0.102.2991.0` from `stable`, or 
 
 11. **Optional (off by default) — Behavioral PR verification:** Run only when the caller explicitly requests PR verification for the preview build (designed for Dev previews built from `refs/heads/main`; also supported after Step 8 in dry-run mode once Step 7 assets are validated). Follow [preview PR verification](../preview-pr-verification.md):
 
-    - Take canonical PR membership from `<run directory>\delta-prs.json` and order selected PRs by `<run directory>\sorted_prs.csv`, respecting the `MAX_AUTO = 25` size gate without mid-run questions and keeping `removed-prs.json` and `unattributed-commits.json` distinct.
-    - Hand off behavioral checks, visual evidence capture, archive integrity verification, and batch reporting to `.github/skills/powertoys-verification/` **Scenario B** against the externally installed, provenance-verified ADO candidate build from Step 7.
+    - Take canonical PR membership from `<run directory>\delta-prs.json`, evaluate module/area or label filters against full GitHub PR labels and changed files, and order selected PRs by `<run directory>\sorted_prs.csv`, applying the effective `MAX_AUTO` size gate (default `25`) after filtering without mid-run questions and keeping `removed-prs.json` and `unattributed-commits.json` distinct.
+    - Hand off behavioral checks, visual evidence capture, archive integrity verification, and batch reporting to `.github/skills/powertoys-verification/` **Scenario B** against the externally installed, provenance-verified ADO candidate build from Step 7 (or, only when explicitly requested as non-candidate evidence, local PR-revision spot-checks).
     - Keep `verify-draft-preview-release.ps1` strictly packaging-only. Record behavioral verdicts, video coverage, remaining scope, and restoration status independently in the final review without blocking or publishing the unpublished draft.
 
 Return the draft URL and the final review package described in [preview reporting](../preview-reporting.md).
