@@ -1564,7 +1564,7 @@ function ConvertTo-PtReportState {
             $currentRawObservations = @(foreach ($child in $item.Assertions) {
                 $touched = @($assertionEvents | Where-Object { $_.Data.AssertionId -ceq $child.Id })
                 $assertionAttempts[$child.Id] = $normalIds | Where-Object { $_ -cin $touched.AttemptId } | Select-Object -Last 1
-                $rawObservations | Where-Object { $_.AttemptId -ceq $assertionAttempts[$child.Id] -and $_.Data.AssertionId -ceq $child.Id } | Select-Object -Last 1
+                $rawObservations | Where-Object { $_.AttemptId -ceq $assertionAttempts[$child.Id] -and $_.Data.AssertionId -ceq $child.Id }
             })
             $pendingReviews = @($currentRawObservations | Where-Object {
                 $_.Sequence -notin @($observations.Data.ObservationSequence)
@@ -1577,7 +1577,8 @@ function ConvertTo-PtReportState {
                     } | Sort-Object { if ($_.Data.ObservationSequence) { $_.Data.ObservationSequence } else { $_.Sequence } })
                     $failure = @($allNormal | Where-Object { $_.Data.AssertionId -ceq $child.Id -and $_.Data.Verdict -eq 'FAIL' })
                     $pending = @($pendingReviews | Where-Object { $_.Data.AssertionId -ceq $child.Id })
-                    $effective = if ($failure.Count) { $failure[0] } elseif ($pending.Count) { $null } elseif ($seen.Count) { $seen[-1] } else { $null }
+                    $nonPass = @($seen | Where-Object { $_.Data.Verdict -ne 'PASS' })
+                    $effective = if ($failure.Count) { $failure[0] } elseif ($pending.Count) { $null } elseif ($nonPass.Count) { $nonPass[0] } elseif ($seen.Count) { $seen[-1] } else { $null }
                     if ($effective) { $effectiveNormal.Add($effective) }
                     [pscustomobject]@{
                         Id = $child.Id; Description = $child.Description

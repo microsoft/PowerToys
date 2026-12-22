@@ -278,12 +278,19 @@ namespace PtClipboard
             IntPtr handle = GetClipboardData(CF_UNICODETEXT);
             if (handle == IntPtr.Zero) return false;
             ulong size = GlobalSize(handle).ToUInt64();
-            if (size == 0 || size > 16UL * 1024UL * 1024UL) return false;
+            if (size < 2 || size > 16UL * 1024UL * 1024UL) return false;
+            int maxChars = (int)(size / 2);
             IntPtr ptr = GlobalLock(handle);
             if (ptr == IntPtr.Zero) return false;
             try
             {
-                string text = Marshal.PtrToStringUni(ptr) ?? string.Empty;
+                int nulIndex = -1;
+                for (int i = 0; i < maxChars; i++)
+                {
+                    if (Marshal.ReadInt16(ptr, i * 2) == 0) { nulIndex = i; break; }
+                }
+                if (nulIndex < 0) return false;
+                string text = Marshal.PtrToStringUni(ptr, nulIndex);
                 using (var sha = SHA256.Create())
                 {
                     byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));

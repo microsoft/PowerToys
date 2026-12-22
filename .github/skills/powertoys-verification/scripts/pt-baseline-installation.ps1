@@ -480,12 +480,10 @@ function Enter-PtBaselineInstallation {
                 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
                 if (-not $AllowMachineScope -or -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Machine scope requires explicit authority and an already elevated session.' }
             }
-            if ($Plan.Original.Installed) {
-                $atRisk = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
-                $session.AtRiskCredentials = $atRisk
-                if ($atRisk.Count -gt 0 -and -not $AllowCredentialPreservation) {
-                    throw "Full PowerToys uninstall triggers UnsetAdvancedPasteAPIKeyCA and would delete $($atRisk.Count) matching PasswordVault credential(s). Refusing baseline replacement unless -AllowCredentialPreservation is explicitly authorized and PreserveState/RestoreState/VerifyState preserve and restore those credentials."
-                }
+            $atRisk = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
+            $session.AtRiskCredentials = $atRisk
+            if ($atRisk.Count -gt 0 -and -not $AllowCredentialPreservation) {
+                throw "Full PowerToys uninstall (during replacement or temporary-baseline removal) triggers UnsetAdvancedPasteAPIKeyCA and would delete $($atRisk.Count) matching PasswordVault credential(s). Refusing baseline switch unless -AllowCredentialPreservation is explicitly authorized and PreserveState/RestoreState/VerifyState preserve and restore those credentials."
             }
             $boot = Get-PtBaselineBootState
             if ($boot.RebootPending) { throw 'Reboot pending before baseline preparation.' }
