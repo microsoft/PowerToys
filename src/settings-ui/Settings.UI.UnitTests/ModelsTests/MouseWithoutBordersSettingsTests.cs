@@ -98,7 +98,7 @@ namespace CommonLibTest
         [DataRow("{\"properties\":{\"AllowNonConsoleSessions\":{\"value\":1}}}")]
         public void MalformedNonConsoleSettingIsNotSilentlyCoerced(string json)
         {
-            Assert.ThrowsException<JsonException>(() => JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.MouseWithoutBordersSettings));
+            Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.MouseWithoutBordersSettings));
         }
     }
 }

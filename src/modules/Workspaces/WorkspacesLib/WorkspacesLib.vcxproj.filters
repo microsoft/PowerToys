@@ -44,7 +44,7 @@
     <ClInclude Include="Result.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="SignatureVerification.h">
+    <ClInclude Include="$(RepoRoot)src\common\utils\SignatureVerification.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PendingLaunchApproval.h">
@@ -151,7 +151,7 @@
     <ClCompile Include="PwaHelper.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="SignatureVerification.cpp">
+    <ClCompile Include="$(RepoRoot)src\common\utils\SignatureVerification.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="CommandLineArgsHelper.cpp">

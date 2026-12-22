@@ -2,41 +2,43 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 
 namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
 {
     internal static class Program
     {
-        private static GcodeThumbnailProvider? _thumbnailProvider;
-
         /// <summary>
-        ///  The main entry point for the application.
+        /// The main entry point for the application.
         /// </summary>
         [STAThread]
-        public static void Main(string[] args)
+        public static int Main(string[] args)
         {
-            ApplicationConfiguration.Initialize();
-            if (args != null)
+            if (args == null || args.Length != 2)
             {
-                if (args.Length == 2)
-                {
-                    string filePath = args[0];
-                    uint cx = Convert.ToUInt32(args[1], 10);
-
-                    _thumbnailProvider = new GcodeThumbnailProvider(filePath);
-                    Bitmap? thumbnail = _thumbnailProvider.GetThumbnail(cx);
-                    if (thumbnail != null)
-                    {
-                        filePath = filePath.Replace(".gcode", ".bmp");
-                        thumbnail.Save(filePath, System.Drawing.Imaging.ImageFormat.Bmp);
-                    }
-                }
-                else
-                {
-                    MessageBox.Show("Gcode thumbnail - wrong number of args: " + args.Length.ToString(CultureInfo.InvariantCulture));
-                }
+                int argCount = args?.Length ?? 0;
+                Console.Error.WriteLine("Gcode thumbnail - wrong number of args: " + argCount.ToString(CultureInfo.InvariantCulture));
+                return 1;
             }
+
+            string filePath = args[0];
+            if (!uint.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint cx))
+            {
+                Console.Error.WriteLine("Gcode thumbnail - invalid size arg: " + args[1]);
+                return 1;
+            }
+
+            var thumbnailProvider = new GcodeThumbnailProvider(filePath);
+            using Bitmap? thumbnail = thumbnailProvider.GetThumbnail(cx);
+            if (thumbnail != null)
+            {
+                filePath = filePath.Replace(".gcode", ".bmp");
+                thumbnail.Save(filePath, ImageFormat.Bmp);
+            }
+
+            return 0;
         }
     }
 }

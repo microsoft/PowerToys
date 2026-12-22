@@ -326,6 +326,12 @@
   <data name="MouseWithoutBorders_CopyMachineName.Text" xml:space="preserve">
     <value>Copy to clipboard</value>
   </data>
+  <data name="MouseWithoutBorders_CopyMachineNameButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy machine name</value>
+  </data>
+  <data name="MouseWithoutBorders_SecurityKeyTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Security key</value>
+  </data>
   <data name="MouseWithoutBorders_ReconnectButton.Text" xml:space="preserve">
     <value>Refresh connections</value>
   </data>
@@ -2258,7 +2264,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>Reset to default provider</value>
     <comment>Tooltip for button that clears the provider selection back to default</comment>
   </data>
-  <data name="AdvancedPaste_ClearProviderSelection.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_ClearProviderSelection.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reset to default provider</value>
     <comment>Accessible name for button that clears the provider selection back to default</comment>
   </data>
@@ -2266,7 +2272,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>Provider options</value>
     <comment>Tooltip for the button that opens a provider's options menu</comment>
   </data>
-  <data name="AdvancedPaste_ProviderOptions.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_ProviderOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Provider options</value>
     <comment>Accessible name for the button that opens a provider's options menu</comment>
   </data>
@@ -2278,7 +2284,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>When enabled, shows a preview with an explanation of what was fixed and why.</value>
     <comment>Description for the coaching mode settings section</comment>
   </data>
-  <data name="AdvancedPaste_CoachingToggle.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_CoachingToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Enable coaching mode</value>
     <comment>Accessible name for the coaching mode toggle</comment>
   </data>
@@ -2399,7 +2405,7 @@ Take a look around and explore how some of the PowerToys utilities work and can 
   <data name="Oobe_Overview_DescriptionLinkText.Text" xml:space="preserve">
     <value>Documentation</value>
   </data>
-  <data name="Oobe_Overview_ConfigurePowerToysButton.AutomationProperties.Name" xml:space="preserve">
+  <data name="Oobe_Overview_ConfigurePowerToysButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Configure PowerToys</value>
   </data>
   <data name="Oobe_Overview_ConfigurePowerToysButton_Text.Text" xml:space="preserve">
@@ -2899,7 +2905,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="MouseUtils_AutoHideCursor_IdleDelay.Description" xml:space="preserve">
     <value>Choose a delay from 1 to 60 seconds</value>
   </data>
-  <data name="MouseUtils_AutoHideCursor_IdleDelayInput.AutomationProperties.Name" xml:space="preserve">
+  <data name="MouseUtils_AutoHideCursor_IdleDelayInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Idle delay in seconds</value>
   </data>
   <data name="MouseUtils_Enable_CursorWrap.Header" xml:space="preserve">
@@ -4447,6 +4453,18 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Shell integration</value>
     <comment>This refers to directly integrating in with Windows</comment>
   </data>
+  <data name="FileLocksmith_EndTaskGroup.Header" xml:space="preserve">
+    <value>End task</value>
+    <comment>Header of the settings group for the End task button in the File Locksmith window. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Header" xml:space="preserve">
+    <value>Skip confirmation for processes you own</value>
+    <comment>Toggle. When on, File Locksmith skips confirmation only when it can verify that the process is owned by the current user. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Description" xml:space="preserve">
+    <value>File Locksmith still asks if it cannot verify that you own the process. When off, it asks before ending every process.</value>
+    <comment>Describes when File Locksmith asks before ending a process. File Locksmith is the name of the utility.</comment>
+  </data>
   <data name="GPO_SettingIsManaged.Title" xml:space="preserve">
     <value>This setting is managed by your organization.</value>
   </data>
@@ -4455,6 +4473,22 @@ Activate by holding the key for the character you want to add an accent to, then
   </data>
   <data name="TextExtractor_Languages.Header" xml:space="preserve">
     <value>Preferred language</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode.Header" xml:space="preserve">
+    <value>Default capture mode</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode.Description" xml:space="preserve">
+    <value>Sets the default format for text from a selected region. Press S or T to temporarily toggle single line or table for the current capture.</value>
+    <comment>S and T are keyboard keys. Do not localize them.</comment>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_SingleLine.Content" xml:space="preserve">
+    <value>Single line</value>
+  </data>
+  <data name="TextExtractor_DefaultCaptureMode_Table.Content" xml:space="preserve">
+    <value>Table</value>
   </data>
   <data name="Alternate_OOBE_AlwaysOnTop_Description.Text" xml:space="preserve">
     <value>Pin a window so that:</value>
@@ -5109,6 +5143,10 @@ Activate by holding the key for the character you want to add an accent to, then
   <data name="NewPlus_BuiltInNewRegistryUpdateError" xml:space="preserve">
     <value>Couldn't update the built-in "New" context menu setting.</value>
     <comment>User-facing error shown when New+ fails to update the built-in New registry setting</comment>
+  </data>
+  <data name="NewPlus_Dialog_Close" xml:space="preserve">
+    <value>Close</value>
+    <comment>Close button label for New+ dialogs</comment>
   </data>
   <data name="NewPlus_behavior.Header" xml:space="preserve">
     <value>Behavior</value>
@@ -6497,6 +6535,9 @@ The break timer font matches the text font.</value>
   <data name="PowerDisplay_AddProfileButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Save current settings as new profile</value>
   </data>
+  <data name="PowerDisplay_AddProfileButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Add profile</value>
+  </data>
   <data name="PowerDisplay_Monitor_CapabilitiesWarning.Title" xml:space="preserve">
     <value>Monitor capabilities unavailable</value>
   </data>
@@ -6553,11 +6594,20 @@ The break timer font matches the text font.</value>
   <data name="PowerDisplay_AddCustomMappingButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Add custom mapping</value>
   </data>
+  <data name="PowerDisplay_AddCustomMappingButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Add mapping</value>
+  </data>
   <data name="PowerDisplay_EditCustomMapping_Button.ToolTipService.ToolTip" xml:space="preserve">
     <value>Edit</value>
   </data>
   <data name="PowerDisplay_DeleteCustomMapping_Button.ToolTipService.ToolTip" xml:space="preserve">
     <value>Delete</value>
+  </data>
+  <data name="PowerDisplay_EditCustomMapping_Button.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Edit custom mapping</value>
+  </data>
+  <data name="PowerDisplay_DeleteCustomMapping_Button.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete custom mapping</value>
   </data>
   <data name="PowerDisplay_AddCustomMapping_Text.Text" xml:space="preserve">
     <value>Add mapping</value>
@@ -6968,12 +7018,57 @@ Text uses the current drawing color.</value>
   <data name="GrabAndMove_ShowGeometry.Description" xml:space="preserve">
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
+  <data name="GrabAndMove_OneFingerMove.Header" xml:space="preserve">
+    <value>Move windows</value>
+  </data>
+  <data name="GrabAndMove_OneFingerMove.Description" xml:space="preserve">
+    <value>Hold the modifier key and slide one finger on the touchpad or touchscreen to move a window.</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Header" xml:space="preserve">
+    <value>Resize windows with two fingers</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Description" xml:space="preserve">
+    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Header" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Description" xml:space="preserve">
+    <value>For drag, start outside the center of the window and slide both fingers together. For pinch, spread two fingers apart or bring them together.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGestureComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerDrag.Content" xml:space="preserve">
+    <value>Two-finger drag</value>
+  </data>
+  <data name="GrabAndMove_PinchResize.Content" xml:space="preserve">
+    <value>Pinch to resize</value>
+  </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
-    <value>Resize windows with the modifier key + right-click</value>
-    <comment>Hold the modifier key and right-click, then drag from the nearest edge or corner to resize the window</comment>
+    <value>Resize windows with the modifier key</value>
+    <comment>Controls both nearest-edge and opposite-edge resizing with the activation modifier key.</comment>
   </data>
   <data name="GrabAndMove_UseAltResize.Description" xml:space="preserve">
-    <value>Hold the modifier key and drag with the right mouse button from the nearest edge or corner to resize the window</value>
+    <value>Hold the activation modifier key and right-drag to resize the nearest edge or corner. Add the opposite-edge resize modifier with either mouse button to resize the far side while keeping the nearby side fixed.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Header" xml:space="preserve">
+    <value>Opposite-edge resize modifier</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Description" xml:space="preserve">
+    <value>Hold this key together with the activation modifier and drag with either mouse button to resize the opposite edge or corner. Choose a key that avoids your input-language and application shortcuts.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Ctrl.Content" xml:space="preserve">
+    <value>Ctrl</value>
+    <comment>The Ctrl key on the keyboard. Default additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Shift.Content" xml:space="preserve">
+    <value>Shift</value>
+    <comment>The Shift key on the keyboard. Optional additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Disabled.Content" xml:space="preserve">
+    <value>Disabled</value>
+    <comment>Disables opposite-edge resizing without disabling ordinary movement or resizing.</comment>
   </data>
   <data name="GrabAndMove_ExcludeApps.Header" xml:space="preserve">
     <value>Excluded apps</value>

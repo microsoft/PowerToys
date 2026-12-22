@@ -167,7 +167,7 @@ namespace ShortcutGuide
 
 #if !DEBUG
             this.SetIsAlwaysOnTop(true);
-            this.SetIsShownInSwitchers(false);
+            this.AppWindow.IsShownInSwitchers = false;
 #endif
 
             this.Activated += OnActivated;

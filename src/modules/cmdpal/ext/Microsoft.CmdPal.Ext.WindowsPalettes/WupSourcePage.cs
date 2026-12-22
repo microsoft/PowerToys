@@ -18,6 +18,7 @@ internal sealed partial class WupSourcePage : DynamicListPage, IDisposable
     private static readonly TimeSpan DismissalTimeout = TimeSpan.FromSeconds(5);
 
     private readonly object _stateLock = new();
+    private readonly object _resultUpdateLock = new();
     private readonly SemaphoreSlim _activationGate = new(1, 1);
     private readonly List<WupListItemAdapter> _adapters = [];
     private readonly List<WupListItemAdapter> _rehydratedAdapters = [];
@@ -532,13 +533,10 @@ internal sealed partial class WupSourcePage : DynamicListPage, IDisposable
         long generation,
         CancellationToken cancellationToken)
     {
-        if (!IsCurrentQuery(generation, cancellationToken))
+        if (ReplaceItems(items, source, query, generation, cancellationToken) is int count)
         {
-            return;
+            RaiseItemsChanged(count);
         }
-
-        ReplaceItems(items, source, query);
-        RaiseItemsChanged(GetItems().Length);
     }
 
     private void PublishFinal(
@@ -548,15 +546,14 @@ internal sealed partial class WupSourcePage : DynamicListPage, IDisposable
         long generation,
         CancellationToken cancellationToken)
     {
-        if (!IsCurrentQuery(generation, cancellationToken))
+        if (ReplaceItems(items, source, query, generation, cancellationToken) is not int count)
         {
             return;
         }
 
-        ReplaceItems(items, source, query);
         HasMoreItems = false;
         IsLoading = false;
-        RaiseItemsChanged(GetItems().Length);
+        RaiseItemsChanged(count);
     }
 
     private bool IsCurrentQuery(long generation, CancellationToken cancellationToken) =>
@@ -582,32 +579,99 @@ internal sealed partial class WupSourcePage : DynamicListPage, IDisposable
         }
     }
 
-    private void ReplaceItems(
+    private int? ReplaceItems(
         IReadOnlyList<PaletteItemView>? items,
         IPaletteItemSourceExtension? source,
-        PaletteQuery? query = null)
+        PaletteQuery? query = null,
+        long? generation = null,
+        CancellationToken cancellationToken = default)
     {
-        List<WupListItemAdapter> replacements = [];
-        if (items is not null && source is not null)
+        bool CanPublish() => generation is not long value || IsCurrentQuery(value, cancellationToken);
+
+        // Refresh can call into both the provider and CmdPal. Serialize result updates without
+        // holding the state lock that GetItems and query dispatch need.
+        lock (_resultUpdateLock)
         {
-            var analytics = GetAnalytics();
-            foreach (var item in items)
+            if (!CanPublish())
             {
-                replacements.Add(new(item, source, query, _sourceDisplayName, analytics));
+                return null;
             }
-        }
 
-        WupListItemAdapter[] oldAdapters;
-        lock (_stateLock)
-        {
-            oldAdapters = [.. _adapters];
-            _adapters.Clear();
-            _adapters.AddRange(replacements);
-        }
+            var oldAdapters = GetAdapters();
+            Dictionary<(string ExtensionId, string ItemId), WupListItemAdapter> available = new(oldAdapters.Length);
+            foreach (var adapter in oldAdapters)
+            {
+                if (adapter.Identity.ItemId.Length > 0)
+                {
+                    available.TryAdd(adapter.Identity, adapter);
+                }
+            }
 
-        foreach (var adapter in oldAdapters)
-        {
-            adapter.Dispose();
+            List<WupListItemAdapter> replacements = new(items?.Count ?? 0);
+            List<WupListItemAdapter> created = [];
+            Dictionary<WupListItemAdapter, PaletteItemView> retained = [];
+            var published = false;
+            try
+            {
+                if (items is not null && source is not null)
+                {
+                    var analytics = GetAnalytics();
+                    foreach (var item in items)
+                    {
+                        if (!CanPublish())
+                        {
+                            return null;
+                        }
+
+                        if (available.Remove((item.ExtensionId, item.Id), out var adapter))
+                        {
+                            retained.Add(adapter, item);
+                        }
+                        else
+                        {
+                            adapter = new(item, source, query, _sourceDisplayName, analytics);
+                            created.Add(adapter);
+                        }
+
+                        replacements.Add(adapter);
+                    }
+                }
+
+                foreach (var (adapter, item) in retained)
+                {
+                    if (!CanPublish())
+                    {
+                        return null;
+                    }
+
+                    adapter.UpdateResult(item, query);
+                }
+
+                lock (_stateLock)
+                {
+                    if (!CanPublish())
+                    {
+                        return null;
+                    }
+
+                    _adapters.Clear();
+                    _adapters.AddRange(replacements);
+                    published = true;
+                }
+
+                return replacements.Count;
+            }
+            finally
+            {
+                IEnumerable<WupListItemAdapter> unused = published ? oldAdapters : created;
+                foreach (var adapter in unused)
+                {
+                    if (!published || !retained.ContainsKey(adapter))
+                    {
+                        adapter.Dispose();
+                    }
+                }
+            }
         }
     }
 

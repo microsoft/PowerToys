@@ -31,6 +31,7 @@ public:
         DWORD pid = 0;
         std::wstring name;
         std::wstring user;
+        std::wstring user_sid;
         std::vector<std::wstring> modules;
     };
 
@@ -46,8 +47,15 @@ public:
 
     std::wstring path_to_kernel_name(LPCWSTR path);
 
-    // Gives the user name of the account running this process
-    std::wstring pid_to_user(DWORD pid);
+    struct OwnerInfo
+    {
+        std::wstring name;
+        std::wstring sid;
+    };
+
+    // Gives the short user name and the string SID of the account running this process.
+    // A field is left empty when it cannot be read.
+    OwnerInfo pid_to_owner(DWORD pid);
 
     // Returns all open file handles in the system. A handle whose query makes no progress within
     // stall_timeout is skipped.

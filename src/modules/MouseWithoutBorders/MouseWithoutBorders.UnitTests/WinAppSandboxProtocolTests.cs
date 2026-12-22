@@ -15,7 +15,7 @@ public sealed class WinAppSandboxProtocolTests
     private static readonly Guid Instance = Guid.Parse("d2b96d2f-5b49-42d1-9576-227250294fb0");
     private static readonly Guid UnrelatedInstance = Guid.Parse("638638e2-b7c3-4f31-b779-cb7715cb0145");
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(nameof(WinAppSandboxPrerequisite.UserPackageRegistration), "Exactly one", "registered for this user")]
     [DataRow(nameof(WinAppSandboxPrerequisite.UserExecutionAlias), "WindowsApps", "reparse point")]
     [DataRow(nameof(WinAppSandboxPrerequisite.PackageExecutable), "registered modern Sandbox package", "wsb.exe")]
@@ -54,7 +54,11 @@ public sealed class WinAppSandboxProtocolTests
         var error = Assert.ThrowsExactly<WinAppSandboxException>(() =>
             WinAppSandboxProtocol.RequireGuestCommandSuccess("""{"ExitCode":7}"""));
         Assert.AreEqual(7, error.ExitCode);
-        Assert.AreEqual(unchecked((int)0x80070520), WinAppSandboxProtocol.NoSuchLogonSession);
+
+        var logonFailure = new JsonObject { ["ExitCode"] = WinAppSandboxProtocol.NoSuchLogonSession };
+        var logonError = Assert.ThrowsExactly<WinAppSandboxException>(() =>
+            WinAppSandboxProtocol.RequireGuestCommandSuccess(logonFailure.ToJsonString()));
+        Assert.AreEqual(unchecked((int)0x80070520), logonError.ExitCode);
     }
 
     [TestMethod]
@@ -91,7 +95,7 @@ public sealed class WinAppSandboxProtocolTests
         Assert.IsFalse(unconfirmed);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void ContradictoryOrMalformedInventoryRequiresPreservingOwnershipEvidence(bool malformed)
@@ -105,7 +109,7 @@ public sealed class WinAppSandboxProtocolTests
         Assert.IsTrue(unconfirmed);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow("null")]
     [DataRow("{}")]
@@ -146,7 +150,7 @@ public sealed class WinAppSandboxProtocolTests
         Assert.ThrowsExactly<WinAppSandboxException>(() => WinAppSandboxProtocol.RequireAdoptedState([state.ToJsonString()], Instance));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("instanceId", "638638e2-b7c3-4f31-b779-cb7715cb0145")]
     [DataRow("instanceOrigin", "Created")]
     [DataRow("instanceOrigin", "RecoveredStart")]

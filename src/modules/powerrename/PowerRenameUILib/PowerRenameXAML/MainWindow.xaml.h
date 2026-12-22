@@ -148,6 +148,8 @@ namespace winrt::PowerRenameUI::implementation
         HRESULT OpenSettingsApp();
         void SetCheckboxesFromFlags(DWORD flags);
         void UpdateCounts();
+        bool IsSearchTermValid();
+        void UpdateSearchValidation();
         void UpdateMetadataShortcuts(PowerRenameLib::MetadataType metadataType);
         std::wstring ConvertPatternToResourceKey(const std::wstring& pattern);
         void UpdateMetadataSourceFlags(int selectedIndex);
@@ -157,6 +159,11 @@ namespace winrt::PowerRenameUI::implementation
         HWND m_window{};
 
         bool m_disableCountUpdate = false;
+        bool m_isClosed = false;
+        winrt::Microsoft::UI::Xaml::DispatcherTimer m_searchValidationTimer{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::TextBox m_searchValidationTextBox{ nullptr };
+        hstring m_searchValidationHelpText;
+        hstring m_searchValidationClearedMessage;
         CComPtr<IPowerRenameManager> m_prManager;
         CComPtr<IPowerRenameEnum> m_prEnum;
         PowerRenameManagerEvents m_managerEvents;
@@ -166,6 +173,7 @@ namespace winrt::PowerRenameUI::implementation
         UINT m_selectedCount = 0;
         UINT m_renamingCount = 0;
         winrt::event<Microsoft::UI::Xaml::Data::PropertyChangedEventHandler> m_propertyChanged;
+        std::optional<std::pair<int, int>> m_initialWindowSize;
         std::optional<std::pair<int,int>> m_updatedWindowSize;
 
 
@@ -179,6 +187,7 @@ namespace winrt::PowerRenameUI::implementation
         void button_rename_Click(winrt::Microsoft::UI::Xaml::Controls::SplitButton const& sender, winrt::Microsoft::UI::Xaml::Controls::SplitButtonClickEventArgs const& args);
         void MenuFlyoutItem_Click(winrt::Windows::Foundation::IInspectable const& sender, winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
         void OpenDocs(winrt::Windows::Foundation::IInspectable const& sender, winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
+        void EscapeKeyboardAccelerator_Invoked(winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const& sender, winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args);
     };
 }
 

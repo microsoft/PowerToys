@@ -30,7 +30,6 @@
     <PackageReference Include="MSTest" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Common\PreviewHandlerCommon.csproj" />
     <ProjectReference Include="..\PdfThumbnailProvider\PdfThumbnailProvider.csproj" />
   </ItemGroup>
   <ItemGroup>

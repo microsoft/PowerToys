@@ -34,7 +34,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         CultureInfo.CurrentUICulture = originalUiCulture;
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("2+2", "4")]
     [DataRow("5*3", "15")]
     [DataRow("10/2", "5")]
@@ -101,7 +101,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         Assert.AreEqual("Type an equation...", result.Title);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("sin(60)", "-0.30481", CalculateEngine.TrigMode.Radians)]
     [DataRow("sin(60)", "0.866025", CalculateEngine.TrigMode.Degrees)]
     [DataRow("sin(60)", "0.809016", CalculateEngine.TrigMode.Gradians)]
@@ -123,7 +123,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         Assert.IsTrue(result.Title.Contains(expected, System.StringComparison.Ordinal), $"Calc trigMode convert result isn't correct. Current result: {result.Title}");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("sin(60)", "-0.30481", CalculateEngine.TrigMode.Radians, "de-DE")]
     [DataRow("sin(60)", "0.866025", CalculateEngine.TrigMode.Degrees, "de-DE")]
     [DataRow("sin(60)", "0.809016", CalculateEngine.TrigMode.Gradians, "de-DE")]
@@ -157,7 +157,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("2^64", "18446744073709551616", "0x10000000000000000")]
     [DataRow("0-(2^64)", "-18446744073709551616", "-0x10000000000000000")]
     public void TopLevelPageQuery_ReturnsResult_WhenIntegerExceedsInt64Bounds(string input, string expectedTitle, string expectedHexContext)

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <vector>
 #include <common/interop/pipe_caller_auth.h>
-#include <common/utils/elevation.h>
+#include <common/utils/non_elevated_process.h>
 #include <WorkspacesLib/CliCommands.h>
 #include <WorkspacesLib/IPCHelper.h>
 #include "SessionHandoff.h"
@@ -17,14 +17,6 @@ namespace WorkspacesSession
     namespace
     {
         constexpr DWORD HandoffTimeoutMs = 10000;
-
-        struct ProcessContext
-        {
-            std::vector<BYTE> sid;
-            DWORD session = 0;
-            DWORD integrity = 0;
-            bool elevated = false;
-        };
 
         struct Packet
         {
@@ -39,47 +31,16 @@ namespace WorkspacesSession
             throw Error(7, L"deElevationFailed", message);
         }
 
-        std::vector<BYTE> TokenData(HANDLE token, TOKEN_INFORMATION_CLASS information)
+        process_security::ProcessContext GetProcessSecurityContext(HANDLE process)
         {
-            DWORD required = 0;
-            GetTokenInformation(token, information, nullptr, 0, &required);
-            if (!required)
-                Fail("Cannot read process token information.");
-            std::vector<BYTE> buffer(required);
-            if (!GetTokenInformation(token, information, buffer.data(), required, &required))
-                Fail("Cannot read process token information.");
-            return buffer;
-        }
-
-        ProcessContext Context(HANDLE process)
-        {
-            wil::unique_handle token;
-            if (!OpenProcessToken(process, TOKEN_QUERY, token.put()))
+            try
+            {
+                return process_security::GetProcessSecurityContext(process);
+            }
+            catch (const winrt::hresult_error&)
+            {
                 Fail("Cannot inspect the process identity.");
-            const auto user = TokenData(token.get(), TokenUser);
-            const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
-            if (!IsValidSid(sid))
-                Fail("Invalid process user identity.");
-            ProcessContext context;
-            context.sid.resize(GetLengthSid(sid));
-            if (!CopySid(static_cast<DWORD>(context.sid.size()), context.sid.data(), sid))
-                Fail("Cannot copy process identity.");
-            const auto session = TokenData(token.get(), TokenSessionId);
-            context.session = *reinterpret_cast<const DWORD*>(session.data());
-            const auto elevation = TokenData(token.get(), TokenElevation);
-            context.elevated = reinterpret_cast<const TOKEN_ELEVATION*>(elevation.data())->TokenIsElevated != 0;
-            const auto integrity = TokenData(token.get(), TokenIntegrityLevel);
-            const auto label = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(integrity.data())->Label.Sid;
-            if (!IsValidSid(label) || !*GetSidSubAuthorityCount(label))
-                Fail("Invalid process integrity level.");
-            context.integrity = *GetSidSubAuthority(label, *GetSidSubAuthorityCount(label) - 1);
-            return context;
-        }
-
-        bool SameContext(const ProcessContext& first, const ProcessContext& second)
-        {
-            return first.session != 0 && first.session == second.session &&
-                   first.sid == second.sid;
+            }
         }
 
         std::wstring PipeName(const std::wstring& operationId)
@@ -161,13 +122,12 @@ namespace WorkspacesSession
 
     bool SameUserSession(HANDLE first, HANDLE second)
     {
-        return SameContext(Context(first), Context(second));
+        return process_security::SameUserSession(GetProcessSecurityContext(first), GetProcessSecurityContext(second));
     }
 
     bool IsMediumProcess(HANDLE process)
     {
-        const auto context = Context(process);
-        return context.session != 0 && !context.elevated && context.integrity == SECURITY_MANDATORY_MEDIUM_RID;
+        return process_security::IsMediumProcess(GetProcessSecurityContext(process));
     }
 
     wil::unique_process_information StartMediumWorker(const std::wstring& executable, const std::wstring& operationId, const WorkerHandles& handles, ULONGLONG deadline)
@@ -176,7 +136,7 @@ namespace WorkspacesSession
             throw Error(12, L"canceled", "Worker startup was canceled.");
         if (deadline && GetTickCount64() >= deadline)
             throw Error(9, L"timeout", "Worker startup deadline expired.");
-        auto self = Context(GetCurrentProcess());
+        auto self = GetProcessSecurityContext(GetCurrentProcess());
         if (!self.session || self.integrity < SECURITY_MANDATORY_MEDIUM_RID ||
             self.integrity > SECURITY_MANDATORY_HIGH_RID)
             Fail("Unsupported caller context.");
@@ -221,8 +181,15 @@ namespace WorkspacesSession
         const auto arguments = L"--session-connect " + NormalizeId(operationId) + L" " + std::to_wstring(GetCurrentProcessId());
         const auto directory = std::filesystem::path(executable).parent_path().wstring();
         wil::unique_process_information process;
-        if (!run_non_elevated(executable, arguments, process, directory.c_str(), false, true, [&](HANDLE parent) { return SameContext(self, Context(parent)) && IsMediumProcess(parent); }))
+        try
+        {
+            process = process_security::StartNonElevated(self, executable, arguments, directory.c_str(), true, 7);
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            Logger::error(L"Non-elevated worker startup failed (HRESULT {}): {}", error.code().value, error.message());
             Fail("Cannot create a non-elevated worker.");
+        }
         bool delivered = false;
         auto stopUndelivered = wil::scope_exit([&] {
             if (!delivered)
@@ -231,11 +198,6 @@ namespace WorkspacesSession
                 WaitForSingleObject(process.hProcess, 2000);
             }
         });
-        // Do not run any worker code or transfer capabilities until its actual token is verified.
-        if (!SameUserSession(GetCurrentProcess(), process.hProcess) || !IsMediumProcess(process.hProcess))
-            Fail("Worker was not created in the required non-elevated context.");
-        if (ResumeThread(process.hThread) == static_cast<DWORD>(-1))
-            Fail("Cannot start the non-elevated worker.");
         const auto handoffDeadline = deadline ? (std::min)(deadline, GetTickCount64() + HandoffTimeoutMs) :
                                                 GetTickCount64() + HandoffTimeoutMs;
         if (connectionError == ERROR_IO_PENDING)

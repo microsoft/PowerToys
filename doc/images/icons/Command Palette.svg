@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="command-palette-upper" x1="10.95" y1="32.85" x2="34.05" y2="102.15" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#186ED6"/>
+      <stop offset="1" stop-color="#7842DC"/>
+    </linearGradient>
+    <linearGradient id="command-palette-fold" x1="34.55" y1="103.65" x2="39.8" y2="119.4" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#263FA9" stop-opacity="0"/>
+      <stop offset="1" stop-color="#263FA9" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="command-palette-lower" x1="39.8" y1="119.4" x2="59.6" y2="178.8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#263FA9"/>
+      <stop offset="0.906" stop-color="#7941DB"/>
+      <stop offset="1" stop-color="#634BDB"/>
+    </linearGradient>
+    <linearGradient id="command-palette-front" x1="105.5" y1="0" x2="181.5" y2="76" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4BD2FB"/>
+      <stop offset="1" stop-color="#30CECD"/>
+    </linearGradient>
+  </defs>
+  <path d="M36.73 24.26L113-1.17L113.5 95L113 97.5L38.1 122.5L38 120H0Q-2.5 120-1.6 117.66L31.53 29.26Q32.93 25.52 36.73 24.26Z" fill="url(#command-palette-upper)"/>
+  <path d="M36.73 24.26L113-1.17L113.5 95L113 97.5L38.1 122.5L38 120H0Q-2.5 120-1.6 117.66L31.53 29.26Q32.93 25.52 36.73 24.26Z" fill="url(#command-palette-fold)"/>
+  <path d="M38 120L110 96L118.5 93.3L98.5 160L92.5 167.8L9.7 195.4Z" fill="url(#command-palette-lower)"/>
+  <path d="M107.5 0H153.5Q158.5 0 156.75 4.68L136 60H182Q186.5 60 186.5 64V65Q186.5 67.68 184.13 70.26L96.2 165.76Q94.5 167.6 92 167.6H90.15Q83.15 167.6 85.6 161.05L110 96H77.5Q69.5 96 72.3 88.5L104.8 1.87Q105.5 0 107.5 0Z" fill="url(#command-palette-front)"/>
+</svg>

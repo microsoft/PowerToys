@@ -1,45 +1,58 @@
-# Environment Variables — PowerToys release checklist
+# Environment Variables - release verification
 
-> Source: split from `release-checklist-annotated.md` (generated 2026-06-06). One module per file.
+Use this checklist to verify Environment Variables: check backend test
+evidence, exercise the live UI boundaries, and report results with evidence.
+Record any elevated/System-variable observations that need human action.
 
-## Legend
+## Automated coverage
 
-Each item is annotated with two metadata tags:
+Require passing unit tests and host-safe adapter tests for the product
+revision under test. Missing, skipped or failed required tests leave sign-off
+incomplete; passing UI checks alone are insufficient.
 
-**Admin requirement**:
-- `[ADMIN: NO]` - runnable from a standard (non-elevated) shell
-- `[ADMIN: YES]` - requires elevated session (writes to HKLM, %WinDir%\System32, MSI install, GPO templates, etc.)
-- `[ADMIN: COND]` - conditional - the basic case is non-admin but specific sub-cases require admin (e.g. "test with elevated target app", "Restart as admin" variants)
+| Layer | Coverage | Test classes |
+|---|---|---|
+| Domain rules and models | Name/value validation, comparison, cloning, profile apply/unapply and backup restoration | `EnvironmentVariablesHelperValidationTests`, `EnvironmentVariableComparisonHelperTests`, `VariableTests`, `ProfileVariablesSetTests` |
+| View-model orchestration | Profile lifecycle, active/disabled state, task/refresh ordering and Applied PATH projection | `MainViewModelTests` |
+| UI command and editor logic | Dialog drafts, selection, Save/Cancel, validation gates, PATH row operations and LostFocus read order | `EnvironmentVariablesPageActionsTests`, `VariableEditorStateTests` |
+| Presentation | Warning resource keys, visibility and scope glyphs | `EnvironmentStateConverterTests` |
+| Registry and persistence contracts | Scope, raw values/kinds, missing keys, errors, JSON round trips and recovery | `EnvironmentVariablesHelperContractTests`, `EnvironmentVariablesServiceTests` |
+| Settings view model | Enablement, policy, persisted settings, IPC and standard/admin launch choice | Settings `ViewModelTests.EnvironmentVariables` |
+| Real file/registry adapters | Mixed-profile reconstruction/removal, physical JSON, owned registry-key operations and access failures | `ProfileFileAdapterTests`, host-safe `RegistryEnvironmentAdapterFunctionalTests` |
 
-**Clarity**:
-- (no marker) - clear, has explicit assert
-- `[CLARITY: VAGUE-NO-STEPS]` - original wording is just a module/feature name without procedural steps
-- `[CLARITY: VAGUE-NO-ASSERT]` - original wording describes an action but does not state the expected outcome
-- `[CLARITY: VAGUE-AMBIGUOUS]` - original wording uses vague verbs like "works" without a measurable outcome
-- `[REWRITTEN]` - original wording was vague; this checklist has rewritten the description to be concrete. Original wording preserved in italics below the item.
+Unit tests exercise application decisions and commands; adapter tests exercise
+real storage boundaries. They do not establish native UI wiring or every
+end-to-end workflow. Expected-failure characterizations are not evidence of
+successful requirement outcomes.
 
----
+## Live UI verification
 
-## Environment Variables (20 items)
+Use unique owned fixtures and restore the initial files/settings/environment.
+Do not apply the PATH profile or replace the host's PATH. Read the
+[checked-in UI suite](../../../../../src/modules/EnvironmentVariables/EnvironmentVariables.UITests/EnvironmentVariablesTests.cs)
+for the current scenarios and fixture data. Verify each scenario using the
+skill's permitted workflow and record its outcome and evidence.
 
-- [ ] **[ADMIN: YES]** (L791) Launch as administrator ON - Launch Environment Variables and confirm that SYSTEM variables ARE editable and Add variable button is enabled
-- [ ] **[ADMIN: YES]** (L792) Launch as administrator OFF - Launch Environment Variables and confirm that SYSTEM variables ARE NOT editable and Add variable button is disabled
-- [ ] **[ADMIN: NO]** (L795) Add new User variable. Open OS Environment variables window and confirm that added variable is there. Also, confirm that it's added to "Applied variables" list.
-- [ ] **[ADMIN: NO]** (L796) Edit one User variable. Open OS Environment variables window and confirm that variable is changed. Also, confirm that change is applied to "Applied variables" list.
-- [ ] **[ADMIN: NO]** (L797) Remove one User variable. Open OS Environment variables window and confirm that variable is removed. Also, confirm that variable is removed from "Applied variables" list.
-- [ ] **[ADMIN: NO]** (L801) Add new profile with no variables and name it "Test_profile_1" (referenced below by name)
-- [ ] **[ADMIN: NO]** (L802) Edit "Test_profile_1": Add one new variable to profile e.g. name: "profile_1_variable_1" value: "profile_1_value_1"
-- [ ] **[ADMIN: NO]** (L803) Add new profile "Test_profile_2": From "Add profile dialog" add two new variables (profile_2_variable_1:profile_2_value_1 and profile_2_variable_2:profile_2_value_2). Set profile to enabled and click Save. Open OS Environment variables window and confirm that all variables from the profile are applied correctly. Also, confirm that "Applied variables" list contains all variables from the profile.
-- [ ] **[ADMIN: NO]** (L804) Apply "Test_profile_1" while "Test_profile_2" is still applied. Open OS Environment variables window and confirm that all variables from Test_profile_2 are unapplied and that all variables from Test_profile_1 are applied. Also, confirm that state of "Applied variables" list is updated correctly.
-- [ ] **[ADMIN: NO]** (L805) Unapply applied profile. Open OS Environment variables window and confirm that all variables from the profile are unapplied correctly. Also, confirm that "Applied variables" list does not contain variables from the profile.
-- [ ] **[ADMIN: NO]** (L808) To "Test_profile_1" add one existing variable from USER variables, e.g. TMP. After adding, change it's value to e.g "test_TMP" (or manually add variable named TMP with value test_TMP).
-- [ ] **[ADMIN: NO]** (L809) Apply "Test_profile_1". Open OS Environment variables window and confirm that TMP variable in USER variables has value "test_TMP". Confirm that there is backup variable "TMP_PowerToys_Test_profile_1" with original value of TMP var. Also, confirm that "Applied variables" list is updated correctly - there is TMP profile variable, and backup User variable..
-- [ ] **[ADMIN: NO]** (L810) Unapply "Test_profile_1". Open OS Environment variables window and confirm that TMP variable in USER variable has original value and that there is no backup variable. Also, confirm that "Applied variables" list is updated correctly.
-- [ ] **[ADMIN: NO]** (L813) In "Applied variables" list confirm that PATH variable is shown properly: value of USER Path concatenated to the end of SYSTEM Path.
-- [ ] **[ADMIN: NO]** (L814) To "Test_profile_1" add variable named PATH with value "path1;path2;path3" and click Save. Confirm that PATH variable in profile is shown as list (list of 3 values and not as path1;path2;path3).
-- [ ] **[ADMIN: NO]** (L815) Edit PATH variable from "Test_profile_1". Try different options from ... menu (Delete, Move up, Move down, etc...). Click Save.
-- [ ] **[ADMIN: NO]** (L816) Apply "Test_profile_1". Open OS Environment variables window and confirm that profile is applied correctly - Path value and backup variable. Also, in "Applied variables" list check that Path variable has correct value: value of profile PATH concatenated to the end of SYSTEM Path.
-- [ ] **[ADMIN: NO]** (L819) Close the app and reopen it. Confirm that the state of the app is the same as before closing.
-- [ ] **[ADMIN: NO]** (L821) "Test_profile_1" should still be applied (if not apply it). Delete "Test_profile_1". Confirm that profile is unapplied (both in OS Environment variables window and "Applied variables" list).
-- [ ] **[ADMIN: NO]** (L822) Delete "Test_profile_2". Check profiles.json file and confirm that both profiles are gone.
+- [ ] **[ADMIN: NO]** (EV-UI-01) Launch through Settings with administrator mode OFF from a non-elevated Runner. Confirm the editor token is non-elevated, User Add is enabled, and System Add/Edit are disabled. Test: `StandardUserCannotEditSystemVariables`.
+- [ ] **[ADMIN: NO]** (EV-UI-02) Add, edit and remove one uniquely named User variable through the real dialogs. After each action verify the persistent registry value and visible Applied row. Test: `UserVariableCrudUpdatesAppliedVariables`.
+- [ ] **[ADMIN: NO]** (EV-UI-03) Create a disabled profile containing ordered PATH rows. Insert and edit a row through its menu and LostFocus path, Save, close/reopen the editor, and verify persisted raw text and separate rows. Remove the profile and verify its disappearance. Test: `ProfilePathRowEditPersistsAcrossReopen`.
 
+These checks cover real Settings launch, permissions, dialogs, bindings,
+native writes/Applied refresh and process reopen. Backend tests cover the
+logic and data permutations in the table above.
+
+## Elevated and System-variable observations
+
+Record these observations for the same product build before complete release
+sign-off. UAC approval requires a human; never automate consent.
+
+| Observation | Expected result |
+|---|---|
+| Launch from a non-elevated Runner with administrator mode ON | After human UAC approval, the editor is elevated and System Add/Edit controls are enabled |
+| Add a unique System variable | Its value appears in the Windows Environment Variables dialog and the editor's Applied list |
+| Edit the System fixture | Both views show the changed value |
+| Remove the System fixture | Both views omit it; initial settings are restored |
+
+Use a unique name absent from both scopes. Do not edit existing TMP or PATH.
+Restore settings and remove the fixture on failure as well as success.
+Missing required observations leave release sign-off incomplete.

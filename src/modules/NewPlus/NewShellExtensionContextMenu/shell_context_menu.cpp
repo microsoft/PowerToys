@@ -25,7 +25,7 @@ IFACEMETHODIMP shell_context_menu::GetIcon(_In_opt_ IShellItemArray*, _Outptr_re
 {
     *returned_icon = nullptr;
 
-    static const auto icon_resource_filepath = utilities::get_new_icon_resource_filepath(module_instance_handle, ThemeHelpers::GetAppTheme());
+    const auto& icon_resource_filepath = utilities::get_new_icon_resource_filepath(module_instance_handle, ThemeHelpers::GetAppTheme());
 
     return SHStrDup(icon_resource_filepath.c_str(), returned_icon);
 }
@@ -88,11 +88,13 @@ IFACEMETHODIMP shell_context_menu::EnumSubCommands(_COM_Outptr_ IEnumExplorerCom
     }
     catch (const std::exception& ex)
     {
+        utilities::init_logger();
         Logger::error("New+ create submenu error: {}", ex.what());
         return E_FAIL;
     }
     catch (...)
     {
+        utilities::init_logger();
         Logger::error("New+ create submenu error");
         return E_FAIL;
     }

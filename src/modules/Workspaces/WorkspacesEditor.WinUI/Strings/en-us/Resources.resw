@@ -67,7 +67,7 @@
     <value>Workspace</value>
   </data>
   <data name="Delete" xml:space="preserve">
-    <value>Remove</value>
+    <value>Delete</value>
   </data>
   <data name="DeleteWorkspaceButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Delete workspace</value>
@@ -84,7 +84,13 @@
   <data name="Edit" xml:space="preserve">
     <value>Edit</value>
   </data>
-  <data name="EditNameTextBox.AutomationProperties.Name" xml:space="preserve">
+  <data name="EditNameTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Workspace name</value>
+  </data>
+  <data name="EditNameTextBox.Header" xml:space="preserve">
+    <value>Workspace name</value>
+  </data>
+  <data name="EditNameTextBox.PlaceholderText" xml:space="preserve">
     <value>Workspace name</value>
   </data>
   <data name="EditWorkspace" xml:space="preserve">
@@ -143,9 +149,6 @@
   </data>
   <data name="MonthsAgo" xml:space="preserve">
     <value>months ago</value>
-  </data>
-  <data name="MoreOptions" xml:space="preserve">
-    <value>More options for</value>
   </data>
   <data name="MoveIfExist" xml:space="preserve">
     <value>Move existing windows</value>
@@ -258,7 +261,7 @@
   <data name="SearchBox.PlaceholderText" xml:space="preserve">
     <value>Search for Workspaces or apps</value>
   </data>
-  <data name="SearchBox.AutomationProperties.Name" xml:space="preserve">
+  <data name="SearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Search workspaces</value>
   </data>
   <data name="SecondsAgo" xml:space="preserve">
@@ -312,13 +315,19 @@
   <data name="LaunchButton.Content" xml:space="preserve">
     <value>Launch</value>
   </data>
-  <data name="SortLastLaunchedItem.Text" xml:space="preserve">
+  <data name="SortByLabel.Text" xml:space="preserve">
+    <value>Sort by</value>
+  </data>
+  <data name="SortComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sort by</value>
+  </data>
+  <data name="SortLastLaunchedItem.Content" xml:space="preserve">
     <value>Last launched</value>
   </data>
-  <data name="SortCreatedItem.Text" xml:space="preserve">
+  <data name="SortCreatedItem.Content" xml:space="preserve">
     <value>Created</value>
   </data>
-  <data name="SortNameItem.Text" xml:space="preserve">
+  <data name="SortNameItem.Content" xml:space="preserve">
     <value>Name</value>
   </data>
   <data name="CustomItem.Content" xml:space="preserve">
@@ -342,10 +351,7 @@
   <data name="LaunchLabel.Text" xml:space="preserve">
     <value>Launch</value>
   </data>
-  <data name="EditFlyoutItem.Text" xml:space="preserve">
-    <value>Edit</value>
-  </data>
-  <data name="RemoveFlyoutItem.Text" xml:space="preserve">
+  <data name="Remove" xml:space="preserve">
     <value>Remove</value>
   </data>
   <data name="LeftLabel.Text" xml:space="preserve">
@@ -380,9 +386,6 @@
   </data>
   <data name="SortByButtonToolTip.Text" xml:space="preserve">
     <value>Sort by</value>
-  </data>
-  <data name="MoreOptionsBtn.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>More options</value>
   </data>
   <data name="CliArgsTextBox.Header" xml:space="preserve">
     <value>CLI arguments</value>

@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common;
+using Microsoft.CmdPal.Ext.Apps;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CmdPal.ViewModels.Messages;
@@ -366,10 +367,10 @@ public partial class ShellViewModel : ObservableObject,
                     WeakReferenceMessenger.Default.Send<ShowWindowMessage>(new(IntPtr.Zero));
                 }
 
-                // Telemetry: Track extension page navigation for session metrics
-                if (host is not null)
+                // Home navigation is shell activity, not an extension invocation.
+                if (!isMainPage)
                 {
-                    var extensionId = host.GetExtensionDisplayName() ?? "builtin";
+                    var extensionId = GetInvocationProviderId(providerContext) ?? "unknown";
                     var commandId = commandViewModel.Id;
                     var commandName = commandViewModel.Name;
                     WeakReferenceMessenger.Default.Send<TelemetryCommandStartedMessage>();
@@ -406,7 +407,9 @@ public partial class ShellViewModel : ObservableObject,
 
                 _rootPageService.OnPerformCommand(invocationContext, isTopLevel, host);
                 WeakReferenceMessenger.Default.Send<TelemetryBeginInvokeMessage>();
-                StartInvoke(message, invokable, host, invocationContext, commandViewModel, fallbackContext, invocationLease);
+                var extensionId = GetInvocationProviderId(providerContext)
+                    ?? GetUnownedCommandProviderId(AllAppsCommandProvider.Page, commandViewModel.Id, command);
+                StartInvoke(message, invokable, extensionId, invocationContext, commandViewModel, fallbackContext, invocationLease);
 
                 // StartInvoke now owns the reference and releases it when the command
                 // ends, which can be long after this method returns. Clear the local so
@@ -433,10 +436,22 @@ public partial class ShellViewModel : ObservableObject,
     internal static CommandViewModel? ResolveRequestedCommand(CommandViewModel requestedCommand) =>
         requestedCommand is FallbackInvocationViewModel fallback ? fallback.CreateCommand() : requestedCommand;
 
+    private static string? GetInvocationProviderId(ICommandProviderContext provider)
+    {
+        var id = provider.ProviderId;
+        return provider != CommandProviderContext.Empty && !string.IsNullOrWhiteSpace(id) ? id : null;
+    }
+
+    // Home includes app commands without a provider context. Command IDs alone are not unique across providers.
+    internal static string GetUnownedCommandProviderId(AllAppsPage catalog, string cachedId, ICommand command) =>
+        catalog.TryGetCurrentItem(cachedId, out var item) && ReferenceEquals(item?.Command, command)
+            ? AllAppsCommandProvider.WellKnownId
+            : "unknown";
+
     private void StartInvoke(
         PerformCommandMessage message,
         IInvokableCommand invokable,
-        AppExtensionHost? host,
+        string extensionId,
         object? invocationSender,
         CommandViewModel command,
         FallbackQueryContext? fallbackContext,
@@ -458,7 +473,7 @@ public partial class ShellViewModel : ObservableObject,
                 WeakReferenceMessenger.Default.Send<TelemetryCommandStartedMessage>();
                 _handleInvokeTask = Task.Run(() =>
                 {
-                    SafeHandleInvokeCommandSynchronous(message, invokable, host, invocationSender, command, fallbackContext, invocationLease);
+                    SafeHandleInvokeCommandSynchronous(message, invokable, extensionId, invocationSender, command, fallbackContext, invocationLease);
                 });
             }
         }
@@ -467,7 +482,7 @@ public partial class ShellViewModel : ObservableObject,
     private void SafeHandleInvokeCommandSynchronous(
         PerformCommandMessage message,
         IInvokableCommand invokable,
-        AppExtensionHost? host,
+        string extensionId,
         object? invocationSender,
         CommandViewModel command,
         FallbackQueryContext? fallbackContext,
@@ -475,7 +490,6 @@ public partial class ShellViewModel : ObservableObject,
     {
         // Telemetry: Track command execution time and success
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var extensionId = "builtin";
         var commandId = command.Id;
         var commandName = command.Name;
         var success = false;
@@ -485,8 +499,6 @@ public partial class ShellViewModel : ObservableObject,
             ICommandResult? result;
             try
             {
-                extensionId = host?.GetExtensionDisplayName() ?? "builtin";
-
                 // Call out to extension process.
                 // * May fail!
                 // * May never return!

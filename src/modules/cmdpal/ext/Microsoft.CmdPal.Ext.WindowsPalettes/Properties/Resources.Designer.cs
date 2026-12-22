@@ -61,20 +61,20 @@ namespace Microsoft.CmdPal.Ext.WindowsPalettes.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Failed to run &apos;{0}&apos;.
-        /// </summary>
-        internal static string InvocationFailed {
-            get {
-                return ResourceManager.GetString("InvocationFailed", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Installed palettes.
         /// </summary>
         internal static string InstalledPalettesSection {
             get {
                 return ResourceManager.GetString("InstalledPalettesSection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to run &apos;{0}&apos;.
+        /// </summary>
+        internal static string InvocationFailed {
+            get {
+                return ResourceManager.GetString("InvocationFailed", resourceCulture);
             }
         }
         
@@ -131,16 +131,16 @@ namespace Microsoft.CmdPal.Ext.WindowsPalettes.Properties {
                 return ResourceManager.GetString("SearchPlaceholder", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   Looks up a localized string similar to Show installed palettes.
+        ///   Looks up a localized string similar to Show installed palettes (EXPERIMENTAL).
         /// </summary>
         internal static string ShowInstalledPalettesSetting {
             get {
                 return ResourceManager.GetString("ShowInstalledPalettesSetting", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to Show each installed palette on the Windows Palettes page when the search box is empty..
         /// </summary>

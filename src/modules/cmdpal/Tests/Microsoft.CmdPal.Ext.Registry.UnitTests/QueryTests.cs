@@ -14,7 +14,7 @@ namespace Microsoft.CmdPal.Ext.Registry.UnitTests;
 [TestClass]
 public class QueryTests : CommandPaletteUnitTestBase
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("HKLM", "HKEY_LOCAL_MACHINE")]
     [DataRow("HKCU", "HKEY_CURRENT_USER")]
     [DataRow("HKCR", "HKEY_CLASSES_ROOT")]

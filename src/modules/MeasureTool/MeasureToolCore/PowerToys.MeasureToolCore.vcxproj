@@ -71,6 +71,7 @@
     <ClInclude Include="Clipboard.h" />
     <ClInclude Include="CoordinateSystemConversion.h" />
     <ClInclude Include="constants.h" />
+    <ClInclude Include="D2DRenderingHelpers.h" />
     <ClInclude Include="D2DState.h" />
     <ClInclude Include="DxgiAPI.h" />
     <ClInclude Include="Measurement.h" />

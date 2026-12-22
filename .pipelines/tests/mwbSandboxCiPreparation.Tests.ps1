@@ -28,12 +28,14 @@ function New-CiBundleFixture {
     $runtimeFiles = @('PowerToys.exe', 'PowerToys.MouseWithoutBorders.exe',
         'PowerToys.MouseWithoutBorders.dll', 'PowerToys.MouseWithoutBordersHelper.exe',
         'WinUI3Apps\PowerToys.Settings.exe', 'WinUI3Apps\PowerToys.QuickAccess.exe',
+        'Microsoft.VisualBasic.dll', 'WinUI3Apps\Microsoft.VisualBasic.dll', 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll',
         'PowerToys.FancyZonesModuleInterface.dll', 'PowerToys.MouseWithoutBordersModuleInterface.dll')
     $stage = Join-Path $Root 'fixture-files'
     $entries = foreach ($name in $runtimeFiles) {
         $file = Join-Path $stage $name
         $null = New-Item -ItemType Directory -Path (Split-Path $file) -Force
-        Set-Content -LiteralPath $file -Value "nonexecutable fixture: $name"
+        # The nested copy shares the WinUI3Apps image, not the root image.
+        Set-Content -LiteralPath $file -Value "nonexecutable fixture: $($name.Replace('Nested\', ''))"
         @{ Path = $name; Sha256 = (Get-FileHash -LiteralPath $file).Hash }
     }
     $archive = Join-Path $bundle 'runtime.zip'
@@ -451,6 +453,7 @@ Describe 'Native CI compiler preparation command streams' {
 Describe 'Build-only pinned SDK compiler resolution' {
     BeforeEach {
         $directory = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $nuGetConfig = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\nuget.config')).FullName
         $DotNetPath = Join-Path $TestDrive 'fixture-sdk\dotnet.exe'
         $savedNuGetPackages = $env:NUGET_PACKAGES
         $env:NUGET_PACKAGES = Join-Path $TestDrive ("fixture-package-cache-" + [guid]::NewGuid().ToString('N'))
@@ -472,7 +475,7 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_win_x64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
@@ -483,7 +486,7 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_universal_arm64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory -TargetArchitecture arm64 | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig -TargetArchitecture arm64 | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
@@ -494,19 +497,19 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_win_x64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory -TargetArchitecture arm64 | Should Not Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig -TargetArchitecture arm64 | Should Not Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 1 -Exactly -Scope It
     }
 
-    It 'restores only the exact SDK native Crossgen2 package using NuGet' {
-        $compiler = Get-MwbCiCrossgen2 '10.0.12' $directory
+    It 'restores the exact SDK native Crossgen2 package through the repository NuGet config' {
+        $compiler = Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig
         $compiler | Should Match 'crossgen2\.win-x64\\10\.0\.12\\tools\\crossgen2\.exe$'
         Get-Content -LiteralPath (Join-Path $directory 'compiler.csproj') -Raw |
             Should Match 'PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="\[10.0.12\]"'
-        Get-Content -LiteralPath (Join-Path $directory 'NuGet.Config') -Raw |
-            Should Match '<clear />.*https://api.nuget.org/v3/index.json'
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 1 -Exactly -Scope It -ParameterFilter {
-            $Arguments[0] -eq 'restore' -and $Arguments -contains '--configfile' -and $Arguments -contains '--packages'
+            $configIndex = [array]::IndexOf($Arguments, '--configfile')
+            $Arguments[0] -eq 'restore' -and $configIndex -ge 0 -and
+                $Arguments[$configIndex + 1] -eq $nuGetConfig -and $Arguments -notcontains '--source'
         }
     }
 
@@ -514,14 +517,14 @@ Describe 'Build-only pinned SDK compiler resolution' {
         @{ Version = 'latest' }; @{ Version = '10.0.*' }; @{ Version = '10.0.12" />' }
     ) {
         param($Version)
-        { Get-MwbCiCrossgen2 $Version $directory } | Should Throw 'exact stable runtime'
+        { Get-MwbCiCrossgen2 $Version $directory $nuGetConfig } | Should Throw 'exact stable runtime'
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
 
     It 'does not silently substitute a different compiler when a package is incomplete' {
         Mock Invoke-MwbCiBuildCommand {}
-        { Get-MwbCiCrossgen2 '10.0.12' $directory } | Should Throw 'did not contain'
+        { Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig } | Should Throw 'did not contain'
     }
 
     It 'pins the actual serviced CoreLib version rather than an older runtimeconfig declaration' {
@@ -726,26 +729,38 @@ Describe 'MWB CI bundle provenance and coherent host staging' {
         { Get-MwbCiBundle $root ('a' * 40) } | Should Throw 'Runner-required module'
     }
 
-    It 'requires verified R2R output hashes to agree with every identical staged copy' -TestCases @(
-        @{ Tampered = $false }; @{ Tampered = $true }
+    It 'checks each path of same-name R2R assemblies across partitions (tampered: <TamperedPath>)' -TestCases @(
+        @{ TamperedPath = '' }
+        @{ TamperedPath = 'Microsoft.VisualBasic.dll' }
+        @{ TamperedPath = 'WinUI3Apps\Microsoft.VisualBasic.dll' }
+        @{ TamperedPath = 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll' }
     ) {
-        param($Tampered)
+        param($TamperedPath)
         $runtimePath = Join-Path $bundleRoot 'runtime.zip.manifest.json'
         $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
-        $entry = @($fixture.Runtime.Files | Where-Object Path -EQ 'PowerToys.MouseWithoutBorders.dll')[0]
+        $rootCopy = $fixture.Runtime.Files | Where-Object { $_.Path -eq 'Microsoft.VisualBasic.dll' }
+        $winUiCopy = $fixture.Runtime.Files | Where-Object { $_.Path -eq 'WinUI3Apps\Microsoft.VisualBasic.dll' }
+        $rootCopy.Sha256 | Should Not Be $winUiCopy.Sha256
         $verification = @{
-            FormatVersion = 1; Configuration = 'Release'; ManagedILAndAttributesUnchanged = $true; CompiledAssemblies = 1
+            FormatVersion = 1; Configuration = 'Release'; ManagedILAndAttributesUnchanged = $true
+            CompiledAssemblies = 2; VerifiedAssemblyCopies = 3
             Compiler = @{ Files = @('crossgen2', 'jitinterface', 'clrjit') }
-            Assemblies = @(@{
-                Paths = @($entry.Path); OutputSha256 = $(if ($Tampered) { '0' * 64 } else { $entry.Sha256 })
-            })
+            Assemblies = @(
+                @{ Name = 'Microsoft.VisualBasic'; Partition = 'Root'; Paths = @($rootCopy.Path); OutputSha256 = $rootCopy.Sha256 }
+                @{ Name = 'Microsoft.VisualBasic'; Partition = 'WinUI3Apps'
+                    Paths = @($winUiCopy.Path, 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll'); OutputSha256 = $winUiCopy.Sha256 }
+            )
         }
         $runtime | Add-Member -NotePropertyName ReadyToRun -NotePropertyValue $verification
         $runtime | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runtimePath
         $fixture.Runtime.ManifestSha256 = (Get-FileHash -LiteralPath $runtimePath).Hash
         $fixture.Runtime.ReadyToRun = $true
+        if ($TamperedPath) {
+            $entry = $fixture.Runtime.Files | Where-Object { $_.Path -eq $TamperedPath }
+            $entry.Sha256 = '0' * 64
+        }
         $fixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath
-        if ($Tampered) {
+        if ($TamperedPath) {
             { Get-MwbCiBundle $root ('a' * 40) } | Should Throw 'output hashes disagree'
         } else {
             (Get-MwbCiBundle $root ('a' * 40)).Manifest.Runtime.ReadyToRun | Should Be $true

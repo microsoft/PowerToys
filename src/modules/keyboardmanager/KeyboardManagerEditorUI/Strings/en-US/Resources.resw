@@ -117,6 +117,10 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="NewRemappingBtn.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>New remapping</value>
+    <comment>Accessible name for the button that creates a new key or shortcut remapping</comment>
+  </data>
   <data name="NewRemappingBtn_Text.Text" xml:space="preserve">
     <value>New</value>
   </data>
@@ -532,6 +536,25 @@
   <data name="FilterSearchBox.PlaceholderText" xml:space="preserve">
     <value>Search remappings</value>
     <comment>Placeholder text for the search box that filters the remapping list</comment>
+  </data>
+  <data name="SortButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Sort remappings</value>
+    <comment>Accessible name for the button that opens the remapping sort options</comment>
+  </data>
+  <data name="SortButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Sort remappings</value>
+  </data>
+  <data name="SortOrder_Default.Text" xml:space="preserve">
+    <value>Default</value>
+    <comment>Sort option that displays remappings in their default recency order</comment>
+  </data>
+  <data name="SortOrder_AlphabeticalAscending.Text" xml:space="preserve">
+    <value>Alphabetical (A to Z)</value>
+    <comment>Sort option that displays remappings alphabetically from A to Z by trigger shortcut</comment>
+  </data>
+  <data name="SortOrder_AlphabeticalDescending.Text" xml:space="preserve">
+    <value>Alphabetical (Z to A)</value>
+    <comment>Sort option that displays remappings alphabetically from Z to A by trigger shortcut</comment>
   </data>
   <data name="FilterButton.AutomationProperties.Name" xml:space="preserve">
     <value>Filter remappings</value>

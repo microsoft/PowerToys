@@ -461,6 +461,96 @@ public class WorkspaceEditSessionTests
         Assert.AreEqual(2, session.BackNavigations);
     }
 
+    [TestMethod]
+    public async Task CancelSnapshot_ClosesSnapshotWindowBeforeRestoringMainWindowAndAllowsReentry()
+    {
+        using var session = new Session();
+
+        session.ViewModel.EnterSnapshotMode(false);
+        await session.ViewModel.CancelSnapshot();
+        await session.ViewModel.CancelSnapshot();
+
+        CollectionAssert.AreEqual(new List<string> { "minimize", "show", "close", "restore" }, session.SnapshotMessages);
+
+        session.ViewModel.EnterSnapshotMode(false);
+        Assert.AreEqual(2, session.SnapshotRequests);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task EndEditSession_WhileInSnapshotMode_ClosesSnapshotWindowAndReenablesActions(bool switchToMain)
+    {
+        using var session = new Session();
+        session.OpenExisting("Original");
+        var other = ProtectedWorkspaceStore.Project("Other");
+        session.ViewModel.Workspaces.Add(other);
+
+        session.Draft.Applications[0].MonitorNumber = 99;
+        Assert.IsTrue(session.ViewModel.CanRecaptureCurrentLayout);
+
+        session.ViewModel.RecaptureCurrentLayout(session.Draft);
+        Assert.IsFalse(session.ViewModel.CanRecaptureCurrentLayout);
+
+        if (switchToMain)
+        {
+            await session.ViewModel.SwitchToMainView();
+        }
+        else
+        {
+            await session.ViewModel.EditProject(other);
+        }
+
+        Assert.AreEqual(1, session.SnapshotMessages.Count(m => m == "close"));
+
+        session.ViewModel.EnterSnapshotMode(false);
+        Assert.AreEqual(2, session.SnapshotRequests);
+    }
+
+    [TestMethod]
+    public async Task CancelSnapshot_FromLaunchAndEdit_PreservesDraftAndReenablesLaunchAndEdit()
+    {
+        using var session = new Session();
+        session.Run = _ => Task.FromResult(true);
+        session.OpenExisting("Work");
+        var activeDraft = session.Draft;
+
+        await session.ViewModel.LaunchAndEditAsync(activeDraft);
+        Assert.IsFalse(session.ViewModel.CanLaunchAndEdit);
+
+        await session.ViewModel.CancelSnapshot();
+
+        CollectionAssert.AreEqual(new List<string> { "minimize", "show", "close", "restore" }, session.SnapshotMessages);
+        Assert.AreSame(activeDraft, session.Draft);
+        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
+    }
+
+    [TestMethod]
+    public async Task SnapWorkspaceAsync_SendsCloseSnapshotWindowBeforeRestoreWindow()
+    {
+        using var session = new Session();
+        session.Run = start =>
+        {
+            session.WriteCapture(start);
+            return Task.FromResult(true);
+        };
+
+        session.ViewModel.EnterSnapshotMode(false);
+        await session.ViewModel.SnapWorkspaceAsync();
+
+        CollectionAssert.AreEqual(new List<string> { "minimize", "show", "close", "restore" }, session.SnapshotMessages);
+    }
+
+    [TestMethod]
+    public void EnterSnapshotMode_WhenNotAlreadyCapturing_DoesNotSendCloseSnapshotWindow()
+    {
+        using var session = new Session();
+
+        session.ViewModel.EnterSnapshotMode(false);
+
+        CollectionAssert.AreEqual(new List<string> { "minimize", "show" }, session.SnapshotMessages);
+    }
+
     private sealed class Session : IWorkspaceShortcutService, IDisposable
     {
         internal Session()
@@ -487,7 +577,14 @@ public class WorkspaceEditSessionTests
             ViewModel = new MainViewModel(storage, new WorkspacesSettings(), _ => { }, this, RecordWrite, _ => { }, _ => { });
             StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => Draft = message.Project);
             StrongReferenceMessenger.Default.Register<GoBackMessage>(this, (_, _) => BackNavigations++);
-            StrongReferenceMessenger.Default.Register<ShowSnapshotWindowMessage>(this, (_, _) => SnapshotRequests++);
+            StrongReferenceMessenger.Default.Register<MinimizeWindowMessage>(this, (_, _) => SnapshotMessages.Add("minimize"));
+            StrongReferenceMessenger.Default.Register<ShowSnapshotWindowMessage>(this, (_, _) =>
+            {
+                SnapshotRequests++;
+                SnapshotMessages.Add("show");
+            });
+            StrongReferenceMessenger.Default.Register<CloseSnapshotWindowMessage>(this, (_, _) => SnapshotMessages.Add("close"));
+            StrongReferenceMessenger.Default.Register<RestoreWindowMessage>(this, (_, _) => SnapshotMessages.Add("restore"));
         }
 
         private string _captureOutput = string.Empty;
@@ -511,6 +608,8 @@ public class WorkspaceEditSessionTests
         internal int BackNavigations { get; private set; }
 
         internal int SnapshotRequests { get; private set; }
+
+        internal List<string> SnapshotMessages { get; } = [];
 
         internal static bool IsLauncher(ProcessStartInfo start) => Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe";
 
