@@ -10,7 +10,7 @@ namespace Microsoft.CmdPal.UI.UnitTests;
 [TestClass]
 public class LocalImageUriValidatorTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("file://example.invalid/share/image.png")]
     [DataRow("file://192.0.2.10/share/image.png")]
     [DataRow("file:////192.0.2.10/share/image.png")]
@@ -44,7 +44,7 @@ public class LocalImageUriValidatorTests
         Assert.IsFalse(LocalImageUriValidator.IsAllowedLocalUri(url), $"Expected '{url}' to be rejected.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("file:///C:/temp/image.png")]
     [DataRow("file:///D:/folder/my%20image.png?width=32")]
     [DataRow("file:C:/temp/image.png")]
