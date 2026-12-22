@@ -57,6 +57,18 @@ changes and installer-specific registrations must be included in the preservatio
 scope or reported as unsupported; this helper does not certify whole-machine rollback.
 Preservation callbacks must not mutate product state while capturing originals.
 
+**PasswordVault credential safety (`UnsetAdvancedPasteAPIKeyCA`):** A full PowerToys
+uninstall executes `UnsetAdvancedPasteAPIKeyCA` (`installer/PowerToysSetupVNext/Product.wxs`),
+which deletes `Windows.Security.Credentials.PasswordVault` entries matching Advanced Paste
+usernames (`PowerToys_AdvancedPaste_*`) or provider URL prefixes (OpenAI, Azure OpenAI/AI
+Inference, Mistral, Google AI). Before any uninstall/replacement, `Enter-PtBaselineInstallation`
+runs `Get-PtBaselineUninstallAtRiskCredentials` (metadata/fingerprint only; never reads secret
+passwords) and **refuses replacement** when matching entries exist unless
+`-AllowCredentialPreservation` is explicitly supplied alongside callbacks that preserve and
+restore them. `Restore-PtBaselineInstallation` independently re-checks the vault after
+`VerifyState` and fails closed (`RecoveryRequired`) if any originally present fingerprint is
+missing.
+
 ## Enter, capture, restore, then capture the target
 
 Use the orchestrator inside the existing recorded Scenario B execution boundary,

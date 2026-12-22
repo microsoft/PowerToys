@@ -369,6 +369,85 @@ function Invoke-PtBaselineInstaller {
     if ($process.ExitCode -ne 0) { throw "PowerToys $Operation failed: exit $($process.ExitCode)." }
 }
 
+function Get-PtBaselineUninstallAtRiskCredentials {
+    <#
+    .SYNOPSIS
+    Read-only metadata preflight for PasswordVault credentials that UnsetAdvancedPasteAPIKeyCA deletes on full uninstall.
+    .NOTES
+    Never reads or returns credential passwords. Returns count and SHA-256(Resource + NUL + UserName) fingerprints only.
+    #>
+    [CmdletBinding()]
+    param([scriptblock]$VaultReader)
+    $resourcePrefixes = @(
+        'https://platform.openai.com/api-keys'
+        'https://azure.microsoft.com/products/ai-services/openai-service'
+        'https://azure.microsoft.com/products/ai-services/ai-inference'
+        'https://console.mistral.ai/account/api-keys'
+        'https://ai.google.dev/'
+    )
+    $usernamePrefixes = @(
+        'PowerToys_AdvancedPaste_'
+    )
+    $entries = if ($VaultReader) {
+        @(& $VaultReader)
+    } else {
+        $ps5Script = @'
+$ErrorActionPreference = 'Stop'
+$null = [Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType = WindowsRuntime]
+$vault = [Windows.Security.Credentials.PasswordVault]::new()
+try {
+    $all = @($vault.RetrieveAll())
+} catch {
+    if ($_.Exception.HResult -eq -2147023728 -or ($_.Exception.InnerException -and $_.Exception.InnerException.HResult -eq -2147023728)) {
+        $all = @()
+    } else { throw }
+}
+$out = foreach ($c in $all) {
+    [pscustomobject]@{ Resource = [string]$c.Resource; UserName = [string]$c.UserName }
+}
+ConvertTo-Json -InputObject @($out) -Compress
+'@
+        $raw = & powershell.exe -NoProfile -NonInteractive -Command $ps5Script 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to enumerate PasswordVault metadata before uninstall: $($raw -join ' ')"
+        }
+        $jsonText = ($raw | Out-String).Trim()
+        if ([string]::IsNullOrWhiteSpace($jsonText)) { @() } else { @($jsonText | ConvertFrom-Json) }
+    }
+
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $fingerprints = [Collections.Generic.List[string]]::new()
+        foreach ($entry in $entries) {
+            if ($null -eq $entry) { continue }
+            $res = [string]$entry.Resource
+            $usr = [string]$entry.UserName
+            $matched = $false
+            foreach ($p in $resourcePrefixes) {
+                if ($res.StartsWith($p, [StringComparison]::Ordinal)) { $matched = $true; break }
+            }
+            if (-not $matched) {
+                foreach ($p in $usernamePrefixes) {
+                    if ($usr.StartsWith($p, [StringComparison]::Ordinal)) { $matched = $true; break }
+                }
+            }
+            if ($matched) {
+                $bytes = [Text.Encoding]::UTF8.GetBytes("$res`0$usr")
+                $hex = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
+                $fingerprints.Add($hex)
+            }
+        }
+    } finally {
+        $sha.Dispose()
+    }
+    $sorted = @($fingerprints | Sort-Object -Unique)
+    [pscustomobject]@{
+        Checked      = $true
+        Count        = $sorted.Count
+        Fingerprints = $sorted
+    }
+}
+
 function Enter-PtBaselineInstallation {
     [CmdletBinding()]
     param(
@@ -378,7 +457,9 @@ function Enter-PtBaselineInstallation {
         [Parameter(Mandatory)][scriptblock]$Quiesce,
         [Parameter(Mandatory)][scriptblock]$StartRuntime,
         [switch]$AllowInstall,
-        [switch]$AllowMachineScope
+        [switch]$AllowMachineScope,
+        [switch]$AllowCredentialPreservation,
+        [scriptblock]$VaultReader
     )
     if ($Plan.Schema -ne 'pt-baseline-plan/v1') { throw 'Invalid baseline plan.' }
     $directoryPath = New-PtBaselinePrivateDirectory $Directory
@@ -386,6 +467,7 @@ function Enter-PtBaselineInstallation {
         Schema = 'pt-baseline-session/v1'; Directory = $directoryPath; Sequence = 0; PreviousSha256 = ''
         Phase = 'Prepared'; UpdatedUtc = ''; Plan = $Plan; BaselineInstaller = $null; OriginalInstaller = $null
         StateReceipt = ''; StateReceiptSha256 = ''; StateTouched = $false; InstallationTouched = $false
+        AtRiskCredentials = $null
         Installer = $null; RebootRequired = $false; Boot = ''; Runtime = $null
         Ready = $false; SafeForTarget = $true; Restored = $false; Error = ''
     }
@@ -397,6 +479,13 @@ function Enter-PtBaselineInstallation {
             if ($Plan.Baseline.Scope -eq 'PerMachine') {
                 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
                 if (-not $AllowMachineScope -or -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Machine scope requires explicit authority and an already elevated session.' }
+            }
+            if ($Plan.Original.Installed) {
+                $atRisk = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
+                $session.AtRiskCredentials = $atRisk
+                if ($atRisk.Count -gt 0 -and -not $AllowCredentialPreservation) {
+                    throw "Full PowerToys uninstall triggers UnsetAdvancedPasteAPIKeyCA and would delete $($atRisk.Count) matching PasswordVault credential(s). Refusing baseline replacement unless -AllowCredentialPreservation is explicitly authorized and PreserveState/RestoreState/VerifyState preserve and restore those credentials."
+                }
             }
             $boot = Get-PtBaselineBootState
             if ($boot.RebootPending) { throw 'Reboot pending before baseline preparation.' }
@@ -466,7 +555,8 @@ function Restore-PtBaselineInstallation {
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][scriptblock]$Quiesce,
         [Parameter(Mandatory)][scriptblock]$RestoreState,
-        [Parameter(Mandatory)][scriptblock]$VerifyState
+        [Parameter(Mandatory)][scriptblock]$VerifyState,
+        [scriptblock]$VaultReader
     )
     $session = Get-PtBaselineSession $Directory
     try {
@@ -505,6 +595,15 @@ function Restore-PtBaselineInstallation {
         & $RestoreState $session.StateReceipt $session | Out-Null
         $verified = & $VerifyState $session.StateReceipt $session
         if ($verified -isnot [bool] -or -not $verified) { throw 'Original configuration/runtime restoration was not independently verified.' }
+        if ($session.PSObject.Properties['AtRiskCredentials'] -and $session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0) {
+            $afterVault = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
+            $afterSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($fp in @($afterVault.Fingerprints)) { [void]$afterSet.Add([string]$fp) }
+            $missing = @($session.AtRiskCredentials.Fingerprints | Where-Object { -not $afterSet.Contains([string]$_) })
+            if ($missing.Count -gt 0) {
+                throw "Independent PasswordVault verification failed after baseline restoration: $($missing.Count) of $($session.AtRiskCredentials.Count) at-risk credential(s) were not restored."
+            }
+        }
         $session.Ready = $false
         $session.Restored = $true
         $session.SafeForTarget = $true
@@ -531,7 +630,9 @@ function Invoke-PtBaselineComparison {
         [Parameter(Mandatory)][scriptblock]$VerifyState,
         [Parameter(Mandatory)][scriptblock]$CaptureTarget,
         [switch]$AllowInstall,
-        [switch]$AllowMachineScope
+        [switch]$AllowMachineScope,
+        [switch]$AllowCredentialPreservation,
+        [scriptblock]$VaultReader
     )
     $session = $null
     $directoryExisted = Test-Path -LiteralPath $Directory
@@ -539,7 +640,7 @@ function Invoke-PtBaselineComparison {
     try {
         if ($directoryExisted) { throw 'Comparison requires a new recovery directory; an existing session will not be adopted.' }
         $plan = & $AcquirePlan
-        $session = Enter-PtBaselineInstallation -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope
+        $session = Enter-PtBaselineInstallation -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope -AllowCredentialPreservation:$AllowCredentialPreservation -VaultReader $VaultReader
         if ($session.Ready) {
             $baseline = & $CaptureBaseline $session
             if ($baseline.Status -notin @('Reproduced', 'NotReproduced', 'Unavailable')) { throw 'Baseline capture must return Reproduced, NotReproduced or Unavailable.' }
@@ -552,7 +653,7 @@ function Invoke-PtBaselineComparison {
     finally {
         # Recover from a controller exception after a durable checkpoint, too.
         if (-not $directoryExisted -and (Test-Path -LiteralPath (Join-Path $Directory 'receipt-00001.json'))) {
-            try { $result.Recovery = Restore-PtBaselineInstallation -Directory $Directory -Quiesce $Quiesce -RestoreState $RestoreState -VerifyState $VerifyState }
+            try { $result.Recovery = Restore-PtBaselineInstallation -Directory $Directory -Quiesce $Quiesce -RestoreState $RestoreState -VerifyState $VerifyState -VaultReader $VaultReader }
             catch { $result.Recovery = [pscustomobject]@{ SafeForTarget = $false; Error = $_.Exception.Message; Directory = $Directory } }
             $session = $result.Recovery
         }
