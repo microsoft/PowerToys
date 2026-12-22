@@ -554,6 +554,19 @@ dt { color:var(--muted); font-weight:600; } dd { margin:0; white-space:pre-wrap;
 .origin { color:var(--muted); font-size:12px; margin-top:10px; } .supplement { margin-bottom:18px; }
 .supplement>summary { font-size:20px; font-weight:650; padding:16px 0; }
 .panel p,.panel ul { margin-bottom:12px; } .panel table { margin:14px 0; }
+.pr-card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin:16px 0 22px; }
+.pr-card h2 { margin:0 0 10px; font-size:18px; }
+.pr-meta { display:grid; grid-template-columns:150px minmax(0,1fr); gap:6px 14px; font-size:14px; line-height:1.45; margin:0; }
+.video-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:18px; margin:0 0 20px; }
+.video-card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+.video-card h3 { margin:0 0 10px; font-size:16px; overflow-wrap:anywhere; }
+.video-card video { width:100%; max-height:460px; border-radius:8px; background:#111; display:block; }
+.cue-list { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
+.cue-chip { display:inline-block; padding:4px 10px; border-radius:999px; border:1px solid #aebfd3; background:#eef4fc; color:var(--blue); font-size:12px; font-weight:600; text-decoration:none; }
+.cue-chip:hover { background:#ddeafd; }
+.thumb-strip { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; margin:14px 0 20px; }
+.thumb-card { margin:0; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; color:var(--muted); }
+.thumb-card img { width:100%; height:130px; object-fit:contain; background:#141414; border-radius:4px; display:block; margin-bottom:6px; }
 footer { padding-top:20px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
 @media(max-width:760px) {
 main { padding:22px 16px; } .metrics { grid-template-columns:repeat(2,1fr); } .metric { padding:14px; }
@@ -572,6 +585,53 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
     if ($created) { $html.Add("<p class=`"muted`">Recorded at $(Encode-Html $created)</p>") }
     if ($metadata.Scenario -eq 'InfrastructureAcceptance') {
         $html.Add('<p class="warning"><strong>SYNTHETIC INFRASTRUCTURE ACCEPTANCE ONLY. Not a product signoff.</strong></p>')
+    }
+    $prContext = Get-Field $State 'PrContext'
+    if ($prContext) {
+        $prNum = Get-Field $prContext 'Number'
+        $prTitle = [string](Get-Field $prContext 'Title')
+        $prUrl = [string](Get-Field $prContext 'Url')
+        $prState = [string](Get-Field $prContext 'State')
+        $prHeading = if ($prUrl -cmatch '^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$') {
+            "<a href=`"$(Encode-Html $prUrl)`" target=`"_blank`" rel=`"noopener noreferrer`">PR #$prNum</a>: $(Encode-Html $prTitle)"
+        } else { "PR #${prNum}: $(Encode-Html $prTitle)" }
+        $html.Add("<div class=`"pr-card`"><h2>$prHeading $(if($prState){Badge $prState})</h2><dl class=`"pr-meta`">")
+        $author = [string](Get-Field $prContext 'Author')
+        if ($author) { $html.Add("<dt>Author</dt><dd>$(Encode-Html $author)</dd>") }
+        $headSha = [string](Get-Field $prContext 'HeadSha')
+        $baseSha = [string](Get-Field $prContext 'BaseSha')
+        $mergeSha = [string](Get-Field $prContext 'MergeCommit')
+        if ($headSha -or $baseSha -or $mergeSha) {
+            $revParts = @()
+            if ($headSha) { $revParts += "head <code>$(Encode-Html $headSha)</code>" }
+            if ($baseSha) { $revParts += "base <code>$(Encode-Html $baseSha)</code>" }
+            if ($mergeSha) { $revParts += "merge <code>$(Encode-Html $mergeSha)</code>" }
+            $html.Add("<dt>Revisions</dt><dd>$($revParts -join ' &middot; ')</dd>")
+        }
+        $mods = @((Get-Field $prContext 'Modules') | Where-Object { $_ })
+        if ($mods.Count) { $html.Add("<dt>Modules</dt><dd>$(Encode-Html ($mods -join ', '))</dd>") }
+        $prov = [string](Get-Field $prContext 'BuildProvenance')
+        if ($prov) { $html.Add("<dt>Build / bits proof</dt><dd>$(Encode-Html $prov)</dd>") }
+        $cmpMode = [string](Get-Field $prContext 'ComparisonMode')
+        $baseline = [string](Get-Field $prContext 'BaselineSummary')
+        if ($cmpMode -or $baseline) {
+            $cmpBadge = switch ($cmpMode) {
+                'BeforeAfter' { '<span class="badge pass">Before + After</span> ' }
+                'AfterOnly' { '<span class="badge skipped">After-Only</span> ' }
+                'NotApplicable' { '<span class="badge skipped">N/A</span> ' }
+                default { '' }
+            }
+            $html.Add("<dt>Comparison</dt><dd>$cmpBadge$(Encode-Html $baseline)</dd>")
+        }
+        $nonUi = [string](Get-Field $prContext 'NonUiChecks')
+        if ($nonUi) { $html.Add("<dt>Non-UI checks</dt><dd>$(Encode-Html $nonUi)</dd>") }
+        $draft = Get-Field $prContext 'DraftComment'
+        if ($draft -and (Get-Field $draft 'Path')) {
+            Assert-LocalPath ([string]$draft.Path)
+            $dUrl = (($draft.Path.Replace('\','/') -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+            $html.Add("<dt>PR comment draft</dt><dd><a href=`"$dUrl`">$(Encode-Html $draft.Path)</a> <span class=`"muted`">(draft only; not auto-posted)</span></dd>")
+        }
+        $html.Add('</dl></div>')
     }
     if (-not (Get-Field $State 'Completion')) { $html.Add('<p class="warning">Partial run: execution or closeout is unfinished.</p>') }
     $children = @($items | ForEach-Object Assertions)
@@ -595,7 +655,68 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
         $html.Add('</ul>')
     } else { $html.Add('<p>No sign-off reasons supplied.</p>') }
     $html.Add('<p><a href="#coverage">Review coverage</a> &middot; <a href="#assertions" data-show-attention>Inspect failures and gaps</a></p></div></section>')
-    $html.Add('<nav aria-label="Report sections"><a href="#overview">Overview</a><a href="#coverage">Coverage</a><a href="#assertions">Assertions</a><a href="#restoration">Restoration</a><a href="#run-details">Run details</a></nav>')
+    # Collect inline videos and supplementary screenshots for Scenario B visual evidence
+    $videoPlayers = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    $videoOrder = [Collections.Generic.List[string]]::new()
+    $registerVideo = {
+        param([string]$RelPath, [string]$Label = '')
+        if ([string]::IsNullOrWhiteSpace($RelPath)) { return $null }
+        Assert-LocalPath $RelPath
+        $norm = $RelPath.Replace('\', '/')
+        if (-not $videoPlayers.ContainsKey($norm)) {
+            $id = "video-player-$($videoOrder.Count + 1)"
+            $url = (($norm -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+            $entry = [pscustomobject]@{
+                Id = $id; Path = $norm; Url = $url
+                Title = if ($Label) { $Label } else { Split-Path -Leaf $norm }
+                Cues = [Collections.Generic.List[object]]::new()
+            }
+            $videoPlayers.Add($norm, $entry)
+            $videoOrder.Add($norm)
+        }
+        $videoPlayers[$norm]
+    }
+    $addCue = {
+        param($Range, [string]$ContextPrefix = '')
+        if ($null -eq $Range -or -not $Range.Path) { return }
+        $player = & $registerVideo ([string]$Range.Path) ''
+        $start = [double]$Range.StartSeconds; $end = [double]$Range.EndSeconds
+        $baseLabel = [string]$Range.Label
+        $lbl = if ($baseLabel) { $baseLabel } elseif ($ContextPrefix) { $ContextPrefix } else { 'Clip' }
+        $key = "$start|$end|$lbl"
+        if (-not @($player.Cues | Where-Object Key -ceq $key).Count) {
+            $player.Cues.Add([pscustomobject]@{ Key=$key; Label=$lbl; Start=$start; End=$end })
+        }
+    }
+    $vcObj = Get-Field $State 'VideoCoverage'
+    if ($null -ne $vcObj) {
+        foreach ($flow in @($vcObj.Flows)) {
+            foreach ($r in @($flow.MediaRanges)) { & $addCue $r ([string]$flow.Id) }
+        }
+    }
+    $suppScreens = [Collections.Generic.List[object]]::new()
+    $seenScreens = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($item in $items) {
+        foreach ($child in @($item.Assertions)) {
+            foreach ($r in @(Get-Field $child 'MediaRanges')) { & $addCue $r "$($item.Id)/$($child.Id)" }
+            foreach ($ev in @(Get-Field $child 'Evidence')) {
+                if ($null -eq $ev -or -not $ev.Path) { continue }
+                if ($ev.Kind -eq 'Video') { & $registerVideo ([string]$ev.Path) ([string]$ev.Description) | Out-Null }
+                elseif ($metadata.Scenario -eq 'B' -and $ev.Kind -eq 'Screenshot') {
+                    Assert-LocalPath ([string]$ev.Path)
+                    $sn = ([string]$ev.Path).Replace('\', '/')
+                    if ($seenScreens.Add($sn)) {
+                        $sUrl = (($sn -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+                        $suppScreens.Add([pscustomobject]@{ Path=$sn; Url=$sUrl; Label=$(if($ev.Description){[string]$ev.Description}else{Split-Path -Leaf $sn}) })
+                    }
+                }
+            }
+        }
+    }
+    $hasVisualSection = $sections.ContainsKey('PR video coverage') -or $videoOrder.Count -gt 0 -or $suppScreens.Count -gt 0
+
+    $navVisual = if ($hasVisualSection) { '<a href="#video-coverage">Visual evidence</a>' } else { '' }
+    $html.Add("<nav aria-label=`"Report sections`"><a href=`"#overview`">Overview</a><a href=`"#coverage`">Coverage</a>$navVisual<a href=`"#assertions`">Assertions</a><a href=`"#restoration`">Restoration</a><a href=`"#run-details`">Run details</a></nav>")
     $html.Add('<section id="coverage"><h2>Coverage</h2><div class="table-wrap"><table class="coverage"><thead><tr><th scope="col">Checklist item</th><th scope="col">Verdict</th><th scope="col">Assertions passed</th><th scope="col">Category</th></tr></thead><tbody>')
     foreach ($item in $items) {
         $presentation = Get-ChecklistPresentation $item
@@ -604,7 +725,40 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
         $count = @($item.Assertions | Where-Object Verdict -eq 'PASS').Count
         $html.Add("<tr><td><a href=`"#$anchor`">$(Encode-Html $title)</a><small>$(Encode-Html $item.Id)</small></td><td>$(Badge $item.Verdict)</td><td>$count / $(@($item.Assertions).Count)</td><td>$(Encode-Html $item.Category)</td></tr>")
     }
-    $html.Add('</tbody></table></div></section><section id="assertions"><h2>Assertions</h2>')
+    $html.Add('</tbody></table></div></section>')
+    if ($hasVisualSection) {
+        $html.Add('<section id="video-coverage"><h2>Visual evidence &amp; video</h2>')
+        if ($videoOrder.Count) {
+            $html.Add('<div class="video-grid">')
+            foreach ($vKey in $videoOrder) {
+                $vp = $videoPlayers[$vKey]
+                $html.Add("<div class=`"video-card`"><h3>$(Encode-Html $vp.Title)</h3><video id=`"$($vp.Id)`" controls preload=`"metadata`" src=`"$($vp.Url)`">Your browser cannot play inline MP4; <a href=`"$($vp.Url)`">open video</a>.</video>")
+                if ($vp.Cues.Count) {
+                    $html.Add('<div class="cue-list">')
+                    foreach ($cue in $vp.Cues) {
+                        $sTxt = $cue.Start.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                        $eTxt = $cue.End.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                        $html.Add("<a class=`"cue-chip`" href=`"$($vp.Url)#t=$sTxt,$eTxt`" data-video-player=`"$($vp.Id)`" data-start=`"$sTxt`" data-end=`"$eTxt`">&#9654; $(Encode-Html $cue.Label) (${sTxt}-${eTxt}s)</a>")
+                    }
+                    $html.Add('</div>')
+                }
+                $html.Add("<p class=`"origin`"><a href=`"$($vp.Url)`">Open $(Encode-Html (Split-Path -Leaf $vp.Path))</a> &middot; <code>$(Encode-Html $vp.Path)</code></p></div>")
+            }
+            $html.Add('</div>')
+        }
+        if ($suppScreens.Count) {
+            $html.Add('<h3>Supplementary screenshots</h3><div class="thumb-strip">')
+            foreach ($sc in $suppScreens) {
+                $html.Add("<figure class=`"thumb-card`"><a href=`"$($sc.Url)`"><img src=`"$($sc.Url)`" alt=`"$(Encode-Html $sc.Label)`" loading=`"lazy`"></a><figcaption>$(Encode-Html $sc.Label)</figcaption></figure>")
+            }
+            $html.Add('</div>')
+        }
+        if ($sections.ContainsKey('PR video coverage')) {
+            $html.Add('<div class="panel">' + (Fragment $sections['PR video coverage']) + '</div>')
+        }
+        $html.Add('</section>')
+    }
+    $html.Add('<section id="assertions"><h2>Assertions</h2>')
     $html.Add(@'
 <div class="controls" hidden>
 <label for="search">Search</label><input id="search" type="search" placeholder="Item, assertion or observation">
@@ -630,7 +784,26 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
             $html.Add("<article class=`"assertion`" id=`"$childAnchor`" data-assertion-id=`"$(Encode-Html $child.Id)`" data-verdict=`"$(Encode-Html $child.Verdict)`"><header>$(Badge $child.Verdict)<a href=`"#$childAnchor`"><code>$(Encode-Html $child.Id)</code></a></header>")
             $html.Add("<dl><dt>Expected</dt><dd class=`"expected`">$(Encode-Html $expected)</dd><dt>Actual / reason</dt><dd class=`"actual`">$(Encode-Html $child.Reason)</dd><dt>Category</dt><dd>$(Encode-Html $child.Category)</dd></dl>")
             if ((Get-Field $child 'Required') -ceq $false) { $html.Add('<p>Legacy metadata: Required=false.</p>') }
-            $html.Add('<div class="evidence">' + (Fragment (Evidence-Links (Get-Field $child 'Evidence') (Get-Field $child 'MediaRanges'))) + '</div>')
+            $childRanges = @(Get-Field $child 'MediaRanges' | Where-Object { $null -ne $_ })
+            if ($childRanges.Count -and $videoOrder.Count) {
+                $cueHtml = [Collections.Generic.List[string]]::new()
+                $cueHtml.Add('<div class="cue-list">')
+                foreach ($cr in $childRanges) {
+                    $cNorm = ([string]$cr.Path).Replace('\', '/')
+                    $vp = if ($videoPlayers.ContainsKey($cNorm)) { $videoPlayers[$cNorm] } else { $null }
+                    $sTxt = ([double]$cr.StartSeconds).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                    $eTxt = ([double]$cr.EndSeconds).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                    $cUrl = if ($vp) { $vp.Url } else { (($cNorm -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/' }
+                    $vAttr = if ($vp) { " data-video-player=`"$($vp.Id)`" data-start=`"$sTxt`" data-end=`"$eTxt`"" } else { '' }
+                    $cueHtml.Add("<a class=`"cue-chip`" href=`"$cUrl#t=$sTxt,$eTxt`"$vAttr>&#9654; $(Encode-Html ([string]$cr.Label)) (${sTxt}-${eTxt}s)</a>")
+                }
+                $cueHtml.Add('</div>')
+                $otherEv = @(Get-Field $child 'Evidence' | Where-Object { $null -ne $_ -and $_.Path -cnotin $childRanges.Path })
+                $extraEv = if ($otherEv.Count) { Fragment (Evidence-Links $otherEv) } else { '' }
+                $html.Add('<div class="evidence">' + ($cueHtml -join '') + $extraEv + '</div>')
+            } else {
+                $html.Add('<div class="evidence">' + (Fragment (Evidence-Links (Get-Field $child 'Evidence') $childRanges)) + '</div>')
+            }
             $sequence = Get-Field $child 'Sequence'
             $observed = Get-Field $child 'ObservationSequence'
             if ($sequence) { $html.Add("<p class=`"origin`">Normal judgment $(Encode-Html $sequence); see the item trace for its original attempt.</p>") }
@@ -641,9 +814,6 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
         $html.Add('</div></details>')
     }
     $html.Add('</section>')
-    if ($sections.ContainsKey('PR video coverage')) {
-        $html.Add('<section id="video-coverage"><h2>PR video coverage</h2><div class="panel">' + (Fragment $sections['PR video coverage']) + '</div></section>')
-    }
     $html.Add('<section id="restoration"><h2>Restoration</h2><div class="panel">' + (Fragment $sections['Cleanup performed']) + '</div></section>')
     $html.Add('<section id="run-details"><h2>Run details</h2>')
     foreach ($section in @(
@@ -694,6 +864,35 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
   document.getElementById("collapse-all").addEventListener("click", () => cases.forEach(item => { item.open = false; }));
   document.querySelector("[data-show-attention]").addEventListener("click", () => { search.value = ""; verdict.value = "attention"; filter(); });
   document.addEventListener("click", event => {
+    const cue = event.target.closest("a[data-video-player]");
+    if (cue) {
+      const player = document.getElementById(cue.dataset.videoPlayer);
+      if (player) {
+        event.preventDefault();
+        const start = parseFloat(cue.dataset.start || "0");
+        const end = parseFloat(cue.dataset.end || "0");
+        player.scrollIntoView({behavior:"smooth", block:"center"});
+        const seekAndPlay = () => {
+          if (!Number.isNaN(start)) player.currentTime = start;
+          if (!Number.isNaN(end) && end > start) {
+            player._ptStopAt = end;
+            if (!player._ptBoundStop) {
+              player._ptBoundStop = true;
+              player.addEventListener("timeupdate", () => {
+                if (player._ptStopAt && player.currentTime >= player._ptStopAt) {
+                  player.pause();
+                  player._ptStopAt = 0;
+                }
+              });
+            }
+          }
+          player.play().catch(() => {});
+        };
+        if (player.readyState >= 1) seekAndPlay();
+        else player.addEventListener("loadedmetadata", seekAndPlay, {once:true});
+        return;
+      }
+    }
     const link = event.target.closest("a[href^='#']");
     if (link && link.hash === location.hash) reveal();
   });
@@ -724,4 +923,154 @@ function ConvertTo-PtVerificationHtml {
         [Parameter(Mandatory)][string]$ManifestName
     )
     ConvertTo-PtVerificationSummary @PSBoundParameters -Format Html
+}
+
+function ConvertTo-PtBatchIndexHtml {
+    <#
+    .SYNOPSIS
+    Render a self-contained, filterable multi-PR Scenario B batch index.html from validated batch state.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$BatchState)
+    function Enc([AllowNull()][string]$Value) { [Net.WebUtility]::HtmlEncode($Value) }
+    function SafeRel([string]$Path) {
+        if ([string]::IsNullOrWhiteSpace($Path) -or $Path -match '^[\\/]|[:\x00-\x1f]' -or
+            @($Path.Replace('\','/').Split('/') | Where-Object { $_ -in '', '.', '..' }).Count) {
+            throw "Batch index links must be relative paths inside the batch folder: $Path"
+        }
+        (($Path.Replace('\','/') -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+    }
+    function Badge([string]$Status) {
+        $cls = switch -Regex ($Status) {
+            '^(PASS|APPROVED|Produced)$' { 'pass' }
+            '^(FAIL|Missing)$' { 'fail' }
+            '^(BLOCKED|Blocked|WITHHELD|INCOMPLETE)$' { 'blocked' }
+            '^(SKIPPED|Exempt|N/A)$' { 'skipped' }
+            default { 'other' }
+        }
+        "<span class=`"badge $cls`">$(Enc $Status)</span>"
+    }
+
+    $totals = $BatchState.Totals
+    $entries = @($BatchState.Entries)
+    $html = [Collections.Generic.List[string]]::new()
+    $html.Add(@'
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerToys PR Validation Batch</title><style>
+:root { --bg:#f3f6fa; --card:#fff; --ink:#172235; --muted:#4f6078; --line:#d8e1ec; --blue:#1259b5; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+a { color:var(--blue); } code { font-family:Consolas,ui-monospace,monospace; font-size:0.9em; }
+.topbar { background:#10223d; color:#fff; padding:12px 24px; font-weight:600; font-size:13px; letter-spacing:.03em; text-transform:uppercase; }
+main { max-width:1220px; margin:0 auto; padding:28px 24px 60px; }
+h1 { margin:0 0 8px; font-size:30px; } h2 { margin:30px 0 12px; font-size:20px; }
+.lead { color:var(--muted); margin:0 0 6px; } .muted { color:var(--muted); font-size:13px; }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:20px 0 24px; }
+.metric,.panel { background:var(--card); border:1px solid var(--line); border-radius:10px; }
+.metric { padding:16px 18px; } .metric strong { display:block; font-size:34px; line-height:1.05; }
+.metric span { display:block; color:var(--muted); font-size:13px; margin-top:4px; }
+.controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0; }
+.controls input,.controls select { border:1px solid #aebfd3; border-radius:6px; padding:8px 10px; background:#fff; color:#203047; }
+.controls input { min-width:220px; flex:1; }
+.table-wrap { overflow:auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
+table { width:100%; border-collapse:collapse; } th { background:#eaf0f7; text-align:left; }
+th,td { padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
+.badge { display:inline-block; padding:2px 9px; border-radius:999px; border:1px solid; font-size:12px; font-weight:700; white-space:nowrap; }
+.pass { color:#145a28; background:#e6f6ea; border-color:#a5d8b2; }
+.fail { color:#911d24; background:#fde8e9; border-color:#e9aeb2; }
+.blocked { color:#82540b; background:#fff3d8; border-color:#e5ca8a; }
+.skipped { color:#4a5a70; background:#edf2f7; border-color:#c5d2e0; }
+.other { color:#536179; background:#edf2f7; border-color:#ccd7e4; }
+.panel { padding:18px 20px; margin:12px 0; }
+.sub { display:block; color:var(--muted); font-size:12px; margin-top:4px; }
+footer { margin-top:28px; padding-top:16px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+@media print { .controls { display:none!important; } body { background:#fff; } main { max-width:none; padding:0; } }
+</style></head><body>
+<header class="topbar">PowerToys / Scenario B PR Validation Batch</header><main>
+'@)
+    $html.Add("<h1>$(Enc $BatchState.Title)</h1>")
+    if ($BatchState.Source) { $html.Add("<p class=`"lead`">$(Enc $BatchState.Source)</p>") }
+    $html.Add("<p class=`"muted`">Generated $(Enc $BatchState.Created) &middot; $($totals.Total) PR(s) &middot; Videos produced: $($totals.VideosProduced)</p>")
+    $html.Add('<div class="metrics">')
+    $html.Add("<div class=`"metric`"><strong>$($totals.Total)</strong><span>PRs in batch</span></div>")
+    $html.Add("<div class=`"metric`"><strong>$($totals.Pass)</strong><span>PRs PASS</span></div>")
+    $html.Add("<div class=`"metric`"><strong>$($totals.Fail)</strong><span>PRs FAIL</span></div>")
+    $html.Add("<div class=`"metric`"><strong>$($totals.Blocked)</strong><span>PRs BLOCKED</span></div>")
+    $html.Add("<div class=`"metric`"><strong>$($totals.VideosProduced)</strong><span>Videos produced</span></div>")
+    $html.Add('</div>')
+
+    $html.Add(@'
+<h2>Pull requests</h2>
+<div class="controls">
+<label for="b-search">Search</label><input id="b-search" type="search" placeholder="PR #, title, module or finding">
+<label for="b-verdict">Verdict</label><select id="b-verdict"><option value="all">All</option><option>PASS</option><option>FAIL</option><option>BLOCKED</option><option>SKIPPED</option></select>
+<label for="b-video">Video</label><select id="b-video"><option value="all">All</option><option>Produced</option><option>Exempt</option><option>Blocked</option><option>Missing</option></select>
+</div>
+<div class="table-wrap"><table><thead><tr>
+<th>PR</th><th>Module</th><th>Bits</th><th>Verdict</th><th>Video</th><th>Restoration</th><th>Key finding / links</th>
+</tr></thead><tbody id="b-rows">
+'@)
+    foreach ($row in $entries) {
+        $prLabel = "#$($row.PrNumber) $(Enc $row.Title)"
+        $prCell = if ($row.ReportPath) {
+            $rUrl = SafeRel $row.ReportPath
+            "<a href=`"$rUrl`"><strong>$prLabel</strong></a>"
+        } else { "<strong>$prLabel</strong>" }
+        if ($row.Url -cmatch '^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$') {
+            $prCell += "<span class=`"sub`"><a href=`"$(Enc $row.Url)`" target=`"_blank`" rel=`"noopener noreferrer`">GitHub PR</a>$(if($row.HeadSha){" &middot; <code>$(Enc $row.HeadSha)</code>"})</span>"
+        } elseif ($row.HeadSha) {
+            $prCell += "<span class=`"sub`"><code>$(Enc $row.HeadSha)</code></span>"
+        }
+        $verdictCell = (Badge $row.Verdict) + $(if ($row.ItemsTotal -gt 0) { "<span class=`"sub`">$($row.ItemsPassed)/$($row.ItemsTotal) items &middot; $($row.AssertionsPassed)/$($row.AssertionsTotal) assertions</span>" } else { '' })
+        if ($row.Partial) { $verdictCell += '<span class="sub">Partial export</span>' }
+        $videoCell = Badge $row.VideoStatus
+        $cmp = if ($row.PSObject.Properties['ComparisonMode']) { [string]$row.ComparisonMode } else { '' }
+        if ($cmp -eq 'BeforeAfter') { $videoCell += ' <span class="badge pass">Before + After</span>' }
+        elseif ($cmp -eq 'AfterOnly') { $videoCell += ' <span class="badge skipped">After-Only</span>' }
+        if ($row.PrimaryVideoPath) {
+            $vUrl = SafeRel $row.PrimaryVideoPath
+            $videoCell += "<span class=`"sub`"><a href=`"$vUrl`">Watch MP4</a></span>"
+        }
+        $findingCell = Enc $row.KeyFinding
+        $extraLinks = @()
+        if ($row.ReportPath) { $extraLinks += "<a href=`"$(SafeRel $row.ReportPath)`">Report</a>" }
+        if ($row.DraftCommentPath) { $extraLinks += "<a href=`"$(SafeRel $row.DraftCommentPath)`">Draft comment</a>" }
+        if ($extraLinks.Count) { $findingCell += "<span class=`"sub`">$($extraLinks -join ' &middot; ')</span>" }
+        $html.Add("<tr data-verdict=`"$(Enc $row.Verdict)`" data-video=`"$(Enc $row.VideoStatus)`"><td>$prCell</td><td>$(Enc $row.Module)</td><td>$(Enc $row.Bits)</td><td>$verdictCell</td><td>$videoCell</td><td>$(Badge $row.Restoration)</td><td>$findingCell</td></tr>")
+    }
+    $html.Add('</tbody></table></div>')
+
+    $html.Add('<h2>Closeout &amp; handoff</h2><div class="panel">')
+    if (@($BatchState.UnresolvedObligations).Count) {
+        $html.Add('<p><strong>Unresolved obligations:</strong></p><ul>')
+        foreach ($u in $BatchState.UnresolvedObligations) { $html.Add("<li>$(Enc $u)</li>") }
+        $html.Add('</ul>')
+    } else { $html.Add('<p><strong>Unresolved obligations:</strong> None.</p>') }
+    if (@($BatchState.WorktreesSummary).Count) {
+        $html.Add('<p><strong>Worktrees:</strong></p><ul>')
+        foreach ($w in $BatchState.WorktreesSummary) { $html.Add("<li>$(Enc $w)</li>") }
+        $html.Add('</ul>')
+    }
+    $html.Add('</div><footer><a href="batch-results.json">Structured batch results</a> &middot; <a href="batch-manifest.json">Batch integrity manifest</a></footer></main>')
+    $html.Add(@'
+<script>
+(() => {
+  "use strict";
+  const rows = [...document.querySelectorAll("#b-rows tr")];
+  const s = document.getElementById("b-search"), v = document.getElementById("b-verdict"), vid = document.getElementById("b-video");
+  function apply() {
+    const q = s.value.trim().toLowerCase();
+    rows.forEach(r => {
+      const ok = (!q || r.textContent.toLowerCase().includes(q)) &&
+        (v.value === "all" || r.dataset.verdict === v.value) &&
+        (vid.value === "all" || r.dataset.video === vid.value);
+      r.hidden = !ok;
+    });
+  }
+  s.addEventListener("input", apply); v.addEventListener("change", apply); vid.addEventListener("change", apply);
+})();
+</script></body></html>
+'@)
+    $html -join "`n"
 }

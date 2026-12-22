@@ -143,21 +143,26 @@ the handoff. These records inform preflight, not automatic rollback or permissio
 
 **Results and review.** Use the caller's archive location, or by default a new uniquely named batch
 directory beneath the resolved OneDrive `PowerToys\PR-Validation` folder. Preserve one report and
-evidence archive per PR and a top-level `index.html` accounting for every requested PR. Separate
-build outcomes, observed product behavior, coverage limitations and restoration status. Follow
+evidence archive per PR (using `Set-PtVerificationPrContext` for PR provenance and inline `<video>`
+visual evidence in `report.html`) and generate the top-level `index.html` via `Export-PtBatchReport`
+accounting for every requested PR. Separate build outcomes, observed product behavior, coverage limitations and restoration status. Follow
 the [canonical/delivery contracts](../visual-evidence.md#8-archive-review-and-publish): keep private
 canonical evidence separately from sanitized review material and validate each with its own
 integrity records. Prepare local comment drafts only for supported findings or useful validation
 results. Publication, including comments, reviews and media uploads, requires separate human
 approval of the exact content; unattended validation never implies publication approval.
 
-**Closeout.** Restore attributed changes and verify the archived evidence before removing clean
-worktrees created by this batch. Preserve tested commit references, build evidence and unique
-driver sources; retain anything needed for unresolved recovery. Do not delete pre-existing
-worktrees. If a live workspace must remain for recovery, preserve an immutable archive copy without
-moving or deleting that workspace. Finish with the batch index, concise per-PR outcomes, draft
-locations, unresolved obligations and worktrees removed or retained. Report generation and archive
-integrity are not substitutes for successful product validation.
+**Closeout.** Restore attributed machine/product changes and verify the archived evidence.
+**Retain created PR worktrees on disk by default** so the reviewer can inspect or re-run the
+built binaries without rebuilding; report each retained worktree path and a copy-paste
+`git worktree remove` cleanup command in the batch closeout and `index.html`. Delete created
+worktrees only when the caller explicitly requests cleanup (and never delete pre-existing
+worktrees or any workspace still needed for unresolved recovery). Preserve tested commit
+references, build evidence and unique driver sources. If a live workspace must remain for
+recovery, preserve an immutable archive copy without moving or deleting that workspace.
+Finish with the batch index, concise per-PR outcomes, draft locations, unresolved obligations
+and worktrees retained or removed. Report generation and archive integrity are not substitutes
+for successful product validation.
 
 ---
 
@@ -297,26 +302,24 @@ installed singleton/handler as the PR build.
 
 ### Baseline comparison is not an execution gate
 
-For a fix, attempt a relevant baseline with matched inputs: an explicit version, otherwise the
-latest official stable release for stable/release fixes or official main-line dev preview for
-main-line fixes. Use `Resolve-PtBaselineRelease`, `New-PtBaselineInstallationPlan` and
-`Invoke-PtBaselineComparison` from the [baseline lifecycle](../baseline-installation.md).
-When the required version is absent, prepare it through this script, including uninstall/reinstall
-when necessary and authorized; do not silently use an unrelated installed version.
-The script freezes exact release/asset identities, caches verified rollback material and requires
-private state adapters before removal. It restores before target capture, or records the unsafe
-recovery boundary. Never revert the user's checkout to manufacture a baseline.
+For a bug fix or visual change to an existing surface, do one quick best-effort check against the
+**already-installed** PowerToys build when it predates the PR:
 
-Keep baseline revision, conditions and observations distinct from target evidence. If the bug is
-reproduced, include the genuine failure in the comparison video, not only the final restored frame.
-If the required package, permissions or preservation adapter is unavailable, record that baseline
-limitation and continue eligible after-fix capture and reporting.
+1. **If the installed build reproduces BEFORE:** capture a **BEFORE → AFTER** comparison video
+   and record `-ComparisonMode BeforeAfter` via `Set-PtVerificationPrContext`.
+2. **If the installed build does not reproduce, is outside the bug's affected version range, or the
+   PR is a new feature / dependency upgrade:** **stop chasing BEFORE immediately.** Do not bisect,
+   manufacture a baseline, or swap releases by default. Record a clean **AFTER** video, state the
+   exact reason honestly, and pass `-ComparisonMode AfterOnly` (never fail the PR or withhold
+   sign-off because BEFORE was not reproduced).
+3. **Explicit release-baseline request (opt-in):** Only when the caller explicitly asks to compare
+   against a specific official release absent from the machine, use `Resolve-PtBaselineRelease`,
+   `New-PtBaselineInstallationPlan` and `Invoke-PtBaselineComparison` from the
+   [baseline lifecycle](../baseline-installation.md) with explicit installation authority. Never
+   revert the user's checkout to manufacture a baseline.
 
-If the baseline does not reproduce the bug, record the attempted conditions and **continue the
-target flow**. Difficult reproduction is not a reason to block later safe checks, require another
-baseline build, or keep retrying indefinitely. Baseline reproduction is not a mandatory scored
-assertion or a prerequisite for the PR run by default. This does not waive cleanup/readiness
-after a baseline attempt.
+Keep baseline revision, conditions and observations distinct from target evidence. This does not
+waive cleanup/readiness after a baseline attempt.
 
 Judge target checks from their actual evidence and state the comparison limitation in the report.
 Do not claim a demonstrated before/after fix without that contrast; if a target check itself needs

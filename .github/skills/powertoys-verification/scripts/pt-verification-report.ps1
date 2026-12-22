@@ -1406,6 +1406,49 @@ function Complete-PtVerificationItem {
     Add-PtReportEvent $Run 'ItemCompleted' @{ ItemId = $ItemId; Reason = $Reason; Caveats = $Caveats }
 }
 
+function Set-PtVerificationPrContext {
+    <#
+    .SYNOPSIS
+    Record structured PR provenance, baseline comparison, non-UI checks and optional draft comment for Scenario B.
+    .NOTES
+    Appends a hash-chained PrContextRecorded event; latest entry is rendered in report.html and read by Export-PtBatchReport.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Run,
+        [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$Number,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$Title,
+        [string]$Url = '',
+        [string]$Author = '',
+        [ValidateSet('OPEN','MERGED','CLOSED')][string]$State = 'OPEN',
+        [string]$HeadSha = '',
+        [string]$BaseSha = '',
+        [string]$MergeCommit = '',
+        [string[]]$Modules = @(),
+        [string]$BuildProvenance = '',
+        [ValidateSet('','BeforeAfter','AfterOnly','NotApplicable')][string]$ComparisonMode = '',
+        [string]$BaselineSummary = '',
+        [string]$NonUiChecks = '',
+        $DraftComment = $null
+    )
+    Assert-PtReportOpen $Run
+    $metadata = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $Run.Workspace 'run.json')))
+    if ($metadata.Scenario -cne 'B') { throw 'Set-PtVerificationPrContext applies only to Scenario B runs.' }
+    if ($Url -and $Url -cnotmatch '^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$') {
+        throw "PR Url must be a canonical https://github.com/<owner>/<repo>/pull/<n> URL: $Url"
+    }
+    if ($null -ne $DraftComment) {
+        Assert-PtReportReference $Run $DraftComment
+    }
+    Add-PtReportEvent $Run 'PrContextRecorded' ([ordered]@{
+        Number = $Number; Title = $Title; Url = $Url; Author = $Author; State = $State
+        HeadSha = $HeadSha; BaseSha = $BaseSha; MergeCommit = $MergeCommit
+        Modules = @($Modules | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        BuildProvenance = $BuildProvenance; ComparisonMode = $ComparisonMode; BaselineSummary = $BaselineSummary
+        NonUiChecks = $NonUiChecks; DraftComment = $DraftComment
+    })
+}
+
 function ConvertTo-PtReportState {
     param($Run, [object[]]$Events, [switch]$ForReview, $Metadata)
     if (-not $events.Count -or $events[0].Type -ne 'RunStarted') { throw 'Missing run initialization event.' }
@@ -1423,6 +1466,7 @@ function ConvertTo-PtReportState {
             'ArtifactAdded' { $references.Add($event.Data.File) }
             'StepStarted' { foreach ($file in $event.Data.Sources) { $references.Add($file) } }
             'StepEnded' { foreach ($file in $event.Data.Files) { $references.Add($file) } }
+            'PrContextRecorded' { if ($null -ne $event.Data.DraftComment) { $references.Add($event.Data.DraftComment) } }
             { $_ -in 'AssertionObserved','RestorationObserved','ObservationRecorded','AssertionInvalidated','VideoBlocked' } { foreach ($file in $event.Data.Evidence) { $references.Add($file) } }
         }
     }
@@ -1631,12 +1675,15 @@ function ConvertTo-PtReportState {
         $problems.Add('Latest Normal Cleanup attempt lacks successful restoration evidence, or cleanup failed.')
     }
     if (-not $finished.Count) { $problems.Add('Run has not been explicitly finalized; retrospective is NOT-OBSERVED.') }
+    $prContextEvents = @($events | Where-Object Type -eq 'PrContextRecorded')
+    $prContext = if ($prContextEvents.Count) { $prContextEvents[-1].Data } else { $null }
     [pscustomobject]@{
         SchemaVersion = 1; RunId = $Run.Id; Metadata = $metadata; Items = $items; Attempts = $attempts; Steps = $steps
         Restoration = $restoration; Events = $events; References = $references.ToArray()
         CurrentRestoration = $currentRestoration
         RejectedArtifacts = $rejections
         VideoCoverage = $videoCoverage
+        PrContext = $prContext
         HistoricalRestorationFailures = @($restoration | Where-Object { -not $effectiveAttempts.Contains($_.AttemptId) -and $_.Data.Verdict -ne 'PASS' })
         Signoff = $(if ($ForReview) { 'NOT-VALIDATED' } elseif ($problems.Count) { 'WITHHELD' } else { 'APPROVED' }); SignoffReasons = $problems.ToArray()
         Completion = $(if ($finished.Count) { $finished[-1].Data } else { $null })
@@ -2106,4 +2153,200 @@ function Import-PtAssertionInventory {
         [pscustomobject]@{Id=$itemId;Description=$trimmed;Admin=$admin;Clarity=$clarity;UserVisible=$true;Assertions=$assertions}
     })
     [pscustomobject]@{Schema='PtAssertionInventory.v2';SourceSha256=$hash;Items=$items}
+}
+
+function Export-PtBatchReport {
+    <#
+    .SYNOPSIS
+    Generate a top-level index.html, batch-results.json, and batch-manifest.json for a multi-PR Scenario B batch.
+    .NOTES
+    Reads each executed PR's archived results.json and manifest directly; never fabricates verdicts or counts.
+    Every linked PR report, video, and draft comment path must remain relative inside BatchDirectory.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$BatchDirectory,
+        [Parameter(Mandatory)][object[]]$Entries,
+        [string]$Title = 'PowerToys PR Validation Batch',
+        [string]$Source = '',
+        [string[]]$UnresolvedObligations = @(),
+        [string[]]$WorktreesSummary = @()
+    )
+    $ErrorActionPreference = 'Stop'
+    $root = [IO.Path]::GetFullPath($BatchDirectory).TrimEnd('\')
+    Assert-PtReportNoLink $root
+    if (-not [IO.Directory]::Exists($root)) { throw "BatchDirectory must already exist: $root" }
+    if (-not $Entries.Count) { throw 'At least one PR entry is required.' }
+    if (-not (Get-Command ConvertTo-PtBatchIndexHtml -ErrorAction Ignore)) { . "$PSScriptRoot\pt-verification-render.ps1" }
+    if (-not (Get-Command Write-PtAtomicText -ErrorAction Ignore)) { . "$PSScriptRoot\pt-file-io.ps1" }
+
+    $seenPrs = [Collections.Generic.HashSet[int]]::new()
+    $manifestFiles = [Collections.Generic.List[object]]::new()
+    $rows = @(foreach ($entry in $Entries) {
+        $prNum = [int]$entry.PrNumber
+        if ($prNum -le 0 -or -not $seenPrs.Add($prNum)) { throw "Duplicate or invalid PR number in batch: $prNum" }
+        $status = if ($entry.Status) { [string]$entry.Status } else { 'Executed' }
+        if ($status -cnotin @('Executed','Exempt','Blocked','NotRun')) { throw "Unsupported batch entry status for PR #${prNum}: $status" }
+
+        if ($status -eq 'Executed') {
+            $sub = [string]$entry.ArchiveDir
+            if ([string]::IsNullOrWhiteSpace($sub) -or $sub -match '^[\\/]|[:\x00-\x1f]' -or
+                @($sub.Replace('\','/').Split('/') | Where-Object { $_ -in '', '.', '..' }).Count) {
+                throw "ArchiveDir must be a relative subfolder inside BatchDirectory: $sub"
+            }
+            $archivePath = Join-Path $root ($sub.Replace('/','\'))
+            Assert-PtReportNoLink $archivePath
+            if (-not [IO.Directory]::Exists($archivePath)) { throw "PR archive directory not found: $archivePath" }
+
+            $isFinal = [IO.File]::Exists((Join-Path $archivePath 'artifact-manifest.json'))
+            $manifestFile = if ($isFinal) { 'artifact-manifest.json' } else {
+                $p = Get-ChildItem -LiteralPath $archivePath -File -Filter 'partial-*-artifact-manifest.json' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+                if ($p) { $p.Name } else { throw "No artifact manifest found in $archivePath" }
+            }
+            $checked = Test-PtVerificationArchive -Workspace $archivePath -ManifestName $manifestFile
+            $manifestObj = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $archivePath $manifestFile)))
+            $resultsRel = "$($sub.Replace('\','/'))/$($manifestObj.ResultsPath)"
+            $reportRel = "$($sub.Replace('\','/'))/$($manifestObj.ReportPath)"
+            $manifestRel = "$($sub.Replace('\','/'))/$manifestFile"
+            $state = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $archivePath $manifestObj.ResultsPath)))
+
+            foreach ($rel in $resultsRel,$manifestRel) {
+                $full = Join-Path $root ($rel.Replace('/','\'))
+                $bytes = [IO.File]::ReadAllBytes($full)
+                $manifestFiles.Add([pscustomobject]@{ Path = $rel; Length = $bytes.LongLength; Sha256 = (Get-PtReportHash $bytes) })
+            }
+
+            $items = @($state.Items)
+            $assertions = @($items | ForEach-Object Assertions)
+            $failCount = @($items | Where-Object Verdict -eq 'FAIL').Count
+            $blockedCount = @($items | Where-Object Verdict -eq 'BLOCKED').Count
+            $passCount = @($items | Where-Object Verdict -eq 'PASS').Count
+            $skippedCount = @($items | Where-Object Verdict -eq 'SKIPPED').Count
+            $overallVerdict = if ($failCount -gt 0) { 'FAIL' }
+                elseif ($blockedCount -gt 0) { 'BLOCKED' }
+                elseif ($passCount -gt 0 -and ($passCount + $skippedCount) -eq $items.Count) { 'PASS' }
+                else { 'INCOMPLETE' }
+
+            $videoStatus = 'None'
+            $primaryVideo = ''
+            if ($state.VideoCoverage) {
+                $flows = @($state.VideoCoverage.Flows)
+                $statuses = @($flows | ForEach-Object Status)
+                $videoStatus = if ($statuses -contains 'Missing') { 'Missing' }
+                    elseif ($statuses -contains 'Blocked') { 'Blocked' }
+                    elseif ($statuses -contains 'Produced') { 'Produced' }
+                    elseif ($statuses.Count -and @($statuses | Where-Object { $_ -ne 'Exempt' }).Count -eq 0) { 'Exempt' }
+                    else { 'None' }
+                $firstRange = @($flows | ForEach-Object MediaRanges | Where-Object { $null -ne $_ -and $_.Path }) | Select-Object -First 1
+                if ($firstRange) { $primaryVideo = "$($sub.Replace('\','/'))/$($firstRange.Path.Replace('\','/'))" }
+            }
+            if (-not $primaryVideo) {
+                $firstVid = @($assertions | ForEach-Object Evidence | Where-Object { $null -ne $_ -and $_.Kind -eq 'Video' -and $_.Path }) | Select-Object -First 1
+                if ($firstVid) { $primaryVideo = "$($sub.Replace('\','/'))/$($firstVid.Path.Replace('\','/'))" }
+            }
+
+            $curRest = @($state.CurrentRestoration)
+            $restStatus = if (-not $curRest.Count) { 'NOT-OBSERVED' }
+                elseif (@($curRest | Where-Object { $_.Data.Verdict -eq 'FAIL' }).Count) { 'FAIL' }
+                elseif (@($curRest | Where-Object { $_.Data.Verdict -eq 'BLOCKED' }).Count) { 'BLOCKED' }
+                else { 'PASS' }
+
+            $prCtx = $state.PrContext
+            $titleText = if ($prCtx -and $prCtx.Title) { [string]$prCtx.Title } elseif ($entry.Title) { [string]$entry.Title } else { "PR #$prNum" }
+            $prUrl = if ($prCtx -and $prCtx.Url) { [string]$prCtx.Url } elseif ($entry.Url) { [string]$entry.Url } else { '' }
+            $draftRel = if ($prCtx -and $prCtx.DraftComment -and $prCtx.DraftComment.Path) { "$($sub.Replace('\','/'))/$($prCtx.DraftComment.Path.Replace('\','/'))" } else { '' }
+            $finding = if ($entry.KeyFinding) { [string]$entry.KeyFinding } else {
+                $firstAttn = @($items | Where-Object Verdict -in 'FAIL','BLOCKED' | Select-Object -First 1)
+                if ($firstAttn.Count) { "$($firstAttn[0].Id): $($firstAttn[0].Category) — $($firstAttn[0].Reason)" }
+                elseif ($state.Signoff -eq 'APPROVED') { "All $passCount/$($items.Count) items passed; restoration verified." }
+                else { ($state.SignoffReasons -join '; ') }
+            }
+
+            [pscustomobject][ordered]@{
+                PrNumber = $prNum
+                Title = $titleText
+                Url = $prUrl
+                Module = if ($state.Metadata.Module) { [string]$state.Metadata.Module } else { [string]$entry.Module }
+                Status = 'Executed'
+                ArchiveValid = [bool]$checked.Valid
+                Partial = (-not $isFinal)
+                Bits = [string]$state.Metadata.Bits
+                HeadSha = if ($prCtx -and $prCtx.HeadSha) { [string]$prCtx.HeadSha } else { '' }
+                Verdict = $overallVerdict
+                Signoff = [string]$state.Signoff
+                ItemsPassed = $passCount
+                ItemsTotal = $items.Count
+                AssertionsPassed = @($assertions | Where-Object Verdict -eq 'PASS').Count
+                AssertionsTotal = $assertions.Count
+                VideoStatus = $videoStatus
+                ComparisonMode = if ($prCtx -and $prCtx.PSObject.Properties['ComparisonMode'] -and $prCtx.ComparisonMode) { [string]$prCtx.ComparisonMode } else { '' }
+                PrimaryVideoPath = $primaryVideo
+                Restoration = $restStatus
+                ReportPath = $reportRel
+                DraftCommentPath = $draftRel
+                KeyFinding = $finding
+            }
+        } else {
+            [pscustomobject][ordered]@{
+                PrNumber = $prNum
+                Title = if ($entry.Title) { [string]$entry.Title } else { "PR #$prNum" }
+                Url = if ($entry.Url) { [string]$entry.Url } else { '' }
+                Module = [string]$entry.Module
+                Status = $status
+                ArchiveValid = $null
+                Partial = $false
+                Bits = if ($entry.Bits) { [string]$entry.Bits } else { 'N/A' }
+                HeadSha = if ($entry.HeadSha) { [string]$entry.HeadSha } else { '' }
+                Verdict = if ($status -eq 'Exempt') { 'SKIPPED' } elseif ($status -eq 'Blocked') { 'BLOCKED' } else { 'NOT-OBSERVED' }
+                Signoff = 'WITHHELD'
+                ItemsPassed = 0; ItemsTotal = 0; AssertionsPassed = 0; AssertionsTotal = 0
+                VideoStatus = if ($status -eq 'Exempt') { 'Exempt' } else { 'None' }
+                ComparisonMode = ''
+                PrimaryVideoPath = ''
+                Restoration = 'N/A'
+                ReportPath = ''
+                DraftCommentPath = ''
+                KeyFinding = if ($entry.Reason) { [string]$entry.Reason } else { "Batch status: $status" }
+            }
+        }
+    })
+
+    $batchState = [pscustomobject][ordered]@{
+        SchemaVersion = 1
+        Created = [DateTimeOffset]::UtcNow.ToString('o')
+        Title = $Title
+        Source = $Source
+        Totals = [pscustomobject][ordered]@{
+            Total = $rows.Count
+            Pass = @($rows | Where-Object Verdict -eq 'PASS').Count
+            Fail = @($rows | Where-Object Verdict -eq 'FAIL').Count
+            Blocked = @($rows | Where-Object Verdict -eq 'BLOCKED').Count
+            Skipped = @($rows | Where-Object Verdict -eq 'SKIPPED').Count
+            Incomplete = @($rows | Where-Object Verdict -in 'INCOMPLETE','NOT-OBSERVED').Count
+            VideosProduced = @($rows | Where-Object VideoStatus -eq 'Produced').Count
+            VideosMissingOrBlocked = @($rows | Where-Object VideoStatus -in 'Missing','Blocked').Count
+        }
+        Entries = $rows
+        UnresolvedObligations = @($UnresolvedObligations)
+        WorktreesSummary = @($WorktreesSummary)
+    }
+
+    $resultsPath = Join-Path $root 'batch-results.json'
+    $indexPath = Join-Path $root 'index.html'
+    $manifestPath = Join-Path $root 'batch-manifest.json'
+    Write-PtAtomicText -Path $resultsPath -Content (ConvertTo-Json -InputObject $batchState -Depth 20)
+    $html = ConvertTo-PtBatchIndexHtml -BatchState $batchState
+    Write-PtAtomicText -Path $indexPath -Content $html
+
+    foreach ($leaf in 'index.html','batch-results.json') {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $root $leaf))
+        $manifestFiles.Add([pscustomobject]@{ Path = $leaf; Length = $bytes.LongLength; Sha256 = (Get-PtReportHash $bytes) })
+    }
+    $batchManifest = [ordered]@{
+        SchemaVersion = 1; Created = $batchState.Created
+        IndexPath = 'index.html'; ResultsPath = 'batch-results.json'
+        Files = @($manifestFiles | Sort-Object Path -Unique)
+    }
+    Write-PtAtomicText -Path $manifestPath -Content (ConvertTo-Json -InputObject $batchManifest -Depth 15)
+    [pscustomobject]@{ Index = $indexPath; Results = $resultsPath; Manifest = $manifestPath; Totals = $batchState.Totals }
 }

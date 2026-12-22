@@ -31,12 +31,20 @@ commands, repeated discovery output and complete historical evidence stay in `de
 Native HTML details and all evidence links work without JavaScript; search/filter controls
 are progressive enhancements. Printing includes all assertion groups, even when filtered.
 
-There is no required screenshot gallery or random highlight selection. Evidence is linked
-from the assertion it supports; PR video coverage follows Assertions when the state supplies it.
+There is no required screenshot gallery or random highlight selection for Scenario A.
+For **Scenario B**, `Set-PtVerificationPrContext` adds a structured PR provenance card
+(PR `#N`, title/link, revisions, build/bits proof, `ComparisonMode` badge (`Before + After` vs.
+neutral `After-Only` with reason), non-UI checks, and optional draft comment link) in Overview,
+and the **Visual evidence & video** section
+appears right after Coverage (and in the sticky nav) with inline HTML5 `<video controls>`
+players, clickable timestamp cue chips (`data-video-player` seeking with `#t=` fallback),
+supplementary screenshots, and the PR video coverage table. For multi-PR batches,
+`Export-PtBatchReport` generates a top-level filterable `index.html`, `batch-results.json`,
+and `batch-manifest.json` directly from each PR archive's validated `results.json`.
 Do not invent before/after pairs, a build/date, or visual claims from filenames. The report
 does not replace the Scenario B video plan, change verdicts, or reclassify restoration.
 The HTML is self-contained (inline style/script), requires no server or network resources,
-and accepts only relative archive links. Treat all recorded text as data, never HTML.
+and accepts only relative archive links (plus canonical `https://github.com/.../pull/<n>` PR links). Treat all recorded text as data, never HTML.
 
 The exporter writes both views from the same recorded state:
 

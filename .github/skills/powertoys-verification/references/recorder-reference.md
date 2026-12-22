@@ -11,6 +11,7 @@ defines functions; it does not probe the desktop, launch PowerToys or create a r
 |---|---|
 | `Get-PtVerificationInputs -Skill -Inputs` | Includes the actual skill and loaded helper sources. Add the driver, fixture sources, referenced inputs and tool snapshots actually used; the helper does not discover external dependencies. |
 | `New-PtVerificationRun -Workspace -Module -Bits -Scenario -Items -Inputs` | Requires a nonexistent workspace. Snapshots inputs before recording and returns the single writer handle. `-VideoPlan` is for [Scenario B only](visual-evidence.md#freeze-the-pr-video-plan). |
+| `Set-PtVerificationPrContext -Run -Number -Title [-Url -Author -State -HeadSha -BaseSha -Modules -BuildProvenance -ComparisonMode -BaselineSummary -NonUiChecks -DraftComment]` | Scenario B only. Appends structured PR provenance (`ComparisonMode`: `BeforeAfter`, `AfterOnly`, or `NotApplicable` — informational only, never withholds signoff) and optional relative draft-comment artifact to the journal for the `report.html` Overview card and batch index. |
 | `Open-PtVerificationRun -Workspace [-JournalName]` | Reopens an existing run. A partial export's nondefault journal is a read-only snapshot, not another writer or a way to resume an interrupted gesture. |
 | `Invoke-PtVerificationCase -Run -ItemId/-Context -Name -Command -Action/-ScriptFile [-ArgumentList] [-RecordOnly]` | Wraps attempt start, a recorded outer step, and attempt stop. Callback receives the attempt first, then `-ArgumentList`; result contains `Attempt` and `Output`. Pass `-RecordOnly` for bookkeeping-only steps excluded from driver metrics. |
 | `Start-PtVerificationAttempt` / `Stop-PtVerificationAttempt -Attempt -Reason` | Manual lifecycle: specify `-Run`, `-ItemId` or `-Context`, `-Kind Normal/Diagnostic`, and `-Name`. Stop only after all steps finish. Stopping does not assert success. |
@@ -30,6 +31,7 @@ defines functions; it does not probe the desktop, launch PowerToys or create a r
 | `Export-PtVerificationReport -Run` | Export a partial HTML report, details, results, manifest and frozen journal without sealing the run. `-Final` is only for a recorded completion whose final files were not written. Never overwrite an export. |
 | `Complete-PtVerificationRun -Run -Retrospective` or `-NoFriction` | Validate evidence, record completion and write the final export, even for WITHHELD signoff. Returns `Report`, `Details`, `Results`, `Manifest`, `Signoff`. |
 | `Test-PtVerificationArchive -Workspace [-ManifestName]` | Replay the frozen journal and verify manifest coverage, relative paths, lengths and hashes. Throws on invalidity; returns `Valid`, `RunId`, `FileCount`, `Signoff`. |
+| `Export-PtBatchReport -BatchDirectory -Entries [-Title -Source -UnresolvedObligations -WorktreesSummary]` | Generate a filterable multi-PR Scenario B `index.html`, `batch-results.json`, and `batch-manifest.json` directly from each PR archive's validated `results.json`. |
 
 ### Input and evidence boundaries
 
