@@ -438,6 +438,13 @@ namespace WorkspacesEditor.ViewModels
             }
 
             _draft = project;
+
+            // The snapshot only reports this for apps in the Windows app list, but an app that ran elevated can be launched elevated.
+            foreach (var app in _draft.Applications.Where(app => app.IsElevated))
+            {
+                app.CanLaunchElevated = true;
+            }
+
             _draft.PropertyChanged += OnDraftPropertyChanged;
             NotifyEditActions();
             _draft.InitializePreview();

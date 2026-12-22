@@ -372,6 +372,7 @@ namespace WorkspacesEditor.Models
         {
             CommandLineArguments = current.CommandLineArguments;
             IsElevated = current.IsElevated;
+            CanLaunchElevated |= current.CanLaunchElevated;
             IsIncluded = current.IsIncluded;
             if (ReferenceEquals(beforeCapture, current))
             {
