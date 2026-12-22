@@ -23,6 +23,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
     private const int ExplorerTimeoutMS = 30_000;
     private const int ResizeTimeoutMS = 60_000;
     private static readonly string[] ImageResizerModule = { ImageResizerModuleName };
+    private static readonly string[] ExpectedExplorerBatchFiles = { "landscape.png", "portrait.png", "landscape (UITest).png", "portrait (UITest).png" };
     private static readonly ResizePreset DefaultPreset = new("UITest", ResizeFitMode.Fit, 100, 100, ResizeUnitMode.Pixel);
     private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
     private static readonly string ImageResizerSettingsPath = Path.Combine(
@@ -100,10 +101,36 @@ public sealed class ImageResizerEndToEndTests : UITestBase
     [TestCategory("Image Resizer")]
     public void ContextMenuTracksModuleEnabledState()
     {
+        AssertMenuEnablement(CreateImageFixture("context-menu.png", 400, 200));
+    }
+
+    [TestMethod("ImageResizer.Candidate.ShellToOutput")]
+    [TestCategory("Image Resizer Replacement")]
+    public void ExplorerEnablementAndSelectionReachResizeOutput()
+    {
+        var folder = CreateTestFolder();
+        var landscape = CreateImageFixture(folder, "landscape.png", 400, 200);
+        var portrait = CreateImageFixture(folder, "portrait.png", 200, 400);
+        var landscapeBytes = File.ReadAllBytes(landscape);
+        var portraitBytes = File.ReadAllBytes(portrait);
+
+        AssertMenuEnablement(landscape);
+        ConfigureResizeSettings(DefaultPreset);
+        AssertBatchOutputs(landscape, portrait);
+
+        CollectionAssert.AreEquivalent(
+            ExpectedExplorerBatchFiles,
+            Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)).ToArray(),
+            "The Explorer selection must produce exactly one named copy per source.");
+        CollectionAssert.AreEqual(landscapeBytes, File.ReadAllBytes(landscape), "Copy mode changed the landscape source.");
+        CollectionAssert.AreEqual(portraitBytes, File.ReadAllBytes(portrait), "Copy mode changed the portrait source.");
+    }
+
+    private void AssertMenuEnablement(string fixture)
+    {
         var settings = NavigateToImageResizerSettings();
         var toggle = settings.Find<ToggleSwitch>(By.Name("Image Resizer"));
         Assert.IsTrue(toggle.IsOn, "Image Resizer did not start from the deterministic enabled baseline.");
-        var fixture = CreateImageFixture("context-menu.png", 400, 200);
         var folder = Path.GetDirectoryName(fixture)!;
 
         try
@@ -140,6 +167,19 @@ public sealed class ImageResizerEndToEndTests : UITestBase
     [TestMethod("ImageResizer.Settings.CustomPreset")]
     [TestCategory("Image Resizer")]
     public void RemovedAndAddedPresetsPopulateResizeWindow()
+    {
+        AssertPresetRoundTrip("preset.png");
+    }
+
+    [TestMethod("ImageResizer.Candidate.SettingsToDialog")]
+    [TestCategory("Image Resizer Replacement")]
+    public void PresetEditsAndGifWarningReachTheSameDialog()
+    {
+        var dialog = AssertPresetRoundTrip("preset.gif");
+        AssertGifWarning(dialog);
+    }
+
+    private Session AssertPresetRoundTrip(string fixtureName)
     {
         var removablePreset = new ResizePreset("Remove Me", ResizeFitMode.Fit, 320, 200, ResizeUnitMode.Pixel);
         var retainedPreset = new ResizePreset("Keep Me", ResizeFitMode.Fill, 200, 120, ResizeUnitMode.Pixel);
@@ -193,7 +233,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
                 pollIntervalMS: 250),
             "The renamed custom preset was not persisted in Settings.");
 
-        var fixture = CreateImageFixture("preset.png", 400, 200);
+        var fixture = CreateImageFixture(fixtureName, 400, 200);
         var dialog = OpenResizeDialog(fixture);
         var dialogProcess = Session.FromProcess(ImageResizerProcessName);
         dialogProcess.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).Click(msPostAction: 300);
@@ -206,6 +246,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
             "The removed preset was still populated in the Image Resizer window.");
         KeyboardHelper.SendKeys(Key.Esc);
         Assert.IsTrue(dialog.Has(By.AccessibilityId("SizeComboBox")), "The Image Resizer window closed unexpectedly.");
+        return dialog;
     }
 
     [TestMethod("ImageResizer.Resize.SingleAndMultiple")]
@@ -223,6 +264,11 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         var multipleFolder = CreateTestFolder();
         var landscape = CreateImageFixture(multipleFolder, "landscape.png", 400, 200);
         var portrait = CreateImageFixture(multipleFolder, "portrait.png", 200, 400);
+        AssertBatchOutputs(landscape, portrait);
+    }
+
+    private void AssertBatchOutputs(string landscape, string portrait)
+    {
         ResizeFiles(landscape, portrait);
         var multipleOutputs = WaitForResizedCopies(new[] { landscape, portrait }, expectedCount: 2);
 
@@ -242,8 +288,11 @@ public sealed class ImageResizerEndToEndTests : UITestBase
     {
         ConfigureResizeSettings(DefaultPreset);
         var gif = CreateImageFixture("animated.gif", 200, 100);
-        var dialog = OpenResizeDialog(gif);
+        AssertGifWarning(OpenResizeDialog(gif));
+    }
 
+    private static void AssertGifWarning(Session dialog)
+    {
         const string warning = "Gif files with animations may not be correctly resized.";
         Assert.IsNotNull(
             FindExact<Element>(dialog, warning),

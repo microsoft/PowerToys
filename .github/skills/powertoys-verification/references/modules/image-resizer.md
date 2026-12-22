@@ -41,32 +41,38 @@ Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` →
 - Replace: `File.Replace(out, src, backup)` then recycle backup — no copy left (`ResizeOperation.cs:151-156`).
 - IgnoreOrientation swap: gated by `IgnoreOrientation && !HasAuto && Unit != Percent` (`ResizeOperation.cs:419-444`).
 
-## Recipes — a control/observation map, NOT a per-test-case answer key
+## Recipes
 
-> Maps each capability to **which control/CLI flag drives it** and **where the result shows**. CLI flag *names* and fit-mode/unit/field enumerations are stable IR knowledge and stay; concrete flag *values*, fixtures, and expected outputs are per-test-case — design those at runtime.
+These are interaction recipes, not routine runs. Use the
+[targeted checks](image-resizer-targeted-checks.md) for the original criteria.
+The [release checklist](../release-checklist/image-resizer.md) has one smoke.
 
-| # | Capability | Drive (control / CLI flag) | Observe (where the result shows) |
-|---|---|---|---|
-| 1 | Module disabled → context-menu entry absent | **Settings-UI toggle** via `Set-PtModuleEnabledViaSettingsUI -PageTag ImageResizer -EnabledKey 'Image Resizer'` (locked desktop → `BLK-ENV`); synthetic menu (only valid observer) | "Resize with Image Resizer" absent. Gate: `dllmain.cpp:87-91` (ECS_HIDDEN), `ContextMenuHandler.cpp:70-71,383-385`. Locked desktop → BLK-ENV |
-| 2 | Module enabled → entry present (modern + classic), click launches the GUI | synthetic menu + invoke | `Get-PtContextMenuItems` shows "Resize with Image Resizer"; classic "Show more options" too; invoke → `PowerToys.ImageResizer.exe` launches |
-| 3 | Remove a built-in size / add a custom size | edit `imageresizer_sizes` (INTEGER Ids!) + launch GUI | `SizeComboBox` reflects the edit (removed gone, custom present) |
-| 4 | Resize one / multiple files end-to-end | CLI `--size <id> [files…]` | outputs at the size's Fit dimensions |
-| 5 | GIF animation warning on `.gif` input | GUI on a `.gif` | warning InfoBar present (`winapp ui inspect`) |
-| 6 | Fit modes (Fill / Fit / Stretch) | CLI `--width --height --fit <mode>` | output shape matches the mode (crop / letterbox / exact) |
-| 7 | Unit conversion (cm / inch / percent / pixel) | CLI `--unit <u>` | output px = unit converted at the image's DPI |
-| 8 | Custom filename format (`%1`..`%6` fields) | CLI `--filename <fmt>` | output filename follows the format fields |
-| 9 | "Keep date modified" | CLI `--keep-date-modified` | output mtime == source mtime (control: without the flag, differs) |
-| 10 | "Shrink only" | CLI `--shrink-only` | an already-small image is untouched (control: a large one still shrinks) |
-| 11 | "Replace original" | CLI `--replace` | original replaced in place; no `(name) (1)` copy |
-| 12 | "Ignore orientation" | settings (false) vs flag (true) | on a portrait target over a landscape image: false→no W/H swap, true→swap |
-
-> **Mapping process**: read the actual checklist item → identify the capability → find its row → drive the named control/flag and design your own inputs + assertions. If no row matches, drive ad-hoc and add a row (capability + control + observation point; no canned inputs).
+| ID | Scenario | UI control or entry path | Optional headless drive | Observe |
+|---|---|---|---|---|
+| L309 | Hide disabled command | Image Resizer Settings enable switch; open the Explorer file menu | None for rendering | Command absent and sibling entries still present; observe modern and classic separately |
+| L310 | Launch enabled command | Image Resizer Settings enable switch; open the Explorer file menu and invoke **Resize with Image Resizer** | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
+| L311 | Remove and add presets | Image sizes: preset menu **Delete**, **Add size**, then `SizeComboBox` | Save/read module settings for data only | Removed preset absent and new preset present in the real selector |
+| L312 | Resize a single image | Select one image; `SizeComboBox` → **Small**; **Resize** | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
+| L313 | Resize a batch | Multi-select in Explorer; `SizeComboBox` → **Small**; **Resize** | CLI `--size` with all files | One output per input, correct decoded dimensions |
+| L314 | Warn on GIF input | Open the resizer on a `.gif` | None for the visible warning | GIF InfoBar visible, correct warning text |
+| L316 | Fill | Custom size, **Fill**, width and height | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
+| L317 | Fit | Custom size, **Fit**, width and height | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
+| L318 | Stretch | Custom size, **Stretch**, width and height | CLI `--width --height --fit Stretch` | Exact target pixels from independent axis scaling |
+| L320 | Centimeters | Custom size → **Centimeters** | CLI `--unit Centimeter` | Decoded dimensions use the actual fixture DPI |
+| L321 | Inches | Custom size → **Inches** | CLI `--unit Inch` | Decoded dimensions use the actual fixture DPI |
+| L322 | Percent | Custom size → **Percent** | CLI `--unit Percent` | Dimensions scale from original pixels, regardless of DPI |
+| L323 | Pixels | Custom size → **Pixels** | CLI `--unit Pixel` | Decoded dimensions use the literal target for Stretch |
+| L325 | Filename tokens | Image Resizer Settings → **Filename format**; resize with a named preset | CLI `--filename` | Actual file name contains all six expected substitutions |
+| L326 | Preserve modified time | Image Resizer Settings → **Use original date modified** | CLI `--keep-date-modified`; use a false baseline for the control | Compare the output timestamp to the source and unchecked control |
+| L327 | Shrink only | Resize dialog → **Make pictures smaller but not larger** | CLI `--shrink-only` | Small source does not grow; larger control still shrinks |
+| L328 | Replace original | Resize dialog → **Overwrite files** | CLI `--replace` | Original path has resized bytes and no copy remains |
+| L329 | Match target orientation | Resize dialog → **Ignore the orientation of pictures** | CLI `--ignore-orientation`; use a false baseline for the control | Portrait target is unswapped when unchecked and swapped when checked |
 
 ## Common BLOCKED traps (avoid)
-- **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI fully drives them with the identical engine; the menu is just the trigger (prove the menu→launch wiring once with the golden path in Recipe 2).
-- **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast Ids to `[int]` or regex-strip `\.0`. This bit the remove-size-add-custom item (Recipe 3) the first time.
+- **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI can prove engine outcomes; use L310 for Explorer launch and selection delivery.
+- **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast IDs to `[int]` when preparing a data-only fixture. L311 uses the real Settings UI.
 - **cm/inch outputs depend on the fixture's DPI, not 96.** System.Drawing saves at the session display DPI (here 120). Compute expectations from the actual DPI.
-- **Idle auto-lock = BLK-ENV for the disabled-absent + enabled-present items (Recipes 1-2)** (synthetic right-click needs foreground). Disable lock/sleep before the run (`references/environment-setup.md`).
+- **Idle auto-lock = BLK-ENV for L309 and L310** (synthetic right-click needs foreground). See [environment setup](../environment-setup.md).
 - Don't expect `Shell.Application.Verbs()` to list the entry — Win11 packaged command (`CoCreate` → `REGDB_E_CLASSNOTREGISTERED`). Kill by `-Id <pid>` not name. Restore by re-toggling **on** via `Set-PtModuleEnabledViaSettingsUI -PageTag ImageResizer -Enabled $true`; revert any `settings.json`/`sizes.json` edits and close the Settings window.
 
 ## Fixture files needed
