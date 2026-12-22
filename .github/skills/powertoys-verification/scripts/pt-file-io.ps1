@@ -47,6 +47,7 @@ function Get-PtSettings {
     <#.SYNOPSIS Read master PowerToys settings.json (enabled flags, run_elevated, theme, language). #>
     $f = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
     if (-not (Test-Path $f)) { return $null }
+    if (-not (Get-Command ConvertFrom-PtReportJson -ErrorAction Ignore)) { . "$PSScriptRoot\pt-verification-report.ps1" }
     ConvertFrom-PtReportJson (Read-PtSharedFileText -Path $f)
 }
 
@@ -55,6 +56,7 @@ function Get-PtModuleSettings {
     param([Parameter(Mandatory)][string]$ModuleDir)
     $f = "$env:LOCALAPPDATA\Microsoft\PowerToys\$ModuleDir\settings.json"
     if (-not (Test-Path $f)) { return $null }
+    if (-not (Get-Command ConvertFrom-PtReportJson -ErrorAction Ignore)) { . "$PSScriptRoot\pt-verification-report.ps1" }
     ConvertFrom-PtReportJson (Read-PtSharedFileText -Path $f)
 }
 

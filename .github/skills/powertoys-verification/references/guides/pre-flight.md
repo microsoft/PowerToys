@@ -6,7 +6,8 @@ and [environment setup](environment-setup.md) for one-time machine preparation.
 
 ## Tool preparation before the run
 
-Follow [winapp toolchain policy](winapp-toolchain.md): use the latest official stable CLI
+Require **PowerShell 7.2+** (`pwsh` — enforced by `templates/verification-run.ps1` and helper
+scripts). Follow [winapp toolchain policy](winapp-toolchain.md): use the latest official stable CLI
 by default, honor an explicit version pin, preserve the actual installation channel, and
 verify the selected executable from a fresh shell after an update. Read release-tag-matched
 upstream docs and the current command help/schema before deciding a capability is missing.

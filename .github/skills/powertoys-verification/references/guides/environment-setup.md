@@ -1,6 +1,7 @@
 # Environment setup for PowerToys verification
 
 **Audience**: human user preparing a test machine before running a verification agent.
+**Prerequisite**: PowerShell **7.2+** (`pwsh`; required by `templates/verification-run.ps1` and shared helpers).
 **One-time** (per test session) — restore afterward.
 
 ## Why this matters

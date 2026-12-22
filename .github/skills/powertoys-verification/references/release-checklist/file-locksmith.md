@@ -31,7 +31,7 @@
   **Right-click the directory** containing the executable and select `Unlock with File Locksmith`. Confirm the entry appears and the UI lists the locking process(es) found **recursively** inside that directory tree.
 
 - [ ] **Drive scan** [ID: FL-DRIVE] [ADMIN: NO]
-  **Right-click the drive** where the executable is located and select `Unlock with File Locksmith`. Confirm the entry appears and the UI lists the locking process(es) on that volume. (You can close the PowerToys installer now.)
+  **Right-click the drive** where the executable is located and select `Unlock with File Locksmith`. Confirm the entry appears and the UI lists the locking process(es) on that volume. Keep the installer running for the process-list lifecycle checks below (`FL-END-TASK` through `FL-AUTO-REMOVE`).
 
 ### Process list lifecycle
 

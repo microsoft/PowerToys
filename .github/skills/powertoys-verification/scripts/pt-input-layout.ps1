@@ -233,17 +233,21 @@ function Get-PtKeyboardLayoutSnapshot {
 
 function Set-PtInputProfile {
     <#.SYNOPSIS
-    Switch a foreground identity-checked window to an already-installed keyboard layout via TSF + WM_INPUTLANGCHANGEREQUEST.
+    Switch a foreground identity-checked window to an already-installed keyboard layout via target-scoped WM_INPUTLANGCHANGEREQUEST.
     .NOTES
-    Never installs language packs or modifies User Profile. Restore with Restore-PtKeyboardLayoutSnapshot using the
-    returned OriginalSnapshot, ExpectedLayout $receipt.TargetLayout and ExpectedTsfProfile $receipt.After.TsfProfile.
+    Never installs language packs or modifies User Profile. Pure keyboard-layout switches use only target-HWND-scoped
+    WM_INPUTLANGCHANGEREQUEST without affecting other applications. Switching away from an active TSF TIP requires
+    session-wide TF_IPPMF_FORSESSION and fails closed unless -AllowSessionWideTsfSwitch is explicitly passed on an
+    owned disposable desktop. Restore with Restore-PtKeyboardLayoutSnapshot using OriginalSnapshot, ExpectedLayout
+    $receipt.TargetLayout, ExpectedTsfProfile $receipt.After.TsfProfile, and -AllowSessionWideTsfSwitch if used.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]$Target,
         [ValidatePattern('^[0-9A-Fa-f]{8}$')][string]$Klid = '00000409',
         [ValidateRange(1,65535)][uint16]$LangId = 0x0409,
-        [ValidateRange(0.5,30)][double]$TimeoutSeconds = 5
+        [ValidateRange(0.5,30)][double]$TimeoutSeconds = 5,
+        [switch]$AllowSessionWideTsfSwitch
     )
     Initialize-PtInputLayoutNative
     Assert-PtWindowIdentity $Target
@@ -271,21 +275,26 @@ function Set-PtInputProfile {
     $targetTsf = if ($snapshot.TsfProfile) {
         [pscustomobject]@{ ProfileType=2; LangId=$LangId; Clsid=[guid]::Empty.ToString(); GuidProfile=[guid]::Empty.ToString(); Hkl=$targetHkl }
     }
-    $alreadyMatches = ($snapshot.Layout -eq $targetHkl) -and (Test-PtTsfProfileEqual $snapshot.TsfProfile $targetTsf)
+    $needsSessionWideTsf = [bool]($snapshot.TsfProfile -and $snapshot.TsfProfile.ProfileType -eq 1)
+    $alreadyMatches = ($snapshot.Layout -eq $targetHkl) -and (-not $needsSessionWideTsf)
     if ($alreadyMatches) {
         return [pscustomobject]@{
             OriginalSnapshot = $snapshot
             TargetLayout = $targetHkl
             ProfileTag = $profileTag
             Changed = $false
+            UsedSessionWideTsf = $false
             Before = $snapshot
             After = $snapshot
         }
     }
+    if ($needsSessionWideTsf -and -not $AllowSessionWideTsfSwitch) {
+        throw 'Active TSF TIP requires session-wide TF_IPPMF_FORSESSION (affects all threads on the desktop). Refusing to overwrite unrelated apps; pass -AllowSessionWideTsfSwitch only on an explicitly owned disposable desktop.'
+    }
     Assert-PtWindowIdentity $Target
     $mutationStarted = $false
     try {
-        if ($snapshot.TsfProfile) {
+        if ($needsSessionWideTsf) {
             $mutationStarted = $true
             [PtInputLayout]::ActivateTsfProfile(2, $LangId, '', '', $targetHkl)
         }
@@ -295,14 +304,14 @@ function Set-PtInputProfile {
             Assert-PtWindowIdentity $Target
             $curHkl = [PtInputLayout]::Read($Target.hwnd)
             if ($curHkl -ne $targetHkl) { return $false }
-            if ($snapshot.TsfProfile) {
+            if ($needsSessionWideTsf) {
                 $curTsf = [PtInputLayout]::ReadTsfProfile()
                 return (Test-PtTsfProfileEqual $curTsf $targetTsf)
             }
             $true
         } | Out-Null
         $after = Get-PtKeyboardLayoutSnapshot -Target $Target
-        if ($after.Layout -ne $targetHkl -or ($targetTsf -and -not (Test-PtTsfProfileEqual $after.TsfProfile $targetTsf))) {
+        if ($after.Layout -ne $targetHkl -or ($needsSessionWideTsf -and -not (Test-PtTsfProfileEqual $after.TsfProfile $targetTsf))) {
             throw 'Input profile changed before the final switch snapshot.'
         }
     } catch {
@@ -312,7 +321,7 @@ function Set-PtInputProfile {
         $originalError.Exception.Data['ExpectedTsfProfile'] = $targetTsf
         if ($mutationStarted) {
             try {
-                Restore-PtKeyboardLayoutSnapshot -Snapshot $snapshot -ExpectedLayout $targetHkl -ExpectedTsfProfile $targetTsf | Out-Null
+                Restore-PtKeyboardLayoutSnapshot -Snapshot $snapshot -ExpectedLayout $targetHkl -ExpectedTsfProfile $targetTsf -AllowSessionWideTsfSwitch:$needsSessionWideTsf | Out-Null
                 $originalError.Exception.Data['RolledBack'] = $true
             } catch {
                 $originalError.Exception.Data['RolledBack'] = $false
@@ -326,6 +335,7 @@ function Set-PtInputProfile {
         TargetLayout = $targetHkl
         ProfileTag = $profileTag
         Changed = $true
+        UsedSessionWideTsf = $needsSessionWideTsf
         Before = $snapshot
         After = $after
     }
@@ -336,12 +346,15 @@ function Restore-PtKeyboardLayoutSnapshot {
     Restore an explicitly affected foreground thread only from its known owned post-layout.
     .NOTES
     Call after final owned-writer closure and Settings/desktop restoration, before sealing the run.
+    Pure keyboard-layout restoration uses target-HWND-scoped WM_INPUTLANGCHANGEREQUEST only.
+    Restoring a TSF TIP requires -AllowSessionWideTsfSwitch on an explicitly owned disposable desktop.
     No activation, layout installation, global configuration change, key injection or automatic retry.
     #>
     param(
         [Parameter(Mandatory)]$Snapshot,
         [Parameter(Mandatory)][ValidateCount(1,16)][long[]]$ExpectedLayout,
-        $ExpectedTsfProfile
+        $ExpectedTsfProfile,
+        [switch]$AllowSessionWideTsfSwitch
     )
     Initialize-PtInputLayoutNative
     if ($Snapshot.Schema -cne 'PtKeyboardLayout.v1' -or
@@ -356,12 +369,16 @@ function Restore-PtKeyboardLayoutSnapshot {
     $hklChanged = $before -ne $Snapshot.Layout
     $tsfChanged = $hasTsf -and (-not (Test-PtTsfProfileEqual $beforeTsf $Snapshot.TsfProfile))
     $changed = $hklChanged -or $tsfChanged
+    $needsSessionWideTsfRestore = $tsfChanged -and ([uint32]$Snapshot.TsfProfile.ProfileType -eq 1)
     if ($changed) {
         if ($hklChanged -and ($before -notin $ExpectedLayout)) {
             throw 'Keyboard-layout restoration conflict: current layout is neither original nor an expected owned post-state.'
         }
         if ($tsfChanged -and (-not $ExpectedTsfProfile -or -not (Test-PtTsfProfileEqual $beforeTsf $ExpectedTsfProfile))) {
             throw 'TSF restoration conflict: current profile is neither original nor the expected owned post-state.'
+        }
+        if ($needsSessionWideTsfRestore -and -not $AllowSessionWideTsfSwitch) {
+            throw 'Restoring a TSF TIP profile requires session-wide TF_IPPMF_FORSESSION (affects all threads on the desktop); pass -AllowSessionWideTsfSwitch only on an explicitly owned disposable desktop.'
         }
         if ([PtDesktop]::GetForegroundWindow().ToInt64() -ne $Snapshot.Target.hwnd) {
             throw 'Restore the original physical desktop before its keyboard layout; this helper does not activate windows.'
@@ -386,7 +403,7 @@ function Restore-PtKeyboardLayoutSnapshot {
         if ($hasTsf -and -not (Test-PtTsfProfileEqual ([PtInputLayout]::ReadTsfProfile()) $beforeTsf)) {
             throw 'TSF restoration conflict: profile changed during the guarded check.'
         }
-        if ($tsfChanged) {
+        if ($needsSessionWideTsfRestore) {
             [PtInputLayout]::ActivateTsfProfile([uint32]$Snapshot.TsfProfile.ProfileType, [uint16]$Snapshot.TsfProfile.LangId,
                 [string]$Snapshot.TsfProfile.Clsid, [string]$Snapshot.TsfProfile.GuidProfile, [long]$Snapshot.TsfProfile.Hkl)
         }
@@ -394,14 +411,14 @@ function Restore-PtKeyboardLayoutSnapshot {
         Wait-PtCondition -Description 'original foreground thread keyboard layout' -TimeoutSeconds 5 -Probe {
             Assert-PtWindowIdentity $Snapshot.Target
             if ([PtInputLayout]::Read($Snapshot.Target.hwnd) -ne $Snapshot.Layout) { return $false }
-            if ($hasTsf) {
+            if ($needsSessionWideTsfRestore) {
                 return (Test-PtTsfProfileEqual ([PtInputLayout]::ReadTsfProfile()) $Snapshot.TsfProfile)
             }
             $true
         } | Out-Null
     }
     $after = Get-PtKeyboardLayoutSnapshot -Target $Snapshot.Target
-    if ($after.Layout -ne $Snapshot.Layout -or ($hasTsf -and -not (Test-PtTsfProfileEqual $after.TsfProfile $Snapshot.TsfProfile))) {
+    if ($after.Layout -ne $Snapshot.Layout -or ($needsSessionWideTsfRestore -and -not (Test-PtTsfProfileEqual $after.TsfProfile $Snapshot.TsfProfile))) {
         throw 'Final keyboard-layout comparison failed.'
     }
     [pscustomobject]@{

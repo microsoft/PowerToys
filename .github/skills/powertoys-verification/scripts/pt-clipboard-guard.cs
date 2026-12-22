@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 
 namespace PtClipboard
@@ -70,7 +72,7 @@ namespace PtClipboard
         public uint PendingSequence { get; private set; }
         private int pendingWriter;
         private long pendingWriterStartTicks;
-        private bool pendingAllowFlushedOwner;
+        private string pendingExpectedFlushedTextSha256;
 
         private static long GetWriterStartTicks(int processId)
         {
@@ -220,11 +222,22 @@ namespace PtClipboard
 
         public void BeginWrite(int writerPid, long writerStartTicks)
         {
-            BeginWrite(writerPid, writerStartTicks, false);
+            BeginWrite(writerPid, writerStartTicks, null);
         }
 
-        public void BeginWrite(int writerPid, long writerStartTicks, bool allowFlushedOwner)
+        public void BeginWrite(int writerPid, long writerStartTicks, string expectedFlushedTextSha256)
         {
+            if (!string.IsNullOrEmpty(expectedFlushedTextSha256))
+            {
+                if (expectedFlushedTextSha256.Length != 64)
+                    throw new ArgumentException("Expected flushed text SHA-256 must be a 64-character hex digest.", nameof(expectedFlushedTextSha256));
+                for (int i = 0; i < expectedFlushedTextSha256.Length; i++)
+                {
+                    char c = expectedFlushedTextSha256[i];
+                    bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                    if (!hex) throw new ArgumentException("Expected flushed text SHA-256 must be hexadecimal.", nameof(expectedFlushedTextSha256));
+                }
+            }
             Lock();
             try
             {
@@ -234,7 +247,7 @@ namespace PtClipboard
                     throw new InvalidOperationException("Clipboard writer identity changed.");
                 pendingWriter = writerPid;
                 pendingWriterStartTicks = writerStartTicks;
-                pendingAllowFlushedOwner = allowFlushedOwner;
+                pendingExpectedFlushedTextSha256 = string.IsNullOrEmpty(expectedFlushedTextSha256) ? null : expectedFlushedTextSha256;
                 PendingSequence = 0;
                 PendingWriteState = "Prepared";
             }
@@ -255,7 +268,30 @@ namespace PtClipboard
         {
             if (disposed) throw new ObjectDisposedException(nameof(ClipboardGuard));
             if (PendingWriteState != "Prepared") throw new InvalidOperationException("No prepared clipboard action to fail.");
+            pendingExpectedFlushedTextSha256 = null;
             PendingWriteState = "ActionFailed";
+        }
+
+        private static bool MatchesExpectedFlushedTextLocked(string expectedSha256)
+        {
+            const uint CF_UNICODETEXT = 13;
+            IntPtr handle = GetClipboardData(CF_UNICODETEXT);
+            if (handle == IntPtr.Zero) return false;
+            ulong size = GlobalSize(handle).ToUInt64();
+            if (size == 0 || size > 16UL * 1024UL * 1024UL) return false;
+            IntPtr ptr = GlobalLock(handle);
+            if (ptr == IntPtr.Zero) return false;
+            try
+            {
+                string text = Marshal.PtrToStringUni(ptr) ?? string.Empty;
+                using (var sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                    string actualHex = BitConverter.ToString(hash).Replace("-", string.Empty);
+                    return string.Equals(actualHex, expectedSha256, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            finally { GlobalUnlock(handle); }
         }
 
         private void ConfirmWriteLocked()
@@ -267,13 +303,14 @@ namespace PtClipboard
             uint writer = 0;
             if (ownerHwnd != IntPtr.Zero) NativeWindow.GetWindowThreadProcessId(ownerHwnd, out writer);
             bool ownerMatches = (ownerHwnd != IntPtr.Zero && writer == (uint)pendingWriter) ||
-                (pendingAllowFlushedOwner && ownerHwnd == IntPtr.Zero);
+                (ownerHwnd == IntPtr.Zero && !string.IsNullOrEmpty(pendingExpectedFlushedTextSha256) &&
+                 MatchesExpectedFlushedTextLocked(pendingExpectedFlushedTextSha256));
             if (PendingSequence == ExpectedSequence || actual != PendingSequence || !ownerMatches ||
                 GetWriterStartTicks(pendingWriter) != pendingWriterStartTicks)
                 throw new InvalidOperationException("Pending clipboard write no longer matches its sealed sequence/writer identity.");
             ExpectedSequence = actual;
             hasConfirmedWrite = true;
-            pendingAllowFlushedOwner = false;
+            pendingExpectedFlushedTextSha256 = null;
             PendingWriteState = "None";
         }
 

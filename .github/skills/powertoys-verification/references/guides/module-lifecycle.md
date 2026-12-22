@@ -120,13 +120,14 @@ would actually affect; an old receipt or unrelated absent process alone is not a
 $snapshot = Get-PtModuleLifecycleSnapshot -Profile $profile `
     -SettingsTarget $settingsIdentity -Workspace $workspace
 $case = Invoke-PtVerificationCase -Run $run -ItemId $itemId -Name 'Explicit module enable' `
-    -Stage Drive -Command 'Enable the declared module through Settings' `
+    -Command 'Enable the declared module through Settings and restore original state' `
     -ArgumentList @($snapshot) -Action {
         param($attempt,$captured)
-        Set-PtModuleEnabled -Snapshot $captured -Enabled $true
-    } -CleanupArgumentList @($snapshot) -Cleanup {
-        param($captured)
-        Restore-PtModuleLifecycleSnapshot -Snapshot $captured
+        try {
+            Set-PtModuleEnabled -Snapshot $captured -Enabled $true
+        } finally {
+            Restore-PtModuleLifecycleSnapshot -Snapshot $captured
+        }
     }
 ```
 

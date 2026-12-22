@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 7.2
 <#
 .SYNOPSIS
 Thin one-run lifecycle. Supply module observations/review and explicit restoration callbacks.

@@ -77,6 +77,7 @@ function Start-PtWindowRecording {
         $stderrTask = $proc.StandardError.ReadToEndAsync()
         if ($proc.HasExited) { throw "winapp ui record exited during startup ($($proc.ExitCode)): $startupLog" }
     } catch {
+        $startupError = $_
         if ($proc) {
             try {
                 if (-not $proc.HasExited) {
@@ -97,7 +98,9 @@ function Start-PtWindowRecording {
             if ($yp) { $yp.Dispose() }
         }
         if ($null -eq $previousWf) { Remove-Item Env:\WINAPP_UI_WORKFLOW_ID -ErrorAction SilentlyContinue } else { $env:WINAPP_UI_WORKFLOW_ID = $previousWf }
-        throw
+        $startupError.Exception.Data['VideoPath'] = $videoPath
+        $startupError.Exception.Data['FrameRoot'] = $frameRoot
+        throw $startupError
     }
 
     [pscustomobject]@{

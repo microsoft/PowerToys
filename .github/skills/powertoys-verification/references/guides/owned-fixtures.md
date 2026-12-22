@@ -168,8 +168,12 @@ If the fixture's layout switch can also alter the original foreground window's T
 capture that attributable post-switch snapshot too (`$afterLayout = Get-PtKeyboardLayoutSnapshot -Target $originalForeground`
 while the owned fixture's layout is active, or read its TSF profile from the switch receipt).
 After all fixture exits and Settings/desktop restoration, call
-`Restore-PtKeyboardLayoutSnapshot -Snapshot $originalLayout -ExpectedLayout @($ownedLayoutHandle) -ExpectedTsfProfile @($afterLayout.TsfProfile)`
-(omit `-ExpectedTsfProfile` only when the TSF profile itself was not changed).
+`Restore-PtKeyboardLayoutSnapshot -Snapshot $originalLayout -ExpectedLayout @($ownedLayoutHandle) -ExpectedTsfProfile $afterLayout.TsfProfile`
+(omit `-ExpectedTsfProfile` when the TSF profile was not changed). Pure keyboard-layout switches
+and restores use target-HWND-scoped `WM_INPUTLANGCHANGEREQUEST` only and do not touch other apps.
+Switching or restoring an active TSF TIP requires session-wide `TF_IPPMF_FORSESSION` (affecting all
+threads on the desktop) and fails closed unless `-AllowSessionWideTsfSwitch` is explicitly passed on
+an owned disposable desktop.
 The original target must be foreground for a change; the helper sends one normal layout
 request only if its current layout and TSF profile match the declared test-owned post-state. An unchanged
 original is a no-op; unknown layouts, stale identities, held modifiers and uninstalled
