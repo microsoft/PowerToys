@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AdvancedPaste.Services;
 using AdvancedPaste.Services.OpenAI;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -20,7 +21,7 @@ public sealed class PromptModerationServiceTests
         var credentials = new Mock<IAICredentialsProvider>(MockBehavior.Strict);
         var service = new PromptModerationService(credentials.Object, isModerationAllowed: () => false);
 
-        await service.ValidateAsync("Azure prompt must not reach OpenAI", CancellationToken.None);
+        await service.ValidateAsync("Azure prompt must not reach OpenAI", AIServiceType.AzureOpenAI, "provider", CancellationToken.None);
 
         credentials.VerifyNoOtherCalls();
     }
@@ -33,7 +34,7 @@ public sealed class PromptModerationServiceTests
         credentials.Setup(provider => provider.GetKey()).Returns(string.Empty);
         var service = new PromptModerationService(credentials.Object, isModerationAllowed: () => true);
 
-        await service.ValidateAsync("synthetic prompt", CancellationToken.None);
+        await service.ValidateAsync("synthetic prompt", AIServiceType.AzureOpenAI, "provider", CancellationToken.None);
 
         credentials.Verify(provider => provider.Refresh(), Times.Once);
         credentials.Verify(provider => provider.GetKey(), Times.Once);
