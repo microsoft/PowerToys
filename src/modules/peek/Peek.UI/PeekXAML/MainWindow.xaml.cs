@@ -44,6 +44,7 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
+        private bool _isPositioned;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
@@ -197,12 +198,12 @@ namespace Peek.UI
 
         private void PreviousNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            ViewModel.AttemptPreviousNavigation();
+            ViewModel.AttemptPreviousNavigation(byRow: sender.Key == Windows.System.VirtualKey.Up);
         }
 
         private void NextNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            ViewModel.AttemptNextNavigation();
+            ViewModel.AttemptNextNavigation(byRow: sender.Key == Windows.System.VirtualKey.Down);
         }
 
         private void CloseInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -240,6 +241,8 @@ namespace Peek.UI
 
         private void Uninitialize()
         {
+            _isPositioned = false;
+
             try
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
@@ -296,13 +299,15 @@ namespace Peek.UI
             Size adjustedContentSize = scaledRequestedSize.Fit(monitorMaxContentSize, monitorMinContentSize);
 
             var titleBarHeight = TitleBarControl.ActualHeight;
-            var desiredWindowWidth = adjustedContentSize.Width;
-            var desiredWindowHeight = adjustedContentSize.Height + titleBarHeight;
+            var desiredWindowWidth = Math.Max(adjustedContentSize.Width, MinWidth);
+            var desiredWindowHeight = Math.Max(adjustedContentSize.Height + titleBarHeight, MinHeight);
 
             if (!TitleBarControl.Pinned)
             {
-                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight);
+                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight, keepCenter: _isPositioned);
             }
+
+            _isPositioned = true;
 
             // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
             bool wasHidden = !AppWindow.IsVisible;
