@@ -89,7 +89,7 @@ namespace ImageResizer.Properties
             Assert.AreSame(expectedPreset, settings.SelectedSize);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void SelectedSizeSetterSelectsCustomForAbsentSize(bool useNullSize)
@@ -261,7 +261,7 @@ namespace ImageResizer.Properties
             CollectionAssert.DoesNotContain(actual, originalPresets[1]);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0, 3)]
         [DataRow(3, 0)]
         public void AllSizesForwardsPresetMove(int oldIndex, int newIndex)
@@ -382,7 +382,7 @@ namespace ImageResizer.Properties
             Assert.AreSame(currentCustomSize, settings.AllSizes.First());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null)]
         [DataRow("")]
         [DataRow(" ")]
@@ -593,7 +593,7 @@ namespace ImageResizer.Properties
             Assert.IsTrue(System.IO.File.Exists(Settings.SettingsPath));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void SaveReloadConsumesWrappedOptionsFileNameAndSelection(bool keepDateModified)
@@ -704,7 +704,7 @@ namespace ImageResizer.Properties
             CollectionAssert.Contains(notifications, nameof(Settings.SelectedSize));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, 2)]
         [DataRow(true, 0)]
         public void ReloadRetainsActivePresetIdWhenItsIndexChanges(bool reorder, int expectedIndex)
@@ -1117,7 +1117,7 @@ namespace ImageResizer.Properties
             Assert.IsNull(Logger.CurrentLogFile);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("null")]
         [DataRow("{\"properties\":null}")]
         public void ReloadNullSnapshotThrowsWithoutChangingLoadedState(string json)

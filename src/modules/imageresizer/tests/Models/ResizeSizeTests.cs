@@ -91,7 +91,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(nameof(ResizeSize.Height), e.Arguments.PropertyName);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0.0)]
         [DataRow(double.NaN)]
         public void HasAutoReturnsTrueWhenWidthUnset(double width)
@@ -105,7 +105,7 @@ namespace ImageResizer.Models
             Assert.IsTrue(size.HasAuto);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0.0)]
         [DataRow(double.NaN)]
         public void HasAutoReturnsTrueWhenHeightUnset(double height)
@@ -193,7 +193,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(100, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0.0)]
         [DataRow(double.NaN)]
         public void ConvertToPixelsWorksWhenAutoAndFit(double value)
@@ -211,7 +211,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(double.PositiveInfinity, size.GetPixelHeight(200, 96));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(ResizeFit.Fill, 0.0)]
         [DataRow(ResizeFit.Fill, double.NaN)]
         [DataRow(ResizeFit.Stretch, 0.0)]

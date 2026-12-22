@@ -104,7 +104,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         AssertMenuEnablement(CreateImageFixture("context-menu.png", 400, 200));
     }
 
-    [TestMethod("ImageResizer.Candidate.ShellToOutput")]
+    [TestMethod(DisplayName = "ImageResizer.Candidate.ShellToOutput")]
     [TestCategory("Image Resizer Replacement")]
     public void ExplorerEnablementAndSelectionReachResizeOutput()
     {
@@ -171,7 +171,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         AssertPresetRoundTrip("preset.png");
     }
 
-    [TestMethod("ImageResizer.Candidate.SettingsToDialog")]
+    [TestMethod(DisplayName = "ImageResizer.Candidate.SettingsToDialog")]
     [TestCategory("Image Resizer Replacement")]
     public void PresetEditsAndGifWarningReachTheSameDialog()
     {

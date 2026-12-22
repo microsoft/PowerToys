@@ -107,7 +107,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(2, options.SizeIndex);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(int.MaxValue)]
         public void Parse_WithSizeIndexBoundary_AcceptsValue(int sizeIndex)
@@ -180,7 +180,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(85, options.JpegQualityLevel);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(100)]
         public void Parse_WithBoundaryQuality_SetsQuality(int quality)
@@ -191,7 +191,7 @@ namespace ImageResizer.Tests.Models
             Assert.AreEqual(quality, options.JpegQualityLevel);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(101)]
         public void Parse_WithOutOfRangeQuality_ReturnsError(int quality)
@@ -339,7 +339,7 @@ namespace ImageResizer.Tests.Models
             CollectionAssert.AreEqual(expectedErrors, options.ParseErrors.ToList());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--width")]
         [DataRow("--height")]
         public void Parse_WithMaximumDimension_AcceptsValue(string option)

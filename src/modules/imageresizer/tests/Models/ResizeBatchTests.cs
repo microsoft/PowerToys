@@ -294,7 +294,7 @@ namespace ImageResizer.Models
             var expected = new InvalidOperationException("progress");
             var processing = batch.ProcessAsync((_, __) => throw expected, new Settings(), CancellationToken.None);
 
-            var actual = await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+            var actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
                 async () => await processing.WaitAsync(TimeSpan.FromSeconds(10)));
 
             Assert.AreSame(expected, actual);

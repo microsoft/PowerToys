@@ -60,7 +60,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(settings.Sizes.Count, settings.SelectedSizeIndex);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0, 800.0, null)]
         [DataRow(0, null, 600.0)]
         [DataRow(0, 800.0, 600.0)]
@@ -176,7 +176,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(1, settings.SelectedSizeIndex);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null, 2)]
         [DataRow(1, 1)]
         public void Apply_WithUnitAndFitWithoutDimensions_PreservesCustomSize(int? sizeIndex, int expectedSelectedSizeIndex)
@@ -220,7 +220,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(ResizeFit.Fill, settings.CustomSize.Fit);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(800.0, null, 800.0, 0.0)]
         [DataRow(null, 600.0, 0.0, 600.0)]
         [DataRow(800.0, 600.0, 800.0, 600.0)]
@@ -242,7 +242,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(expectedHeight, settings.CustomSize.Height);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(800.0, null, 800.0, 0.0)]
         [DataRow(null, 600.0, 0.0, 600.0)]
         [DataRow(800.0, 600.0, 800.0, 600.0)]
@@ -266,7 +266,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(7, settings.SelectedSizeIndex);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(800.0, null, 800.0, 0.0)]
         [DataRow(null, 600.0, 0.0, 600.0)]
         [DataRow(800.0, 600.0, 800.0, 600.0)]
