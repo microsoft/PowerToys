@@ -17,10 +17,11 @@ namespace Peek.Common.Models
     {
         private StorageFile? storageFile;
 
-        public FileItem(string path, string name)
+        public FileItem(string path, string name, bool isTemporary = false)
         {
             Path = path;
             Name = name;
+            IsTemporary = isTemporary;
         }
 
         public string Name { get; init; }
@@ -28,6 +29,8 @@ namespace Peek.Common.Models
         public string ParsingName => string.Empty;
 
         public string Path { get; init; }
+
+        public bool IsTemporary { get; init; }
 
         public string Extension => System.IO.Path.GetExtension(Path).ToLower(CultureInfo.InvariantCulture);
 

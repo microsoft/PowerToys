@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ManagedCommon;
@@ -44,10 +46,16 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
+        private bool _hasActivated;
+        private bool _isCloakedPendingReveal;
+        private bool _isInitializing;
+        private int _initializationGeneration;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
         private Windows.Win32.Foundation.HWND _cachedWindowHandle;
+        private Windows.Win32.Foundation.HWND _targetForegroundWindowHandle;
+        private DispatcherTimer? _pendingShowTimer;
 
         public MainWindow()
         {
@@ -99,7 +107,7 @@ namespace Peek.UI
 
         private async Task DeleteItem()
         {
-            if (ViewModel.CurrentItem == null || _isDeleteInProgress)
+            if (ViewModel.CurrentItem == null || ViewModel.CurrentItem.IsTemporary || _isDeleteInProgress)
             {
                 return;
             }
@@ -113,13 +121,13 @@ namespace Peek.UI
                     if (await ShowDeleteConfirmationDialogAsync() == ContentDialogResult.Primary)
                     {
                         // Delete after asking for confirmation. Persist the "Don't warn again" choice if set.
-                        ViewModel.DeleteItem(DeleteDontWarnCheckbox.IsChecked, this.GetWindowHandle());
+                        await ViewModel.DeleteItemAsync(DeleteDontWarnCheckbox.IsChecked, this.GetWindowHandle());
                     }
                 }
                 else
                 {
                     // Delete without confirmation.
-                    ViewModel.DeleteItem(true, this.GetWindowHandle());
+                    await ViewModel.DeleteItemAsync(true, this.GetWindowHandle());
                 }
             }
             finally
@@ -139,18 +147,11 @@ namespace Peek.UI
         /// <summary>
         /// Toggling the window visibility and querying files when necessary.
         /// </summary>
-        public void Toggle(bool firstActivation, SelectedItem selectedItem, bool exitAfterClose)
+        public async Task ToggleAsync(SelectedItem selectedItem, bool exitAfterClose)
         {
             if (exitAfterClose)
             {
                 _exitAfterClose = true;
-            }
-
-            if (firstActivation)
-            {
-                Activate();
-                Initialize(selectedItem);
-                return;
             }
 
             if (DeleteConfirmationDialog.Visibility == Visibility.Visible)
@@ -158,12 +159,11 @@ namespace Peek.UI
                 DeleteConfirmationDialog.Hide();
             }
 
-            if (AppWindow.IsVisible)
+            if (AppWindow.IsVisible || _isInitializing)
             {
                 if (IsNewSingleSelectedItem(selectedItem))
                 {
-                    Initialize(selectedItem);
-                    Activate(); // Brings existing window into focus in case it was previously minimized
+                    await InitializeAsync(selectedItem);
                 }
                 else
                 {
@@ -172,7 +172,7 @@ namespace Peek.UI
             }
             else
             {
-                Initialize(selectedItem);
+                await InitializeAsync(selectedItem);
             }
         }
 
@@ -210,38 +210,93 @@ namespace Peek.UI
             Uninitialize();
         }
 
-        private void Initialize(SelectedItem selectedItem)
+        private async Task InitializeAsync(SelectedItem selectedItem)
         {
+            int generation = Interlocked.Increment(ref _initializationGeneration);
+            _isInitializing = true;
+            StopPendingShowTimer();
+
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
 
-            FilePreviewer.ShowFilePreviewTooltip = Application.Current.GetService<IUserSettings>().ShowFilePreviewTooltip;
-
-            ViewModel.Initialize(selectedItem);
-
-            // If no files were found (e.g., user is typing in rename/search box, or in virtual folders),
-            // don't show anything - just return silently to avoid stealing focus
-            if (ViewModel.CurrentItem == null)
+            try
             {
-                return;
+                FilePreviewer.ShowFilePreviewTooltip = Application.Current.GetService<IUserSettings>().ShowFilePreviewTooltip;
+
+                _targetForegroundWindowHandle = selectedItem is SelectedItemByWindowHandle byHandle && byHandle.WindowHandle != default
+                    ? byHandle.WindowHandle
+                    : Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+
+                // Query selection first (fast & synchronous). If no items were found (e.g., user is typing in
+                // rename/search box, or in virtual folders), return silently without showing or stealing focus.
+                if (!ViewModel.TryPrepareItems(selectedItem))
+                {
+                    return;
+                }
+
+                ViewModel.ScalingFactor = this.GetMonitorScale();
+                this.Content.KeyUp -= Content_KeyUp;
+                this.Content.KeyUp += Content_KeyUp;
+
+                _cachedWindowHandle = new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
+                InstallKeyboardHook();
+
+                if (!_hasActivated)
+                {
+                    ActivateCloakedAtDefaultSize();
+                    StartPendingShowTimer(generation);
+                }
+                else if (!AppWindow.IsVisible)
+                {
+                    StartPendingShowTimer(generation);
+                }
+                else
+                {
+                    Activate(); // Brings existing window into focus in case it was previously minimized
+                }
+
+                await ViewModel.LoadCurrentItemAsync();
+
+                if (generation != _initializationGeneration)
+                {
+                    return;
+                }
+
+                if (ViewModel.CurrentItem == null)
+                {
+                    StopPendingShowTimer();
+                    ViewModel.IsAwaitingInitialPreview = false;
+
+                    if (ViewModel.IsErrorVisible && (!AppWindow.IsVisible || _isCloakedPendingReveal))
+                    {
+                        ShowWindowAtDefaultSize();
+                    }
+                }
+
+                bootTime.Stop();
+
+                PowerToysTelemetry.Log.WriteEvent(new OpenedEvent() { FileExtension = ViewModel.CurrentItem?.Extension ?? string.Empty, HotKeyToVisibleTimeMs = bootTime.ElapsedMilliseconds });
             }
-
-            ViewModel.ScalingFactor = this.GetMonitorScale();
-            this.Content.KeyUp -= Content_KeyUp;
-            this.Content.KeyUp += Content_KeyUp;
-
-            _cachedWindowHandle = new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
-            InstallKeyboardHook();
-
-            bootTime.Stop();
-
-            PowerToysTelemetry.Log.WriteEvent(new OpenedEvent() { FileExtension = ViewModel.CurrentItem?.Extension ?? string.Empty, HotKeyToVisibleTimeMs = bootTime.ElapsedMilliseconds });
+            finally
+            {
+                if (generation == _initializationGeneration)
+                {
+                    _isInitializing = false;
+                }
+            }
         }
 
         private void Uninitialize()
         {
+            int closedGeneration = Interlocked.Increment(ref _initializationGeneration);
+
             try
             {
+                // Invalidate any in-flight InitializeAsync before tearing down state.
+                _isInitializing = false;
+                StopPendingShowTimer();
+                CancelPendingUncloak();
+
                 // Keep teardown best-effort: one failure must not skip later cleanup
                 // or prevent the CLI/-FilePath exit-after-close contract.
                 TryRunUninitializeStep(UninstallKeyboardHook, nameof(UninstallKeyboardHook));
@@ -251,6 +306,12 @@ namespace Peek.UI
                 TryRunUninitializeStep(() => ViewModel.ScalingFactor = 1, nameof(ViewModel.ScalingFactor));
                 TryRunUninitializeStep(() => this.Content.KeyUp -= Content_KeyUp, nameof(Content_KeyUp));
                 TryRunUninitializeStep(ShellPreviewHandlerPreviewer.ReleaseHandlerFactories, nameof(ShellPreviewHandlerPreviewer.ReleaseHandlerFactories));
+                TryRunUninitializeStep(() => ShellItemStreamHelper.DeleteTempDirectory(suppressErrors: !_exitAfterClose), nameof(ShellItemStreamHelper.DeleteTempDirectory));
+
+                if (!_exitAfterClose && Directory.Exists(ShellItemStreamHelper.GetTempBaseDirectory()))
+                {
+                    ScheduleDeferredTempCleanup(closedGeneration);
+                }
             }
             finally
             {
@@ -259,6 +320,29 @@ namespace Peek.UI
                     Environment.Exit(0);
                 }
             }
+        }
+
+        private void ScheduleDeferredTempCleanup(int closedGeneration)
+        {
+            _ = Task.Run(async () =>
+            {
+                int[] retryDelaysMs = [150, 500, 1500];
+                string tempBaseDir = ShellItemStreamHelper.GetTempBaseDirectory();
+
+                for (int i = 0; i < retryDelaysMs.Length; i++)
+                {
+                    await Task.Delay(retryDelaysMs[i]).ConfigureAwait(false);
+
+                    // If Peek was reopened in the meantime, do not delete the new session's temp files.
+                    if (Volatile.Read(ref _initializationGeneration) != closedGeneration || !Directory.Exists(tempBaseDir))
+                    {
+                        return;
+                    }
+
+                    bool isFinalAttempt = i == retryDelaysMs.Length - 1;
+                    ShellItemStreamHelper.DeleteTempDirectory(tempBaseDir, suppressErrors: !isFinalAttempt);
+                }
+            });
         }
 
         private static void TryRunUninitializeStep(Action action, string stepName)
@@ -273,6 +357,72 @@ namespace Peek.UI
             }
         }
 
+        private void StartPendingShowTimer(int generation)
+        {
+            StopPendingShowTimer();
+
+            _pendingShowTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(MainWindowViewModel.LoadingIndicationDelayMs),
+            };
+
+            _pendingShowTimer.Tick += (_, _) =>
+            {
+                StopPendingShowTimer();
+
+                if (generation == _initializationGeneration && (!AppWindow.IsVisible || _isCloakedPendingReveal))
+                {
+                    ViewModel.IsAwaitingInitialPreview = true;
+                    ShowWindowAtDefaultSize();
+                }
+            };
+
+            _pendingShowTimer.Start();
+        }
+
+        private void StopPendingShowTimer()
+        {
+            _pendingShowTimer?.Stop();
+            _pendingShowTimer = null;
+        }
+
+        private void ActivateCloakedAtDefaultSize()
+        {
+            CenterWindowAtDefaultSize();
+            SetCloaked(true);
+            _isCloakedPendingReveal = true;
+            _hasActivated = true;
+            Activate();
+        }
+
+        private void CenterWindowAtDefaultSize()
+        {
+            var targetHandle = GetTargetMonitorWindowHandle();
+            if (!TitleBarControl.Pinned)
+            {
+                var monitorScale = targetHandle.GetMonitorScale();
+                double defaultWidth = Math.Max(WindowConstants.MinWindowWidth / monitorScale, MinWidth);
+                double defaultHeight = Math.Max(WindowConstants.MinWindowHeight / monitorScale, MinHeight);
+                this.CenterOnMonitor(targetHandle, defaultWidth, defaultHeight);
+            }
+        }
+
+        private void ShowWindowAtDefaultSize()
+        {
+            CenterWindowAtDefaultSize();
+            ShowAndBringToForeground();
+        }
+
+        private Windows.Win32.Foundation.HWND GetTargetMonitorWindowHandle()
+        {
+            if ((!AppWindow.IsVisible || _isCloakedPendingReveal) && _targetForegroundWindowHandle != default)
+            {
+                return _targetForegroundWindowHandle;
+            }
+
+            return Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+        }
+
         /// <summary>
         /// Handle FilePreviewerSizeChanged event to adjust window size and position accordingly.
         /// </summary>
@@ -280,7 +430,15 @@ namespace Peek.UI
         /// <param name="e">PreviewSizeChangedArgs</param>
         private void FilePreviewer_PreviewSizeChanged(object sender, PreviewSizeChangedArgs e)
         {
-            var foregroundWindowHandle = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+            if (ViewModel.CurrentItem == null)
+            {
+                return;
+            }
+
+            StopPendingShowTimer();
+            ViewModel.IsAwaitingInitialPreview = false;
+
+            var foregroundWindowHandle = GetTargetMonitorWindowHandle();
 
             var monitorSize = foregroundWindowHandle.GetMonitorSize();
             var monitorScale = foregroundWindowHandle.GetMonitorScale();
@@ -291,11 +449,11 @@ namespace Peek.UI
             Size scaledRequestedSize = new(requestedSize.Width / contentScale, requestedSize.Height / contentScale);
 
             // TODO: Investigate why portrait images do not perfectly fit edge-to-edge --> WindowHeightContentPadding can be 0 (or close to that) if custom? [Jay]
-            Size monitorMinContentSize = GetMonitorMinContentSize(monitorScale);
-            Size monitorMaxContentSize = GetMonitorMaxContentSize(monitorSize, monitorScale);
+            var titleBarHeight = TitleBarControl.ActualHeight > 0 ? TitleBarControl.ActualHeight : 48;
+            Size monitorMinContentSize = GetMonitorMinContentSize(monitorScale, titleBarHeight);
+            Size monitorMaxContentSize = GetMonitorMaxContentSize(monitorSize, monitorScale, titleBarHeight);
             Size adjustedContentSize = scaledRequestedSize.Fit(monitorMaxContentSize, monitorMinContentSize);
 
-            var titleBarHeight = TitleBarControl.ActualHeight;
             var desiredWindowWidth = adjustedContentSize.Width;
             var desiredWindowHeight = adjustedContentSize.Height + titleBarHeight;
 
@@ -304,19 +462,52 @@ namespace Peek.UI
                 this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight);
             }
 
+            ShowAndBringToForeground();
+        }
+
+        private void ShowAndBringToForeground()
+        {
             // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
-            bool wasHidden = !AppWindow.IsVisible;
-            if (wasHidden)
+            bool needsUncloak = !AppWindow.IsVisible || _isCloakedPendingReveal;
+            if (!AppWindow.IsVisible)
             {
                 SetCloaked(true);
             }
 
-            this.Show();
+            if (!_hasActivated)
+            {
+                _hasActivated = true;
+                Activate();
+            }
+            else if (!AppWindow.IsVisible)
+            {
+                this.Show();
+            }
+
             WindowHelpers.BringToForeground(this.GetWindowHandle());
 
-            if (wasHidden)
+            if (needsUncloak)
             {
+                _isCloakedPendingReveal = false;
                 UncloakAfterFirstFrames();
+            }
+        }
+
+        private void CancelPendingUncloak()
+        {
+            bool wasCloaked = _isCloakedPendingReveal;
+            _isCloakedPendingReveal = false;
+
+            if (_uncloakOnRendering != null)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+                _uncloakOnRendering = null;
+                wasCloaked = true;
+            }
+
+            if (wasCloaked)
+            {
+                SetCloaked(false);
             }
         }
 
@@ -369,17 +560,15 @@ namespace Peek.UI
             });
         }
 
-        private Size GetMonitorMaxContentSize(Size monitorSize, double scaling)
+        private static Size GetMonitorMaxContentSize(Size monitorSize, double scaling, double titleBarHeight)
         {
-            var titleBarHeight = TitleBarControl.ActualHeight;
             var maxContentWidth = monitorSize.Width * WindowConstants.MaxWindowToMonitorRatio;
             var maxContentHeight = (monitorSize.Height - titleBarHeight) * WindowConstants.MaxWindowToMonitorRatio;
             return new Size(maxContentWidth / scaling, maxContentHeight / scaling);
         }
 
-        private Size GetMonitorMinContentSize(double scaling)
+        private static Size GetMonitorMinContentSize(double scaling, double titleBarHeight)
         {
-            var titleBarHeight = TitleBarControl.ActualHeight;
             var minContentWidth = WindowConstants.MinWindowWidth;
             var minContentHeight = WindowConstants.MinWindowHeight - titleBarHeight;
             return new Size(minContentWidth / scaling, minContentHeight / scaling);
@@ -414,7 +603,7 @@ namespace Peek.UI
         {
             try
             {
-                return selectedItem.Matches(ViewModel.CurrentItem?.Path);
+                return selectedItem.Matches(ViewModel.CurrentItem?.Path, ViewModel.MatchesCurrentShellItem);
             }
             catch (Exception ex)
             {
@@ -567,17 +756,28 @@ namespace Peek.UI
 
         public void Dispose()
         {
+            StopPendingShowTimer();
+            CancelPendingUncloak();
             UninstallKeyboardHook();
             themeListener?.Dispose();
             userSettings.Changed -= UpdateWindowBySettings;
+            ViewModel.Dispose();
         }
 
         /// <summary>
-        /// Returns Visibility.Collapsed when error is showing, Visibility.Visible when not.
+        /// Returns Visibility.Collapsed when error is showing or an item is loading, Visibility.Visible otherwise.
         /// </summary>
-        public Visibility ContentVisibility(bool isErrorVisible)
+        public Visibility ContentVisibility(bool isErrorVisible, bool isLoadingItem)
         {
-            return isErrorVisible ? Visibility.Collapsed : Visibility.Visible;
+            return isErrorVisible || isLoadingItem ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        /// <summary>
+        /// Returns Visibility.Visible while an item is taking noticeably long to resolve.
+        /// </summary>
+        public Visibility LoadingIndicatorVisibility(bool isLoading)
+        {
+            return isLoading ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>

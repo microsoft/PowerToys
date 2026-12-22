@@ -37,6 +37,8 @@ namespace Peek.Common.Models
 
         public string Path { get; }
 
+        public bool IsTemporary => false;
+
         public ulong FileSizeBytes => PropertyStoreHelper.TryGetUlongProperty(Path, PropertyKey.FileSizeBytes) ?? 0;
 
         public string FileType => PropertyStoreHelper.TryGetStringProperty(Path, PropertyKey.FileType) ?? string.Empty;

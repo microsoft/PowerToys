@@ -60,7 +60,15 @@
             NumberOfFiles="{x:Bind ViewModel.DisplayItemCount, Mode=OneWay}"
             PreviewSizeChanged="FilePreviewer_PreviewSizeChanged"
             ScalingFactor="{x:Bind ViewModel.ScalingFactor, Mode=OneWay}"
-            Visibility="{x:Bind ContentVisibility(ViewModel.IsErrorVisible), Mode=OneWay}" />
+            Visibility="{x:Bind ContentVisibility(ViewModel.IsErrorVisible, ViewModel.IsLoadingItem), Mode=OneWay}" />
+
+        <ProgressRing
+            x:Name="ItemLoadingIndicator"
+            Grid.Row="1"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="{x:Bind ViewModel.IsShowingLoadingIndicator, Mode=OneWay}"
+            Visibility="{x:Bind LoadingIndicatorVisibility(ViewModel.IsShowingLoadingIndicator), Mode=OneWay}" />
 
         <InfoBar
             x:Name="ErrorInfoBar"
