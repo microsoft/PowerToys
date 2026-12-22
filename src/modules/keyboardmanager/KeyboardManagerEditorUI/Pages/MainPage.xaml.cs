@@ -16,6 +16,7 @@ using KeyboardManagerEditorUI.Controls;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -68,6 +69,12 @@ namespace KeyboardManagerEditorUI.Pages
         // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
         // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
         private bool _isReloadPending;
+
+        // Pending remap-count telemetry captured on committed edits and flushed on deactivation, reload, or close.
+        private bool _dirtyKeyRemaps;
+        private bool _dirtyShortcutRemaps;
+        private EditorSettings? _pendingTelemetrySettings;
+        private string? _pendingTelemetryProfile;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -296,6 +303,7 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to initialize mapping service: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.MainPage", ex));
                 IsServiceRunning = false;
                 return;
             }
@@ -334,6 +342,38 @@ namespace KeyboardManagerEditorUI.Pages
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
+
+        internal void FlushPendingRemapCountTelemetry()
+        {
+            bool logKeyCounts = _dirtyKeyRemaps;
+            bool logShortcutCounts = _dirtyShortcutRemaps;
+            EditorSettings? settingsSnapshot = _pendingTelemetrySettings;
+            string? profileSnapshot = _pendingTelemetryProfile;
+
+            _dirtyKeyRemaps = false;
+            _dirtyShortcutRemaps = false;
+            _pendingTelemetrySettings = null;
+            _pendingTelemetryProfile = null;
+
+            KeyboardManagerTelemetryHelper.LogRemapCounts(settingsSnapshot, profileSnapshot, logKeyCounts, logShortcutCounts);
+        }
+
+        private void MarkRemapCountTelemetryDirty(ShortcutKeyMapping mapping)
+        {
+            if (KeyboardManagerTelemetryHelper.IsSingleKeyMapping(mapping))
+            {
+                _dirtyKeyRemaps = true;
+            }
+            else
+            {
+                _dirtyShortcutRemaps = true;
+            }
+
+            // Count for the profile the editor is showing. SettingsManager's own service is the one
+            // from startup, so its profile is stale once the profile has been switched.
+            (_pendingTelemetrySettings, _) = SettingsManager.CaptureTelemetrySnapshot();
+            _pendingTelemetryProfile = _mappingService?.ConfigurationName;
+        }
 
         internal void RefreshServiceStatus()
         {
@@ -519,6 +559,10 @@ namespace KeyboardManagerEditorUI.Pages
                     return false;
                 }
 
+                // Send the counts of the profile shown until now before the page moves on, as
+                // ReloadIfChangedOnDisk does.
+                FlushPendingRemapCountTelemetry();
+
                 KeyboardMappingService previous = _mappingService;
                 _mappingService = loaded;
                 previous.Dispose();
@@ -534,6 +578,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to show the active profile: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.TryShowActiveProfile", ex));
                 ScheduleActiveProfileReloadRetry();
                 return false;
             }
@@ -1345,6 +1391,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error saving mapping: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.RemappingDialog_PrimaryButtonClick", ex));
                 UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("Error_Generic_Title"), ResourceHelper.GetString("Error_Generic_Message") + ex.Message);
                 args.Cancel = true;
             }
@@ -1382,8 +1430,8 @@ namespace KeyboardManagerEditorUI.Pages
                 return MappingSaveResult.Failed;
             }
 
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.SaveMappingTransaction");
+            if (transactionLock is null)
             {
                 return MappingSaveResult.Failed;
             }
@@ -1399,6 +1447,9 @@ namespace KeyboardManagerEditorUI.Pages
                 KeyboardMappingService candidate = candidateService;
                 KeyboardMappingService editorService = _mappingService;
                 string? persistedProfile = null;
+                ShortcutKeyMapping? savedMapping = null;
+                ShortcutKeyMapping? replacedActiveMapping = null;
+                bool verifyFailed = false;
 
                 // Both services load the profile that is active now. The target check runs before
                 // the write step: otherwise an add would land in the new profile, and an edit would
@@ -1419,6 +1470,14 @@ namespace KeyboardManagerEditorUI.Pages
 
                 if (result != MappingSaveResult.Saved)
                 {
+                    // Not for ProfileChanged above: a verify that fails because the engine switched
+                    // profiles in between is an expected outcome, not an error.
+                    if (verifyFailed)
+                    {
+                        KeyboardManagerTelemetryHelper.TryWriteEvent(
+                            new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "SaveSettingsFailed"));
+                    }
+
                     return result;
                 }
 
@@ -1426,6 +1485,17 @@ namespace KeyboardManagerEditorUI.Pages
                 _mappingService = candidateService;
                 candidateService = null;
                 previousService.Dispose();
+
+                if (savedMapping is not null)
+                {
+                    MarkRemapCountTelemetryDirty(savedMapping);
+                }
+
+                if (replacedActiveMapping is not null)
+                {
+                    MarkRemapCountTelemetryDirty(replacedActiveMapping);
+                }
+
                 return MappingSaveResult.Saved;
 
                 // The write step. Runs only once the target check above has passed.
@@ -1451,9 +1521,14 @@ namespace KeyboardManagerEditorUI.Pages
 
                         replacingId = existingMapping.Id;
                         exactMatch = existingSettings.Shortcut.ExactMatch;
-                        if (existingSettings.IsActive && !DeleteMapping(candidate, existingSettings.Shortcut))
+                        if (existingSettings.IsActive)
                         {
-                            return MappingWriteResult.Failed;
+                            if (!DeleteMapping(candidate, existingSettings.Shortcut))
+                            {
+                                return MappingWriteResult.Failed;
+                            }
+
+                            replacedActiveMapping = existingSettings.Shortcut;
                         }
                     }
 
@@ -1469,15 +1544,19 @@ namespace KeyboardManagerEditorUI.Pages
                     if (!candidate.SaveSettingsAndVerify(out persistedProfile))
                     {
                         RestoreOriginalMappingSettings(original);
+                        verifyFailed = true;
                         return MappingWriteResult.VerifyFailed;
                     }
 
                     if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId, candidate.ConfigurationName))
                     {
                         RestoreOriginalMappingSettings(original);
+                        KeyboardManagerTelemetryHelper.TryWriteEvent(
+                            new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "CommitMetadataFailed"));
                         return MappingWriteResult.Failed;
                     }
 
+                    savedMapping = replacementMapping;
                     return MappingWriteResult.Written;
                 }
             }
@@ -1489,6 +1568,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", ex));
                 return MappingSaveResult.Failed;
             }
             finally
@@ -1659,6 +1739,8 @@ namespace KeyboardManagerEditorUI.Pages
             if (!originalService.SaveSettingsAndVerify())
             {
                 Logger.LogError("Failed to restore the original mapping settings after a transaction failure.");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.RestoreOriginalMappingSettings", 0u, "RestoreSettingsFailed"));
             }
         }
 
@@ -1725,6 +1807,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error deleting mapping: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.DeleteMapping_Click", ex));
             }
         }
 
@@ -1801,6 +1885,8 @@ namespace KeyboardManagerEditorUI.Pages
             {
                 RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 Logger.LogError("Error toggling shortcut active state: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.ToggleSwitch_Toggled", ex));
             }
         }
 
@@ -1819,8 +1905,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         private bool DeleteMappingTransaction(string mappingId)
         {
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.DeleteMappingTransaction");
+            if (transactionLock is null)
             {
                 return false;
             }
@@ -1830,21 +1916,39 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            // A turned-off row is not in the native config, so only the editor's metadata changes.
-            // Remove it from the profile the editor is showing: the engine may have auto-switched
-            // a moment ago (the editor follows after a short debounce), and the live active profile
-            // would then be another one.
-            return !settings.IsActive
-                ? SettingsManager.TryRemoveShortcutKeyMapping(mappingId, _mappingService?.ConfigurationName)
-                : ExecuteMappingTransaction(
-                    candidate => DeleteMapping(candidate, settings.Shortcut),
-                    profileName => SettingsManager.TryRemoveShortcutKeyMapping(mappingId, profileName));
+            if (!settings.IsActive)
+            {
+                // A turned-off row is not in the native config, so only the editor's metadata changes.
+                // Remove it from the profile the editor is showing: the engine may have auto-switched
+                // a moment ago (the editor follows after a short debounce), and the live active profile
+                // would then be another one.
+                if (!SettingsManager.TryRemoveShortcutKeyMapping(mappingId, _mappingService?.ConfigurationName))
+                {
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent("MainPage.DeleteMappingTransaction", 0u, "CommitMetadataFailed"));
+                    return false;
+                }
+
+                return true;
+            }
+
+            bool deleted = ExecuteMappingTransaction(
+                candidate => DeleteMapping(candidate, settings.Shortcut),
+                profileName => SettingsManager.TryRemoveShortcutKeyMapping(mappingId, profileName),
+                "MainPage.DeleteMappingTransaction");
+
+            if (deleted)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return deleted;
         }
 
         private bool SetMappingActiveStateTransaction(string mappingId, bool isActive)
         {
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.SetMappingActiveStateTransaction");
+            if (transactionLock is null)
             {
                 return false;
             }
@@ -1859,9 +1963,46 @@ namespace KeyboardManagerEditorUI.Pages
                 return true;
             }
 
-            return ExecuteMappingTransaction(
+            bool updated = ExecuteMappingTransaction(
                 candidate => isActive ? AddMapping(candidate, settings.Shortcut) : DeleteMapping(candidate, settings.Shortcut),
-                profileName => SettingsManager.TrySetShortcutKeyMappingActiveState(mappingId, isActive, profileName));
+                profileName => SettingsManager.TrySetShortcutKeyMappingActiveState(mappingId, isActive, profileName),
+                "MainPage.SetMappingActiveStateTransaction");
+
+            if (updated)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return updated;
+        }
+
+        private static FileStream? TryBeginMappingTransaction(string operationName)
+        {
+            FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
+            if (transactionLock is null)
+            {
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent(operationName, 0u, "TransactionLockTimeout"));
+                return null;
+            }
+
+            try
+            {
+                if (!SettingsManager.TryReloadSettings())
+                {
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "ReloadSettingsFailed"));
+                    return null;
+                }
+
+                FileStream acquiredLock = transactionLock;
+                transactionLock = null;
+                return acquiredLock;
+            }
+            finally
+            {
+                transactionLock?.Dispose();
+            }
         }
 
         // commitMetadata receives the profile the candidate service was built against
@@ -1869,7 +2010,8 @@ namespace KeyboardManagerEditorUI.Pages
         // metadata must be attributed to it too, even if the engine auto-switches in between.
         private bool ExecuteMappingTransaction(
             Func<KeyboardMappingService, bool> updateCandidate,
-            Func<string?, bool> commitMetadata)
+            Func<string?, bool> commitMetadata,
+            string operationName = "MainPage.ExecuteMappingTransaction")
         {
             if (_mappingService == null)
             {
@@ -1894,12 +2036,16 @@ namespace KeyboardManagerEditorUI.Pages
                 if (!candidateService.SaveSettingsAndVerify())
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "SaveSettingsFailed"));
                     return false;
                 }
 
                 if (!commitMetadata(candidateService.ConfigurationName))
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "CommitMetadataFailed"));
                     return false;
                 }
 
@@ -1917,6 +2063,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent(operationName, ex));
                 return false;
             }
             finally
@@ -1950,6 +2097,7 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 _isReloadPending = true;
+                FlushPendingRemapCountTelemetry();
 
                 // Keep the current view if the files are mid-write or locked; the next activation retries.
                 // The service the editor settings were reconciled against is the one the page then
@@ -1979,6 +2127,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to reload Keyboard Manager mappings after activation: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.ReloadIfChangedOnDisk", ex));
             }
         }
 
@@ -2572,6 +2722,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error during bulk delete: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.DeleteSelectedBtn_Click", ex));
             }
 
             IsSelectionMode = false;
@@ -2596,30 +2748,40 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            if (disposing)
+            try
             {
-                _serviceCheckTimer?.Stop();
-                _serviceCheckTimer = null;
-                _activeProfileDebounce?.Stop();
-                _activeProfileDebounce = null;
-                _activeProfileSlowRetry?.Stop();
-                _activeProfileSlowRetry = null;
-                if (_settingsWatcher != null)
+                if (disposing)
                 {
-                    _settingsWatcher.Dispose();
-                    _settingsWatcher = null;
+                    FlushPendingRemapCountTelemetry();
+                }
+            }
+            finally
+            {
+                if (disposing)
+                {
+                    _serviceCheckTimer?.Stop();
+                    _serviceCheckTimer = null;
+                    _activeProfileDebounce?.Stop();
+                    _activeProfileDebounce = null;
+                    _activeProfileSlowRetry?.Stop();
+                    _activeProfileSlowRetry = null;
+                    if (_settingsWatcher != null)
+                    {
+                        _settingsWatcher.Dispose();
+                        _settingsWatcher = null;
+                    }
+
+                    // Still set when the page goes away while the auto-switch dialog is open: without
+                    // this its thread and raw-input registration would live until the process ends.
+                    _autoSwitchWatcher?.Dispose();
+                    _autoSwitchWatcher = null;
+
+                    _mappingService?.Dispose();
+                    _mappingService = null;
                 }
 
-                // Still set when the page goes away while the auto-switch dialog is open: without
-                // this its thread and raw-input registration would live until the process ends.
-                _autoSwitchWatcher?.Dispose();
-                _autoSwitchWatcher = null;
-
-                _mappingService?.Dispose();
-                _mappingService = null;
+                _disposed = true;
             }
-
-            _disposed = true;
         }
 
         #endregion

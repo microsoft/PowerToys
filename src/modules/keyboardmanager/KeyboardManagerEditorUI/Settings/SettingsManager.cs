@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Telemetry;
 
 namespace KeyboardManagerEditorUI.Settings
 {
@@ -70,6 +71,8 @@ namespace KeyboardManagerEditorUI.Settings
             if (transactionLock == null)
             {
                 ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during startup.");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("SettingsManager.Initialize", 0u, "TransactionLockTimeout"));
                 _mappingService = null;
                 EditorSettings = new EditorSettings();
                 return;
@@ -1024,6 +1027,11 @@ namespace KeyboardManagerEditorUI.Settings
             return true;
         }
 
+        // ActiveProfile is the profile of the service created at startup. A caller that can switch
+        // profiles (MainPage) must use the profile of its own service instead.
+        internal static (EditorSettings Settings, string? ActiveProfile) CaptureTelemetrySnapshot() =>
+            (EditorSettings, _mappingService?.ConfigurationName);
+
         public static bool TrySetSortOrder(MappingSortOrder sortOrder)
         {
             if (!Enum.IsDefined(sortOrder))
@@ -1060,6 +1068,23 @@ namespace KeyboardManagerEditorUI.Settings
             {
                 return false;
             }
+        }
+
+        internal static bool IsMappingInProfile(
+            ShortcutSettings shortcutSettings,
+            string? profileName,
+            string? fallbackActiveProfile)
+        {
+            ArgumentNullException.ThrowIfNull(shortcutSettings);
+
+            string? effectiveProfile = string.IsNullOrWhiteSpace(profileName)
+                ? fallbackActiveProfile
+                : profileName;
+
+            return string.IsNullOrWhiteSpace(effectiveProfile) ||
+                   shortcutSettings.Profiles is null ||
+                   shortcutSettings.Profiles.Count == 0 ||
+                   shortcutSettings.Profiles.Contains(effectiveProfile, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>

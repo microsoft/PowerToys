@@ -12,4 +12,4 @@ One file per module; a verification run loads only its module's file.
 | Image Resizer | 18 | `image-resizer.md` |
 | New+ | 9 | `new-plus.md` |
 | Peek | 18 | `peek.md` |
-| PowerRename | 17 | `power-rename.md` |
+| PowerRename | Layered evidence + 1 launch smoke + 1 popup gap | `power-rename.md` |

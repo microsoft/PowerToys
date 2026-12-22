@@ -84,13 +84,13 @@
     <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="2.7.0" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
     <PackageVersion Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="2.0.9" />
-    <PackageVersion Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.39" />
+    <PackageVersion Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.161" />
     <PackageVersion Include="ModernWpfUI" Version="0.9.4" />
     <!-- Moq to stay below v4.20 due to behavior change. need to be sure fixed -->
     <PackageVersion Include="Moq" Version="4.18.4" />
     <PackageVersion Include="MSTest" Version="$(MSTestVersion)" />
     <PackageVersion Include="MSTest.TestFramework" Version="$(MSTestVersion)" />
-    <PackageVersion Include="NJsonSchema" Version="11.4.0" />
+    <PackageVersion Include="NJsonSchema" Version="11.6.2" />
     <!-- Transitive pin: keeps one Newtonsoft.Json version across apps. -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NLog" Version="6.2.2" />
@@ -99,7 +99,7 @@
     <!-- Must be at least the OpenAI version required by Microsoft.Extensions.AI.OpenAI (which tracks DotNetRuntimePackageVersion); transitive pinning turns a lower pin into an NU1109 restore error. -->
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="ReverseMarkdown" Version="4.1.0" />
-    <PackageVersion Include="ScipBe.Common.Office.OneNote" Version="3.0.1" />
+    <PackageVersion Include="ScipBe.Common.Office.OneNote" Version="3.1.1" />
     <PackageVersion Include="ScreenRecorderLib" Version="6.6.0" />
     <PackageVersion Include="SharpCompress" Version="0.50.12" />
     <PackageVersion Include="Shmuelie.WinRTServer" Version="2.1.1" />
@@ -130,7 +130,7 @@
     <PackageVersion Include="System.Text.Encoding.CodePages" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Text.Json" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="ToolGood.Words.Pinyin" Version="3.1.0.3" />
-    <PackageVersion Include="UnitsNet" Version="5.56.0" />
+    <PackageVersion Include="UnitsNet" Version="5.75.1" />
     <PackageVersion Include="UTF.Unknown" Version="2.8.0" />
     <PackageVersion Include="WinUIEx" Version="2.9.3" />
     <PackageVersion Include="WmiLight" Version="6.14.0" />
