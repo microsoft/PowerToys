@@ -11,6 +11,8 @@ using CommunityToolkit.WinUI.Controls;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -22,8 +24,9 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
 {
     public sealed partial class ScoobeReleaseNotesPage : Page
     {
+        private readonly List<(MarkdownTextBlock Control, string Text)> _renderedMarkdownBlocks = new List<(MarkdownTextBlock, string)>();
+        private readonly List<ContentControl> _renderedAlertControls = new List<ContentControl>();
         private IList<PowerToysReleaseInfo> _currentReleases;
-        private string _releaseNotesMarkdownText;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ScoobeReleaseNotesPage"/> class.
@@ -51,7 +54,7 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
 
         private void RefreshMarkdownTheme()
         {
-            if (string.IsNullOrEmpty(_releaseNotesMarkdownText))
+            if (_renderedMarkdownBlocks.Count == 0 && _renderedAlertControls.Count == 0)
             {
                 return;
             }
@@ -60,8 +63,11 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
 
             // The MarkdownTextBlock captures brushes when it renders, so re-set the
             // text to force it to rebuild with the brushes for the now-active theme.
-            ReleaseNotesMarkdown.Text = string.Empty;
-            ReleaseNotesMarkdown.Text = _releaseNotesMarkdownText;
+            foreach (var (control, text) in _renderedMarkdownBlocks)
+            {
+                control.Text = string.Empty;
+                control.Text = text;
+            }
         }
 
         /// <summary>
@@ -164,7 +170,7 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
         {
             if (_currentReleases == null || _currentReleases.Count == 0)
             {
-                ReleaseNotesMarkdown.Visibility = Visibility.Collapsed;
+                ReleaseNotesContainer.Visibility = Visibility.Collapsed;
                 return;
             }
 
@@ -180,10 +186,9 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
                 // reapply correctly-themed brushes before the markdown is rendered.
                 // TODO: Remove once the upstream control resolves brushes against the element theme.
                 // Upstream fix: https://github.com/CommunityToolkit/Labs-Windows/pull/785
-                ApplyMarkdownThemeWorkaround();
+                var elementTheme = ApplyMarkdownThemeWorkaround();
 
                 var (releaseNotesMarkdown, heroImageUrl) = ProcessReleaseNotesMarkdown(_currentReleases);
-                _releaseNotesMarkdownText = releaseNotesMarkdown;
 
                 // Set the Hero image if found
                 if (!string.IsNullOrEmpty(heroImageUrl))
@@ -196,13 +201,96 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
                     HeroImageHolder.Visibility = Visibility.Collapsed;
                 }
 
-                ReleaseNotesMarkdown.Text = releaseNotesMarkdown;
-                ReleaseNotesMarkdown.Visibility = Visibility.Visible;
+                ReleaseNotesContainer.Children.Clear();
+                _renderedMarkdownBlocks.Clear();
+                _renderedAlertControls.Clear();
+
+                foreach (var segment in ReleaseNotesMarkdownParser.Parse(releaseNotesMarkdown))
+                {
+                    if (segment.IsAlert)
+                    {
+                        var alertControl = CreateAlertControl(segment.Alert.Value, segment.Markdown, elementTheme);
+                        _renderedAlertControls.Add(alertControl);
+                        ReleaseNotesContainer.Children.Add(alertControl);
+                    }
+                    else
+                    {
+                        var markdownBlock = CreateMarkdownTextBlock(segment.Markdown, elementTheme);
+                        ReleaseNotesContainer.Children.Add(markdownBlock);
+                    }
+                }
+
+                ReleaseNotesContainer.Visibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
                 Logger.LogError("Exception when displaying the release notes", ex);
             }
+        }
+
+        private MarkdownTextBlock CreateMarkdownTextBlock(string markdownText, ElementTheme elementTheme)
+        {
+            var markdownBlock = new MarkdownTextBlock
+            {
+                Style = (Style)Resources["ReleaseNotesMarkdownTextBlockStyle"],
+                RequestedTheme = elementTheme,
+                Text = markdownText,
+            };
+
+            _renderedMarkdownBlocks.Add((markdownBlock, markdownText));
+            return markdownBlock;
+        }
+
+        private ContentControl CreateAlertControl(ReleaseNotesMarkdownParser.AlertKind alertKind, string bodyMarkdown, ElementTheme elementTheme)
+        {
+            var (styleKey, glyph, titleResourceKey) = alertKind switch
+            {
+                ReleaseNotesMarkdownParser.AlertKind.Note => ("GfmAlertNoteStyle", "\uE946", "ScoobeReleaseNotes_Alert_Note"),
+                ReleaseNotesMarkdownParser.AlertKind.Tip => ("GfmAlertTipStyle", "\uEA80", "ScoobeReleaseNotes_Alert_Tip"),
+                ReleaseNotesMarkdownParser.AlertKind.Important => ("GfmAlertImportantStyle", "\uED15", "ScoobeReleaseNotes_Alert_Important"),
+                ReleaseNotesMarkdownParser.AlertKind.Warning => ("GfmAlertWarningStyle", "\uE7BA", "ScoobeReleaseNotes_Alert_Warning"),
+                ReleaseNotesMarkdownParser.AlertKind.Caution => ("GfmAlertCautionStyle", "\uE814", "ScoobeReleaseNotes_Alert_Caution"),
+                _ => ("GfmAlertNoteStyle", "\uE946", "ScoobeReleaseNotes_Alert_Note"),
+            };
+
+            bool hasBody = !string.IsNullOrWhiteSpace(bodyMarkdown);
+            var headerPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Margin = hasBody ? new Thickness(0, 0, 0, 2) : new Thickness(0, 0, 0, 4),
+            };
+
+            var icon = new FontIcon
+            {
+                Style = (Style)Resources["GfmAlertHeaderIconStyle"],
+                Glyph = glyph,
+            };
+            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+
+            var title = new TextBlock
+            {
+                Style = (Style)Resources["GfmAlertHeaderTitleStyle"],
+                Text = ResourceLoaderInstance.ResourceLoader.GetString(titleResourceKey),
+            };
+
+            headerPanel.Children.Add(icon);
+            headerPanel.Children.Add(title);
+
+            var contentPanel = new StackPanel { Spacing = 0 };
+            contentPanel.Children.Add(headerPanel);
+
+            if (hasBody)
+            {
+                contentPanel.Children.Add(CreateMarkdownTextBlock(bodyMarkdown, elementTheme));
+            }
+
+            return new ContentControl
+            {
+                Style = (Style)Resources[styleKey],
+                RequestedTheme = elementTheme,
+                Content = contentPanel,
+            };
         }
 
         /// <summary>
@@ -213,20 +301,30 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
         /// TODO: Remove once the upstream control resolves brushes against the element theme.
         /// Upstream fix: https://github.com/CommunityToolkit/Labs-Windows/pull/785
         /// </summary>
-        private void ApplyMarkdownThemeWorkaround()
+        private ElementTheme ApplyMarkdownThemeWorkaround()
         {
             var elementTheme = App.IsDarkTheme() ? ElementTheme.Dark : ElementTheme.Light;
-            ReleaseNotesMarkdown.RequestedTheme = elementTheme;
+            TextBrushProvider.RequestedTheme = elementTheme;
             LinkBrushProvider.RequestedTheme = elementTheme;
             CodeBrushProvider.RequestedTheme = elementTheme;
+
+            foreach (var (control, _) in _renderedMarkdownBlocks)
+            {
+                control.RequestedTheme = elementTheme;
+            }
+
+            foreach (var alertControl in _renderedAlertControls)
+            {
+                alertControl.RequestedTheme = elementTheme;
+            }
 
             if (Resources["ReleaseNotesMarkdownConfig"] is MarkdownConfig config
                 && config.Themes is MarkdownThemes themes)
             {
-                // The control's Foreground is bound to TextFillColorPrimaryBrush via ThemeResource,
+                // The probe's Foreground is bound to TextFillColorPrimaryBrush via ThemeResource,
                 // so after setting RequestedTheme it resolves to the brush for the selected theme.
                 // Reuse it for the heading brushes, which the control would otherwise pin to the OS theme.
-                if (ReleaseNotesMarkdown.Foreground is Brush headingForeground)
+                if (TextBrushProvider.Foreground is Brush headingForeground)
                 {
                     themes.H1Foreground = headingForeground;
                     themes.H2Foreground = headingForeground;
@@ -258,6 +356,8 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.Views
                     themes.LinkForeground = linkForeground;
                 }
             }
+
+            return elementTheme;
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)

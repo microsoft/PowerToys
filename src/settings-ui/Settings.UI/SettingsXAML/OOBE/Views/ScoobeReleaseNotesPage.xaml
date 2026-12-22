@@ -8,24 +8,142 @@
     Loaded="Page_Loaded"
     mc:Ignorable="d">
     <Page.Resources>
-        <tkcontrols:MarkdownThemes
-            x:Key="ReleaseNotesMarkdownThemeConfig"
-            BoldFontWeight="SemiBold"
-            H1FontSize="28"
-            H1FontWeight="SemiBold"
-            H1Margin="0, 36, 0, 8"
-            H2FontSize="20"
-            H2FontWeight="SemiBold"
-            H2Margin="0, 16, 0, 4"
-            H3FontSize="16"
-            H3FontWeight="SemiBold"
-            H3Margin="0, 16, 0, 4"
-            HorizontalRuleBrush="{StaticResource DividerStrokeColorDefaultBrush}"
-            HorizontalRuleThickness="1"
-            ImageStretch="Uniform"
-            ListBulletSpacing="1"
-            ListGutterWidth="10" />
-        <tkcontrols:MarkdownConfig x:Key="ReleaseNotesMarkdownConfig" Themes="{StaticResource ReleaseNotesMarkdownThemeConfig}" />
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="GfmAlertImportantAccentBrush" Color="#FF8250DF" />
+                    <SolidColorBrush x:Key="GfmAlertImportantBackgroundBrush" Color="#148250DF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="GfmAlertImportantAccentBrush" Color="#FFC297FF" />
+                    <SolidColorBrush x:Key="GfmAlertImportantBackgroundBrush" Color="#1EC297FF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="GfmAlertImportantAccentBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+                    <SolidColorBrush x:Key="GfmAlertImportantBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <tkcontrols:MarkdownThemes
+                x:Key="ReleaseNotesMarkdownThemeConfig"
+                BoldFontWeight="SemiBold"
+                H1FontSize="28"
+                H1FontWeight="SemiBold"
+                H1Margin="0, 36, 0, 8"
+                H2FontSize="20"
+                H2FontWeight="SemiBold"
+                H2Margin="0, 16, 0, 4"
+                H3FontSize="16"
+                H3FontWeight="SemiBold"
+                H3Margin="0, 16, 0, 4"
+                HorizontalRuleBrush="{StaticResource DividerStrokeColorDefaultBrush}"
+                HorizontalRuleThickness="1"
+                ImageStretch="Uniform"
+                ListBulletSpacing="1"
+                ListGutterWidth="10" />
+            <tkcontrols:MarkdownConfig x:Key="ReleaseNotesMarkdownConfig" Themes="{StaticResource ReleaseNotesMarkdownThemeConfig}" />
+
+            <Style x:Key="ReleaseNotesMarkdownTextBlockStyle" TargetType="tkcontrols:MarkdownTextBlock">
+                <Setter Property="Config" Value="{StaticResource ReleaseNotesMarkdownConfig}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="UseAutoLinks" Value="True" />
+                <Setter Property="UseEmphasisExtras" Value="True" />
+                <Setter Property="UseListExtras" Value="True" />
+                <Setter Property="UsePipeTables" Value="True" />
+                <Setter Property="UseTaskLists" Value="True" />
+            </Style>
+
+            <Style x:Key="GfmAlertHeaderIconStyle" TargetType="FontIcon">
+                <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <Style x:Key="GfmAlertHeaderTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <Style x:Key="GfmAlertBaseStyle" TargetType="ContentControl">
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="Margin" Value="0,8,0,8" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContentControl">
+                            <Border
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="4" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border
+                                        Grid.Column="0"
+                                        Background="{TemplateBinding Foreground}"
+                                        CornerRadius="3,0,0,3" />
+                                    <ContentPresenter
+                                        Grid.Column="1"
+                                        Padding="14,12,16,8"
+                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                        Content="{TemplateBinding Content}"
+                                        ContentTemplate="{TemplateBinding ContentTemplate}" />
+                                </Grid>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style
+                x:Key="GfmAlertNoteStyle"
+                BasedOn="{StaticResource GfmAlertBaseStyle}"
+                TargetType="ContentControl">
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorAttentionBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorAttentionBrush}" />
+            </Style>
+
+            <Style
+                x:Key="GfmAlertTipStyle"
+                BasedOn="{StaticResource GfmAlertBaseStyle}"
+                TargetType="ContentControl">
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorSuccessBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+            </Style>
+
+            <Style
+                x:Key="GfmAlertImportantStyle"
+                BasedOn="{StaticResource GfmAlertBaseStyle}"
+                TargetType="ContentControl">
+                <Setter Property="Background" Value="{ThemeResource GfmAlertImportantBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource GfmAlertImportantAccentBrush}" />
+            </Style>
+
+            <Style
+                x:Key="GfmAlertWarningStyle"
+                BasedOn="{StaticResource GfmAlertBaseStyle}"
+                TargetType="ContentControl">
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+            </Style>
+
+            <Style
+                x:Key="GfmAlertCautionStyle"
+                BasedOn="{StaticResource GfmAlertBaseStyle}"
+                TargetType="ContentControl">
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            </Style>
+        </ResourceDictionary>
     </Page.Resources>
 
     <!--  Main layout container  -->
@@ -49,16 +167,16 @@
                             VerticalAlignment="Center"
                             IsIndeterminate="True"
                             Visibility="Visible" />
-                        <tkcontrols:MarkdownTextBlock
-                            x:Name="ReleaseNotesMarkdown"
-                            Config="{StaticResource ReleaseNotesMarkdownConfig}"
+                        <StackPanel
+                            x:Name="ReleaseNotesContainer"
+                            Spacing="0"
+                            Visibility="Collapsed" />
+                        <!--  Hidden helpers used to resolve themed brushes for the active element theme (see ApplyMarkdownThemeWorkaround).  -->
+                        <TextBlock
+                            x:Name="TextBrushProvider"
                             Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                            UseAutoLinks="True"
-                            UseEmphasisExtras="True"
-                            UseListExtras="True"
-                            UsePipeTables="True"
-                            UseTaskLists="True" />
-                        <!--  Hidden helper used to resolve the accent brush for the active element theme (see ApplyMarkdownThemeWorkaround).  -->
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed" />
                         <TextBlock
                             x:Name="LinkBrushProvider"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"

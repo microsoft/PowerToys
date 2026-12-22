@@ -7093,4 +7093,24 @@ Text uses the current drawing color.</value>
   <data name="MouseWithoutBorders_PairingUpdateFailed.Message" xml:space="preserve">
     <value>Pairing could not be loaded or updated. Try again.</value>
   </data>
+  <data name="ScoobeReleaseNotes_Alert_Note" xml:space="preserve">
+    <value>Note</value>
+    <comment>Title of a GitHub-flavored Markdown Note alert callout in What's New release notes</comment>
+  </data>
+  <data name="ScoobeReleaseNotes_Alert_Tip" xml:space="preserve">
+    <value>Tip</value>
+    <comment>Title of a GitHub-flavored Markdown Tip alert callout in What's New release notes</comment>
+  </data>
+  <data name="ScoobeReleaseNotes_Alert_Important" xml:space="preserve">
+    <value>Important</value>
+    <comment>Title of a GitHub-flavored Markdown Important alert callout in What's New release notes</comment>
+  </data>
+  <data name="ScoobeReleaseNotes_Alert_Warning" xml:space="preserve">
+    <value>Warning</value>
+    <comment>Title of a GitHub-flavored Markdown Warning alert callout in What's New release notes</comment>
+  </data>
+  <data name="ScoobeReleaseNotes_Alert_Caution" xml:space="preserve">
+    <value>Caution</value>
+    <comment>Title of a GitHub-flavored Markdown Caution alert callout in What's New release notes</comment>
+  </data>
 </root>
