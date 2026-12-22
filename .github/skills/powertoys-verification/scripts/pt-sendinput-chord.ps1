@@ -7,7 +7,7 @@
 # This SHOULD be a last resort. Prefer Named Events (Invoke-PtSharedEvent) when the module exposes one.
 # Use this only for: (a) explicit hotkey-trigger verification tests, (b) modules without Named Events,
 # (c) UI keystrokes inside an already-foreground window (use Send-KeyToHwnd via PostMessage instead
-# for elevated -> non-elevated AppX, see references/winapp-ui-testing.md).
+# for elevated -> non-elevated AppX, see references/guides/winapp-ui-testing.md).
 
 if (-not ('PtChord' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -21,8 +21,17 @@ if (-not ('PtChord' -as [type])) {
             struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
             [DllImport("user32.dll", SetLastError=true)]
             static extern uint SendInput(uint n, INPUT[] p, int cb);
+            [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
             const uint KEYUP = 0x0002;
-            static INPUT K(ushort vk, bool up) { INPUT i=new INPUT(); i.type=1; i.ki.wVk=vk; i.ki.dwFlags=up?KEYUP:0; return i; }
+            static INPUT K(ushort vk, bool up) {
+                INPUT i=new INPUT(); i.type=1; i.ki.wVk=vk;
+                bool extended = vk == 0x5B || vk == 0x5C || vk == 0xA3 || vk == 0xA5 ||
+                    (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E;
+                i.ki.dwFlags=(up?KEYUP:0) | (extended?1u:0u); return i;
+            }
+            public static uint Key(ushort key, bool up) {
+                return SendInput(1, new INPUT[] { K(key, up) }, Marshal.SizeOf(typeof(INPUT)));
+            }
             public static uint Chord(ushort[] mods, ushort key) {
                 var l=new List<INPUT>();
                 foreach(var m in mods) l.Add(K(m,false));
@@ -46,7 +55,7 @@ if (-not ('PtChord' -as [type])) {
 function Send-PtChord {
     <#
     .SYNOPSIS
-    Inject a hotkey chord. Returns number of inputs Windows accepted (0 = failed; check GetLastError).
+    Inject a chord with configurable dwell. Throws on incomplete input; releases keys in finally.
     .EXAMPLE
     Send-PtChord -Mods 0x5B,0x10 -Key 0x43      # Win+Shift+C (Color Picker)
     Send-PtChord -Mods 0x5B,0x11 -Key 0x52      # Win+Ctrl+R (PowerOcr)
@@ -56,14 +65,81 @@ function Send-PtChord {
     [CmdletBinding()]
     param(
         [uint16[]]$Mods = @(),
-        [Parameter(Mandatory)][uint16]$Key
+        [Parameter(Mandatory)][ValidateRange(1,254)][uint16]$Key,
+        [ValidateRange(0,5000)][int]$KeyDownMilliseconds = 0,
+        [ValidateRange(0,1000)][int]$ModifierDelayMilliseconds = 0,
+        [long]$Hwnd
     )
-    $sent = [PtChord]::Chord($Mods, $Key)
-    if ($sent -eq 0) {
-        $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        throw "SendInput failed (returned 0, GetLastError=$err). Likely caller is at lower integrity than PT runner, or chord is OS-reserved (Win+L, Win+Tab)."
+    if ($PSBoundParameters.ContainsKey('Hwnd')) {
+        Assert-PtForegroundOrAbort -Hwnd $Hwnd
     }
-    return $sent
+    Invoke-PtHeldKeys -Keys @($Mods + $Key) -KeyDownDelayMilliseconds $ModifierDelayMilliseconds -Action {
+        if ($KeyDownMilliseconds) { Start-Sleep -Milliseconds $KeyDownMilliseconds }
+    }
+    return 2 * ($Mods.Count + 1)
+}
+
+function Invoke-PtHeldKeys {
+    <#
+    .SYNOPSIS
+    Hold keys during an observation, then release every injected key even if the action throws.
+    .NOTES
+    The action may change foreground (for example Win+1). Guard the initial HWND, not the result.
+    Already-held keys are rejected so cleanup never releases a key owned by the user/outer scope.
+    ReleaseOrder optionally supplies a permutation of Keys; default is reverse press order.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][ValidateCount(1,16)][uint16[]]$Keys,
+        [Parameter(Mandatory)][scriptblock]$Action,
+        [ValidateRange(0,1000)][int]$KeyDownDelayMilliseconds = 40,
+        [long]$Hwnd,
+        [ValidateCount(1,16)][uint16[]]$ReleaseOrder
+    )
+    if (@($Keys | Select-Object -Unique).Count -ne $Keys.Count -or @($Keys | Where-Object { $_ -lt 1 -or $_ -gt 254 }).Count) {
+        throw 'Keys must be unique virtual-key codes in 1..254.'
+    }
+    if ($PSBoundParameters.ContainsKey('ReleaseOrder')) {
+        if ($ReleaseOrder.Count -ne $Keys.Count -or @($ReleaseOrder | Select-Object -Unique).Count -ne $Keys.Count -or
+            @($ReleaseOrder | Where-Object { $_ -notin $Keys }).Count) {
+            throw 'ReleaseOrder must contain every pressed key exactly once.'
+        }
+        $releaseKeys = @($ReleaseOrder)
+    } else {
+        $releaseKeys = @($Keys)
+        [array]::Reverse($releaseKeys)
+    }
+    foreach ($key in $Keys) {
+        if (([PtChord]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { throw "Key $key is already held; input aborted." }
+    }
+    if ($PSBoundParameters.ContainsKey('Hwnd')) { Assert-PtForegroundOrAbort -Hwnd $Hwnd }
+    $down = [Collections.Generic.List[uint16]]::new()
+    $releaseErrors = [Collections.Generic.List[string]]::new()
+    $originalError = $null
+    try {
+        foreach ($key in $Keys) {
+            if ([PtChord]::Key($key, $false) -ne 1) {
+                throw "SendInput key-down $key failed (Win32=$([Runtime.InteropServices.Marshal]::GetLastWin32Error()))."
+            }
+            $down.Add($key)
+            if ($KeyDownDelayMilliseconds) { Start-Sleep -Milliseconds $KeyDownDelayMilliseconds }
+        }
+        & $Action
+    } catch {
+        $originalError = $_
+        throw
+    } finally {
+        foreach ($key in $releaseKeys) {
+            if ($down.Contains($key) -and [PtChord]::Key($key, $true) -ne 1) { $releaseErrors.Add("Key-up $key failed") }
+        }
+        if ($releaseErrors.Count) {
+            $message = "Input cleanup failed: $($releaseErrors -join '; ')"
+            if ($originalError) {
+                $originalError.Exception.Data['InputCleanupFailure'] = $message
+                [Console]::Error.WriteLine($message)
+            } else { throw $message }
+        }
+    }
 }
 
 function Wait-PtHotkeyAccepted {
@@ -91,4 +167,107 @@ function Wait-PtHotkeyAccepted {
         Start-Sleep -Milliseconds 200
     } while ((Get-Date) -lt $deadline)
     return $null
+}
+
+function Initialize-PtTaskbarNative {
+    if ('PtTaskbarNative' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class PtTaskbarNative {
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO {
+        public uint cbSize; public RECT rcMonitor, rcWork; public uint dwFlags;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT {
+        public int dx, dy; public uint mouseData, dwFlags, time; public UIntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT {
+        public ushort wVk, wScan; public uint dwFlags, time; public UIntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL, wParamH; }
+    [StructLayout(LayoutKind.Explicit)] public struct UNION {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public HARDWAREINPUT hi;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public UNION data; }
+    [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    public static long PointWindow(int x, int y) {
+        var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous==IntPtr.Zero) throw new Win32Exception();
+        try {
+            var hwnd=WindowFromPoint(new POINT { X=x, Y=y });
+            if (hwnd==IntPtr.Zero) throw new InvalidOperationException("No window at the owned pointer target.");
+            var root=GetAncestor(hwnd, 2);
+            if (root==IntPtr.Zero) throw new InvalidOperationException("No root window at the owned pointer target.");
+            return root.ToInt64();
+        } finally {
+            if (SetThreadDpiAwarenessContext(previous)==IntPtr.Zero) throw new Win32Exception();
+        }
+    }
+    public static RECT PrimaryMonitor(long hwnd) {
+        var info=new MONITORINFO(); info.cbSize=(uint)Marshal.SizeOf<MONITORINFO>();
+        var monitor=MonitorFromWindow(new IntPtr(hwnd), 0);
+        if (monitor==IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) throw new Win32Exception();
+        if ((info.dwFlags & 1)==0) throw new InvalidOperationException("Taskbar is not on the primary monitor.");
+        return info.rcMonitor;
+    }
+    public static int NormalizePixel(int coordinate, int origin, int extent) {
+        long offset=(long)coordinate-origin;
+        if (extent<1 || extent>65536 || offset<0 || offset>=extent)
+            throw new ArgumentOutOfRangeException(nameof(coordinate), "Physical pixel is not exactly addressable on this virtual desktop.");
+        // Aim inside the pixel's normalized cell, not at a boundary between pixels.
+        return (int)((offset*65536L+32768L)/extent);
+    }
+    public static bool RightButtonDown() { return (GetAsyncKeyState(2) & 0x8000) != 0; }
+    public static bool LeftButtonDown() { return (GetAsyncKeyState(1) & 0x8000) != 0; }
+    public static uint Mouse(string kind, int x, int y) {
+        if (IntPtr.Size!=8 || Marshal.SizeOf<INPUT>()!=40)
+            throw new PlatformNotSupportedException("Native mouse input requires the 40-byte x64/ARM64 INPUT ABI.");
+        var input=new INPUT();
+        if (kind=="Down" || kind=="Up" || kind=="RightDown" || kind=="RightUp") {
+            input.data.mi.dwFlags=kind=="Down" ? 0x0002u : kind=="Up" ? 0x0004u : kind=="RightDown" ? 0x0008u : 0x0010u;
+            return SendInput(1, new[] {input}, Marshal.SizeOf<INPUT>());
+        }
+        if (kind!="Move") throw new ArgumentException("Unknown mouse operation.");
+        var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous==IntPtr.Zero) throw new Win32Exception();
+        try {
+            int left=GetSystemMetrics(76), top=GetSystemMetrics(77);
+            int width=GetSystemMetrics(78), height=GetSystemMetrics(79);
+            if (width<=1 || height<=1 || x<left || y<top || x>=left+width || y>=top+height)
+                throw new InvalidOperationException("Pointer endpoint is outside the physical virtual desktop.");
+            input.data.mi.dx=NormalizePixel(x, left, width);
+            input.data.mi.dy=NormalizePixel(y, top, height);
+            input.data.mi.dwFlags=0xC001;
+            return SendInput(1, new[] {input}, Marshal.SizeOf<INPUT>());
+        } finally {
+            if (SetThreadDpiAwarenessContext(previous)==IntPtr.Zero) throw new Win32Exception();
+        }
+    }
+}
+'@
+}
+
+function Get-PtTaskbarPointer {
+    $point = [PtDesktop+POINT]::new()
+    if (-not [PtDesktop]::GetCursorPos([ref]$point)) { throw 'Cannot observe physical pointer.' }
+    $point
+}
+
+function Send-PtTaskbarMouse {
+    param([ValidateSet('Move','Down','Up','RightDown','RightUp')][string]$Kind,[int]$X,[int]$Y)
+    Initialize-PtTaskbarNative
+    [PtTaskbarNative]::Mouse($Kind, $X, $Y)
 }
