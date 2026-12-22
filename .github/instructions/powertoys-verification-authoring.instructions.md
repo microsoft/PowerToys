@@ -1,11 +1,11 @@
 ---
-description: 'Authoring format, parser rules, and validation steps for powertoys-verification module profiles and release checklists'
-applyTo: '.github/skills/powertoys-verification/references/modules/*.md, .github/skills/powertoys-verification/references/release-checklist/*.md'
+description: 'Authoring format, script layout, parser rules, and validation steps for powertoys-verification profiles, checklists, and helper scripts'
+applyTo: '.github/skills/powertoys-verification/references/modules/*.md, .github/skills/powertoys-verification/references/release-checklist/*.md, .github/skills/powertoys-verification/scripts/**/*.ps1, .github/skills/powertoys-verification/templates/*.ps1'
 ---
 
-# PowerToys Verification – Module Profile & Checklist Authoring
+# PowerToys Verification – Profile, Checklist & Helper Script Authoring
 
-Guidelines for creating or updating module verification profiles (`references/modules/<module>.md`) and Scenario A release checklists (`references/release-checklist/<module>.md`) for the `powertoys-verification` skill.
+Guidelines for creating or updating module verification profiles (`references/modules/<module>.md`), Scenario A release checklists (`references/release-checklist/<module>.md`), and helper scripts (`scripts/**/*.ps1`, `templates/*.ps1`) in the `powertoys-verification` skill.
 
 ## Naming & Separation of Concerns
 
@@ -91,11 +91,37 @@ Every checklist is LF-normalized (`\r\n` → `\n`) before hashing and parsed str
 - [ ] **[ADMIN: NO]** (PR-UI-LAUNCH) Invoke the real Explorer context menu...
 ```
 
+## Helper Scripts Layout & Authoring Rules (`scripts/**/*.ps1`)
+
+### Directory Placement Contract
+
+| Path | Role | Bootstrap behavior |
+|---|---|---|
+| `scripts/pt-*.ps1` | Dot-sourced helper libraries only (function definitions) | Auto dot-sourced by bootstrap (except `pt-session-diagnose.ps1`); auto-recorded by `Get-PtVerificationInputs` |
+| `scripts/hosts/*.ps1` | Out-of-process infrastructure hosts spawned by a helper (e.g., `clipboard-keeper.ps1` STA pipe server) | Never dot-sourced; launched explicitly as a child process |
+| `scripts/fixtures/*` | Disposable test-target apps / C# fixtures rendered as subjects under test (e.g., `Show-PtDesktopFixture.ps1`, `AlwaysOnTopD3DFixture.cs`) | Never dot-sourced; invoked per test case |
+| `templates/*.ps1` | Parameterized caller-facing run-entry scaffolds (`verification-run.ps1`) | Never dot-sourced; invoked with `&` and mandatory parameters |
+
+Never place an executable script with mandatory `param(...)`, top-level actions, or blocking loops directly in `scripts/` — it breaks bootstrap dot-sourcing.
+
+### When to Add a New `.ps1` vs. Extend an Existing File
+
+- **Do not add or modify skill scripts during a verification run.** Keep run-local drivers in the run workspace and promote reusable helpers only in separately authorized maintenance.
+- **Extend an existing shared helper first** (`pt-file-io.ps1`, `pt-desktop.ps1`, `pt-uia.ps1`, `pt-explorer.ps1`, `pt-clipboard.ps1`, `pt-owned-fixtures.ps1`, `pt-session-safety.ps1`, etc.) when the capability applies to 2+ modules. Reuse existing shared primitives (`Read-PtSharedFileBytes`/`Text`, `Write-PtAtomicText`, `Get-PtReportHash`, `Wait-PtCondition`) instead of duplicating them.
+- **Use strictly one file per module (`scripts/pt-<module>.ps1`)** when a module genuinely needs module-specific state, hardware, UI, or fixture helpers (for example `pt-fancyzones.ps1`, `pt-shortcut-guide.ps1`, `pt-environment-variables.ps1`). Do not split one module across multiple `pt-<module>-*.ps1` files.
+- **Add a new shared `scripts/pt-<capability>.ps1`** only when introducing a distinct cross-module capability that does not cleanly belong to any existing shared helper.
+
+### Skill-Specific Script Invariants
+
+- **Naming & linter discovery:** Name exported functions `Verb-Pt<Noun>` so `scripts/pt-driver-lint.ps1` (`Get-PtHelperSignatures` and `Test-PtDriverScript`) discovers them automatically. Update the helper table in `SKILL.md` whenever adding, renaming, or removing a script.
+- **No import-time side effects:** Keep top-level code in `scripts/pt-*.ps1` to function/constant definitions; defer `Add-Type`, WinForms/UIA assembly loads, and external launches until called.
+- **Observations only, no verdicts:** Return structured observations or restoration receipts — never embed product PASS/FAIL verdicts, silent retries, or unowned process termination (always target exact owned PID/HWND identities).
+
 ## Validation & Registration
 
-Run these checks after creating or editing any module profile or release checklist:
+Run these checks after creating or editing any module profile, release checklist, or helper script:
 
-1. **Parse the checklist with `Import-PtAssertionInventory` and verify counts:**
+1. **Parse edited checklists with `Import-PtAssertionInventory` and verify counts:**
    ```powershell
    $skill = '.github\skills\powertoys-verification'
    . "$skill\scripts\pt-verification-report.ps1"
@@ -106,9 +132,21 @@ Run these checks after creating or editing any module profile or release checkli
        Hash       = $inv.Hash
    }
    ```
-2. **Keep indexes synchronized:**
+2. **Validate edited `.ps1` scripts (AST parse + linter + engine inputs):**
+   ```powershell
+   $skill = '.github\skills\powertoys-verification'
+   . "$skill\scripts\pt-driver-lint.ps1"
+   . "$skill\scripts\pt-verification-report.ps1"
+   Get-ChildItem "$skill\scripts","$skill\templates" -Recurse -File -Filter '*.ps1' | ForEach-Object {
+       $errs = $null; [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs)
+       if ($errs) { throw "Parse error in $($_.Name): $errs" }
+   }
+   @(Get-PtVerificationInputs -Skill $skill -Inputs @()).Count
+   ```
+3. **Keep indexes synchronized:**
    - Update `.github/skills/powertoys-verification/references/release-checklist/index.md` with the exact `Scenarios / required assertions` count.
    - Update the Module profile catalog in `.github/skills/powertoys-verification/references/README.md` when adding or renaming a profile.
-3. **Register brand-new modules in the run template:**
+   - Update the helper catalog in `.github/skills/powertoys-verification/SKILL.md` when adding, renaming, or removing a script.
+4. **Register brand-new modules in the run template:**
    - Add the module key to `$inventoryKey` in `.github/skills/powertoys-verification/templates/verification-run.ps1` (and `$profileKey` if enforcing aligned `ResourcePlan`/`CleanupPlan` wiring).
-4. **Verify relative links and LF line endings:** Ensure every relative Markdown link resolves to an existing file on disk and files use LF line endings.
+5. **Verify relative links and LF line endings:** Ensure every relative Markdown link resolves to an existing file on disk and files use LF line endings.
