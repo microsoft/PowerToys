@@ -6,10 +6,10 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using ComboBox = Microsoft.PowerToys.UITest.Next.ComboBox;
-using TextBox = Microsoft.PowerToys.UITest.Next.TextBox;
+using ComboBox = Microsoft.PowerToys.UITest.ComboBox;
+using TextBox = Microsoft.PowerToys.UITest.TextBox;
 
 namespace Microsoft.GrabAndMove.UITests;
 
@@ -29,6 +29,7 @@ public sealed class GrabAndMoveTests : UITestBase
           "version": "1.0",
           "properties": {
             "modifierKey": { "value": 0 },
+            "oppositeResizeModifier": { "value": 0 },
             "shouldAbsorbAlt": { "value": true },
             "showGeometry": { "value": false },
             "useAltResize": { "value": true },
@@ -66,7 +67,7 @@ public sealed class GrabAndMoveTests : UITestBase
     }
 
     [ClassCleanup]
-    public static void RestoreSettings()
+    public static void RestoreSettings(TestContext context)
     {
         try
         {
@@ -81,14 +82,44 @@ public sealed class GrabAndMoveTests : UITestBase
             finally
             {
                 originalSettings = null;
+                bool restorePointer = hidInput is not null;
                 try
                 {
-                    hidInput?.Dispose();
+                    if (restorePointer)
+                    {
+                        ReleaseFixtureInput();
+                        RecordPointerCleanup(context, "Before HID pointer restoration");
+                        MouseHelper.MoveTo(originalPointer.X, originalPointer.Y);
+                        var restored = WaitHelper.WaitForStable(
+                            MouseHelper.GetMousePosition,
+                            position => position == (originalPointer.X, originalPointer.Y),
+                            timeoutMS: 5_000,
+                            requiredConsecutiveMatches: 3);
+                        RecordPointerCleanup(context, "After HID pointer restoration");
+                        Assert.IsTrue(
+                            restored.Succeeded,
+                            $"The HID backend did not restore the pointer to {originalPointer}; observed={restored.LastObservation}; foreground={WindowControl.GetForegroundWindowInfo()}.");
+                    }
                 }
                 finally
                 {
-                    hidInput = null;
-                    MouseHelper.MoveTo(originalPointer.X, originalPointer.Y);
+                    try
+                    {
+                        hidInput?.Dispose();
+                    }
+                    finally
+                    {
+                        hidInput = null;
+                    }
+                }
+
+                if (restorePointer)
+                {
+                    RecordPointerCleanup(context, "After HID disposal");
+                    Assert.AreEqual(
+                        (originalPointer.X, originalPointer.Y),
+                        MouseHelper.GetMousePosition(),
+                        "Disposing the HID scope must preserve the restored pointer position.");
                 }
             }
         }
@@ -121,13 +152,63 @@ public sealed class GrabAndMoveTests : UITestBase
     [TestMethod]
     public void AltLeftDragMovesWindowToExpectedPosition()
     {
-        DragAndAssert(Key.Alt, resize: false);
+        DragAndAssert(Key.Alt, resize: false, retryUnclaimedMove: true);
     }
 
     [TestMethod]
     public void AltRightDragResizesWindowToExpectedDimensions()
     {
         DragAndAssert(Key.Alt, resize: true);
+    }
+
+    [TestMethod]
+    [DataRow(0, false, false)]
+    [DataRow(0, false, true)]
+    [DataRow(0, true, false)]
+    [DataRow(0, true, true)]
+    [DataRow(1, false, false)]
+    [DataRow(1, false, true)]
+    [DataRow(1, true, false)]
+    [DataRow(1, true, true)]
+    public void SelectedModifierResizesOppositeCornerWithoutMovingAnchor(int selection, bool rightButton, bool resizeModifierFirst)
+    {
+        SelectOppositeResizeModifier(selection);
+        DragAndAssert(Key.Alt, resize: rightButton, oppositeEdgeResize: true, resizeModifierFirst: resizeModifierFirst, resizeModifier: selection == 0 ? Key.Ctrl : Key.Shift);
+    }
+
+    [TestMethod]
+    [DataRow(0, 1)]
+    [DataRow(0, 9)]
+    [DataRow(1, 1)]
+    [DataRow(1, 9)]
+    public void ReleasingResizeModifierDoesNotChangePendingOrActiveResizeMode(int selection, int releaseModifierAtStep)
+    {
+        SelectOppositeResizeModifier(selection);
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true, releaseModifierAtStep: releaseModifierAtStep, resizeModifier: selection == 0 ? Key.Ctrl : Key.Shift);
+    }
+
+    [TestMethod]
+    public void ChangingOppositeResizeModifierHotReloadsAndDisabledPreservesOrdinaryGestures()
+    {
+        var processId = ModuleProcessId();
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true);
+        SelectOppositeResizeModifier(1);
+        WaitForUnacknowledgedReload();
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true, resizeModifier: Key.Shift);
+        DragAndAssert(Key.Alt, resize: true, oppositeEdgeResize: true, resizeModifier: Key.Shift);
+        DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true);
+
+        SelectOppositeResizeModifier(2);
+        WaitForUnacknowledgedReload();
+        foreach (var key in new[] { Key.Ctrl, Key.Shift })
+        {
+            DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true, resizeModifier: key);
+            DragAndAssert(Key.Alt, resize: true, expectedChange: false, oppositeEdgeResize: true, resizeModifier: key);
+        }
+
+        DragAndAssert(Key.Alt, resize: false);
+        DragAndAssert(Key.Alt, resize: true);
+        Assert.AreEqual(processId, ModuleProcessId(), "Changing the opposite-edge modifier must not restart the module.");
     }
 
     [TestMethod]
@@ -185,6 +266,8 @@ public sealed class GrabAndMoveTests : UITestBase
 
         DragAndAssert(Key.LWin, resize: false);
         DragAndAssert(Key.LWin, resize: true);
+        DragAndAssert(Key.LWin, resize: false, oppositeEdgeResize: true);
+        DragAndAssert(Key.LWin, resize: true, oppositeEdgeResize: true, resizeModifierFirst: true);
         DragAndAssert(Key.Alt, resize: false, expectedChange: false);
         DragAndAssert(Key.Alt, resize: true, expectedChange: false);
         Assert.AreEqual(processId, ModuleProcessId(), "Changing the modifier must hot-reload without restarting the module.");
@@ -206,6 +289,8 @@ public sealed class GrabAndMoveTests : UITestBase
         WaitForUnacknowledgedReload();
         DragAndAssert(Key.Alt, resize: false, expectedChange: false);
         DragAndAssert(Key.Alt, resize: true, expectedChange: false);
+        DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true);
+        DragAndAssert(Key.Alt, resize: true, expectedChange: false, oppositeEdgeResize: true);
 
         Step("Removing the application exclusion and verifying the same window works again");
         excluded.SetText(string.Empty);
@@ -240,15 +325,38 @@ public sealed class GrabAndMoveTests : UITestBase
         await CaptureFailureArtifactsBeforeCleanupAsync();
         try
         {
-            MouseHelper.LeftUp();
-            MouseHelper.RightUp();
-            KeyboardHelper.ReleaseKey(Key.Alt);
-            KeyboardHelper.ReleaseKey(Key.LWin);
+            ReleaseFixtureInput();
         }
         finally
         {
             fixture?.Dispose();
             fixture = null;
+        }
+    }
+
+    private static void ReleaseFixtureInput()
+    {
+        MouseHelper.LeftUp();
+        MouseHelper.RightUp();
+        KeyboardHelper.ReleaseKey(Key.Alt);
+        KeyboardHelper.ReleaseKey(Key.LWin);
+        KeyboardHelper.ReleaseKey(Key.Shift);
+        KeyboardHelper.ReleaseKey(Key.Ctrl);
+    }
+
+    private static void RecordPointerCleanup(TestContext context, string phase)
+    {
+        using var process = Process.GetCurrentProcess();
+        var pointer = MouseHelper.GetMousePosition();
+        var state = $"{DateTime.UtcNow:O} {phase}: expected={originalPointer}; actual={pointer}; HID active={hidInput is not null}; " +
+            $"session={process.SessionId}; elevated={ElevationHelper.IsCurrentProcessElevated()}; foreground={WindowControl.GetForegroundWindowInfo()}";
+        context.WriteLine(state);
+        var path = Path.Combine(context.TestResultsDirectory ?? Path.GetTempPath(), "GrabAndMove-pointer-cleanup.txt");
+        bool attach = !File.Exists(path);
+        File.AppendAllText(path, state + Environment.NewLine);
+        if (attach)
+        {
+            context.AddResultFile(path);
         }
     }
 
@@ -359,13 +467,28 @@ public sealed class GrabAndMoveTests : UITestBase
 
     private void SelectModifier(bool useWindowsKey)
     {
-        var text = useWindowsKey ? "Windows key" : "Alt";
-        var modifier = Find<ComboBox>(By.Name("Activation modifier key"));
+        SelectModifierOption("Activation modifier key", useWindowsKey ? "Windows key" : "Alt", "modifierKey", useWindowsKey ? 1 : 0);
+    }
+
+    private void SelectOppositeResizeModifier(int selection)
+    {
+        var text = selection switch
+        {
+            0 => "Ctrl",
+            1 => "Shift",
+            _ => "Disabled",
+        };
+        SelectModifierOption("Opposite-edge resize modifier", text, "oppositeResizeModifier", selection);
+    }
+
+    private void SelectModifierOption(string name, string text, string property, int value)
+    {
+        var modifier = Find<ComboBox>(By.Name(name));
         Step($"Selecting '{text}' through UIA while foreground is {WindowControl.GetForegroundWindowInfo()}");
         modifier.Invoke(msPostAction: 0);
 
         // WinUI exposes the dropdown in a process-owned popup, not the Settings HWND's tree.
-        var settings = Microsoft.PowerToys.UITest.Next.Session.FromProcess(
+        var settings = Microsoft.PowerToys.UITest.Session.FromProcess(
             Session.ProcessId.ToString(CultureInfo.InvariantCulture),
             attributeAs: PowerToysModule.PowerToysSettings);
         var option = WaitHelper.WaitForStable(
@@ -385,13 +508,13 @@ public sealed class GrabAndMoveTests : UITestBase
 
         // Each fresh sample needs two CLI round trips, including on constrained CPUs.
         var selected = WaitHelper.WaitForStable(
-            () => Session.Find<ComboBox>(By.Name("Activation modifier key"), 500).SelectedText,
-            value => string.Equals(value, text, StringComparison.Ordinal),
+            () => Session.Find<ComboBox>(By.Name(name), 500).SelectedText,
+            selectedText => string.Equals(selectedText, text, StringComparison.Ordinal),
             30_000,
             requiredConsecutiveMatches: 3,
             shouldRetryException: ShellMenu.IsTransientElementException);
         Assert.IsTrue(selected.Succeeded, $"The modifier UI did not select '{text}'; last selection='{selected.LastObservation}', stable samples={selected.ConsecutiveMatches}/3, error={selected.LastException}.");
-        WaitForSetting("modifierKey", useWindowsKey ? 1 : 0);
+        WaitForSetting(property, value);
     }
 
     private ToggleSwitch EnableToggle() => Find<ToggleSwitch>(By.Name("Grab And Move"));
@@ -403,30 +526,63 @@ public sealed class GrabAndMoveTests : UITestBase
         fixture.Focus();
     }
 
-    private void DragAndAssert(Key modifier, bool resize, bool expectedChange = true, Action? duringDrag = null)
+    private void DragAndAssert(
+        Key modifier,
+        bool resize,
+        bool expectedChange = true,
+        Action? duringDrag = null,
+        bool retryUnclaimedMove = false,
+        bool oppositeEdgeResize = false,
+        bool resizeModifierFirst = false,
+        int releaseModifierAtStep = 0,
+        Key resizeModifier = Key.Ctrl)
     {
         Assert.IsNotNull(fixture);
         FocusFixture();
         var before = fixture.Bounds;
-        var start = resize
-            ? new Point(before.Right - 60, before.Bottom - 60)
-            : new Point(before.Left + (before.Width / 2), before.Top + (before.Height / 2));
+        var client = fixture.ClientBounds;
+
+        // Repeated shrinking can put the fractional start in the title bar.
+        // A passed-through gesture there would move the window without Grab And Move.
+        var start = oppositeEdgeResize
+            ? new Point(
+                Math.Max(before.Left + (before.Width / 8), client.Left + 1),
+                Math.Max(before.Top + (before.Height / 8), client.Top + 1))
+            : resize
+                ? new Point(before.Right - 60, before.Bottom - 60)
+                : new Point(before.Left + (before.Width / 2), before.Top + (before.Height / 2));
+        Assert.IsTrue(client.Contains(start), $"The gesture must start in the inert client area; start={start}, client={client}, window={before}.");
         var expected = expectedChange
-            ? resize
-                ? new Rectangle(before.X, before.Y, before.Width + DeltaX, before.Height + DeltaY)
-                : new Rectangle(before.X + DeltaX, before.Y + DeltaY, before.Width, before.Height)
+            ? oppositeEdgeResize
+                ? new Rectangle(before.X, before.Y, before.Width - DeltaX, before.Height - DeltaY)
+                : resize
+                    ? new Rectangle(before.X, before.Y, before.Width + DeltaX, before.Height + DeltaY)
+                    : new Rectangle(before.X + DeltaX, before.Y + DeltaY, before.Width, before.Height)
             : before;
-        Step($"{modifier}+{(resize ? "right" : "left")} drag from {start}; before={before}, expected={expected}");
+        Step($"{modifier}+{(oppositeEdgeResize ? $"{resizeModifier}+" : string.Empty)}{(resize ? "right" : "left")} drag from {start}; before={before}, expected={expected}");
         MouseHelper.MoveTo(start.X, start.Y);
         var cursor = WaitHelper.WaitForStable(
             MouseHelper.GetMousePosition,
-            position => position == (start.X, start.Y),
+            position => position == (start.X, start.Y) &&
+                        WindowControl.IsPointOwnedByWindow(fixture.Handle, start.X, start.Y),
             5_000,
             requiredConsecutiveMatches: 3);
-        Assert.IsTrue(cursor.Succeeded, $"The gesture cursor did not settle at {start}: {cursor.LastObservation}.");
+        Assert.IsTrue(cursor.Succeeded, $"The gesture cursor did not settle over fixture {fixture.Handle} at {start}: {cursor.LastObservation}.");
+        var clicksBeforeDrag = fixture.ClientClickCount;
+        bool boundsChanged;
         try
         {
+            if (oppositeEdgeResize && resizeModifierFirst)
+            {
+                SetResizeModifierState(resizeModifier, pressed: true);
+            }
+
             KeyboardHelper.PressKey(modifier);
+            if (oppositeEdgeResize && !resizeModifierFirst)
+            {
+                SetResizeModifierState(resizeModifier, pressed: true);
+            }
+
             if (resize)
             {
                 MouseHelper.RightDown();
@@ -438,6 +594,11 @@ public sealed class GrabAndMoveTests : UITestBase
 
             for (var step = 1; step <= 16; step++)
             {
+                if (oppositeEdgeResize && step == releaseModifierAtStep)
+                {
+                    SetResizeModifierState(resizeModifier, pressed: false);
+                }
+
                 MouseHelper.MoveTo(start.X + (DeltaX * step / 16), start.Y + (DeltaY * step / 16));
                 Thread.Sleep(30);
             }
@@ -449,6 +610,7 @@ public sealed class GrabAndMoveTests : UITestBase
                 requiredConsecutiveMatches: 3);
             Assert.IsTrue(endpoint.Succeeded, $"The gesture cursor did not reach its endpoint: {endpoint.LastObservation}.");
 
+            boundsChanged = fixture.Bounds != before;
             duringDrag?.Invoke();
         }
         finally
@@ -463,11 +625,32 @@ public sealed class GrabAndMoveTests : UITestBase
             }
 
             KeyboardHelper.ReleaseKey(modifier);
+            if (oppositeEdgeResize)
+            {
+                SetResizeModifierState(resizeModifier, pressed: false);
+            }
         }
 
         if (expectedChange)
         {
-            AssertBounds(expected);
+            var result = WaitHelper.WaitForStable(
+                () => fixture.Bounds,
+                bounds =>
+                {
+                    boundsChanged |= bounds != before;
+                    return bounds == expected;
+                },
+                5_000,
+                requiredConsecutiveMatches: 3);
+            if (!result.Succeeded && retryUnclaimedMove && !boundsChanged && fixture.ClientClickCount > clicksBeforeDrag)
+            {
+                // The fixture received the button press and never moved: the module did not capture this gesture.
+                Step("The first drag reached the fixture as a client click without moving it; re-establishing focus and retrying once.");
+                DragAndAssert(modifier, resize);
+                return;
+            }
+
+            Assert.IsTrue(result.Succeeded, $"Expected exact physical bounds {expected}; last bounds={result.LastObservation}. {ForegroundDiagnostic()}");
         }
         else
         {
@@ -481,10 +664,25 @@ public sealed class GrabAndMoveTests : UITestBase
         }
     }
 
-    private void AssertBounds(Rectangle expected)
+    private static void SetResizeModifierState(Key key, bool pressed)
     {
-        var result = WaitHelper.WaitForStable(() => fixture!.Bounds, bounds => bounds == expected, 5_000, requiredConsecutiveMatches: 3);
-        Assert.IsTrue(result.Succeeded, $"Expected exact physical bounds {expected}; last bounds={result.LastObservation}. {ForegroundDiagnostic()}");
+        if (pressed)
+        {
+            KeyboardHelper.PressKey(key);
+        }
+        else
+        {
+            KeyboardHelper.ReleaseKey(key);
+        }
+
+        // HID keyboard and mouse reports are delivered independently. Submitting a
+        // keyboard report doesn't mean its key state is visible to the mouse hook yet.
+        var observed = WaitHelper.WaitForStable(
+            () => KeyboardHelper.IsKeyDown(key),
+            down => down == pressed,
+            5_000,
+            requiredConsecutiveMatches: 3);
+        Assert.IsTrue(observed.Succeeded, $"The resize modifier {key} did not become pressed={pressed}; last observed={observed.LastObservation}.");
     }
 
     private void Step(string message) => TestContext.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] {message}");

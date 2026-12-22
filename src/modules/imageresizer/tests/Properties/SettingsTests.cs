@@ -463,7 +463,7 @@ namespace ImageResizer.Properties
             Assert.AreEqual("{0}_old", settings.FileNameFormat);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(1)]
         [DataRow(2)]
@@ -505,7 +505,7 @@ namespace ImageResizer.Properties
             Assert.AreEqual(result, string.Empty);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(101)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsErrorWhenOutOfRange(int value)
@@ -522,7 +522,7 @@ namespace ImageResizer.Properties
                 result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(100)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsEmptyWhenInRange(int value)

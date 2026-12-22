@@ -175,7 +175,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(96, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(ResizeFit.Fit)]
         [DataRow(ResizeFit.Fill)]
         public void GetPixelHeightUsesWidthWhenScaleByPercent(ResizeFit fit)
@@ -287,7 +287,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(50, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(ResizeUnit.Centimeter, 10.0, 5.0, 96.0, 377.9527559055, 188.9763779528)]
         [DataRow(ResizeUnit.Centimeter, 10.0, 5.0, 120.0, 472.4409448819, 236.2204724409)]
         [DataRow(ResizeUnit.Inch, 4.0, 3.0, 96.0, 384.0, 288.0)]
@@ -315,7 +315,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(expectedHeight, size.GetPixelHeight(800, dpi), 1e-9);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(96.0)]
         [DataRow(120.0)]
         public void ConvertToPixelsUsesWidthForPercentFitAtDeclaredDpi(double dpi)
@@ -333,7 +333,7 @@ namespace ImageResizer.Models
             Assert.AreEqual(400.0, size.GetPixelHeight(800, dpi), 1e-9);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(ResizeFit.Fill, ResizeUnit.Centimeter)]
         [DataRow(ResizeFit.Fill, ResizeUnit.Inch)]
         [DataRow(ResizeFit.Fill, ResizeUnit.Pixel)]
@@ -355,7 +355,7 @@ namespace ImageResizer.Models
             Assert.IsTrue(size.ShowHeight);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(ResizeFit.Fill, ResizeUnit.Percent)]
         [DataRow(ResizeFit.Fit, ResizeUnit.Percent)]
         public void HeightNotVisible(ResizeFit fit, ResizeUnit unit)

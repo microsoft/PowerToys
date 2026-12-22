@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.KeyboardManager.UITests;
@@ -16,7 +16,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
     private const int B = 0x42;
     private const int D = 0x44;
     private const int E = 0x45;
-    private const int F = 0x46;
+    private const int F12 = 0x7B;
     private const int Q = 0x51;
     private const int U = 0x55;
     private const int V = 0x56;
@@ -25,6 +25,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
     private const int LeftAlt = 0xA4;
     private const int LeftWindows = 0x5B;
     private const int Tab = 0x09;
+    private const Key ShellNeutralKey = (Key)0xFF;
 
     private static KeyboardInputFixtureLock? inputFixtureLock;
     private static int profileGeneration;
@@ -48,7 +49,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
     [TestCleanup]
     public Task CleanupTest() => CleanupKeyboardManagerTestAsync();
 
-    [TestMethod("KeyboardManager.Remapping.SingleKey")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.SingleKey")]
     [TestCategory("Keyboard Manager")]
     [DataRow("A", A, "B", B)]
     [DataRow("Left Ctrl", LeftControl, "A", A)]
@@ -84,6 +85,10 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
             Assert.IsTrue(
                 WaitForKeyState(targetKey, expected: true, timeoutMS: 1_000),
                 $"{targetName} was not held while {sourceName} remained down.");
+            if (targetKey == LeftWindows)
+            {
+                SuppressBareWindowsKeyShellAction($"{sourceName} to {targetName}");
+            }
         }
         finally
         {
@@ -113,7 +118,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         }
     }
 
-    [TestMethod("KeyboardManager.Remapping.Disable")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.Disable")]
     [TestCategory("Keyboard Manager")]
     [DataRow("A", A)]
     [DataRow("Left Win", LeftWindows)]
@@ -151,7 +156,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
             "A disabled Windows key opened a Shell surface or moved foreground.");
     }
 
-    [TestMethod("KeyboardManager.Remapping.KeyToShortcut")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.KeyToShortcut")]
     [TestCategory("Keyboard Manager")]
     [DataRow("A", A, "Ctrl+V", LeftControl, V)]
     [DataRow("B", B, "Win+A", LeftWindows, A)]
@@ -213,7 +218,8 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         }
     }
 
-    [TestMethod("KeyboardManager.Remapping.ShortcutToShortcut")]
+    // Win+F opens Feedback Hub and can leave a sign-in dialog blocking subsequent suites.
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.ShortcutToShortcut")]
     [TestCategory("Keyboard Manager")]
     [DataRow("Ctrl+A to Ctrl+V", LeftControl, A, LeftControl, V, false)]
     [DataRow("Ctrl+A to Ctrl+V, modifier first", LeftControl, A, LeftControl, V, true)]
@@ -221,8 +227,8 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
     [DataRow("Win+A to Ctrl+V, modifier first", LeftWindows, A, LeftControl, V, true)]
     [DataRow("Ctrl+V to Win+A", LeftControl, V, LeftWindows, A, false)]
     [DataRow("Ctrl+V to Win+A, modifier first", LeftControl, V, LeftWindows, A, true)]
-    [DataRow("Win+A to Win+F", LeftWindows, A, LeftWindows, F, false)]
-    [DataRow("Win+A to Win+F, modifier first", LeftWindows, A, LeftWindows, F, true)]
+    [DataRow("Win+A to Win+F12", LeftWindows, A, LeftWindows, F12, false)]
+    [DataRow("Win+A to Win+F12, modifier first", LeftWindows, A, LeftWindows, F12, true)]
     public void ShortcutToShortcutReleasesTargetsForEitherSourceReleaseOrder(
         string scenario,
         int sourceModifier,
@@ -296,7 +302,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         }
     }
 
-    [TestMethod("KeyboardManager.Remapping.ShortcutToKey")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.ShortcutToKey")]
     [TestCategory("Keyboard Manager")]
     [DataRow("Ctrl+A to B", LeftControl, A, B, false)]
     [DataRow("Ctrl+A to B, modifier first", LeftControl, A, B, true)]
@@ -332,6 +338,10 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
                     timeoutMS: 3_000,
                     new ExpectedKeyboardEvent(targetKey, true)),
                 $"{scenario} did not generate its target key. Events: {recorder.DescribeGeneratedEvents()}.");
+            if (targetKey == LeftWindows)
+            {
+                SuppressBareWindowsKeyShellAction(scenario);
+            }
         });
 
         Assert.IsTrue(
@@ -349,7 +359,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         }
     }
 
-    [TestMethod("KeyboardManager.Remapping.AppSpecific")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.AppSpecific")]
     [TestCategory("Keyboard Manager")]
     [DataRow(true)]
     [DataRow(false)]
@@ -396,7 +406,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         Assert.AreEqual(matchingTarget ? "b" : string.Empty, input.Text, "The app-specific remap produced the wrong Notepad file content.");
     }
 
-    [TestMethod("KeyboardManager.Remapping.HeldModifierSwitch")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.HeldModifierSwitch")]
     [TestCategory("Keyboard Manager")]
     [DataRow("Ctrl", LeftControl)]
     [DataRow("Win", LeftWindows)]
@@ -471,7 +481,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         }
     }
 
-    [TestMethod("KeyboardManager.Remapping.AltTabTarget")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.AltTabTarget")]
     [TestCategory("Keyboard Manager")]
     public void AltTabTargetChangesForegroundAndReleasesModifier()
     {
@@ -504,7 +514,7 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         Assert.IsTrue(WaitForKeyState(LeftAlt, expected: false, timeoutMS: 1_000), "Alt remained down after Alt+Tab.");
     }
 
-    [TestMethod("KeyboardManager.Remapping.AltF4Target")]
+    [TestMethod(DisplayName = "KeyboardManager.Remapping.AltF4Target")]
     [TestCategory("Keyboard Manager")]
     public void AltF4TargetClosesNotepadAndReleasesModifier()
     {
@@ -648,13 +658,39 @@ public sealed class KeyboardManagerRemappingTests : KeyboardManagerTestBase
         return KeyboardHelper.IsKeyDown(ToKey(virtualKey)) == expected;
     }
 
+    private static void SuppressBareWindowsKeyShellAction(string scenario)
+    {
+        Assert.IsTrue(
+            WaitForKeyState(LeftWindows, expected: true, timeoutMS: 1_000),
+            $"{scenario}: the Windows target was not held before shell-neutral input.");
+
+        // KBM uses this inert key to prevent a bare Windows-key release from opening Start.
+        KeyboardHelper.SendKey(ShellNeutralKey);
+        Assert.IsTrue(
+            WaitForKeyState(LeftWindows, expected: true, timeoutMS: 1_000),
+            $"{scenario}: the Windows target was released before its source after shell-neutral input.");
+    }
+
     private static void DismissShellAndRefocus(NotepadInputWindow input, string scenario)
     {
-        KeyboardHelper.SendKey(Key.Esc);
-        if (!input.FocusInput(timeoutMS: 5_000))
-        {
-            Console.WriteLine($"{scenario}: Shell dismissal succeeded, but the disposable input fixture did not regain foreground.");
-        }
+        var result = WaitHelper.WaitForStable(
+            observe: WindowControl.GetForegroundWindowInfo,
+            isMatch: foreground => foreground.Hwnd == input.Handle,
+            recover: foreground =>
+            {
+                if (foreground.ProcessName is "SearchHost" or "StartMenuExperienceHost" or "ShellExperienceHost")
+                {
+                    KeyboardHelper.SendKey(Key.Esc);
+                }
+
+                input.FocusInput(timeoutMS: 1_000);
+            },
+            timeoutMS: 10_000,
+            pollIntervalMS: 250,
+            requiredConsecutiveMatches: 3);
+        Assert.IsTrue(
+            result.Succeeded,
+            $"{scenario}: the input fixture did not regain stable foreground after Windows-key input. Last foreground: {result.LastObservation}.");
     }
 
     private static void SendHeldAction(int action) => KeyboardHelper.SendKey(ToKey(action));

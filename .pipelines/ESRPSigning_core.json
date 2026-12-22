@@ -248,10 +248,10 @@
             "PowerToys.WorkspacesLauncher.exe",
             "PowerToys.WorkspacesCLI.exe",
             "PowerToys.WorkspacesWindowArranger.exe",
-            "PowerToys.WorkspacesEditor.exe",
-            "PowerToys.WorkspacesEditor.dll",
-            "PowerToys.WorkspacesLauncherUI.exe",
-            "PowerToys.WorkspacesLauncherUI.dll",
+            "WinUI3Apps\\PowerToys.WorkspacesEditor.exe",
+            "WinUI3Apps\\PowerToys.WorkspacesEditor.dll",
+            "WinUI3Apps\\PowerToys.WorkspacesLauncherUI.exe",
+            "WinUI3Apps\\PowerToys.WorkspacesLauncherUI.dll",
             "PowerToys.WorkspacesModuleInterface.dll",
             "PowerToys.WorkspacesCsharpLibrary.dll",
 
@@ -295,7 +295,9 @@
             "PowerToys.DSC.dll",
             "PowerToys.DSC.exe",
 
-            "PowerToysSparse.msix"
+            "PowerToysSparse.msix",
+            "SparsePackages\\EnvironmentVariables.msix",
+            "SparsePackages\\Hosts.msix"
           ],
             "SigningInfo": {
                 "Operations": [
@@ -413,6 +415,7 @@
                 "WinUI3Apps\\Google.Apis.Core.dll",
                 "WinUI3Apps\\Google.GenAI.dll",
                 "WinUI3Apps\\YamlDotNet.dll",
+                "WinUI3Apps\\DesktopFlyouts.WinUI.dll",
 
                 "Microsoft.ML.OnnxRuntime.dll",
 

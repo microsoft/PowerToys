@@ -106,22 +106,11 @@ namespace Shared
 {
     namespace Trace
     {
-        ETWTrace::ETWTrace()
-        {
-            GUID id;
-            if (SUCCEEDED(CLSIDFromString(PowerToysProviderGUID, &id)))
-            {
-                m_providerGUID = id;
-            }
-
-            fs::path outputFolder = get_root_save_folder_location();
-            m_etwFolder = (outputFolder / c_etwFolderName);
-        }
+        ETWTrace::ETWTrace() = default;
 
         ETWTrace::ETWTrace(const std::wstring& etlFileNameOverride) :
-            ETWTrace()
+            m_etlFileNameOverride(etlFileNameOverride)
         {
-            m_etlFileNameOverride = etlFileNameOverride;
         }
 
         ETWTrace::~ETWTrace()
@@ -248,6 +237,20 @@ namespace Shared
             if (!isViewDataDiagnosticEnabled())
             {
                 return;
+            }
+
+            // Defer COM/Shell/filesystem work out of the constructor (which runs under
+            // the loader lock for global static instances in shell-extension DLLs).
+            if (m_etwFolder.empty())
+            {
+                GUID id{};
+                if (SUCCEEDED(CLSIDFromString(PowerToysProviderGUID, &id)))
+                {
+                    m_providerGUID = id;
+                }
+
+                fs::path outputFolder = get_root_save_folder_location();
+                m_etwFolder = (outputFolder / c_etwFolderName);
             }
 
             CreateEtwFolderIfNeeded();

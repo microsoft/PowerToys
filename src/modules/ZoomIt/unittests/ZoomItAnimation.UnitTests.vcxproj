@@ -37,6 +37,7 @@
     <ClCompile Include="DictationFinalizationTests.cpp" />
     <ClCompile Include="PasteChaperoneTests.cpp" />
     <ClCompile Include="DemoTypeClipboardTests.cpp" />
+    <ClCompile Include="RegistryTests.cpp" />
     <ClCompile Include="WhisperLanguageTests.cpp" />
     <ClCompile Include="..\ZoomIt\third_party\whisper\whisper.cpp">
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
@@ -80,5 +81,5 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="..\..\..\..\packages\robmikh.common.0.0.23-beta\build\native\robmikh.common.targets" />
-  <Import Project="..\..\..\..\packages\Microsoft.Windows.ImplementationLibrary.1.0.231216.1\build\native\Microsoft.Windows.ImplementationLibrary.targets" />
+  <Import Project="..\..\..\..\packages\Microsoft.Windows.ImplementationLibrary.1.0.260126.7\build\native\Microsoft.Windows.ImplementationLibrary.targets" />
 </Project>

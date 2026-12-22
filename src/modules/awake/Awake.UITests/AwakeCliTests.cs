@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 using System.Drawing;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Forms = System.Windows.Forms;
 
@@ -37,7 +37,7 @@ public sealed class AwakeCliTests : UITestBase
         snapshot = AwakeUi.PreserveSettings();
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreSettings() => AwakeUi.RestoreSettings(snapshot);
 
     [TestInitialize]

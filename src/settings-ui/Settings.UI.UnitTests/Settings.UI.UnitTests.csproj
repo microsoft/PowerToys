@@ -20,12 +20,19 @@
   <ItemGroup>
     <PackageReference Include="Moq" />
     <PackageReference Include="MSTest" />
+    <!-- Test-only: verifies wire compatibility with Mouse Without Borders' StreamJsonRpc server. -->
+    <PackageReference Include="StreamJsonRpc" />
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\QuickAccess.UI\Services\QuickAccessFlyoutState.cs" Link="QuickAccess\QuickAccessFlyoutState.cs" />
+    <Compile Include="..\QuickAccess.UI\QuickAccessLaunchContext.cs" Link="QuickAccess\QuickAccessLaunchContext.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Settings.UI.Library\Settings.UI.Library.csproj" />
-    <ProjectReference Include="..\Settings.UI\PowerToys.Settings.csproj" />
+    <ProjectReference Include="..\Settings.UI\PowerToys.Settings.csproj" Aliases="global,SettingsApp" />
     <ProjectReference Include="..\Settings.UI.Cli\PowerToys.Settings.Cli.csproj" />
   </ItemGroup>
 </Project>

@@ -109,33 +109,14 @@ public class BasicTests
     [TestMethod]
     public void NetworkConnectionPropertiesTest()
     {
-        // Test that network connection properties can be accessed without throwing exceptions
-        try
+        var connections = NetworkConnectionProperties.GetList();
+        Assert.IsNotNull(connections);
+        if (connections.Count > 0)
         {
-            var networkPropertiesList = NetworkConnectionProperties.GetList();
-
-            // If we have network connections, test accessing their properties
-            if (networkPropertiesList.Count > 0)
-            {
-                var networkProperties = networkPropertiesList[0];
-
-                // Access properties (these used to be methods)
-                var ipv4 = networkProperties.IPv4;
-                var ipv6 = networkProperties.IPv6Primary;
-                var macAddress = networkProperties.PhysicalAddress;
-
-                // Test passes if no exceptions are thrown
-                Assert.IsTrue(true);
-            }
-            else
-            {
-                // If no network connections, test still passes
-                Assert.IsTrue(true);
-            }
-        }
-        catch
-        {
-            Assert.Fail("Network properties should not throw exceptions");
+            var connection = connections[0];
+            _ = connection.IPv4;
+            _ = connection.IPv6Primary;
+            _ = connection.PhysicalAddress;
         }
     }
 }

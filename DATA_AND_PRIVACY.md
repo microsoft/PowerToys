@@ -50,6 +50,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.Repair_Cancel | Triggered when a PowerToys repair operation is cancelled by the user before completion. |
 | Microsoft.PowerToys.Repair_Fail | Triggered when the PowerToys repair operation fails to complete successfully due to an error. |
 | Microsoft.PowerToys.Runner_Launch | Indicates when the PowerToys Runner is launched. |
+| Microsoft.PowerToys.Runner_ModuleStateSnapshot | Logs all known modules' resolved enabled states once at startup, when diagnostic data is enabled. Includes PowerToys `Version`, `SchemaVersion` (1), and `ModuleStates` (a JSON object keyed by built-in module identifiers with `true`/`false` values). Startup resolution reflects saved preferences, native/OS defaults for missing preferences, and policy overrides. Does not reflect runtime module load or initialization failures, intentional invocation, or successful child-process launch, and does not include user-defined settings keys or configuration contents. |
 | Microsoft.PowerToys.ScoobeStartedEvent | Triggered when SCOOBE (Secondary Out-of-box experience) starts. |
 | Microsoft.PowerToys.Settings_CLICommand | Triggered when the Settings CLI is invoked, logging only a fixed command category and success status. Module names, settings values, and other arguments are not collected. |
 | Microsoft.PowerToys.SettingsBootEvent | Triggered when PowerToys settings are initialized at startup. |
@@ -144,7 +145,8 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.CmdPal_BeginInvoke | Triggered when the Command Palette is launched by the user. |
 | Microsoft.PowerToys.CmdPal_ColdLaunch | Occurs when Command Palette starts for the first time (cold start). |
 | Microsoft.PowerToys.CmdPal_DockConfiguration | Tracks dock configuration at startup including whether the dock is enabled, dock side (top, bottom, left, or right), and the list of extension commands pinned to the start, center, and end sections of the dock. |
-| Microsoft.PowerToys.CmdPal_ExtensionInvoked | Tracks extension usage including extension ID, command details, success status, and execution time. |
+| Microsoft.PowerToys.CmdPal_ExtensionInvoked | Tracks command and page invocations by provider ID, with command details, success status, and execution time. Commands from the current installed-app catalog use `AllApps` when no provider is known. Other unattributed commands use `unknown`. |
+| Microsoft.PowerToys.CmdPal_Heartbeat | Records process health and performance metrics when built-in extensions load, external extensions load, and every 30 minutes. Includes the trigger, process uptime, loaded extension count, working set size, private memory size, and managed heap size. |
 | Microsoft.PowerToys.CmdPal_OpenPage | Triggered when a page is opened within the Command Palette, tracking navigation depth. |
 | Microsoft.PowerToys.CmdPal_OpenUri | Occurs when a URI is opened through the Command Palette, including whether it's a web URL. |
 | Microsoft.PowerToys.CmdPal_ReactivateInstance | Triggered when an existing Command Palette instance is reactivated. |
@@ -219,7 +221,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.FileLocksmith_InvokedRet | Triggered when File Locksmith invocation returns a result. |
 | Microsoft.PowerToys.FileLocksmith_QueryContextMenuError | Occurs when there is an error querying the context menu for File Locksmith. |
 | Microsoft.PowerToys.FileLocksmith_ServicingWindowInitialization | Records the HRESULT result of initializing the servicing window for the packaged File Locksmith context-menu surrogate. |
-| Microsoft.PowerToys.FileLocksmith_CLICommand | Triggered when a File Locksmith CLI command is executed, logging the operation mode (query, kill, query-wait, query-json, or help) and success status. |
+| Microsoft.PowerToys.FileLocksmith_CLICommand | Triggered when a File Locksmith CLI command is executed, logging the operation mode (query, kill, query-wait, query-json, help, version, or unknown) and success status. |
 
 ### FileExplorerAddOns
 

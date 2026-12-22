@@ -198,7 +198,7 @@ public class SettingsServiceTests
         Assert.AreEqual(AltNumberShortcutBehavior.Select, settings.ListItemAltNumberBehavior);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(-1, 0, 0, 1)]
     [DataRow(100, 100, 99, 10)]
     public void QuickAccessLimits_OutOfRangePersistedValuesAreClamped(

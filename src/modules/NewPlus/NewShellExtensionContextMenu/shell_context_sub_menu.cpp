@@ -16,20 +16,29 @@ shell_context_sub_menu::shell_context_sub_menu(const ComPtr<IUnknown> site_of_fo
     // Determine the New+ Template folder location
     const std::filesystem::path root = utilities::get_new_template_folder_location();
 
-    // Create the New+ Template folder location if it doesn't exist (very rare scenario)
-    utilities::create_folder_if_not_exist(root);
-
-    // Scan the folder for any files and folders (the templates)
+    // Scan (or reuse cached scan of) the folder for any files and folders (the templates),
+    // creating the folder only if it does not yet exist.
     // The menu items share ownership of their template, so the folder itself isn't needed past this constructor
     template_folder templates(root);
-    templates.rescan_template_folder();
+    templates.rescan_template_folder(true);
+
+    // Snapshot display settings and GPO policy once per menu open instead of per template item
+    const bool show_extension = !utilities::get_newplus_setting_hide_extension();
+    const bool show_starting_digits = !utilities::get_newplus_setting_hide_starting_digits();
+    const bool resolve_variables = utilities::get_newplus_setting_resolve_variables();
 
     // Add template items to context menu
     const auto number_of_templates = templates.list_of_templates.size();
-    int index = 0;
-    for (int i = 0; i < number_of_templates; i++)
+    explorer_menu_item_commands.reserve(number_of_templates + 2);
+    for (size_t i = 0; i < number_of_templates; ++i)
     {
-        explorer_menu_item_commands.push_back(Make<shell_context_sub_menu_item>(templates.get_template_item(i), site_of_folder, mouse_position_at_time_of_invoke));
+        explorer_menu_item_commands.push_back(Make<shell_context_sub_menu_item>(
+            templates.get_template_item(i),
+            site_of_folder,
+            mouse_position_at_time_of_invoke,
+            show_extension,
+            show_starting_digits,
+            resolve_variables));
     }
 
     // Add separator to context menu

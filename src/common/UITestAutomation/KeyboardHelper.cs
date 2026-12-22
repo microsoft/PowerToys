@@ -1,475 +1,367 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
+using FormsSendKeys = System.Windows.Forms.SendKeys;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>Virtual-key constants used by <see cref="KeyboardHelper"/>.</summary>
+public enum Key : byte
 {
+    Ctrl = 0x11,
+    LCtrl = 0xA2,
+    RCtrl = 0xA3,
+    Shift = 0x10,
+    LShift = 0xA0,
+    Alt = 0x12,
+    LWin = 0x5B,
+    Tab = 0x09,
+    Esc = 0x1B,
+    Enter = 0x0D,
+    Space = 0x20,
+    Backspace = 0x08,
+    Delete = 0x2E,
+    Insert = 0x2D,
+    Home = 0x24,
+    End = 0x23,
+    PageUp = 0x21,
+    PageDown = 0x22,
+    Left = 0x25,
+    Up = 0x26,
+    Right = 0x27,
+    Down = 0x28,
+
+    A = 0x41,
+    B = 0x42,
+    C = 0x43,
+    D = 0x44,
+    E = 0x45,
+    F = 0x46,
+    G = 0x47,
+    H = 0x48,
+    I = 0x49,
+    J = 0x4A,
+    K = 0x4B,
+    L = 0x4C,
+    M = 0x4D,
+    N = 0x4E,
+    O = 0x4F,
+    P = 0x50,
+    Q = 0x51,
+    R = 0x52,
+    S = 0x53,
+    T = 0x54,
+    U = 0x55,
+    V = 0x56,
+    W = 0x57,
+    X = 0x58,
+    Y = 0x59,
+    Z = 0x5A,
+
+    Num0 = 0x30,
+    Num1 = 0x31,
+    Num2 = 0x32,
+    Num3 = 0x33,
+    Num4 = 0x34,
+    Num5 = 0x35,
+    Num6 = 0x36,
+    Num7 = 0x37,
+    Num8 = 0x38,
+    Num9 = 0x39,
+
+    F1 = 0x70,
+    F2 = 0x71,
+    F3 = 0x72,
+    F4 = 0x73,
+    F5 = 0x74,
+    F6 = 0x75,
+    F7 = 0x76,
+    F8 = 0x77,
+    F9 = 0x78,
+    F10 = 0x79,
+    F11 = 0x7A,
+    F12 = 0x7B,
+    OemPeriod = 0xBE,
+}
+
+/// <summary>
+/// Global keyboard input. <see cref="SendKeys"/> uses the same hybrid strategy as the legacy harness because pure
+/// <c>keybd_event</c> injection doesn't reliably trigger <c>RegisterHotKey</c>-registered global
+/// hotkeys for the PowerToys runner: hold LWIN down via <c>keybd_event</c>, then send the
+/// remaining chord via <see cref="System.Windows.Forms.SendKeys.SendWait"/> which uses
+/// SendInput with proper modifier tracking, then release LWIN.
+/// An explicit <see cref="UmdfHidInput"/> scope routes these helpers through the virtual HID device instead.
+/// </summary>
+public static class KeyboardHelper
+{
+    [DllImport("user32.dll", SetLastError = true)]
+#pragma warning disable SA1300 // win32 API name
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+#pragma warning restore SA1300
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+#pragma warning disable SA1310 // Field names should not contain underscore - Win32 constant names
+    private const uint KEYEVENTF_KEYUP = 0x2;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x1;
+#pragma warning restore SA1310
+
     /// <summary>
-    /// Represents keyboard keys.
+    /// Press all keys in order, then release them in reverse order. The default backend uses a
+    /// single <c>SendInput</c> batch; UMDF input sends the corresponding HID report transitions.
     /// </summary>
-    public enum Key
+    public static void SendChord(params Key[] keys)
     {
-        Ctrl,
-        LCtrl,
-        RCtrl,
-        Alt,
-        Shift,
-        Tab,
-        Esc,
-        Enter,
-        Win,
-        A,
-        B,
-        C,
-        D,
-        E,
-        F,
-        G,
-        H,
-        I,
-        J,
-        K,
-        L,
-        M,
-        N,
-        O,
-        P,
-        Q,
-        R,
-        S,
-        T,
-        U,
-        V,
-        W,
-        X,
-        Y,
-        Z,
-        Num0,
-        Num1,
-        Num2,
-        Num3,
-        Num4,
-        Num5,
-        Num6,
-        Num7,
-        Num8,
-        Num9,
-        F1,
-        F2,
-        F3,
-        F4,
-        F5,
-        F6,
-        F7,
-        F8,
-        F9,
-        F10,
-        F11,
-        F12,
-        Space,
-        Backspace,
-        Delete,
-        Insert,
-        Home,
-        End,
-        PageUp,
-        PageDown,
-        Up,
-        Down,
-        Left,
-        Right,
-        Other,
+        var inputs = CreateChordInputPlan(keys);
+        if (UmdfHidInput.Active is { } hid)
+        {
+            hid.SendKeys(keys);
+            return;
+        }
+
+        // Queue the complete chord atomically. Releasing a SendKeys modifier after the module
+        // starts its own Ctrl+V can otherwise turn the product's paste into a literal 'v'.
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        if (sent != inputs.Length)
+        {
+            var error = Marshal.GetLastWin32Error();
+            foreach (var key in keys.Reverse())
+            {
+                ReleaseKey(key);
+            }
+
+            throw new Win32Exception(error, $"Only {sent} of {inputs.Length} keyboard events were injected.");
+        }
+    }
+
+    internal static Input[] CreateChordInputPlan(params Key[] keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentOutOfRangeException.ThrowIfZero(keys.Length);
+        var inputs = new Input[keys.Length * 2];
+        for (var index = 0; index < keys.Length; index++)
+        {
+            inputs[index] = CreateInput(keys[index], keyUp: false);
+            inputs[keys.Length + index] = CreateInput(keys[keys.Length - index - 1], keyUp: true);
+        }
+
+        return inputs;
     }
 
     /// <summary>
-    /// Provides methods for simulating keyboard input.
-    /// </summary>
-    internal static class KeyboardHelper
+    /// Send a chord of keys. LWIN and side-specific Ctrl keys are held via <c>keybd_event</c> while
+    /// the remaining keys are sent via <see cref="FormsSendKeys.SendWait"/>. Otherwise everything
+    /// goes through SendKeys.SendWait (the modifier-aware Windows path).
+    /// </summary>
+    public static void SendKeys(params Key[] keys)
     {
-        [DllImport("user32.dll")]
-#pragma warning disable SA1300 // Element should begin with upper-case letter
-        private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-#pragma warning restore SA1300 // Element should begin with upper-case letter
-
-#pragma warning disable SA1310 // Field names should not contain underscore
-        private const byte VK_LWIN = 0x5B;
-        private const uint KEYEVENTF_KEYDOWN = 0x0000;
-        private const uint KEYEVENTF_KEYUP = 0x0002;
-#pragma warning restore SA1310 // Field names should not contain underscore
-
-        /// <summary>
-        /// Sends a combination of keys.
-        /// </summary>
-        /// <param name="keys">The keys to send.</param>
-        public static void SendKeys(params Key[] keys)
+        var (chord, heldKeys) = CreateChordPlan(keys);
+        if (UmdfHidInput.Active is { } hid)
         {
-            string keysToSend = string.Join(string.Empty, keys.Select(TranslateKey));
-            SendWinKeyCombination(keysToSend);
+            hid.SendKeys(keys);
+            return;
         }
 
-        public static void PressKey(Key key)
+        foreach (var key in heldKeys)
         {
-            PressVirtualKey(TranslateKeyHex(key));
+            PressKey(key);
         }
 
-        public static void ReleaseKey(Key key)
+        try
         {
-            ReleaseVirtualKey(TranslateKeyHex(key));
-        }
-
-        public static void SendKey(Key key)
-        {
-            PressVirtualKey(TranslateKeyHex(key));
-            ReleaseVirtualKey(TranslateKeyHex(key));
-        }
-
-        /// <summary>
-        /// Translates a key to its corresponding SendKeys representation.
-        /// </summary>
-        /// <param name="key">The key to translate.</param>
-        /// <returns>The SendKeys representation of the key.</returns>
-        private static string TranslateKey(Key key)
-        {
-            switch (key)
+            if (chord.Length > 0)
             {
-                case Key.Ctrl:
-                    return "^";
+                FormsSendKeys.SendWait(chord);
+            }
+            else if (heldKeys.Count > 0)
+            {
+                Thread.Sleep(20);
+            }
+        }
+        finally
+        {
+            for (var index = heldKeys.Count - 1; index >= 0; index--)
+            {
+                ReleaseKey(heldKeys[index]);
+            }
+        }
+    }
+
+    internal static (string Chord, IReadOnlyList<Key> HeldKeys) CreateChordPlan(params Key[] keys)
+    {
+        if (keys.Contains(Key.OemPeriod))
+        {
+            throw new NotSupportedException($"Use {nameof(SendKey)} for OEM keys so input follows the active keyboard layout.");
+        }
+
+        var heldKeys = new List<Key>();
+        var chord = new System.Text.StringBuilder();
+
+        foreach (var k in keys)
+        {
+            switch (k)
+            {
+                case Key.LWin:
                 case Key.LCtrl:
-                    return "^";
                 case Key.RCtrl:
-                    return "^";
-                case Key.Alt:
-                    return "%";
-                case Key.Shift:
-                    return "+";
-                case Key.Tab:
-                    return "{TAB}";
-                case Key.Esc:
-                    return "{ESC}";
-                case Key.Enter:
-                    return "{ENTER}";
-                case Key.Win:
-                    return "{WIN}";
-                case Key.Space:
-                    return " ";
-                case Key.Backspace:
-                    return "{BACKSPACE}";
-                case Key.Delete:
-                    return "{DELETE}";
-                case Key.Insert:
-                    return "{INSERT}";
-                case Key.Home:
-                    return "{HOME}";
-                case Key.End:
-                    return "{END}";
-                case Key.PageUp:
-                    return "{PGUP}";
-                case Key.PageDown:
-                    return "{PGDN}";
-                case Key.Up:
-                    return "{UP}";
-                case Key.Down:
-                    return "{DOWN}";
-                case Key.Left:
-                    return "{LEFT}";
-                case Key.Right:
-                    return "{RIGHT}";
-                case Key.F1:
-                    return "{F1}";
-                case Key.F2:
-                    return "{F2}";
-                case Key.F3:
-                    return "{F3}";
-                case Key.F4:
-                    return "{F4}";
-                case Key.F5:
-                    return "{F5}";
-                case Key.F6:
-                    return "{F6}";
-                case Key.F7:
-                    return "{F7}";
-                case Key.F8:
-                    return "{F8}";
-                case Key.F9:
-                    return "{F9}";
-                case Key.F10:
-                    return "{F10}";
-                case Key.F11:
-                    return "{F11}";
-                case Key.F12:
-                    return "{F12}";
-                case Key.A:
-                    return "a";
-                case Key.B:
-                    return "b";
-                case Key.C:
-                    return "c";
-                case Key.D:
-                    return "d";
-                case Key.E:
-                    return "e";
-                case Key.F:
-                    return "f";
-                case Key.G:
-                    return "g";
-                case Key.H:
-                    return "h";
-                case Key.I:
-                    return "i";
-                case Key.J:
-                    return "j";
-                case Key.K:
-                    return "k";
-                case Key.L:
-                    return "l";
-                case Key.M:
-                    return "m";
-                case Key.N:
-                    return "n";
-                case Key.O:
-                    return "o";
-                case Key.P:
-                    return "p";
-                case Key.Q:
-                    return "q";
-                case Key.R:
-                    return "r";
-                case Key.S:
-                    return "s";
-                case Key.T:
-                    return "t";
-                case Key.U:
-                    return "u";
-                case Key.V:
-                    return "v";
-                case Key.W:
-                    return "w";
-                case Key.X:
-                    return "x";
-                case Key.Y:
-                    return "y";
-                case Key.Z:
-                    return "z";
-                case Key.Num0:
-                    return "0";
-                case Key.Num1:
-                    return "1";
-                case Key.Num2:
-                    return "2";
-                case Key.Num3:
-                    return "3";
-                case Key.Num4:
-                    return "4";
-                case Key.Num5:
-                    return "5";
-                case Key.Num6:
-                    return "6";
-                case Key.Num7:
-                    return "7";
-                case Key.Num8:
-                    return "8";
-                case Key.Num9:
-                    return "9";
-                default:
-                    return string.Empty;
-            }
-        }
-
-        /// <summary>
-        /// map the virtual key codes to the corresponding keys.
-        /// </summary>
-        private static byte TranslateKeyHex(Key key)
-        {
-            switch (key)
-            {
-                case Key.Win:
-                    return 0x5B;  // Windows Key - 0x5B in hex
+                    heldKeys.Add(k);
+                    break;
                 case Key.Ctrl:
-                    return 0x11;  // Ctrl Key - 0x11 in hex
-                case Key.Alt:
-                    return 0x12;  // Alt Key - 0x12 in hex
+                    chord.Append('^'); break;
                 case Key.Shift:
-                    return 0x10;  // Shift Key - 0x10 in hex
-                case Key.LCtrl:
-                    return 0xA2;  // Left Ctrl Key - 0xA2 in hex
-                case Key.RCtrl:
-                    return 0xA3;  // Right Ctrl Key - 0xA3 in hex
-                case Key.A:
-                    return 0x41;  // A Key - 0x41 in hex
-                case Key.B:
-                    return 0x42;  // B Key - 0x42 in hex
-                case Key.C:
-                    return 0x43;  // C Key - 0x43 in hex
-                case Key.D:
-                    return 0x44;  // D Key - 0x44 in hex
-                case Key.E:
-                    return 0x45;  // E Key - 0x45 in hex
-                case Key.F:
-                    return 0x46;  // F Key - 0x46 in hex
-                case Key.G:
-                    return 0x47;  // G Key - 0x47 in hex
-                case Key.H:
-                    return 0x48;  // H Key - 0x48 in hex
-                case Key.I:
-                    return 0x49;  // I Key - 0x49 in hex
-                case Key.J:
-                    return 0x4A;  // J Key - 0x4A in hex
-                case Key.K:
-                    return 0x4B;  // K Key - 0x4B in hex
-                case Key.L:
-                    return 0x4C;  // L Key - 0x4C in hex
-                case Key.M:
-                    return 0x4D;  // M Key - 0x4D in hex
-                case Key.N:
-                    return 0x4E;  // N Key - 0x4E in hex
-                case Key.O:
-                    return 0x4F;  // O Key - 0x4F in hex
-                case Key.P:
-                    return 0x50;  // P Key - 0x50 in hex
-                case Key.Q:
-                    return 0x51;  // Q Key - 0x51 in hex
-                case Key.R:
-                    return 0x52;  // R Key - 0x52 in hex
-                case Key.S:
-                    return 0x53;  // S Key - 0x53 in hex
-                case Key.T:
-                    return 0x54;  // T Key - 0x54 in hex
-                case Key.U:
-                    return 0x55;  // U Key - 0x55 in hex
-                case Key.V:
-                    return 0x56;  // V Key - 0x56 in hex
-                case Key.W:
-                    return 0x57;  // W Key - 0x57 in hex
-                case Key.X:
-                    return 0x58;  // X Key - 0x58 in hex
-                case Key.Y:
-                    return 0x59;  // Y Key - 0x59 in hex
-                case Key.Z:
-                    return 0x5A;  // Z Key - 0x5A in hex
-                case Key.Num0:
-                    return 0x30;  // 0 Key - 0x30 in hex
-                case Key.Num1:
-                    return 0x31;  // 1 Key - 0x31 in hex
-                case Key.Num2:
-                    return 0x32;  // 2 Key - 0x32 in hex
-                case Key.Num3:
-                    return 0x33;  // 3 Key - 0x33 in hex
-                case Key.Num4:
-                    return 0x34;  // 4 Key - 0x34 in hex
-                case Key.Num5:
-                    return 0x35;  // 5 Key - 0x35 in hex
-                case Key.Num6:
-                    return 0x36;  // 6 Key - 0x36 in hex
-                case Key.Num7:
-                    return 0x37;  // 7 Key - 0x37 in hex
-                case Key.Num8:
-                    return 0x38;  // 8 Key - 0x38 in hex
-                case Key.Num9:
-                    return 0x39;  // 9 Key - 0x39 in hex
-                case Key.F1:
-                    return 0x70;  // F1 Key - 0x70 in hex
-                case Key.F2:
-                    return 0x71;  // F2 Key - 0x71 in hex
-                case Key.F3:
-                    return 0x72;  // F3 Key - 0x72 in hex
-                case Key.F4:
-                    return 0x73;  // F4 Key - 0x73 in hex
-                case Key.F5:
-                    return 0x74;  // F5 Key - 0x74 in hex
-                case Key.F6:
-                    return 0x75;  // F6 Key - 0x75 in hex
-                case Key.F7:
-                    return 0x76;  // F7 Key - 0x76 in hex
-                case Key.F8:
-                    return 0x77;  // F8 Key - 0x77 in hex
-                case Key.F9:
-                    return 0x78;  // F9 Key - 0x78 in hex
-                case Key.F10:
-                    return 0x79;  // F10 Key - 0x79 in hex
-                case Key.F11:
-                    return 0x7A;  // F11 Key - 0x7A in hex
-                case Key.F12:
-                    return 0x7B;  // F12 Key - 0x7B in hex
-                case Key.Up:
-                    return 0x26;  // Up Arrow Key - 0x26 in hex
-                case Key.Down:
-                    return 0x28;  // Down Arrow Key - 0x28 in hex
-                case Key.Left:
-                    return 0x25;  // Left Arrow Key - 0x25 in hex
-                case Key.Right:
-                    return 0x27;  // Right Arrow Key - 0x27 in hex
-                case Key.Home:
-                    return 0x24;  // Home Key - 0x24 in hex
-                case Key.End:
-                    return 0x23;  // End Key - 0x23 in hex
-                case Key.PageUp:
-                    return 0x21;  // Page Up Key - 0x21 in hex
-                case Key.PageDown:
-                    return 0x22;  // Page Down Key - 0x22 in hex
-                case Key.Space:
-                    return 0x20;  // Space Key - 0x20 in hex
-                case Key.Enter:
-                    return 0x0D;  // Enter Key - 0x0D in hex
-                case Key.Backspace:
-                    return 0x08;  // Backspace Key - 0x08 in hex
-                case Key.Tab:
-                    return 0x09;  // Tab Key - 0x09 in hex
-                case Key.Esc:
-                    return 0x1B;  // Escape Key - 0x1B in hex
-                case Key.Insert:
-                    return 0x2D;  // Insert Key - 0x2D in hex
-                case Key.Delete:
-                    return 0x2E;  // Delete Key - 0x2E in hex
+                case Key.LShift: chord.Append('+'); break;
+                case Key.Alt: chord.Append('%'); break;
+                case Key.Esc: chord.Append("{ESC}"); break;
+                case Key.Enter: chord.Append("{ENTER}"); break;
+                case Key.Tab: chord.Append("{TAB}"); break;
+                case Key.Space: chord.Append(' '); break;
+                case Key.Backspace: chord.Append("{BACKSPACE}"); break;
+                case Key.Delete: chord.Append("{DELETE}"); break;
+                case Key.Insert: chord.Append("{INSERT}"); break;
+                case Key.Home: chord.Append("{HOME}"); break;
+                case Key.End: chord.Append("{END}"); break;
+                case Key.PageUp: chord.Append("{PGUP}"); break;
+                case Key.PageDown: chord.Append("{PGDN}"); break;
+                case Key.Up: chord.Append("{UP}"); break;
+                case Key.Down: chord.Append("{DOWN}"); break;
+                case Key.Left: chord.Append("{LEFT}"); break;
+                case Key.Right: chord.Append("{RIGHT}"); break;
+                case Key.F1: chord.Append("{F1}"); break;
+                case Key.F2: chord.Append("{F2}"); break;
+                case Key.F3: chord.Append("{F3}"); break;
+                case Key.F4: chord.Append("{F4}"); break;
+                case Key.F5: chord.Append("{F5}"); break;
+                case Key.F6: chord.Append("{F6}"); break;
+                case Key.F7: chord.Append("{F7}"); break;
+                case Key.F8: chord.Append("{F8}"); break;
+                case Key.F9: chord.Append("{F9}"); break;
+                case Key.F10: chord.Append("{F10}"); break;
+                case Key.F11: chord.Append("{F11}"); break;
+                case Key.F12: chord.Append("{F12}"); break;
                 default:
-                    throw new ArgumentException($"Key {key} is not supported, Please add your key at TranslateKeyHex for translation to hex.");
+                    // Letter / digit keys map to their lowercase character for SendKeys.
+                    chord.Append(((char)k).ToString().ToLowerInvariant());
+                    break;
             }
         }
 
-        /// <summary>
-        /// Sends a combination of keys, including the Windows key, to the system.
-        /// </summary>
-        /// <param name="keys">The keys to send.</param>
-        private static void SendWinKeyCombination(string keys)
-        {
-            bool winKeyDown = false;
+        return (chord.ToString(), heldKeys);
+    }
 
-            if (keys.Contains("{WIN}"))
+    /// <summary>
+    /// Whether <paramref name="key"/> is currently held, per the system's async key state. A key that a
+    /// low-level keyboard hook swallowed never reaches this state, so this also tells a test whether an
+    /// injected key was consumed by another process's hook.
+    /// </summary>
+    public static bool IsKeyDown(Key key) => (GetAsyncKeyState((byte)key) & 0x8000) != 0;
+
+    /// <summary>Press (and hold) a key via <c>keybd_event</c>. Pair with <see cref="ReleaseKey"/>.</summary>
+    public static void PressKey(Key key)
+    {
+        if (UmdfHidInput.Active is { } hid)
+        {
+            hid.SetKey(key, true);
+            return;
+        }
+
+        keybd_event((byte)key, 0, IsExtended(key) ? KEYEVENTF_EXTENDEDKEY : 0u, UIntPtr.Zero);
+    }
+
+    /// <summary>Release a key previously pressed with <see cref="PressKey"/>.</summary>
+    public static void ReleaseKey(Key key)
+    {
+        if (UmdfHidInput.Active is { } hid)
+        {
+            hid.SetKey(key, false);
+            return;
+        }
+
+        keybd_event((byte)key, 0, KEYEVENTF_KEYUP | (IsExtended(key) ? KEYEVENTF_EXTENDEDKEY : 0u), UIntPtr.Zero);
+    }
+
+    /// <summary>Press + release a single key.</summary>
+    public static void SendKey(Key key)
+    {
+        PressKey(key);
+        Thread.Sleep(20);
+        ReleaseKey(key);
+    }
+
+    /// <summary>Press + release each key in order (independent taps, not a held chord).</summary>
+    public static void SendKeySequence(params Key[] keys)
+    {
+        foreach (var k in keys)
+        {
+            SendKey(k);
+            Thread.Sleep(20);
+        }
+    }
+
+    internal static bool IsExtended(Key key) => key is
+        Key.LWin or Key.RCtrl or
+        Key.Left or Key.Up or Key.Right or Key.Down or
+        Key.Home or Key.End or Key.PageUp or Key.PageDown or
+        Key.Insert or Key.Delete;
+
+    private static Input CreateInput(Key key, bool keyUp)
+    {
+        return new Input
+        {
+            Type = 1,
+            Data = new InputData
             {
-                keybd_event(VK_LWIN, 0, KEYEVENTF_KEYDOWN, UIntPtr.Zero);
-                winKeyDown = true;
-                keys = keys.Replace("{WIN}", string.Empty); // Remove {WIN} from the string
-            }
+                Keyboard = new KeyboardInput
+                {
+                    VirtualKey = (ushort)key,
+                    Flags = (keyUp ? KEYEVENTF_KEYUP : 0u) | (IsExtended(key) ? KEYEVENTF_EXTENDEDKEY : 0u),
+                },
+            },
+        };
+    }
 
-            System.Windows.Forms.SendKeys.SendWait(keys);
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Input
+    {
+        internal uint Type;
+        internal InputData Data;
+    }
 
-            // Release Windows key
-            if (winKeyDown)
-            {
-                keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-            }
-        }
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct InputData
+    {
+        [FieldOffset(0)]
+        internal KeyboardInput Keyboard;
 
-        /// <summary>
-        /// Just press the key.(no release)
-        /// </summary>
-        private static void PressVirtualKey(byte key)
-        {
-            keybd_event(key, 0, KEYEVENTF_KEYDOWN, UIntPtr.Zero);
-        }
+        // MOUSEINPUT is the largest union member and determines the native INPUT size.
+        [FieldOffset(0)]
+        internal MouseInput Mouse;
+    }
 
-        /// <summary>
-        /// Release only the button (if pressed first)
-        /// </summary>
-        private static void ReleaseVirtualKey(byte key)
-        {
-            keybd_event(key, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-        }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KeyboardInput
+    {
+        internal ushort VirtualKey;
+        internal ushort ScanCode;
+        internal uint Flags;
+        internal uint Time;
+        internal UIntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MouseInput
+    {
+        internal int X;
+        internal int Y;
+        internal uint MouseData;
+        internal uint Flags;
+        internal uint Time;
+        internal UIntPtr ExtraInfo;
     }
 }

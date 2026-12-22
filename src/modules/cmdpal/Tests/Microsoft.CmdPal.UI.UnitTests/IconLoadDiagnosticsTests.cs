@@ -246,7 +246,7 @@ public class IconLoadDiagnosticsTests
         Assert.IsFalse(report.Text.Contains("shell32", StringComparison.OrdinalIgnoreCase));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|Swatch|#FF0067C0|", "GeneratedSwatch")]
     [DataRow("|Initials|CP|#FF005FB8|square|", "GeneratedInitials")]
     [DataRow("|Svg|C:\\Icons\\plain.svg", "SvgFile")]

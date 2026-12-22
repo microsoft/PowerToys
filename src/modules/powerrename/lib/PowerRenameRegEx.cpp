@@ -2,6 +2,7 @@
 #include "PowerRenameRegEx.h"
 #include "Enumerating.h"
 #include "Settings.h"
+#include <new>
 #include <regex>
 #include <string>
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <helpers.h>
 
 using std::conditional_t;
-using std::regex_error;
 
 /// <summary>
 /// Sanitizes the input string by replacing non-breaking spaces with regular spaces and
@@ -155,6 +155,11 @@ IFACEMETHODIMP CPowerRenameRegEx::PutSearchTerm(_In_ PCWSTR searchTerm, bool for
             {
                 hr = SHStrDup(normalizedSearchTerm.c_str(), &m_searchTerm);
             }
+
+            if (SUCCEEDED(hr))
+            {
+                _ValidateSearchTerm();
+            }
         }
     }
 
@@ -164,6 +169,51 @@ IFACEMETHODIMP CPowerRenameRegEx::PutSearchTerm(_In_ PCWSTR searchTerm, bool for
     }
 
     return hr;
+}
+
+IFACEMETHODIMP CPowerRenameRegEx::GetSearchTermValid(_Out_ bool* valid)
+{
+    if (!valid)
+    {
+        return E_POINTER;
+    }
+
+    CSRWSharedAutoLock lock(&m_lock);
+    *valid = m_searchTermValid;
+    return S_OK;
+}
+
+// Called with m_lock held exclusively. Validate when the input changes, not
+// once for every file; incomplete expressions are ordinary editing states.
+void CPowerRenameRegEx::_ValidateSearchTerm()
+{
+    m_searchTermValid = true;
+    if (!(m_flags & UseRegularExpressions) || !m_searchTerm || !*m_searchTerm)
+    {
+        return;
+    }
+
+    try
+    {
+        if (_useBoostLib)
+        {
+            const auto options = boost::wregex::ECMAScript | ((m_flags & CaseSensitive) ? boost::wregex::flag_type{} : boost::wregex::icase);
+            const boost::wregex pattern(m_searchTerm, options);
+        }
+        else
+        {
+            const auto options = std::wregex::ECMAScript | ((m_flags & CaseSensitive) ? std::wregex::flag_type{} : std::wregex::icase);
+            const std::wregex pattern(m_searchTerm, options);
+        }
+    }
+    catch (const std::regex_error&)
+    {
+        m_searchTermValid = false;
+    }
+    catch (const boost::regex_error&)
+    {
+        m_searchTermValid = false;
+    }
 }
 
 IFACEMETHODIMP CPowerRenameRegEx::GetReplaceTerm(_Outptr_ PWSTR* replaceTerm)
@@ -318,29 +368,37 @@ IFACEMETHODIMP CPowerRenameRegEx::GetFlags(_Out_ DWORD* flags)
 
 IFACEMETHODIMP CPowerRenameRegEx::PutFlags(_In_ DWORD flags)
 {
-    if (m_flags != flags)
+    bool changed = false;
     {
-        const bool newEnumerate = flags & EnumerateItems;
-        const bool newRandomizer = flags & RandomizeItems;
-        const bool refreshReplaceTerm =
-            (!!(m_flags & EnumerateItems) != newEnumerate) ||
-            (!!(m_flags & RandomizeItems) != newRandomizer);
-
-        m_flags = flags;
-
-        if (refreshReplaceTerm)
+        CSRWExclusiveAutoLock lock(&m_lock);
+        if (m_flags != flags)
         {
-            CSRWExclusiveAutoLock lock(&m_lock);
-            if (newEnumerate || newRandomizer)
+            changed = true;
+            const bool newEnumerate = flags & EnumerateItems;
+            const bool newRandomizer = flags & RandomizeItems;
+            const bool refreshReplaceTerm =
+                (!!(m_flags & EnumerateItems) != newEnumerate) ||
+                (!!(m_flags & RandomizeItems) != newRandomizer);
+
+            m_flags = flags;
+            _ValidateSearchTerm();
+
+            if (refreshReplaceTerm)
             {
-                _OnEnumerateOrRandomizeItemsChanged();
-            }
-            else
-            {
-                CoTaskMemFree(m_replaceTerm);
-                SHStrDup(m_RawReplaceTerm.c_str(), &m_replaceTerm);
+                if (newEnumerate || newRandomizer)
+                {
+                    _OnEnumerateOrRandomizeItemsChanged();
+                }
+                else
+                {
+                    CoTaskMemFree(m_replaceTerm);
+                    SHStrDup(m_RawReplaceTerm.c_str(), &m_replaceTerm);
+                }
             }
         }
+    }
+    if (changed)
+    {
         _OnFlagsChanged();
     }
     return S_OK;
@@ -402,14 +460,38 @@ HRESULT CPowerRenameRegEx::s_CreateInstance(_Outptr_ IPowerRenameRegEx** renameR
     return hr;
 }
 
+HRESULT CPowerRenameRegEx::s_CreateInstance(bool useBoostLib, _Outptr_ IPowerRenameRegEx** renameRegEx)
+{
+    if (!renameRegEx)
+    {
+        return E_POINTER;
+    }
+
+    *renameRegEx = nullptr;
+
+    CPowerRenameRegEx* newRenameRegEx = new (std::nothrow) CPowerRenameRegEx(useBoostLib);
+    HRESULT hr = E_OUTOFMEMORY;
+    if (newRenameRegEx)
+    {
+        hr = newRenameRegEx->QueryInterface(IID_PPV_ARGS(renameRegEx));
+        newRenameRegEx->Release();
+    }
+    return hr;
+}
+
 CPowerRenameRegEx::CPowerRenameRegEx() :
+    CPowerRenameRegEx(false)
+{
+    _useBoostLib = CSettingsInstance().GetUseBoostLib();
+}
+
+CPowerRenameRegEx::CPowerRenameRegEx(bool useBoostLib) :
+    _useBoostLib(useBoostLib),
     m_refCount(1)
 {
     // Init to empty strings
     SHStrDup(L"", &m_searchTerm);
     SHStrDup(L"", &m_replaceTerm);
-
-    _useBoostLib = CSettingsInstance().GetUseBoostLib();
 }
 
 CPowerRenameRegEx::~CPowerRenameRegEx()
@@ -437,6 +519,11 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
 
     CSRWSharedAutoLock lock(&m_lock);
     HRESULT hr = S_OK;
+    if (!m_searchTermValid)
+    {
+        return PowerRenameInvalidRegularExpression;
+    }
+
     if (!(m_searchTerm && wcslen(m_searchTerm) > 0 && source && wcslen(source) > 0))
     {
         return hr;
@@ -626,9 +713,13 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
         if (shouldIncrementCounter)
             enumIndex++;
     }
-    catch (regex_error e)
+    catch (const std::regex_error&)
     {
-        hr = E_FAIL;
+        hr = PowerRenameInvalidRegularExpression;
+    }
+    catch (const boost::regex_error&)
+    {
+        hr = PowerRenameInvalidRegularExpression;
     }
     return hr;
 }

@@ -206,11 +206,11 @@ namespace Peek.UI
             IsErrorVisible = false;
         }
 
-        public void AttemptPreviousNavigation() => Navigate(NavigationDirection.Backwards);
+        public void AttemptPreviousNavigation(bool byRow = false) => Navigate(NavigationDirection.Backwards, byRow: byRow);
 
-        public void AttemptNextNavigation() => Navigate(NavigationDirection.Forwards);
+        public void AttemptNextNavigation(bool byRow = false) => Navigate(NavigationDirection.Forwards, byRow: byRow);
 
-        private void Navigate(NavigationDirection direction, bool isAfterDelete = false)
+        private void Navigate(NavigationDirection direction, bool isAfterDelete = false, bool byRow = false)
         {
             if (NavigationThrottleTimer.IsEnabled)
             {
@@ -227,14 +227,23 @@ namespace Peek.UI
             _navigationDirection = direction;
 
             int offset = direction == NavigationDirection.Forwards ? 1 : -1;
+            int steps = byRow && Items is NeighboringItems items ? items.GetStepsToNextRow(_currentIndex, offset) : 1;
 
-            do
+            for (int step = 0; step < steps; step++)
             {
-                _currentIndex = MathHelper.Modulo(_currentIndex + offset, Items.Count);
+                do
+                {
+                    _currentIndex = MathHelper.Modulo(_currentIndex + offset, Items.Count);
+                }
+                while (_deletedItemIndexes.Contains(_currentIndex));
             }
-            while (_deletedItemIndexes.Contains(_currentIndex));
 
             CurrentItem = Items[_currentIndex];
+
+            // Let the preview start first. Closing Peek clears Items, so keep them for the callback.
+            var neighboringItems = Items as NeighboringItems;
+            int index = _currentIndex;
+            DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => neighboringItems?.SelectInFileExplorer(index));
 
             // If we're navigating forwards after a delete operation, the displayed index does not
             // change, e.g. "(2/3)" becomes "(2/2)".
@@ -243,7 +252,7 @@ namespace Peek.UI
                 offset = 0;
             }
 
-            DisplayIndex = MathHelper.Modulo(DisplayIndex + offset, DisplayItemCount);
+            DisplayIndex = MathHelper.Modulo(DisplayIndex + (offset * steps), DisplayItemCount);
 
             NavigationThrottleTimer.Start();
         }
