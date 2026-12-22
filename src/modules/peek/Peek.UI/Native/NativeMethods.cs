@@ -71,6 +71,9 @@ namespace Peek.UI.Native
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         internal static extern int SHFileOperation(ref SHFILEOPSTRUCT fileOp);
 
+        [DllImport("shell32.dll")]
+        internal static extern int SHGetIDListFromObject(IntPtr punk, out IntPtr ppidl);
+
         /// <summary>
         /// File delete operation.
         /// </summary>
