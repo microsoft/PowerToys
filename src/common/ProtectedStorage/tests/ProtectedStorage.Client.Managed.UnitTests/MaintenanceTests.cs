@@ -130,6 +130,48 @@ public sealed class MaintenanceTests
     }
 
     [TestMethod]
+    public void RetainedDowngradeSurfacesRequiredVersionInsteadOfUnknownOutcome()
+    {
+        const string output = """
+            {"operationId":"00112233445566778899AABBCCDDEEFF","state":"Failed","nativeCode":1638,"retryKind":"RetryAfterInputFix","cleanupPending":false,"dataRetained":true,"installedVersion":"0.101.6020"}
+            """;
+        var result = MaintenanceResult.Parse(1638, output);
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsTrue(result.DataRetained);
+        Assert.AreEqual("0.101.6020", result.InstalledVersion);
+
+        var error = Assert.ThrowsExactly<ProtectedStorageException>(result.ThrowIfFailed);
+        Assert.AreEqual("IncompatibleVersion", error.ErrorCode);
+        Assert.AreEqual(1638, error.NativeCode);
+        Assert.AreEqual("0.101.6020", error.Detail);
+
+        var presentation = WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.For(error.ErrorCode, true, true);
+        Assert.IsFalse(presentation.CanSetup);
+        Assert.IsFalse(presentation.CanRetry);
+
+        string formatted = WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.FormatMaintenanceFailure(
+            error,
+            key => key == "ProtectedStorageVersionRequiredFormat" ? "Requires {0} or newer." : key);
+        Assert.AreEqual("Requires 0.101.6020 or newer.", formatted);
+
+        Assert.AreEqual(
+            "ProtectedStorageVersionRequired",
+            WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.MaintenanceFailureMessageKey(new ProtectedStorageException("IncompatibleVersion")));
+        Assert.AreEqual(
+            "ProtectedStorageSetupAuthorizationRequired",
+            WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.MaintenanceFailureMessageKey(new ProtectedStorageException("SetupAuthorizationRequired")));
+        Assert.AreEqual(
+            "ProtectedStorageSetupFailed",
+            WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.MaintenanceFailureMessageKey(new ProtectedStorageException("SetupFailed")));
+        Assert.AreEqual(
+            "ProtectedStorageRunNormally",
+            WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.MaintenanceFailureMessageKey(new ProtectedStorageException("OwnerContextRequired")));
+        Assert.AreEqual(
+            "ProtectedStorageSetupUnknown",
+            WorkspacesCsharpLibrary.Data.WorkspacesFailurePresentation.MaintenanceFailureMessageKey(new ProtectedStorageException("SetupOutcomeUnknown")));
+    }
+
+    [TestMethod]
     public void SetupIsResolvedBesideMainPowerToysNotTheEditorSubfolder()
     {
         string root = Path.Combine(Directory.GetCurrentDirectory(), $"setup-path-{Guid.NewGuid():N}");

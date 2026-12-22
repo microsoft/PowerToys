@@ -511,11 +511,18 @@ int Execute(const PowerToysProtectedStorage::Maintenance::Request& request)
     if (request.verb == L"ensure" || request.verb == L"upgrade")
     {
         if (!products.empty() && selected(products).release > PowerToysProtectedStorage::Maintenance::ReleaseNumber(product::version))
+        {
+            observedVersion = selected(products).version;
             throw PowerToysProtectedStorage::failure("refusing a carrier downgrade", ERROR_PRODUCT_VERSION);
+        }
         if (!instance)
         {
-            if (request.verb == L"upgrade" || (!products.empty() && !retained_instance(owner)))
+            const bool hasRetained = retained_instance(owner);
+            if (request.verb == L"upgrade" || (!products.empty() && !hasRetained))
                 throw PowerToysProtectedStorage::failure("upgrade requires a healthy existing instance", ERROR_SERVICE_DOES_NOT_EXIST);
+            if (hasRetained)
+                PowerToysProtectedStorage::Maintenance::RequireNotBelowRetainedFloor(
+                    product::state_root() / L"Installer" / owner, product::version, observedVersion);
             return static_cast<int>(authorized_msi(L"install", L""));
         }
         return static_cast<int>(configure(L"upgrade", products.empty() ? L"" : selected(products).code));
@@ -524,13 +531,20 @@ int Execute(const PowerToysProtectedStorage::Maintenance::Request& request)
         return ERROR_SUCCESS;
     const auto current = selected(products);
     if (current.release > PowerToysProtectedStorage::Maintenance::ReleaseNumber(product::version))
+    {
+        observedVersion = current.version;
         throw PowerToysProtectedStorage::failure("maintenance requires this or a newer signed release", ERROR_PRODUCT_VERSION);
+    }
     if (request.verb == L"repair" && current.code != product::code)
         throw PowerToysProtectedStorage::failure("repair requires the matching registered carrier release", ERROR_PRODUCT_VERSION);
     if (request.verb == L"repair" && request.authorizeRepair)
     {
         if (!instance && retained_instance(owner))
+        {
+            PowerToysProtectedStorage::Maintenance::RequireNotBelowRetainedFloor(
+                product::state_root() / L"Installer" / owner, product::version, observedVersion);
             return static_cast<int>(authorized_msi(L"install", current.code));
+        }
         return static_cast<int>(authorized_msi(L"repair", current.code));
     }
     if (!instance)
@@ -691,6 +705,15 @@ int wmain(int argc, wchar_t** argv)
     {
         result = error.code ? error.code : ERROR_INSTALL_FAILURE;
         if (result == ERROR_CANCELLED) result = ERROR_INSTALL_USEREXIT;
+        if (result == ERROR_PRODUCT_VERSION)
+        {
+            try
+            {
+                const auto owner = canonical_owner(actor_sid());
+                retained = retained || setup::exists(product::state_root() / L"Installer" / owner / L"retained");
+            }
+            catch (const std::exception&) {}
+        }
         if (std::wstring(RetryClass(result)) == L"InspectUnknownOutcome") state = L"RecoveryRequired";
     }
     catch (const std::exception&)

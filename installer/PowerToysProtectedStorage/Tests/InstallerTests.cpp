@@ -241,6 +241,31 @@ namespace
         for (const auto* version : { L"256.0.0", L"0.256.0", L"0.0.65536", L"1.2.3.4", L"-1.2.3", L"1.2.3 trailing",
              L"+1.2.3", L"01.2.3", L" 1.2.3" })
             Reject([&] { (void)ReleaseNumber(version); });
+
+        // Pre-UAC retained-store minimum-release floor checks.
+        const auto floorDir = std::filesystem::current_path() / (L"RetainedFloorTests-" + setup::unique_id());
+        std::filesystem::create_directory(floorDir);
+        struct RemoveFloorDir { std::filesystem::path dir; ~RemoveFloorDir() { std::error_code e; std::filesystem::remove_all(dir, e); } } removeFloorDir{ floorDir };
+        std::wstring required;
+        RequireNotBelowRetainedFloor(floorDir, L"0.101.6019", required);
+        Expect(required.empty(), "absent floor leaves required version empty");
+        product::write_new_text(floorDir / L"minimum-reinstall-release", L"0.101.6020");
+        RequireNotBelowRetainedFloor(floorDir, L"0.101.6020", required);
+        RequireNotBelowRetainedFloor(floorDir, L"0.101.6021", required);
+        Expect(required.empty(), "matching or newer release passes retained floor");
+        bool rejectedDowngrade = false;
+        try
+        {
+            RequireNotBelowRetainedFloor(floorDir, L"0.101.6019", required);
+        }
+        catch (const failure& err)
+        {
+            rejectedDowngrade = err.code == ERROR_PRODUCT_VERSION;
+        }
+        Expect(rejectedDowngrade && required == L"0.101.6020", "older release fails pre-UAC with ERROR_PRODUCT_VERSION and required version");
+        std::filesystem::remove(floorDir / L"minimum-reinstall-release");
+        product::write_new_text(floorDir / L"minimum-reinstall-release", L"not-a-version");
+        Reject([&] { std::wstring bad; RequireNotBelowRetainedFloor(floorDir, L"0.101.6021", bad); });
     }
 
     void OwnerTests()

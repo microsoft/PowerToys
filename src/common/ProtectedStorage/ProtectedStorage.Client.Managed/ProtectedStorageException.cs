@@ -6,12 +6,13 @@ namespace PowerToys.ProtectedStorage;
 
 public sealed class ProtectedStorageException : IOException
 {
-    public ProtectedStorageException(string errorCode, Guid operationId = default, int nativeCode = 0, Exception? innerException = null)
+    public ProtectedStorageException(string errorCode, Guid operationId = default, int nativeCode = 0, Exception? innerException = null, string? detail = null)
         : base($"Protected storage: {errorCode}.", innerException)
     {
         ErrorCode = errorCode;
         OperationId = operationId;
         NativeCode = nativeCode;
+        Detail = detail ?? string.Empty;
     }
 
     public string ErrorCode { get; }
@@ -19,4 +20,6 @@ public sealed class ProtectedStorageException : IOException
     public Guid OperationId { get; }
 
     public int NativeCode { get; }
+
+    public string Detail { get; }
 }

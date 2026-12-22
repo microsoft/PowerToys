@@ -26,7 +26,7 @@ public sealed record MaintenanceResult(Guid OperationId, string State, uint Nati
                 1638 => "IncompatibleVersion",
                 _ => RetryKind == "InspectUnknownOutcome" ? "SetupOutcomeUnknown" : "SetupFailed",
             };
-            throw new ProtectedStorageException(code, OperationId, unchecked((int)NativeCode));
+            throw new ProtectedStorageException(code, OperationId, unchecked((int)NativeCode), detail: code == "IncompatibleVersion" ? InstalledVersion : null);
         }
     }
 

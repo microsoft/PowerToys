@@ -253,6 +253,29 @@ namespace PowerToysProtectedStorage::Maintenance
         return (major << 24) | (minor << 16) | build;
     }
 
+    inline std::wstring RetainedMinimumRelease(const std::filesystem::path& record)
+    {
+        const auto path = record / L"minimum-reinstall-release";
+        if (!setup::exists(path))
+            return {};
+        std::wifstream file(path);
+        std::wstring minimum;
+        if (!(file >> minimum))
+            throw failure("retained release floor is unreadable", ERROR_INVALID_DATA);
+        (void)ReleaseNumber(minimum);
+        return minimum;
+    }
+
+    inline void RequireNotBelowRetainedFloor(const std::filesystem::path& record, const std::wstring& candidateVersion, std::wstring& requiredVersion)
+    {
+        const auto minimum = RetainedMinimumRelease(record);
+        if (!minimum.empty() && ReleaseNumber(minimum) > ReleaseNumber(candidateVersion))
+        {
+            requiredVersion = minimum;
+            throw failure("retained store requires matching or newer signed release", ERROR_PRODUCT_VERSION);
+        }
+    }
+
     enum class SyncPlan
     {
         Absent,

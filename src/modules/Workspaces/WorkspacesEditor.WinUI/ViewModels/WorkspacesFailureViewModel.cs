@@ -15,7 +15,7 @@ using WorkspacesEditor.Utils;
 
 namespace WorkspacesEditor.ViewModels;
 
-internal sealed class WorkspacesFailureViewModel(Func<XamlRoot> root, Func<bool> isActive)
+internal sealed class WorkspacesFailureViewModel(Func<XamlRoot> root, Func<bool> isActive, Action<string> reportFailureMessage = null)
 {
     private readonly ProtectedStorageSetupClient _setup = new();
     private readonly AsyncOperationQueue _dialogs = new();
@@ -93,7 +93,9 @@ internal sealed class WorkspacesFailureViewModel(Func<XamlRoot> root, Func<bool>
                 catch (Exception maintenanceError)
                 {
                     Logger.LogError("Workspaces protected storage maintenance failed", maintenanceError);
-                    await ShowAsync(maintenanceError is ProtectedStorageException { ErrorCode: "OwnerContextRequired" } ? "ProtectedStorageRunNormally" : "ProtectedStorageSetupUnknown");
+                    string formatted = WorkspacesFailurePresentation.FormatMaintenanceFailure(maintenanceError, Text);
+                    reportFailureMessage?.Invoke(formatted);
+                    await ShowMessageAsync(formatted);
                     return false;
                 }
             }
@@ -102,7 +104,10 @@ internal sealed class WorkspacesFailureViewModel(Func<XamlRoot> root, Func<bool>
         return false;
     }
 
-    private Task<ContentDialogResult> ShowAsync(string message, string primary = null, string secondary = null) => _dialogs.RunAsync(async () =>
+    private Task<ContentDialogResult> ShowAsync(string message, string primary = null, string secondary = null) =>
+        ShowMessageAsync(Text(message), primary, secondary);
+
+    private Task<ContentDialogResult> ShowMessageAsync(string messageText, string primary = null, string secondary = null) => _dialogs.RunAsync(async () =>
     {
         try
         {
@@ -115,7 +120,7 @@ internal sealed class WorkspacesFailureViewModel(Func<XamlRoot> root, Func<bool>
             {
                 XamlRoot = xamlRoot,
                 Title = Text("ProtectedStorageTitle"),
-                Content = new TextBlock { Text = Text(message), TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = messageText, TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = primary == null ? string.Empty : Text(primary),
                 SecondaryButtonText = secondary == null ? string.Empty : Text(secondary),
                 CloseButtonText = Text("Cancel"),

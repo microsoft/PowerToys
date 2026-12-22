@@ -114,7 +114,10 @@ namespace WorkspacesEditor
             // Use StrongReferenceMessenger for MainWindow since Window is not rooted
             // in the visual tree and WeakReferenceMessenger may GC the registration.
             var vm = App.MainViewModel;
-            var failures = new ViewModels.WorkspacesFailureViewModel(() => Content.XamlRoot, () => !_isDisposed);
+            var failures = new ViewModels.WorkspacesFailureViewModel(
+                () => Content.XamlRoot,
+                () => !_isDisposed,
+                message => vm.StorageFailureMessage = message);
             vm.ExecuteWithRecoveryAsync = failures.ExecuteAsync;
             WorkspaceNotifications.Loaded += InitializeStorage;
             WorkspaceNotifications.DataContext = vm;

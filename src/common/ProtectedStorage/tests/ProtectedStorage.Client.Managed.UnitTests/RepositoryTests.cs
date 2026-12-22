@@ -308,7 +308,8 @@ public sealed class RepositoryTests
         var before = await repository.LoadAsync();
         var error = await Assert.ThrowsExactlyAsync<ProtectedStorageException>(() => repository.SaveAsync(before.Projects, before.Revision));
         Assert.AreEqual("RevisionConflict", error.ErrorCode);
-        Assert.AreEqual(before.Revision, client.LastWrite!.Expected);
+        var recordedExpected = client.LastWrite!.Expected;
+        Assert.AreEqual(before.Revision, recordedExpected);
         Assert.AreEqual(1, client.Writes);
     }
 
