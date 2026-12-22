@@ -28,8 +28,10 @@ Resolve this from the PR and build provenance up front and **echo the answer in 
 > a fix ahead of the next release — PR #45242 was exactly this). Only drive the installed bits when
 > the code you're validating is genuinely in them.
 
-This is the default local route, not another environment-selection question. Use the repository's
-[PrepareWorktree agent](../../../../agents/prepare-worktree.agent.md) for source and build preparation.
+This is the default local route, not another environment-selection question. Create an isolated
+detached worktree (`git worktree add --detach`, avoiding `pt-*` folder names so `makepri.exe` does
+not treat `pt` as BCP-47 Portuguese) and build only the affected targets per
+[Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md).
 Do not require or provision a VM. A missing hardware/privilege or unsafe registration condition
 blocks only its dependent checks; it does not justify adding a new environment dependency.
 
@@ -115,9 +117,9 @@ provenance. Distinguish testing a PR head from validating its integration with t
 merge conflicts alone do not prevent head-revision testing. Honor explicit caller CI requirements,
 but do not invent additional eligibility gates. Do not substitute other PRs without instruction.
 
-**Preparation and execution.** Use the repository-scoped
-[PrepareWorktree agent](../../../../agents/prepare-worktree.agent.md) for source and build
-preparation, and this skill for deployment, observation and restoration. Make reasonable reversible
+**Preparation and execution.** Prepare each PR revision in an isolated detached worktree using
+`git worktree add --detach` and [Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md),
+and use this skill for deployment, observation and restoration. Make reasonable reversible
 decisions within existing permissions without waiting for human input. Record permission denials
 and unavailable prerequisites; never bypass them. A failed or blocked check stops only dependent
 work. Continue independent checks and subsequent PRs, preserving the original failure evidence
@@ -249,18 +251,15 @@ that has shipped, and for a release/hotfix sign-off where you're validating the 
 
 ### 2b — Build + sideload path (code not in the build under test)
 
-Use [PrepareWorktree](../../../../agents/prepare-worktree.agent.md) from the verification engine's
-repository, not a different personal definition or one bundled in the PR under test. Pass the PR
-number, reviewed head or merge revision, repository/new worktree paths, platform/configuration,
-required product/test projects, evidence directory and existing preservation restrictions.
-For a Runner-based flow, request Runner, Settings, related modules and their runtime dependencies.
+Fetch the exact PR head or merge revision and create an isolated detached worktree (`git worktree
+add --detach <path> <rev>`, avoiding `pt-*` folder names because `makepri.exe` interprets `pt` as
+BCP-47 Portuguese). Match the worktree's `global.json` .NET SDK and build only the required
+Runner, Settings, module, and test projects in `Debug | x64` (or target architecture) following
+[Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md) (`tools/build/build.ps1` or
+`MSBuild.exe` with `packages.config` restore when native C++ dependencies are referenced).
 
-Invoke that agent when available; otherwise read and follow the same repository agent definition
-in the current session. It owns worktree creation, toolchain/restore, long-path handling, build
-commands and output verification. Do not maintain a second preparation recipe here.
-
-Record the agent definition with the engine inputs, and import its build summary, exact
-commands/logs and output identities into the existing recorder.
+Record the worktree revision, build commands/logs, and actual output binary paths/hashes in the
+existing recorder (`Set-PtVerificationPrContext -BuildProvenance ...`).
 Keep preparation evidence separate from runtime observations: a successful build is not a
 behavioral PASS. If required outputs remain unavailable, block only dependent checks with the
 concrete build/environment reason and continue independent verification.

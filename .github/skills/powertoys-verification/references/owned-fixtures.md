@@ -164,10 +164,14 @@ thread when Windows applies a shared input-method choice. The fixture's own exit
 therefore does **not** certify the original foreground application.
 Capture that exact HWND/PID/start identity before any fixture activation with
 `Get-PtKeyboardLayoutSnapshot -Target $originalForeground` from `pt-input-layout.ps1`.
+If the fixture's layout switch can also alter the original foreground window's TSF profile,
+capture that attributable post-switch snapshot too (`$afterLayout = Get-PtKeyboardLayoutSnapshot -Target $originalForeground`
+while the owned fixture's layout is active, or read its TSF profile from the switch receipt).
 After all fixture exits and Settings/desktop restoration, call
-`Restore-PtKeyboardLayoutSnapshot -Snapshot $originalLayout -ExpectedLayout @($ownedLayoutHandle)`.
+`Restore-PtKeyboardLayoutSnapshot -Snapshot $originalLayout -ExpectedLayout @($ownedLayoutHandle) -ExpectedTsfProfile @($afterLayout.TsfProfile)`
+(omit `-ExpectedTsfProfile` only when the TSF profile itself was not changed).
 The original target must be foreground for a change; the helper sends one normal layout
-request only if its current layout equals the declared test-owned post-state. An unchanged
+request only if its current layout and TSF profile match the declared test-owned post-state. An unchanged
 original is a no-op; unknown layouts, stale identities, held modifiers and uninstalled
 originals are refused. No language is installed and IME composition/conversion is not restored.
 

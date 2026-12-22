@@ -221,6 +221,7 @@ finally {
         $resources=Get-PtActiveResourceSession
         $scopeState.Desktop=$resources.Desktop
         $scopeState.Settings=@($resources.Settings)
+        $cleanupSucceeded=$false
         try {
             Invoke-PtVerificationCase -Run $run -Context Cleanup -Name 'Final restoration' `
                 -Command 'Execute declared restoration steps and validate resource obligations' `
@@ -264,6 +265,7 @@ finally {
                     }
                     if($cleanupError){throw $cleanupError}
                 } | Out-Null
+            $cleanupSucceeded=$true
         } catch {
             if ($rootError) {
                 $rootError.Exception.Data['CleanupFailure'] = $_.Exception.Message
@@ -271,7 +273,7 @@ finally {
             } else { $rootError = $_ }
         }
         Set-PtActiveVerificationAttempt -Attempt $null
-        if(-not $rootError){
+        if($cleanupSucceeded){
             $global:PtActiveResourceSession=$null
             $global:PtLiveResourceGuards=@{}
         }

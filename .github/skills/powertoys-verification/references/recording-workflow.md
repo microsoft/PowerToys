@@ -157,4 +157,4 @@ give the archived report path. Never overwrite a sealed run.
 **Only if needed:** for an interruption, stop the original writer, inspect owned state and
 follow [resource recovery](session-safety.md#independent-runs-and-interrupted-work); do not
 replay a gesture or fabricate its completion. For a mistaken judgment, manual recorder use,
-archive internals or offline tests, see the [recorder reference](recorder-reference.md).
+or archive internals, see the [recorder reference](recorder-reference.md).

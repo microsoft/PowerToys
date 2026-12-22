@@ -128,12 +128,12 @@ function Get-PtAgentExecutionStatistics {
     $records=@(foreach($call in $calls.Values|Sort-Object Start){
         $finish=if($ends.ContainsKey($call.Id)){$ends[$call.Id]}else{$null}
         $startsWithin=@($segments|Where-Object {$call.Start -ge $_.Start -and $call.Start -lt $_.End}).Count -gt 0
-        $selected=if($finish){$startsWithin -or (Overlaps $call.Start $finish.End $segments)}else{
-            $startsWithin -or
-                ($call.Id -cin $EntryToolCallId -and $call.Start -lt $segments[-1].End)
+        $explicit=($call.Id -cin $EntryToolCallId) -or $CaseByToolCallId.ContainsKey($call.Id)
+        $selected=if($finish){$startsWithin -or ($explicit -and (Overlaps $call.Start $finish.End $segments))}else{
+            $startsWithin -or ($explicit -and $call.Start -lt $segments[-1].End)
         }
         if(-not $selected){
-            if(-not $finish -and $call.Start -lt $segments[0].Start){$pendingEarlier++}
+            if($call.Start -lt $segments[0].Start -and (-not $finish -or (Overlaps $call.Start $finish.End $segments))){$pendingEarlier++}
             continue
         }
         if($finish -and $finish.End -lt $call.Start){throw 'Tool completion precedes its start.'}

@@ -158,6 +158,10 @@ function Remove-PtNotepadFixture {
     $cleanupError=$null
     try {
     $h = [long]$Fixture.Identity.hwnd
+    if (-not $Fixture.ContentClosed -and $Fixture.CloseRequested -and $Fixture.OwnsWindow -and -not [PtDesktop]::IsWindow([IntPtr]$h)) {
+        $Fixture.ContentClosed = $true
+        Save-PtOwnedFixture $Fixture
+    }
     if (-not $Fixture.ContentClosed) { Assert-PtWindowIdentity $Fixture.Identity }
     if(-not $Fixture.ContentClosed){Assert-PtProcessRelease -ProcessId $Fixture.Identity.processId}
     $tabs = if (-not $Fixture.ContentClosed) { @(Get-PtNotepadTabs $h) } else { @() }
@@ -275,7 +279,7 @@ function New-PtExplorerFixture {
     $fixture = [pscustomobject]@{ Kind='Explorer';Id=$id;Workspace=$workspacePath
         Path=(Join-Path $workspacePath "pt-explorer-$id");ReceiptPath=(Join-Path $workspacePath "fixture-$id.json")
         BaselineHwnds=@(Get-PtExplorerFixtureWindows | ForEach-Object { [long]$_.HWND })
-        Desktop=(Get-PtDesktopSnapshot);Identity=$null;ContentClosed=$false;Closed=$false }
+        Desktop=(Get-PtDesktopSnapshot);Identity=$null;CloseRequested=$false;ContentClosed=$false;Closed=$false }
     Assert-PtOwnedFixture $fixture Explorer
     Save-PtOwnedFixture $fixture
     [IO.Directory]::CreateDirectory($fixture.Path) | Out-Null
@@ -310,9 +314,16 @@ function Remove-PtExplorerFixture {
     param([Parameter(Mandatory)]$Fixture)
     Initialize-PtOwnedFixtures
     Assert-PtOwnedFixture $Fixture Explorer
+    if (-not $Fixture.PSObject.Properties['CloseRequested']) {
+        $Fixture | Add-Member -NotePropertyName CloseRequested -NotePropertyValue $false
+    }
     if ($Fixture.Closed) { return $Fixture }
     $cleanupError=$null
     try {
+    if (-not $Fixture.ContentClosed -and $Fixture.CloseRequested -and -not [PtDesktop]::IsWindow([IntPtr][long]$Fixture.Identity.hwnd)) {
+        $Fixture.ContentClosed = $true
+        Save-PtOwnedFixture $Fixture
+    }
     if (-not $Fixture.ContentClosed) {
         Assert-PtWindowIdentity $Fixture.Identity
         $matches = @(Get-PtExplorerFixtureWindows | Where-Object { [long]$_.HWND -eq $Fixture.Identity.hwnd })
@@ -328,6 +339,8 @@ function Remove-PtExplorerFixture {
             Assert-PtForegroundOrAbort -Hwnd $Fixture.Identity.hwnd
             Restore-PtPointerPosition -Point $Fixture.Desktop.pointer | Out-Null
         }
+        $Fixture.CloseRequested=$true
+        Save-PtOwnedFixture $Fixture
         $matches[0].Quit()
         Wait-PtCondition -Description 'owned Explorer window exit' -TimeoutSeconds 5 -Probe {
             -not [PtDesktop]::IsWindow([IntPtr][long]$Fixture.Identity.hwnd)

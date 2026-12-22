@@ -2224,7 +2224,8 @@ function Export-PtBatchReport {
             $skippedCount = @($items | Where-Object Verdict -eq 'SKIPPED').Count
             $overallVerdict = if ($failCount -gt 0) { 'FAIL' }
                 elseif ($blockedCount -gt 0) { 'BLOCKED' }
-                elseif ($passCount -gt 0 -and ($passCount + $skippedCount) -eq $items.Count) { 'PASS' }
+                elseif ($items.Count -gt 0 -and $passCount -eq $items.Count) { 'PASS' }
+                elseif ($items.Count -gt 0 -and $skippedCount -eq $items.Count) { 'SKIPPED' }
                 else { 'INCOMPLETE' }
 
             $videoStatus = 'None'
