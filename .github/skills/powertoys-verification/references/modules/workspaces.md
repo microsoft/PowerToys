@@ -16,7 +16,7 @@
 | Last verified | `0.103.3431.0` · 2026-12-11 |
 
 **Assertion inventory**: loaded directly from this module's [release checklist](../release-checklist/workspaces.md) via `Import-PtAssertionInventory`; do not regroup assertions per run.
-Run through the common template with the [mandatory resource wiring](../session-safety.md#mandatory-wiring-for-aligned-module-runs);
+Run through the common template with the [mandatory resource wiring](../guides/session-safety.md#mandatory-wiring-for-aligned-module-runs);
 old report-local bootstraps are not the current run entry.
 
 > **WinUI 3 & `workspaces.json` schema notes:** Starting with the WinUI 3 migration (`#49077`, verified on `0.103.3431.0`), `WorkspacesEditor` and `WorkspacesLauncherUI` ship under `WinUI3Apps\` and expose full UIA ControlView trees (no WPF `RawViewWalker` workaround required). `workspaces.json` stores application entries with keys `"application"` (display name), `"minimized"`, `"maximized"`, `"monitor"` (matching `monitor-configuration[].monitor-number`, not necessarily `1`), and DPI-unaware DIP rectangles (`physical GetWindowRect / (monitor-configuration.dpi / 96)`).
@@ -204,13 +204,13 @@ observation or behavior failure, and continue independent eligible checks.
 | Launched window opens minimized (`IsIconic=true`, `(-32000,-32000)`) despite `minimized: false` | `WindowArranger::moveWindow` compares `app.monitor` against live `MonitorUtils::IdentifyMonitors()` (`\\.\DISPLAY<N>`). On RDP sessions, the live display number is dynamic (e.g., `\\.\DISPLAY49` → `49`), not `1` and not a stale number copied from pre-existing user workspaces (`593`). Any mismatch triggers `launchMinimized = true`. Always take `monitor-configuration` from a freshly captured snapshot on the current session (or parse the trailing integer from `PrimaryScreen.DeviceName`). | Forced minimize from a mismatched synthetic `monitor-number` is a fixture-schema bug, not a placement regression. |
 | Seeded `workspaces.json` rows show empty `AppName` or missing-monitor warning | Verify the seeded JSON uses exact WinUI 3 schema keys: `"application"` (not `"name"`), `"minimized"`/`"maximized"` (not `"is-minimized"`/`"is-maximized"`), and `"monitor"` matching the live host's `monitor-configuration[].monitor-number`. | Schema typos in synthetic fixtures cause blank UIA IDs and missing-monitor banners; validate against a real captured record. |
 | Recaptured app row appears missing from `CapturedAppList` UIA | Two common causes: (1) `CapturedAppList` is a virtualized `ItemsRepeater` inside a `ScrollViewer` — scroll `0%..100%` to realize offscreen rows (or verify persisted `workspaces.json`), and (2) `WorkspacesSnapshotTool` records packaged AppX apps under their **localized Shell DisplayName** (e.g., `Microsoft.Paint` captures as `画图` on `zh-CN` hosts, not `'Paint'`). Match by `package-full-name`/`application-path` or localized `shell:AppsFolder` name. | Missing UIA match on an offscreen or localized packaged app row is a locator/virtualization issue, not a missed capture. |
-| Coordinate fallback clicks at the wrong location | Record current bounds/DPI and the input API's coordinate space. Prefer scoped UIA/selector operations or the [physical-coordinate helpers](../helper-workflow.md#discover-wait-and-invalidate); do not rescale their already-physical coordinates. | DIP sizing and screen-coordinate conversion are different operations. A DPI-unaware fallback needs its own verified conversion; blanket division by the window scale can misroute input. |
+| Coordinate fallback clicks at the wrong location | Record current bounds/DPI and the input API's coordinate space. Prefer scoped UIA/selector operations or the [physical-coordinate helpers](../guides/helper-workflow.md#discover-wait-and-invalidate); do not rescale their already-physical coordinates. | DIP sizing and screen-coordinate conversion are different operations. A DPI-unaware fallback needs its own verified conversion; blanket division by the window scale can misroute input. |
 | An elevated fixture window is missing from capture | Compare the actual snapshot process and target integrity, window eligibility and snapshot logs. Use elevated capture only for an authorized inclusion variant, then restore original runner integrity. | `SnapshotUtils.GetApps` skips unreadable process paths and warns for an elevated target from a non-elevated snapshotter. Missing rows can have other filter causes; do not elevate to change the context of a non-elevated visibility assertion. |
 | Launch & edit captures additional or apparently duplicate apps | Compare exact owned windows and instances with the desktop present at recapture. Close only disposable duplicates when setup permits; use repeat labels/identities to distinguish instances. | Recapture enumerates eligible desktop windows, not only apps belonging to the saved workspace. Do not close user windows or call every additional row a product duplicate. |
 
 ## Fixtures and restoration
 
-Use the [shared session contract](../session-safety.md) before mutation: borrow existing
+Use the [shared session contract](../guides/session-safety.md) before mutation: borrow existing
 Editor/Settings windows, record owned creations and declare cleanup dependencies. A close/reopen
 assertion requires a genuinely owned launch, not replacement of the user's Editor. Preserve
 unsupported UI state and unresolved cleanup resources explicitly in this run's report.
@@ -235,7 +235,7 @@ up front; restoring defaults or choosing a weaker comparison afterward is not re
 
 `scripts/pt-workspaces-fixtures.ps1` tracks disposable processes/files, not the whole module:
 `New-PtWorkspacesFixtureSession` starts a tracker; `Start-PtWorkspacesNotepadFixture -Session $fixtures -Workspace $workspace`
-uses the [owned Notepad tab](../owned-fixtures.md) and its receipt, never process termination.
+uses the [owned Notepad tab](../guides/owned-fixtures.md) and its receipt, never process termination.
 `Add-PtWorkspacesFixtureProcess` records PID/start time for other dedicated processes;
 `Add-PtWorkspacesFixtureFile` registers an exact **new disposable** path.
 The session rejects pre-existing PIDs, and Notepad setup refuses an already-running Notepad.
@@ -247,12 +247,12 @@ not safe for a process that has acquired unowned user content. It does not disco
 tree, restore settings/workspace records or prove full cleanup from its returned counts.
 Use a fresh tracker for each declared fixture lifetime.
 
-The [paired snapshot helpers](../helper-workflow.md#pair-snapshots-with-restoration-before-changing-state)
+The [paired snapshot helpers](../guides/helper-workflow.md#pair-snapshots-with-restoration-before-changing-state)
 capture files/existence and selected desktop state. `Restore-PtFileSnapshot` itself has no
 expected-post-state conflict guard when called without `-ExpectedState`. For existing files,
 use the guarded `Restore-PtFileSnapshot -Snapshot $before -ExpectedState $knownPostState`
 path after quiescing writers; do not accept an unexplained latest state as owned.
-The [directory helper](../directory-snapshots.md) supports conflict-checked
+The [directory helper](../guides/directory-snapshots.md) supports conflict-checked
 rollback for suitable bounded local roots with explicit owned paths; a snapshot never grants
 ownership of the entire Desktop or module directory.
 

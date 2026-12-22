@@ -17,7 +17,7 @@ stay disabled. Do not apply it, replace the host PATH or displace an active prof
 
 ## Entry paths
 
-Use the [resource plan](../session-safety.md) to preserve borrowed Settings before navigation.
+Use the [resource plan](../guides/session-safety.md) to preserve borrowed Settings before navigation.
 Check the singleton editor's identity, token and existing UI. A second launch can reuse the
 same HWND; it proves neither startup nor elevation. Reopen and writer shutdown require a
 test-owned editor. Establish [private baselines](#private-baselines) before mutation.
@@ -258,7 +258,7 @@ Repository-relative paths; symbols anchor behavior across line movement:
   `Models\ProfileVariablesSet.cs` (`Apply`, `UnApply`);
   `Helpers\EnvironmentVariablesHelper.cs` (raw registry, validation, backups);
   `Helpers\EnvironmentVariablesService.cs` (profile array persistence).
-- [Shared UI mechanics](../winapp-ui-testing.md) and [recording workflow](../recording-workflow.md).
+- [Shared UI mechanics](../guides/winapp-ui-testing.md) and [recording workflow](../guides/recording-workflow.md).
 
 ### Windows restoration references
 

@@ -73,7 +73,7 @@ surface and Save/Cancel toolbar. Observe arrival before the next action.
 ## Control locator and interaction index
 
 The first column identifies the control for a human; English labels are discovery hints,
-not locale-independent selectors. Use [scoped typed resolution](../helper-workflow.md#scoped-control-selection);
+not locale-independent selectors. Use [scoped typed resolution](../guides/helper-workflow.md#scoped-control-selection);
 `x:Uid` is not an AutomationId. `>` describes a scoped search, not executable CSS or a
 guaranteed direct-child relationship. Require a unique match and re-resolve recreated peers,
 actual patterns and physical geometry after transitions.
@@ -85,9 +85,9 @@ locating toggles or numeric fields.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | FancyZones navigation item | Borrowed Settings rail > `WindowingAndLayoutsNavItem` > `FancyZonesNavItem`. | Expand/select and verify the FancyZones page content. |
-| FancyZones - enable switch | FancyZones page > `AutomationId=EnableFancyZonesToggleSwitch` (TogglePattern). | Use the [lifecycle adapter](../module-lifecycle.md) and require the actual process result. |
+| FancyZones - enable switch | FancyZones page > `AutomationId=EnableFancyZonesToggleSwitch` (TogglePattern). | Use the [lifecycle adapter](../guides/module-lifecycle.md) and require the actual process result. |
 | Launch layout editor | Enabled FancyZones page > `Button` `AutomationId=LaunchLayoutEditorButton`. | Use a physical CLI click when InvokePattern is absent. |
-| Activation / zone shortcut | FancyZones page > unique setting row > scoped `ShortcutControl` button (`ResetBtn` in the dialog is a `Hyperlink`, not a `Button`). | Establish foreground before opening the dialog; use the [shortcut recorder](../shortcut-recorder.md) for Save/Cancel/Reset, then test the real binding. |
+| Activation / zone shortcut | FancyZones page > unique setting row > scoped `ShortcutControl` button (`ResetBtn` in the dialog is a `Hyperlink`, not a `Button`). | Establish foreground before opening the dialog; use the [shortcut recorder](../guides/shortcut-recorder.md) for Save/Cancel/Reset, then test the real binding. |
 | FancyZones option controls | FancyZones page > intended expanded card > typed toggle, ComboBox or numeric peer (scroll **Window behavior** / **Overlapping zones** into view to realize virtualized controls; transparency label is `"Make the dragged window transparent"`). | Use `Show-PtFancyZonesCaseSetting`, `Set-PtFancyZonesCaseOption`, `Set-PtFancyZonesBoolean` (excluding nested cards), or the control's supported pattern. |
 
 **FancyZones Editor — main list, dialogs & properties.** Resolve controls in the exact
@@ -209,8 +209,8 @@ and `last-used-virtual-desktop.json`. Capture general `settings.json`, `settings
 
 ### Helper boundaries
 
-Use the [resource session](../session-safety.md), [owned fixtures](../owned-fixtures.md) and
-[selected-file contract](../directory-snapshots.md#selected-file-preservation). Snapshots grant
+Use the [resource session](../guides/session-safety.md), [owned fixtures](../guides/owned-fixtures.md) and
+[selected-file contract](../guides/directory-snapshots.md#selected-file-preservation). Snapshots grant
 no ownership; process tracking alone does not restore files, UI or virtual desktops.
 
 `New-PtFancyZonesDriverContext` takes this run's expected selected-file snapshot, exact owned
@@ -255,5 +255,5 @@ every scenario live.
 ## References
 
 - [Checklist](../release-checklist/fancyzones.md).
-- [Recorder/archive](../recording-workflow.md), [observations](../ui-observations.md),
-  [lifecycle](../module-lifecycle.md), [toolchain](../winapp-toolchain.md).
+- [Recorder/archive](../guides/recording-workflow.md), [observations](../guides/ui-observations.md),
+  [lifecycle](../guides/module-lifecycle.md), [toolchain](../guides/winapp-toolchain.md).

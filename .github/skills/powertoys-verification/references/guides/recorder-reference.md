@@ -2,7 +2,7 @@
 
 For an ordinary module or PR run, start with the [operator guide](recording-workflow.md).
 This reference is for callers extending a driver, repairing an unsealed report or maintaining
-the recorder. Dot-sourcing [`pt-verification-report.ps1`](../scripts/pt-verification-report.ps1)
+the recorder. Dot-sourcing [`pt-verification-report.ps1`](../../scripts/pt-verification-report.ps1)
 defines functions; it does not probe the desktop, launch PowerToys or create a run.
 
 ## Public API

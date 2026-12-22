@@ -62,7 +62,7 @@ key. `>` describes a scoped search, not executable CSS or a guaranteed direct-ch
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | ZoomIt navigation item | Settings rail > `SystemToolsNavItem` > `AutomationId=ZoomItNavItem`. | Expand System Tools if needed and Select; confirm ZoomIt page content before acting. |
-| ZoomIt - enable switch | Enable card (`ZoomItEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../module-lifecycle.md) flow; observe `PowerToys.ZoomIt.exe` and hosted named events. |
+| ZoomIt - enable switch | Enable card (`ZoomItEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../guides/module-lifecycle.md) flow; observe `PowerToys.ZoomIt.exe` and hosted named events. |
 | Show tray icon | Behavior card (`ZoomItToggleShowTrayIcon`) > `ToggleSwitch`. | Toggle `ShowTrayIcon`; verify the single tray icon hides/reappears without stopping the hosted process. |
 | Zoom shortcut & options | `ZoomItZoomShortcut` expander > `ShortcutControl` `EditButton`; nested `ZoomItToggleAnimateZoom` / `ZoomItSmoothZoomedImage` `CheckBoxes`, `ZoomItSliderInitialMagnification` `Slider` (0–5). | Edit shortcut via recorder; toggle checkboxes or set Slider RangeValue; verify persistence after closing/reopening Settings and restarting ZoomIt. |
 | Live Zoom & Draw shortcuts | `ZoomItLiveZoomShortcut` and `ZoomItDrawShortcut` expanders > `ShortcutControl` `EditButton` and derived Live Draw description text. | Rebind Live Zoom (including Shift edge cases) and verify the derived Live Draw chord updates consistently. |

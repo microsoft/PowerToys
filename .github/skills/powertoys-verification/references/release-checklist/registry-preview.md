@@ -18,9 +18,9 @@
   edit Windows UserChoice or accept an import prompt merely to test association.
 - Retain editor text, tree and value-grid observations separately. Saved bytes,
   a window title or a parser tree alone do not establish visible editor content.
-- Use the shared [session](../session-safety.md), [owned fixtures](../owned-fixtures.md),
-  [Explorer flow](../explorer-context-menu-flow.md) and
-  [directory preservation](../directory-snapshots.md) contracts. Registry Preview
+- Use the shared [session](../guides/session-safety.md), [owned fixtures](../guides/owned-fixtures.md),
+  [Explorer flow](../guides/explorer-context-menu-flow.md) and
+  [directory preservation](../guides/directory-snapshots.md) contracts. Registry Preview
   uses the classic `Preview` verb; a modern packaged-menu recipe is not equivalent.
 - Locale, clean-install, fault-injection and diagnostic-data conditions need their
   stated environment. Missing conditions remain required, independently reported

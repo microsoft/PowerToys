@@ -17,12 +17,12 @@
   fixture, remove unrelated entries, weaken permissions or take ownership.
 - Establish attributed post-states and conflict-aware restoration before mutation.
   Preserve borrowed windows/drafts, Settings navigation and desktop state. Follow the
-  [clipboard policy](../clipboard-guard.md) if used. Verify disk and live UI/cache restoration separately.
+  [clipboard policy](../guides/clipboard-guard.md) if used. Verify disk and live UI/cache restoration separately.
 - Observe only synthetic content; keep original hosts contents and clipboard
   payloads private. An external editor must be a real, safely owned text editor.
-- Use the shared [session](../session-safety.md), [recording](../recording-workflow.md),
-  [paired-state](../helper-workflow.md#pair-snapshots-with-restoration-before-changing-state)
-  and [selected-file](../directory-snapshots.md#selected-file-preservation) contracts.
+- Use the shared [session](../guides/session-safety.md), [recording](../guides/recording-workflow.md),
+  [paired-state](../guides/helper-workflow.md#pair-snapshots-with-restoration-before-changing-state)
+  and [selected-file](../guides/directory-snapshots.md#selected-file-preservation) contracts.
   The run inputs supply the concrete preservation plan for profile-absent discovery.
 - Missing elevation/consent blocks only dependent conditions. Locale, clean-install,
   failure-injection, full-Runner-restart and diagnostic-consent fixtures are

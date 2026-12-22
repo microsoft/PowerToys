@@ -26,10 +26,10 @@ Keep the two CLSIDs distinct: the HKCU probe corroborates runtime/legacy registr
 not activation of the modern packaged command. Read the installed package manifest when
 checking its identity; only the actual modern menu proves that it rendered.
 
-> The toggle needs an unlocked interactive desktop. If it's locked / RDP-minimized so the Settings UI can't be driven, mark the item `BLK-ENV` (`references/environment-setup.md`).
+> The toggle needs an unlocked interactive desktop. If it's locked / RDP-minimized so the Settings UI can't be driven, mark the item `BLK-ENV` (`references/guides/environment-setup.md`).
 
 ### 2. Settings UI toggle via the shared helper — **required for template auto-copy**
-Use `Set-PtModuleEnabledViaSettingsUI -PageTag NewPlus -EnabledKey NewPlus -Enabled <bool>` (`scripts/pt-explorer.ps1`; see `references/explorer-context-menu-flow.md` → "Enabling / disabling the module"). It opens `--open-settings=NewPlus` and changes the toggle only when its state differs. Confirm the actual enable-card scope before using a legacy state-based helper. Manual equivalent — `winapp ui invoke <btn> -w <settingsHwnd>`:
+Use `Set-PtModuleEnabledViaSettingsUI -PageTag NewPlus -EnabledKey NewPlus -Enabled <bool>` (`scripts/pt-explorer.ps1`; see `references/guides/explorer-context-menu-flow.md` → "Enabling / disabling the module"). It opens `--open-settings=NewPlus` and changes the toggle only when its state differs. Confirm the actual enable-card scope before using a legacy state-based helper. Manual equivalent — `winapp ui invoke <btn> -w <settingsHwnd>`:
 - Resolve the enable toggle under the actual New+ enable card, not any control with the
   same on/off state. **The enable transition runs `CopyTemplateExamples`**
   (`NewPlusViewModel.IsEnabled` setter); observe seeding separately.

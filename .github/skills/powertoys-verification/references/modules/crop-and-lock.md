@@ -66,7 +66,7 @@ controls require the module to be enabled.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Crop And Lock navigation item | Settings rail > `WindowingAndLayoutsNavItem` > `AutomationId=CropAndLockNavItem`. | Expand Windowing & Layouts if needed and Select; confirm page content before acting. |
-| Crop And Lock - enable switch | Enable card (`CropAndLockEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../module-lifecycle.md) flow; verify disabled behavior by signaling events/shortcuts and confirming no overlay spawns. |
+| Crop And Lock - enable switch | Enable card (`CropAndLockEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../guides/module-lifecycle.md) flow; verify disabled behavior by signaling events/shortcuts and confirming no overlay spawns. |
 | Thumbnail shortcut | Enabled page > `CropAndLockThumbnailActivationShortcut` card (container **Thumbnail shortcut**) > scoped `ShortcutControl` `EditButton`. | Open dialog, record chord, invoke `PrimaryButton` to save; navigate away/back and test old and new physical chords. |
 | Reparent shortcut | Enabled page > `CropAndLockReparentActivationShortcut` card (container **Reparent shortcut**) > scoped `ShortcutControl` `EditButton`. | Same shortcut-recorder workflow; keep all three mode shortcuts distinct. |
 | Screenshot shortcut | Enabled page > Screenshot shortcut card (`CropAndLock_ScreenshotActivation_Shortcut`, container **Screenshot shortcut**) > scoped `ShortcutControl` `EditButton`. | Same shortcut-recorder workflow. Note: older settings files can omit `screenshot-hotkey` until any shortcut is edited in Settings. |

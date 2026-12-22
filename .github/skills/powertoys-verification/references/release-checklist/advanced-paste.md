@@ -9,7 +9,7 @@
 ## Fixtures & conventions
 
 - Use a disposable rich-text target and synthetic rich text, HTML, XML/CSV, images and selected text.
-  Declare the [clipboard policy](../clipboard-guard.md); preserve AP settings, shortcut bindings, custom actions and history.
+  Declare the [clipboard policy](../guides/clipboard-guard.md); preserve AP settings, shortcut bindings, custom actions and history.
 - Re-copy fresh source for independent conversion attempts. The clipboard-after-paste case instead follows
   the plain-text conversion without copying again; it must observe the transformed clipboard.
 - AI execution requires an authorized provider/endpoint and any necessary credentials; never put credentials

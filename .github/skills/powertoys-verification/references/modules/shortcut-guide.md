@@ -15,16 +15,16 @@ Resolve `<install>` from the parent directory of `(Get-PtLifecycleRunner).path` 
 | **Bundled manifests** | `<install>\WinUI3Apps\Assets\ShortcutGuide\Manifests` |
 | **Index generator, if shipped** | `<install>\WinUI3Apps\PowerToys.ShortcutGuide.IndexYmlGenerator.exe` |
 
-Use `Get-PtSgLifecycleProfile` with the [module lifecycle helpers](../module-lifecycle.md).
+Use `Get-PtSgLifecycleProfile` with the [module lifecycle helpers](../guides/module-lifecycle.md).
 SG is resident. Runner owns the trigger event, so it must be present when enabled but
 can survive disable. Confirm shutdown by tracking the SG process and host, not the event.
 
 ## Entry paths
 
 Load the [release checklist](../release-checklist/shortcut-guide.md) with `Import-PtAssertionInventory`.
-Establish [recording](../recording-workflow.md) and [resource ownership](#fixtures-and-restoration)
+Establish [recording](../guides/recording-workflow.md) and [resource ownership](#fixtures-and-restoration)
 before activation. Guard the exact foreground HWND with `Assert-PtForegroundOrAbort -Hwnd`;
-compare Runner and target integrity for keyboard hooks. Apply [pre-flight policy](../pre-flight.md)
+compare Runner and target integrity for keyboard hooks. Apply [pre-flight policy](../guides/pre-flight.md)
 only to the affected variants.
 
 | Assertion | Entry path |
@@ -126,7 +126,7 @@ and re-resolve after transitions. Never force a disabled control.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Shortcut Guide - enable switch | Enable card > ToggleSwitch `AutomationId=Toggle_ShortcutGuide` when exposed, named Shortcut Guide in the current language. | Use the lifecycle helper only for a differing state. Re-resolve the host after a cycle. |
-| Activation shortcut | Activation Shortcut card > Button `AutomationId=EditButton`. | Use the [shortcut recorder](../shortcut-recorder.md) with the addressing below. Save commits; Cancel discards. |
+| Activation shortcut | Activation Shortcut card > Button `AutomationId=EditButton`. | Use the [shortcut recorder](../guides/shortcut-recorder.md) with the addressing below. Save commits; Cancel discards. |
 | Windows-key behavior | ComboBox `AutomationId=ShortcutGuide_WindowsKeyAction`. | Select the observed option by name. Exercise the physical hold separately. |
 | Hold duration | Expanded Windows-key action group > NumberBox `AutomationId=ShortcutGuide_PressTime` > child Edit. | When mode is not Off, replace the Edit text and commit with Enter or focus loss inside Settings. Do not set ValuePattern on the wrapper. |
 | Close on Windows-key release | Group `ShortcutGuideWindowsKeyAction` > CheckBox `AutomationId=ShortcutGuide_CloseOnWindowsKeyRelease`. | Select Open Shortcut Guide first. `Set-PtShortcutGuideCloseOnRelease -SettingsTarget $settings -Enabled $enabled` checks UI and saved state and restores expansion. Restore `Before` with the same helper. |
@@ -149,7 +149,7 @@ and re-resolve after transitions. Never force a disabled control.
 | Representative module's activation shortcut | Module page > specific shortcut card > scoped `EditButton`. | Use the recorder, then open the guide normally and select `Microsoft.PowerToys` before any diagnostic refresh. |
 | PowerToys display language / Restart | General Settings > ComboBox `AutomationId=Languages_ComboBox`; language-change InfoBar > Restart. | With authorization, use normal Restart, not Restart as administrator. Rediscover HWNDs and localized names; restore language the same way. |
 
-Use [Select-PtComboBoxItem](../helper-workflow.md#scoped-control-selection) with the exact
+Use [Select-PtComboBoxItem](../guides/helper-workflow.md#scoped-control-selection) with the exact
 Settings HWND and observed option name. Use `-AutomationId` for Windows-key behavior
 and `-ControlName` for theme and position.
 
@@ -173,7 +173,7 @@ Read root `enabled."Shortcut Guide"` separately from SG `settings.json`. Under `
   and `LiveSetting` on `ShortcutGuide_NoSearchResults` (Text; UIA property `30135`, `1` = Polite).
 - **Rows:** A search/navigation snapshot can require the search Group, child Edit and
   `MenuItemsHost`, not optional no-results, recommended or pinned rows. Establish the
-  full [observation scope](../ui-observations.md) before counting or claiming absence.
+  full [observation scope](../guides/ui-observations.md) before counting or claiming absence.
 - **Reuse:** Keep the same foreground fixture and record PID and private working set,
   not private bytes. Take warm-up, cycles, idle interval and limit from the checklist.
 
@@ -229,8 +229,8 @@ and continue independent checks. Diagnostics cannot replace a failed normal path
 
 ## Fixtures and restoration
 
-Before mutation, follow [session wiring](../session-safety.md#mandatory-wiring-for-aligned-module-runs)
-and [paired snapshots](../helper-workflow.md#pair-snapshots-with-restoration-before-changing-state).
+Before mutation, follow [session wiring](../guides/session-safety.md#mandatory-wiring-for-aligned-module-runs)
+and [paired snapshots](../guides/helper-workflow.md#pair-snapshots-with-restoration-before-changing-state).
 Keep the original run baseline across retries. Declare case/run ownership, semantic or
 byte-exact restoration and required live content. Plan the last restart before starting.
 
@@ -239,7 +239,7 @@ byte-exact restoration and required live content. Plan the last restart before s
 | Settings and lifecycle | Enablement, SG settings, complete bindings, representative module state, system theme and `language.json` if touched. Borrow Settings; only close/reopen a test-owned instance. |
 | Pins | `Shortcut Guide\Pinned.json` existence and contents plus the application-scoped live list. Restoring bytes does not refresh in-memory pins. |
 | Manifest directory | Complete restorable baseline including root existence **before any SG start**. Declare owned paths and startup writes below. |
-| Foreground apps | Use [owned fixtures](../owned-fixtures.md) (`New-PtNotepadFixture`, `New-PtExplorerFixture`). Establish a durable foreground target, not a transient launcher. Verify authorized elevated Notepad with `Test-ProcessElevated`. |
+| Foreground apps | Use [owned fixtures](../guides/owned-fixtures.md) (`New-PtNotepadFixture`, `New-PtExplorerFixture`). Establish a durable foreground target, not a transient launcher. Verify authorized elevated Notepad with `Test-ProcessElevated`. |
 | Desktop and input | Track HWNDs, placement, page/tab, IME, foreground, pointer, injected keys and opened surfaces. Before taskbar setup take `$baseline = Get-PtShortcutGuideTaskbarSnapshot`. |
 
 Before Show Desktop, check that all affected windows can be restored at current integrity.
@@ -300,7 +300,7 @@ fixture blocker. Check `$held.AfterRelease` and Start separately from no-digit h
 2. While controls are available, reverse owned pin changes and restore settings,
    original bindings, themes and language. Account for all restart effects. Quiesce
    writers before `Restore-PtFileSnapshot -ExpectedState` for existing files or
-   [directory rollback](../directory-snapshots.md) for owned paths and absence changes.
+   [directory rollback](../guides/directory-snapshots.md) for owned paths and absence changes.
    Use the attributed post-state, not a new snapshot of unexplained changes.
 3. Restore enablement. Never start a writer over conflicts or start an originally
    disabled SG for cache refresh. After the last required start, wait for manifest

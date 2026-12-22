@@ -1,7 +1,7 @@
 # Pre-flight checks, bootstrap, and state hygiene
 
 Use this checklist to decide which checks can run, what to preserve before driving the product,
-and what evidence to collect before signoff. See the [playbook](../SKILL.md) for the full run
+and what evidence to collect before signoff. See the [playbook](../../SKILL.md) for the full run
 and [environment setup](environment-setup.md) for one-time machine preparation.
 
 ## Tool preparation before the run
@@ -42,13 +42,13 @@ bits as part of updating this automation dependency.
    build/registration side effects before invoking build targets, not only before launching UI.
 
 4. **Check the input desktop, displays, and DPI scaling separately from elevation.** Run
-   [`pt-session-diagnose.ps1`](../scripts/pt-session-diagnose.ps1) as a recorded preflight step,
+   [`pt-session-diagnose.ps1`](../../scripts/pt-session-diagnose.ps1) as a recorded preflight step,
    not as a helper import. It reports the shell and Explorer sessions, foreground HWND,
    Shell COM availability, active TSF/IME profile, and each display's `DeviceName` (`\\.\DISPLAY<N>`),
    physical resolution, and DPI scale %. An elevated token or an RDP session marked *Active*
    does not prove that input can reach the target.
 
-   If the foreground HWND is zero, use [`Test-PtInteractiveDesktop`](../scripts/pt-explorer.ps1)
+   If the foreground HWND is zero, use [`Test-PtInteractiveDesktop`](../../scripts/pt-explorer.ps1)
    for a bounded recheck. If there is still no foreground, do not inject input; record `BLK-ENV`
    for affected checks and cite [environment setup](environment-setup.md). A Shell COM failure
    blocks routes that need Explorer automation, not all verification. Continue independent
@@ -100,11 +100,11 @@ bits as part of updating this automation dependency.
 
 Use PowerShell 7. Prepare the explicit item/subassertion inventory and actual source-input
 list from [recording-workflow.md](recording-workflow.md) before any UI discovery.
-Use the [run template](../templates/verification-run.ps1) and its
+Use the [run template](../../templates/verification-run.ps1) and its
 [shared invocation](recording-workflow.md#1-prepare). In `-Preflight`,
 run the session diagnostic and record `Test-PtAdmin` and `Test-PtRunnerAdmin`. Put launches,
 navigation and other mutations in `-Cases`, after capturing their baselines. Where manual
-bootstrap is supported, use [Step 1 of the playbook](../SKILL.md#step-1--bootstrap).
+bootstrap is supported, use [Step 1 of the playbook](../../SKILL.md#step-1--bootstrap).
 
 ## State hygiene (CRITICAL — always restore)
 
@@ -156,7 +156,7 @@ files/registry values the case owned; never remove whole policy trees as a clean
    receipts are shown separately; the overall signoff gate remains conservative.
    Use `Export-PtVerificationReport` for an interrupted/partial run; do not erase its failed steps.
 4. **Archive only after validation succeeds**, following
-   [SKILL.md Step 7](../SKILL.md#step-7--archive-the-workspace-to-the-sign-off-folder-do-this-last)
+   [SKILL.md Step 7](../../SKILL.md#step-7--archive-the-workspace-to-the-sign-off-folder-do-this-last)
    for the scenario-specific destination and archive validation. Never merge into or overwrite an
    earlier archive. Preserve relative evidence paths; keep a live recovery workspace in place and
    archive an immutable copy when moving it would break an unresolved obligation.

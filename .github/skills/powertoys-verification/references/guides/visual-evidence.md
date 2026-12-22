@@ -8,7 +8,7 @@ PowerShell. It composes the existing recorder, not a new capture framework.
 For a PowerShell module with no UI, use functional tests, structured output and output
 diffs instead of manufacturing a visual demonstration.
 
-Follow [PR validation](scenarios/pr-validation.md), [pre-flight and restoration](pre-flight.md),
+Follow [PR validation](../scenarios/pr-validation.md), [pre-flight and restoration](pre-flight.md),
 and the existing [recording/report workflow](recording-workflow.md). This guide adds
 media selection, capture coordination, presentation and publication requirements.
 It does not replace those documents' ownership rules, verdicts or evidence gates.
@@ -58,7 +58,7 @@ A static dummy-window recording proves capture capability, not a bugfix.
 ## 1. Define the claim and module-specific adapter
 
 Derive cases from the PR description and diff; do not expand every PR into a full
-module checklist. Read the relevant [module profile](modules/README.md), then discover
+module checklist. Read the relevant [module profile](../README.md#module-profile-catalog), then discover
 the current UI rather than treating an old caption or selector as authoritative.
 
 For each case, declare the following in the existing run inputs and resource plan.
@@ -255,7 +255,7 @@ Generate a fresh ID for each logical workflow. Do not share it across unrelated
 agents or modules to bypass coordination. Run one interactive case at a time on
 the desktop; concurrent capture/input is one cooperating case, not parallel module testing.
 
-Prefer the shared [`pt-video-capture.ps1`](../scripts/pt-video-capture.ps1) helper (`Start-PtWindowRecording` / `Complete-PtWindowRecording`), which implements these requirements directly:
+Prefer the shared [`pt-video-capture.ps1`](../../scripts/pt-video-capture.ps1) helper (`Start-PtWindowRecording` / `Complete-PtWindowRecording`), which implements these requirements directly:
 
 ```powershell
 $rec = Start-PtWindowRecording -Attempt $attempt -Hwnd $captureHwnd `
@@ -473,7 +473,7 @@ document its absence; do not fabricate a comparison.
   codec, legibility, privacy and local playback. Check every local review-page link.
 
 FFmpeg filters such as `drawtext`, `drawbox`, `trim`, `setpts`, `scale` and `pad` can
-prepare labeled segments. Prefer [`pt-video-capture.ps1`](../scripts/pt-video-capture.ps1)
+prepare labeled segments. Prefer [`pt-video-capture.ps1`](../../scripts/pt-video-capture.ps1)
 (`New-PtVideoSegment` / `Join-PtVideoPresentation`), which handles Windows `drawtext` escaping
 (`fontfile='C\:/Windows/Fonts/segoeui.ttf'` and `\:` for literal colons in `text='...'`),
 uniform scaling/cropping, stream-copy concatenation, full decode validation, review PNG

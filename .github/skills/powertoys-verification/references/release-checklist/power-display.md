@@ -10,7 +10,7 @@
 
 - Preserve original monitor hardware values, module/general/Light Switch settings, profiles,
   discovery state, window ownership and desktop state. Restore the original values, not defaults.
-  See [fixtures and restoration](../modules/power-display.md#fixtures-and-restoration) and the [shared recording workflow](../recording-workflow.md).
+  See [fixtures and restoration](../modules/power-display.md#fixtures-and-restoration) and the [shared recording workflow](../guides/recording-workflow.md).
 - Use collision-checked owned profiles/mappings. Do not expose existing profile names,
   monitor identifiers, clipboard content or unrelated desktop pixels in shared evidence.
 - Real hardware readback is required for hardware effects; a slider, cached CLI value or
@@ -474,7 +474,7 @@
 - [ ] **VCP capability details** [ID: PD-CAPABILITIES] [ADMIN: NO]
   With a monitor advertising VCP capabilities, open its Settings details and compare code
   names/values with the independently captured capability string. Copy the VCP list and
-  verify the selected monitor's text privately, then complete the [clipboard policy](../clipboard-guard.md)
+  verify the selected monitor's text privately, then complete the [clipboard policy](../guides/clipboard-guard.md)
   during cleanup. This is not the separately introduced diagnostics-copy feature.
   - **PD-CAPABILITIES.details**: For an advertised VCP-capable monitor, Settings details match independently captured capability code names/values.
   - **PD-CAPABILITIES.copy**: The copied VCP list matches the selected monitor's independently observed capabilities.

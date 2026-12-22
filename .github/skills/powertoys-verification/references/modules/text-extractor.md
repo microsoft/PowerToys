@@ -162,9 +162,9 @@ language when needed; read its `Language` region from the receipt. Wait for
 `ready.json`, check its PID against the creation receipt and inspect real bounds/pixels
 before input. It does not drive OCR, preserve state or assert results.
 
-Use the shared [recorder/template](../recording-workflow.md),
-[resource plan](../session-safety.md), [lifecycle](../module-lifecycle.md),
-[clipboard](../clipboard-guard.md) and [shortcut recorder](../shortcut-recorder.md).
+Use the shared [recorder/template](../guides/recording-workflow.md),
+[resource plan](../guides/session-safety.md), [lifecycle](../guides/module-lifecycle.md),
+[clipboard](../guides/clipboard-guard.md) and [shortcut recorder](../guides/shortcut-recorder.md).
 No clipboard policy preserves history/cloud sync; establish separate safe
 handling if enabled. These helpers do not authorize policy, diagnostic-data, theme or
 language changes. Settings snapshots do not preserve unexposed drafts/IME composition.
@@ -206,7 +206,7 @@ but an observed extra write must be accounted for before claiming complete resto
 ## References
 
 - [Checklist](../release-checklist/text-extractor.md).
-- [Typed observations](../ui-observations.md), [capture/input](../helper-workflow.md)
-  and [tool-version contract](../winapp-toolchain.md).
+- [Typed observations](../guides/ui-observations.md), [capture/input](../guides/helper-workflow.md)
+  and [tool-version contract](../guides/winapp-toolchain.md).
 - Visual candidates remain in immutable run archives; this profile has no accepted
   screenshot baseline.

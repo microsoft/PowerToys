@@ -7,7 +7,7 @@ Scripted, recoverable PowerToys comparison-baseline installation.
 .DESCRIPTION
 Dot-source this definitions-only library. Resolve/New functions do not change the
 installation. Enter/Restore require explicit installation authority and the run's
-private state-preservation/normal-shutdown adapters. See references/baseline-installation.md.
+private state-preservation/normal-shutdown adapters. See references/guides/baseline-installation.md.
 No automatic elevation, reboot, forced process termination or arbitrary uninstall command.
 #>
 

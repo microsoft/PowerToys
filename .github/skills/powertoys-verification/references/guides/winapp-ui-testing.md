@@ -77,7 +77,7 @@ their documented private outer-recorded-step boundary; do not publish a full env
 
 ### Selecting a ComboBox / dropdown item
 
-Use `Select-PtComboBoxItem` in `scripts/pt-uia.ps1` (see `references/helper-workflow.md`). It validates
+Use `Select-PtComboBoxItem` in `scripts/pt-uia.ps1` (see `references/guides/helper-workflow.md`). It validates
 visibility/minimization, resolves the exact ComboBox by `-AutomationId` or `-ControlName`, scopes
 options to that ComboBox, reads SelectionPattern or ValuePattern, and collapses only the popup it
 opened. Do not use a window-wide `winapp ui search <optionText>` + `invoke`.

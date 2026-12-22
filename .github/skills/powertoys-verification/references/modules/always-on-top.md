@@ -69,7 +69,7 @@ Check actual control availability; module enablement, highlighting and custom-co
 prerequisites, not additional named states in the transition map. Read on/off values before
 changing them, and toggle only when the requested value differs.
 
-For the three shortcut Edit buttons, use the [shortcut recorder](../shortcut-recorder.md)
+For the three shortcut Edit buttons, use the [shortcut recorder](../guides/shortcut-recorder.md)
 with both `WithinAutomationId=LayoutRoot` and the row's actual `WithinName`. Preserve the
 original binding, distinguish Save from Cancel, then read back and exercise the binding
 when required by the checklist.
@@ -77,7 +77,7 @@ when required by the checklist.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Always On Top navigation item | Settings navigation > `AutomationId=AlwaysOnTopNavItem`; inspect its supported selection/action pattern. | Scroll into view, then Select/Invoke as supported. Confirm page content before using its controls. |
-| Always On Top - enable switch | Enable card (anchor `AlwaysOnTopEnableToggleControlHeaderText`) > `ControlType=Button`, `Name=Always On Top`, supporting TogglePattern. | Use ScrollItemPattern to bring it into view, including during cleanup. Toggle through the [resident lifecycle](../module-lifecycle.md) flow; no kill/relaunch substitute. |
+| Always On Top - enable switch | Enable card (anchor `AlwaysOnTopEnableToggleControlHeaderText`) > `ControlType=Button`, `Name=Always On Top`, supporting TogglePattern. | Use ScrollItemPattern to bring it into view, including during cleanup. Toggle through the [resident lifecycle](../guides/module-lifecycle.md) flow; no kill/relaunch substitute. |
 | Activation shortcut - expand section | Activation card (anchor `AlwaysOnTopActivationShortcut`) > Button supporting ExpandCollapsePattern; not its shortcut EditButton. | With the module enabled, expand to reveal the nested settings. Expansion does not edit the shortcut. |
 | Activation shortcut - Edit | Parent `AutomationId=LayoutRoot`, `Name=Activation shortcut` > `ControlType=Button`, `AutomationId=EditButton`. | Invoke the scoped button and operate the shortcut dialog. Save commits; Cancel discards the draft. |
 | Increase opacity - Edit | Parent `AutomationId=LayoutRoot`, `Name=Increase opacity` > `ControlType=Button`, `AutomationId=EditButton`. | Invoke and edit this binding only. Save commits; Cancel discards. This changes the shortcut, not the target window's opacity. |
@@ -174,7 +174,7 @@ actual popup belonging to the owned target; this is not a Settings-window contro
 
 ### Helper boundaries
 
-[Tracking](../session-safety.md) is not restoration; [byte rollback](../directory-snapshots.md)
+[Tracking](../guides/session-safety.md) is not restoration; [byte rollback](../guides/directory-snapshots.md)
 is not cache restoration. Respect absence-capable guards and keep recovery originals on conflict.
 Desktop identity, menu collision, mixed-integrity and borrowed palette preservation need
 their own validated mechanics; warnings are not capabilities.
@@ -213,5 +213,5 @@ cache divergence and partial cleanup. Matching pointer coordinates need no secon
 ## References
 
 - [Checklist](../release-checklist/always-on-top.md).
-- [Owned fixtures](../owned-fixtures.md), [lifecycle](../module-lifecycle.md),
-  [observations](../ui-observations.md), [recording](../recording-workflow.md).
+- [Owned fixtures](../guides/owned-fixtures.md), [lifecycle](../guides/module-lifecycle.md),
+  [observations](../guides/ui-observations.md), [recording](../guides/recording-workflow.md).

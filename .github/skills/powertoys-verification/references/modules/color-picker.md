@@ -26,7 +26,7 @@ observations and explicit cleanup receipts go through the WIP recorder, not a CP
 summary generator.
 
 **Assertion inventory**: loaded directly from this module's [release checklist](../release-checklist/color-picker.md) via `Import-PtAssertionInventory`; do not regroup assertions per run.
-Run through the common template with the [mandatory resource wiring](../session-safety.md#mandatory-wiring-for-aligned-module-runs);
+Run through the common template with the [mandatory resource wiring](../guides/session-safety.md#mandatory-wiring-for-aligned-module-runs);
 old report-local bootstraps are not the current run entry.
 
 ## Entry paths
@@ -36,7 +36,7 @@ Before entry or mutation, complete the snapshots and ownership setup in
 [Fixtures and restoration](#fixtures-and-restoration). Module-specific planning suggestions
 are in [Execution notes](#execution-notes), not part of the entry sequence.
 
-Skip only unavailable elevated variants under the shared [pre-flight policy](../pre-flight.md);
+Skip only unavailable elevated variants under the shared [pre-flight policy](../guides/pre-flight.md);
 continue independent non-admin coverage.
 
 ### 1. Settings and downstream activation
@@ -57,7 +57,7 @@ The event does not prove keyboard binding.
 ### 2. Physical shortcut
 
 Use `Get-PtWindowIdentity`, `Assert-PtWindowIdentity -Identity $target` and
-`Assert-PtForegroundOrAbort -Hwnd $target.hwnd` from the [shared contract](../helper-workflow.md)
+`Assert-PtForegroundOrAbort -Hwnd $target.hwnd` from the [shared contract](../guides/helper-workflow.md)
 before `Send-PtChord -Hwnd $target.hwnd`. Do not use app-scoped selection among multiple surfaces.
 The picker is non-activating: guard the owned swatch receiving the physical input, not a
 tooltip HWND that cannot become foreground.
@@ -118,7 +118,7 @@ not locale-independent selectors. Resolve the actual HWND and page before matchi
 and confirm the stated AutomationIds/types in a fresh UIA tree. XAML `x:Uid` names are
 resource keys, not selectors. `>` describes a scoped search, not executable CSS or a
 guaranteed direct-child relationship; require a unique match and re-resolve after
-transitions. Use the [shared contract](../helper-workflow.md) for window/row-scoped
+transitions. Use the [shared contract](../guides/helper-workflow.md) for window/row-scoped
 resolution and recorded commands; input-moving verbs need the exact foreground identity.
 Test inputs and expected results come from the checklist.
 
@@ -179,7 +179,7 @@ $colorLifecycle = @{
 
 Do not require one `WinUIDesktopWin32WindowClass` host: picker, editor and zoom can
 belong to the same resident process. Observe their actual content/visibility separately.
-Use the [lifecycle](../module-lifecycle.md) and [shortcut recorder](../shortcut-recorder.md)
+Use the [lifecycle](../guides/module-lifecycle.md) and [shortcut recorder](../guides/shortcut-recorder.md)
 contracts; snapshot Settings page/placement before navigation, not after these helpers run.
 
 ## How to observe the results
@@ -219,7 +219,7 @@ contracts; snapshot Settings page/placement before navigation, not after these h
 - Review UI `ColorPicker\Logs\<version>\` and native `ColorPicker\ModuleInterface\Logs\v<version>\` from the run's
   start boundary. UIA completion and persistence can settle separately: poll expected saved state within a bound.
 - Observe clipboard text with a bounded wait after the recorded copy, then acknowledge the
-  identified writer using the [clipboard contract](../clipboard-guard.md).
+  identified writer using the [clipboard contract](../guides/clipboard-guard.md).
   A sequence change can precede text materialization. Preserve timeout/ownership evidence;
   do not repeat the copy or replace the guard baseline merely to obtain a matching value.
 - For a DIP-based layout check, read the current target DPI, convert the requested size with
@@ -239,18 +239,18 @@ Preserve the original action and observations. Recovery must be authorized, pres
 assertion's entry path and have a restoration plan; diagnostic recovery cannot erase an
 earlier failure. These rows are diagnostic branches, not automatic verdicts. Apply the
 [shared taxonomy](../../SKILL.md#step-3--classification-taxonomy) and the
-[recording contract](../recording-workflow.md):
+[recording contract](../guides/recording-workflow.md):
 NOT-OBSERVED means an assertion lacks observation, not automatically a BLOCKED verdict.
 
 | Symptom / condition | Diagnose / recover | Interpretation boundary |
 |---|---|---|
-| Sampling or a fallback click targets the wrong pixel | Confirm the owned swatch, live bounds, current DPI and [window/coordinate contract](../helper-workflow.md#discover-wait-and-invalidate). Prefer the recorded selector-based hover/click path; consult current CLI help. | A misrouted input is not a color-conversion failure. Historical DPI values or an extra scale correction do not establish current coordinates. |
+| Sampling or a fallback click targets the wrong pixel | Confirm the owned swatch, live bounds, current DPI and [window/coordinate contract](../guides/helper-workflow.md#discover-wait-and-invalidate). Prefer the recorded selector-based hover/click path; consult current CLI help. | A misrouted input is not a color-conversion failure. Historical DPI values or an extra scale correction do not establish current coordinates. |
 | A narrow-layout check uses the wrong size | Apply the DIP sizing/readback rule in [How to observe the results](#how-to-observe-the-results) using the current window's DPI and the dimension specified by the case. | Requested outer pixels do not by themselves prove the intended client/layout width. Do not reuse an earlier session's DPI. |
 | A visible row/control does not respond to Invoke | Inspect its supported pattern and current state. Use the physical-click paths in the [interaction index](#control-locator-and-interaction-index) for format rows and the documented Welcome/CmdPal entry; guard the exact foreground. | Button/ListItem type does not imply InvokePattern. A second expand action is not necessarily collapse, and a driver no-op is not a product action. |
 | Recorder is empty, a modifier is missing, or Shell owns focus | Wait for dialog controls and input readiness, verify every saved modifier, and follow [physical entry](#entry-paths). Recover only an identified test-opened Search flyout before more input. | A partial/undelivered chord is not proof of a broken binding. Keep the incomplete attempt; never dismiss unowned UI or substitute a named event for the binding assertion. |
 | CmdPal commands are missing or provider initialization reports an error | Inspect provider configuration, effective module enablement/policy, actual query results and fresh logs. Attribute errors such as `E_NOINTERFACE` to their actual component. See the command conditions below; app search is not this provider. | Required availability can fail once premises and observation are established; missing prerequisites/driver errors require their own cause. An HRESULT alone does not locate the defect, and downstream unexecuted actions remain NOT-OBSERVED. |
-| Named-event helper lookup fails in a driver phase | Apply [per-phase helper initialization](../helper-workflow.md#load-and-check-the-driver-before-mutation) and check the requested friendly-name mapping before signaling. | A script-scope/import failure is not evidence that Color Picker is unavailable. Establish driver readiness without automatically restarting the product. |
-| Clipboard sequence changes but text is still empty/unavailable | Observe the same recorded copy with the bounded read-out and [clipboard ownership contract](../clipboard-guard.md); retain actual data/owner/timing. | Sequence change is not materialized or correct text. Empty data is neither copy success nor permission to bypass the guard or repeat the action blindly. |
+| Named-event helper lookup fails in a driver phase | Apply [per-phase helper initialization](../guides/helper-workflow.md#load-and-check-the-driver-before-mutation) and check the requested friendly-name mapping before signaling. | A script-scope/import failure is not evidence that Color Picker is unavailable. Establish driver readiness without automatically restarting the product. |
+| Clipboard sequence changes but text is still empty/unavailable | Observe the same recorded copy with the bounded read-out and [clipboard ownership contract](../guides/clipboard-guard.md); retain actual data/owner/timing. | Sequence change is not materialized or correct text. Empty data is neither copy success nor permission to bypass the guard or repeat the action blindly. |
 | Preserve cannot materialize a format such as `EnterpriseDataProtectionId` | Keep the error and inspect format/owner metadata only. Continue independent no-copy checks. | Never change the frozen policy or substitute a text-only backup. Only a separately authorized non-preserving run can waive backup. Verify non-copy adjustments leave the sequence unchanged. |
 | Saved JSON differs after serialization | Compare at the predeclared semantic/byte level using [How to observe the results](#how-to-observe-the-results) and [restoration rules](#fixtures-and-restoration). Identify the writer and preserve original guard bytes. | Root-property reordering alone is not a semantic regression; behavioral array/format order still matters. Semantic equality does not cancel a byte-guard conflict. |
 | CmdPal reappears or its flag changes during cleanup | Follow the companion ordering in [Restoration order](#restoration-order), observe both flags and stable writer shutdown, and keep the conflict evidence. | A transient zero-process count is not quiescence. Attribute the lifecycle/write failure separately from the command or color assertion; do not automatically recycle AppX. |
@@ -263,7 +263,7 @@ obstacle. Do not invent a downstream pin/history defect from a command that was 
 
 ## Fixtures and restoration
 
-Use the [shared session contract](../session-safety.md) before mutation: borrow Settings,
+Use the [shared session contract](../guides/session-safety.md) before mutation: borrow Settings,
 record owned creations and clipboard writers, and declare cleanup dependencies. The template's
 Settings adapter covers supported page/expansion/scroll/placement state, not IME or unsaved drafts.
 Report unresolved cleanup resources and retain this run's original baseline for recovery.
@@ -285,13 +285,13 @@ before mutation; clipboard and user-window data stay local.
 
 ### Helper boundaries
 
-Use the [shared harness contract](../helper-workflow.md), not the former CP recorder/wrappers.
+Use the [shared harness contract](../guides/helper-workflow.md), not the former CP recorder/wrappers.
 For existing files, capture `Get-PtFileSnapshot` before mutation and use
 `Restore-PtFileSnapshot -Snapshot $original -ExpectedState $knownPostState` after writers stop.
 The guarded path holds an exclusive handle during comparison/write; unknown changes throw.
 Do not capture an arbitrary latest state to authorize overwriting an unexplained change.
 
-For a path absent at baseline, use the [directory contract](../directory-snapshots.md) on the
+For a path absent at baseline, use the [directory contract](../guides/directory-snapshots.md) on the
 bounded CP data directory with explicit file/directory/root ownership. The guarded single-file
 path supports existing files only. Do not pre-create an absent file to make it fit that API.
 If a restore plan cannot safely handle this baseline, defer only its dependent mutations.

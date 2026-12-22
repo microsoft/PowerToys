@@ -21,7 +21,7 @@ run; do not load helpers from another worktree to fill an unresolved dependency.
 | Scoped passive & owned capture | `pt-desktop.ps1` (`Save-PtPassiveScreenshot`, `Save-PtOwnedScreenshot`, `Save-PtOwnedControlScreenshot`) | Physical union for owner/popup identities; full outward-rounded owned control bounds with runtime geometry checks. |
 | Owned application fixtures | `pt-owned-fixtures.ps1` | Shared Notepad tab and disposable Explorer window fixtures; never adopt a user window. |
 | Ownership, Settings, and cleanup | `pt-session-safety.ps1`, `pt-settings-session.ps1` | Borrowed/created resources, pre-navigation Settings UI state, and dependency-ordered cleanup. See [session safety](session-safety.md). |
-| Stable assertions | `pt-verification-report.ps1` | [Inline checklist assertion IDs](release-checklist/index.md), not run-local child generation. |
+| Stable assertions | `pt-verification-report.ps1` | [Inline checklist assertion IDs](../release-checklist/index.md), not run-local child generation. |
 
 Module-specific adapters stay scoped to their own profiles (`pt-environment-variables.ps1`,
 `pt-fancyzones.ps1`, `pt-shortcut-guide.ps1`, `pt-quick-accent.ps1`, `pt-power-display.ps1`,
@@ -238,8 +238,8 @@ and report the conflict instead of performing a broad reset.
 
 For shared Notepad and disposable Explorer foreground targets, use the
 [owned fixture helpers](owned-fixtures.md).
-See the Shortcut Guide profile for [composed flows](modules/shortcut-guide.md#composed-flows)
-and [routing Win+N to an owned window](modules/shortcut-guide.md#taskbar-slot-routing).
+See the Shortcut Guide profile for [composed flows](../modules/shortcut-guide.md#composed-flows)
+and [routing Win+N to an owned window](../modules/shortcut-guide.md#taskbar-slot-routing).
 For copy/paste/sampling use the [clipboard policy](clipboard-guard.md). Complete `Preserve`
 before dependent provider shutdown. `Disposable` leaves the current clipboard alone.
 For `ClearOnExit`, reuse one guard and call `Complete-PtClipboardSession` only at final cleanup.

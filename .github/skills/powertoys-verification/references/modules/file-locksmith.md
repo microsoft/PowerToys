@@ -17,7 +17,7 @@
 **Context-menu routing (File Locksmith-specific):** appears on a **selected file OR a selected folder**
 (verified both) — but **NOT** on the folder-background menu. Select the file/folder first
 (`Select-PtExplorerFiles`, Shell COM) then open its menu with `Open-PtExplorerContextMenu -FileName <f>`
-(see `references/explorer-context-menu-flow.md`). Verified visible caption:
+(see `references/guides/explorer-context-menu-flow.md`). Verified visible caption:
 **`Unlock with File Locksmith`** (the resource string "What's using this file?" is not what renders).
 Confirm at runtime with `Get-PtContextMenuItems`.
 
@@ -59,7 +59,7 @@ scope does not authorize clicking through UAC.
 
 ### Real right-click verification — works on an unlocked desktop
 
-**Use the shared flow: `references/explorer-context-menu-flow.md` + `scripts/pt-explorer.ps1`.** FL's shipped caption is **"Unlock with File Locksmith"** (not the checklist's "What's using this file?"). The disable-removes-menu item is behaviorally verifiable; `GetState` re-reads `enabled."File Locksmith"` live (no Explorer restart). The right-click test needs an unlocked interactive desktop (idle auto-lock → `GetForegroundWindow()=0` → BLK-ENV).
+**Use the shared flow: `references/guides/explorer-context-menu-flow.md` + `scripts/pt-explorer.ps1`.** FL's shipped caption is **"Unlock with File Locksmith"** (not the checklist's "What's using this file?"). The disable-removes-menu item is behaviorally verifiable; `GetState` re-reads `enabled."File Locksmith"` live (no Explorer restart). The right-click test needs an unlocked interactive desktop (idle auto-lock → `GetForegroundWindow()=0` → BLK-ENV).
 ```powershell
 . "$skill\scripts\pt-explorer.ps1"
 $menu = Open-PtExplorerContextMenu -ExplorerHwnd $hwnd -FileName 'target.txt'   # synthetic right-click (+retry)

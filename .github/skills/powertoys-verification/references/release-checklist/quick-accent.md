@@ -11,7 +11,7 @@
 - Use an owned Notepad document, never an existing user tab. Record its exact window/process and keyboard layout. Keep a second owned text window for focus-transfer checks.
 - Unless a case selects another mode, use **Left, Right or Space** with a mapped Latin letter; explicitly prepare each case rather than inheriting the previous mode or selection.
 - Preserve original enablement, all Quick Accent settings, and the existence/bytes of `UsageInfo.json` before activation: opening the toolbar with frequency sorting off can clear usage history. Restore after the last module shutdown/startup.
-- Change settings through the shipped Settings UI. Use the [clipboard policy](../clipboard-guard.md) for guide copies. Keep payloads private and verify policy completion separately from copy results.
+- Change settings through the shipped Settings UI. Use the [clipboard policy](../guides/clipboard-guard.md) for guide copies. Keep payloads private and verify policy completion separately from copy results.
 - Capture only owned text, the Quick Accent toolbar and its Settings surfaces. See [fixtures and restoration](../modules/quick-accent.md#fixtures-and-restoration) for input, preservation and cleanup.
 - Establish that the installed build supports the required toolbar, press-and-hold and reference-guide controls. Keep build/source applicability evidence in the run inputs, not inferred from a version prefix.
 

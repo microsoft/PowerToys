@@ -1,12 +1,12 @@
 # Scenario router
 
 Choose the source of the checks and declare `BITS` in the report header **before driving**.
-Both routes use the [recording workflow](../recording-workflow.md).
+Both routes use the [recording workflow](../guides/recording-workflow.md).
 
 | Request | Route |
 |---|---|
 | Verify one module against a supplied checklist, e.g. "sign off Color Picker" | [A — Module checklist](#module-checklist) |
-| Validate an open or merged PR, release, hotfix or milestone | [B — PR validation](./pr-validation.md); derive claims from each PR's description and diff, one report folder per PR |
+| Validate an open or merged PR, release, hotfix or milestone | [B — PR validation](pr-validation.md); derive claims from each PR's description and diff, one report folder per PR |
 
 ## Module checklist
 
@@ -63,7 +63,7 @@ provision a VM as a fallback. Deployment/state-preservation boundaries still app
   `pr-validation.md` Step 4b).
 
 **Scenario B preparation exception:** an authorized bug-comparison baseline may be installed
-or replaced through the [scripted baseline lifecycle](../baseline-installation.md), with
+or replaced through the [scripted baseline lifecycle](../guides/baseline-installation.md), with
 verified rollback material and private state preservation. This is not an exception during
 capture: each selected installed artifact remains immutable, and no source-built file overlay,
 Settings-binding bypass or Scenario A installation is authorized by it.
@@ -86,7 +86,7 @@ map 1:1 — use the `SKILL.md` set and treat the legacy labels as aliases:
 | FAIL (cause=product) | FAIL | Shipped/built behavior contradicts the claim → file a bug. |
 | FAIL (cause=checklist) | Don't know what to test | The item/spec is too vague or stale to judge → fix the checklist, quote the ambiguity. |
 | BLOCKED (`BLK-*`) | Incapable of Testing | Couldn't run the check after ≥2 entry-paths due to a named obstacle. Continue eligible checks. |
-| SKIPPED (`SKIP-ADMIN`, `SKIP-POLICY`) | — | Intentionally not run by policy (e.g. `[ADMIN: YES]` auto-skipped in a non-elevated session per `../pre-flight.md`). Distinct from `BLOCKED`; still withholds full sign-off. |
+| SKIPPED (`SKIP-ADMIN`, `SKIP-POLICY`) | — | Intentionally not run by policy (e.g. `[ADMIN: YES]` auto-skipped in a non-elevated session per `../guides/pre-flight.md`). Distinct from `BLOCKED`; still withholds full sign-off. |
 
 Whichever label set the caller asks for, keep the **evidence rules identical**: no "source verified /
 live deferred / pre-existing / probably / unlikely" weasel-words to justify a PASS — those flip the

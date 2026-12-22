@@ -292,7 +292,7 @@ function Restore-PtDirectorySnapshot {
     arbitrary changes. OwnedRelativePaths is mandatory (use @() for no file ownership).
     Directory ownership is nonrecursive. OwnRoot explicitly owns root existence, including a
     test-created root when Snapshot.Exists is false. Only empty owned directories are removed.
-    See references\directory-snapshots.md for receipts, rejected inputs and filesystem race limits.
+    See references\guides\directory-snapshots.md for receipts, rejected inputs and filesystem race limits.
     .EXAMPLE
     Restore-PtDirectorySnapshot -Snapshot $before -ExpectedState $after `
         -OwnedRelativePaths @('fixture.bin') -OwnedRelativeDirectories @('empty') -OwnRoot

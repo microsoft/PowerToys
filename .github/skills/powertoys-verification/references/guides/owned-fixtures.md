@@ -103,7 +103,7 @@ Desktop restoration is attempted even when tab/file cleanup fails.
 ## Keyboard input observer
 
 For ordinary key/remap observations that need a controlled text and key-event oracle,
-reuse [Show-PtDesktopFixture.ps1](../scripts/fixtures/Show-PtDesktopFixture.ps1). It creates a dedicated WinForms input
+reuse [Show-PtDesktopFixture.ps1](../../scripts/fixtures/Show-PtDesktopFixture.ps1). It creates a dedicated WinForms input
 window plus a second same-process window. It does not configure PowerToys. Its
 `FixtureInput` Edit control exposes UIA text; `keys.jsonl` records actual KeyDown/KeyUp,
 and `text.txt` is written on KeyUp. These are owned synthetic data, not global input logs.

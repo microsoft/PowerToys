@@ -31,7 +31,7 @@ Resolve this from the PR and build provenance up front and **echo the answer in 
 This is the default local route, not another environment-selection question. Create an isolated
 detached worktree (`git worktree add --detach`, avoiding `pt-*` folder names so `makepri.exe` does
 not treat `pt` as BCP-47 Portuguese) and build only the affected targets per
-[Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md).
+[Build Guidelines](../../../../../tools/build/BUILD-GUIDELINES.md).
 Do not require or provision a VM. A missing hardware/privilege or unsafe registration condition
 blocks only its dependent checks; it does not justify adding a new environment dependency.
 
@@ -52,7 +52,7 @@ new reporting system.
   does **not** apply to *your* build. It still applies to *unrelated* installed bits you didn't
   build. **Restore the machine to the shipped build when done** (Step 4b).
 
-For an authorized bug comparison, [scripted baseline preparation](../baseline-installation.md)
+For an authorized bug comparison, [scripted baseline preparation](../guides/baseline-installation.md)
 may install/replace a complete official release before driving and restore the original afterward.
 This narrow preparation exception does not permit mid-capture changes, source overlays onto
 installed files or bypassing a Settings UI assertion; it does not apply to Scenario A.
@@ -60,7 +60,7 @@ installed files or bypassing a Settings UI assertion; it does not apply to Scena
 > A run that mutates the wrong `BITS` (sideloads when the code is already installed, or drives the
 > stale installed binary when validating unreleased code) is **invalid regardless of the verdict.**
 > Set `BITS` before the first drive command. Full forbidden/allowed list: `index.md` → bits contract
-> and `../pre-flight.md` §Hard rules.
+> and `../guides/pre-flight.md` §Hard rules.
 
 ---
 
@@ -118,7 +118,7 @@ merge conflicts alone do not prevent head-revision testing. Honor explicit calle
 but do not invent additional eligibility gates. Do not substitute other PRs without instruction.
 
 **Preparation and execution.** Prepare each PR revision in an isolated detached worktree using
-`git worktree add --detach` and [Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md),
+`git worktree add --detach` and [Build Guidelines](../../../../../tools/build/BUILD-GUIDELINES.md),
 and use this skill for deployment, observation and restoration. Make reasonable reversible
 decisions within existing permissions without waiting for human input. Record permission denials
 and unavailable prerequisites; never bypass them. A failed or blocked check stops only dependent
@@ -128,13 +128,13 @@ without turning verification into product or harness maintenance.
 **Shared state and recovery.** Before mutation, consult any supplied recovery handoff and the latest
 relevant batch closeout in the archive location for unresolved resource obligations. Verify the
 recorded identities and protect their processes, files and recovery material. Follow
-[independent-run safety](../session-safety.md#independent-runs-and-interrupted-work): do not adopt
+[independent-run safety](../guides/session-safety.md#independent-runs-and-interrupted-work): do not adopt
 an earlier run's baseline, interpret missing processes as successful restoration, or attempt
 unrelated recovery. Block only a demonstrated dependency: identify the current resource or
 process generation, the proposed operation and how it would disturb the unresolved resource.
 An old receipt or an absent former process is not by itself a reason to block all Runner
 transitions. Historical recovery can remain unresolved while independent current operations
-proceed. Follow the [clipboard policy](../clipboard-guard.md#select-the-policy-before-clipboard-access):
+proceed. Follow the [clipboard policy](../guides/clipboard-guard.md#select-the-policy-before-clipboard-access):
 use `Disposable` for explicit non-preservation or `ClearOnExit` for an explicit request
 to clear the last test copy at run end. Neither starts a preservation keeper. Retiring a
 previously preserved original instead requires explicit discard authority and its recorded
@@ -148,7 +148,7 @@ directory beneath the resolved OneDrive `PowerToys\PR-Validation` folder. Preser
 evidence archive per PR (using `Set-PtVerificationPrContext` for PR provenance and inline `<video>`
 visual evidence in `report.html`) and generate the top-level `index.html` via `Export-PtBatchReport`
 accounting for every requested PR. Separate build outcomes, observed product behavior, coverage limitations and restoration status. Follow
-the [canonical/delivery contracts](../visual-evidence.md#8-archive-review-and-publish): keep private
+the [canonical/delivery contracts](../guides/visual-evidence.md#8-archive-review-and-publish): keep private
 canonical evidence separately from sanitized review material and validate each with its own
 integrity records. Prepare local comment drafts only for supported findings or useful validation
 results. Publication, including comments, reviews and media uploads, requires separate human
@@ -208,9 +208,9 @@ separate maintenance tasks requiring explicit scope.
 
 ### Evidence for the claimed behavior
 
-Read [PR visual evidence](../visual-evidence.md) before runtime driving. **Video is a
+Read [PR visual evidence](../guides/visual-evidence.md) before runtime driving. **Video is a
 required default deliverable for changed visual/UX behavior**, not a later optional
-polish step. Freeze the [video plan](../visual-evidence.md#freeze-the-pr-video-plan)
+polish step. Freeze the [video plan](../guides/visual-evidence.md#freeze-the-pr-video-plan)
 from the PR description/diff, including all main changes and meaningful variants.
 Do not silently narrow the presentation to the most recently discussed feature.
 
@@ -225,7 +225,7 @@ Screenshots supplement the video; they do not satisfy the new Scenario B video g
 Declare a specific exemption for genuinely nonvisual work or an explicit caller exclusion.
 If capture is unsafe/unavailable, record its evidence-backed blocker instead of an exemption.
 Keep video coverage separate from product verdicts and continue independent checks/reporting.
-The [reporting contract](../reporting-format.md) retains the underlying Normal-evidence rules
+The [reporting contract](../guides/reporting-format.md) retains the underlying Normal-evidence rules
 and adds the new-run video gate without rewriting old archives.
 Readback proves the requested property; pixels prove rendered content, not input delivery or
 persistence. A UI path left unexecuted is not validated merely because its source was reviewed.
@@ -246,7 +246,7 @@ Follow **2a or 2b** per the bits sub-decision above.
 ### 2a — Installed path (code already in the build under test)
 
 Nothing to deploy: the shipped runner/modules are already installed. Confirm the module is present
-(`../pre-flight.md`), then drive the **installed** bits read-only. This is the path for a merged PR
+(`../guides/pre-flight.md`), then drive the **installed** bits read-only. This is the path for a merged PR
 that has shipped, and for a release/hotfix sign-off where you're validating the released artifact.
 
 ### 2b — Build + sideload path (code not in the build under test)
@@ -255,7 +255,7 @@ Fetch the exact PR head or merge revision and create an isolated detached worktr
 add --detach <path> <rev>`, avoiding `pt-*` folder names because `makepri.exe` interprets `pt` as
 BCP-47 Portuguese). Match the worktree's `global.json` .NET SDK and build only the required
 Runner, Settings, module, and test projects in `Debug | x64` (or target architecture) following
-[Build Guidelines](../../../../tools/build/BUILD-GUIDELINES.md) (`tools/build/build.ps1` or
+[Build Guidelines](../../../../../tools/build/BUILD-GUIDELINES.md) (`tools/build/build.ps1` or
 `MSBuild.exe` with `packages.config` restore when native C++ dependencies are referenced).
 
 Record the worktree revision, build commands/logs, and actual output binary paths/hashes in the
@@ -314,7 +314,7 @@ For a bug fix or visual change to an existing surface, do one quick best-effort 
 3. **Explicit release-baseline request (opt-in):** Only when the caller explicitly asks to compare
    against a specific official release absent from the machine, use `Resolve-PtBaselineRelease`,
    `New-PtBaselineInstallationPlan` and `Invoke-PtBaselineComparison` from the
-   [baseline lifecycle](../baseline-installation.md) with explicit installation authority. Never
+   [baseline lifecycle](../guides/baseline-installation.md) with explicit installation authority. Never
    revert the user's checkout to manufacture a baseline.
 
 Keep baseline revision, conditions and observations distinct from target evidence. This does not
@@ -335,13 +335,13 @@ Same engine as everything else: per item pick the `SKILL.md` §2 bucket, drive, 
 
 **Artifacts + report.** One folder per PR: `{Module}-PR{Number}/` (e.g. `CmdPal-PR48689/`,
 `AdvancedPaste-PR45242/`). Use the existing recorder/exporter and
-[reporting format](../reporting-format.md): readable `report.html`, exhaustive `details.md` and the
+[reporting format](../guides/reporting-format.md): readable `report.html`, exhaustive `details.md` and the
 structured evidence archive. Record actual UI, CLI and probe commands in the shared command column;
 do not reconstruct a separate `winapp invoke` column or invent extra UI calls.
 The header carries the `BITS:` line (incl. the sha/branch + proof-of-your-bits path on the
 build path) and, on 2b, a build summary identifying the project, platform/configuration, result
 and inspected outputs. Archive through the shared final wrap-up rather than overwriting an older PR run.
-Use the [shared template invocation](../recording-workflow.md#1-prepare) with `-Scenario B` and `-VideoPlan`
+Use the [shared template invocation](../guides/recording-workflow.md#1-prepare) with `-Scenario B` and `-VideoPlan`
 with PR-derived items, not the module's full Scenario A inventory. Include baseline non-reproduction
 as a scoped limitation, not a blanket hold on unrelated target results or on producing the report.
 Include the video coverage table: **Produced / Exempt / Blocked / Missing**, with assertion

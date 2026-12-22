@@ -206,7 +206,7 @@ function Open-PtExplorerContextMenu {
         Start-Sleep -Milliseconds 500
     }
     if (-not $fgEverOk) {
-        throw "BLK-ENV: could not bring Explorer (HWND $ExplorerHwnd) to the foreground after $MaxTries attempts (detached/locked input desktop). See references/environment-setup.md and SKILL.md pitfall #7."
+        throw "BLK-ENV: could not bring Explorer (HWND $ExplorerHwnd) to the foreground after $MaxTries attempts (detached/locked input desktop). See references/guides/environment-setup.md and SKILL.md pitfall #7."
     }
     throw "Could not open the FILE context menu for '$FileName' after $MaxTries attempts (got background/none). Use Open-PtBackgroundContextMenu for folder-background entries."
 }

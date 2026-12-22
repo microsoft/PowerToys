@@ -31,7 +31,7 @@ Net: for a context-menu module, **most items are behavior → CLI-first**; the *
 1. **Invoke the menu item by UIA InvokePattern, not a coordinate left-click.** The menu item exposes `InvokePattern` (`isInvokable=True`). `winapp ui invoke <selector> -w <menuHwnd>` is robust and needs no foreground/coordinates for the *click*. A synthetic left-click at the item's pixel center also works but is the fragile part (DPI, menu repositioning near screen edges, scrolled menus).
 2. **The OPEN step is coordinate-free too — Shift+F10 on the COM-selected item.** `Open-PtExplorerContextMenu` COM-selects the target (deterministic, verifiable via `Document.SelectedItems()`), restores keyboard focus to it (`winapp ui focus`), then presses **Shift+F10** — no pixel is clicked. A coordinate `winapp ui click --right` is kept only as a fallback (its resolved point can miss with an open preview pane / DPI change / wide Details row / screen-edge or scrolled row). Two rules keep the coordinate-free path reliable: (a) **open one menu per fresh Explorer window** — recycling a single window through many open→Esc cycles can drop later menus (menu-state decay); (b) **keyboard focus must be in the file-list** (not the nav tree / address bar), which the helper enforces via `winapp ui focus` — otherwise Shift+F10 opens the *focused pane's* menu instead (e.g. the OneDrive tree node's menu, where PowerRename is legitimately absent but File Locksmith shows — a false "entry missing"). Confirm with `winapp ui get-focused`.
 
-**Hard prerequisite — unlocked interactive desktop.** Synthetic right-click injects into the session input stream, so it requires foreground. If the workstation is locked / RDP minimized (`GetForegroundWindow()=0`), this flow is `BLK-ENV` — there is no foreground-free way to open a context menu. `Open-PtExplorerContextMenu` throws a clear BLK-ENV error in that case. (A 4-hour idle auto-lock is the common culprit — see `references/environment-setup.md`.)
+**Hard prerequisite — unlocked interactive desktop.** Synthetic right-click injects into the session input stream, so it requires foreground. If the workstation is locked / RDP minimized (`GetForegroundWindow()=0`), this flow is `BLK-ENV` — there is no foreground-free way to open a context menu. `Open-PtExplorerContextMenu` throws a clear BLK-ENV error in that case. (A 4-hour idle auto-lock is the common culprit — see `references/guides/environment-setup.md`.)
 
 **Window hygiene (pitfall #13).** Prefer [owned Explorer fixtures](owned-fixtures.md). Close only the tracked new HWND still showing the exact fixture path, never a title or URL substring match. Foreground the launched module window before observing it.
 
@@ -47,7 +47,7 @@ Net: for a context-menu module, **most items are behavior → CLI-first**; the *
 . "$skill\scripts\pt-explorer.ps1"
 
 # 0) Guard: must be an unlocked desktop
-if (-not (Test-PtDesktopInteractive)) { <# mark BLK-ENV, cite references/environment-setup.md #> }
+if (-not (Test-PtDesktopInteractive)) { <# mark BLK-ENV, cite references/guides/environment-setup.md #> }
 
 # 1) Open Explorer on the target folder and get its CabinetWClass HWND
 $hwnd = Open-PtExplorerWindow -Path $dir
@@ -110,7 +110,7 @@ back as evidence — note the key uses the **display name with spaces**):
 | New+ | `NewPlus` | `NewPlus` | `New+` |
 
 > The toggle needs an unlocked interactive desktop. If the desktop is locked / RDP-minimized so the
-> Settings UI can't be driven, mark the item **`BLK-ENV`** (cite `references/environment-setup.md`).
+> Settings UI can't be driven, mark the item **`BLK-ENV`** (cite `references/guides/environment-setup.md`).
 
 
 ## Which menu — decided per module (see the module profile)
@@ -216,7 +216,7 @@ present/absent assertions.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `BLK-ENV: ... GetForegroundWindow()=0` | desktop locked / RDP minimized | unlock & keep mstsc un-minimized (`references/environment-setup.md`); mark `BLK-ENV`, not a test failure |
+| `BLK-ENV: ... GetForegroundWindow()=0` | desktop locked / RDP minimized | unlock & keep mstsc un-minimized (`references/guides/environment-setup.md`); mark `BLK-ENV`, not a test failure |
 | "popup not found after N attempts" | foreground not settled (esp. first right-click after Explorer opens) | the helper already retries 3×; raise `-MaxTries`, or pre-foreground the window once before calling |
 | menu item `invoke` returns but nothing launches | matched the wrong node / item disabled | match `type -eq 'MenuItem'` by exact Name; confirm the module is enabled |
 | caption not found though module enabled | wrong/old caption string, or it's only under "Show more options" (classic `#32768` menu — which `list-windows` can't see) | for the modern menu, `Get-PtContextMenuItems`; for the classic menu, `Open-PtShowMoreOptionsMenu` then the same `Get-PtContextMenuItems` — see [Reading the legacy menu](#reading-the-legacy-show-more-options-32768-menu) |

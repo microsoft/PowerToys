@@ -16,7 +16,7 @@ Discovery-stage guidance, not acceptance. Use the [checklist](../release-checkli
 
 ## Entry paths
 
-Complete [preflight](../pre-flight.md) and [preservation](#fixtures-and-restoration)
+Complete [preflight](../guides/pre-flight.md) and [preservation](#fixtures-and-restoration)
 **before navigation**. Choose the route required by the assertion.
 
 | Intent | Route / destination |
@@ -48,7 +48,7 @@ Settings and tray/console surfaces can coexist. Landmarks do not prove effective
 ## Control locator and interaction index
 
 The first column identifies the control for a human; English labels are localization hints,
-not locale-independent selectors. Use [shared helpers](../helper-workflow.md), exact HWNDs
+not locale-independent selectors. Use [shared helpers](../guides/helper-workflow.md), exact HWNDs
 and fresh localized selectors; `x:Uid` is not an AutomationId, and persistence is not
 runtime evidence. `>` describes a scoped search, not executable CSS or a guaranteed
 direct-child relationship; require a unique match and re-resolve after transitions.
@@ -133,10 +133,10 @@ disabled and absent before resident standalone CLI launches.
 
 ### Helper boundaries
 
-Use the [recorder](../recording-workflow.md), [resources](../session-safety.md) and
-[lifecycle](../module-lifecycle.md) contracts. `scripts\pt-awake.ps1` is read-only, not a
+Use the [recorder](../guides/recording-workflow.md), [resources](../guides/session-safety.md) and
+[lifecycle](../guides/module-lifecycle.md) contracts. `scripts\pt-awake.ps1` is read-only, not a
 driver/restorer.
-Existing-file rollback cannot restore absence: use [directory/selected-file preservation](../directory-snapshots.md)
+Existing-file rollback cannot restore absence: use [directory/selected-file preservation](../guides/directory-snapshots.md)
 instead of pre-creating files. Include indirect startup writes; keep backups private and do not roll back logs.
 
 Current CLI fixture limits:

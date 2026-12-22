@@ -135,7 +135,7 @@ not extra named states.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Activation shortcut | Peek Settings > `ActivationShortcut` card > scoped Edit Button; then the current shortcut dialog's Save/Cancel buttons. | Use the [shared shortcut recorder](../shortcut-recorder.md). Save commits; Cancel discards. Exercise new and old chords before restart, then restore the original binding. |
+| Activation shortcut | Peek Settings > `ActivationShortcut` card > scoped Edit Button; then the current shortcut dialog's Save/Cancel buttons. | Use the [shared shortcut recorder](../guides/shortcut-recorder.md). Save commits; Cancel discards. Exercise new and old chords before restart, then restore the original binding. |
 
 ## How to observe the results
 
@@ -162,11 +162,11 @@ do not automatically add catalog rows during verification.
 
 If the agent only tried the CLI back-door and marked the pin / navigation tests BLOCKED → **misdiagnosis**, try entry-path #2 (Shell.Application COM + Ctrl+Space).
 
-If the agent tried Shell COM + Ctrl+Space and got `GetForegroundWindow()=0` + `SendInput → ACCESS_DENIED (5)` → **environment**, not framework. The session has no attached input desktop (RDP minimized, screen locked, screensaver). See `SKILL.md` pitfall #7 and `references/environment-setup.md`. Mark BLK-ENV with mitigation citation.
+If the agent tried Shell COM + Ctrl+Space and got `GetForegroundWindow()=0` + `SendInput → ACCESS_DENIED (5)` → **environment**, not framework. The session has no attached input desktop (RDP minimized, screen locked, screensaver). See `SKILL.md` pitfall #7 and `references/guides/environment-setup.md`. Mark BLK-ENV with mitigation citation.
 
 Module quirks that mislead driving:
 - **Elevated Peek breaks WebView2 previews.** Launching `Peek.UI.exe` from an elevated shell → high-IL Peek → `PreviewWV2_Loaded` NRE + endless "Busy" for dev/md/PDF/HTML (image still works). Launch **non-elevated** (`Start-PtNonElevated`); NOT a product bug. See entry-path 1 warning.
-- **A direct JSON edit is not the shortcut-recorder path.** Use the shipped Settings UI and observe real binding behavior before restarting. Only a separately specified full-restart persistence case uses the shared [Restart-PtRunner contract](../module-lifecycle.md#full-powertoys-restart); a restart cannot conceal a failed immediate binding update.
+- **A direct JSON edit is not the shortcut-recorder path.** Use the shipped Settings UI and observe real binding behavior before restarting. Only a separately specified full-restart persistence case uses the shared [Restart-PtRunner contract](../guides/module-lifecycle.md#full-powertoys-restart); a restart cannot conceal a failed immediate binding update.
 - **PinButton spawns a `PopupHost` teaching-tip** (~192x63) that surfaces first in `list-windows`. Match by title suffix `- Peek`, or cache the Peek HWND before invoking PinButton.
 - **Win11 Notepad tabs/session-restore** muddy open-with-default tests: spawned Notepad restores prior tabs. Match `"<file> - Notepad"` explicitly.
 - **Don't `Stop-Process PowerToys.Peek.UI`** to close between iterations — bypasses the pin-save handler. Use Esc / `winapp ui invoke CloseButton`.

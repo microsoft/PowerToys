@@ -14,7 +14,7 @@
 
 Use the [checklist](../release-checklist/settings.md)
 unchanged: 25 scenarios / 50 children. This profile describes operations, not replacement expectations.
-Follow the [toolchain](../winapp-toolchain.md) and [recording](../recording-workflow.md) contracts.
+Follow the [toolchain](../guides/winapp-toolchain.md) and [recording](../guides/recording-workflow.md) contracts.
 Source identifiers below must be confirmed against the installed UI; newer source is not installed-build evidence.
 
 ## Entry paths
@@ -22,7 +22,7 @@ Source identifiers below must be confirmed against the installed UI; newer sourc
 Before navigation, record borrowed versus created main/secondary identities and the original
 desktop. Capture a borrowed main with `Get-PtSettingsUiSnapshot`. Close/reopen tests require
 an owned Settings session; full PowerToys restart uses the shared
-[`Restart-PtRunner`](../module-lifecycle.md#full-powertoys-restart) with preservation of affected
+[`Restart-PtRunner`](../guides/module-lifecycle.md#full-powertoys-restart) with preservation of affected
 state. A borrowed main may opt into supported logical-state restoration with an originally
 declared `AllowRunnerRestart=true` Settings resource. Neither that opt-in nor a full-checklist
 request grants permission to discard unknown drafts in other UI.
@@ -87,7 +87,7 @@ The first column identifies the control for a human; `Id` = observed AutomationI
 caption in **that window's** language. `x:Name` is a source seed to confirm; `x:Uid` is a
 resource key, not an Id. Never infer `ToggleButton` from "button". `>` describes a scoped
 search, not executable CSS or a guaranteed direct-child relationship. Use the
-[scoped/typed query contract](../winapp-ui-testing.md#scoped-and-typed-queries): verified
+[scoped/typed query contract](../guides/winapp-ui-testing.md#scoped-and-typed-queries): verified
 HWND, one match, `hasMore=false`, fresh selector. If a complete typed result set has several
 substring matches, select exact Id or Name uniquely, then requery that selector. Do not
 retain volatile selectors after navigation, sorting, language or lifecycle changes.
@@ -267,8 +267,8 @@ Read the same page instance for live synchronization before any diagnostic navig
 
 ### Helper boundaries
 
-Use [session safety](../session-safety.md), [paired snapshots](../helper-workflow.md),
-[directory snapshots](../directory-snapshots.md) and the [shortcut recorder](../shortcut-recorder.md).
+Use [session safety](../guides/session-safety.md), [paired snapshots](../guides/helper-workflow.md),
+[directory snapshots](../guides/directory-snapshots.md) and the [shortcut recorder](../guides/shortcut-recorder.md).
 The Settings inventory does not automatically provide the aligned ResourcePlan
 adapter. Wire actual Settings resources explicitly; a window snapshot is not an application backup.
 

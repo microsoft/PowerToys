@@ -16,7 +16,7 @@
 **Context-menu routing (Image Resizer-specific):** appears **only on a selected image file** — NOT on
 the folder-background menu, and NOT on non-image files. Select an image first (`Select-PtExplorerFiles`,
 Shell COM) then open the file menu with `Open-PtExplorerContextMenu -FileName <img>` (see
-`references/explorer-context-menu-flow.md`). Verified caption **`Resize with Image Resizer`**.
+`references/guides/explorer-context-menu-flow.md`). Verified caption **`Resize with Image Resizer`**.
 
 ### `PowerToys.ImageResizerCLI.exe` — engine checks without Explorer
 Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` → `ResizeOperation.ExecuteAsync` engine as the GUI (`ui/Cli/ImageResizerCliExecutor.cs:76-108`, `App.xaml.cs:102`). Reads live `Image Resizer\settings.json` then applies CLI overrides (`CliSettingsApplier.cs`).
@@ -34,7 +34,7 @@ Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` →
 
 ### Explorer menu and Settings
 For menu presence or menu-to-GUI launch, use the selected-image route described above and
-the [shared Explorer flow](../explorer-context-menu-flow.md). Direct launch cannot prove it.
+the [shared Explorer flow](../guides/explorer-context-menu-flow.md). Direct launch cannot prove it.
 For enablement or preset changes, open the Image Resizer Settings page and preserve the
 original settings/preset list before acting. Use
 `Set-PtModuleEnabledViaSettingsUI -PageTag ImageResizer -EnabledKey 'Image Resizer' -Enabled <bool>`
@@ -140,7 +140,7 @@ run artifacts instead of changing this profile during verification.
 - **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI drives the shared engine; retain the Explorer-menu route for menu-to-launch wiring.
 - **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast Ids to `[int]` in authorized configuration fixtures. The Settings preset controls avoid bypassing the add/remove UI.
 - **cm/inch outputs depend on the fixture's DPI, not 96.** System.Drawing saves at the session display DPI (here 120). Compute expectations from the actual DPI.
-- **Idle auto-lock = BLK-ENV for menu-presence items** (synthetic right-click needs foreground). See `references/environment-setup.md` for session prerequisites.
+- **Idle auto-lock = BLK-ENV for menu-presence items** (synthetic right-click needs foreground). See `references/guides/environment-setup.md` for session prerequisites.
 - Don't expect `Shell.Application.Verbs()` to list the entry — Win11 packaged command (`CoCreate` → `REGDB_E_CLASSNOTREGISTERED`). Restore the original enablement through the Settings toggle, not an assumed **on** value; restore `settings.json`/`sizes.json` and preset changes, then close only owned windows.
 
 ## Fixtures and restoration

@@ -150,11 +150,11 @@ live-theme checks, preserving original Windows mode and borrowed window state.
 | Settings windows | UI/theme | Page/back stack, expansion/scroll, modes, placement | Logical state, then native placement | Fresh UI/mode/placement |
 | External document | Auto-refresh | Owned document; borrowed tabs/drafts | Normal close; restore selection | Original tabs/process |
 | CmdPal/provider | Extension | History, pins, preferences, query/page/selection/scroll, identities | Same-kind undo; approved lifecycle only | Live/cache/files; unrelated history |
-| Desktop/clipboard | Input | Foreground/pointer; [clipboard policy](../clipboard-guard.md) if used | Pointer before focus; complete clipboard policy separately | Compare privately |
+| Desktop/clipboard | Input | Foreground/pointer; [clipboard policy](../guides/clipboard-guard.md) if used | Pointer before focus; complete clipboard policy separately | Compare privately |
 
 ### Helper boundaries
 
-Use the [shared resource plan](../session-safety.md). Snapshots omit ACLs/caches.
+Use the [shared resource plan](../guides/session-safety.md). Snapshots omit ACLs/caches.
 Guarded `Restore-PtFileSnapshot -ExpectedState` handles existing regular files, not
 absence. Never bypass system-root guards.
 
@@ -201,7 +201,7 @@ until all obligations are verified; never erase historical unresolved ownership.
 ## References
 
 [Checklist](../release-checklist/hosts-file-editor.md) |
-[Recorder](../recording-workflow.md) |
-[UI observations](../ui-observations.md) |
-[Owned fixtures](../owned-fixtures.md) |
-[File boundaries](../directory-snapshots.md).
+[Recorder](../guides/recording-workflow.md) |
+[UI observations](../guides/ui-observations.md) |
+[Owned fixtures](../guides/owned-fixtures.md) |
+[File boundaries](../guides/directory-snapshots.md).

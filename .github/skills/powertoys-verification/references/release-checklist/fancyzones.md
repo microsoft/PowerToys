@@ -11,8 +11,8 @@
 - Use uniquely named disposable layouts and owned windows, never user documents. Preserve
   original enablement, settings, layout assignments, templates, defaults, hotkeys and history,
   including original absence and editor-generated files. Restore and verify after final writes.
-- Use the [shared ownership](../owned-fixtures.md), [selected-file preservation](../directory-snapshots.md#selected-file-preservation)
-  and [lifecycle](../module-lifecycle.md) contracts. Establish a normal-integrity foreground
+- Use the [shared ownership](../guides/owned-fixtures.md), [selected-file preservation](../guides/directory-snapshots.md#selected-file-preservation)
+  and [lifecycle](../guides/module-lifecycle.md) contracts. Establish a normal-integrity foreground
   fixture before keyboard or drag judgments. Native zone stamps/history corroborate snapping;
   they do not prove overlay colors, visibility, opacity or label placement.
 - Read only owned history entries into evidence. The legacy clean-history prerequisite needs

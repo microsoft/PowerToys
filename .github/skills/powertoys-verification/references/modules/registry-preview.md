@@ -176,13 +176,13 @@ and verify the original main identity survives.
 | Regedit/key/preferences | Export/import | Same-user ownership; selected kinds/absence/containers | Close; guarded key/preferences restore | Exact baseline |
 | Association | Default app | Selected HKCU Classes/ProgID/OpenWith and intermediate-key absence; effective default/UserChoice | Original UI value; attributed registry restore | Kinds/absence, handler |
 | CmdPal/provider | Palette | Query/navigation/history, pins/order, provider lifetime | Proven live-state restoration before driving | Disk alone insufficient |
-| Clipboard | Paste/copy | [Shared clipboard policy](../clipboard-guard.md), private formats | Complete the policy before dependent provider release | Payload-free disposition receipt |
+| Clipboard | Paste/copy | [Shared clipboard policy](../guides/clipboard-guard.md), private formats | Complete the policy before dependent provider release | Payload-free disposition receipt |
 | Windows app mode | Theme | Mode; borrowed Windows Settings state | Proven reversible UI required | Mode/page/window |
 
 ### Helper boundaries
 
-Reuse [session](../session-safety.md), [owned-fixture](../owned-fixtures.md) and
-[file/directory](../directory-snapshots.md) contracts; persist private originals before
+Reuse [session](../guides/session-safety.md), [owned-fixture](../guides/owned-fixtures.md) and
+[file/directory](../guides/directory-snapshots.md) contracts; persist private originals before
 mutation. Notepad `.txt` fixture receipts cannot adopt Edit-opened `.reg` tabs.
 Guard clipboard writes and retain history/cloud exclusion formats under every policy.
 
@@ -231,8 +231,8 @@ unsupported preservation blocks dependent work without waiving conditional cover
 ## References
 
 - [Checklist](../release-checklist/registry-preview.md).
-- [Recorder](../recording-workflow.md), [UI observations](../ui-observations.md),
-  [classic menus](../explorer-context-menu-flow.md).
+- [Recorder](../guides/recording-workflow.md), [UI observations](../guides/ui-observations.md),
+  [classic menus](../guides/explorer-context-menu-flow.md).
 
 No accepted visual reference is supplied. Immutable archives retain actual coverage;
 documentation maintenance does not complete R1, certify independent reproducibility or

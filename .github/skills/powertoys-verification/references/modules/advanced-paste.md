@@ -16,13 +16,13 @@ Source-derived Settings/UI identifiers below must be confirmed against the insta
 
 ## Entry paths
 
-Declare the [clipboard policy](../clipboard-guard.md). Preserve the history preference, module settings, shortcuts and
+Declare the [clipboard policy](../guides/clipboard-guard.md). Preserve the history preference, module settings, shortcuts and
 borrowed Settings state using [Fixtures and restoration](#fixtures-and-restoration) before
 activation. Re-copy fresh synthetic source before each independent conversion test.
 
 | Intent | Entry / destination |
 |---|---|
-| Settings | Snapshot main Settings; expand parent group if needed and select `AdvancedPasteNavItem`. Use the real enable switch and [module lifecycle](../module-lifecycle.md); do not edit root `settings.json` and restart all PowerToys. |
+| Settings | Snapshot main Settings; expand parent group if needed and select `AdvancedPasteNavItem`. Use the real enable switch and [module lifecycle](../guides/module-lifecycle.md); do not edit root `settings.json` and restart all PowerToys. |
 | Downstream UI activation | `Invoke-PtSharedEvent -Name 'AdvancedPaste.ShowUI'` -> **Advanced Paste window**. Does not prove keyboard shortcut binding. |
 | Physical UI / direct shortcut | Foreground an owned rich-text or plain-text editor, then send the configured UI (`Win+Shift+V`), plain-text, Markdown, JSON or custom-action chord via `Send-PtChord`. |
 | In-window accelerator | With **Advanced Paste window** foregrounded, send `Ctrl+1` (plain text), `Ctrl+2` (Markdown), `Ctrl+3` (JSON) or the displayed `Ctrl+<N>` custom-action chord. |
@@ -69,10 +69,10 @@ before locating nested cards.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Advanced Paste navigation item | Settings rail > `AutomationId=AdvancedPasteNavItem`. | Reveal and Select; confirm the Advanced Paste page content before acting. |
-| Advanced Paste - enable switch | Enable card (`AdvancedPasteEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../module-lifecycle.md) flow; verify hotkeys become inert when disabled. |
+| Advanced Paste - enable switch | Enable card (`AdvancedPasteEnableToggleControlHeaderText`) > `ToggleSwitch`. | Toggle through the [module lifecycle](../guides/module-lifecycle.md) flow; verify hotkeys become inert when disabled. |
 | Paste with AI - enable switch | AI expander (`AdvancedPasteEnableAISettingsCard`) > `ToggleSwitch` `AdvancedPaste_EnableAIToggle`. | Toggle AI service availability (`IsAIEnabled`); observe `InputTxtBox` enabled state separately from section visibility. |
 | Add / manage AI provider | Expanded `AdvancedPasteEnableAISettingsCard` > Add model `Button` (`AddProviderMenuFlyout`); provider row More options `Button` > Set as default / Edit / Remove `MenuItems`. | Open menu to add or edit a provider; in `PasteAIProviderConfigurationDialog`, fill `PasteAIModelNameTextBox`, `PasteAIEndpointUrlTextBox`, `PasteAIApiKeyPasswordBox` and invoke Primary. Never log credentials. |
-| Activation & direct-paste shortcuts | Cards `AdvancedPasteUIShortcut`, `PasteAsPlainTextShortcut`, `PasteAsMarkdownShortcut`, `PasteAsJsonShortcut` > scoped `ShortcutControl` `EditButton`. | Use the [shortcut recorder](../shortcut-recorder.md) for Save/Cancel and restoration; exercise physical chords separately. |
+| Activation & direct-paste shortcuts | Cards `AdvancedPasteUIShortcut`, `PasteAsPlainTextShortcut`, `PasteAsMarkdownShortcut`, `PasteAsJsonShortcut` > scoped `ShortcutControl` `EditButton`. | Use the [shortcut recorder](../guides/shortcut-recorder.md) for Save/Cancel and restoration; exercise physical chords separately. |
 | Behavior checkboxes | Expanded `AdvancedPasteUIShortcut` > cards `AdvancedPasteEnableClipboardPreview`, `AdvancedPasteAutoCopySelectionCustomAction`, `AdvancedPasteClipboardHistoryEnabledSettingsCard`, `AdvancedPasteCloseAfterLosingFocus`, `AdvancedPasteShowCustomPreviewSettingsCard`, `AdvancedPasteShowAIPasteSettingsCard` > local `CheckBox`. | Read and toggle only the requested preference. Keep `ShowAIPaste` (section visibility) distinct from `IsAIEnabled` (AI service availability). |
 | Custom actions - Add / toggle / reorder / edit | `AdvancedPasteUIActions` expander > Add custom action `Button`; row `ShortcutControl`, `ToggleSwitch`, More options `Button` (Move up / Move down / Remove); clickable card opens `CustomActionDialog`. | Fill Name, Description, Prompt, optional `CustomActionProviderComboBox` and Primary in `CustomActionDialog`. For clickable SettingsCards without InvokePattern, focus the card and send Enter or click its body. |
 

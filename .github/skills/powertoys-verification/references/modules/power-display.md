@@ -42,7 +42,7 @@ first. Do not change preferences to bypass the prerequisite.
   and module visibility. A brokered launcher's PID is not necessarily the main HWND's
   process. Expand `InputOutputNavItem`, then select `PowerDisplayNavItem`. Reacquire
   physical bounds after any reversible resizing or scrolling.
-- For ordinary focus checks, create an [owned Explorer window](../owned-fixtures.md#explorer)
+- For ordinary focus checks, create an [owned Explorer window](../guides/owned-fixtures.md#explorer)
   from a stable foreground **before** Settings navigation, not a transient WinUI input site.
   `New-PtExplorerFixture` owns the folder window, not the shared Explorer process.
 - Snapshot the Resident lifecycle with `Get-PtModuleLifecycleSnapshot`. Explicitly
@@ -120,7 +120,7 @@ same-class owner) and guard foreground before physical input.
 | Power Display - enable switch | Selected Power Display page > `Button` `Enable Power Display` (TogglePattern). | Toggle, answer the Enable/Cancel warning dialog, and wait for the lifecycle transition. |
 | Flyout visibility checkboxes | Settings flyout options > `CheckBoxes` `Show system tray icon`, `Show profile switcher button`, `Show identify monitors button`. | Toggle and compare file/UI and actual tray/menu separately (profile switcher requires a saved profile). |
 | Mouse wheel options | Settings flyout options > `ComboBoxes` `Mouse wheel increment`, `Tray icon mouse wheel mode` > exact ListItem (`1` is not `10`). | Deduplicate by runtime identity, click the scoped option and compare `Get-PtComboBoxSelection` with the saved value. Select then Collapse can change only the label. |
-| Activation shortcut | Activation card > `Button` `AutomationId=EditButton` (disambiguate by HelpText). | Use the [shortcut recorder](../shortcut-recorder.md) with `PowerDisplayNavItem` and segments `properties`, `activation_shortcut`; drive physical chords separately. |
+| Activation shortcut | Activation card > `Button` `AutomationId=EditButton` (disambiguate by HelpText). | Use the [shortcut recorder](../guides/shortcut-recorder.md) with `PowerDisplayNavItem` and segments `properties`, `activation_shortcut`; drive physical chords separately. |
 | Monitor control visibility | Exact expanded monitor card > local `CheckBox`. | Toggle and handle any warning; hiding a monitor is not disconnecting it. |
 | Startup restoration | Prepared hardware/lifecycle > Startup restore `CheckBox` (paired with entry/Exit). | Compare [saved and physical values](#startup-restoration) for both settings. |
 | Copy VCP capabilities | Exact Settings monitor card > Details / Copy `Buttons`. | Guard the Settings writer and compare the copied VCP list privately before policy cleanup. This is not diagnostics copy. |
@@ -174,7 +174,7 @@ surfaces tracked separately from Power Display's own windows.
 ### Condition recording
 
 Poll structural readiness separately from expected results. Missing a fast scanning state
-is not proof of failure. Use [passive scoped capture](../helper-workflow.md) for flyouts.
+is not proof of failure. Use [passive scoped capture](../guides/helper-workflow.md) for flyouts.
 Record each checklist matrix row under the existing child ID with `Add-PtVerificationObservation`:
 put dimensions, monitor alias, before/action/after readings, observer, limitations and
 evidence in `-Detail`. Review all rows before judgment. One WMI result cannot cover
@@ -213,7 +213,7 @@ Observe theme and hardware after each physical shortcut transition. Recheck afte
 or moving a profile. Delete only an owned association target and observe reference clearing.
 Restore associations before deleting remaining fixtures. Theme restoration may itself
 apply a profile; recheck hardware afterward. Locale testing requires a separately safe
-[Runner restart](../module-lifecycle.md#full-powertoys-restart).
+[Runner restart](../guides/module-lifecycle.md#full-powertoys-restart).
 
 ## Troubleshooting
 
@@ -246,12 +246,12 @@ apply a profile; recheck hardware afterward. Locale testing requires a separatel
 | Profiles/mappings | CRUD/application | Owned IDs, original order/references | Associations before owned-row deletion; guarded file restore | Original semantics/bytes/hardware |
 | Light Switch/theme | Integration | [Companion baseline](#light-switch-and-themes) | Restore bindings/schedule/IDs/themes/lifetime | Original state and final hardware |
 | Layout receipt | Input | Persist `Get-PtKeyboardLayoutSnapshot` for the original foreground before input | Guarded restore after desktop | Same target and layout; no IME composition claim |
-| Clipboard | Capability copy | [Shared clipboard policy](../clipboard-guard.md) | Complete before provider release | Verify the declared disposition |
+| Clipboard | Capability copy | [Shared clipboard policy](../guides/clipboard-guard.md) | Complete before provider release | Verify the declared disposition |
 
 ### Helper boundaries
 
 Keep original receipts private outside the archive. Use `Get-PtFileSetSnapshot` and
-`Restore-PtFileSetSnapshot` for [selected paths](../directory-snapshots.md#selected-file-preservation)
+`Restore-PtFileSetSnapshot` for [selected paths](../guides/directory-snapshots.md#selected-file-preservation)
 when live logs share the root. Include absence and known owned post-state; never treat
 recovery markers or logs as owned changes. On resume load the original plan and receipts.
 File rollback cannot restore hardware; the WMI helper is read-only.
@@ -263,7 +263,7 @@ File rollback cannot restore hardware; the WMI helper is read-only.
    before disabling the editor. Complete clipboard cleanup before releasing its provider.
 2. Exit only owned writers, retain attributed post-state, restore guarded files and
    original lifetime/enablement. Account for all final startup and theme writes.
-3. Restore [borrowed Settings](../session-safety.md#borrow-settings-before-navigation),
+3. Restore [borrowed Settings](../guides/session-safety.md#borrow-settings-before-navigation),
    the pointer before owned fixture closure, and the original desktop. Verify the template's
    later Settings restore is a no-op. Use `Restore-PtKeyboardLayoutSnapshot` only for
    known owned post-layouts and profiles; never replace a missing original.
@@ -277,5 +277,5 @@ Separate retained logs; preserve conflicts rather than replacing the baseline.
 ## References
 
 - `scripts\pt-power-display.ps1` supplies WMI readings and owned profile selection.
-- [Session safety](../session-safety.md), [module lifecycle](../module-lifecycle.md)
-  and [recording workflow](../recording-workflow.md).
+- [Session safety](../guides/session-safety.md), [module lifecycle](../guides/module-lifecycle.md)
+  and [recording workflow](../guides/recording-workflow.md).

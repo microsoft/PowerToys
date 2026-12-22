@@ -9,7 +9,7 @@
 ## Fixtures & conventions
 
 - Preserve original Awake preferences, enablement, Settings navigation/placement, foreground and pointer.
-  Use the shared [session safety](../session-safety.md) and [paired snapshots](../helper-workflow.md).
+  Use the shared [session safety](../guides/session-safety.md) and [paired snapshots](../guides/helper-workflow.md).
   Never replace user settings with a seeded UI-test configuration.
 - Distinguish the requested mode, persisted settings, actual power requests and physical sleep/display
   behavior. System-wide execution flags need a controlled differential baseline; unrelated requests

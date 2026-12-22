@@ -16,9 +16,9 @@
   product settings to reach a test state.
 - Match actual Runner/module/fixture integrity before shortcut input. Border pixels and
   topmost/opacity properties are different observations; a settings readback proves neither.
-- See [shared fixture ownership](../owned-fixtures.md),
-  [session restoration](../session-safety.md) and
-  [shortcut recording](../shortcut-recorder.md) for the operating contracts.
+- See [shared fixture ownership](../guides/owned-fixtures.md),
+  [session restoration](../guides/session-safety.md) and
+  [shortcut recording](../guides/shortcut-recorder.md) for the operating contracts.
   Sound, Game Mode and session-end cases retain their
   stated prerequisites; unavailable conditions do not cancel ordinary coverage.
 

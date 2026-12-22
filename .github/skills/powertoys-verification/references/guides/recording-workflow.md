@@ -6,7 +6,7 @@ the owned Notepad window” is a behavior you can verify.
 
 | Before driving | Module checklist (Scenario A) | PR validation (Scenario B) |
 |---|---|---|
-| Scope and bits | One module's frozen checklist against the installed shipped build. | One PR's claims from its description and diff. Use the installed build only if it contains the change; otherwise follow the [PR build route](scenarios/pr-validation.md#step-2--get-the-bits-under-test). |
+| Scope and bits | One module's frozen checklist against the installed shipped build. | One PR's claims from its description and diff. Use the installed build only if it contains the change; otherwise follow the [PR build route](../scenarios/pr-validation.md#step-2--get-the-bits-under-test). |
 | Evidence | Choose an observer for each assertion. No blanket screenshot or video requirement. | A user-visible PASS needs Normal visual evidence. Before driving, [freeze the video plan](visual-evidence.md#freeze-the-pr-video-plan): changed visual/UX claims normally need reviewed video, not screenshots alone. |
 
 **One live workspace, one writer, one PowerShell runspace.** Start recording before runtime
@@ -18,13 +18,13 @@ an unrelated action can fail. A cleanup error must not erase an observation or t
 
 Use PowerShell 7 and a **new, not-yet-created** workspace under `%TEMP%`. Declare `BITS`,
 finish [tool preparation](winapp-toolchain.md), then freeze the actual inputs, not just a Git SHA.
-For A, use the [module checklist instructions](scenarios/index.md#module-checklist). For B, include the
+For A, use the [module checklist instructions](../scenarios/index.md#module-checklist). For B, include the
 PR description, diff and derived checklist (each custom `-Inputs` entry requires an explicit
 `Role` such as `Checklist` or `Other`). In both, include the driver, template, profile
 and other source/tool snapshots used; the template adds the skill and shared helpers.
 
 Define the module-specific callbacks and plans before calling the
-[run template](../templates/verification-run.ps1). **Preflight is read-only**: record the
+[run template](../../templates/verification-run.ps1). **Preflight is read-only**: record the
 session diagnostic, elevation, target identity and input readiness. Prepare fixtures and
 perform any authorized launch in `Cases` **after** preserving the affected state.
 Before running a new or edited driver `.ps1` against the live desktop, run the fast AST pre-check
@@ -81,7 +81,7 @@ Use `Invoke-PtVerificationCase` inside `Cases`. Route `winapp ui` calls through
 Use scoped UIA or an identity-guarded input target. A named event cannot prove a physical binding.
 
 **Worked example: `SG-BASIC/L48.activation`.** In recorded setup, follow the
-[Shortcut Guide profile](modules/shortcut-guide.md): preserve and verify the Win+Shift+/ binding,
+[Shortcut Guide profile](../modules/shortcut-guide.md): preserve and verify the Win+Shift+/ binding,
 ordinary manifests and enabled/ready, hidden guide. Create `$notepad` with
 `New-PtNotepadFixture -Workspace $run.Workspace`, verify its non-elevated identity, and retain its receipt for cleanup.
 The following is the activation part of `$driveAndReview`, **not** the entire `SG-BASIC` item.
@@ -151,7 +151,7 @@ manifest (`Complete-PtVerificationRun` already writes these final files; do not 
 `Export-PtVerificationReport -Final` again afterward or it will reject overwriting).
 **Item PASS is not run signoff:** incomplete execution, unverified cleanup or
 missing required PR media can still withhold signoff. Export partial results honestly.
-Validate with `Test-PtVerificationArchive` before and after [archiving](../SKILL.md#step-7--archive-the-workspace-to-the-sign-off-folder-do-this-last);
+Validate with `Test-PtVerificationArchive` before and after [archiving](../../SKILL.md#step-7--archive-the-workspace-to-the-sign-off-folder-do-this-last);
 give the archived report path. Never overwrite a sealed run.
 
 **Only if needed:** for an interruption, stop the original writer, inspect owned state and

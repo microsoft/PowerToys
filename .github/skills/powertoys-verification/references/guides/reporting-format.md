@@ -276,7 +276,7 @@ The compact view follows the contract above and links to these sections.
 - For BLOCKED items, the 1-sentence reason should name **what specifically blocks**, e.g.:
   - "BLK-HARDWARE: requires 2nd monitor; session has 1 (verified via `[System.Windows.Forms.Screen]::AllScreens.Count`)."
   - "BLK-DRAG-REQUIRED: synthetic mouse drag insufficient for FZ snap-and-drag; needs real cursor motion."
-  - "BLK-ENV: SendInput returned ACCESS_DENIED (5) because Session $agentSession ≠ console Session $consoleSession. See `references/environment-setup.md`."
+  - "BLK-ENV: SendInput returned ACCESS_DENIED (5) because Session $agentSession ≠ console Session $consoleSession. See `references/guides/environment-setup.md`."
   - "BLK-EXTERNAL-APP: requires real OpenAI API key; no key provisioned in test env."
 
 ## §E — Reporting anti-patterns (extra strict)
@@ -285,7 +285,7 @@ The compact view follows the contract above and links to these sections.
 - Do NOT skip the **details.md** step table for "trivial" items. Even a 1-step item (e.g. "Get-PtModuleSettings shows expected flag") gets a 1-row table.
 - Do NOT write screenshot references as `![alt](path)` inside table cells (GitHub renders markdown images poorly in cells). Write them as plain text path: `screenshot: artifacts/<ItemId>/step-NN-<name>.png`.
 - Do NOT use "the test passed" as a screenshot caption — describe what's visible (e.g. "Settings page with FZ template grid showing 7 templates").
-- Do NOT reference screenshots that you didn't actually capture. The final wrap-up `Test-Path` loop (see `references/pre-flight.md` §Final wrap-up step 3) will catch missing files; failing that check means the report is invalid.
+- Do NOT reference screenshots that you didn't actually capture. The final wrap-up `Test-Path` loop (see `references/guides/pre-flight.md` §Final wrap-up step 3) will catch missing files; failing that check means the report is invalid.
 - Do NOT cite source code line numbers (e.g. `CharacterMappings.cs:273`) without having actually read that line. If you cite source, the path must be real and the line number must contain what you claim.
 
 ## §F — Example details.md item
@@ -346,13 +346,13 @@ After the run, reflect on the **process** (not the product) so the skill itself 
 
 | Source tag | Meaning |
 |---|---|
-| `SKILL-UNCLEAR` | This skill's `SKILL.md` / `references/pre-flight.md` / module profile guidance was missing, ambiguous, or wrong. |
+| `SKILL-UNCLEAR` | This skill's `SKILL.md` / `references/guides/pre-flight.md` / module profile guidance was missing, ambiguous, or wrong. |
 | `WINAPP-TOOL-BUG` | The `winapp` CLI itself misbehaved (crash, wrong output, flag not honored) — a product defect in the tool. |
-| `WINAPP-DOC-UNCLEAR` | `references/winapp-ui-testing.md` was unclear/incorrect about how to use the tool (the tool worked; the docs misled you). |
+| `WINAPP-DOC-UNCLEAR` | `references/guides/winapp-ui-testing.md` was unclear/incorrect about how to use the tool (the tool worked; the docs misled you). |
 | `HELPER-FLAW` | A shipped `scripts/*.ps1` had a logic bug, bad default, or wrong assumption. Name the function. |
 | `PT-PRODUCT` | A PowerToys behavior/quirk made driving hard (distinct from a product **FAIL** — this is friction, not a checklist failure). |
 | `CHECKLIST` | The checklist item itself was wrong/stale/ambiguous (e.g. describes a renamed or removed control). Note: this usually *also* produces a `FAIL (cause: checklist-*)` verdict on the item; log it here too so the checklist owner sees it as a process-improvement signal. |
-| `ENVIRONMENT` | RDP/session/desktop/elevation friction not already covered by `references/environment-setup.md`. |
+| `ENVIRONMENT` | RDP/session/desktop/elevation friction not already covered by `references/guides/environment-setup.md`. |
 
 **Severity** — judge by *impact on future agents*, not just yourself:
 - **HIGH** — most agents will hit it; blocks progress or wastes >10 min, or you needed a non-obvious workaround.

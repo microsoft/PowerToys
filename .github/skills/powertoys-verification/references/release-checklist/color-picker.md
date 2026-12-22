@@ -11,7 +11,7 @@
 
 - Use a test-owned known-color surface and disposable history colors. Preserve settings,
   history, window placement and any companion state before mutation; restore the exact
-  original values and close only test-owned surfaces. Declare and verify the [clipboard policy](../clipboard-guard.md).
+  original values and close only test-owned surfaces. Declare and verify the [clipboard policy](../guides/clipboard-guard.md).
 - Confirm the installed UI stack and activation model. The three picker/editor user flows
   can be configured through activation and mouse-button settings, not necessarily three
   identically named options. A later WinUI artifact requires its migration inclusion to be

@@ -150,7 +150,7 @@ file bytes, native desktop state and module-specific startup side effects.
 
 Module profiles must identify startup-written files. Capture directory **bytes**,
 declare exact relative-path ownership and use [directory snapshot](directory-snapshots.md)
-conflict-aware rollback after the writers finish; see the [SG profile](modules/shortcut-guide.md)
+conflict-aware rollback after the writers finish; see the [SG profile](../modules/shortcut-guide.md)
 for its manifest/index side effects. Unchanged user settings do not imply unchanged generated files.
 Opening a Settings page may also serialize away retired fields; retain the original
 files and perform authorized byte rollback only after preserving current semantics/

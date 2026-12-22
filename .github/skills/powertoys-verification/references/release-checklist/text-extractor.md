@@ -11,7 +11,7 @@
 - Use a disposable, clearly rendered text/blank scene. Guard OCR copies under the declared clipboard policy. Check cancellation and blank-region behavior against the immediately preceding clipboard state, before cleanup.
 - Preserve original module enablement, shortcut, preferred language, Settings page/placement, pointer and foreground. Restore originals, not defaults; leave unrelated user windows and settings untouched.
 - Measure physical display bounds and DPI. Mixed-DPI, negative-origin, additional OCR-language and non-English UI conditions require those actual environments; do not install languages or rearrange displays to manufacture coverage.
-- Use the shared [session-safety](../session-safety.md), [clipboard](../clipboard-guard.md), [shortcut](../shortcut-recorder.md) and [capture](../helper-workflow.md) contracts. Keep per-condition observations even when cases share setup.
+- Use the shared [session-safety](../guides/session-safety.md), [clipboard](../guides/clipboard-guard.md), [shortcut](../guides/shortcut-recorder.md) and [capture](../guides/helper-workflow.md) contracts. Keep per-condition observations even when cases share setup.
 - WinUI-specific cases require a build containing the Text Extractor WinUI migration. Do not use legacy WPF control names or a named event as proof of a physical shortcut.
 
 ## Text Extractor (15 items)

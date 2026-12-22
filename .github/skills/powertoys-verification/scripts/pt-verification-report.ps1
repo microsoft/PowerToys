@@ -4,7 +4,7 @@
 Offline, append-only verification recording and portable report export. Dot-source to load.
 .DESCRIPTION
 Single writer/runspace per workspace. No desktop, PowerToys, network, or dependency operations.
-See ..\references\recording-workflow.md for the operator guide and ..\references\recorder-reference.md for the API.
+See ..\references\guides\recording-workflow.md for the operator guide and ..\references\guides\recorder-reference.md for the API.
 #>
 
 function Get-PtReportHash {

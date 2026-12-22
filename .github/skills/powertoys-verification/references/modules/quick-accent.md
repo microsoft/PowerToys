@@ -24,7 +24,7 @@ Capture [baselines](#fixtures-and-restoration) first; verify the owned editor's 
 | Select sets | Expand Character sets; invoke Manage character sets once. Changes are drafts until Save. |
 | Browse guide | Activate `ReferenceGuideCard`; resolve the new Settings-owned window. Only copying needs the clipboard guard. |
 
-Use the [Resident lifecycle](../module-lifecycle.md) with `QuickAccentNavItem`,
+Use the [Resident lifecycle](../guides/module-lifecycle.md) with `QuickAccentNavItem`,
 `Toggle_QuickAccent` and the worker path resolved from Runner. A ready process does not
 prove a visible toolbar. Do not substitute a standalone worker for Runner ownership.
 
@@ -154,12 +154,12 @@ establish the clipboard policy before copying characters.
 | Text fixtures | Entry/focus/exclusion | Shared Notepad tab or tracked two-window Latin host | Owned tab/form close; verify host exit | Unrelated windows preserved |
 | Settings/usage files | Before first gesture | Private bytes/existence and known post-state | Shared guarded rollback after worker exit | Exact after final startup |
 | Settings/guide | Navigation/configuration | Shared snapshot; separate borrowed/owned identities | Restore main; close owned draft/guide | Supported page/placement/scroll |
-| Clipboard | Guide copy | [Shared policy](../clipboard-guard.md); history and cloud sync are separate | Complete before provider exit | Verify the declared disposition, not helper return alone |
+| Clipboard | Guide copy | [Shared policy](../guides/clipboard-guard.md); history and cloud sync are separate | Complete before provider exit | Verify the declared disposition, not helper return alone |
 | Desktop/input/recorder | Input/capture | Original desktop; owned keys/process | Pointer before final owned close/high-IL foreground | Final readback; owned absence |
 
 ### Owned input and copying
 
-- Use the [session plan](../session-safety.md) and [owned Notepad tab](../owned-fixtures.md).
+- Use the [session plan](../guides/session-safety.md) and [owned Notepad tab](../guides/owned-fixtures.md).
   For `QA-FOCUS-WINDOW`, record [quick-accent-text.ps1](../../scripts/fixtures/quick-accent-text.ps1)
   as an input. Declare the exact `pwsh` executable, launch via `Start-PtOwnedProcess`
   with `-NoProfile -STA -File`, unique `-Title` and fresh `-OutputFile`. Verify receipt,
@@ -183,7 +183,7 @@ With Keyboard Manager enabled and an authorized temporary mapping, read
 changing `remapShortcuts.global`. Choose an unused shortcut with side-specific modifiers,
 for example `162;160;120` to `162;160;75`. Signal `PowerToys_KeyboardManager_Event_Settings`
 after the change; the engine does not watch the file. Confirm the remap in the
-[keyboard observer](../owned-fixtures.md#keyboard-input-observer) before the gesture.
+[keyboard observer](../guides/owned-fixtures.md#keyboard-input-observer) before the gesture.
 
 Compare owner down/up events in `keys.jsonl`, released key state and remap behavior
 after a false start. For injection use `Invoke-PtQuickAccentLlKeyCapture` around a real
@@ -195,12 +195,12 @@ again and verify both original bytes and original key delivery.
 
 Snapshot `settings.json` and `UsageInfo.json` **before** any gesture or shutdown.
 Use `Get-PtFileSnapshot` and guarded existing-file restore only when both states exist.
-For possible deletion or original absence use a [bounded directory snapshot](../directory-snapshots.md)
+For possible deletion or original absence use a [bounded directory snapshot](../guides/directory-snapshots.md)
 with those two owned relative paths. Track root existence separately. Never stop Runner
 to unlock `ModuleInterface\Logs`. If sorting is off and usage originally absent, a
 narrower settings-only check can verify unchanged usage absence, not recover new history.
 
-Preserve the main window via the [Settings adapter](../session-safety.md#borrow-settings-before-navigation).
+Preserve the main window via the [Settings adapter](../guides/session-safety.md#borrow-settings-before-navigation).
 On first entry capture local expanders/scroll with `Read-PtSettingsUiState`; restore via
 `Set-PtSettingsUiState` and verify `Test-PtSettingsUiStateMatch -AllowWinUiFloatReadback`
 before restoring the original page. Unnamed controls may require a separate observer.
@@ -222,4 +222,4 @@ supported UI, desktop and owned absence. Keep the original baseline, conflicts a
 ## References
 
 - `scripts\pt-quick-accent.ps1` handles gestures, character drafts and injected-key observation.
-- [Shared recording workflow](../recording-workflow.md) and [clipboard guard](../clipboard-guard.md).
+- [Shared recording workflow](../guides/recording-workflow.md) and [clipboard guard](../guides/clipboard-guard.md).

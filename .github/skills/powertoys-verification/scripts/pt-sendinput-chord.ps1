@@ -7,7 +7,7 @@
 # This SHOULD be a last resort. Prefer Named Events (Invoke-PtSharedEvent) when the module exposes one.
 # Use this only for: (a) explicit hotkey-trigger verification tests, (b) modules without Named Events,
 # (c) UI keystrokes inside an already-foreground window (use Send-KeyToHwnd via PostMessage instead
-# for elevated -> non-elevated AppX, see references/winapp-ui-testing.md).
+# for elevated -> non-elevated AppX, see references/guides/winapp-ui-testing.md).
 
 if (-not ('PtChord' -as [type])) {
     Add-Type -TypeDefinition @'

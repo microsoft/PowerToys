@@ -54,7 +54,7 @@ Observe structural arrival; a successful Invoke is not evidence that the next su
 ## Control locator and interaction index
 
 The first column identifies the control for a human; English labels are localization hints,
-not locale-independent selectors. Use [typed scoped resolution](../helper-workflow.md#scoped-control-selection),
+not locale-independent selectors. Use [typed scoped resolution](../guides/helper-workflow.md#scoped-control-selection),
 confirming patterns and target-local captions in a fresh UIA tree; resource keys are not
 AutomationIds. `>` describes a scoped search, not executable CSS or a guaranteed direct-child
 relationship. Require a unique match, re-resolve after transitions, and discover conditional
@@ -109,7 +109,7 @@ owned text targets, and close only creation-proven windows.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Owned text target | Owned foreground keyboard fixture (compatible integrity) > `Edit` `FixtureInput`. | Follow the [observer recipe](../owned-fixtures.md#keyboard-input-observer): explicit installed layout, ordinary-key control first, then shared source-VK input. |
+| Owned text target | Owned foreground keyboard fixture (compatible integrity) > `Edit` `FixtureInput`. | Follow the [observer recipe](../guides/owned-fixtures.md#keyboard-input-observer): explicit installed layout, ordinary-key control first, then shared source-VK input. |
 | Close / reopen editor | Owned main window and registered siblings > exact PID/start/path creation identity. | Normal tracked close, observe exit, then use a declared entry path. Never adopt borrowed windows. |
 
 ## How to observe the results
@@ -140,7 +140,7 @@ owned text targets, and close only creation-proven windows.
   The helper releases only accepted key-downs even after failure. Record each order separately.
 - Distinguish actual Ctrl+V remaps from text replacement. Builds using `Helpers::SendTextInput`
   emit Unicode input and Shift+Enter directly; text-only cases need no clipboard read/write.
-  Clipboard-based builds and actual paste actions still require a [clipboard guard](../clipboard-guard.md).
+  Clipboard-based builds and actual paste actions still require a [clipboard guard](../guides/clipboard-guard.md).
 
 ### Observation rules
 
@@ -187,7 +187,7 @@ The friendly-key round trip remains a separate requirement.
 | Settings snapshot | Before Settings navigation | Run baseline; HWND borrowed | Template Settings adapter | Original identity/page/expansion/scroll/placement/visibility |
 | `Get-PtFileSnapshot` stores | Before editor startup/mapping changes | Private original bytes/existence; exact case-owned rows | UI undo/delete, quiescent guarded rollback | Both stores and original settings byte/existence comparisons; runtime undo separately |
 | Owned editor activation | Launch/reopen | Declare exact executable before `Invoke-PtOwnedProcessActivation`; register new PID/start/path and sibling HWNDs | `Stop-PtOwnedProcess` with normal tracked close | Owned processes/windows absent; existing editor untouched |
-| [Keyboard input observer](../owned-fixtures.md#keyboard-input-observer) | Ordinary key output | Run-owned process/windows; separately capture original foreground with `Get-PtKeyboardLayoutSnapshot` | Normal exit, then guarded `Restore-PtKeyboardLayoutSnapshot` after desktop restoration | Released keys, owned resources absent, original foreground layout freshly matches |
+| [Keyboard input observer](../guides/owned-fixtures.md#keyboard-input-observer) | Ordinary key output | Run-owned process/windows; separately capture original foreground with `Get-PtKeyboardLayoutSnapshot` | Normal exit, then guarded `Restore-PtKeyboardLayoutSnapshot` after desktop restoration | Released keys, owned resources absent, original foreground layout freshly matches |
 | `New-PtNotepadFixture` | App-specific/document cases | Owned document; borrowed tabs and captured foreground lifetime | Paired removal with explicit owned-edit discard before foreground owner exits | Original tabs/selection/placement; owned tab/file absent |
 | Clipboard session | Paste matrix | Declared policy and owned synthetic writes | Keep dependent paste inputs intact until observed; complete the policy in cleanup | Verified disposition without disclosing data |
 | App/browser/Shell fixture | Conditional actions | Exact owned tab/window/process and starting state | Scoped normal close and original-state restoration | No owned survivors; unrelated resources unchanged |
@@ -195,7 +195,7 @@ The friendly-key round trip remains a separate requirement.
 
 ### Helper boundaries
 
-Use [session safety](../session-safety.md) and the shared recorder/template; independent cleanup
+Use [session safety](../guides/session-safety.md) and the shared recorder/template; independent cleanup
 steps have `DependsOn=@()`. Resume with the original persisted plan. IME composition is not preserved.
 
 Declare console/browser companion executable scopes before their first indirect activation,
@@ -231,6 +231,6 @@ equality. Disk equality cannot replace runtime undo. Retain conflicts and privat
 
 ## References
 
-- [Recorder and immutable evidence](../recording-workflow.md)
-- [Ownership, Settings and cleanup](../session-safety.md)
-- [Input, UIA, files and lifecycle](../helper-workflow.md)
+- [Recorder and immutable evidence](../guides/recording-workflow.md)
+- [Ownership, Settings and cleanup](../guides/session-safety.md)
+- [Input, UIA, files and lifecycle](../guides/helper-workflow.md)
