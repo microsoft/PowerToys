@@ -2181,6 +2181,7 @@ function Export-PtBatchReport {
     if (-not (Get-Command Write-PtAtomicText -ErrorAction Ignore)) { . "$PSScriptRoot\pt-file-io.ps1" }
 
     $seenPrs = [Collections.Generic.HashSet[int]]::new()
+    $seenArchives = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $manifestFiles = [Collections.Generic.List[object]]::new()
     $rows = @(foreach ($entry in $Entries) {
         $prNum = [int]$entry.PrNumber
@@ -2197,6 +2198,8 @@ function Export-PtBatchReport {
             $archivePath = Join-Path $root ($sub.Replace('/','\'))
             Assert-PtReportNoLink $archivePath
             if (-not [IO.Directory]::Exists($archivePath)) { throw "PR archive directory not found: $archivePath" }
+            $canonArchive = [IO.Path]::GetFullPath($archivePath).TrimEnd('\')
+            if (-not $seenArchives.Add($canonArchive)) { throw "Duplicate ArchiveDir in batch for PR #${prNum}: $sub" }
 
             $isFinal = [IO.File]::Exists((Join-Path $archivePath 'artifact-manifest.json'))
             $manifestFile = if ($isFinal) { 'artifact-manifest.json' } else {
@@ -2209,6 +2212,19 @@ function Export-PtBatchReport {
             $reportRel = "$($sub.Replace('\','/'))/$($manifestObj.ReportPath)"
             $manifestRel = "$($sub.Replace('\','/'))/$manifestFile"
             $state = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $archivePath $manifestObj.ResultsPath)))
+
+            $archiveScenario = if ($state.Metadata) { [string]$state.Metadata.Scenario } else { '' }
+            if ($archiveScenario -cne 'B') {
+                throw "Batch archive '$sub' for PR #${prNum} must be a Scenario B run (found Scenario '$archiveScenario')."
+            }
+            $prCtx = $state.PrContext
+            $archivePr = if ($null -ne $prCtx -and $null -ne $prCtx.Number) { [int]$prCtx.Number } else { 0 }
+            if ($archivePr -le 0) {
+                throw "Batch archive '$sub' for PR #${prNum} is missing a recorded PrContext.Number identity."
+            }
+            if ($archivePr -ne $prNum) {
+                throw "Batch archive '$sub' belongs to PR #${archivePr}, not PR #${prNum}."
+            }
 
             foreach ($rel in $resultsRel,$manifestRel) {
                 $full = Join-Path $root ($rel.Replace('/','\'))
@@ -2252,7 +2268,6 @@ function Export-PtBatchReport {
                 elseif (@($curRest | Where-Object { $_.Data.Verdict -eq 'BLOCKED' }).Count) { 'BLOCKED' }
                 else { 'PASS' }
 
-            $prCtx = $state.PrContext
             $titleText = if ($prCtx -and $prCtx.Title) { [string]$prCtx.Title } elseif ($entry.Title) { [string]$entry.Title } else { "PR #$prNum" }
             $prUrl = if ($prCtx -and $prCtx.Url) { [string]$prCtx.Url } elseif ($entry.Url) { [string]$entry.Url } else { '' }
             $draftRel = if ($prCtx -and $prCtx.DraftComment -and $prCtx.DraftComment.Path) { "$($sub.Replace('\','/'))/$($prCtx.DraftComment.Path.Replace('\','/'))" } else { '' }
