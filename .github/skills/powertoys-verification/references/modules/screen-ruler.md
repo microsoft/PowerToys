@@ -43,8 +43,8 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Screen Ruler page | Navigation rail > `SystemToolsNavItem` > ListItem `ScreenRulerNavItem` | Expand the group only if collapsed, then select the item. |
-| Enable Screen Ruler | Selected page > Button `Toggle_ScreenRuler` | Use the [OnDemand lifecycle](../module-lifecycle.md) with the module key, navigation ID and toggle ID. Toggle commits immediately. |
-| Activation shortcut | Group `Shortcut_ScreenRuler` > Button `EditButton` | Invoke; use the [shortcut recorder](../shortcut-recorder.md) with this group as `WithinAutomationId`. Save commits; Cancel abandons the draft. Resolve separate Reset and Clear actions within the active dialog. |
+| Enable Screen Ruler | Selected page > Button `Toggle_ScreenRuler` | Use the [OnDemand lifecycle](../guides/module-lifecycle.md) with the module key, navigation ID and toggle ID. Toggle commits immediately. |
+| Activation shortcut | Group `Shortcut_ScreenRuler` > Button `EditButton` | Invoke; use the [shortcut recorder](../guides/shortcut-recorder.md) with this group as `WithinAutomationId`. Save commits; Cancel abandons the draft. Resolve separate Reset and Clear actions within the active dialog. |
 | Continuous capture, per-channel detection, draw feet | Selected page > Button by localized setting name with TogglePattern | Reveal the intended control and toggle only if its state differs. |
 | Pixel tolerance | Selected page > Slider named for pixel tolerance | Set RangeValuePattern within its reported limits; wait for persistence. |
 | Extra units | Selected page > ComboBox `ComboBox_ScreenRuler_UnitsOfMeasure` | Use `Select-PtComboBoxItem` with the current HWND, ID and exact realized item name. |
@@ -72,7 +72,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 - Compare all shortcut fields (`win`, `ctrl`, `shift`, `alt`, `code`, `key`) with editor HelpText. Compare other `enabled` members at both transitions. Read DSC `Microsoft.PowerToys/MeasureToolSettings` and Settings CLI status independently; neither proves shortcut routing.
 - Compare **physical**, inclusive extents to known edges. Use `Save-PtOwnedScreenshot` with owned overlay identities, an opaque owned backdrop and a contained physical region covering lines, endpoints and pill. Review the original pixels. A still cannot show flicker or a video loop; muted playback needs an audio or player-state observer too.
 - For [moving measurements](#execution-notes), correlate the actual movement interval with `frames.ndjson`. Check the line, pill, text and shadow together in every recorded movement frame. Report achieved cadence, gaps and the limit of the observation; do not infer continuity from settled endpoints.
-- Check clipboard freshness and writer attribution before reading only test output. Compare dimensions and units, not nonempty text. Extra units affect the clipboard representation; read the parenthesized overlay separately.
+- For copies, derive the expected text from physical fixture dimensions, not the live pill. In pixels-only mode, Bounds and Spacing use width, a space, the multiplication sign (`U+00D7`), a space and height; a single axis uses just its number. Extra units change the clipboard representation. Check fresh publication separately from the rendered pill.
 
 ## Troubleshooting
 
@@ -95,11 +95,13 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Settings and preferences | Configuration or activation | Borrow main HWND with template Settings snapshot; privately preserve file existence, semantic preferences, enabled map and shortcut before navigation. | Restore edits through their controls and original lifecycle snapshot; return to original page and placement. | Compare values, modifiers, other enabled flags, supported UI snapshot and Runner generation. |
 | Measurement surface | Geometry and appearance | Run-owned opaque, normal-integrity window with independently known pixel patches; preserve pointer and foreground. For Paint use a disposable canvas and preserve tool, zoom, documents and session state. | Release held input, restore pointer while owned foreground is available, close only the created surface. | Compare desktop snapshot and exact fixture absence; no borrowed documents changed. |
 | Toolbar and companions | Launch or measurement | Declare exact dedicated paths. Track indirect activation with `Invoke-PtOwnedProcessActivation`; register actual new windows. Preserve borrowed flyout page and visibility. | Close only owned ruler and secondary windows; use `Stop-PtOwnedProcess` for declared launches. | Check overlay, host and owned process exit; retain original companion identities. |
-| Clipboard | Any committing measurement | Case-local [clipboard policy](../clipboard-guard.md), including history safety and the original provider. | Resolve preservation before releasing writers; leave unsupported state untouched. | Check the guard receipt or unchanged sequence for non-writing actions. |
+| Clipboard | Any committing measurement | Declare the [clipboard policy](../guides/clipboard-guard.md) before access. Protect history and sync separately. | Use `Preserve` by default. Only use `Disposable` or `ClearOnExit` with explicit authorization. | Check the declared disposition with `Test-PtClipboardResolved`; clearing is not restoration. |
 
 ### Helper boundaries
 
-`Clipboard.cpp` can call `OpenClipboard(nullptr)`. An ownerless write cannot meet the shared guard's PID/start-time confirmation. Neither a sequence increment nor matching text proves ownership. Require a safe attribution path or an isolated, explicitly disposable clipboard before committing. Otherwise hover only; for a held Bounds selection right-click to clear it **before** releasing left, then dismiss idle Bounds. Do not use Escape to cancel a pending Bounds copy.
+`Clipboard.cpp` calls `OpenClipboard(nullptr)`, so the clipboard can lack an owner HWND. Derive `$expectedText` from the fixture before the gesture. Pass `-ExpectedFlushedTextSha256 (Get-PtReportHash -Bytes ([Text.Encoding]::UTF8.GetBytes($expectedText)))` to `Invoke-PtClipboardWrite` with the guard and ruler PID/start ticks. Guard the overlay and pointer, then release left and wait for fresh publication inside the action. Keep the ruler alive through confirmation. An ownerless digest match establishes content, not writer identity; independently compare the copied text in `-Observe` when the owner is present.
+
+If safe publication is unavailable, hover only. For a held Bounds selection right-click to clear it **before** releasing left, then dismiss idle Bounds. Do not use Escape to cancel a pending Bounds copy.
 
 ### Execution notes
 
@@ -113,11 +115,11 @@ Launch [the pixel fixture](../../scripts/fixtures/Show-PtScreenRulerFixture.ps1)
 
 For a moving pill, record **the owned opaque fixture HWND**, not the monitor-sized overlay. Turn continuous capture off and leave the toolbar idle. `-CaptureScreen` foregrounds the recording target, so start `Start-PtWindowRecording -Attempt ... -Hwnd ... -FileName ... -CaptureScreen -NoCursor -Fps 30` **before selecting the tool**. After the first-frame signal, engage the mode and verify the foreground overlay. Check `Get-PtOwnedCaptureScene` over the whole client before, during and after motion. Hit-test each point and poll for actual physical pointer arrival.
 
-For Bounds, keep left held throughout movement. In `finally`, finish `Complete-PtWindowRecording -Recording ...` before clearing the selection and releasing input. Keep the backdrop alive until the recorder stops. Reject an obscured scene or lost overlay focus during measurement. See [recording safeguards](../visual-evidence.md).
+For Bounds, keep left held throughout movement. In `finally`, finish `Complete-PtWindowRecording -Recording ...` before clearing the selection and releasing input. Keep the backdrop alive until the recorder stops. Reject an obscured scene or lost overlay focus during measurement. See [recording safeguards](../guides/visual-evidence.md).
 
 ### Restoration order
 
-1. In `finally` release input safely, restore pointer and resolve clipboard obligations. Preserve providers on conflict.
+1. In `finally` release input safely and restore the pointer. Complete `Preserve` before releasing writers. For [ClearOnExit](../guides/clipboard-guard.md#clear-once-after-the-last-case), keep one guard across copies and call `Complete-PtClipboardSession` once in final Normal clipboard cleanup. Stop on conflict.
 2. Dismiss owned overlays and toolbar, then release the fixture. Restore shortcut and preferences while enabled, then original enablement. Do not overwrite unexpected concurrent changes.
 3. Restore borrowed Settings, companion state and desktop. Continue independent cleanup after errors and retain unresolved receipts.
 
@@ -127,7 +129,7 @@ Compare the inventory after the last write and UI restoration. Allow bounded pro
 
 ## References
 
-- [Session safety](../session-safety.md), [shared helper workflow](../helper-workflow.md)
+- [Session safety](../guides/session-safety.md), [shared helper workflow](../guides/helper-workflow.md)
 - `Settings.UI.Controls\QuickAccess\QuickAccessList.xaml` (`FlyoutMenuButton`), `QuickAccess.UI\Helpers\ResourceLoaderInstance.cs` (`ResourceLoader`), `QuickAccess.UI\QuickAccessXAML\MainWindow.xaml.cs` (`ShowWindow`)
 - `MeasureToolModuleInterface\dllmain.cpp` (`on_hotkey`); `MeasureToolUI\MeasureToolXAML\MainWindow.xaml.cs` (`UpdateToolUsageCompletionEvent`)
 - `MeasureToolCore`: `BoundsToolOverlayUI.cpp` (`BoundsToolWndProc`), `MeasureToolOverlayUI.cpp` (`HandleCursorUp`), `OverlayUI.cpp` (`CreateOverlayUIWindow`), `Clipboard.cpp` (`SetClipBoardToText`), `Measurement.cpp` (`PrintToStream`)
