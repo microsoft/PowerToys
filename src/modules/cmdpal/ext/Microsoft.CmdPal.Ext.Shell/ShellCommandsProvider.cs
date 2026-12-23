@@ -17,7 +17,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
 
     private readonly SettingsManager _settingsManager = new();
     private readonly RunListPage _runListPage;
-    private readonly FallbackCommandItem _fallbackItem;
+    private readonly FallbackExecuteItem _fallbackItem;
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
 
@@ -56,5 +56,6 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         GC.SuppressFinalize(this);
         base.Dispose();
         _runListPage.Dispose();
+        _fallbackItem.Dispose();
     }
 }

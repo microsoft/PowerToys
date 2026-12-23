@@ -20,6 +20,24 @@ public static class RunHistory
 {
     private const int MaxPath = 260;
 
+    internal static string ExpandCommandLine(string commandLine)
+    {
+        var text = Environment.ExpandEnvironmentVariables(commandLine.Trim());
+        if (text is ['~'] or ['~', '\\' or '/', ..])
+        {
+            // Preserve a trailing dot or separator for path completion.
+            return string.Concat(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text.AsSpan(1));
+        }
+
+        if (text is ['\\' or '/'] or ['\\' or '/', not ('\\' or '/'), ..]
+            && Path.GetPathRoot(Environment.SystemDirectory) is { } root)
+        {
+            return string.Concat(root, text.AsSpan(1));
+        }
+
+        return text;
+    }
+
     /// <summary>
     /// Executes a command line, optionally as administrator.
     /// This mirrors the behavior of the C++ RunDlg_OkPushed function.
@@ -40,8 +58,7 @@ public static class RunHistory
             return unchecked((int)0x80070057); // E_INVALIDARG
         }
 
-        // Expand environment variables (like SHExpandEnvironmentStrings)
-        var expandedCommand = Environment.ExpandEnvironmentVariables(commandLine);
+        var expandedCommand = ExpandCommandLine(commandLine);
 
         return ShellExecCmdLine(
             new HWND((nint)hwnd),

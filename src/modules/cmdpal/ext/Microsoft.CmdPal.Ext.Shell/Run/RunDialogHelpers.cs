@@ -8,6 +8,7 @@ using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Shell;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.Foundation.Collections;
+using Windows.Win32.Foundation;
 
 namespace Microsoft.CmdPal.Ext.Run;
 
@@ -17,77 +18,84 @@ internal static class RunDialogHelpers
     internal const int E_WAITTIMEOUT = unchecked((int)0x80070102);
 #pragma warning restore SA1310 // Field names should not contain underscore
 
+    internal readonly record struct Resolution(ParseCommandlineResult? Parsed, bool IsDirectory = false, bool IsFile = false, bool TimedOut = false)
+    {
+        internal int Result => TimedOut ? E_WAITTIMEOUT : Parsed?.Result ?? HRESULT.E_UNEXPECTED;
+    }
+
+    // Parsing and file system checks share one time budget. Keep the executable and
+    // arguments if parsing succeeded but checking a slow path did not finish.
+    internal static async Task<Resolution> ResolveCommandLineAsync(
+        string text,
+        IRunHistoryService history,
+        bool forPathSuggestions = false,
+        Func<string, bool>? directoryExists = null,
+        CancellationToken cancellationToken = default)
+    {
+        // The Run page owns its deadline so a late resolution can still supply folder suggestions.
+        using var timeout = forPathSuggestions ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout?.CancelAfter(TimeSpan.FromMilliseconds(200));
+        var token = timeout?.Token ?? cancellationToken;
+        ParseCommandlineResult? parsed = null;
+        try
+        {
+            var command = await Task.Run(() => history.ParseCommandline(text, string.Empty), token).WaitAsync(token).ConfigureAwait(false);
+            parsed = command;
+            if (!command.Success || command.IsUri)
+            {
+                return new Resolution(command);
+            }
+
+            return await Task.Run(
+                () =>
+                {
+                    var isDirectory = (directoryExists ?? Directory.Exists)(command.FilePath);
+                    var isFile = forPathSuggestions && !isDirectory && !token.IsCancellationRequested && File.Exists(command.FilePath);
+                    return new Resolution(command, isDirectory, isFile);
+                },
+                token).WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Callers discard a superseded query without reporting a timeout.
+            return default;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return new Resolution(parsed, TimedOut: true);
+        }
+        catch (Exception)
+        {
+            // Use the original text if parsing fails.
+            return new Resolution(parsed);
+        }
+    }
+
     public static ListItem? CreateListItemForCommandString(
         string query,
         IRunHistoryService nativeService,
-        ITelemetryService? telemetryService)
+        ITelemetryService? telemetryService,
+        Action<string> addToHistory)
     {
         var itemTimer = new Stopwatch();
         itemTimer.Start();
 
-        var searchText = query.Trim();
-        var expanded = Environment.ExpandEnvironmentVariables(searchText);
-        searchText = expanded;
+        var searchText = RunHistory.ExpandCommandLine(query);
         if (string.IsNullOrEmpty(searchText) || string.IsNullOrWhiteSpace(searchText))
         {
             return null;
         }
 
-        ListItem? li = null;
-
-        ParseCommandlineResult? parseResult = null;
-        var timedOut = false;
-
-        try
-        {
-            // Use Task.Run with timeout - this will actually timeout even if the sync operations don't respond to cancellation
-            var pathResolutionTask = Task.Run(
-                () => { parseResult = nativeService.ParseCommandline(searchText, string.Empty); });
-
-            // Wait for either completion or timeout
-            timedOut = !pathResolutionTask.Wait(TimeSpan.FromMilliseconds(200));
-        }
-        catch (TimeoutException)
-        {
-            // Timeout occurred
-            timedOut = true;
-        }
-        catch (OperationCanceledException)
-        {
-            // Timeout occurred (from Wait())
-            timedOut = true;
-        }
-
+        var resolved = ResolveCommandLineAsync(searchText, nativeService).GetAwaiter().GetResult();
         var parseTime = itemTimer.ElapsedMilliseconds;
-
-        // If we did complete the parse...
-        if (parseResult is ParseCommandlineResult res)
+        var parseResult = resolved.Parsed;
+        if (parseResult is ParseCommandlineResult res && !res.Success)
         {
-            if (res.Result != 0)
-            {
-                // ... and the result wasn't S_OK? Then this text isn't
-                // something we can understand as a commandline.
-                CoreLogger.LogDebug($"ParseCommandline failed for '{searchText}' with HRESULT: 0x{res.Result:X}");
-            }
-            else
-            {
-                // ... and we did decipher the text as a commandline? Great!
-                // Turn it into something we can use. We'll make a web command,
-                // or a file item, depending on if the commandline is a URI or
-                // not.
-                li = CreateListItemForCommandResult(res, telemetryService);
-            }
-        }
-        else
-        {
-            // Or, we didn't succeed in parsing the commandline due to timeout.
-            // In that case, just make a best-effort RunExeItem with the
-            // original query.
-            var exe = query;
-            var args = string.Empty;
-            li = new RunExeItem(exe, args, exe, null, telemetryService) { Source = RunCommandSource.History };
+            CoreLogger.LogDebug($"ParseCommandline failed with HRESULT: 0x{res.Result:X}");
         }
 
+        var result = parseResult ?? new ParseCommandlineResult { FilePath = searchText, Arguments = string.Empty };
+        var li = CreateListItemForCommandResult(query, result, nativeService, telemetryService, resolved.IsDirectory, addToHistory);
         if (li is not null)
         {
             li.TextToSuggest = query;
@@ -98,37 +106,37 @@ internal static class RunDialogHelpers
         telemetryService?.LogEvent("LoadHistoryItem", new PropertySet()
         {
                 { "hasItem", li is not null },
-                { "timedOut", timedOut },
+                { "timedOut", resolved.TimedOut },
                 { "totalMs", itemTimer.ElapsedMilliseconds },
                 { "parseMs", parseTime },
                 { "isUri", parseResult?.IsUri },
-                { "parseResult", parseResult?.Result ?? E_WAITTIMEOUT },
+                { "parseResult", resolved.Result },
         });
 
         return li;
     }
 
-    internal static ListItem? CreateListItemForCommandResult(ParseCommandlineResult res, ITelemetryService? telemetryService = null)
+    internal static ListItem? CreateListItemForCommandResult(
+        string query,
+        ParseCommandlineResult result,
+        IRunHistoryService historyService,
+        ITelemetryService? telemetryService,
+        bool isDirectory = false,
+        Action<string>? addToHistory = null)
     {
-        if (res.Result != 0)
+        if (!result.Success)
         {
             return null;
         }
 
-        ListItem? li = null;
-        if (res.IsUri)
+        if (result.IsUri)
         {
-            li = new ListItem();
-            li.Command = new OpenUrlWithHistoryCommand(res.FilePath, telemetryService: telemetryService);
-            li.Title = res.FilePath;
-        }
-        else
-        {
-            var exe = res.FilePath;
-            var args = res.Arguments;
-            li = new RunExeItem(exe, args, exe, null, telemetryService) { Source = RunCommandSource.History };
+            return new ListItem(new OpenUrlWithHistoryCommand(result.FilePath, _ => addToHistory?.Invoke(query), telemetryService)) { Title = result.FilePath };
         }
 
-        return li;
+        return new RunCommandLineItem(query, result, historyService, telemetryService, RunCommandSource.History, isDirectory, addToHistory)
+        {
+            Subtitle = result.FilePath,
+        };
     }
 }

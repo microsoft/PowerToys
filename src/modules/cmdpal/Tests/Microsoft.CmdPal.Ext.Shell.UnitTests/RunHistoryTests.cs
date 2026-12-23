@@ -8,9 +8,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.UnitTestBase;
+using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -54,8 +56,10 @@ public class RunHistoryTests : CommandPaletteUnitTestBase
         var search = page.CurrentSearchTask;
         await search.WaitAsync(Timeout);
         var item = page.GetItems().Single();
-        var action = asAdmin ? Assert.IsInstanceOfType<CommandContextItem>(item.MoreCommands[0]).Command : item.Command;
-        Assert.IsInstanceOfType<RunCommandCommand>(action).Invoke();
+        var action = asAdmin
+            ? item.MoreCommands.OfType<CommandContextItem>().Single(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command
+            : item.Command;
+        Assert.IsInstanceOfType<IInvokableCommand>(action).Invoke(item);
 
         // The launch callback must not reparse history or start another search.
         Assert.AreSame(search, page.CurrentSearchTask);

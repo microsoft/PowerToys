@@ -9,10 +9,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.UnitTestBase;
 using Microsoft.CommandPalette.Extensions;
+using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
@@ -118,27 +120,43 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
         };
         var telemetry = new Mock<ITelemetryService>();
 
-        var item = RunDialogHelpers.CreateListItemForCommandResult(parsed, telemetry.Object);
+        var history = new Mock<IRunHistoryService>();
+        var item = RunDialogHelpers.CreateListItemForCommandResult(parsed.FilePath, parsed, history.Object, telemetry.Object, addToHistory: history.Object.AddRunHistoryItem);
         Assert.IsNotNull(item);
         var command = Assert.IsInstanceOfType<OpenUrlWithHistoryCommand>(item.Command);
         telemetry.VerifyNoOtherCalls();
 
         command.Invoke();
 
+        history.Verify(service => service.AddRunHistoryItem(It.IsAny<string>()), Times.Never);
         telemetry.Verify(service => service.LogOpenUri(false, false), Times.Once);
         telemetry.VerifyNoOtherCalls();
     }
 
     [TestMethod]
-    [DataRow(ShellRunAsType.None)]
-    [DataRow(ShellRunAsType.Administrator)]
-    public void RunPage_ReportsFailedLaunchWithoutCommandText(ShellRunAsType runAs)
+    [DataRow(ShellRunAsType.None, unchecked((int)0x80070002))]
+    [DataRow(ShellRunAsType.Administrator, unchecked((int)0x800704C7))]
+    public async Task RunPage_ReportsFailedLaunchWithoutCommandTextOrDuplicateError(ShellRunAsType runAs, int error)
     {
+        const string query = "example.exe --private";
+        var history = RunPageTests.CreateMockHistoryService();
+        history.Setup(service => service.ParseCommandline(query, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = "example.exe", Arguments = "--private" });
+        history.Setup(service => service.RunCommand(query, string.Empty, It.IsAny<bool>(), 0)).Returns(error);
         var telemetry = new Mock<ITelemetryService>();
-        var command = new RunCommandCommand(string.Empty, runAs, (_, _) => false, telemetry.Object);
+        using var page = new RunListPage(history.Object, telemetry.Object);
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var item = page.GetItems().Single();
+        var command = runAs == ShellRunAsType.None
+            ? item.Command
+            : item.MoreCommands.OfType<CommandContextItem>().Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command;
+        telemetry.Invocations.Clear();
 
-        command.Invoke();
+        var result = Assert.IsInstanceOfType<IInvokableCommand>(command).Invoke(item);
 
+        Assert.AreEqual(CommandResultKind.Dismiss, result.Kind);
+        history.Verify(service => service.AddRunHistoryItem(It.IsAny<string>()), Times.Never);
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, runAs, false), Times.Once);
         telemetry.VerifyNoOtherCalls();
     }

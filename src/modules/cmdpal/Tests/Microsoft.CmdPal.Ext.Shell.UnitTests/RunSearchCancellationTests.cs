@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.UnitTestBase;
+using Microsoft.CommandPalette.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -437,7 +438,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
 
         page.SearchText = folder;
         var listing = page.CurrentSearchTask;
-        RunExeItem visibleHistory;
+        RunCommandLineItem visibleHistory;
         try
         {
             await first.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -445,7 +446,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
             AssertRunCommand(page, folder);
             var items = page.GetItems();
             Assert.HasCount(2, items);
-            visibleHistory = Assert.IsInstanceOfType<RunExeItem>(items[1]);
+            visibleHistory = Assert.IsInstanceOfType<RunCommandLineItem>(items[1]);
             Assert.AreEqual(historyItem, visibleHistory.Title);
             if (supersede)
             {
@@ -736,7 +737,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     private static void AssertRunCommand(RunListPage page, string input, string? expectedPath = null)
     {
         var command = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems().FirstOrDefault());
-        Assert.IsInstanceOfType<RunCommandCommand>(command.Command);
+        Assert.IsInstanceOfType<IInvokableCommand>(command.Command);
         Assert.AreEqual(expectedPath ?? input, command.FullPath);
         Assert.AreEqual(input, command.TextToSuggest);
         Assert.AreEqual(input, command.Subtitle);

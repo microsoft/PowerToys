@@ -26,7 +26,7 @@ public class RunItemShortcutTests
     {
         var path = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var item = commandLine
-            ? (ListItem)new RunCommandLineItem(path, "cmd /c echo test", (_, _) => true)
+            ? (ListItem)new RunCommandLineItem("cmd /c echo test", new ParseCommandlineResult { FilePath = path }, Mock.Of<IRunHistoryService>(), null, RunCommandSource.RunPage)
             : new RunExeItem("cmd", "/c echo test", path, null);
 
         Assert.HasCount(1, item.MoreCommands.OfType<CommandContextItem>().Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
@@ -43,7 +43,7 @@ public class RunItemShortcutTests
             Arguments = "/c echo test",
         };
 
-        var item = RunDialogHelpers.CreateListItemForCommandResult(result);
+        var item = RunDialogHelpers.CreateListItemForCommandResult("cmd /c echo test", result, Mock.Of<IRunHistoryService>(), null);
 
         Assert.IsNotNull(item);
         Assert.AreEqual(WellKnownKeyChords.RunAsAdministrator, ((CommandContextItem)item.MoreCommands[0]).RequestedShortcut);
