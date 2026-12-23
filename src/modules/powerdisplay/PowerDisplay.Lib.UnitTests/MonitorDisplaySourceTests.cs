@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerDisplay.Common.Drivers;
 using PowerDisplay.Common.Models;
@@ -120,6 +121,33 @@ public sealed class MonitorDisplaySourceTests
         Assert.AreEqual(@"\\.\DISPLAY3", external.GdiDeviceName);
         Assert.IsFalse(builtIn.IsDisplaySourceVerified);
         Assert.IsFalse(external.IsDisplaySourceVerified);
+    }
+
+    [TestMethod]
+    public void ApplyDisplaySources_PathOrderChanges_UpdatesMonitorNumberAndNotifies()
+    {
+        var monitorA = CreateMonitor(InternalPath, @"\\.\DISPLAY1");
+        monitorA.MonitorNumber = 1;
+        var monitorB = CreateMonitor(ExternalPath, @"\\.\DISPLAY2");
+        monitorB.MonitorNumber = 2;
+
+        var notified = new List<string>();
+        monitorA.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != null)
+            {
+                notified.Add(args.PropertyName);
+            }
+        };
+
+        var displayA = CreateDisplay(InternalPath, @"\\.\DISPLAY1") with { MonitorNumber = 2 };
+        var displayB = CreateDisplay(ExternalPath, @"\\.\DISPLAY2") with { MonitorNumber = 1 };
+
+        MonitorManager.ApplyDisplaySources(new[] { monitorA, monitorB }, new[] { displayB, displayA });
+
+        Assert.AreEqual(2, monitorA.MonitorNumber);
+        Assert.AreEqual(1, monitorB.MonitorNumber);
+        CollectionAssert.Contains(notified, nameof(Monitor.MonitorNumber));
     }
 
     [TestMethod]
