@@ -1,8 +1,10 @@
 # PowerScripts — Security Design
 
-## Review decision
+## Design direction and implementation scope
 
-The security review selected a hybrid of the two proposals:
+The design combines a user-selected scripts folder with MXC sandboxing by default.
+That direction does not settle whether separately approved scripts should share mutable
+Linux state. The behavior below describes what the implementation does today.
 
 - Scripts remain in a user-selected folder.
 - Execution requires Microsoft eXecution Container (MXC) by default, with filesystem, network,
@@ -46,6 +48,12 @@ The security review selected a hybrid of the two proposals:
   Only selected external files are staged read-only; no whole-drive mounts are added for reuse.
   Trust and input validation remain per invocation. Changes to the image, catalogue, effective
   policy, or bundled runtime replace the container, as do failed executions.
+
+**Open decision for Advanced Paste:** Is approving a managed Linux script also a decision to
+trust it with state left by other approved Linux scripts? If that is the supported contract,
+record the maintainer decision and make it explicit at approval. If approvals are meant to
+isolate scripts from one another, the guest lifecycle and writable mount must enforce that
+boundary; assigning a different working directory in the same guest is not sufficient.
 
 See the MXC configuration and E2E setup in [`README.md`](./README.md).
 
