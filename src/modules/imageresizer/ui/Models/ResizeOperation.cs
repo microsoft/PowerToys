@@ -69,86 +69,134 @@ namespace ImageResizer.Models
 
             using (var inputStream = _fileSystem.File.OpenRead(_file))
             {
-                var winrtInputStream = inputStream.AsRandomAccessStream();
-                var decoder = await BitmapDecoder.CreateAsync(winrtInputStream);
+                bool isTga = TgaCodec.IsTgaPath(_file);
+                TgaImage tgaImage = null;
+                InMemoryRandomAccessStream tgaPngStream = null;
+                IRandomAccessStream winrtInputStream;
 
-                // Determine encoder ID from decoder
-                var encoderId = CodecHelper.GetEncoderIdForDecoder(decoder);
-                if (encoderId == null || !CodecHelper.CanEncode(encoderId.Value))
+                try
                 {
-                    encoderId = CodecHelper.GetEncoderIdFromLegacyGuid(_settings.FallbackEncoder);
-                }
-
-                var encoderGuid = encoderId.Value;
-
-                if (_settings.SelectedSize is AiSize)
-                {
-                    path = await ExecuteAiAsync(decoder, winrtInputStream, encoderGuid);
-                }
-                else
-                {
-                    var originalWidth = (int)decoder.PixelWidth;
-                    var originalHeight = (int)decoder.PixelHeight;
-
-                    var (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
-                        CalculateDimensions(originalWidth, originalHeight, decoder.DpiX, decoder.DpiY);
-
-                    var (outputWidth, outputHeight) = noTransformNeeded
-                        ? (originalWidth, originalHeight)
-                        : cropBounds.HasValue
-                            ? ((int)cropBounds.Value.Width, (int)cropBounds.Value.Height)
-                            : ((int)scaledWidth, (int)scaledHeight);
-
-                    path = GetDestinationPath(encoderGuid, outputWidth, outputHeight);
-                    _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
-
-                    using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+                    if (isTga)
                     {
-                        var winrtOutputStream = outputStream.AsRandomAccessStream();
-
-                        // Transcoding cannot accept codec options, and a transform on a
-                        // transcode encoder only affects its first frame.
-                        bool forceFresh = (encoderGuid == BitmapEncoder.JpegEncoderId && !noTransformNeeded)
-                            || (encoderGuid == BitmapEncoder.PngEncoderId && _settings.PngInterlaceOption != PngInterlaceOption.Default)
-                            || (encoderGuid == BitmapEncoder.TiffEncoderId && (_settings.TiffCompressOption != TiffCompressOption.Default || decoder.FrameCount > 1));
-
-                        await EncodeToStreamAsync(
-                            decoder,
-                            winrtInputStream,
-                            winrtOutputStream,
-                            encoderGuid,
-                            forceFresh,
-                            async (encoder, isTranscode) =>
-                            {
-                                if (isTranscode)
-                                {
-                                    if (!noTransformNeeded)
-                                    {
-                                        encoder.BitmapTransform.ScaledWidth = scaledWidth;
-                                        encoder.BitmapTransform.ScaledHeight = scaledHeight;
-                                        encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
-
-                                        if (cropBounds.HasValue)
-                                        {
-                                            encoder.BitmapTransform.Bounds = cropBounds.Value;
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    await EncodeFramesAsync(
-                                        encoder,
-                                        decoder,
-                                        encoderGuid,
-                                        scaledWidth,
-                                        scaledHeight,
-                                        cropBounds,
-                                        noTransformNeeded,
-                                        originalWidth,
-                                        originalHeight);
-                                }
-                            });
+                        tgaImage = TgaCodec.Decode(inputStream);
+                        tgaPngStream = await TgaCodec.EncodeAsPngStreamAsync(tgaImage);
+                        winrtInputStream = tgaPngStream;
                     }
+                    else
+                    {
+                        winrtInputStream = inputStream.AsRandomAccessStream();
+                    }
+
+                    var decoder = await BitmapDecoder.CreateAsync(winrtInputStream);
+
+                    // Determine encoder ID from decoder
+                    var encoderId = CodecHelper.GetEncoderIdForDecoder(decoder);
+                    if (encoderId == null || !CodecHelper.CanEncode(encoderId.Value))
+                    {
+                        encoderId = CodecHelper.GetEncoderIdFromLegacyGuid(_settings.FallbackEncoder);
+                    }
+
+                    var encoderGuid = encoderId.Value;
+
+                    if (_settings.SelectedSize is AiSize)
+                    {
+                        path = await ExecuteAiAsync(decoder, winrtInputStream, encoderGuid);
+                    }
+                    else
+                    {
+                        var originalWidth = (int)decoder.PixelWidth;
+                        var originalHeight = (int)decoder.PixelHeight;
+
+                        var (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
+                            CalculateDimensions(originalWidth, originalHeight, decoder.DpiX, decoder.DpiY);
+
+                        var (outputWidth, outputHeight) = noTransformNeeded
+                            ? (originalWidth, originalHeight)
+                            : cropBounds.HasValue
+                                ? ((int)cropBounds.Value.Width, (int)cropBounds.Value.Height)
+                                : ((int)scaledWidth, (int)scaledHeight);
+
+                        path = GetDestinationPath(encoderGuid, outputWidth, outputHeight, isTga ? ".tga" : null);
+                        _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
+
+                        using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+                        {
+                            if (isTga)
+                            {
+                                var transform = new BitmapTransform
+                                {
+                                    ScaledWidth = noTransformNeeded ? (uint)originalWidth : scaledWidth,
+                                    ScaledHeight = noTransformNeeded ? (uint)originalHeight : scaledHeight,
+                                    InterpolationMode = BitmapInterpolationMode.Fant,
+                                };
+
+                                if (!noTransformNeeded && cropBounds.HasValue)
+                                {
+                                    transform.Bounds = cropBounds.Value;
+                                }
+
+                                var pixelData = await decoder.GetPixelDataAsync(
+                                    BitmapPixelFormat.Bgra8,
+                                    tgaImage.HasAlpha ? BitmapAlphaMode.Straight : BitmapAlphaMode.Ignore,
+                                    transform,
+                                    ExifOrientationMode.IgnoreExifOrientation,
+                                    ColorManagementMode.DoNotColorManage);
+
+                                TgaCodec.Encode(outputStream, outputWidth, outputHeight, pixelData.DetachPixelData(), tgaImage.HasAlpha);
+                            }
+                            else
+                            {
+                                var winrtOutputStream = outputStream.AsRandomAccessStream();
+
+                                // Transcoding cannot accept codec options, and a transform on a
+                                // transcode encoder only affects its first frame.
+                                bool forceFresh = (encoderGuid == BitmapEncoder.JpegEncoderId && !noTransformNeeded)
+                                    || (encoderGuid == BitmapEncoder.PngEncoderId && _settings.PngInterlaceOption != PngInterlaceOption.Default)
+                                    || (encoderGuid == BitmapEncoder.TiffEncoderId && (_settings.TiffCompressOption != TiffCompressOption.Default || decoder.FrameCount > 1));
+
+                                await EncodeToStreamAsync(
+                                    decoder,
+                                    winrtInputStream,
+                                    winrtOutputStream,
+                                    encoderGuid,
+                                    forceFresh,
+                                    async (encoder, isTranscode) =>
+                                    {
+                                        if (isTranscode)
+                                        {
+                                            if (!noTransformNeeded)
+                                            {
+                                                encoder.BitmapTransform.ScaledWidth = scaledWidth;
+                                                encoder.BitmapTransform.ScaledHeight = scaledHeight;
+                                                encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+
+                                                if (cropBounds.HasValue)
+                                                {
+                                                    encoder.BitmapTransform.Bounds = cropBounds.Value;
+                                                }
+                                            }
+                                        }
+                                        else
+                                        {
+                                            await EncodeFramesAsync(
+                                                encoder,
+                                                decoder,
+                                                encoderGuid,
+                                                scaledWidth,
+                                                scaledHeight,
+                                                cropBounds,
+                                                noTransformNeeded,
+                                                originalWidth,
+                                                originalHeight);
+                                        }
+                                    });
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    tgaPngStream?.Dispose();
                 }
             }
 
@@ -768,16 +816,20 @@ namespace ImageResizer.Models
             };
         }
 
-        private string GetDestinationPath(Guid encoderGuid, int outputPixelWidth, int outputPixelHeight)
+        private string GetDestinationPath(Guid encoderGuid, int outputPixelWidth, int outputPixelHeight, string extensionOverride = null)
         {
             var directory = _destinationDirectory ?? _fileSystem.Path.GetDirectoryName(_file);
             var originalFileName = _fileSystem.Path.GetFileNameWithoutExtension(_file);
 
-            var supportedExtensions = CodecHelper.GetSupportedExtensions(encoderGuid);
-            var extension = _fileSystem.Path.GetExtension(_file);
-            if (!supportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            var extension = extensionOverride;
+            if (string.IsNullOrEmpty(extension))
             {
-                extension = CodecHelper.GetDefaultExtension(encoderGuid);
+                var supportedExtensions = CodecHelper.GetSupportedExtensions(encoderGuid);
+                extension = _fileSystem.Path.GetExtension(_file);
+                if (!supportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+                {
+                    extension = CodecHelper.GetDefaultExtension(encoderGuid);
+                }
             }
 
             string sizeName = _settings.SelectedSize is AiSize aiSize
