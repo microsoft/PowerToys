@@ -142,6 +142,15 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Run with….
+        /// </summary>
+        public static string run_with {
+            get {
+                return ResourceManager.GetString("run_with", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Run directly.
         /// </summary>
         public static string run_directly {

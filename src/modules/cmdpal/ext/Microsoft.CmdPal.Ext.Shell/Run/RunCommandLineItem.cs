@@ -103,12 +103,30 @@ internal sealed partial class RunCommandLineItem : FileItem
         return
         [
             new CommandContextItem(CreateCommand(IsStandaloneFolderOrUri ? settings.Shell : settings.Secondary, ShellRunAsType.None)),
+            CreateRunWithMenu(),
             .. RunExeItem.BuildContextMenu(
                 FullPath,
                 CreateCommand(settings.Primary, ShellRunAsType.Administrator),
                 CreateCommand(settings.Primary, ShellRunAsType.OtherUser),
                 showRunAs: settings.UseShellByDefault || IsDirectory != true),
         ];
+    }
+
+    private CommandContextItem CreateRunWithMenu()
+    {
+        // CmdPal shows the parent command as the first entry inside its submenu.
+        var choices = RunSettings.Choices;
+        return new CommandContextItem(CreateChoice(choices[0]))
+        {
+            Title = Resources.run_with,
+            Icon = Icons.ShellIcon,
+            MoreCommands = choices.Skip(1).Select(choice => new CommandContextItem(CreateChoice(choice))).ToArray(),
+        };
+
+        RunCommand CreateChoice((ExecutionShell Shell, string Title) choice)
+        {
+            return new RunCommand(this, choice.Shell, ShellRunAsType.None) { Name = choice.Title };
+        }
     }
 
     private ICommand CreateCommand(ExecutionShell shell, ShellRunAsType runAs)

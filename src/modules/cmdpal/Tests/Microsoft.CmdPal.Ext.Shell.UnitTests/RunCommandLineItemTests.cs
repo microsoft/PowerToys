@@ -167,6 +167,42 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    public void RunWith_SubmenuKeepsBothRunAsActionsOnTheParent()
+    {
+        var settings = new RunSettings(ExecutionShell.Cmd, true, true);
+        var launches = new List<(string File, string Arguments, string Verb)>();
+        var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
+        {
+            Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
+        };
+
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        var submenu = actions.Single(action => action.Title == Resources.run_with);
+        Assert.AreNotSame(actions[0], submenu);
+        var children = submenu.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Assert.HasCount(5, children);
+        Assert.IsTrue(children.All(child => child.MoreCommands.Length == 0));
+
+        // The host prepends the parent command to the five explicit children.
+        var choices = children.Select(child => child.Command).Prepend(submenu.Command).ToArray();
+        CollectionAssert.AreEqual(RunSettings.Choices.Select(choice => choice.Title).ToArray(), choices.Select(command => command?.Name).ToArray());
+        Invoke(choices.Single(command => command?.Name == Resources.run_command_in_powershell_seven));
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+        Invoke(item.Command);
+        Invoke(actions[0].Command);
+
+        Assert.HasCount(5, launches);
+        var arguments = launches[0].Arguments;
+        CollectionAssert.AreEqual(new[] { "-NoExit", "-Command", ShellQuery }, CommandLineParser.ParseArguments(arguments));
+        Assert.AreEqual(("pwsh.exe", arguments, string.Empty), launches[0]);
+        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", "RunAs"), launches[1]);
+        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", "RunAsUser"), launches[2]);
+        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", string.Empty), launches[3]);
+        Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, string.Empty), launches[4]);
+    }
+
+    [TestMethod]
     [DataRow(@"C:\Tools", false)]
     [DataRow("https://example.org/", true)]
     public void ShellDefault_OpensStandaloneTargetsDirectlyAndKeepsExplicitShellActions(string target, bool isUri)
@@ -190,6 +226,9 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
         Invoke(actions[0].Command);
         Assert.AreEqual("pwsh.exe", shells.Single());
+        var submenu = actions.Single(action => action.Title == Resources.run_with);
+        Invoke(submenu.Command);
+        Assert.AreEqual("cmd.exe", shells[1]);
     }
 
     [TestMethod]

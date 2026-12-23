@@ -153,6 +153,9 @@
   <data name="run_command_in_powershell" xml:space="preserve">
     <value>Run in Windows PowerShell</value>
   </data>
+  <data name="run_with" xml:space="preserve">
+    <value>Run with…</value>
+  </data>
   <data name="run_directly" xml:space="preserve">
     <value>Run directly</value>
   </data>
