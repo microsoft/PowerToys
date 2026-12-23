@@ -122,18 +122,14 @@ internal sealed partial class RunExeItem : FileItem
     internal static IContextItem[] BuildContextMenu(
         string fullExePath,
         ICommand runAsAdminCommand,
-        ICommand? runAsOtherUserCommand,
+        ICommand runAsOtherUserCommand,
         bool showRunAs)
     {
         List<IContextItem> items = new();
         if (showRunAs)
         {
             items.Add(new CommandContextItem(runAsAdminCommand) { RequestedShortcut = WellKnownKeyChords.RunAsAdministrator });
-            if (runAsOtherUserCommand is not null)
-            {
-                items.Add(new CommandContextItem(runAsOtherUserCommand));
-            }
-
+            items.Add(new CommandContextItem(runAsOtherUserCommand) { RequestedShortcut = WellKnownKeyChords.RunAsDifferentUser });
             items.Add(new Separator());
         }
 

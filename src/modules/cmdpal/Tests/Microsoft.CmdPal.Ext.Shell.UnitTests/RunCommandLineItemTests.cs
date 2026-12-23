@@ -34,6 +34,34 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     };
 
     [TestMethod]
+    public void TypedDirectAction_UsesRunDialogExceptForDifferentUser()
+    {
+        var history = new Mock<IRunHistoryService>();
+        var telemetry = new Mock<ITelemetryService>();
+        var item = new RunCommandLineItem(ShellQuery, Parsed, history.Object, telemetry.Object, RunCommandSource.RunPage)
+        {
+            Launch = info =>
+            {
+                Assert.IsTrue(info.UseShellExecute);
+                Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, "RunAsUser"), (info.FileName, info.Arguments, info.Verb));
+                Assert.AreEqual(string.Empty, info.WorkingDirectory);
+            },
+        };
+
+        Invoke(item.Command);
+        var actions = item.MoreCommands.OfType<CommandContextItem>();
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+
+        history.Verify(service => service.RunCommand(ShellQuery, string.Empty, false, 0), Times.Once);
+        history.Verify(service => service.RunCommand(ShellQuery, string.Empty, true, 0), Times.Once);
+        telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.None, true), Times.Once);
+        telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.Administrator, true), Times.Once);
+        telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.OtherUser, true), Times.Once);
+        telemetry.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
     [DataRow(@"~\Documents")]
     [DataRow(@"\Windows")]
     public void History_ParsesTheExpandedTargetAndKeepsTheOriginalCommand(string query)
@@ -148,5 +176,10 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         Assert.IsNull(fallback.Command);
         Assert.IsEmpty(fallback.MoreCommands);
         Assert.IsEmpty(fallback.Subtitle);
+    }
+
+    private static ICommandResult Invoke(ICommand? command)
+    {
+        return Assert.IsInstanceOfType<IInvokableCommand>(command).Invoke(null);
     }
 }

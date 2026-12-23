@@ -69,7 +69,7 @@ internal sealed partial class RunCommandLineItem : FileItem
         return RunExeItem.BuildContextMenu(
             FullPath,
             new RunCommand(this, ShellRunAsType.Administrator),
-            _source == RunCommandSource.RunPage ? null : new RunCommand(this, ShellRunAsType.OtherUser),
+            new RunCommand(this, ShellRunAsType.OtherUser),
             showRunAs: IsDirectory != true);
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class RunCommandLineItem : FileItem
     {
         var success = false;
         var showError = false;
-        if (_source == RunCommandSource.RunPage)
+        if (_source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
         {
             // Windows owns the Run dialog's error UI, including a canceled elevation prompt.
             success = _historyService.RunCommand(_commandLine, string.Empty, runAs == ShellRunAsType.Administrator, 0) == 0;
