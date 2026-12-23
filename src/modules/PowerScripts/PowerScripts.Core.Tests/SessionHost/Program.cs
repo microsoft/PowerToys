@@ -2,12 +2,31 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using PowerScripts.Client;
 using PowerScripts.Core;
 using PowerScripts.Core.Storage;
+
+if (args is ["job-child"])
+{
+    await Task.Delay(TimeSpan.FromSeconds(15));
+    return 0;
+}
+
+if (args is ["job-parent"])
+{
+    if (Console.ReadLine() == "start")
+    {
+        using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { ArgumentList = { "job-child" }, UseShellExecute = false })!;
+        Console.WriteLine(child.Id.ToString(CultureInfo.InvariantCulture));
+        Console.ReadLine();
+    }
+
+    return 0;
+}
 
 if (args is ["echo-stdin"] or ["slow-echo-stdin"])
 {

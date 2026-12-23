@@ -181,7 +181,7 @@ public sealed class PowerShellCliTemplateTests
     public void FilePathSourceDeterminesPrimaryFilesContractAndPickerParameter(string source, string input, int parameterCount)
     {
         var bindings = FixedDefaults("file-locksmith");
-        bindings["SourceFile"] = source == "fixed" ? Fixed(@"C:\fixtures\quoted ' name.txt") : new(source);
+        bindings["SourceFile"] = source == "fixed" ? Fixed("C:\\fixtures\\O\u2019Brien's notes.txt") : new(source);
         var created = ScriptTemplates.Create(_root, new("Inspect a file", Input: input, CliContent: "file-locksmith", CliBindings: bindings));
         var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
         Assert.AreEqual(parameterCount, manifest.Parameters.Count);
@@ -194,7 +194,7 @@ public sealed class PowerShellCliTemplateTests
         }
         else if (source == "fixed")
         {
-            StringAssert.Contains(File.ReadAllText(created.EntryPath), @"'C:\fixtures\quoted '' name.txt'");
+            StringAssert.Contains(File.ReadAllText(created.EntryPath), "'C:\\fixtures\\O\u2019\u2019Brien''s notes.txt'");
         }
     }
 

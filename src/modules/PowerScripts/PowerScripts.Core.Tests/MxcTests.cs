@@ -672,6 +672,24 @@ public class MxcTests
     }
 
     [TestMethod]
+    public void PruningRequiresOwnershipAndNeverRunsInsideTheCatalogue()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(_root, "runs")).FullName;
+        var package = Directory.CreateDirectory(Path.Combine(root, "mxc-" + Guid.NewGuid().ToString("N")));
+        var entry = Path.Combine(package.FullName, "main.ps1");
+        File.WriteAllText(entry, "# user script");
+        var owned = MxcProcessRunner.CreateOwnedRunDirectory(root);
+        Directory.SetLastWriteTimeUtc(package.FullName, DateTime.UtcNow.AddDays(-2));
+        Directory.SetLastWriteTimeUtc(owned, DateTime.UtcNow.AddDays(-2));
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => MxcProcessRunner.CreateRunDirectory(new() { ScriptsRoot = root }, root));
+        Assert.IsTrue(Directory.Exists(owned));
+        MxcProcessRunner.CreateRunDirectory(new() { ScriptsRoot = Path.Combine(_root, "catalogue") }, root);
+        Assert.IsFalse(Directory.Exists(owned));
+        Assert.AreEqual("# user script", File.ReadAllText(entry));
+    }
+
+    [TestMethod]
     public void Successful_Run_Preserves_NonEmpty_Workspace_Output()
     {
         var scriptsRoot = Path.Combine(_root, "scripts");

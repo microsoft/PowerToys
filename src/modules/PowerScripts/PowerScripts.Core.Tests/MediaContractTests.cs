@@ -163,7 +163,7 @@ public class MediaContractTests
     [TestMethod]
     public void PowerShellTemplatePassesInlineImagesWithoutTemporaryInputFiles()
     {
-        var root = Path.Combine(Path.GetTempPath(), "ps-media-run-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "O\u2019Brien's \u2018notes\u201a\u201b-" + Guid.NewGuid().ToString("N"));
         try
         {
             var created = ScriptTemplates.Create(root, new ScriptTemplateOptions("Image round trip", Input: "image", Output: "image"));

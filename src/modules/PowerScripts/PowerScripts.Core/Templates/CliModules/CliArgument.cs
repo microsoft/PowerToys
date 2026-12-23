@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using static PowerScripts.Core.PowerShellLiteral;
+
 namespace PowerScripts.Core.Templates.CliModules;
 
 internal sealed record CliArgument(string Script, ScriptTemplateParameter? Parameter = null)
@@ -28,6 +30,4 @@ internal sealed record CliArgument(string Script, ScriptTemplateParameter? Param
         "string" => "$" + parameter.Name,
         _ => throw new ArgumentException("A value option requires a string or integer parameter.", nameof(parameter)),
     };
-
-    private static string Quote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
 }

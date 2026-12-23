@@ -120,7 +120,7 @@ public sealed class ScriptExecutor
             if ($request.PSObject.Properties['files']) { $arguments['Files'] = [string[]]$request.files }
             if ($request.PSObject.Properties['image']) { $arguments['Image'] = $request.image }
             if ($request.PSObject.Properties['audio']) { $arguments['Audio'] = $request.audio }
-            """ + Environment.NewLine + $"& '{manifest.EntryFullPath.Replace("'", "''")}' @arguments";
+            """ + Environment.NewLine + $"& {PowerShellLiteral.Quote(manifest.EntryFullPath)} @arguments";
         psi.ArgumentList.Add("-EncodedCommand");
         psi.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
 

@@ -53,6 +53,9 @@ internal static class ConsentPrompt
             $"Runtime:       {manifest.Runtime}\n" +
             $"Declares:      {capabilities}\n" +
             $"Script file:    {manifest.EntryFullPath}\n\n" +
+            (manifest.Runtime == ScriptRuntime.Python
+                ? "When Python runs in managed Linux, approved scripts share one Linux environment. Background processes can keep running and access files staged for later scripts, including clipboard input. Scripts can also read or change files left in other runs' workspaces.\n\n"
+                : string.Empty) +
             hostCliNotice +
             (manifest.HostActions is { } actions
                 ? $"Approved host actions: {string.Join(", ", actions)}\nThese terminal actions run outside the sandbox under your standard-user rights, within the accepted global scopes. Host apps may use their own network access and execute opened content. Review the descriptor and global permissions.\n\n"

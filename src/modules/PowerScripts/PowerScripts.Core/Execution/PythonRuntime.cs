@@ -226,7 +226,7 @@ public sealed class PythonRuntime
             psi.ArgumentList.Add("-c");
             var payload = wslInput.CreateRequest(manifest, validate: false).ToJsonString();
             workspace = manifest.OutputFormat == PowerScriptDataFormat.Files
-                ? MxcProcessRunner.CreateRunDirectory() : null;
+                ? MxcProcessRunner.CreateRunDirectory(ProcessExecutionContext.FromManifest(manifest)) : null;
             var parameterPaths = (wslParameters ?? new()).Where(pair =>
                 manifest.Parameters.Any(parameter => parameter.IsFile && parameter.Name.Equals(pair.Key, StringComparison.OrdinalIgnoreCase)) &&
                 !string.IsNullOrWhiteSpace(pair.Value)).Select(pair => pair.Value);
@@ -243,7 +243,7 @@ public sealed class PythonRuntime
                 settings,
                 translateResultPaths: true);
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             result = new PythonTransformResult { ExitCode = 2, StdErr = ex.Message };
         }

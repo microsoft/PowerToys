@@ -71,6 +71,8 @@ internal static class ShellTokenProcessLauncher
             var environment = BuildEnvironmentBlock(startInfo);
             var workingDirectory = string.IsNullOrEmpty(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory;
 
+            using var job = new ScriptProcessJob();
+
             IntPtr environmentPtr = IntPtr.Zero;
             try
             {
@@ -81,7 +83,7 @@ internal static class ShellTokenProcessLauncher
                     0,
                     null,
                     commandLine,
-                    CREATEUNICODEENVIRONMENT | CREATENOWINDOW,
+                    CREATEUNICODEENVIRONMENT | CREATENOWINDOW | CREATESUSPENDED,
                     environmentPtr,
                     workingDirectory,
                     ref si,
@@ -94,6 +96,13 @@ internal static class ShellTokenProcessLauncher
 
                 try
                 {
+                    // Attach before any script code runs, including code that starts a child and exits.
+                    if (!job.TryAttach(pi.HProcess) || ResumeThread(pi.HThread) == uint.MaxValue)
+                    {
+                        TerminateProcess(pi.HProcess, 124);
+                        return null;
+                    }
+
                     // Release our inheritable copies of the child ends so the pipes can report EOF.
                     outPipe.DisposeLocalCopyOfClientHandle();
                     errPipe.DisposeLocalCopyOfClientHandle();
@@ -110,7 +119,7 @@ internal static class ShellTokenProcessLauncher
                         timeoutMs,
                         remaining => WaitForSingleObject(pi.HProcess, unchecked((uint)remaining)) == WAITOBJECT0,
                         () => GetExitCodeProcess(pi.HProcess, out var code) ? code : throw new Win32Exception(),
-                        () => TerminateProcess(pi.HProcess, 124));
+                        job.Terminate);
                 }
                 finally
                 {
@@ -291,6 +300,7 @@ internal static class ShellTokenProcessLauncher
     private const uint PROCESSQUERYINFORMATION = 0x0400;
     private const uint CREATEUNICODEENVIRONMENT = 0x00000400;
     private const uint CREATENOWINDOW = 0x08000000;
+    private const uint CREATESUSPENDED = 0x00000004;
     private const int STARTFUSESTDHANDLES = 0x00000100;
     private const int STARTFUSESHOWWINDOW = 0x00000001;
     private const short SWHIDE = 0;
@@ -404,6 +414,9 @@ internal static class ShellTokenProcessLauncher
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr thread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

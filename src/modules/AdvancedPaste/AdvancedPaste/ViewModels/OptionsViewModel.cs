@@ -937,7 +937,7 @@ namespace AdvancedPaste.ViewModels
                     () => (nint)Windows.Win32.PInvoke.GetForegroundWindow(),
                     NativeMethods.GetClipboardSequenceNumber,
                     HideWindow,
-                    () => ClipboardHelper.CopyAndIdentifyPowerScriptResultAsync(result),
+                    expected => ClipboardHelper.TryCopyPowerScriptResultAsync(result, expected, token),
                     ClipboardHelper.SendPasteKeyCombination,
                     token);
                 if (pasted)

@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,36 +15,17 @@ namespace AdvancedPaste.Helpers;
 
 internal static class ClipboardHelper
 {
-    private const string PowerScriptResultFormat = "PowerToys.AdvancedPaste.PowerScriptResult";
-
     internal static void CopyResult(DataPackage result)
     {
         Clipboard.SetContent(result);
         Flush();
     }
 
-    internal static async Task<uint> CopyAndIdentifyPowerScriptResultAsync(DataPackage result)
+    internal static async Task<uint> TryCopyPowerScriptResultAsync(DataPackage result, uint expectedSequence, CancellationToken token)
     {
-        // Flushing can itself advance the clipboard sequence. Identify our write before trusting the new number.
-        var marker = Guid.NewGuid().ToByteArray();
-        result.SetData(PowerScriptResultFormat, new MemoryStream(marker, writable: false).AsRandomAccessStream());
-        CopyResult(result);
-        var sequence = NativeMethods.GetClipboardSequenceNumber();
-        var current = Clipboard.GetContent();
-        if (!current.Contains(PowerScriptResultFormat) || await current.GetDataAsync(PowerScriptResultFormat) is not IRandomAccessStream stream)
-        {
-            return 0;
-        }
-
-        using var reader = new DataReader(stream.GetInputStreamAt(0));
-        if (await reader.LoadAsync((uint)marker.Length) != marker.Length)
-        {
-            return 0;
-        }
-
-        var actual = new byte[marker.Length];
-        reader.ReadBytes(actual);
-        return marker.AsSpan().SequenceEqual(actual) ? sequence : 0;
+        var snapshot = await ClipboardSnapshot.FromViewAsync(result.GetView(), encodeBitmapAsPng: true);
+        token.ThrowIfCancellationRequested();
+        return NativeClipboard.Write(snapshot, expectedSequence);
     }
 
     internal static async Task TryCopyPasteAsync(DataPackage dataPackage, Action onCopied)

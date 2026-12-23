@@ -29,6 +29,7 @@ public static class MxcProcessRunner
 
     private const string SchemaVersion = "0.8.0-alpha";
     private static readonly TimeSpan RetainedOutputLifetime = TimeSpan.FromDays(1);
+    private const string OwnershipMarker = ".powertoys-powerscripts-run";
 
     private static readonly JsonSerializerOptions JsonOptions = new(
 )
@@ -70,7 +71,6 @@ public static class MxcProcessRunner
         }
 
         launcher ??= ProcessRunner.SecureLauncher;
-        runDirectoryFactory ??= CreateRunDirectory;
         string? runDirectory = null;
         string? configPath = null;
         var preserveWorkspace = false;
@@ -78,7 +78,7 @@ public static class MxcProcessRunner
 
         try
         {
-            runDirectory = runDirectoryFactory();
+            runDirectory = runDirectoryFactory is null ? CreateRunDirectory(context) : runDirectoryFactory();
             var workspace = Path.Combine(runDirectory, "workspace");
             Directory.CreateDirectory(workspace);
 
@@ -149,7 +149,7 @@ public static class MxcProcessRunner
                                 Directory.EnumerateFileSystemEntries(workspace).Any();
             return result;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
             Win32Exception or InvalidOperationException or ArgumentException or OverflowException)
         {
             return new ProcessRunResult(
@@ -340,12 +340,27 @@ public static class MxcProcessRunner
         return FindOnPath("wxc-exec.exe", pathEnvironment);
     }
 
-    internal static string CreateRunDirectory()
+    internal static string CreateRunDirectory(ProcessExecutionContext context, string? root = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "PowerScripts");
+        root ??= Path.Combine(Path.GetTempPath(), "PowerScripts", "runs");
+        EnsureWorkspaceOutsideScripts(context, root);
+        Directory.CreateDirectory(root);
+        SandboxAccessPolicy.RequireExistingPath(root);
         DeleteStaleRunDirectories(root);
+        return CreateOwnedRunDirectory(root);
+    }
+
+    internal static string CreateOwnedRunDirectory(string root)
+    {
         var path = Path.Combine(root, "mxc-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(path))
+        {
+            throw new IOException("The PowerScripts run directory already exists.");
+        }
+
         Directory.CreateDirectory(path);
+        using var marker = new FileStream(Path.Combine(path, OwnershipMarker), FileMode.CreateNew, FileAccess.Write);
+        marker.Write(Encoding.UTF8.GetBytes(Path.GetFullPath(path)));
         return path;
     }
 
@@ -357,11 +372,17 @@ public static class MxcProcessRunner
         }
 
         var cutoff = DateTime.UtcNow - (retention ?? RetainedOutputLifetime);
+        SandboxAccessPolicy.RequireExistingPath(root);
         foreach (var directory in Directory.EnumerateDirectories(root, "mxc-*"))
         {
             try
             {
-                if (Directory.GetLastWriteTimeUtc(directory) < cutoff)
+                var marker = new FileInfo(Path.Combine(directory, OwnershipMarker));
+                if (Directory.GetLastWriteTimeUtc(directory) < cutoff &&
+                    !File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint) &&
+                    marker.Exists && !marker.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                    marker.Length == Encoding.UTF8.GetByteCount(Path.GetFullPath(directory)) &&
+                    File.ReadAllText(marker.FullName).Equals(Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase))
                 {
                     Directory.Delete(directory, recursive: true);
                 }
@@ -377,10 +398,11 @@ public static class MxcProcessRunner
     {
         foreach (var protectedRoot in new[] { context.ScriptsRoot, context.ScriptDirectory })
         {
-            if (!string.IsNullOrWhiteSpace(protectedRoot) && IsSameOrChild(protectedRoot, workspace))
+            if (!string.IsNullOrWhiteSpace(protectedRoot) &&
+                (IsSameOrChild(protectedRoot, workspace) || IsSameOrChild(workspace, protectedRoot)))
             {
                 throw new InvalidOperationException(
-                    "The MXC temporary workspace resolves inside the configured scripts directory.");
+                    "The MXC temporary workspace overlaps the configured scripts directory.");
             }
         }
     }

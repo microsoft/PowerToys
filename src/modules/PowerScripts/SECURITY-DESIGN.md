@@ -3,8 +3,7 @@
 ## Design direction and implementation scope
 
 The design combines a user-selected scripts folder with MXC sandboxing by default.
-That direction does not settle whether separately approved scripts should share mutable
-Linux state. The behavior below describes what the implementation does today.
+Managed Linux protects the Windows host; separately approved scripts share the Linux guest.
 
 - Scripts remain in a user-selected folder.
 - Execution requires Microsoft eXecution Container (MXC) by default, with filesystem, network,
@@ -49,11 +48,11 @@ Linux state. The behavior below describes what the implementation does today.
   Trust and input validation remain per invocation. Changes to the image, catalogue, effective
   policy, or bundled runtime replace the container, as do failed executions.
 
-**Open decision for Advanced Paste:** Is approving a managed Linux script also a decision to
-trust it with state left by other approved Linux scripts? If that is the supported contract,
-record the maintainer decision and make it explicit at approval. If approvals are meant to
-isolate scripts from one another, the guest lifecycle and writable mount must enforce that
-boundary; assigning a different working directory in the same guest is not sufficient.
+**Advanced Paste approval:** The shared guest is intentional: MXC limits the effect of
+mistakes on the Windows host, but is not intended to isolate mutually untrusted Linux
+scripts. The Python approval dialog discloses that guest processes and workspace files
+can be shared across runs. Use the invocation's working directory for temporary files;
+guest reuse does not guarantee that state persists.
 
 See the MXC configuration and E2E setup in [`README.md`](./README.md).
 

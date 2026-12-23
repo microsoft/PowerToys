@@ -13,6 +13,42 @@ namespace PowerScripts.Core.Tests;
 public sealed class ProcessDeadlineTests
 {
     [TestMethod]
+    public async Task TerminatingJobStopsAChildEvenAfterItsParentExited()
+    {
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe"))
+        {
+            ArgumentList = { "job-parent" },
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        };
+        using var job = new ScriptProcessJob();
+        using var parent = Process.Start(start)!;
+        try
+        {
+            Assert.IsTrue(job.TryAttach(parent.Handle));
+            parent.StandardInput.WriteLine("start");
+            var id = await parent.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            using var child = Process.GetProcessById(int.Parse(id!, System.Globalization.CultureInfo.InvariantCulture));
+            parent.StandardInput.Close();
+            await parent.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsFalse(child.HasExited);
+
+            job.Terminate();
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsTrue(child.HasExited);
+        }
+        finally
+        {
+            if (!parent.HasExited)
+            {
+                parent.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [TestMethod]
     public void TimeoutIncludesWritingInputToAnOrdinarySlowReader()
     {
         var start = EchoHelper("slow-echo-stdin");

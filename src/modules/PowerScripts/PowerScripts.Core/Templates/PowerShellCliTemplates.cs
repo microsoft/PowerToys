@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using PowerScripts.Core.Cli;
 using PowerScripts.Core.Manifest;
+using static PowerScripts.Core.PowerShellLiteral;
 
 namespace PowerScripts.Core.Templates;
 
@@ -273,8 +274,6 @@ public static partial class PowerShellCliTemplates
     internal static PowerShellCliTemplate Get(string? id) =>
         All.Concat(LegacyCatalogue).FirstOrDefault(template => string.Equals(template.Id, id, StringComparison.Ordinal))
         ?? throw new ArgumentException("Choose a known module CLI content template.", nameof(id));
-
-    private static string Quote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
 
     internal static IReadOnlyList<ScriptTemplateParameter> Arguments(PowerShellCliTemplate template) =>
         template.InputArgument is { } input ? new[] { input }.Concat(template.Parameters).ToArray() : template.Parameters;

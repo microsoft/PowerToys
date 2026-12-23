@@ -78,16 +78,16 @@ public static class MxcLinuxProcessRunner
         var retainOutputs = false;
         try
         {
-            session = new MxcLinuxSession(sessionDirectory ?? MxcLinuxSession.DefaultDirectory, executor, launcher);
+            sessionDirectory ??= MxcLinuxSession.DefaultDirectory;
+            MxcProcessRunner.EnsureWorkspaceOutsideScripts(context, sessionDirectory);
+            session = new MxcLinuxSession(sessionDirectory, executor, launcher);
             MxcLinuxSession.EnsureInside(context.ScriptsRoot, scriptPath);
             _ = ValidateExistingPath(scriptPath);
-            var id = Guid.NewGuid().ToString("N");
-            directory = Path.Combine(session.WorkspacesDirectory, "mxc-" + id);
+            directory = MxcProcessRunner.CreateOwnedRunDirectory(session.WorkspacesDirectory);
             var workspace = Path.Combine(directory, "workspace");
-            requestDirectory = Path.Combine(session.RequestsDirectory, "mxc-" + id);
+            requestDirectory = MxcProcessRunner.CreateOwnedRunDirectory(session.RequestsDirectory);
             MxcProcessRunner.EnsureWorkspaceOutsideScripts(context, workspace);
             Directory.CreateDirectory(workspace);
-            Directory.CreateDirectory(requestDirectory);
             var inputPath = Path.Combine(requestDirectory, "input.json");
             File.WriteAllText(inputPath, StageInputs(payload, context, requestDirectory), new UTF8Encoding(false));
 
@@ -114,7 +114,7 @@ public static class MxcLinuxProcessRunner
             retainOutputs = output.FilePaths.Count > 0;
             return result with { StdOut = JsonSerializer.Serialize(new { files = output.FilePaths }) };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception or
             InvalidOperationException or ArgumentException or NotSupportedException or JsonException or OverflowException or KeyNotFoundException)
         {
             return new ProcessRunResult(2, string.Empty, $"Managed Linux execution failed: {ex.Message}");
@@ -155,7 +155,7 @@ public static class MxcLinuxProcessRunner
 
         settings ??= MxcSettings.Load();
         launcher ??= ProcessRunner.SecureLauncher;
-        var directory = (runDirectoryFactory ?? MxcProcessRunner.CreateRunDirectory)();
+        var directory = runDirectoryFactory?.Invoke() ?? Directory.CreateTempSubdirectory("PowerScripts-probe-").FullName;
         try
         {
             var executor = ResolveRuntime(settings);
@@ -453,7 +453,7 @@ public static class MxcLinuxProcessRunner
                 return MissingRuntime();
             }
 
-            using var session = new MxcLinuxSession(directory, executor, launcher);
+            using var session = new MxcLinuxSession(directory, executor, launcher, maintenance: false);
             var reset = session.Reset();
             if (reset.ExitCode != 0)
             {

@@ -28,6 +28,8 @@
     <Compile Include="AdvancedPasteServiceCollectionExtensions.cs" />
     <Compile Include="AdvancedPastePolicy.cs" />
     <Compile Include="AdvancedPasteTempFileManager.cs" />
+    <Compile Include="ClipboardSnapshot.cs" />
+    <Compile Include="NativeClipboard.cs" />
     <Compile Include="..\AdvancedPaste\PhiSilicaLafHelper.cs" Link="PhiSilicaLafHelper.cs" />
     <Compile Include="..\AdvancedPaste\Helpers\*.cs"
              Exclude="..\AdvancedPaste\Helpers\ClipboardHelper.cs;..\AdvancedPaste\Helpers\ClipboardItemHelper.cs;..\AdvancedPaste\Helpers\NamedPipeProcessor.cs" />
@@ -54,6 +56,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.SemanticKernel" />

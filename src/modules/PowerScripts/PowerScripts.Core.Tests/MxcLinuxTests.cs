@@ -605,12 +605,12 @@ public class MxcLinuxTests
     {
         var settings = RuntimeSettings();
         var session = Path.Combine(_root, "session");
-        var request = Directory.CreateDirectory(Path.Combine(session, "requests", "mxc-" + Guid.NewGuid().ToString("N"))).FullName;
+        var request = MxcProcessRunner.CreateOwnedRunDirectory(Path.Combine(session, "requests"));
         File.WriteAllText(Path.Combine(request, "input.json"), "abandoned");
-        var old = Directory.CreateDirectory(Path.Combine(session, "workspaces", "mxc-" + Guid.NewGuid().ToString("N"))).FullName;
+        var old = MxcProcessRunner.CreateOwnedRunDirectory(Path.Combine(session, "workspaces"));
         File.WriteAllText(Path.Combine(old, "old.txt"), "expired");
         Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
-        var recent = Directory.CreateDirectory(Path.Combine(session, "workspaces", "mxc-" + Guid.NewGuid().ToString("N"))).FullName;
+        var recent = MxcProcessRunner.CreateOwnedRunDirectory(Path.Combine(session, "workspaces"));
         File.WriteAllText(Path.Combine(recent, "recent.txt"), "retained");
         var launcher = new RecordingLauncher(
             start =>

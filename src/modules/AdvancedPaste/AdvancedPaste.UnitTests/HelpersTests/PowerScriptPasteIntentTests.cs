@@ -28,8 +28,9 @@ public sealed class PowerScriptPasteIntentTests
             () => foreground,
             () => (uint)sequence,
             () => foreground = revealed,
-            () =>
+            expectedSequence =>
             {
+                Assert.AreEqual(10U, expectedSequence);
                 writes++;
                 return Task.FromResult((uint)++sequence);
             },
@@ -56,7 +57,7 @@ public sealed class PowerScriptPasteIntentTests
             () => foreground,
             () => sequence,
             () => Assert.Fail("Picker was not foreground."),
-            () =>
+            _ =>
             {
                 copies++;
                 foreground = foregroundAfter;

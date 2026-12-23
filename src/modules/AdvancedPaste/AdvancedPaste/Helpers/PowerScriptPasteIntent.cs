@@ -15,7 +15,7 @@ internal readonly record struct PowerScriptPasteIntent(nint Target, uint InputSe
         Func<nint> foreground,
         Func<uint> sequence,
         Action hidePicker,
-        Func<Task<uint>> copyResult,
+        Func<uint, Task<uint>> copyIfUnchanged,
         Action paste,
         CancellationToken cancellationToken)
     {
@@ -36,7 +36,7 @@ internal readonly record struct PowerScriptPasteIntent(nint Target, uint InputSe
             return false;
         }
 
-        var resultSequence = await copyResult();
+        var resultSequence = await copyIfUnchanged(InputSequence);
         cancellationToken.ThrowIfCancellationRequested();
         if (resultSequence == 0 || sequence() != resultSequence || foreground() != Target)
         {
