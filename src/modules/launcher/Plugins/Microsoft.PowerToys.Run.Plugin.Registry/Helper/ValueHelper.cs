@@ -38,6 +38,7 @@ namespace Microsoft.PowerToys.Run.Plugin.Registry.Helper
 #pragma warning disable CS8604 // Possible null reference argument.
                 RegistryValueKind.Binary => (unformattedValue as byte[]).Aggregate(string.Empty, (current, singleByte) => $"{current} {singleByte:X2}"),
 #pragma warning restore CS8604 // Possible null reference argument.
+                RegistryValueKind.MultiString => string.Join(" ", (string[])unformattedValue),
                 _ => $"{unformattedValue}",
             };
 
