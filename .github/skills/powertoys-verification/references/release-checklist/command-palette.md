@@ -78,9 +78,9 @@
 ### Core built-in extensions
 
 - [ ] **Installed Apps extension (standard user)** [ID: CP-EXT-APPS] [ADMIN: NO]
-  Launch both a disposable Win32 shortcut fixture and a packaged Windows app through `Search apps`, then close only the launched owned windows.
-  - **CP-EXT-APPS.win32**: In `Search apps`, searching for a disposable Start-menu `.lnk` pointing to a safe Win32 GUI app (`winver.exe`) and pressing Enter launches that Win32 application.
-  - **CP-EXT-APPS.packaged**: In `Search apps`, searching for a packaged app (`Settings`) and pressing Enter opens the packaged Windows Settings window.
+  Launch both a safe Win32 GUI application and a packaged Windows app through `Search apps`, then close only the launched owned windows.
+  - **CP-EXT-APPS.win32**: In `Search apps`, searching for a safe Win32 GUI application (such as `Character Map` / `charmap.exe`, or a disposable Start-menu `.lnk` pointing to `winver.exe` staged before host startup) and pressing Enter launches that Win32 application.
+  - **CP-EXT-APPS.packaged**: In `Search apps`, searching for a packaged app (`Settings` or `Calculator`, matching OS display language) and pressing Enter opens the packaged app window.
 
 - [ ] **Installed Apps launch Win32 application as administrator** [ID: CP-EXT-APPS-ADMIN] [ADMIN: YES]
   In `Search apps`, select a Win32 application and invoke `Run as administrator` from its context menu; verify the target process launches elevated.
