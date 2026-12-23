@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using ManagedCommon;
+using PowerDisplay.Common.Models;
 using Windows.Win32.Foundation;
 using static PowerDisplay.Common.Drivers.NativeConstants;
 using static PowerDisplay.Common.Drivers.PInvoke;
@@ -20,6 +21,7 @@ namespace PowerDisplay.Common.Drivers
     public static class DisplayConfigInventory
     {
         private const int MaxQueryAttempts = 3;
+        private const uint MaxDisplayDevicesPerSource = 64;
 
         /// <summary>
         /// Gets complete information for all monitors, keyed by device path.
@@ -81,8 +83,9 @@ namespace PowerDisplay.Common.Drivers
                     }
                 }
 
-                // Get information for each path
-                // The path index corresponds to Windows Display Settings "Identify" number
+                // Get information for each active path.
+                // MonitorNumber is the 1-based QueryDisplayConfig active path index (path priority order),
+                // not guaranteed to match Windows Settings -> System -> Display -> "Identify" numbering.
                 for (int i = 0; i < pathCount; i++)
                 {
                     var path = paths[i];
@@ -110,7 +113,7 @@ namespace PowerDisplay.Common.Drivers
                         DevicePath = devicePath,
                         GdiDeviceName = gdiDeviceName,
                         FriendlyName = friendlyName ?? string.Empty,
-                        MonitorNumber = i + 1, // 1-based, matches Windows Display Settings
+                        MonitorNumber = i + 1, // 1-based QueryDisplayConfig path index
                         RefreshRate = path.TargetInfo.RefreshRate.Denominator != 0
                             ? (double)path.TargetInfo.RefreshRate.Numerator / path.TargetInfo.RefreshRate.Denominator
                             : 0,
@@ -198,6 +201,57 @@ namespace PowerDisplay.Common.Drivers
             }
 
             return (null, null);
+        }
+
+        /// <summary>
+        /// Enumerates active GDI monitor devices attached to <paramref name="gdiDeviceName"/>
+        /// (e.g., <c>\\.\DISPLAY2</c>) using <c>EnumDisplayDevicesW(..., EDD_GET_DEVICE_INTERFACE_NAME)</c>.
+        /// Returns entries in active enumeration order with their canonical <see cref="MonitorIdentity"/>
+        /// and <c>DISPLAY_DEVICE.DeviceString</c>.
+        /// </summary>
+        internal static unsafe IReadOnlyList<GdiDisplayDeviceInfo> GetActiveDisplayDevicesForSource(string gdiDeviceName)
+        {
+            if (string.IsNullOrEmpty(gdiDeviceName))
+            {
+                return Array.Empty<GdiDisplayDeviceInfo>();
+            }
+
+            var devices = new List<GdiDisplayDeviceInfo>();
+            try
+            {
+                var activeIndex = 0;
+                for (uint i = 0; i < MaxDisplayDevicesPerSource; i++)
+                {
+                    var device = new DisplayDevice
+                    {
+                        Cb = (uint)sizeof(DisplayDevice),
+                    };
+
+                    if (!EnumDisplayDevices(gdiDeviceName, i, &device, EddGetDeviceInterfaceName))
+                    {
+                        break;
+                    }
+
+                    if ((device.StateFlags & DisplayDeviceActive) == 0)
+                    {
+                        continue;
+                    }
+
+                    var monitorId = MonitorIdentity.FromDevicePath(device.GetDeviceId());
+                    devices.Add(new GdiDisplayDeviceInfo(
+                        activeIndex,
+                        monitorId,
+                        device.GetDeviceString().Trim()));
+                    activeIndex++;
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Logger.LogWarning(
+                    $"DisplayConfigInventory: GetActiveDisplayDevicesForSource failed for {gdiDeviceName}: {ex.Message}");
+            }
+
+            return devices;
         }
     }
 }

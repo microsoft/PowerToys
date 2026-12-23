@@ -317,17 +317,35 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Get all display areas (virtual desktop regions)
             var displayAreas = DisplayArea.FindAll();
 
-            // Get all monitor info from QueryDisplayConfig
+            // Get all monitor info from QueryDisplayConfig so uncontrolled displays are also labeled,
+            // but prefer the live MonitorNumber already shown on discovered PowerDisplay cards so
+            // Identify overlays never drift out of sync with the flyout sliders.
             var allDisplayInfo = DisplayConfigInventory.GetAllMonitorDisplayInfo().Values.ToList();
+            var discoveredNumberById = new Dictionary<string, int>(MonitorIdComparer.Instance);
+            foreach (var monitor in _monitorManager.Monitors)
+            {
+                if (!string.IsNullOrEmpty(monitor.Id) && monitor.MonitorNumber > 0)
+                {
+                    discoveredNumberById[monitor.Id] = monitor.MonitorNumber;
+                }
+            }
 
             // Build GDI name to MonitorNumber(s) mapping
             // Note: In mirror mode, multiple monitors may share the same GdiDeviceName
             var gdiToMonitorNumbers = allDisplayInfo
-                .Where(info => info.MonitorNumber > 0)
-                .GroupBy(info => info.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
+                .Select(info =>
+                {
+                    var id = MonitorIdentity.FromDevicePath(info.DevicePath);
+                    var number = !string.IsNullOrEmpty(id) && discoveredNumberById.TryGetValue(id, out var discoveredNumber)
+                        ? discoveredNumber
+                        : info.MonitorNumber;
+                    return (info.GdiDeviceName, MonitorNumber: number);
+                })
+                .Where(entry => entry.MonitorNumber > 0)
+                .GroupBy(entry => entry.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     g => g.Key,
-                    g => g.Select(info => info.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
+                    g => g.Select(entry => entry.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
                     StringComparer.OrdinalIgnoreCase);
 
             // For each DisplayArea, get its HMONITOR, then get GDI device name to find MonitorNumber(s)

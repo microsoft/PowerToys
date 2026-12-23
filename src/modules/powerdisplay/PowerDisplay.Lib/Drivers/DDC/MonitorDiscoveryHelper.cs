@@ -18,13 +18,17 @@ namespace PowerDisplay.Common.Drivers.DDC
     public class MonitorDiscoveryHelper
     {
         /// <summary>
-        /// Get physical monitors for a logical monitor.
-        /// Filters out any monitors with NULL handles (Windows API bug workaround).
+        /// Get physical monitors for a logical monitor, preserving original array slot indices
+        /// even when some slots contain NULL handles. Preserving slot positions prevents index
+        /// shifts when matching physical handles to targets on duplicated display sources.
         /// </summary>
         /// <param name="hMonitor">Handle to the logical monitor</param>
-        /// <param name="hasNullHandles">Output: true if any NULL handles were filtered out</param>
-        /// <returns>Array of valid physical monitors, or null if API call failed</returns>
-        internal PHYSICAL_MONITOR[]? GetPhysicalMonitors(IntPtr hMonitor, out bool hasNullHandles)
+        /// <param name="hasNullHandles">Output: true if any slot contained a NULL handle</param>
+        /// <returns>
+        /// Raw array returned by <c>GetPhysicalMonitorsFromHMONITOR</c> when at least one valid
+        /// (non-NULL) handle is present, or null if the API call failed or all handles were NULL.
+        /// </returns>
+        internal PHYSICAL_MONITOR[]? GetRawPhysicalMonitors(IntPtr hMonitor, out bool hasNullHandles)
         {
             hasNullHandles = false;
 
@@ -32,13 +36,13 @@ namespace PowerDisplay.Common.Drivers.DDC
             {
                 if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMonitor, out uint numMonitors))
                 {
-                    Logger.LogWarning($"GetPhysicalMonitors: GetNumberOfPhysicalMonitorsFromHMONITOR failed for 0x{hMonitor:X}");
+                    Logger.LogWarning($"GetRawPhysicalMonitors: GetNumberOfPhysicalMonitorsFromHMONITOR failed for 0x{hMonitor:X}");
                     return null;
                 }
 
                 if (numMonitors == 0)
                 {
-                    Logger.LogWarning($"GetPhysicalMonitors: numMonitors is 0");
+                    Logger.LogWarning($"GetRawPhysicalMonitors: numMonitors is 0");
                     return null;
                 }
 
@@ -54,33 +58,63 @@ namespace PowerDisplay.Common.Drivers.DDC
 
                 if (!apiResult)
                 {
-                    Logger.LogWarning($"GetPhysicalMonitors: GetPhysicalMonitorsFromHMONITOR failed");
+                    Logger.LogWarning($"GetRawPhysicalMonitors: GetPhysicalMonitorsFromHMONITOR failed");
                     return null;
                 }
 
-                // Filter out NULL handles and log each physical monitor
-                var validMonitors = new List<PHYSICAL_MONITOR>();
+                var validCount = 0;
                 for (int i = 0; i < numMonitors; i++)
                 {
-                    IntPtr handle = physicalMonitors[i].HPhysicalMonitor;
-
-                    if (handle == IntPtr.Zero)
+                    if (physicalMonitors[i].HPhysicalMonitor == IntPtr.Zero)
                     {
-                        Logger.LogWarning($"GetPhysicalMonitors: Monitor [{i}] has NULL handle, filtering out");
+                        Logger.LogWarning($"GetRawPhysicalMonitors: Monitor [{i}] has NULL handle");
                         hasNullHandles = true;
-                        continue;
                     }
-
-                    validMonitors.Add(physicalMonitors[i]);
+                    else
+                    {
+                        validCount++;
+                    }
                 }
 
-                return validMonitors.Count > 0 ? validMonitors.ToArray() : null;
+                return validCount > 0 ? physicalMonitors : null;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Logger.LogError($"GetPhysicalMonitors: Exception: {ex.Message}");
+                Logger.LogError($"GetRawPhysicalMonitors: Exception: {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Get physical monitors for a logical monitor.
+        /// Filters out any monitors with NULL handles (Windows API bug workaround).
+        /// </summary>
+        /// <param name="hMonitor">Handle to the logical monitor</param>
+        /// <param name="hasNullHandles">Output: true if any NULL handles were filtered out</param>
+        /// <returns>Array of valid physical monitors, or null if API call failed</returns>
+        internal PHYSICAL_MONITOR[]? GetPhysicalMonitors(IntPtr hMonitor, out bool hasNullHandles)
+        {
+            var rawMonitors = GetRawPhysicalMonitors(hMonitor, out hasNullHandles);
+            if (rawMonitors == null)
+            {
+                return null;
+            }
+
+            if (!hasNullHandles)
+            {
+                return rawMonitors;
+            }
+
+            var validMonitors = new List<PHYSICAL_MONITOR>(rawMonitors.Length);
+            for (int i = 0; i < rawMonitors.Length; i++)
+            {
+                if (rawMonitors[i].HPhysicalMonitor != IntPtr.Zero)
+                {
+                    validMonitors.Add(rawMonitors[i]);
+                }
+            }
+
+            return validMonitors.Count > 0 ? validMonitors.ToArray() : null;
         }
 
         /// <summary>

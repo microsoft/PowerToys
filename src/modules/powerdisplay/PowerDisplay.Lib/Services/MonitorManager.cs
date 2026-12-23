@@ -142,46 +142,50 @@ namespace PowerDisplay.Common.Services
         /// </summary>
         private async Task<List<Monitor>> DiscoverFromAllControllersAsync(CancellationToken cancellationToken)
         {
-            var inventory = DisplayConfigInventory.GetAllMonitorDisplayInfo();
+            var topologyComplete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var rawInventory);
+            if (!topologyComplete)
+            {
+                Logger.LogWarning(
+                    "[MonitorManager] Display topology read was incomplete; duplicated-display elimination guards will stay conservative");
+            }
 
-            // Filter blacklisted monitors before any controller runs, so blocked displays are
+            // Identify blacklisted monitors before any controller runs, so blocked displays are
             // never opened, probed, or queried (unlike the per-monitor IsHidden flag). Matching
             // is by MonitorIdentity.EdidIdFromMonitorId on each entry's DevicePath.
-            var beforeCount = inventory.Count;
-            var filteredInventory = new Dictionary<string, MonitorDisplayInfo>(
-                inventory.Count, StringComparer.OrdinalIgnoreCase);
-            foreach (var kvp in inventory)
+            // Keep the full rawInventory intact when handing descriptors to DdcCiController so
+            // duplicated display sources retain exact target cardinality and fail closed if a
+            // blacklisted target cannot be separated from its clone sibling.
+            var blacklistedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allowedDisplays = new List<MonitorDisplayInfo>(rawInventory.Count);
+            foreach (var kvp in rawInventory)
             {
                 if (_blacklistService.IsBlocked(kvp.Value.DevicePath))
                 {
                     var edidId = MonitorIdentity.EdidIdFromMonitorId(kvp.Value.DevicePath);
                     Logger.LogInfo(
                         $"[MonitorBlacklist] Skipping '{kvp.Value.FriendlyName}' (EdidId '{edidId}', path '{kvp.Value.DevicePath}') — EdidId is on the blacklist");
+                    blacklistedPaths.Add(kvp.Key);
                     continue;
                 }
 
-                filteredInventory.Add(kvp.Key, kvp.Value);
+                allowedDisplays.Add(kvp.Value);
             }
 
-            if (filteredInventory.Count < beforeCount)
+            if (blacklistedPaths.Count > 0)
             {
                 Logger.LogInfo(
-                    $"[MonitorBlacklist] Filtered out {beforeCount - filteredInventory.Count} monitor(s); {filteredInventory.Count} remain");
+                    $"[MonitorBlacklist] Filtered out {blacklistedPaths.Count} monitor(s); {allowedDisplays.Count} remain");
             }
 
-            inventory = filteredInventory;
-
-            if (inventory.Count == 0)
+            if (allowedDisplays.Count == 0)
             {
                 Logger.LogWarning("[MonitorManager] QueryDisplayConfig returned no displays — discovery aborted");
                 return new List<Monitor>();
             }
 
-            var allDisplays = inventory.Values.ToList();
-
-            // Phase 1: WMI over the full inventory — whatever it claims is an internal panel.
+            // Phase 1: WMI over all non-blacklisted displays — whatever it claims is an internal panel.
             var wmiMonitors = _wmiController != null
-                ? (await SafeDiscoverAsync(_wmiController, allDisplays, cancellationToken)).ToList()
+                ? (await SafeDiscoverAsync(_wmiController, allowedDisplays, cancellationToken)).ToList()
                 : new List<Monitor>();
 
             var wmiClaimedIds = new HashSet<string>(
@@ -190,15 +194,35 @@ namespace PowerDisplay.Common.Services
             // Phase 2: everything WMI did not claim goes to DDC/CI. Accepted trade-off — a
             // monitor exposing both is controlled via WMI only and won't get DDC-only features
             // (contrast/volume/input). Partition once so FromDevicePath runs a single time each.
-            var byRoute = allDisplays.ToLookup(
+            var byRoute = allowedDisplays.ToLookup(
                 d => wmiClaimedIds.Contains(MonitorIdentity.FromDevicePath(d.DevicePath)));
             IReadOnlyList<MonitorDisplayInfo> wmiTargets = byRoute[true].ToList();
             IReadOnlyList<MonitorDisplayInfo> ddcTargets = byRoute[false].ToList();
 
             LogClassificationSummary(wmiTargets, ddcTargets);
 
+            var allDdcDescriptors = new List<DdcTargetDescriptor>(rawInventory.Count);
+            foreach (var kvp in rawInventory)
+            {
+                DdcTargetDisposition disposition;
+                if (blacklistedPaths.Contains(kvp.Key))
+                {
+                    disposition = DdcTargetDisposition.Blacklisted;
+                }
+                else if (wmiClaimedIds.Contains(MonitorIdentity.FromDevicePath(kvp.Value.DevicePath)))
+                {
+                    disposition = DdcTargetDisposition.WmiClaimed;
+                }
+                else
+                {
+                    disposition = DdcTargetDisposition.Eligible;
+                }
+
+                allDdcDescriptors.Add(new DdcTargetDescriptor(kvp.Value, disposition));
+            }
+
             var ddcMonitors = _ddcController != null
-                ? (await SafeDiscoverAsync(_ddcController, ddcTargets, cancellationToken)).ToList()
+                ? (await SafeDiscoverDdcAsync(_ddcController, allDdcDescriptors, topologyComplete, cancellationToken)).ToList()
                 : new List<Monitor>();
 
             return wmiMonitors.Concat(ddcMonitors).ToList();
@@ -245,6 +269,27 @@ namespace PowerDisplay.Common.Services
             try
             {
                 return await controller.DiscoverMonitorsAsync(targets, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Controller {controller.Name} discovery failed: {ex.Message}");
+                return Enumerable.Empty<Monitor>();
+            }
+        }
+
+        /// <summary>
+        /// Safely discover DDC/CI monitors using the full topology descriptors so duplicated
+        /// sources preserve target cardinality and blacklist boundaries.
+        /// </summary>
+        private static async Task<IEnumerable<Monitor>> SafeDiscoverDdcAsync(
+            DdcCiController controller,
+            IReadOnlyList<DdcTargetDescriptor> targets,
+            bool topologyComplete,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await controller.DiscoverMonitorsAsync(targets, topologyComplete, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -479,7 +524,7 @@ namespace PowerDisplay.Common.Services
                 return false;
             }
 
-            var sourceById = new Dictionary<string, string>(MonitorIdComparer.Instance);
+            var displayById = new Dictionary<string, MonitorDisplayInfo>(MonitorIdComparer.Instance);
             var targetsPerSource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var display in displays)
             {
@@ -494,24 +539,33 @@ namespace PowerDisplay.Common.Services
                 var id = MonitorIdentity.FromDevicePath(display.DevicePath);
                 if (!string.IsNullOrEmpty(id))
                 {
-                    sourceById[id] = display.GdiDeviceName;
+                    displayById[id] = display;
                 }
             }
 
             var changed = false;
             foreach (var monitor in monitors)
             {
-                if (!sourceById.TryGetValue(monitor.Id, out var gdiDeviceName))
+                if (!displayById.TryGetValue(monitor.Id, out var displayInfo))
                 {
                     monitor.IsDisplaySourceVerified = false;
                     continue;
                 }
 
+                var gdiDeviceName = displayInfo.GdiDeviceName;
                 if (!string.Equals(monitor.GdiDeviceName, gdiDeviceName, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.LogInfo($"[MonitorManager] Display source for {monitor.Id} changed: {monitor.GdiDeviceName} -> {gdiDeviceName}");
                     monitor.GdiDeviceName = gdiDeviceName;
                     changed = true;
+                }
+
+                // Keep MonitorNumber aligned with the latest QueryDisplayConfig snapshot so
+                // flyout cards and Power Display's Identify overlay stay in sync after topology changes.
+                if (displayInfo.MonitorNumber > 0 && monitor.MonitorNumber != displayInfo.MonitorNumber)
+                {
+                    Logger.LogInfo($"[MonitorManager] Monitor number for {monitor.Id} changed: {monitor.MonitorNumber} -> {displayInfo.MonitorNumber}");
+                    monitor.MonitorNumber = displayInfo.MonitorNumber;
                 }
 
                 monitor.SharesDisplaySource = targetsPerSource[gdiDeviceName] > 1;

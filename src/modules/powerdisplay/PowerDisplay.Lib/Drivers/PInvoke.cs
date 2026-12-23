@@ -52,6 +52,14 @@ namespace PowerDisplay.Common.Drivers
             IntPtr hMonitor,
             MonitorInfoEx* lpmi);
 
+        [LibraryImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", StringMarshalling = StringMarshalling.Utf16)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static unsafe partial bool EnumDisplayDevices(
+            [MarshalAs(UnmanagedType.LPWStr)] string? lpDevice,
+            uint iDevNum,
+            DisplayDevice* lpDisplayDevice,
+            uint dwFlags);
+
         [LibraryImport("user32.dll", EntryPoint = "EnumDisplaySettingsW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static unsafe partial bool EnumDisplaySettings(
