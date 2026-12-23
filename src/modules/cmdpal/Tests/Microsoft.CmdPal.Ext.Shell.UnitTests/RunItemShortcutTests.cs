@@ -26,7 +26,7 @@ public class RunItemShortcutTests
     {
         var path = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var item = commandLine
-            ? (ListItem)new RunCommandLineItem("cmd /c echo test", new ParseCommandlineResult { FilePath = path }, Mock.Of<IRunHistoryService>(), null, RunCommandSource.RunPage)
+            ? (ListItem)new RunCommandLineItem("cmd /c echo test", new ParseCommandlineResult { FilePath = path }, default, Mock.Of<IRunHistoryService>(), null, RunCommandSource.RunPage)
             : new RunExeItem("cmd", "/c echo test", path, null);
 
         var commands = item.MoreCommands.OfType<CommandContextItem>();
@@ -44,7 +44,7 @@ public class RunItemShortcutTests
             Arguments = "/c echo test",
         };
 
-        var item = RunDialogHelpers.CreateListItemForCommandResult("cmd /c echo test", result, Mock.Of<IRunHistoryService>(), null);
+        var item = RunDialogHelpers.CreateListItemForCommandResult("cmd /c echo test", result, default, Mock.Of<IRunHistoryService>(), null);
 
         Assert.IsNotNull(item);
         var commands = item.MoreCommands.OfType<CommandContextItem>();

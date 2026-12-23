@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.Shell.Properties;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 
@@ -9,32 +10,48 @@ namespace Microsoft.CmdPal.Ext.Shell.Helpers;
 
 public class SettingsManager : JsonSettingsManager, ISettingsInterface
 {
+    private const string DirectAction = "direct";
+    private const string ShellAction = "shell";
+    private const string AppDefaultAction = DirectAction;
+
     private static readonly string _namespace = "shell";
 
     private static string Namespaced(string propertyName) => $"{_namespace}.{propertyName}";
 
-    private static readonly List<ChoiceSetSetting.Choice> _choices =
-    [
-        new ChoiceSetSetting.Choice(Resources.find_executable_file_and_run_it, "2"), // idk why but this is how PT Run did it? Maybe ordering matters there
-        new ChoiceSetSetting.Choice(Resources.run_command_in_command_prompt, "0"),
-        new ChoiceSetSetting.Choice(Resources.run_command_in_powershell, "1"),
-        new ChoiceSetSetting.Choice(Resources.run_command_in_powershell_seven, "6"),
-        new ChoiceSetSetting.Choice(Resources.run_command_in_windows_terminal_cmd, "5"),
-        new ChoiceSetSetting.Choice(Resources.run_command_in_windows_terminal_powershell, "3"),
-        new ChoiceSetSetting.Choice(Resources.run_command_in_windows_terminal_powershell_seven, "4"),
-    ];
+    private static readonly List<ChoiceSetSetting.Choice> _choices = RunSettings.Choices
+        .Select(choice => new ChoiceSetSetting.Choice(choice.Title, choice.Shell.ToString("D")))
+        .ToList();
+
+    private readonly ChoiceSetSetting _defaultAction = new(
+        Namespaced(nameof(DefaultAction)),
+        Resources.default_action,
+        Resources.default_action_description,
+        [
+            new(Resources.default_action_default, "default"),
+            new(Resources.default_action_direct, DirectAction),
+            new(Resources.default_action_shell, ShellAction),
+        ])
+    {
+        IgnoreUnknownValue = true,
+    };
 
     private readonly ToggleSetting _leaveShellOpen = new(
         Namespaced(nameof(LeaveShellOpen)),
         Resources.leave_shell_open,
         Resources.leave_shell_open,
-        false); // TODO -- double check default value
+        false);
 
     private readonly ChoiceSetSetting _shellCommandExecution = new(
         Namespaced(nameof(ShellCommandExecution)),
         Resources.shell_command_execution,
         Resources.shell_command_execution_description,
-        _choices);
+        _choices)
+    {
+        // The former direct-run option ("2") now uses the default shell for the alternate action.
+        IgnoreUnknownValue = true,
+    };
+
+    private string DefaultAction => _defaultAction.Value is DirectAction or ShellAction ? _defaultAction.Value : AppDefaultAction;
 
     public bool LeaveShellOpen => _leaveShellOpen.Value;
 
@@ -54,12 +71,23 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         return Path.Combine(directory, $"{_namespace}.settings.json");
     }
 
-    public SettingsManager()
+    internal RunSettings GetRunSettings()
     {
-        FilePath = SettingsJsonPath();
+        return new RunSettings(Enum.Parse<ExecutionShell>(ShellCommandExecution), DefaultAction == ShellAction, LeaveShellOpen);
+    }
 
-        Settings.Add(_leaveShellOpen);
+    public SettingsManager()
+        : this(SettingsJsonPath())
+    {
+    }
+
+    internal SettingsManager(string filePath)
+    {
+        FilePath = filePath;
+
+        Settings.Add(_defaultAction);
         Settings.Add(_shellCommandExecution);
+        Settings.Add(_leaveShellOpen);
 
         LoadSettings();
 

@@ -18,26 +18,21 @@ using Windows.Win32.UI.Shell;
 namespace Microsoft.CmdPal.Ext.Run;
 
 /// <summary>
-/// Shows a Run command for the current input, matching history entries and
-/// file system suggestions. Selecting a suggestion updates the input text.
-///
-/// This class uses the AsyncDynamicListPage base class to handle all the
-/// cancellation and task management for async searches. We're just building
-/// items in BuildListItemsForSearchAsync.
-///
-/// Integration with the OS-internal APIs happens via the IRunHistoryService,
-/// which provides access to the run history, as well as command line parsing
-/// functionality.
+/// Shows the typed command, matching history entries, and file system suggestions.
+/// The typed command and command history offer both direct and shell execution.
+/// File suggestions retain their native file actions.
 /// </summary>
 public sealed partial class RunListPage : AsyncDynamicListPage
 {
     private static readonly Tag HistoryTag = new() { Icon = Icons.HistoryIcon };
     private readonly Lock _historyLock = new();
     private readonly Lock _listingLock = new();
+    private readonly Lock _settingsLock = new();
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService? _telemetryService;
     private readonly Func<string, string[]> _getSuggestionsForPath;
 
+    private RunSettings _settings;
     private Dictionary<string, ListItem> _historyItems = [];
     private int _historyVersion;
     private int _loadedHistoryVersion = -1;
@@ -72,6 +67,24 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         _historyService = runHistoryService;
         _telemetryService = telemetryService;
         _getSuggestionsForPath = getSuggestionsForPath;
+    }
+
+    internal void UpdateSettings(RunSettings settings)
+    {
+        lock (_settingsLock)
+        {
+            if (_settings == settings)
+            {
+                return;
+            }
+
+            _settings = settings;
+            Volatile.Read(ref _results).Command?.UpdateSettings(settings);
+            foreach (var item in _historyItems.Values.OfType<RunCommandLineItem>())
+            {
+                item.UpdateSettings(settings);
+            }
+        }
     }
 
     protected async override Task BuildListItemsForSearchAsync(string newSearch, CancellationToken cancellationToken)
@@ -115,30 +128,32 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         void SetResults(List<ListItem> suggestions)
         {
             // Keep the command available before parsing finishes. A late parse can supply arguments or a directory.
-            var parsed = resolved.Parsed is { FilePath.Length: > 0 } result
-                ? result
-                : new ParseCommandlineResult { FilePath = expanded, Arguments = string.Empty };
-            if (command is null || !command.HasTarget(parsed, resolved.IsDirectory))
+            var parsed = resolved.Parsed is { FilePath.Length: > 0 } ? resolved.Parsed : null;
+            lock (_settingsLock)
             {
-                command = new RunCommandLineItem(
-                    newSearch,
-                    parsed,
-                    _historyService,
-                    _telemetryService,
-                    RunCommandSource.RunPage,
-                    resolved.IsDirectory,
-                    AddToHistory);
-            }
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
 
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
+                if (command is null || !command.HasTarget(parsed, resolved.IsDirectory))
+                {
+                    command = new RunCommandLineItem(
+                        newSearch,
+                        parsed,
+                        _settings,
+                        _historyService,
+                        _telemetryService,
+                        RunCommandSource.RunPage,
+                        resolved.IsDirectory,
+                        AddToHistory);
+                }
 
-            // Only replace this search's results, even if a newer query arrives after the cancellation check.
-            var next = new SearchResults(newSearch, command, suggestions, publishedHistory);
-            Interlocked.CompareExchange(ref _results, next, results);
-            results = next;
+                // Only replace this search's results, even if a newer query arrives after the cancellation check.
+                var next = new SearchResults(newSearch, command, suggestions, publishedHistory);
+                Interlocked.CompareExchange(ref _results, next, results);
+                results = next;
+            }
         }
 
         async Task PublishIfSlowAsync(Task operation)
@@ -568,7 +583,24 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             var version = Volatile.Read(ref _historyVersion);
             if (_loadedHistoryVersion != version)
             {
-                _historyItems = LoadHistoryItems();
+                RunSettings settings;
+                lock (_settingsLock)
+                {
+                    settings = _settings;
+                }
+
+                // Parsing history can outlive a settings change. Apply the latest actions before publication.
+                var items = LoadHistoryItems(settings);
+                lock (_settingsLock)
+                {
+                    foreach (var item in items.Values.OfType<RunCommandLineItem>())
+                    {
+                        item.UpdateSettings(_settings);
+                    }
+
+                    _historyItems = items;
+                }
+
                 _loadedHistoryVersion = version;
             }
 
@@ -576,7 +608,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         }
     }
 
-    private Dictionary<string, ListItem> LoadHistoryItems()
+    private Dictionary<string, ListItem> LoadHistoryItems(RunSettings settings)
     {
         var timer = Stopwatch.StartNew();
         var history = _historyService.GetRunHistory();
@@ -585,7 +617,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         {
             if (!_historyItems.TryGetValue(command, out var item))
             {
-                item = RunDialogHelpers.CreateListItemForCommandString(command, _historyService, _telemetryService, AddToHistory);
+                item = RunDialogHelpers.CreateListItemForCommandString(command, _historyService, _telemetryService, AddToHistory, settings);
                 if (item is null)
                 {
                     continue;
@@ -676,7 +708,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         return results.ToArray();
     }
 
-    private sealed record SearchResults(string Query, ListItem? Command, List<ListItem> Suggestions, bool PreserveHistory = false);
+    private sealed record SearchResults(string Query, RunCommandLineItem? Command, List<ListItem> Suggestions, bool PreserveHistory = false);
 
     private sealed partial class PendingDirectoryListing : IDisposable
     {

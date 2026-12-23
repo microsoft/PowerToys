@@ -5,14 +5,19 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
+using Microsoft.CmdPal.Ext.Shell.Helpers;
+using Microsoft.CmdPal.Ext.Shell.Properties;
 using Microsoft.CmdPal.Ext.UnitTestBase;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -27,6 +32,8 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
 {
     private const string ShellQuery = "my-alias \"two words\"; Write-Output 'ěšč'";
 
+    private static readonly string[] TerminalCmdArguments = ["cmd.exe", "/s", "/c", "echo \"a b\\;c\" && dir"];
+
     private static readonly ParseCommandlineResult Parsed = new()
     {
         FilePath = @"C:\Tools\resolved.exe",
@@ -34,11 +41,109 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     };
 
     [TestMethod]
+    [DataRow(ExecutionShell.Cmd, false, "cmd.exe", "/s /c \"Get-Date\"")]
+    [DataRow(ExecutionShell.Cmd, true, "cmd.exe", "/s /k \"Get-Date\"")]
+    [DataRow(ExecutionShell.Powershell, false, "powershell.exe", "-Command Get-Date")]
+    [DataRow(ExecutionShell.Powershell, true, "powershell.exe", "-NoExit -Command Get-Date")]
+    [DataRow(ExecutionShell.PowerShellSeven, false, "pwsh.exe", "-Command Get-Date")]
+    [DataRow(ExecutionShell.PowerShellSeven, true, "pwsh.exe", "-NoExit -Command Get-Date")]
+    [DataRow(ExecutionShell.WindowsTerminalCmd, false, "wt.exe", "cmd.exe /s /c Get-Date")]
+    [DataRow(ExecutionShell.WindowsTerminalCmd, true, "wt.exe", "cmd.exe /s /k Get-Date")]
+    [DataRow(ExecutionShell.WindowsTerminalPowerShell, false, "wt.exe", "powershell.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.WindowsTerminalPowerShell, true, "wt.exe", "powershell.exe -NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.WindowsTerminalPowerShellSeven, false, "wt.exe", "pwsh.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.WindowsTerminalPowerShellSeven, true, "wt.exe", "pwsh.exe -NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    public void ShellAction_UsesSelectedHostAndKeepOpen(ExecutionShell shell, bool keepOpen, string file, string arguments)
+    {
+        var item = new RunCommandLineItem("Get-Date", Parsed, new RunSettings(shell, true, keepOpen), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
+        {
+            Launch = info =>
+            {
+                Assert.AreEqual(file, info.FileName);
+                Assert.AreEqual(arguments, info.Arguments);
+                Assert.IsTrue(info.UseShellExecute);
+                Assert.AreEqual(string.Empty, info.Verb);
+                Assert.AreEqual(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), info.WorkingDirectory);
+            },
+        };
+
+        Assert.AreEqual(CommandResultKind.Dismiss, Invoke(item.Command).Kind);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Default_SwapsPrimaryAndAlternateAndBothIdentities(bool useShell)
+    {
+        var history = new Mock<IRunHistoryService>();
+        var launches = new List<(string File, string Arguments, string Verb)>();
+        var item = new RunCommandLineItem(ShellQuery, Parsed, new RunSettings(ExecutionShell.PowerShellSeven, useShell, true), history.Object, null, RunCommandSource.Fallback)
+        {
+            Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
+        };
+
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Invoke(item.Command);
+        Invoke(actions[0].Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+
+        Assert.HasCount(4, launches);
+        var primary = launches[0];
+        var direct = launches[useShell ? 1 : 0];
+        var shell = launches[useShell ? 0 : 1];
+        Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, string.Empty), direct);
+        Assert.AreEqual("pwsh.exe", shell.File);
+        CollectionAssert.AreEqual(new[] { "-NoExit", "-Command", ShellQuery }, CommandLineParser.ParseArguments(shell.Arguments));
+        Assert.AreEqual(string.Empty, shell.Verb);
+        Assert.AreEqual((primary.File, primary.Arguments, "RunAs"), launches[2]);
+        Assert.AreEqual((primary.File, primary.Arguments, "RunAsUser"), launches[3]);
+        history.Verify(service => service.AddRunHistoryItem(ShellQuery), Times.Exactly(4));
+    }
+
+    [TestMethod]
+    public void TerminalPowerShell_PreservesScriptAndDoesNotRecordFailedLaunch()
+    {
+        var history = new Mock<IRunHistoryService>();
+        var telemetry = new Mock<ITelemetryService>();
+        var settings = new RunSettings(ExecutionShell.WindowsTerminalPowerShellSeven, false, true);
+        var item = new RunCommandLineItem(ShellQuery, Parsed, settings, history.Object, telemetry.Object, RunCommandSource.History)
+        {
+            Launch = info =>
+            {
+                Assert.AreEqual("wt.exe", info.FileName);
+                var args = CommandLineParser.ParseArguments(info.Arguments);
+                Assert.AreEqual(ShellQuery, Encoding.Unicode.GetString(Convert.FromBase64String(args[^1])));
+                throw new Win32Exception(2);
+            },
+        };
+
+        var result = Invoke(((CommandContextItem)item.MoreCommands[0]).Command);
+
+        Assert.AreEqual(CommandResultKind.ShowToast, result.Kind);
+        history.Verify(service => service.AddRunHistoryItem(It.IsAny<string>()), Times.Never);
+        telemetry.Verify(service => service.LogRunCommand(RunCommandSource.History, ShellRunAsType.None, false), Times.Once);
+        telemetry.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public void TerminalCmd_PreservesQuotesAndEscapesCommandSeparators()
+    {
+        const string query = "echo \"a b;c\" && dir";
+        var item = new RunCommandLineItem(query, Parsed, new RunSettings(ExecutionShell.WindowsTerminalCmd, true, false), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
+        {
+            Launch = info => CollectionAssert.AreEqual(TerminalCmdArguments, CommandLineParser.ParseArguments(info.Arguments)),
+        };
+
+        Assert.AreEqual(CommandResultKind.Dismiss, Invoke(item.Command).Kind);
+    }
+
+    [TestMethod]
     public void TypedDirectAction_UsesRunDialogExceptForDifferentUser()
     {
         var history = new Mock<IRunHistoryService>();
         var telemetry = new Mock<ITelemetryService>();
-        var item = new RunCommandLineItem(ShellQuery, Parsed, history.Object, telemetry.Object, RunCommandSource.RunPage)
+        var item = new RunCommandLineItem(ShellQuery, Parsed, default, history.Object, telemetry.Object, RunCommandSource.RunPage)
         {
             Launch = info =>
             {
@@ -59,6 +164,152 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.Administrator, true), Times.Once);
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.OtherUser, true), Times.Once);
         telemetry.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\Tools", false)]
+    [DataRow("https://example.org/", true)]
+    public void ShellDefault_OpensStandaloneTargetsDirectlyAndKeepsExplicitShellActions(string target, bool isUri)
+    {
+        var history = new Mock<IRunHistoryService>();
+        var parsed = new ParseCommandlineResult { FilePath = target, Arguments = string.Empty, IsUri = isUri };
+        var settings = new RunSettings(ExecutionShell.Cmd, true, false);
+        var shells = new List<string>();
+        var item = new RunCommandLineItem(target, parsed, settings, history.Object, null, RunCommandSource.RunPage, isDirectory: !isUri)
+        {
+            Launch = info => shells.Add(info.FileName),
+        };
+
+        Assert.AreEqual(Resources.run_directly, item.Command?.Name);
+        Invoke(item.Command);
+        history.Verify(service => service.RunCommand(target, string.Empty, false, 0), Times.Once);
+        Assert.IsEmpty(shells);
+
+        item.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
+        Assert.AreEqual(Resources.run_directly, item.Command?.Name);
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Invoke(actions[0].Command);
+        Assert.AreEqual("pwsh.exe", shells.Single());
+    }
+
+    [TestMethod]
+    public void ShellDefault_TimedOutHistoryOpensRecoveredFolderDirectly()
+    {
+        var folder = Environment.SystemDirectory;
+        var history = RunPageTests.CreateMockHistoryService([folder]);
+        var release = new TaskCompletionSource<ParseCommandlineResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        history.Setup(service => service.ParseCommandline(folder, string.Empty))
+            .Returns(() => release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
+        using var page = new RunListPage(history.Object, null);
+        page.UpdateSettings(new RunSettings(ExecutionShell.Cmd, true, false));
+
+        RunCommandLineItem item;
+        try
+        {
+            item = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems().Single());
+            history.Verify(service => service.ParseCommandline(folder, string.Empty), Times.Once);
+        }
+        finally
+        {
+            release.SetResult(new ParseCommandlineResult { FilePath = folder, Arguments = string.Empty });
+        }
+
+        var launches = new List<string>();
+        item.Launch = info => launches.Add(info.FileName);
+        Invoke(item.Command);
+
+        Assert.AreEqual(folder, launches.Single());
+        history.Verify(service => service.ParseCommandline(folder, string.Empty), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public void ShellDefault_RetriesOnlyTheUnfinishedDirectoryCheck()
+    {
+        var history = new Mock<IRunHistoryService>();
+        var folder = Environment.SystemDirectory;
+        var parsed = new ParseCommandlineResult { FilePath = folder };
+        var settings = new RunSettings(ExecutionShell.Cmd, true, false);
+        var launches = new List<string>();
+        var item = new RunCommandLineItem(folder, parsed, settings, history.Object, null, RunCommandSource.Fallback, isDirectory: null)
+        {
+            Launch = info => launches.Add(info.FileName),
+        };
+
+        Invoke(item.Command);
+
+        Assert.AreEqual(folder, launches.Single());
+        history.Verify(service => service.ParseCommandline(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public void ShellDefault_PendingUriOpensDirectlyButExplicitShellSkipsResolution()
+    {
+        const string uri = "https://example.org/";
+        var history = new Mock<IRunHistoryService>();
+        history.Setup(service => service.ParseCommandline(uri, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = uri, IsUri = true });
+        var launches = new List<string>();
+        var item = new RunCommandLineItem(uri, null, new RunSettings(ExecutionShell.Cmd, false, false), history.Object, null, RunCommandSource.Fallback)
+        {
+            Launch = info => launches.Add(info.FileName),
+        };
+
+        Invoke(item.MoreCommands.OfType<CommandContextItem>().First().Command);
+        Assert.AreEqual("cmd.exe", Path.GetFileName(launches.Single()));
+        history.Verify(service => service.ParseCommandline(uri, string.Empty), Times.Never);
+
+        item.UpdateSettings(new RunSettings(ExecutionShell.Cmd, true, false));
+        Invoke(item.Command);
+        Assert.HasCount(2, launches);
+        Assert.AreEqual(uri, launches[1]);
+        history.Verify(service => service.ParseCommandline(uri, string.Empty), Times.Once);
+    }
+
+    [TestMethod]
+    public void ShellDefault_RecoveredCommandWithArgumentsStillUsesOriginalShellText()
+    {
+        var history = new Mock<IRunHistoryService>();
+        history.Setup(service => service.ParseCommandline(ShellQuery, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = Environment.SystemDirectory, Arguments = "extra" });
+        var launches = new List<(string File, string Arguments)>();
+        var settings = new RunSettings(ExecutionShell.Cmd, true, false);
+        var item = new RunCommandLineItem(ShellQuery, null, settings, history.Object, null, RunCommandSource.RunPage)
+        {
+            Launch = info => launches.Add((Path.GetFileName(info.FileName), info.Arguments)),
+        };
+
+        Invoke(item.Command);
+
+        Assert.AreEqual(("cmd.exe", $"/s /c \"{ShellQuery}\""), launches.Single());
+        history.Verify(service => service.ParseCommandline(ShellQuery, string.Empty), Times.Once);
+        history.Verify(service => service.RunCommand(It.IsAny<string>(), It.IsAny<string>(), false, 0), Times.Never);
+    }
+
+    [TestMethod]
+    public void ShellDefault_DirectoryFollowedByArgumentsStillUsesTheShell()
+    {
+        var parsed = new ParseCommandlineResult { FilePath = @"C:\Tools", Arguments = "extra" };
+        var settings = new RunSettings(ExecutionShell.Cmd, true, false);
+        var item = new RunCommandLineItem(@"C:\Tools extra", parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback, isDirectory: true);
+
+        Assert.AreEqual(Resources.run_command_in_command_prompt, item.Command?.Name);
+    }
+
+    [TestMethod]
+    public void ShellMode_KeepsRunAsActionsWhenTheParsedTargetIsADirectory()
+    {
+        var history = RunPageTests.CreateMockHistoryService(["."]);
+        history.Setup(service => service.ParseCommandline(".", string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = Environment.SystemDirectory, Arguments = string.Empty });
+        using var page = new RunListPage(history.Object, null);
+        var item = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems().Single());
+        Assert.IsFalse(item.MoreCommands.OfType<CommandContextItem>().Any(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
+
+        item.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
+
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Assert.HasCount(1, actions.Where(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
+        Assert.HasCount(1, actions.Where(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser));
     }
 
     [TestMethod]
@@ -98,19 +349,42 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
-    public async Task TypedUri_ClearsPreviousFolderSuggestions()
+    public void History_SettingsChangedWhileParsingApplyToLoadedItems()
+    {
+        var history = RunPageTests.CreateMockHistoryService([ShellQuery]);
+        using var page = new RunListPage(history.Object, null);
+        history.Setup(service => service.ParseCommandline(ShellQuery, string.Empty)).Returns(() =>
+        {
+            page.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
+            return Parsed;
+        });
+
+        var item = page.GetItems().Single();
+
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, item.Command.Name);
+        Assert.AreEqual(Resources.run_directly, ((CommandContextItem)item.MoreCommands[0]).Command?.Name);
+    }
+
+    [TestMethod]
+    public async Task ShellDefault_OpensTypedFolderAndUriDirectlyAndClearsSuggestions()
     {
         var folder = Directory.CreateTempSubdirectory();
         using var cleanup = new ScopeExit(() => folder.Delete(recursive: true));
         folder.CreateSubdirectory("example");
         using var page = new RunListPage(RunPageTests.CreateMockHistoryService().Object, null);
+        page.UpdateSettings(new RunSettings(ExecutionShell.Cmd, true, false));
         page.SearchText = folder.FullName + Path.DirectorySeparatorChar;
         await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.HasCount(2, page.GetItems());
+        var folderItems = page.GetItems();
+        Assert.HasCount(2, folderItems);
+        Assert.AreEqual(Resources.run_directly, folderItems[0].Command.Name);
 
-        await UpdatePageAndWaitForItems(page, () => { page.SearchText = "ms-settings:"; });
+        page.SearchText = "ms-settings:";
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.AreEqual("ms-settings:", page.GetItems().Single().TextToSuggest);
+        var uri = page.GetItems().Single();
+        Assert.AreEqual("ms-settings:", uri.TextToSuggest);
+        Assert.AreEqual(Resources.run_directly, uri.Command.Name);
     }
 
     [TestMethod]
@@ -130,7 +404,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
             Assert.IsTrue(result.TimedOut);
             Assert.AreEqual(Parsed.FilePath, result.Parsed?.FilePath);
             Assert.AreEqual(Parsed.Arguments, result.Parsed?.Arguments);
-            Assert.IsFalse(result.IsDirectory);
+            Assert.IsNull(result.IsDirectory);
         }
         finally
         {
@@ -145,7 +419,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     {
         var history = new Mock<IRunHistoryService>();
         var telemetry = new Mock<ITelemetryService>();
-        var item = new RunCommandLineItem(ShellQuery, Parsed, history.Object, telemetry.Object, RunCommandSource.Fallback)
+        var item = new RunCommandLineItem(ShellQuery, Parsed, new RunSettings(ExecutionShell.Cmd, true, false), history.Object, telemetry.Object, RunCommandSource.Fallback)
         {
             Launch = info =>
             {
@@ -172,10 +446,106 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         Assert.IsNotEmpty(fallback.MoreCommands);
 
         fallback.UpdateQuery(string.Empty);
+        fallback.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
 
         Assert.IsNull(fallback.Command);
         Assert.IsEmpty(fallback.MoreCommands);
         Assert.IsEmpty(fallback.Subtitle);
+    }
+
+    [TestMethod]
+    public async Task SettingsChange_UpdatesRunPageHistoryAndFallback()
+    {
+        var history = RunPageTests.CreateMockHistoryService(["my-alias"]);
+        history.Setup(service => service.ParseCommandline(It.IsAny<string>(), string.Empty)).Returns(Parsed);
+        using var page = new RunListPage(history.Object, null);
+        using var fallback = new FallbackExecuteItem(history.Object, Mock.Of<ITelemetryService>(), page.AddToHistory);
+        fallback.UpdateQuery(ShellQuery);
+
+        var saved = page.GetItems().Single();
+        Assert.AreEqual("my-alias", saved.Title);
+        Assert.AreEqual(Parsed.FilePath, saved.Subtitle);
+        Assert.AreEqual(Resources.run_directly, saved.Command.Name);
+        Assert.AreEqual(Resources.run_directly, fallback.Command?.Name);
+
+        var settings = new RunSettings(ExecutionShell.WindowsTerminalPowerShellSeven, true, true);
+        page.UpdateSettings(settings);
+        fallback.UpdateSettings(settings);
+
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, saved.Command.Name);
+        Assert.AreEqual(Parsed.FilePath, saved.Subtitle);
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, fallback.Command?.Name);
+        await UpdatePageAndWaitForItems(page, () => { page.SearchText = ShellQuery; });
+        var typed = page.GetItems()[0];
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, typed.Command.Name);
+        Assert.AreEqual(Resources.run_directly, ((CommandContextItem)typed.MoreCommands[0]).Command?.Name);
+        page.UpdateSettings(default);
+        Assert.AreEqual(Resources.run_directly, typed.Command.Name);
+        Assert.AreEqual(Resources.run_command_in_command_prompt, ((CommandContextItem)typed.MoreCommands[0]).Command?.Name);
+    }
+
+    [TestMethod]
+    public void SettingsForm_DefaultActionComesFirstAndStartsDirectly()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        using var card = JsonDocument.Parse(form.TemplateJson);
+        var body = card.RootElement.GetProperty("body");
+        var action = body[0];
+        var choices = action.GetProperty("choices");
+
+        Assert.AreEqual("Input.ChoiceSet", action.GetProperty("type").GetString());
+        Assert.AreEqual("shell.DefaultAction", action.GetProperty("id").GetString());
+        Assert.AreEqual(Resources.default_action_description, action.GetProperty("label").GetString());
+        Assert.AreEqual("default", action.GetProperty("value").GetString());
+        Assert.AreEqual(3, choices.GetArrayLength());
+        Assert.AreEqual(Resources.default_action_default, choices[0].GetProperty("title").GetString());
+        Assert.AreEqual("default", choices[0].GetProperty("value").GetString());
+        Assert.AreEqual(Resources.default_action_direct, choices[1].GetProperty("title").GetString());
+        Assert.AreEqual("direct", choices[1].GetProperty("value").GetString());
+        Assert.AreEqual(Resources.default_action_shell, choices[2].GetProperty("title").GetString());
+        Assert.AreEqual("shell", choices[2].GetProperty("value").GetString());
+        Assert.AreEqual("shell.ShellCommandExecution", body[1].GetProperty("id").GetString());
+        Assert.AreEqual(Resources.shell_command_execution_description, body[1].GetProperty("label").GetString());
+    }
+
+    [TestMethod]
+    [DataRow("default", ExecutionShell.RunCommand, ExecutionShell.PowerShellSeven)]
+    [DataRow("direct", ExecutionShell.RunCommand, ExecutionShell.PowerShellSeven)]
+    [DataRow("shell", ExecutionShell.PowerShellSeven, ExecutionShell.RunCommand)]
+    public void SettingsForm_RoundTripsDefaultAction(string action, ExecutionShell primary, ExecutionShell secondary)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        form.SubmitForm($$"""{"shell.DefaultAction":"{{action}}","shell.ShellCommandExecution":"6"}""", string.Empty);
+
+        var reopened = new SettingsManager(path);
+        Assert.AreEqual(action, reopened.Settings.GetSetting<string>("shell.DefaultAction"));
+        Assert.AreEqual(primary, reopened.GetRunSettings().Primary);
+        Assert.AreEqual(secondary, reopened.GetRunSettings().Secondary);
+    }
+
+    [TestMethod]
+    [DataRow("2", ExecutionShell.Cmd)]
+    [DataRow("unknown", ExecutionShell.Cmd)]
+    [DataRow("4", ExecutionShell.WindowsTerminalPowerShellSeven)]
+    public void SavedSettings_KeepDirectDefaultAndRoundTripShellChoice(string oldValue, ExecutionShell expectedShell)
+    {
+        var path = Path.GetTempFileName();
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        File.WriteAllText(path, $$"""{"shell.ShellCommandExecution":"{{oldValue}}","shell.LeaveShellOpen":"true"}""");
+        var manager = new SettingsManager(path);
+
+        Assert.AreEqual(new RunSettings(expectedShell, false, true), manager.GetRunSettings());
+
+        manager.Settings.Update("""{"shell.DefaultAction":"shell","shell.ShellCommandExecution":"6"}""");
+        manager.SaveSettings();
+
+        Assert.AreEqual(new RunSettings(ExecutionShell.PowerShellSeven, true, true), new SettingsManager(path).GetRunSettings());
     }
 
     private static ICommandResult Invoke(ICommand? command)

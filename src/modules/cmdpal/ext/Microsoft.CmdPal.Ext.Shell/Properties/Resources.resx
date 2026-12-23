@@ -145,35 +145,58 @@
     <value>Keep shell open</value>
   </data>
   <data name="shell_command_execution" xml:space="preserve">
-    <value>Command execution</value>
+    <value>Shell</value>
   </data>
   <data name="run_command_in_command_prompt" xml:space="preserve">
-    <value>Run in Command Prompt (cmd.exe)</value>
+    <value>Run in Command Prompt</value>
   </data>
   <data name="run_command_in_powershell" xml:space="preserve">
-    <value>Run in PowerShell (PowerShell.exe)</value>
+    <value>Run in Windows PowerShell</value>
   </data>
-  <data name="find_executable_file_and_run_it" xml:space="preserve">
-    <value>Find and run the executable file</value>
+  <data name="run_directly" xml:space="preserve">
+    <value>Run directly</value>
+  </data>
+  <data name="run_in_shell_as_admin" xml:space="preserve">
+    <value>{0} as administrator</value>
+    <comment>{0} is the localized action name, for example "Run in PowerShell 7".</comment>
+  </data>
+  <data name="run_in_shell_as_user" xml:space="preserve">
+    <value>{0} as a different user</value>
+    <comment>{0} is the localized action name, for example "Run in PowerShell 7".</comment>
+  </data>
+  <data name="default_action" xml:space="preserve">
+    <value>Default action</value>
+  </data>
+  <data name="default_action_description" xml:space="preserve">
+    <value>Default action for Enter and the Run as commands. Ctrl+Enter uses the other launch method.</value>
+  </data>
+  <data name="default_action_default" xml:space="preserve">
+    <value>Default – Start directly like Windows Run</value>
+  </data>
+  <data name="default_action_direct" xml:space="preserve">
+    <value>Start directly</value>
+  </data>
+  <data name="default_action_shell" xml:space="preserve">
+    <value>Run in the selected shell</value>
   </data>
   <data name="run_command_in_powershell_seven" xml:space="preserve">
-    <value>Run in PowerShell 7 (pwsh.exe)</value>
+    <value>Run in PowerShell 7</value>
   </data>
   <data name="run_command_in_windows_terminal_cmd" xml:space="preserve">
-    <value>Run in Command Prompt (cmd.exe) using Windows Terminal</value>
+    <value>Terminal · Command Prompt</value>
   </data>
   <data name="run_command_in_windows_terminal_powershell" xml:space="preserve">
-    <value>Run in PowerShell (PowerShell.exe) using Windows Terminal</value>
+    <value>Terminal · Windows PowerShell</value>
   </data>
   <data name="run_command_in_windows_terminal_powershell_seven" xml:space="preserve">
-    <value>Run in PowerShell 7 (pwsh.exe) using Windows Terminal</value>
+    <value>Terminal · PowerShell 7</value>
   </data>
   <data name="run_plugin_cmd_wait_message" xml:space="preserve">
     <value>Press Enter to continue</value>
     <comment>"Enter" means the Enter key on the keyboard.</comment>
   </data>
   <data name="shell_command_execution_description" xml:space="preserve">
-    <value>All entries using the Windows Terminal force the Windows Terminal as the console host regardless of the system settings</value>
+    <value>Choose a shell. Options labeled Terminal override your default terminal app.</value>
   </data>
   <data name="shell_command_name" xml:space="preserve">
     <value>Run commands</value>

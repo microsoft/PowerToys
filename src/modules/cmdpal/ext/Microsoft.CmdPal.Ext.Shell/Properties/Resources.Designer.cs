@@ -142,11 +142,74 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Find and run the executable file.
+        ///   Looks up a localized string similar to Run directly.
         /// </summary>
-        public static string find_executable_file_and_run_it {
+        public static string run_directly {
             get {
-                return ResourceManager.GetString("find_executable_file_and_run_it", resourceCulture);
+                return ResourceManager.GetString("run_directly", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} as administrator.
+        /// </summary>
+        public static string run_in_shell_as_admin {
+            get {
+                return ResourceManager.GetString("run_in_shell_as_admin", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} as a different user.
+        /// </summary>
+        public static string run_in_shell_as_user {
+            get {
+                return ResourceManager.GetString("run_in_shell_as_user", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Default action.
+        /// </summary>
+        public static string default_action {
+            get {
+                return ResourceManager.GetString("default_action", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Default action for Enter and the Run as commands. Ctrl+Enter uses the other launch method.
+        /// </summary>
+        public static string default_action_description {
+            get {
+                return ResourceManager.GetString("default_action_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Default – Start directly like Windows Run.
+        /// </summary>
+        public static string default_action_default {
+            get {
+                return ResourceManager.GetString("default_action_default", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Start directly.
+        /// </summary>
+        public static string default_action_direct {
+            get {
+                return ResourceManager.GetString("default_action_direct", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Run in the selected shell.
+        /// </summary>
+        public static string default_action_shell {
+            get {
+                return ResourceManager.GetString("default_action_shell", resourceCulture);
             }
         }
         
@@ -178,7 +241,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in Command Prompt (cmd.exe).
+        ///   Looks up a localized string similar to Run in Command Prompt.
         /// </summary>
         public static string run_command_in_command_prompt {
             get {
@@ -187,7 +250,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in PowerShell (PowerShell.exe).
+        ///   Looks up a localized string similar to Run in Windows PowerShell.
         /// </summary>
         public static string run_command_in_powershell {
             get {
@@ -196,7 +259,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in PowerShell 7 (pwsh.exe).
+        ///   Looks up a localized string similar to Run in PowerShell 7.
         /// </summary>
         public static string run_command_in_powershell_seven {
             get {
@@ -205,7 +268,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in Command Prompt (cmd.exe) using Windows Terminal.
+        ///   Looks up a localized string similar to Terminal · Command Prompt.
         /// </summary>
         public static string run_command_in_windows_terminal_cmd {
             get {
@@ -214,7 +277,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in PowerShell (PowerShell.exe) using Windows Terminal.
+        ///   Looks up a localized string similar to Terminal · Windows PowerShell.
         /// </summary>
         public static string run_command_in_windows_terminal_powershell {
             get {
@@ -223,7 +286,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Run in PowerShell 7 (pwsh.exe) using Windows Terminal.
+        ///   Looks up a localized string similar to Terminal · PowerShell 7.
         /// </summary>
         public static string run_command_in_windows_terminal_powershell_seven {
             get {
@@ -259,7 +322,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Command execution.
+        ///   Looks up a localized string similar to Shell.
         /// </summary>
         public static string shell_command_execution {
             get {
@@ -268,7 +331,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to All entries using the Windows Terminal force the Windows Terminal as the console host regardless of the system settings.
+        ///   Looks up a localized string similar to Choose a shell. Options labeled Terminal override your default terminal app.
         /// </summary>
         public static string shell_command_execution_description {
             get {

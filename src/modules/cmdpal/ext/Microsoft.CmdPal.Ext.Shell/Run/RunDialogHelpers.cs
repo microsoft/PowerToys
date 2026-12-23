@@ -18,7 +18,7 @@ internal static class RunDialogHelpers
     internal const int E_WAITTIMEOUT = unchecked((int)0x80070102);
 #pragma warning restore SA1310 // Field names should not contain underscore
 
-    internal readonly record struct Resolution(ParseCommandlineResult? Parsed, bool IsDirectory = false, bool IsFile = false, bool TimedOut = false)
+    internal readonly record struct Resolution(ParseCommandlineResult? Parsed, bool? IsDirectory = null, bool IsFile = false, bool TimedOut = false)
     {
         internal int Result => TimedOut ? E_WAITTIMEOUT : Parsed?.Result ?? HRESULT.E_UNEXPECTED;
     }
@@ -66,7 +66,7 @@ internal static class RunDialogHelpers
         }
         catch (Exception)
         {
-            // Use the original text if parsing fails.
+            // A shell can still run the original text if parsing fails.
             return new Resolution(parsed);
         }
     }
@@ -75,7 +75,8 @@ internal static class RunDialogHelpers
         string query,
         IRunHistoryService nativeService,
         ITelemetryService? telemetryService,
-        Action<string> addToHistory)
+        Action<string> addToHistory,
+        RunSettings settings)
     {
         var itemTimer = new Stopwatch();
         itemTimer.Start();
@@ -94,8 +95,7 @@ internal static class RunDialogHelpers
             CoreLogger.LogDebug($"ParseCommandline failed with HRESULT: 0x{res.Result:X}");
         }
 
-        var result = parseResult ?? new ParseCommandlineResult { FilePath = searchText, Arguments = string.Empty };
-        var li = CreateListItemForCommandResult(query, result, nativeService, telemetryService, resolved.IsDirectory, addToHistory);
+        var li = CreateListItemForCommandResult(query, parseResult, settings, nativeService, telemetryService, resolved.IsDirectory, addToHistory);
         if (li is not null)
         {
             li.TextToSuggest = query;
@@ -118,25 +118,26 @@ internal static class RunDialogHelpers
 
     internal static ListItem? CreateListItemForCommandResult(
         string query,
-        ParseCommandlineResult result,
+        ParseCommandlineResult? result,
+        RunSettings settings,
         IRunHistoryService historyService,
         ITelemetryService? telemetryService,
-        bool isDirectory = false,
+        bool? isDirectory = false,
         Action<string>? addToHistory = null)
     {
-        if (!result.Success)
+        if (result is { Success: false })
         {
             return null;
         }
 
-        if (result.IsUri)
+        if (result is { IsUri: true } uri)
         {
-            return new ListItem(new OpenUrlWithHistoryCommand(result.FilePath, _ => addToHistory?.Invoke(query), telemetryService)) { Title = result.FilePath };
+            return new ListItem(new OpenUrlWithHistoryCommand(uri.FilePath, _ => addToHistory?.Invoke(query), telemetryService)) { Title = uri.FilePath };
         }
 
-        return new RunCommandLineItem(query, result, historyService, telemetryService, RunCommandSource.History, isDirectory, addToHistory)
+        return new RunCommandLineItem(query, result, settings, historyService, telemetryService, RunCommandSource.History, isDirectory, addToHistory)
         {
-            Subtitle = result.FilePath,
+            Subtitle = result?.FilePath ?? query,
         };
     }
 }

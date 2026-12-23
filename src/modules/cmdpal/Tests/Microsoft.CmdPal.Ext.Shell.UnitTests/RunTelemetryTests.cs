@@ -121,7 +121,7 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
         var telemetry = new Mock<ITelemetryService>();
 
         var history = new Mock<IRunHistoryService>();
-        var item = RunDialogHelpers.CreateListItemForCommandResult(parsed.FilePath, parsed, history.Object, telemetry.Object, addToHistory: history.Object.AddRunHistoryItem);
+        var item = RunDialogHelpers.CreateListItemForCommandResult(parsed.FilePath, parsed, default, history.Object, telemetry.Object, addToHistory: history.Object.AddRunHistoryItem);
         Assert.IsNotNull(item);
         var command = Assert.IsInstanceOfType<OpenUrlWithHistoryCommand>(item.Command);
         telemetry.VerifyNoOtherCalls();

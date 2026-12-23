@@ -21,6 +21,7 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
     private CancellationTokenSource? _cancellationTokenSource;
     private bool _disposed;
     private RunCommandLineItem? _currentExeItem;
+    private RunSettings _settings;
 
     public FallbackExecuteItem(IRunHistoryService historyService, ITelemetryService telemetryService, Action<string> addToHistory)
         : base(
@@ -37,6 +38,20 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
     }
 
     public override IContextItem[] MoreCommands => _currentExeItem?.MoreCommands ?? [];
+
+    internal void UpdateSettings(RunSettings settings)
+    {
+        lock (_updateLock)
+        {
+            _settings = settings;
+            if (_currentExeItem is not null)
+            {
+                _currentExeItem.UpdateSettings(settings);
+                Command = _currentExeItem.Command;
+                OnPropertyChanged(nameof(MoreCommands));
+            }
+        }
+    }
 
     public override void UpdateQuery(string query)
     {
@@ -74,10 +89,10 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
                     return;
                 }
 
-                var parsed = resolved.Parsed ?? new ParseCommandlineResult { FilePath = searchText, Arguments = string.Empty };
                 SetCurrentItem(new RunCommandLineItem(
                     query.Trim(),
-                    parsed,
+                    resolved.Parsed,
+                    _settings,
                     _historyService,
                     _telemetryService,
                     RunCommandSource.Fallback,
