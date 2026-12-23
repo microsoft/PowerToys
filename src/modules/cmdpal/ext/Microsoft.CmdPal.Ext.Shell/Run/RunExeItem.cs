@@ -164,18 +164,18 @@ internal sealed partial class RunCommandCommand : InvokableCommand
 {
     private readonly string _commandline;
     private readonly ShellRunAsType _runAs;
-    private readonly Action<string>? _addToHistory;
+    private readonly Func<string, bool, bool> _runCommand;
     private readonly ITelemetryService? _telemetryService;
 
     public RunCommandCommand(
         string commandline,
         ShellRunAsType runAs,
-        Action<string>? addToHistory,
+        Func<string, bool, bool> runCommand,
         ITelemetryService? telemetryService = null)
     {
         _commandline = commandline;
         _runAs = runAs;
-        _addToHistory = addToHistory;
+        _runCommand = runCommand;
         _telemetryService = telemetryService;
 
         Name = runAs switch
@@ -199,18 +199,7 @@ internal sealed partial class RunCommandCommand : InvokableCommand
 
     public override ICommandResult Invoke()
     {
-        var hr = RunHistory.ExecuteCommandline(
-            commandLine: _commandline,
-            workingDirectory: string.Empty,
-            hwnd: 0,
-            runAsAdmin: _runAs == ShellRunAsType.Administrator);
-
-        var success = hr == 0;
-        if (success)
-        {
-            _addToHistory?.Invoke(_commandline);
-        }
-
+        var success = _runCommand(_commandline, _runAs == ShellRunAsType.Administrator);
         _telemetryService?.LogRunCommand(RunCommandSource.RunPage, _runAs, success);
         return CommandResult.Dismiss();
     }
@@ -218,9 +207,6 @@ internal sealed partial class RunCommandCommand : InvokableCommand
 
 internal sealed partial class RunCommandLineItem : FileItem
 {
-    private readonly Action<string>? _addToHistory;
-    private readonly ITelemetryService? _telemetryService;
-
     private readonly Lazy<IContextItem[]> _lazyMoreCommands;
 
     public override IContextItem[] MoreCommands => _lazyMoreCommands.Value;
@@ -228,24 +214,22 @@ internal sealed partial class RunCommandLineItem : FileItem
     public RunCommandLineItem(
         string fullExePath,
         string commandline,
-        Action<string>? addToHistory,
+        Func<string, bool, bool> runCommand,
         ITelemetryService? telemetryService = null)
         : base(fullPath: fullExePath, isDirectory: null)
     {
-        _addToHistory = addToHistory;
-        _telemetryService = telemetryService;
         Title = ResourceLoaderInstance.GetString("Run_command_line_command_title");
         Subtitle = commandline;
         TextToSuggest = commandline;
 
-        Command = new RunCommandCommand(commandline, ShellRunAsType.None, _addToHistory, _telemetryService);
+        Command = new RunCommandCommand(commandline, ShellRunAsType.None, runCommand, telemetryService);
 
         // Use a lazy to populate the MoreCommands for Run items
         _lazyMoreCommands = new Lazy<IContextItem[]>(() =>
         {
             return RunExeItem.BuildContextMenu(
                 fullExePath,
-                new RunCommandCommand(commandline, ShellRunAsType.Administrator, _addToHistory, _telemetryService),
+                new RunCommandCommand(commandline, ShellRunAsType.Administrator, runCommand, telemetryService),
                 null);
         });
     }

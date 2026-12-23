@@ -32,19 +32,18 @@ namespace Microsoft.CmdPal.Ext.Run;
 public sealed partial class RunListPage : AsyncDynamicListPage
 {
     private static readonly Tag HistoryTag = new() { Icon = Icons.HistoryIcon };
-    private readonly Dictionary<string, ListItem> _historyItems = [];
-    private readonly List<ListItem> _currentHistoryItems = [];
-
+    private readonly Lock _historyLock = new();
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService? _telemetryService;
     private readonly Func<string, string[]> _getSuggestionsForPath;
 
+    private Dictionary<string, ListItem> _historyItems = [];
+    private int _historyVersion;
+    private int _loadedHistoryVersion = -1;
+
     private Dictionary<string, RunExeItem> _currentPathItems = [];
     private bool _currentPathUsesTilde;
-    private List<ListItem> _pathItems = [];
-    private ListItem? _exeItem;
-
-    private bool _loadedInitialHistory;
+    private SearchResults _results = new(string.Empty, null, []);
 
     private string _currentSubdir = string.Empty;
 
@@ -109,13 +108,11 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        _exeItem = null;
-
-        if (string.IsNullOrEmpty(searchText) || string.IsNullOrWhiteSpace(searchText))
+        // GetItems can run before parsing completes, including on the first visit via a command link.
+        var results = new SearchResults(newSearch, null, []);
+        Volatile.Write(ref _results, results);
+        if (searchText.Length == 0)
         {
-            _pathItems.Clear();
-            _currentHistoryItems.Clear();
-            _currentHistoryItems.AddRange(_historyItems.Values);
             return;
         }
 
@@ -188,14 +185,15 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         var command = new RunCommandLineItem(
             string.IsNullOrEmpty(filePath) ? correctedSearchText : filePath,
             newSearch,
-            _historyService.AddRunHistoryItem,
+            RunCommand,
             _telemetryService);
 
-        void SetResults(List<ListItem> suggestions)
+        void SetResults(List<ListItem> suggestions, bool preserveHistory = false)
         {
-            _exeItem = command;
-            _pathItems = suggestions;
-            FilterHistoryItems(newSearch, searchText);
+            // Only replace this search's results, even if a newer query arrives after the cancellation check.
+            var next = new SearchResults(newSearch, command, suggestions, preserveHistory);
+            Interlocked.CompareExchange(ref _results, next, results);
+            results = next;
         }
 
         var timedOut = hr == RunDialogHelpers.E_WAITTIMEOUT;
@@ -231,14 +229,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        if (publishedHistory && _currentHistoryItems.Count > 0)
-        {
-            // Keep visible history items in place so a late suggestion cannot replace the selection.
-            var visiblePaths = _currentHistoryItems.Select(GetHistoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            suggestions.RemoveAll(item => item is IFileItem file && visiblePaths.Contains(file.FullPath));
-        }
-
-        SetResults(suggestions);
+        SetResults(suggestions, preserveHistory: publishedHistory);
     }
 
     private async Task<List<ListItem>> CreatePathItemsAsync(
@@ -503,144 +494,101 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         return item is IFileItem file ? file.FullPath : item.Title;
     }
 
-    private void FilterHistoryItems(string newSearch, string searchText)
-    {
-        var histItemsNotInSearchList = new List<KeyValuePair<string, ListItem>>(_historyItems.Count);
-        var itemsToRemove = new List<string>(_pathItems.Count);
-        foreach (var item in _pathItems)
-        {
-            if (item is IFileItem f)
-            {
-                itemsToRemove.Add(f.FullPath);
-            }
-        }
-
-        foreach (var kv in _historyItems)
-        {
-            // Skip if the key exactly matches the new search text
-            if (kv.Key.Equals(newSearch, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var historyPath = GetHistoryPath(kv.Value);
-            var found = false;
-            foreach (var item in itemsToRemove)
-            {
-                if (string.Equals(historyPath, item, StringComparison.OrdinalIgnoreCase))
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
-            {
-                histItemsNotInSearchList.Add(kv);
-            }
-        }
-
-        // Filter the history items based on the search text. Do this with a
-        // full substring match on the start, not a fuzzy match
-        var filterStartsWith = (string query, KeyValuePair<string, ListItem> pair) =>
-        {
-            return pair.Key.StartsWith(query, StringComparison.CurrentCultureIgnoreCase) ? 1 : 0;
-        };
-
-        var filteredHistoryPairs = ListHelpers.FilterList<KeyValuePair<string, ListItem>>(
-            histItemsNotInSearchList,
-            searchText,
-            filterStartsWith);
-
-        _currentHistoryItems.Clear();
-        foreach (var pair in filteredHistoryPairs)
-        {
-            _currentHistoryItems.Add(pair.Value);
-        }
-    }
-
     public override IListItem[] GetItems()
     {
-        if (!_loadedInitialHistory)
+        var history = GetHistoryItems();
+        var results = Volatile.Read(ref _results);
+        var query = results.Query.Trim();
+        if (query.Length == 0)
         {
-            LoadInitialHistory();
+            return [.. history.Values];
         }
 
-        var totalCount =
-            (_exeItem is not null ? 1 : 0) +
-            _currentHistoryItems.Count +
-            _pathItems.Count
-            ;
+        var matches = history
+            .Where(pair => pair.Key.StartsWith(query, StringComparison.CurrentCultureIgnoreCase) &&
+                           !pair.Key.Equals(results.Query, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Value)
+            .ToList();
 
-        var combined = new IListItem[totalCount];
-        var index = 0;
-
-        if (_exeItem is not null)
+        if (results.Command is null)
         {
-            combined[index++] = _exeItem;
+            return [.. matches];
         }
 
-        for (var i = 0; i < _currentHistoryItems.Count; i++)
+        if (matches.Count == 0 || results.Suggestions.Count == 0)
         {
-            combined[index++] = _currentHistoryItems[i];
+            return [results.Command, .. matches, .. results.Suggestions];
         }
 
-        for (var i = 0; i < _pathItems.Count; i++)
+        if (results.PreserveHistory)
         {
-            combined[index++] = _pathItems[i];
+            // Keep visible history items in place so a late suggestion cannot replace the selection.
+            var visiblePaths = matches.Select(GetHistoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return [results.Command, .. matches, .. results.Suggestions.Where(item => !visiblePaths.Contains(GetHistoryPath(item)))];
         }
 
-        return combined;
+        var suggestedPaths = results.Suggestions.Select(GetHistoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        matches.RemoveAll(item => suggestedPaths.Contains(GetHistoryPath(item)));
+        return [results.Command, .. matches, .. results.Suggestions];
     }
 
-    private void LoadInitialHistory()
+    private Dictionary<string, ListItem> GetHistoryItems()
     {
-        var timer = new Stopwatch();
-        timer.Start();
-
-        var hist = _historyService.GetRunHistory();
-        var histItems = new List<(string, ListItem)>(hist.Count);
-        for (var i = 0; i < hist.Count; i++)
+        lock (_historyLock)
         {
-            var h = hist[i];
-
-            var item = RunDialogHelpers.CreateListItemForCommandString(h, _historyService, _telemetryService);
-
-            if (item is not null)
+            // A command can finish while history is loading. Keep its invalidation for the next read.
+            var version = Volatile.Read(ref _historyVersion);
+            if (_loadedHistoryVersion != version)
             {
-                item.Title = h;
-                item.Tags = [HistoryTag];
-
-                histItems.Add((h, item));
+                _historyItems = LoadHistoryItems();
+                _loadedHistoryVersion = version;
             }
+
+            return _historyItems;
         }
+    }
 
-        _historyItems.Clear();
-
-        // Add all the history items to the _historyItems dictionary
-        foreach (var (h, item) in histItems)
+    private Dictionary<string, ListItem> LoadHistoryItems()
+    {
+        var timer = Stopwatch.StartNew();
+        var history = _historyService.GetRunHistory();
+        var items = new Dictionary<string, ListItem>(history.Count);
+        foreach (var command in history)
         {
-            _historyItems[h] = item;
-        }
+            if (!_historyItems.TryGetValue(command, out var item))
+            {
+                item = RunDialogHelpers.CreateListItemForCommandString(command, _historyService, _telemetryService);
+                if (item is null)
+                {
+                    continue;
+                }
 
-        _currentHistoryItems.Clear();
-        for (var i = 0; i < histItems.Count; i++)
-        {
-            _currentHistoryItems.Add(histItems[i].Item2);
-        }
+                item.Title = command;
+                item.Tags = [HistoryTag];
+            }
 
-        timer.Stop();
-        var itemsToLoad = hist.Count;
-        var itemsLoaded = histItems.Count;
+            items[command] = item;
+        }
 
         _telemetryService?.LogEvent("LoadHistory", new PropertySet()
         {
-            { "itemsToLoad", itemsToLoad },
-            { "itemsLoaded", itemsLoaded },
+            { "itemsToLoad", history.Count },
+            { "itemsLoaded", items.Count },
             { "durationMs", timer.ElapsedMilliseconds },
         });
 
-        _loadedInitialHistory = true;
+        return items;
+    }
+
+    private bool RunCommand(string command, bool asAdmin)
+    {
+        var success = _historyService.RunCommand(command, string.Empty, asAdmin, hwnd: 0) == 0;
+        if (success)
+        {
+            AddToHistory(command);
+        }
+
+        return success;
     }
 
     public void AddToHistory(string commandString)
@@ -651,8 +599,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         }
 
         _historyService.AddRunHistoryItem(commandString);
-        LoadInitialHistory();
-        DoUpdateSearchText(SearchText);
+        Interlocked.Increment(ref _historyVersion);
     }
 
     /// <summary>
@@ -711,4 +658,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         return results.ToArray();
     }
+
+    private sealed record SearchResults(string Query, ListItem? Command, List<ListItem> Suggestions, bool PreserveHistory = false);
 }

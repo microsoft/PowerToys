@@ -33,7 +33,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
 
         _runListPage = new RunListPage(runHistoryService, telemetryService, true);
 
-        _fallbackItem = new FallbackExecuteItem(_historyService, _telemetryService);
+        _fallbackItem = new FallbackExecuteItem(_historyService, _telemetryService, _runListPage.AddToHistory);
 
         _shellPageItem = new CommandItem(_runListPage)
         {
