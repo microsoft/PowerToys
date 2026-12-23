@@ -7,6 +7,7 @@ using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.UI.Events;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.PowerToys.Telemetry;
+using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
 
 namespace Microsoft.CmdPal.UI;
 
@@ -109,9 +110,9 @@ internal sealed class TelemetryForwarder :
         PowerToysTelemetry.Log.WriteEvent(new CmdPalRunQuery(resultCount, durationMs));
     }
 
-    public void LogRunCommand(string command, bool asAdmin, bool success)
+    public void LogRunCommand(RunCommandSource source, ShellRunAsType runAs, bool success)
     {
-        PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCommand(command, asAdmin, success));
+        PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCommand(source, runAs, success));
     }
 
     public void LogOpenUri(bool isWeb, bool success)

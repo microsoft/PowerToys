@@ -6,7 +6,6 @@ using Microsoft.CmdPal.Common.Commands;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Shell;
-using Microsoft.CmdPal.Ext.Shell.Helpers;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
@@ -18,6 +17,8 @@ internal sealed partial class RunExeItem : FileItem
     // FileItem takes care of our Icon for us.
     private readonly Action<string>? _addToHistory;
     private readonly ITelemetryService? _telemetryService;
+
+    internal RunCommandSource Source { get; init; }
 
     internal string FullExePath { get; private set; }
 
@@ -92,7 +93,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(nameof(RunExeItem), false, success);
+        _telemetryService?.LogRunCommand(Source, ShellRunAsType.None, success);
     }
 
     public void RunAsAdmin()
@@ -103,7 +104,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(nameof(RunExeItem), true, success);
+        _telemetryService?.LogRunCommand(Source, ShellRunAsType.Administrator, success);
     }
 
     public void RunAsOther()
@@ -114,7 +115,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(nameof(RunExeItem), false, success);
+        _telemetryService?.LogRunCommand(Source, ShellRunAsType.OtherUser, success);
     }
 
     internal static IContextItem[] BuildContextMenu(
@@ -157,23 +158,16 @@ internal sealed partial class RunExeItem : FileItem
 }
 
 #pragma warning disable SA1402 // File may only contain a single type
-internal enum RunType
-{
-    Normal,
-    AsAdmin,
-    AsOtherUser,
-}
-
 internal sealed partial class RunCommandCommand : InvokableCommand
 {
     private readonly string _commandline;
-    private readonly RunType _runAs;
+    private readonly ShellRunAsType _runAs;
     private readonly Action<string>? _addToHistory;
     private readonly ITelemetryService? _telemetryService;
 
     public RunCommandCommand(
         string commandline,
-        RunType runAs,
+        ShellRunAsType runAs,
         Action<string>? addToHistory,
         ITelemetryService? telemetryService = null)
     {
@@ -184,16 +178,16 @@ internal sealed partial class RunCommandCommand : InvokableCommand
 
         Name = runAs switch
         {
-            RunType.Normal => ResourceLoaderInstance.GetString("generic_run_command"),
-            RunType.AsAdmin => ResourceLoaderInstance.GetString("Run_run_as_administrator"),
-            RunType.AsOtherUser => ResourceLoaderInstance.GetString("Run_run_as_user"),
+            ShellRunAsType.None => ResourceLoaderInstance.GetString("generic_run_command"),
+            ShellRunAsType.Administrator => ResourceLoaderInstance.GetString("Run_run_as_administrator"),
+            ShellRunAsType.OtherUser => ResourceLoaderInstance.GetString("Run_run_as_user"),
             _ => throw new InvalidOperationException(),
         };
-        if (runAs == RunType.AsAdmin)
+        if (runAs == ShellRunAsType.Administrator)
         {
             Icon = Icons.AdminIcon;
         }
-        else if (runAs == RunType.AsOtherUser)
+        else if (runAs == ShellRunAsType.OtherUser)
         {
             Icon = Icons.UserIcon;
         }
@@ -207,7 +201,7 @@ internal sealed partial class RunCommandCommand : InvokableCommand
             commandLine: _commandline,
             workingDirectory: string.Empty,
             hwnd: 0,
-            runAsAdmin: _runAs == RunType.AsAdmin);
+            runAsAdmin: _runAs == ShellRunAsType.Administrator);
 
         var success = hr == 0;
         if (success)
@@ -215,7 +209,7 @@ internal sealed partial class RunCommandCommand : InvokableCommand
             _addToHistory?.Invoke(_commandline);
         }
 
-        _telemetryService?.LogRunCommand(nameof(ExecutionShell.RunCommand), _runAs == RunType.AsAdmin, success);
+        _telemetryService?.LogRunCommand(RunCommandSource.RunPage, _runAs, success);
         return CommandResult.Dismiss();
     }
 }
@@ -242,14 +236,14 @@ internal sealed partial class RunCommandLineItem : FileItem
         Subtitle = commandline;
         TextToSuggest = commandline;
 
-        Command = new RunCommandCommand(commandline, RunType.Normal, _addToHistory, _telemetryService);
+        Command = new RunCommandCommand(commandline, ShellRunAsType.None, _addToHistory, _telemetryService);
 
         // Use a lazy to populate the MoreCommands for Run items
         _lazyMoreCommands = new Lazy<IContextItem[]>(() =>
         {
             return RunExeItem.BuildContextMenu(
                 fullExePath,
-                new RunCommandCommand(commandline, RunType.AsAdmin, _addToHistory, _telemetryService),
+                new RunCommandCommand(commandline, ShellRunAsType.Administrator, _addToHistory, _telemetryService),
                 null);
         });
     }

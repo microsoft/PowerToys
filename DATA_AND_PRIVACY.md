@@ -151,7 +151,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.CmdPal_OpenPage | Triggered when a page is opened within the Command Palette, tracking navigation depth. |
 | Microsoft.PowerToys.CmdPal_OpenUri | For a URI opened from Run history, records whether it uses HTTP or HTTPS and whether the launch succeeded. The URI field stays empty. |
 | Microsoft.PowerToys.CmdPal_ReactivateInstance | Triggered when an existing Command Palette instance is reactivated. |
-| Microsoft.PowerToys.CmdPal_RunCommand | Records a fixed launch category, whether the user requested administrator privileges, and whether the launch succeeded. |
+| Microsoft.PowerToys.CmdPal_RunCommand | Records `Source` (`RunPage`, `Fallback`, `History`, `PathSuggestion`, or `Unspecified`), `RunAs` (`Normal`, `Administrator`, or `OtherUser`), and whether the launch succeeded (`Success`). For compatibility, `Command` stays empty and `AsAdmin` is true only for `Administrator`. |
 | Microsoft.PowerToys.CmdPal_RunQuery | Records the result count and duration of a Run query. The query field stays empty. The Run extension does not currently emit this event. |
 | Microsoft.PowerToys.CmdPal_Run_BuildItemsForDirectory | Counts the files and folders returned for a directory. |
 | Microsoft.PowerToys.CmdPal_Run_BuildListPathResolution | Records whether the input started with a tilde, whether parsing completed, whether the path identified a file, the result code, and elapsed time. |

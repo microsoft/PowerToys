@@ -4,8 +4,10 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Tracing;
+using Microsoft.CmdPal.Common.Services;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
+using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
 
 namespace Microsoft.CmdPal.UI.Events;
 
@@ -39,18 +41,24 @@ public class CmdPalRunCommand : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Command { get; set; }
+    // Keep the original fields for existing consumers without accepting command text.
+    public string Command { get; } = string.Empty;
 
-    public bool AsAdmin { get; set; }
+    public bool AsAdmin { get; }
 
-    public bool Success { get; set; }
+    public bool Success { get; }
 
-    public CmdPalRunCommand(string command, bool asAdmin, bool success)
+    public string Source { get; }
+
+    public string RunAs { get; }
+
+    public CmdPalRunCommand(RunCommandSource source, ShellRunAsType runAs, bool success)
     {
         EventName = "CmdPal_RunCommand";
-        Command = command;
-        AsAdmin = asAdmin;
+        AsAdmin = runAs == ShellRunAsType.Administrator;
         Success = success;
+        Source = source.ToString();
+        RunAs = runAs == ShellRunAsType.None ? "Normal" : runAs.ToString();
     }
 }
 

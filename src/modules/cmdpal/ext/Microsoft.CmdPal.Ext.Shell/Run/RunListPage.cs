@@ -424,8 +424,9 @@ public sealed partial class RunListPage : AsyncDynamicListPage
                 }
             }
 
-            var item = new RunExeItem(f, string.Empty, f, null, null)
+            var item = new RunExeItem(f, string.Empty, f, null, telemetryService)
             {
+                Source = RunCommandSource.PathSuggestion,
                 Title = Path.GetFileName(f),
                 TextToSuggest = textToSuggest,
             };
