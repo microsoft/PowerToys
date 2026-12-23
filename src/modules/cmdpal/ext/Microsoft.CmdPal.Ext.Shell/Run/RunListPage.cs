@@ -40,6 +40,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     private readonly Func<string, string[]> _getSuggestionsForPath;
 
     private Dictionary<string, RunExeItem> _currentPathItems = [];
+    private bool _currentPathUsesTilde;
     private List<ListItem> _pathItems = [];
     private ListItem? _exeItem;
 
@@ -120,6 +121,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         var couldResolvePath = false;
         var isFile = false;
+        var canBrowse = false;
         ParseCommandlineResult? parseResult = null;
         int hr;
 
@@ -132,9 +134,17 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         {
             var parsed = await Task.Run(() => _historyService.ParseCommandline(expanded, string.Empty), token).WaitAsync(token);
             parseResult = parsed;
-            if (parsed.Success)
+            if (parsed.Success && parsed.IsUri)
+            {
+                canBrowse = correctedSearchText.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+                            correctedSearchText.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (parsed.Success)
             {
                 isFile = await Task.Run(() => File.Exists(parsed.FilePath), token).WaitAsync(token);
+
+                // Only trust the argument split for a resolved file. A folder name can also contain spaces.
+                canBrowse = !isFile || string.IsNullOrEmpty(parsed.Arguments);
             }
 
             couldResolvePath = true;
@@ -188,13 +198,16 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             FilterHistoryItems(newSearch, searchText);
         }
 
-        if (!couldResolvePath || parseResult is not { Success: true } || isFile)
+        var timedOut = hr == RunDialogHelpers.E_WAITTIMEOUT;
+        if (!timedOut && !canBrowse)
         {
             SetResults([]);
             return;
         }
 
-        var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
+        // A resolved file can still be a prefix of a cached suggestion, e.g. "notepad.exe"
+        // for "notepad". Never delay the Run command to enumerate its parent folder.
+        var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cacheOnly: timedOut || isFile, cancellationToken);
         var suggestions = await listing;
         if (!cancellationToken.IsCancellationRequested)
         {
@@ -205,6 +218,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     private async Task<List<ListItem>> CreatePathItemsAsync(
         string searchText,
         bool withLeadingTilde,
+        bool cacheOnly,
         CancellationToken cancellationToken)
     {
         // AutoComplete expands the part of the input up to the last slash.
@@ -218,6 +232,13 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         var directoryPath = searchText[..lastSlash];
 
+        // While typing "\\" or "\\server", there is no server to browse yet.
+        // Expanding the network root would block the shared Shell worker.
+        if (directoryPath.Length > 0 && !directoryPath.AsSpan().ContainsAnyExcept('\\', '/'))
+        {
+            return [];
+        }
+
         // AutoComplete appends child names directly to the directory path.
         // Without a trailing slash it would return "C:\WindowsSystem32".
         if (!directoryPath.EndsWith(Path.DirectorySeparatorChar))
@@ -226,7 +247,12 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         }
 
         var sameDirectory = _currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase);
-        var pathTelemetry = _telemetryService;
+        if (cacheOnly && !sameDirectory)
+        {
+            return [];
+        }
+
+        var pathTelemetry = cacheOnly ? null : _telemetryService;
         if (cancellationToken.IsCancellationRequested)
         {
             return [];
@@ -242,20 +268,29 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return [];
         }
 
+        if (_currentPathUsesTilde != withLeadingTilde)
+        {
+            // The folder is unchanged. Reformat the cached paths without asking the Shell again.
+            _currentPathItems = CreateDirectoryItems(_currentPathItems.Values.Select(item => item.FullPath).ToArray(), withLeadingTilde, _telemetryService);
+            _currentPathUsesTilde = withLeadingTilde;
+        }
+
         // Filter by the typed text. ParseCommandline can resolve "." and ".."
         // or complete a filename, losing the prefix the user is still typing.
         return FilterCurrentDirectoryFiles(
             searchText,
             directoryPath,
             _currentPathItems.AsReadOnly(),
-            pathTelemetry);
+            pathTelemetry,
+            cacheOnly);
     }
 
     internal static List<ListItem> FilterCurrentDirectoryFiles(
         string fullFilePath,
         string directoryPath,
         IReadOnlyDictionary<string, RunExeItem> currentPathItems,
-        ITelemetryService? telemetryService)
+        ITelemetryService? telemetryService,
+        bool cacheOnly = false)
     {
         // Filter the items from this directory
         // Add one to the length of directoryPath - if there's no trailing
@@ -283,7 +318,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         {
             foreach (var kv in currentPathItems)
             {
-                if (MatchesFilter(fuzzyString, kv.Key, kv.Value.FullPath))
+                if (MatchesFilter(fuzzyString, kv.Key, kv.Value.FullPath, cacheOnly))
                 {
                     newMatchedPathItems.Add(kv.Value);
                 }
@@ -307,14 +342,12 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// If the needle is an exact match for the haystack, then we only want to
     /// include this result if the file path is a directory, not a file.
     /// </summary>
-    private static bool MatchesFilter(string needle, string haystack, string fullPath)
+    private static bool MatchesFilter(string needle, string haystack, string fullPath, bool cacheOnly)
     {
         if (haystack.Equals(needle, StringComparison.OrdinalIgnoreCase))
         {
-            // if it was an exact match, we only want it in the results if this
-            // is a directory. That's what RunDlg does. This behavior is
-            // somewhere around `CACLIShellFolder::_PassesFilter`
-            return Directory.Exists(fullPath);
+            // Filtering cached entries must not start another file system check.
+            return !cacheOnly && Directory.Exists(fullPath);
         }
 
         return haystack.StartsWith(needle, StringComparison.InvariantCultureIgnoreCase);
@@ -350,6 +383,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         }
 
         _currentSubdir = directoryPath;
+        _currentPathUsesTilde = withLeadingTilde;
         _currentPathItems = newPathItems;
 
         return true;

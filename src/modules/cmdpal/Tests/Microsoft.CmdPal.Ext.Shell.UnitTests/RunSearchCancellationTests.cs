@@ -194,6 +194,97 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    [DataRow(@"\\")]
+    [DataRow(@"\\srv")]
+    public async Task PathSearch_IncompleteUncPathSkipsDirectoryListing(string query)
+    {
+        // Keep the file probe local even if the implementation checks the parsed path.
+        await AssertSearchSkipsDirectoryListingAsync(query, string.Empty);
+    }
+
+    [TestMethod]
+    public async Task PathSearch_UncachedFileSkipsDirectoryListing()
+    {
+        var file = typeof(RunSearchCancellationTests).Assembly.Location;
+        await AssertSearchSkipsDirectoryListingAsync(file, file);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task PathSearch_BrowsesShellAndFileUris(bool useShellUri)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+        var query = useShellUri ? @"shell:Windows\" : new Uri(windows).AbsoluteUri;
+        var history = RunPageTests.CreateMockHistoryService();
+        using var page = new RunListPage(history.Object, telemetryService: null);
+
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        AssertRunCommand(page, query);
+        Assert.IsTrue(page.GetItems().OfType<RunExeItem>().Any(item => item.Title.Equals("System32", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
+    public async Task PathSearch_WebUriSkipsDirectoryListing()
+    {
+        await AssertSearchSkipsDirectoryListingAsync("https://example.com/");
+    }
+
+    [TestMethod]
+    [DataRow("alpha", "", false, null)]
+    [DataRow(@"\alpha.txt /test", "/test", false, null)]
+    [DataRow(@"\alpha.txt", "", false, null)]
+    [DataRow(@"\alp", "", false, "alpha.txt")]
+    [DataRow(@"\alp", "", true, "alpha.txt")]
+    [DataRow(@"\other\alp", "", true, null)]
+    public async Task PathSearch_UsesOnlySuggestionsForTheTypedPrefix(string input, string arguments, bool timeout, string? expectedSuggestion)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var cleanup = new ScopeExit(() => directory.Delete(recursive: true));
+        var folder = directory.FullName + Path.DirectorySeparatorChar;
+        var file = folder + "alpha.txt";
+        File.WriteAllText(file, string.Empty);
+
+        var query = input.StartsWith(Path.DirectorySeparatorChar) ? directory.FullName + input : input;
+        var history = RunPageTests.CreateMockHistoryService();
+        history.Setup(service => service.ParseCommandline(folder, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = folder, Arguments = string.Empty });
+        var parsed = new ParseCommandlineResult { FilePath = file, Arguments = arguments };
+        var pending = new TaskCompletionSource<ParseCommandlineResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ScopeExit(() => pending.TrySetResult(parsed));
+        history.Setup(service => service.ParseCommandline(query, string.Empty))
+            .Returns(() => timeout ? pending.Task.GetAwaiter().GetResult() : parsed);
+        var listings = 0;
+        using var page = new RunListPage(history.Object, null, path =>
+        {
+            listings++;
+            return [path + "alpha.txt", path + "beta.txt"];
+        });
+
+        page.SearchText = folder;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.HasCount(2, page.GetItems().OfType<RunExeItem>());
+
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        AssertRunCommand(page, query, timeout ? query : file);
+        var suggestions = page.GetItems().OfType<RunExeItem>().Select(item => item.Title).ToArray();
+        if (expectedSuggestion is null)
+        {
+            Assert.IsEmpty(suggestions);
+        }
+        else
+        {
+            Assert.AreEqual(expectedSuggestion, suggestions.Single());
+        }
+
+        Assert.AreEqual(1, listings);
+    }
+
+    [TestMethod]
     [DataRow(@"\\server\public")]
     [DataRow(@"\\server\public\")]
     public async Task PathSearch_FiltersSharesByName(string share)
@@ -250,10 +341,62 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
         Assert.HasCount(1, page.GetItems());
     }
 
+    [TestMethod]
+    public async Task CachedFolder_UsesCurrentTildeFormWithoutRelisting()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var file = Path.Combine(profile, "Documents");
+        var history = RunPageTests.CreateMockHistoryService();
+        UseLiteralPaths(history);
+        var listings = 0;
+        using var page = new RunListPage(history.Object, null, _ =>
+        {
+            listings++;
+            return [file];
+        });
+
+        foreach (var prefix in new[] { @"~\", profile + @"\", @"~\" })
+        {
+            page.SearchText = prefix + "D";
+            await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+            var item = page.GetItems().OfType<RunExeItem>().Single();
+            Assert.AreEqual(prefix + "Documents", item.TextToSuggest);
+            Assert.AreEqual(file, item.FullPath);
+        }
+
+        Assert.AreEqual(1, listings);
+    }
+
     private static void UseLiteralPaths(Mock<IRunHistoryService> history)
     {
         history.Setup(service => service.ParseCommandline(It.IsAny<string>(), string.Empty))
             .Returns((string text, string _) => new ParseCommandlineResult { FilePath = text, Arguments = string.Empty });
+    }
+
+    private static async Task AssertSearchSkipsDirectoryListingAsync(string query, string? filePath = null)
+    {
+        var history = RunPageTests.CreateMockHistoryService();
+        if (filePath is not null)
+        {
+            history.Setup(service => service.ParseCommandline(query, string.Empty))
+                .Returns(new ParseCommandlineResult { FilePath = filePath, Arguments = string.Empty });
+        }
+
+        var telemetry = new Mock<ITelemetryService>();
+
+        var listings = 0;
+        using var page = new RunListPage(history.Object, telemetry.Object, _ =>
+        {
+            listings++;
+            return [];
+        });
+
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        AssertRunCommand(page, query);
+        Assert.AreEqual(0, (int)GetPathResolutionEvent(telemetry)["result"]);
+        Assert.AreEqual(0, listings);
     }
 
     private static void AssertRunCommand(RunListPage page, string input, string? expectedPath = null)
