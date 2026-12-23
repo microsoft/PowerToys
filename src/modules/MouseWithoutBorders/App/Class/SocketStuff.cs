@@ -883,7 +883,7 @@ namespace MouseWithoutBorders.Class
 
         // Returns the machines in the layout that have no connection in either direction and no connection attempt of this
         // machine's in progress. Returns none while a key mismatch is known, the same rule as UpdateTCPClients.
-        internal static List<string> GetMachinesToRetry(bool invalidKeyFound, string[] machineMatrix, string thisMachineName, IReadOnlyList<(string MachineName, bool IsClient, SocketStatus Status, bool HasBackingSocket)> sockets)
+        internal static List<string> GetMachinesToRetry(bool invalidKeyFound, string[] machineMatrix, string thisMachineName, IReadOnlyList<(string MachineName, bool IsClient, SocketStatus Status)> sockets)
         {
             List<string> machines = new();
 
@@ -910,8 +910,7 @@ namespace MouseWithoutBorders.Class
 
                 // A connection either way is enough, and so is an attempt of this machine's that is still running.
                 bool hasConnectionOrAttempt = sockets.Any(socket =>
-                    socket.HasBackingSocket
-                    && machineName.Equals(socket.MachineName?.Trim(), StringComparison.OrdinalIgnoreCase)
+                    machineName.Equals(socket.MachineName?.Trim(), StringComparison.OrdinalIgnoreCase)
                     && (socket.Status == SocketStatus.Connected
                         || (socket.IsClient && socket.Status is SocketStatus.Resolving or SocketStatus.Connecting or SocketStatus.Handshaking)));
 
@@ -936,11 +935,11 @@ namespace MouseWithoutBorders.Class
                 return;
             }
 
-            List<(string MachineName, bool IsClient, SocketStatus Status, bool HasBackingSocket)> sockets;
+            List<(string MachineName, bool IsClient, SocketStatus Status)> sockets;
 
             lock (TcpSocketsLock)
             {
-                sockets = TcpSockets.Where(t => t != null).Select(t => (t.MachineName, t.IsClient, t.Status, HasBackingSocket: t.BackingSocket != null)).ToList();
+                sockets = TcpSockets.Where(t => t != null).Select(t => (t.MachineName, t.IsClient, t.Status)).ToList();
             }
 
             foreach (string machineName in GetMachinesToRetry(InvalidKeyFound, MachineStuff.MachineMatrix, Common.MachineName, sockets))

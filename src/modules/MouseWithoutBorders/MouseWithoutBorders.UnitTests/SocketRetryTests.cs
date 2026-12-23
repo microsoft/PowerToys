@@ -27,24 +27,28 @@ public sealed class SocketRetryTests
         CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, []));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void MachineConnectedInEitherDirectionIsNotRetried(bool isClient)
     {
-        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", isClient, SocketStatus.Connected, true)]));
+        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", isClient, SocketStatus.Connected)]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(nameof(SocketStatus.Connected), true)]
     [DataRow(nameof(SocketStatus.Connected), false)]
-    [DataRow(nameof(SocketStatus.Handshaking), true)]
-    public void SocketThatLostItsBackingSocketCountsForNothing(string status, bool isClient)
+    [DataRow(nameof(SocketStatus.Connecting), true)]
+    public void MachineWhoseConnectionWasClosedIsRetried(string status, bool isClient)
     {
-        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", isClient, Enum.Parse<SocketStatus>(status), false)]));
+        // Closing a connection keeps its socket and changes the status to ForceClosed.
+        using var connection = new TcpSk(isClient, null, Enum.Parse<SocketStatus>(status), "OFFICE-PC");
+        connection.Retire();
+
+        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [(connection.MachineName, connection.IsClient, connection.Status)]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(nameof(SocketStatus.NA))]
     [DataRow(nameof(SocketStatus.Error))]
     [DataRow(nameof(SocketStatus.ForceClosed))]
@@ -53,24 +57,24 @@ public sealed class SocketRetryTests
     [DataRow(nameof(SocketStatus.SendError))]
     public void MachineWhoseAttemptsEndedIsRetried(string status)
     {
-        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", true, Enum.Parse<SocketStatus>(status), true)]));
+        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", true, Enum.Parse<SocketStatus>(status))]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(nameof(SocketStatus.Resolving))]
     [DataRow(nameof(SocketStatus.Connecting))]
     [DataRow(nameof(SocketStatus.Handshaking))]
     public void MachineWithAnAttemptInProgressIsNotRetried(string status)
     {
-        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", true, Enum.Parse<SocketStatus>(status), true)]));
+        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", true, Enum.Parse<SocketStatus>(status))]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(nameof(SocketStatus.Connecting))]
     [DataRow(nameof(SocketStatus.Handshaking))]
     public void IncomingConnectionInProgressDoesNotDelayTheRetry(string status)
     {
-        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", false, Enum.Parse<SocketStatus>(status), true)]));
+        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [("OFFICE-PC", false, Enum.Parse<SocketStatus>(status))]));
     }
 
     [TestMethod]
@@ -88,16 +92,16 @@ public sealed class SocketRetryTests
     [TestMethod]
     public void SocketNamesMatchIgnoringCaseAndSpaces()
     {
-        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, LayoutWithSpaces, ThisMachine, [(" Office-PC ", true, SocketStatus.Connected, true)]));
+        CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetMachinesToRetry(false, LayoutWithSpaces, ThisMachine, [(" Office-PC ", true, SocketStatus.Connected)]));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("$*NotUsed*$")]
     public void SocketsWithoutAUsableNameAreIgnored(string? machineName)
     {
-        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [(machineName!, true, SocketStatus.Connected, true)]));
+        CollectionAssert.AreEqual(OfficePc, SocketStuff.GetMachinesToRetry(false, Layout, ThisMachine, [(machineName!, true, SocketStatus.Connected)]));
     }
 
     [TestMethod]
@@ -115,7 +119,7 @@ public sealed class SocketRetryTests
     [TestMethod]
     public void EachMachineIsDecidedOnItsOwn()
     {
-        CollectionAssert.AreEqual(LaptopOnly, SocketStuff.GetMachinesToRetry(false, LayoutWithLaptop, ThisMachine, [("OFFICE-PC", true, SocketStatus.Connected, true), ("LAPTOP", true, SocketStatus.Timeout, true)]));
+        CollectionAssert.AreEqual(LaptopOnly, SocketStuff.GetMachinesToRetry(false, LayoutWithLaptop, ThisMachine, [("OFFICE-PC", true, SocketStatus.Connected), ("LAPTOP", true, SocketStatus.Timeout)]));
     }
 
     [TestMethod]
