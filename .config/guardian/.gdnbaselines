@@ -124,6 +124,82 @@
       "createdDate": "2026-11-05 06:07:26Z",
       "expirationDate": "2027-04-24 08:46:18Z",
       "justification": "This error is baselined with an expiration date of 180 days from 2026-11-05 08:46:18Z"
+    },
+    "9d31cba568431f0b7f260b65d6db7af6225017eda5283a68c7622e80cfc9f05a": {
+      "signature": "9d31cba568431f0b7f260b65d6db7af6225017eda5283a68c7622e80cfc9f05a",
+      "alternativeSignatures": [
+        "a148212e4e3045a17892094977dbfb689dc590bce7aebdf97663b6dec43ff016",
+        "5f560b9370f8b272290fe5a274d587d948bd997a30dc273c4bdfa39e209cb4dc",
+        "158fc32b34b79bf0e48b59452fd6ec87c642d80b67e778f9a1af1ee4ef89ffcd"
+      ],
+      "target": ".claude/skills/powertoys-verification/scripts/pt-environment-variables.ps1",
+      "line": 100,
+      "uriBaseId": "file:///C:/a/_work/1/s/",
+      "memberOf": [
+        "default"
+      ],
+      "tool": "psscriptanalyzer",
+      "ruleId": "PSAvoidUsingConvertToSecureStringWithPlainText",
+      "createdDate": "2026-12-23 06:07:37Z",
+      "expirationDate": "2027-06-11 07:47:38Z",
+      "justification": "This error is baselined with an expiration date of 180 days from 2026-12-23 07:47:38Z"
+    },
+    "c31a0a604ae3d67ff48a07aaed2832f610230697c15c1279c9d72ef9e2fa20ab": {
+      "signature": "c31a0a604ae3d67ff48a07aaed2832f610230697c15c1279c9d72ef9e2fa20ab",
+      "alternativeSignatures": [
+        "99e1b840d3842956efa34565c3379cfb511ef70e817533097641227607a096d6",
+        "796accf73958f6e8ff17080fb96d669ebef2ad394be66f8efefb63a09b2b2fa0",
+        "cf90fd9f3f358d080646487f089e21d0b48188c4eb09614e68685b9f49136fd0"
+      ],
+      "target": ".claude/skills/powertoys-verification/scripts/pt-text-extractor-state.ps1",
+      "line": 27,
+      "uriBaseId": "file:///C:/a/_work/1/s/",
+      "memberOf": [
+        "default"
+      ],
+      "tool": "psscriptanalyzer",
+      "ruleId": "PSAvoidUsingConvertToSecureStringWithPlainText",
+      "createdDate": "2026-12-23 06:07:37Z",
+      "expirationDate": "2027-06-11 07:47:38Z",
+      "justification": "This error is baselined with an expiration date of 180 days from 2026-12-23 07:47:38Z"
+    },
+    "543dcf8fdc5aadc4c1933b60200f13a25a6fda3f6da3ff36fca457ca69c9f9bb": {
+      "signature": "543dcf8fdc5aadc4c1933b60200f13a25a6fda3f6da3ff36fca457ca69c9f9bb",
+      "alternativeSignatures": [
+        "6b01aea5e4e5775b371b27dcb6d225a04ae8c385d5acafafdc860a5db5a38277",
+        "3579602caed266848660641c2a9fd842a2b9322aca9175a4b29992db18e8d966",
+        "a2abac9e6304c37e2287db896e3076464dab9a14e7944b602fcf84bd051a3a07"
+      ],
+      "target": ".github/skills/powertoys-verification/scripts/pt-environment-variables.ps1",
+      "line": 100,
+      "uriBaseId": "file:///C:/a/_work/1/s/",
+      "memberOf": [
+        "default"
+      ],
+      "tool": "psscriptanalyzer",
+      "ruleId": "PSAvoidUsingConvertToSecureStringWithPlainText",
+      "createdDate": "2026-12-23 06:07:37Z",
+      "expirationDate": "2027-06-11 07:47:38Z",
+      "justification": "This error is baselined with an expiration date of 180 days from 2026-12-23 07:47:38Z"
+    },
+    "f9a80b7385aa65da73632b09784937942a6a9a5402341c8451d35de2d183beb3": {
+      "signature": "f9a80b7385aa65da73632b09784937942a6a9a5402341c8451d35de2d183beb3",
+      "alternativeSignatures": [
+        "8ac4b6ef75ad2b685de05b24e021053f3d8b6df0218e812bb121d839665ecd32",
+        "e9438604d4d91c3c267c7c2704ce38d4e96b47da228a961fc1991ef8daa1cbb3",
+        "8ebbf9f4130cc4cf3c5e3dc1563c44d4781f3813c8a0db5272a4b25cf0a030e9"
+      ],
+      "target": ".github/skills/powertoys-verification/scripts/pt-text-extractor-state.ps1",
+      "line": 27,
+      "uriBaseId": "file:///C:/a/_work/1/s/",
+      "memberOf": [
+        "default"
+      ],
+      "tool": "psscriptanalyzer",
+      "ruleId": "PSAvoidUsingConvertToSecureStringWithPlainText",
+      "createdDate": "2026-12-23 06:07:37Z",
+      "expirationDate": "2027-06-11 07:47:38Z",
+      "justification": "This error is baselined with an expiration date of 180 days from 2026-12-23 07:47:38Z"
     }
   }
 }

@@ -7,15 +7,15 @@ pipelines:
         credscan:
           lastModifiedDate: 2024-09-11
         eslint:
-          lastModifiedDate: 2026-11-05
+          lastModifiedDate: 2026-12-23
         psscriptanalyzer:
-          lastModifiedDate: 2026-11-05
+          lastModifiedDate: 2026-12-23
         armory:
-          lastModifiedDate: 2026-11-05
+          lastModifiedDate: 2026-12-23
       binary:
         credscan:
           lastModifiedDate: 2025-01-31
         binskim:
-          lastModifiedDate: 2026-11-05
+          lastModifiedDate: 2026-12-23
         spotbugs:
-          lastModifiedDate: 2026-11-05
+          lastModifiedDate: 2026-12-23
