@@ -91,7 +91,7 @@
   - **CP-EXT-CALC.history**: Reopening `Calculator` with an empty query shows the previously evaluated calculation in Calculator history.
 
 - [ ] **File Search (Indexer) extension** [ID: CP-EXT-FILES] [ADMIN: NO]
-  Using an owned indexed `.txt` file and owned indexed folder under Documents (requires Windows Search indexing of Documents), exercise file open, copy path, show in folder, and browse folder.
+  Using an owned indexed `.txt` file and owned indexed folder under an indexed user directory (such as `Downloads` or `Documents`; requires Windows Search indexing), exercise file open, copy path, show in folder, and browse folder.
   - **CP-EXT-FILES.open**: In `Search files`, searching for the owned indexed `.txt` file and invoking `PrimaryCommandButton` (or Enter) opens the file in its default text editor.
   - **CP-EXT-FILES.copy-path**: Selecting the owned indexed file and invoking `Copy path` via `MoreContextMenuButton` copies the exact file path to the clipboard.
   - **CP-EXT-FILES.show-folder**: Invoking `Show in folder` opens File Explorer to the containing folder with the owned file selected.
