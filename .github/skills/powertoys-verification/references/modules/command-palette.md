@@ -58,7 +58,7 @@ The main palette, Command Palette Settings window, and Dock windows coexist with
 
 ### Main Palette window (`Microsoft.CmdPal.UI.exe`)
 
-**Scope & prerequisites.** Discover the main HWND by enumerating `Get-PtNativeWindow -ProcessId $cmdPalPid -ClassName 'WinUIDesktopWin32WindowClass'` and selecting the non-toast window that is not the Settings window (verify `MainSearchBox` once uncloaked). Never match by English title `"Command Palette"` because the title is localized. Always uncloak and verify foreground before sending keys (`Send-PtChord -Hwnd $mainHwnd`).
+**Scope & prerequisites.** Discover the main HWND by enumerating `Get-PtNativeWindow -ProcessId $cmdPalPid -ClassName 'WinUIDesktopWin32WindowClass'` and excluding empty titles, `"WinUI Desktop"` (hidden WinUI 3 helper windows created by the same process), toast notification windows (`*toast*`), and the Settings window (verify `MainSearchBox` once uncloaked). Never match solely by English title `"Command Palette"` because the title is localized. Always uncloak and verify foreground before sending keys (`Send-PtChord -Hwnd $mainHwnd`).
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
@@ -108,7 +108,8 @@ Separate UI reachability from persistence and downstream runtime effects:
 
 | Symptom / condition | Diagnose / recover | Interpretation boundary |
 |---|---|---|
-| Window lookup by `"Command Palette"` or `"Command Palette Settings"` finds 0 windows | Check OS display language; resolve by `Get-Process Microsoft.CmdPal.UI` PID + `WinUIDesktopWin32WindowClass` + non-toast + `MainSearchBox` / `CmdPal_SettingsSearch` presence. | Localization difference, not a missing window or product defect. |
+| Window lookup by `"Command Palette"` or `"Command Palette Settings"` finds 0 windows, or `Show-PaletteChord` times out after a fresh host start | Check OS display language; resolve by `Get-Process Microsoft.CmdPal.UI` PID + `WinUIDesktopWin32WindowClass`, explicitly excluding `Title -eq 'WinUI Desktop'` (hidden WinUI helper windows), `*toast*`, and Settings (`CmdPal_SettingsSearch`). | Localization or hidden WinUI helper HWND selection, not a missing window or hotkey failure. |
+| Pressing `Escape` on Home with text in `MainSearchBox` immediately hides the palette instead of clearing text first | Read `EscapeKeyBehaviorSetting` in `LocalState\settings.json`; user setups configured to `AlwaysGoBack` / `AlwaysDismiss` / `AlwaysHide` dismiss immediately by design. Switch `CmdPal_AppearancePage_EscapeKeyBehavior` to `ClearSearchFirstThenGoBack` for 3-stage Escape assertions and restore the original value afterward. | Configured user preference, not a product defect. |
 | `IsWindowVisible($mainHwnd)` is `True` even after pressing `Escape` | Read `[PtDesktop]::IsCloaked([IntPtr]$mainHwnd)` instead; Command Palette hides via DWM cloaking. | Expected WinUI cloaking behavior, not a failed dismiss. |
 | `Invoke-PtClipboardWrite` throws `Clipboard writer identity changed` or rejects ownerless write | Pass `$proc.StartTime.ToUniversalTime().Ticks` (not `ToFileTimeUtc()`) and supply `-ExpectedFlushedTextSha256` for `ClipboardHelper.SetText` flushed copies. | Driver contract mismatch, not a clipboard product failure. |
 | `Get-PtUiObservation -Name "3" -ControlType ListItem` fails with `Ambiguous` in Calculator | Persistent Calculator history already contains an entry named `"3"`. Use `FindAll` count check or a fresh expression value. | Expected history persistence; not a UIA failure or Calculator defect. |
