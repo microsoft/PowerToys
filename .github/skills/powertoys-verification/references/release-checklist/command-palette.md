@@ -12,7 +12,7 @@
 - Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk`, indexed `.txt`/folder under Documents, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or delete pre-existing bookmarks/history.
 - Declare `Microsoft.CmdPal.UI.exe` and `Microsoft.CmdPal.Ext.PowerToys.exe` ownership/borrowed boundaries before tests that can activate them; verify exact baseline restoration after final writes.
 - Do not execute destructive OS or machine-state actions (`lock`, `shutdown`, emptying a non-empty user Recycle Bin, WinGet package install, PowerToys uninstall) on a shared non-disposable desktop.
-- See the shared verification guides under `../guides/` during discovery; detailed module control and restoration mechanics will live in `../modules/command-palette.md` once authored.
+- See [the Command Palette module profile](../modules/command-palette.md) for interaction, window discovery, observation, and cleanup details.
 
 ## Command Palette (36 items)
 
