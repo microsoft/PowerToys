@@ -13,7 +13,7 @@ namespace ViewModelTests;
 [TestClass]
 public class PowerScriptsConsumerTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, true)]
     [DataRow(true, false)]
     public void ModuleToggleIgnoresSnapshotsBeforeRunnerPersistsTheRequestedPreference(bool initial, bool requested)
@@ -76,7 +76,7 @@ public class PowerScriptsConsumerTests
         Assert.IsFalse(consumer.CanChange);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, false, false, false, "module-disabled", "PowerScripts_ConsumerModuleDisabled")]
     [DataRow(true, false, false, true, "parent-policy-disabled", "PowerScripts_ConsumerParentPolicyDisabled")]
     [DataRow(true, false, false, true, "", "PowerScripts_ConsumerManaged")]
@@ -121,7 +121,7 @@ public class PowerScriptsConsumerTests
         Assert.IsTrue(consumer.CanChange);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("advanced-paste", "text-text,files-text,image-text,audio-text,text-files,text-image,text-audio")]
     [DataRow("keyboard-manager", "none-none,none-text,none-files,none-image,none-audio")]
     [DataRow("command-palette", "none-none,none-text")]
@@ -154,7 +154,7 @@ public class PowerScriptsConsumerTests
         Assert.IsFalse(consumer.HasCatalogueStatus);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("files")]
     [DataRow("image")]
     [DataRow("audio")]
@@ -187,7 +187,7 @@ public class PowerScriptsConsumerTests
         Assert.AreEqual("a,z,b", string.Join(",", consumer.ApplicableScripts.Select(script => script.Id)));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("keyboard-manager", "none", false, "")]
     [DataRow("keyboard-manager", "none", true, "module-disabled")]
     [DataRow("keyboard-manager", "none", true, "parent-policy-disabled")]
@@ -222,7 +222,7 @@ public class PowerScriptsConsumerTests
         Assert.AreEqual(PowerScriptsViewModel.GetResourceString("PowerScripts_ModuleScriptsEmpty"), consumer.CatalogueStatus);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("command-palette", "none")]
     [DataRow("file-explorer", "files")]
     public void RefreshingModuleCatalogueReplacesTheSnapshotWithoutMutatingNavigatedViews(string consumerId, string input)
@@ -241,7 +241,7 @@ public class PowerScriptsConsumerTests
         Assert.AreEqual(0, consumer.ApplicableScripts.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("advanced-paste", "PowerScripts_ActivityAdvancedPaste")]
     [DataRow("keyboard-manager", "PowerScripts_ActivityKeyboardManager")]
     [DataRow("command-palette", "PowerScripts_ActivityCommandPalette")]

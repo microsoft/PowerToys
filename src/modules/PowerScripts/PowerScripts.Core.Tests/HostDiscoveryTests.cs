@@ -12,7 +12,7 @@ namespace PowerScripts.Core.Tests;
 public sealed class HostDiscoveryTests
 {
     [TestMethod]
-    public void InstalledWinUIConsumerFindsSiblingHostAndPreservesOverridePrecedence()
+    public void InstalledWinUIConsumerPrefersDeployedHostRegardlessOfEnvironment()
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-installed-host-" + Guid.NewGuid().ToString("N"));
         var application = Directory.CreateDirectory(Path.Combine(root, "WinUI3Apps")).FullName;
@@ -26,9 +26,9 @@ public sealed class HostDiscoveryTests
 
             var adjacent = Path.Combine(application, "PowerScripts.Host.exe");
             File.WriteAllBytes(adjacent, []);
-            Assert.AreEqual(adjacent, PowerScriptsClient.ResolveHostPath(application));
+            Assert.AreEqual(host, PowerScriptsClient.ResolveHostPath(application));
 
-            Environment.SetEnvironmentVariable("POWERSCRIPTS_HOST", host);
+            Environment.SetEnvironmentVariable("POWERSCRIPTS_HOST", adjacent);
             Assert.AreEqual(host, PowerScriptsClient.ResolveHostPath(application));
         }
         finally

@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 using PowerScripts.Client;
 using PowerScripts.Core.Cli;
 using PowerScripts.Core.Execution;
+using PowerScripts.Core.Manifest;
 using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Security;
@@ -129,6 +130,19 @@ public static class MxcProcessRunner
                 result = hostResult with { StdErr = result.StdErr + hostResult.StdErr };
             }
 
+            if (result.ExitCode == 0 && context.ReturnsFiles)
+            {
+                try
+                {
+                    var output = PythonTransformResult.Parse(result.StdOut, PowerScriptDataFormat.Files);
+                    ValidateOutputFiles(output.FilePaths!, context, policy, workspace);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or JsonException)
+                {
+                    return new ProcessRunResult(2, string.Empty, $"Invalid script output: {ex.Message}");
+                }
+            }
+
             // Produced files commonly live below cwd/TEMP. Keep successful non-empty workspaces so
             // returned paths remain valid after this method returns; stale runs are pruned later.
             preserveWorkspace = result.ExitCode == 0 &&
@@ -165,6 +179,28 @@ public static class MxcProcessRunner
                 {
                     // The run has already ended; cleanup is best effort and never triggers a direct fallback.
                 }
+            }
+        }
+    }
+
+    internal static void ValidateOutputFiles(IEnumerable<string> paths, ProcessExecutionContext context, MxcEffectivePolicy policy, string workspace)
+    {
+        var filesystem = policy.Access.Filesystem;
+        var allowed = filesystem.ReadWritePaths.Concat(filesystem.ReadOnlyPaths).Concat(context.InputPaths).Append(workspace);
+        foreach (var path in paths)
+        {
+            var normalized = SandboxAccessPolicy.NormalizePath(path);
+            if (!string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase) ||
+                SandboxAccessPolicy.MatchesPath(path, filesystem.BlockedPaths) ||
+                (policy.IsEnabled(MxcPolicies.Filesystem) && !SandboxAccessPolicy.MatchesPath(path, allowed)))
+            {
+                throw new InvalidDataException("File results must be inside this run's workspace or an authorized file scope.");
+            }
+
+            SandboxAccessPolicy.RequireExistingPath(path);
+            if (!File.Exists(path))
+            {
+                throw new InvalidDataException("File results must refer to existing files.");
             }
         }
     }

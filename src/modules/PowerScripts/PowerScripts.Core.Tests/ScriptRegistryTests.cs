@@ -117,7 +117,7 @@ public class ScriptRegistryTests
             Assert.AreEqual(child, registry.Errors.Single().FolderPath);
         }
 
-        Assert.ThrowsException<DirectoryNotFoundException>(() => new ScriptRegistry(target).Load());
+        Assert.ThrowsExactly<DirectoryNotFoundException>(() => new ScriptRegistry(target).Load());
     }
 
     [TestMethod]
@@ -135,7 +135,7 @@ public class ScriptRegistryTests
         Assert.AreEqual(0, registry.Errors.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(1048576, true)]
     [DataRow(1048577, false)]
     public void Load_EnforcesIconSizeLimitWithoutDroppingTheScript(int size, bool accepted)
@@ -153,7 +153,7 @@ public class ScriptRegistryTests
         Assert.AreEqual(accepted ? 0 : 1, registry.Errors.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"..\outside.ico")]
     [DataRow(@"C:\outside.ico")]
     [DataRow(@"\\server\share\icon.ico")]

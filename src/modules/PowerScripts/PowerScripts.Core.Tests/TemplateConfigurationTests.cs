@@ -46,24 +46,24 @@ public sealed class TemplateConfigurationTests
         Assert.IsNull(options.Operation);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("null")]
     [DataRow("[]")]
     [DataRow("""{"projectName":"first","projectName":"second"}""")]
     [DataRow("""{"projectName":"Inspect","operation":{"commandId":"filelocksmith.query","bindings":{"json":{"constant":true,"constant":false}}}}""")]
     [DataRow("""{"projectName":"Inspect","cliContent":"file-locksmith","cliBindings":{"Json":{"source":"fixed","value":true,"value":false}}}""")]
     public void InvalidShapesAndDuplicatePropertiesAreRejected(string json) =>
-        Assert.ThrowsException<InvalidDataException>(() => TemplateConfiguration.Parse(json));
+        Assert.ThrowsExactly<InvalidDataException>(() => TemplateConfiguration.Parse(json));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("""{"projectName":"Example","unrecognized":true}""")]
     [DataRow("""{"projectName":"Inspect","operation":{"commandId":"filelocksmith.query","executable":"other.exe"}}""")]
     [DataRow("""{"projectName":"Inspect","operation":{"commandId":"filelocksmith.query","bindings":{"path":{"parameter":"path","unrecognized":true}}}}""")]
     [DataRow("""{"projectName":"Inspect","cliContent":"file-locksmith","cliBindings":{"Json":{"source":"fixed","value":true,"unrecognized":true}}}""")]
     public void UnknownMembersCannotBeSilentlyIgnored(string json) =>
-        Assert.ThrowsException<JsonException>(() => TemplateConfiguration.Parse(json));
+        Assert.ThrowsExactly<JsonException>(() => TemplateConfiguration.Parse(json));
 
     [TestMethod]
     public void OversizedConfigurationIsRejectedBeforeParsing() =>
-        Assert.ThrowsException<InvalidDataException>(() => TemplateConfiguration.Parse(new string(' ', TemplateConfiguration.MaximumLength + 1)));
+        Assert.ThrowsExactly<InvalidDataException>(() => TemplateConfiguration.Parse(new string(' ', TemplateConfiguration.MaximumLength + 1)));
 }

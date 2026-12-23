@@ -40,10 +40,10 @@ public class ClientTests
                    "properties":{"text":{"type":"string"}},"required":["text"]}}
                 """;
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public void DevelopmentHostResolutionPrefersArchitectureMatchedOutputsOverLegacyBuilds(bool deployed)
+    public void MissingDeploymentDoesNotSearchAncestorBuildOutputs(bool deployed)
     {
         var root = Path.Combine(Path.GetTempPath(), "powerscripts-resolver-" + Guid.NewGuid().ToString("N"));
         var platform = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "ARM64" : "x64";
@@ -64,7 +64,7 @@ public class ClientTests
                 File.WriteAllText(path, string.Empty);
             }
 
-            Assert.AreEqual(expected, PowerScriptsClient.ResolveHostPath(consumerDirectory, Path.Combine(root, "module-data"), overridePath: null));
+            Assert.IsNull(PowerScriptsClient.ResolveHostPath(consumerDirectory));
         }
         finally
         {
@@ -86,8 +86,7 @@ public class ClientTests
             File.WriteAllText(expected, string.Empty);
             File.WriteAllText(stale, string.Empty);
             File.WriteAllText(Path.Combine(root, "PowerToys.exe"), string.Empty);
-            Assert.AreEqual(expected, PowerScriptsClient.ResolveHostPath(baseDirectory, Path.Combine(root, "data"), overridePath: null));
-            Assert.AreEqual(stale, PowerScriptsClient.ResolveHostPath(baseDirectory, Path.Combine(root, "data"), overridePath: stale));
+            Assert.AreEqual(expected, PowerScriptsClient.ResolveHostPath(baseDirectory));
         }
         finally
         {
@@ -108,7 +107,7 @@ public class ClientTests
     public async Task AsyncDiscoverySurfacesMissingHostInsteadOfAnEmptyCatalogue()
     {
         var client = new PowerScriptsClient("test-harness", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));
-        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() => client.ListAsync());
+        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => client.ListAsync());
     }
 
     [TestMethod]
@@ -117,14 +116,14 @@ public class ClientTests
         var client = new PowerScriptsClient("test-harness", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => client.ListAsync(cancellation.Token));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => client.ListAsync(cancellation.Token));
     }
 
     [TestMethod]
     public async Task ConsumerStateSurfacesMissingHostInsteadOfAnEnabledOrEmptyIntegration()
     {
         var client = new PowerScriptsClient(PowerScriptConsumer.CommandPalette, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));
-        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() => client.GetConsumerStateAsync());
+        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => client.GetConsumerStateAsync());
     }
 
     [TestMethod]
@@ -133,7 +132,7 @@ public class ClientTests
         var client = new PowerScriptsClient(PowerScriptConsumer.CommandPalette, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => client.GetConsumerStateAsync(cancellation.Token));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => client.GetConsumerStateAsync(cancellation.Token));
     }
 
     private const string ConsumerSnapshotJson = """
@@ -164,7 +163,7 @@ public class ClientTests
         Assert.IsFalse(PowerScriptConsumerState.ParseSnapshot(ConsumerSnapshotJson, PowerScriptConsumer.AdvancedPaste).IsEnabled);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, true, true, false)]
     [DataRow(false, false, true, false)]
     [DataRow(true, false, false, true)]
@@ -197,7 +196,7 @@ public class ClientTests
         Assert.IsNull(state.DisabledReason);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, true, true, false, "module-disabled")]
     [DataRow(true, false, true, true, "parent-policy-disabled")]
     [DataRow(true, false, false, true, null)]
@@ -230,7 +229,7 @@ public class ClientTests
         Assert.AreEqual(reason, state.DisabledReason);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("id")]
     [DataRow("userEnabled")]
     [DataRow("isEnabled")]
@@ -240,10 +239,10 @@ public class ClientTests
     {
         var snapshot = JsonNode.Parse(ConsumerSnapshotJson)!;
         ((JsonObject)snapshot["consumers"]![2]!).Remove(name);
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("isPowerScriptsEnabled")]
     [DataRow("isPowerScriptsPolicyControlled")]
     [DataRow("consumers")]
@@ -251,10 +250,10 @@ public class ClientTests
     {
         var snapshot = JsonNode.Parse(ConsumerSnapshotJson)!.AsObject();
         snapshot.Remove(name);
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("userEnabled")]
     [DataRow("isEnabled")]
     [DataRow("canChange")]
@@ -264,18 +263,18 @@ public class ClientTests
     {
         var snapshot = JsonNode.Parse(ConsumerSnapshotJson)!;
         snapshot["consumers"]![2]![name] = 1;
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
     }
 
     [TestMethod]
     public void ParseConsumerStateRejectsUnknownAndDuplicateConsumersInsteadOfAssumingEnabled()
     {
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot("[]", PowerScriptConsumer.CommandPalette));
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(ConsumerSnapshotJson, "future-module"));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot("[]", PowerScriptConsumer.CommandPalette));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(ConsumerSnapshotJson, "future-module"));
         var snapshot = JsonNode.Parse(ConsumerSnapshotJson)!;
         var consumers = snapshot["consumers"]!.AsArray();
         consumers.Add(consumers[2]!.DeepClone());
-        Assert.ThrowsException<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
+        Assert.ThrowsExactly<JsonException>(() => PowerScriptConsumerState.ParseSnapshot(snapshot.ToJsonString(), PowerScriptConsumer.CommandPalette));
     }
 
     [TestMethod]
@@ -407,12 +406,12 @@ public class ClientTests
         Assert.AreEqual(0, PowerScriptInfo.ParseList("{}").Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("html")]
     [DataRow("video")]
     public void ParseList_RejectsRemovedOutputTypesInsteadOfTreatingThemAsNone(string format)
     {
-        Assert.ThrowsException<JsonException>(
+        Assert.ThrowsExactly<JsonException>(
             () => PowerScriptInfo.ParseList(
             $$$"""[{"id":"legacy","io":{"input":"none","output":"{{{format}}}"}}]"""));
     }

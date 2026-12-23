@@ -26,11 +26,15 @@ namespace BugReportToolUnitTests
             Write(lock, "");
             Write(settings / L"PowerScripts/scripts/test.ps1", "private script");
             Write(settings / L"Other/logs/test.log", "diagnostic");
+            const auto custom = settings / L"Other/userscripts";
+            Write(custom / L"private.py", "private script");
+            const auto editorLog = L"PowerScripts/Editor/Logs/1.0/Log_2026-01-01.log";
+            Write(settings / editorLog, "editor diagnostic");
             const auto handle = CreateFileW(lock.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
             try
             {
-                ReportSanitizer::CopyReportableSettings(settings, report);
+                ReportSanitizer::CopyReportableSettings(settings, report, { custom });
             }
             catch (...)
             {
@@ -38,7 +42,9 @@ namespace BugReportToolUnitTests
                 throw;
             }
             CloseHandle(handle);
-            Assert::IsFalse(std::filesystem::exists(report / L"PowerScripts"));
+            Assert::IsFalse(std::filesystem::exists(report / L"PowerScripts/scripts"));
+            Assert::IsFalse(std::filesystem::exists(report / L"Other/userscripts"));
+            AssertTextEquals("editor diagnostic", Read(report / editorLog));
             AssertTextEquals("diagnostic", Read(report / L"Other/logs/test.log"));
         }
 

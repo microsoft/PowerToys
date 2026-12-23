@@ -94,7 +94,7 @@ public sealed class ConsumerSettingsTests
         Assert.IsTrue(settings.Get("file-explorer").IsEnabled);
         policy = false;
         Assert.IsFalse(settings.Get("file-explorer").IsEnabled);
-        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("file-explorer", true));
+        Assert.ThrowsExactly<InvalidOperationException>(() => settings.Set("file-explorer", true));
         policy = null;
         Assert.IsTrue(settings.Get("file-explorer").IsEnabled);
     }
@@ -106,7 +106,7 @@ public sealed class ConsumerSettingsTests
         var store = new MemoryStore(() => moduleEnabled = false);
         var settings = new ConsumerSettings(store, (_, _) => null, () => moduleEnabled, () => false);
 
-        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("file-explorer", true));
+        Assert.ThrowsExactly<InvalidOperationException>(() => settings.Set("file-explorer", true));
         Assert.IsNull(store.ReadBlob(PowerScriptsPaths.ConfigFileName));
     }
 
@@ -213,7 +213,7 @@ public sealed class ConsumerSettingsTests
         Assert.AreEqual("parent-policy-disabled", state.DisabledReason);
         CollectionAssert.Contains(reads, "ConfigureEnabledUtilityCmdPal");
         CollectionAssert.DoesNotContain(reads, "ConfigureEnabledUtilityCommandPalette");
-        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("command-palette", true));
+        Assert.ThrowsExactly<InvalidOperationException>(() => settings.Set("command-palette", true));
 
         parentPolicy = null;
         Assert.IsTrue(settings.Get("command-palette").IsEnabled);
@@ -231,7 +231,7 @@ public sealed class ConsumerSettingsTests
         var settings = new ConsumerSettings(store, (key, _) => key == PowerScriptsPolicies.ConsumersKey ? policy : null, () => true, () => false);
         Assert.IsTrue(settings.Get("advanced-paste").IsEnabled);
         Assert.IsFalse(settings.Get("advanced-paste").CanChange);
-        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("advanced-paste", false));
+        Assert.ThrowsExactly<InvalidOperationException>(() => settings.Set("advanced-paste", false));
         policy = null;
         Assert.IsFalse(settings.Get("advanced-paste").IsEnabled);
         Assert.IsTrue(settings.Get("advanced-paste").CanChange);
@@ -308,6 +308,7 @@ public sealed class ConsumerSettingsTests
             store.WriteBlob(PowerScriptsPaths.ConfigFileName, new JsonObject
             {
                 ["unknown"] = extra,
+                ["python"] = new JsonObject { ["mode"] = "Windows" },
                 ["consumers"] = new JsonObject { ["keyboard-manager"] = false },
             }.ToJsonString());
             var settings = new ConsumerSettings(store, (_, _) => null, () => true, () => false);
@@ -338,6 +339,7 @@ public sealed class ConsumerSettingsTests
 
                     await worker.StandardInput.WriteLineAsync(folder);
                     Assert.AreEqual(folder, PowerScriptsPaths.ReadConfiguredScriptsRoot());
+                    Assert.AreEqual(PythonRuntimeMode.Windows, PythonSettings.Load().Mode);
                     var snapshot = settings.GetSnapshot();
                     Assert.IsFalse(snapshot.Consumers.Single(consumer => consumer.Id == "keyboard-manager").UserEnabled);
                     Assert.AreEqual(enabled, snapshot.Consumers.Single(consumer => consumer.Id == "file-explorer").UserEnabled);
@@ -373,15 +375,17 @@ public sealed class ConsumerSettingsTests
             Assert.IsFalse(settings.Get("file-explorer").UserEnabled);
             Assert.IsFalse(Directory.Exists(store.BaseDirectory));
 
-            const string original = """{"consumers":{"file-explorer":true}}""";
+            const string original = """{"consumers":{"file-explorer":true},"python":{"mode":"Windows"}}""";
             store.WriteBlob(PowerScriptsPaths.ConfigFileName, original);
             var path = Path.Combine(store.BaseDirectory, PowerScriptsPaths.ConfigFileName);
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                Assert.ThrowsException<IOException>(() => settings.GetSnapshot());
+                Assert.ThrowsExactly<IOException>(() => settings.GetSnapshot());
+                Assert.ThrowsExactly<IOException>(() => PythonSettings.Load(store));
             }
 
             Assert.IsTrue(settings.Get("file-explorer").UserEnabled);
+            Assert.AreEqual(PythonRuntimeMode.Windows, PythonSettings.Load(store).Mode);
             Assert.AreEqual(original, File.ReadAllText(path));
         }
         finally
@@ -430,14 +434,14 @@ public sealed class ConsumerSettingsTests
             }
             else
             {
-                Assert.ThrowsException<InvalidDataException>(() => PowerScriptsPolicies.ResolveValue(Read));
+                Assert.ThrowsExactly<InvalidDataException>(() => PowerScriptsPolicies.ResolveValue(Read));
             }
         }
 
         Assert.AreEqual(false, PowerScriptsPolicies.ResolveValue(machine => machine ? null : 0));
         Assert.AreEqual(true, PowerScriptsPolicies.ResolveValue(machine => machine ? null : 1));
         Assert.IsNull(PowerScriptsPolicies.ResolveValue(_ => null));
-        Assert.ThrowsException<UnauthorizedAccessException>(
+        Assert.ThrowsExactly<UnauthorizedAccessException>(
             () =>
             PowerScriptsPolicies.ResolveValue(_ => throw new UnauthorizedAccessException("Policy unavailable")));
     }

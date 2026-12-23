@@ -218,7 +218,7 @@ public sealed class PowerScriptsAdapterIntegrationTests : IDisposable
         Assert.AreEqual("image/jpeg:FF-D8-FF", (await output.GetView().GetTextAsync()).TrimEnd());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MediaCollectionsPreserveEveryItemAndArrayShape(bool audio)
@@ -343,7 +343,7 @@ public sealed class PowerScriptsAdapterIntegrationTests : IDisposable
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task PythonInlineMediaSurvivesRuntimeBoundaries(bool audio)

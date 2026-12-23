@@ -329,9 +329,38 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
         return 1;
     }
 
+    vector<path> scriptsRoots;
     try
     {
-        ReportSanitizer::CopyReportableSettings(settingsRootPath, reportDir);
+        const auto config = path(settingsRootPath) / L"PowerScripts" / L"config.json";
+        if (exists(config))
+        {
+            const auto settings = json::from_file(config.wstring());
+            if (!settings)
+            {
+                throw runtime_error("Cannot determine the private scripts directory");
+            }
+            if (settings->HasKey(L"scriptsRoot") && settings->GetNamedValue(L"scriptsRoot").ValueType() != JsonValueType::Null)
+            {
+                const auto root = settings->GetNamedString(L"scriptsRoot");
+                if (!root.empty())
+                {
+                    scriptsRoots.emplace_back(absolute(path(root.c_str())));
+                }
+            }
+        }
+        std::array<wchar_t, 32768> root{};
+        const auto length = GetEnvironmentVariableW(L"POWERSCRIPTS_ROOT", root.data(), static_cast<DWORD>(root.size()));
+        if (length >= root.size())
+        {
+            throw runtime_error("Invalid scripts directory override");
+        }
+        if (length)
+        {
+            scriptsRoots.emplace_back(absolute(path(root.data())));
+        }
+
+        ReportSanitizer::CopyReportableSettings(settingsRootPath, reportDir, scriptsRoots);
 
         // Remove updates folder contents
         DeleteFolder(reportDir / "Updates");
@@ -345,7 +374,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
 
     try
     {
-        copy(localLowPath, reportDir, copy_options::recursive);
+        ReportSanitizer::CopyReportableLogs(localLowPath, reportDir, scriptsRoots);
     }
 
     catch (...)

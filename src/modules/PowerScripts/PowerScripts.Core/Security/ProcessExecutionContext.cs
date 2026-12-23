@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using PowerScripts.Core.Cli;
+using PowerScripts.Core.Execution;
 using PowerScripts.Core.Manifest;
 
 namespace PowerScripts.Core.Security;
@@ -19,6 +20,8 @@ public sealed class ProcessExecutionContext
 
     public IReadOnlyList<string> InputPaths { get; init; } = Array.Empty<string>();
 
+    internal bool ReturnsFiles { get; init; }
+
     public IReadOnlyList<string> FileParameterNames { get; init; } = Array.Empty<string>();
 
     internal HostCliInvocation? HostCli { get; set; }
@@ -32,6 +35,7 @@ public sealed class ProcessExecutionContext
         new()
         {
             ScriptId = manifest.Id,
+            ReturnsFiles = manifest.OutputFormat == PowerScriptDataFormat.Files,
             ScriptDirectory = manifest.FolderPath,
             ScriptsRoot = string.IsNullOrWhiteSpace(manifest.ScriptsRoot) ? manifest.FolderPath : manifest.ScriptsRoot,
             FileParameterNames = manifest.Parameters.Where(parameter => parameter.IsFile).Select(parameter => parameter.Name).ToArray(),

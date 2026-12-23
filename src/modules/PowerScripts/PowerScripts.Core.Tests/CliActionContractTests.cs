@@ -29,7 +29,7 @@ public class CliActionContractTests
         Assert.IsTrue(catalog.Get("fancyzones.get-monitors")!.RequiredCapabilities.Contains("fileRead"));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("[]")]
     [DataRow("{}")]
     [DataRow("""{"schemaVersion":"1","commandId":"fancyzones.get-layouts","bindings":{}}""")]
@@ -44,7 +44,7 @@ public class CliActionContractTests
     [DataRow("""{"schemaVersion":1,"commandId":"filelocksmith.query","bindings":{"path":{"CONSTANT":"a"}}}""")]
     public void ActionJsonRejectsAmbiguousOrUnknownStructure(string json)
     {
-        Assert.ThrowsException<InvalidDataException>(() => CliActionProvider.Parse(json));
+        Assert.ThrowsExactly<InvalidDataException>(() => CliActionProvider.Parse(json));
     }
 
     [TestMethod]
@@ -177,7 +177,7 @@ public class CliActionContractTests
         Assert.IsTrue(ManifestValidator.Validate(manifest, string.Empty).Count > 0);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void ProviderDescriptorsRejectDuplicateRecipeOrProviderMembers(bool duplicateProvider)
@@ -196,12 +196,21 @@ public class CliActionContractTests
             var file = Path.Combine(root, "action.json.tool.json");
             File.WriteAllText(file, ambiguous);
 
-            Assert.ThrowsException<InvalidDataException>(() => ToolDescriptorParser.TryParseFile(file));
+            Assert.ThrowsExactly<InvalidDataException>(() => ToolDescriptorParser.TryParseFile(file));
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public void ExplicitRecipeMustLaunchItsOwnEntry()
+    {
+        var descriptor = TestTool.Descriptor();
+        descriptor["x-execute"] = new JsonObject { ["command"] = new JsonArray("pwsh", "-File", "other.ps1") };
+        var manifest = TestTool.Parse(descriptor, "entry.ps1");
+        Assert.IsTrue(ManifestValidator.Validate(manifest, string.Empty).Any(error => error.Contains("own entry", StringComparison.Ordinal)));
     }
 
     [TestMethod]

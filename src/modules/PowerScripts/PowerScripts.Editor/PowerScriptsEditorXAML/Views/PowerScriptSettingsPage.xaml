@@ -619,7 +619,10 @@
                                     FontSize="16"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Glyph="&#xE946;" />
-                                <TextBlock x:Uid="PowerScripts_NewScript_PlacesEmpty" Style="{StaticResource EditorHintTextStyle}" />
+                                <TextBlock
+                                    x:Name="PlacesEmptyDescription"
+                                    Style="{StaticResource EditorHintTextStyle}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
                             <Expander
                                 x:Name="UnavailableExpander"

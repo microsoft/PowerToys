@@ -94,6 +94,10 @@ public static class ManifestValidator
             {
                 errors.Add("'x-execute.command' must contain an executable and valid argument tokens.");
             }
+            else if (!IsEntryRecipe(command, manifest.Entry))
+            {
+                errors.Add("'x-execute.command' must launch the descriptor's own entry with a supported interpreter.");
+            }
 
             if (execute.Provider is null && execute.Stdin is not null && !execute.UsesJsonStdin)
             {
@@ -111,6 +115,44 @@ public static class ManifestValidator
         errors.AddRange(PowerScripts.Core.Security.HostActionInvocation.Validate(manifest));
 
         return errors;
+    }
+
+    internal static bool IsEntryRecipe(IReadOnlyList<string> command, string entry)
+    {
+        if (command.Count < 2 || !string.Equals(command[^1], entry, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var args = command.Skip(1).Take(command.Count - 2).ToArray();
+        switch (command[0].ToLowerInvariant())
+        {
+            case "python":
+            case "python3":
+                return args.All(arg => arg is "-I" or "-B" or "-u");
+            case "powershell":
+            case "pwsh":
+                for (var i = 0; i < args.Length; i++)
+                {
+                    switch (args[i].ToLowerInvariant())
+                    {
+                        case "-noprofile":
+                        case "-noninteractive":
+                            break;
+                        case "-executionpolicy" when i + 1 < args.Length && args[i + 1].Equals("Bypass", StringComparison.OrdinalIgnoreCase):
+                            i++;
+                            break;
+                        case "-file" when i == args.Length - 1:
+                            break;
+                        default:
+                            return false;
+                    }
+                }
+
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static bool IsValidId(string id)

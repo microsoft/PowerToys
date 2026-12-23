@@ -134,6 +134,20 @@ public class HostCliTests
 
     internal static string IsolatedHostPath => Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe");
 
+    [TestMethod]
+    public void ListingKeepsOtherScriptsWhenAnApprovedEntryIsBusy()
+    {
+        RunHostOk("trust", "approve", "act_hello", "--root", _root);
+        using var busy = File.Open(Path.Combine(_root, "act_hello.ps1"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var (exit, stdout, stderr) = RunHost("list", "--json", "--include-disabled", "--root", _root);
+        Assert.AreEqual(0, exit, stderr);
+        using var list = JsonDocument.Parse(stdout);
+        var rows = list.RootElement.EnumerateArray().ToDictionary(row => row.GetProperty("id").GetString()!);
+        Assert.IsFalse(rows["act_hello"].GetProperty("trusted").GetBoolean());
+        Assert.IsTrue(rows.ContainsKey("wc"));
+        StringAssert.Contains(stderr, "act_hello");
+    }
+
     [ClassInitialize]
     public static void ClassInit(TestContext testContext)
     {
@@ -584,7 +598,7 @@ public class HostCliTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null, false)]
     [DataRow("Disabled", false)]
     [DataRow("Windows", true)]
@@ -746,7 +760,7 @@ public class HostCliTests
         CollectionAssert.AreEquivalent((string[])["py_upper"], ids);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("bogus")]
     [DataRow("html")]
     [DataRow("video")]
@@ -783,7 +797,7 @@ public class HostCliTests
         Assert.AreEqual(manifest.Id, output.Single().Id);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("bogus")]
     [DataRow("html")]
     [DataRow("video")]
@@ -795,7 +809,7 @@ public class HostCliTests
         StringAssert.Contains(stderr, "none, text, files");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("a-path.png")]
     [DataRow("{\"image_path\":\"a-path.png\"}")]
     [DataRow("{\"text\":\"a-path.png\"}")]
@@ -850,7 +864,7 @@ public class HostCliTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Transform_Utf8TextPreservesUnicode(bool escapeUnicode)
@@ -876,7 +890,7 @@ public class HostCliTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Transform_Utf8FilePathsRemainReadable(bool escapeUnicode)

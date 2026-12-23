@@ -162,7 +162,7 @@ public sealed class PowerScriptRunViewModelTests
         Assert.IsTrue(model.CanRun);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(PowerScriptIO.Image, PowerScriptIO.Text)]
     [DataRow(PowerScriptIO.Text, PowerScriptIO.Audio)]
     public void UnsupportedMediaNeedsCompatibleConsumer(PowerScriptIO input, PowerScriptIO output)

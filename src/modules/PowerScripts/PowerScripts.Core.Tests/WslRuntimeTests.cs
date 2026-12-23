@@ -26,7 +26,7 @@ public class WslRuntimeTests
     [DataRow("script.py")]
     public void Unsupported_Windows_Paths_Are_Refused_Before_Launch(string path)
     {
-        var error = Assert.ThrowsException<NotSupportedException>(() => PythonRuntime.ToWslPath(path));
+        var error = Assert.ThrowsExactly<NotSupportedException>(() => PythonRuntime.ToWslPath(path));
         StringAssert.Contains(error.Message, "absolute local Windows drive paths");
     }
 

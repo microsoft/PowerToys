@@ -23,7 +23,7 @@ public sealed class AgentSkillBundleTests
     [TestCleanup]
     public void Cleanup() => Directory.Delete(root, recursive: true);
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"WinUI3Apps\PowerScriptsAgentSkill")]
     [DataRow(@"PowerScripts\AgentSkill")]
     public void FindsTheBundledSkillInDevelopmentAndInstalledLayouts(string relativeDirectory)
@@ -47,7 +47,7 @@ public sealed class AgentSkillBundleTests
     [TestMethod]
     public void MissingSkillReportsAnErrorWithoutCreatingAnInstallation()
     {
-        var exception = Assert.ThrowsException<FileNotFoundException>(() => AgentSkillBundle.GetDirectory(applicationDirectory));
+        var exception = Assert.ThrowsExactly<FileNotFoundException>(() => AgentSkillBundle.GetDirectory(applicationDirectory));
 
         StringAssert.EndsWith(exception.FileName!, Path.Combine("PowerScripts", "AgentSkill", "SKILL.md"));
         Assert.AreEqual(0, Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length);

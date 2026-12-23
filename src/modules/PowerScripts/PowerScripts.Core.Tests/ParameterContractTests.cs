@@ -316,7 +316,7 @@ public class ParameterContractTests
             Parameters = [new ScriptParameter { Name = "file", Type = ScriptParameter.ParameterTypeFile }],
         };
 
-        var error = Assert.ThrowsException<NotSupportedException>(
+        var error = Assert.ThrowsExactly<NotSupportedException>(
             () =>
             PythonRuntime.TranslateWslFileParameters(
                 manifest,

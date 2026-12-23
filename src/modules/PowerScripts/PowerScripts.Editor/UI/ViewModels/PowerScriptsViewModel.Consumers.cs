@@ -31,6 +31,11 @@ public partial class PowerScriptsViewModel
 
     public PowerScriptConsumerItem CommandPaletteConsumer { get; } = new("command-palette");
 
+    public static string GetEmptyPlacesDescription(string input, string output) =>
+        GetResourceString(input is "image" or "audio" || output is "image" or "audio"
+            ? "PowerScripts_NoMediaRunSurface"
+            : "PowerScripts_NoCompatibleIntegration");
+
     public bool CanChangePowerScriptsEnabled => AreConsumerSettingsReady && !_isPowerScriptsPolicyControlled;
 
     public bool AreConsumerSettingsReady => _consumerSettingsLoaded && !_consumerSettingsBusy;

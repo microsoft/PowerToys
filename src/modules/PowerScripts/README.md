@@ -100,6 +100,10 @@ override it with `--root` or `POWERSCRIPTS_ROOT`.
 Discovery scans that root and its immediate subfolders. Bare helper scripts are
 not actions. Inline metadata and source/function introspection are not supported.
 
+Approval covers the entry script and its descriptor, not modules or libraries the
+entry imports at run time. Editing an imported helper alone does not trigger a new
+consent prompt. Keep code that must be reapproved on change in the entry script.
+
 The descriptor uses the MCP Tool shape, with a deliberately constrained
 PowerScripts JSON Schema profile. Both `inputSchema` and `outputSchema` are
 mandatory here, even though MCP itself makes output schemas optional.
@@ -282,9 +286,11 @@ Consumers own presentation and result lifetime, including deferred clipboard rea
 Inline images/audio use media objects; video and large assets use files.
 Inline markup is text.
 
-Optional `x-execute` is an advanced escape hatch for another interpreter or language.
-`command` names the executable and fixed arguments; a sibling script token is
-resolved to its absolute path. With `stdin: "json"`, the whole schema-shaped
+Optional `x-execute` selects an explicit PowerShell (`powershell`, `pwsh`) or Python
+(`python`, `python3`) invocation. Its last token must name the descriptor's own entry.
+PowerShell accepts `-NoProfile`, `-NonInteractive`, `-ExecutionPolicy Bypass`, and
+`-File`; Python accepts `-I`, `-B`, and `-u`. Other commands, inline code, and
+alternate entry files are not supported. With `stdin: "json"`, the whole schema-shaped
 request goes to stdin. Inline media requires this JSON transport.
 Otherwise, named options use `argMap` or `--name`,
 primary text uses the mapped `text` flag or `--text`, and files are positional.

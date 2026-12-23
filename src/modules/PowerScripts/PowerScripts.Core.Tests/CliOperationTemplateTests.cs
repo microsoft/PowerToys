@@ -231,19 +231,19 @@ public sealed class CliOperationTemplateTests
     [TestMethod]
     public void InvalidBindingsAreRejectedBeforeAnyPackageIsPublished()
     {
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () => ScriptTemplates.Create(
             _root,
             new ScriptTemplateOptions("Missing required file", Parameters: Array.Empty<ScriptTemplateParameter>(), Operation: new PowerToysOperationTemplateOptions("filelocksmith.query", new Dictionary<string, CliActionBinding>()))));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("files", "text")]
     [DataRow("none", "files")]
     public void OperationsCannotClaimUnsupportedPrimaryInputOrOutput(string input, string output)
     {
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             _root,
             new ScriptTemplateOptions("Invalid contract", Input: input, Output: output, Operation: new PowerToysOperationTemplateOptions("fancyzones.get-layouts"))));
@@ -253,12 +253,12 @@ public sealed class CliOperationTemplateTests
     [TestMethod]
     public void EducationalAndOperationTemplateConfigurationsCannotBeMixed()
     {
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             "greeting",
             _root,
             new ScriptTemplateOptions("Mixed", Operation: new PowerToysOperationTemplateOptions("filelocksmith.query"))));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             "powertoys:filelocksmith.query",
             _root,

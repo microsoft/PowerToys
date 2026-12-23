@@ -4,6 +4,10 @@
 
 #include "ReportSanitizer.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -279,22 +283,104 @@ namespace
             }
         }
     }
+
+    namespace fs = std::filesystem;
+
+    bool MayCollect(const fs::path& path, const std::vector<fs::path>& scriptsRoots)
+    {
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            return false;
+        }
+        for (const auto& root : scriptsRoots)
+        {
+            // equivalent() also recognises case and short-name aliases.
+            for (auto ancestor = path; !ancestor.empty(); ancestor = ancestor.parent_path())
+            {
+                if (fs::exists(root) && fs::equivalent(ancestor, root))
+                {
+                    return false;
+                }
+                if (ancestor == ancestor.root_path())
+                {
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    void CopyTree(const fs::path& source, const fs::path& destination, const std::vector<fs::path>& roots)
+    {
+        if (!MayCollect(source, roots))
+        {
+            return;
+        }
+        if (fs::is_directory(source))
+        {
+            fs::create_directories(destination);
+            for (const auto& child : fs::directory_iterator(source))
+            {
+                CopyTree(child.path(), destination / child.path().filename(), roots);
+            }
+        }
+        else if (fs::is_regular_file(source))
+        {
+            fs::copy_file(source, destination);
+        }
+    }
 }
 
-void ReportSanitizer::CopyReportableSettings(const std::filesystem::path& settingsDirectory, const std::filesystem::path& reportDirectory)
+void ReportSanitizer::CopyReportableLogs(const fs::path& logsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
 {
-    namespace fs = std::filesystem;
-    fs::create_directory(reportDirectory, settingsDirectory);
+    CopyTree(logsDirectory, reportDirectory, scriptsRoots);
+}
+
+void ReportSanitizer::CopyReportableSettings(const fs::path& settingsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    fs::create_directories(reportDirectory);
+    if (!MayCollect(settingsDirectory, scriptsRoots))
+    {
+        return;
+    }
+
     for (const auto& entry : fs::directory_iterator(settingsDirectory))
     {
         const auto name = entry.path().filename();
-        if (_wcsicmp(name.c_str(), L"settings.json.cli-lock") == 0 || _wcsicmp(name.c_str(), L"PowerScripts") == 0)
+        if (_wcsicmp(name.c_str(), L"settings.json.cli-lock") == 0 || !MayCollect(entry.path(), scriptsRoots))
         {
             continue;
         }
+        if (_wcsicmp(name.c_str(), L"PowerScripts") != 0)
+        {
+            CopyTree(entry.path(), reportDirectory / name, scriptsRoots);
+            continue;
+        }
 
-        const auto destination = reportDirectory / name;
-        fs::copy(entry.path(), destination, fs::copy_options::recursive);
+        const auto editor = entry.path() / L"Editor";
+        const auto logs = editor / L"Logs";
+        if (!MayCollect(editor, scriptsRoots) || !MayCollect(logs, scriptsRoots))
+        {
+            continue;
+        }
+        static const std::wregex logName(LR"(Log_\d{4}-\d{2}-\d{2}\.log)", std::regex_constants::icase);
+        for (const auto& version : fs::directory_iterator(logs))
+        {
+            if (!MayCollect(version.path(), scriptsRoots) || !version.is_directory())
+            {
+                continue;
+            }
+            for (const auto& file : fs::directory_iterator(version))
+            {
+                if (std::regex_match(file.path().filename().wstring(), logName) && MayCollect(file.path(), scriptsRoots) && file.is_regular_file())
+                {
+                    const auto target = reportDirectory / file.path().lexically_relative(settingsDirectory);
+                    fs::create_directories(target.parent_path());
+                    fs::copy_file(file.path(), target);
+                }
+            }
+        }
     }
 }
 

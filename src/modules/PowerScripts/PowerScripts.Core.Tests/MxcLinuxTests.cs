@@ -302,7 +302,7 @@ public class MxcLinuxTests
     [DataRow("/mnt/c/Windows/win.ini")]
     public void Output_Outside_The_Projected_Workspace_Is_Refused(string path)
     {
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () =>
             MxcLinuxProcessRunner.MapOutputPath(path, Path.Combine(_root, "workspace")));
     }
@@ -311,7 +311,7 @@ public class MxcLinuxTests
     public void Output_Path_Traversal_Is_Refused()
     {
         var workspace = Path.Combine(_root, "workspace");
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () =>
             MxcLinuxProcessRunner.MapOutputPath(MxcLinuxProcessRunner.ToContainerPath(workspace) + "/../secret.txt", workspace));
     }
@@ -319,7 +319,7 @@ public class MxcLinuxTests
     [TestMethod]
     public void Unc_Input_Is_Refused_Instead_Of_Being_Projected_Incorrectly()
     {
-        Assert.ThrowsException<NotSupportedException>(() => MxcLinuxProcessRunner.ToContainerPath(@"\\server\share\input.txt"));
+        Assert.ThrowsExactly<NotSupportedException>(() => MxcLinuxProcessRunner.ToContainerPath(@"\\server\share\input.txt"));
     }
 
     [TestMethod]

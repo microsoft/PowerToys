@@ -41,7 +41,7 @@ public class ModuleStateTests
         Assert.IsFalse(ModuleState.IsPowerScriptsEnabled(path));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void MissingSettingsFileUsesLegacyPreference(bool legacyEnabled)
@@ -87,7 +87,7 @@ public class ModuleStateTests
         Assert.IsFalse(ModuleState.IsPowerScriptsEnabled(path, legacyEnabled: true));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, false)]
     [DataRow(false, true)]
     public void GeneralPreferenceWinsOverLegacyPreference(bool enabled, bool legacyEnabled)
@@ -96,7 +96,7 @@ public class ModuleStateTests
         Assert.AreEqual(enabled, ModuleState.IsPowerScriptsEnabled(path, legacyEnabled));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("{}")]
     [DataRow("""{"enabled":{"Keyboard Manager":true}}""")]
     public void MissingGeneralPreferencePreservesLegacyPreference(string settings)
@@ -106,7 +106,7 @@ public class ModuleStateTests
         Assert.IsFalse(ModuleState.IsPowerScriptsEnabled(path, legacyEnabled: false));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("[]")]
     [DataRow("""{"enabled":null}""")]
     [DataRow("""{"enabled":{"PowerScripts":"true"}}""")]

@@ -73,12 +73,12 @@ public class MediaContractTests
             ["items"] = item,
         };
         manifest = TestTool.Parse(descriptor);
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, payload));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, payload));
         var array = JsonSerializer.Serialize(new { image = new[] { new { mimeType = "image/png", data = Png } } });
         input = PythonTransformInput.Parse(manifest, array);
         Assert.AreEqual(JsonValueKind.Array, input.Image!.Value.ValueKind);
         Assert.AreEqual(1, input.CreateRequest(manifest)["image"]!.AsArray().Count);
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"image":[]}"""));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"image":[]}"""));
     }
 
     [TestMethod]
@@ -92,7 +92,7 @@ public class MediaContractTests
     [DataRow("""{"image":{"mimeType":"image/png","data":"aGVsbG8=","path":"photo.png"}}""")]
     public void InvalidMediaIsRejectedBeforeExecution(string payload)
     {
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(TestTool.Parse(Descriptor()), payload));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(TestTool.Parse(Descriptor()), payload));
     }
 
     [TestMethod]
@@ -100,11 +100,11 @@ public class MediaContractTests
     {
         var manifest = TestTool.Parse(Descriptor());
         var payload = JsonSerializer.Serialize(new { image = new { mimeType = "image/jpeg", data = Png } });
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, payload));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, payload));
         var valid = JsonSerializer.Serialize(new { image = new { mimeType = "image/png", data = Png } });
         var parsed = PythonTransformInput.Parse(manifest, valid);
         parsed.Audio = parsed.Image;
-        Assert.ThrowsException<InvalidDataException>(() => parsed.CreateRequest(manifest));
+        Assert.ThrowsExactly<InvalidDataException>(() => parsed.CreateRequest(manifest));
     }
 
     [TestMethod]
@@ -113,16 +113,16 @@ public class MediaContractTests
         var exact = Convert.ToBase64String(new byte[16 * 1024 * 1024]);
         Assert.AreEqual(16 * 1024 * 1024, ScriptMedia.Decode(exact, "data").Length);
         var oversized = Convert.ToBase64String(new byte[(16 * 1024 * 1024) + 1]);
-        Assert.ThrowsException<InvalidDataException>(() => ScriptMedia.Decode(oversized, "data"));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptMedia.Decode(oversized, "data"));
 
         var wav = new byte[11 * 1024 * 1024];
         "RIFF"u8.CopyTo(wav);
         "WAVE"u8.CopyTo(wav.AsSpan(8));
         var item = new { mimeType = "audio/wav", data = Convert.ToBase64String(wav) };
         var array = JsonSerializer.SerializeToElement(new[] { item, item, item });
-        Assert.ThrowsException<InvalidDataException>(() => ScriptMedia.Validate(array, "audio", "input.audio"));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptMedia.Validate(array, "audio", "input.audio"));
         var empty = JsonSerializer.SerializeToElement(Array.Empty<object>());
-        Assert.ThrowsException<InvalidDataException>(() => ScriptMedia.Validate(empty, "image", "input.image"));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptMedia.Validate(empty, "image", "input.image"));
     }
 
     [TestMethod]
@@ -130,13 +130,13 @@ public class MediaContractTests
     {
         var descriptor = Descriptor();
         descriptor["inputSchema"]!["properties"]!["image"]!["properties"]!["data"]!["contentEncoding"] = "gzip";
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = Descriptor();
         descriptor["inputSchema"]!["properties"]!["image"]!["properties"]!["mimeType"]!["enum"] = new JsonArray("image/svg+xml");
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = Descriptor();
         descriptor["x-execute"] = JsonNode.Parse("""{"command":["python","script.py"]}""");
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor["x-execute"]!["stdin"] = "json";
         Assert.IsNotNull(TestTool.Parse(descriptor));
     }
@@ -150,14 +150,14 @@ public class MediaContractTests
         animated[36] = 8;
         "acTL"u8.CopyTo(animated.AsSpan(37));
         png.AsSpan(33).CopyTo(animated.AsSpan(53));
-        Assert.ThrowsException<InvalidDataException>(() => ScriptMedia.ValidateFormat(animated, "image/png", "image"));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptMedia.ValidateFormat(animated, "image/png", "image"));
         var webp = new byte[30];
         "RIFF"u8.CopyTo(webp);
         webp[4] = 22;
         "WEBPVP8X"u8.CopyTo(webp.AsSpan(8));
         webp[16] = 10;
         webp[20] = 2;
-        Assert.ThrowsException<InvalidDataException>(() => ScriptMedia.ValidateFormat(webp, "image/webp", "image"));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptMedia.ValidateFormat(webp, "image/webp", "image"));
     }
 
     [TestMethod]

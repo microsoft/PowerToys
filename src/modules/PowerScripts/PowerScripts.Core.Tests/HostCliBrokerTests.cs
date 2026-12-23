@@ -82,7 +82,7 @@ public sealed class HostCliBrokerTests
         Assert.IsTrue(HostCliBroker.Validate(manifest).Count > 0);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("id", "settings-module-state")]
     [DataRow("token", "another-execution")]
     [DataRow("executable", "cmd.exe")]
@@ -112,13 +112,13 @@ public sealed class HostCliBrokerTests
     {
         var (invocation, request) = CreateInvocation();
         request["values"]!["Command"] = "open-editor";
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
         (invocation, request) = CreateInvocation();
         request["values"]!["Monitor"] = "1";
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
         (invocation, request) = CreateInvocation();
         request["values"]!["Unknown"] = true;
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
     }
 
     [TestMethod]
@@ -168,7 +168,7 @@ public sealed class HostCliBrokerTests
             })!;
         invocation.ValidateRequest(request.ToJsonString());
         request["files"]![0] = Path.Combine(_root, "other.txt");
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(request.ToJsonString()));
     }
 
     [TestMethod]
@@ -181,7 +181,7 @@ public sealed class HostCliBrokerTests
             parameter => parameter.Name,
             parameter => (string?)parameter.Schema.Default.ToString());
         values["Command"] = "not-a-command";
-        Assert.ThrowsException<InvalidDataException>(() => HostCliBroker.CreateInvocation(manifest, [], values, null));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostCliBroker.CreateInvocation(manifest, [], values, null));
     }
 
     [TestMethod]
@@ -248,13 +248,13 @@ public sealed class HostCliBrokerTests
     {
         var (invocation, request) = CreateInvocation();
         var valid = request.ToJsonString();
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () => invocation.ValidateRequest(
             valid.Replace(
             "\"protocolVersion\":1",
             "\"protocolVersion\":1,\"protocolVersion\":1",
             StringComparison.Ordinal)));
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(new string(' ', HostCliBroker.MaximumRequestBytes + 1)));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(new string(' ', HostCliBroker.MaximumRequestBytes + 1)));
         var random = new Random(0x7B10);
         for (var i = 0; i < 1024; i++)
         {

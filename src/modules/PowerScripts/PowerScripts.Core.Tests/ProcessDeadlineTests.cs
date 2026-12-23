@@ -22,7 +22,7 @@ public sealed class ProcessDeadlineTests
         Assert.IsTrue(elapsed.Elapsed < TimeSpan.FromSeconds(8), $"Waited {elapsed.Elapsed} for a 500 ms deadline.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0)]
     [DataRow(10000)]
     public void CapturesBothStreamsAndDeliversInputEof(int timeoutMs)
@@ -44,6 +44,22 @@ public sealed class ProcessDeadlineTests
 
         var result = ProcessPipeCapture.Collect(output, error, null, null, 250, _ => true, () => 0, () => { });
         Assert.AreEqual(124, result.ExitCode);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void OversizedCaptureFailsWithoutReturningPartialContent(bool onStdout)
+    {
+        using var data = new MemoryStream("abc"u8.ToArray());
+        using var output = new StreamReader(onStdout ? data : Stream.Null);
+        using var error = new StreamReader(onStdout ? Stream.Null : data);
+        var stopped = false;
+        var result = ProcessPipeCapture.Collect(output, error, null, null, 0, _ => true, () => 0, () => stopped = true, 2, 2);
+        Assert.IsTrue(stopped);
+        Assert.AreEqual(2, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.StdOut);
+        StringAssert.Contains(result.StdErr, "capture limit");
     }
 
     private static ProcessStartInfo EchoHelper(string mode)

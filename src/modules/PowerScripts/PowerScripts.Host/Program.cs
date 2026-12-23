@@ -366,7 +366,7 @@ internal static class Program
                     s.OutputSchema,
                     folderPath = s.FolderPath,
                     entryFullPath = s.EntryFullPath,
-                    trusted = s.ConfigurationErrors.Count == 0 && approvals.TryGetValue(s.Id, out var record) && record.MatchesHash(ScriptIntegrity.ComputeHash(s)),
+                    trusted = s.ConfigurationErrors.Count == 0 && approvals.TryGetValue(s.Id, out var record) && MatchesListedContent(s, record),
                     input = s.Input,
                     parameters = s.Parameters.Select(parameter => new
                     {
@@ -408,6 +408,19 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    private static bool MatchesListedContent(PowerScriptManifest script, TrustRecord record)
+    {
+        try
+        {
+            return record.MatchesHash(ScriptIntegrity.ComputeHash(script));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"  ! {script.Id}: {ex.Message}");
+            return false;
+        }
     }
 
     private static int RunMxcSupport(bool asJson)
@@ -538,6 +551,8 @@ internal static class Program
 
         var files = options.TryGetValue("files", out var f) ? f : new List<string>();
 
+        using var lease = ScriptContentLease.Open(manifest);
+        manifest = lease.Manifest;
         var gate = EnsureRunnable(manifest, options, "run");
         if (gate != 0)
         {
@@ -689,6 +704,8 @@ internal static class Program
             return 1;
         }
 
+        using var lease = ScriptContentLease.Open(manifest);
+        manifest = lease.Manifest;
         var gate = EnsureRunnable(manifest, options, "transform");
         if (gate != 0)
         {
@@ -847,6 +864,8 @@ internal static class Program
                     return 1;
                 }
 
+                using var lease = ScriptContentLease.Open(manifest);
+                manifest = lease.Manifest;
                 trustStore.Trust(new TrustRecord
                 {
                     Id = manifest.Id,

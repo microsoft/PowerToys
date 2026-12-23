@@ -117,7 +117,7 @@ public sealed class HostSessionTests
         StringAssert.Contains(result.StdErr, "installed script ID");
         await client.ListAsync(timeout.Token);
         client.Dispose();
-        await Assert.ThrowsExceptionAsync<ObjectDisposedException>(() => client.ListAsync(timeout.Token));
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.ListAsync(timeout.Token));
     }
 
     [TestMethod]
@@ -135,7 +135,7 @@ public sealed class HostSessionTests
             Assert.AreEqual("second payload", second.StdErr, "A request must not retain the preceding input.");
 
             var marker = Path.Combine(root, "delivered.txt");
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => pool.InvokeAsync(["exit", marker], null, timeout.Token));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => pool.InvokeAsync(["exit", marker], null, timeout.Token));
             Assert.AreEqual(1, File.ReadAllLines(marker).Length, "A delivered invocation must never be replayed.");
             var recovered = await pool.InvokeAsync(["echo"], null, timeout.Token);
             Assert.AreNotEqual(first.StdOut, recovered.StdOut, "A later request must start a new Host after failure.");
@@ -226,7 +226,7 @@ public sealed class HostSessionTests
 
             Assert.AreNotEqual(File.ReadAllText(firstReady), File.ReadAllText(secondReady));
             stop.Cancel();
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => first);
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => first);
             Assert.IsFalse(second.IsCompleted, "Cancelling one execution must not terminate another Host.");
             File.WriteAllText(release, string.Empty);
             var result = await second;
@@ -321,12 +321,12 @@ public sealed class HostSessionTests
         var oversized = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(oversized, PowerScriptsSessionProtocol.MaxFrameBytes + 1);
         using var invalid = new MemoryStream(oversized);
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(() => PowerScriptsSessionProtocol.ReadAsync(invalid));
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => PowerScriptsSessionProtocol.ReadAsync(invalid));
         using var truncated = new MemoryStream([2, 0, 0, 0, 42]);
-        await Assert.ThrowsExceptionAsync<EndOfStreamException>(() => PowerScriptsSessionProtocol.ReadAsync(truncated));
+        await Assert.ThrowsExactlyAsync<EndOfStreamException>(() => PowerScriptsSessionProtocol.ReadAsync(truncated));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         using var empty = new MemoryStream();
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => PowerScriptsSessionProtocol.ReadAsync(empty, cancellation.Token));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => PowerScriptsSessionProtocol.ReadAsync(empty, cancellation.Token));
     }
 }

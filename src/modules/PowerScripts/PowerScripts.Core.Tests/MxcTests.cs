@@ -35,6 +35,24 @@ public class MxcTests
     }
 
     [TestMethod]
+    public void FileResultsMustBelongToThisRunOrAnExplicitGrant()
+    {
+        var workspace = Directory.CreateDirectory(Path.Combine(_root, "workspace")).FullName;
+        var produced = Path.Combine(workspace, "result.txt");
+        var selected = Path.Combine(_root, "selected.txt");
+        var unrelated = Path.Combine(_root, "other.txt");
+        foreach (var file in new[] { produced, selected, unrelated })
+        {
+            File.WriteAllText(file, "test");
+        }
+
+        var context = new ProcessExecutionContext { InputPaths = [selected] };
+        var policy = new MxcEffectivePolicy();
+        MxcProcessRunner.ValidateOutputFiles([produced, selected], context, policy, workspace);
+        Assert.ThrowsExactly<InvalidDataException>(() => MxcProcessRunner.ValidateOutputFiles([unrelated], context, policy, workspace));
+    }
+
+    [TestMethod]
     public void Settings_Defaults_Enable_All_Restrictions()
     {
         var settings = MxcSettings.Load(new FileSettingsStore(_root), _ => SupportedPlatform());
@@ -362,7 +380,7 @@ public class MxcTests
             $"{MxcProcessRunner.WorkspaceEnvironmentVariable}={Path.GetFullPath(workspace)}");
         Assert.IsFalse(environment.Any(value => value.StartsWith("SECRET_TOKEN=", StringComparison.OrdinalIgnoreCase)));
 
-        Assert.ThrowsException<InvalidOperationException>(
+        Assert.ThrowsExactly<InvalidOperationException>(
             () =>
             MxcProcessRunner.BuildConfigurationJson(
                 target,
@@ -498,7 +516,7 @@ public class MxcTests
             });
 
         Assert.IsFalse(policy.Enabled);
-        Assert.ThrowsException<InvalidOperationException>(
+        Assert.ThrowsExactly<InvalidOperationException>(
             () =>
             MxcProcessRunner.BuildConfigurationJson(
                 target,
@@ -612,7 +630,7 @@ public class MxcTests
             HostCliBroker.EnvironmentVariable + "=" + context.HostCli.Token);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(17, 0, 17)]
     [DataRow(0, 30, 124)]
     [DataRow(0, 0, 2)]

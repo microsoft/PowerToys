@@ -1103,7 +1103,7 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_RunExecutionUnknown" xml:space="preserve"><value>The run request ended before completion was confirmed. Execution may have already changed files or other state.</value></data>
   <data name="PowerScripts_RunExitCode" xml:space="preserve"><value>Exit code {0}</value></data>
   <data name="PowerScripts_RunInvalidFiles" xml:space="preserve"><value>Input files do not match the script&apos;s allowed file types or file count.</value></data>
-  <data name="PowerScripts_RunUnsupported" xml:space="preserve"><value>Use a compatible PowerToys consumer to run scripts with image or audio input or output.</value></data>
+  <data name="PowerScripts_RunUnsupported" xml:space="preserve"><value>For image or audio, use the PowerScripts Host command line or a compatible integration listed below.</value></data>
   <data name="PowerScripts_RunUnavailable" xml:space="preserve"><value>This script is unavailable or disabled. Refresh its details and check PowerScripts settings.</value></data>
   <data name="PowerScripts_RunDiscoveryTimeout" xml:space="preserve"><value>Script discovery timed out. Select Run again to retry.</value></data>
   <data name="PowerScripts_RunContractChanged" xml:space="preserve"><value>The script&apos;s input contract changed. Review the refreshed fields before running again.</value></data>
@@ -1378,8 +1378,14 @@ Once ready, ask what I want to automate and use the skill to help author and val
   <data name="PowerScripts_NewScript_PlacesHeading.Text" xml:space="preserve">
     <value>Shows up in</value>
   </data>
-  <data name="PowerScripts_NewScript_PlacesEmpty.Text" xml:space="preserve">
-    <value>Only here, in PowerScripts</value>
+  <data name="PowerScripts_NoMediaRunSurface" xml:space="preserve">
+    <value>No PowerToys UI can run this combination. Use the PowerScripts Host command line.</value>
+  </data>
+  <data name="PowerScripts_NoCompatibleIntegration" xml:space="preserve">
+    <value>No compatible PowerToys integration</value>
+  </data>
+  <data name="PowerScripts_NewScript_ParentFolder" xml:space="preserve">
+    <value>A new folder inside {0}</value>
   </data>
   <data name="PowerScripts_NewScript_Unavailable.Header" xml:space="preserve">
     <value>Not available in</value>

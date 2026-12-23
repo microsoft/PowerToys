@@ -579,6 +579,7 @@ public sealed partial class PowerScriptSettingsPage : Page
         ReplaceRows(Places, available);
         ReplaceRows(UnavailablePlaces, unavailable);
         PlacesEmpty.Visibility = BoolToVisibility(Places.Count == 0);
+        PlacesEmptyDescription.Text = PowerScriptsViewModel.GetEmptyPlacesDescription(input, output);
         UnavailableExpander.Visibility = BoolToVisibility(UnavailablePlaces.Count > 0);
     }
 

@@ -61,7 +61,7 @@ namespace ViewModelTests
                 };
                 using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
                 {
-                    await Assert.ThrowsExceptionAsync<IOException>(() => Apply());
+                    await Assert.ThrowsExactlyAsync<IOException>(() => Apply());
                 }
 
                 Assert.IsTrue(vm.IsMxcEnabled && vm.IsMxcNetworkRestrictionEnabled && vm.IsDialogRestrictionEnabled);
@@ -101,13 +101,13 @@ namespace ViewModelTests
                 using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     Assert.IsNull(CreateViewModel().ScriptsFolder);
-                    Assert.ThrowsException<IOException>(vm.RefreshConfiguration);
+                    Assert.ThrowsExactly<IOException>(vm.RefreshConfiguration);
                     Assert.AreEqual(original, vm.ScriptsFolder);
-                    await Assert.ThrowsExceptionAsync<IOException>(Create);
+                    await Assert.ThrowsExactlyAsync<IOException>(Create);
                 }
 
                 PowerScriptsPaths.SaveConfiguredScriptsRoot(changed);
-                await Assert.ThrowsExceptionAsync<InvalidOperationException>(Create);
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(Create);
                 Assert.AreEqual(changed, vm.ScriptsFolder);
                 Assert.IsFalse(Directory.Exists(original));
                 Assert.IsFalse(Directory.Exists(changed));
@@ -133,8 +133,8 @@ namespace ViewModelTests
                 const string invalid = """[{"unrelated":"preserve me"}]""";
                 SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, invalid);
 
-                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => vm.SetPythonModeAsync(1));
-                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => vm.TrySetGlobalMxcPolicyAsync("network", false, true));
+                await Assert.ThrowsExactlyAsync<InvalidDataException>(() => vm.SetPythonModeAsync(1));
+                await Assert.ThrowsExactlyAsync<InvalidDataException>(() => vm.TrySetGlobalMxcPolicyAsync("network", false, true));
 
                 Assert.AreEqual(invalid, SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
                 Assert.AreEqual(0, vm.PythonModeIndex);
@@ -166,7 +166,7 @@ namespace ViewModelTests
                 Assert.IsFalse(second.IsMxcNetworkRestrictionEnabled);
                 Assert.IsFalse(second.IsDialogRestrictionEnabled);
                 var before = SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName);
-                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => second.TrySetAdvancedAccessAsync(proposed, true, baseline));
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => second.TrySetAdvancedAccessAsync(proposed, true, baseline));
                 Assert.AreEqual(before, SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
                 var reloaded = CreateViewModel();
                 Assert.IsFalse(reloaded.IsMxcFilesystemRestrictionEnabled);
@@ -239,7 +239,7 @@ namespace ViewModelTests
                 };
                 using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
                 {
-                    await Assert.ThrowsExceptionAsync<IOException>(() => Apply());
+                    await Assert.ThrowsExactlyAsync<IOException>(() => Apply());
                 }
 
                 Assert.AreEqual(0, vm.PythonModeIndex);
@@ -308,7 +308,7 @@ namespace ViewModelTests
                 store.Release.Set();
                 if (failFirst)
                 {
-                    await Assert.ThrowsExceptionAsync<IOException>(() => first);
+                    await Assert.ThrowsExactlyAsync<IOException>(() => first);
                 }
                 else
                 {
@@ -501,7 +501,7 @@ namespace ViewModelTests
                 var output = await PowerScriptsViewModel.ReadDistributionListAsync(start, TimeSpan.FromSeconds(3)).WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.AreEqual(string.Empty, output);
                 var pid = int.Parse(File.ReadAllText(marker), System.Globalization.CultureInfo.InvariantCulture);
-                Assert.ThrowsException<ArgumentException>(() => Process.GetProcessById(pid));
+                Assert.ThrowsExactly<ArgumentException>(() => Process.GetProcessById(pid));
             }
             finally
             {
@@ -543,7 +543,7 @@ namespace ViewModelTests
             Assert.AreEqual(1, saved.Filesystem.ReadWritePaths.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("windows")]
         [DataRow("input")]
         [DataRow("notifications")]
@@ -577,7 +577,7 @@ namespace ViewModelTests
             Assert.AreEqual(0, PowerScriptsViewModel.FilterAndSortScripts(scripts, 0, 4, 4).Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Python")]
         [DataRow("python")]
         public void PythonUsesADistinctFallbackWhilePowerShellKeepsItsIcon(string runtime)
@@ -606,7 +606,7 @@ namespace ViewModelTests
             Assert.AreNotEqual(new PowerScriptListItem { Runtime = "PowerShell" }.DefaultIconGlyph, script.DefaultIconGlyph);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(".mp3", ".mp3")]
         [DataRow("mp3", ".mp3")]
         public void CatalogueSummaryShowsAcceptedFileType(string extension, string expected)
@@ -651,7 +651,7 @@ namespace ViewModelTests
             Assert.AreEqual(allFiles, script.InputDisplay);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public void UnspecifiedExtensionsKeepTheGenericFileLabel(bool hasInputMetadata)
@@ -667,7 +667,7 @@ namespace ViewModelTests
             Assert.AreEqual(generic.CatalogueSummary, script.CatalogueSummary);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("none")]
         [DataRow("text")]
         public void NonFileInputKeepsItsTypeInsteadOfExtensionMetadata(string input)
@@ -721,7 +721,7 @@ namespace ViewModelTests
             Assert.AreEqual("files", files.Single().Id);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0, "action", "text", "files")]
         [DataRow(1, "files", "text", "action")]
         [DataRow(2, "files", "action", "text")]
@@ -741,7 +741,7 @@ namespace ViewModelTests
             Assert.AreEqual(2, PowerScriptsViewModel.FilterAndSortScripts(scripts, 0, 0).Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0, "action,text,files")]
         [DataRow(1, "files")]
         [DataRow(2, "text")]
@@ -794,7 +794,7 @@ namespace ViewModelTests
             Assert.IsTrue(PowerScriptsViewModel.RequiresMxcRiskAcceptance(false, Array.Empty<string>()));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(PowerScriptListItem.NetworkPolicy)]
         [DataRow(PowerScriptListItem.SystemSettingsPolicy)]
         public void MxcDisabledKnownPolicyRequiresRiskAcceptance(string policy)

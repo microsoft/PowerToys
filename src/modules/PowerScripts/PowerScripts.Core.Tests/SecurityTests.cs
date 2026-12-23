@@ -45,6 +45,24 @@ public class SecurityTests
     }
 
     [TestMethod]
+    public void ApprovalLeaseKeepsEntryAndDescriptorReadOnlyUntilDisposed()
+    {
+        var manifest = WriteScript("sample", "Write-Output 'sample'");
+        var descriptor = manifest.EntryFullPath + ToolDescriptorParser.DescriptorSuffix;
+        File.WriteAllText(descriptor, """{"name":"sample","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"outputSchema":{"type":"object","properties":{},"additionalProperties":false}}""");
+        using (var lease = ScriptContentLease.Open(manifest))
+        {
+            Assert.AreEqual(manifest.EntryFullPath, lease.Manifest.EntryFullPath);
+            foreach (var path in new[] { manifest.EntryFullPath, descriptor })
+            {
+                Assert.ThrowsExactly<IOException>(() => File.OpenWrite(path).Dispose());
+            }
+        }
+
+        using var writer = File.OpenWrite(manifest.EntryFullPath);
+    }
+
+    [TestMethod]
     public void Integrity_IsStable_ForSameContent()
     {
         var a = WriteScript("s", "Write-Host hi");
@@ -126,7 +144,7 @@ public class SecurityTests
         var store = new TrustStore(path);
 
         Assert.IsFalse(store.IsTrusted("previous", "1234"));
-        Assert.ThrowsException<System.Text.Json.JsonException>(() => store.Trust(new TrustRecord { Id = "new", Hash = "5678" }));
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => store.Trust(new TrustRecord { Id = "new", Hash = "5678" }));
         Assert.AreEqual(truncated, File.ReadAllText(path));
     }
 

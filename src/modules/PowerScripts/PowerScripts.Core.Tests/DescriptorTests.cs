@@ -89,10 +89,10 @@ public class DescriptorTests
         Assert.AreEqual(0, request["parameters"]!["count"]!.GetValue<int>());
         Assert.IsFalse(request["parameters"]!["enabled"]!.GetValue<bool>());
         Assert.AreEqual(string.Empty, request["parameters"]!["text"]!.GetValue<string>());
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () =>
             PythonTransformInput.Parse(manifest, """{"parameters":{"count":"0"}}"""));
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () =>
             PythonTransformInput.Parse(manifest, """{"parameters":{"other":true}}"""));
     }
@@ -115,9 +115,9 @@ public class DescriptorTests
         _ = PythonTransformInput.Parse(manifest, """{"files":["a.TXT"]}""");
         foreach (var json in new[] { """{"files":[]}""", """{"files":["a.png"]}""", """{"files":["a.txt","b.txt","c.txt"]}""" })
         {
-            Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
+            Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
             using var document = JsonDocument.Parse(json);
-            Assert.ThrowsException<InvalidDataException>(() => ScriptSchema.Validate(manifest.OutputSchema, document.RootElement, "output"));
+            Assert.ThrowsExactly<InvalidDataException>(() => ScriptSchema.Validate(manifest.OutputSchema, document.RootElement, "output"));
         }
     }
 
@@ -134,7 +134,7 @@ public class DescriptorTests
             """{"parameters":{"name":"good","count":0}}""", """{"parameters":{"name":"good","file":"data.txt"}}""",
         })
         {
-            Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
+            Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
         }
     }
 
@@ -150,7 +150,7 @@ public class DescriptorTests
     {
         var descriptor = TestTool.Descriptor();
         descriptor["x-powerscript"] = new JsonObject { [name] = "obsolete" };
-        Assert.ThrowsException<JsonException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<JsonException>(() => TestTool.Parse(descriptor));
     }
 
     [TestMethod]
@@ -158,7 +158,7 @@ public class DescriptorTests
     {
         var descriptor = TestTool.Descriptor();
         descriptor["x-powerscript"] = JsonNode.Parse("""{"consumers":["color-picker"]}""");
-        Assert.ThrowsException<JsonException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<JsonException>(() => TestTool.Parse(descriptor));
     }
 
     [TestMethod]
@@ -166,19 +166,19 @@ public class DescriptorTests
     {
         var descriptor = TestTool.Descriptor();
         descriptor.Remove("outputSchema");
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = TestTool.Descriptor();
         descriptor["inputSchema"]!["type"] = "array";
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = TestTool.Descriptor("text");
         descriptor["inputSchema"]!["properties"]!["files"] = JsonNode.Parse("""{"type":"array","items":{"type":"string"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = TestTool.Descriptor();
         descriptor["inputSchema"]!["additionalProperties"] = true;
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = TestTool.Descriptor();
         descriptor["inputSchema"]!["oneOf"] = new JsonArray();
-        Assert.ThrowsException<JsonException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<JsonException>(() => TestTool.Parse(descriptor));
     }
 
     [TestMethod]
@@ -188,7 +188,7 @@ public class DescriptorTests
         _ = PythonTransformInput.Parse(manifest, "{}");
         foreach (var json in new[] { """{"file_paths":[]}""", """{"params":{}}""", """{"entry":"main"}""", """{"text":""}""" })
         {
-            Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
+            Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, json));
         }
     }
 
@@ -222,16 +222,16 @@ public class DescriptorTests
         descriptor["inputSchema"]!["properties"]!["text"]!["maxLength"] = 1;
         var manifest = TestTool.Parse(descriptor);
         _ = PythonTransformInput.Parse(manifest, "{\"text\":\"\\ud83d\\ude00\"}");
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"text":"ab"}"""));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"text":"ab"}"""));
         descriptor["inputSchema"]!["properties"]!["text"]!["default"] = null;
-        Assert.ThrowsException<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
 
         descriptor = TestTool.Descriptor("files");
         descriptor["inputSchema"]!["properties"]!["files"]!["maxItems"] = 0;
         manifest = TestTool.Parse(descriptor);
         _ = PythonTransformInput.Parse(manifest, """{"files":[]}""");
         Assert.AreEqual(0, manifest.Input!.MaxFiles);
-        Assert.ThrowsException<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"files":["a.txt"]}"""));
+        Assert.ThrowsExactly<InvalidDataException>(() => PythonTransformInput.Parse(manifest, """{"files":["a.txt"]}"""));
         descriptor["inputSchema"]!["properties"]!["files"]!.AsObject().Remove("maxItems");
         manifest = TestTool.Parse(descriptor);
         Assert.IsNull(manifest.Input!.MaxFiles);

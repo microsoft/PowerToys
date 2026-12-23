@@ -56,7 +56,7 @@ public sealed class EditorRunParameterTests
         Assert.AreEqual(0, omitted.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("string", "")]
     [DataRow("string", " \t\r\n")]
     [DataRow("file", "")]
@@ -133,7 +133,7 @@ public sealed class EditorRunParameterTests
         StringAssert.Contains(error!, "duplicate");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("bool", "")]
     [DataRow("bool", "yes")]
     [DataRow("int", "1.5")]

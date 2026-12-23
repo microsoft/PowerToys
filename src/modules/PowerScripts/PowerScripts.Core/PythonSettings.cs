@@ -38,13 +38,15 @@ public sealed class PythonSettings
 
     /// <summary>
     /// Loads the Python settings from the module <c>config.json</c>'s <c>python</c> section, falling
-    /// back to defaults (disabled) when absent or unreadable.
+    /// back to defaults (disabled) when absent or malformed. Storage failures are reported to the caller.
     /// </summary>
-    public static PythonSettings Load()
+    public static PythonSettings Load() => Load(SettingsStore.Current);
+
+    internal static PythonSettings Load(ISettingsStore store)
     {
+        var text = store.ReadBlobSnapshot(PowerScriptsPaths.ConfigFileName);
         try
         {
-            var text = SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName);
             if (string.IsNullOrEmpty(text))
             {
                 return new PythonSettings();
@@ -66,9 +68,9 @@ public sealed class PythonSettings
                 return settings;
             }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
-            // A corrupt or unreadable config simply falls back to defaults (Python disabled).
+            // Preserve the disabled default for malformed Python preferences.
         }
 
         return new PythonSettings();

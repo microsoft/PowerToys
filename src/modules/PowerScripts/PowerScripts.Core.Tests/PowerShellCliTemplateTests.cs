@@ -72,7 +72,7 @@ public sealed class PowerShellCliTemplateTests
         Assert.AreEqual(PowerShellCliTemplates.All.Count, registry.Scripts.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("python", "none", "text", "fancyzones")]
     [DataRow("powershell", "text", "text", "fancyzones")]
     [DataRow("powershell", "none", "files", "fancyzones")]
@@ -80,7 +80,7 @@ public sealed class PowerShellCliTemplateTests
     [DataRow("powershell", "none", "text", "")]
     public void InvalidCliContractsCannotPublishPackages(string runtime, string input, string output, string content)
     {
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid", Runtime: runtime, Input: input, Output: output, CliContent: content)));
@@ -90,23 +90,23 @@ public sealed class PowerShellCliTemplateTests
     [TestMethod]
     public void ConflictingContentAndParameterBindingsCannotBeSilentlyIgnored()
     {
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create("greeting", _root, new("Invalid", CliContent: "fancyzones")));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create("greeting", _root, new("Invalid", CliContent: "fancyzones")));
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid", Operation: new("fancyzones.get-layouts"), CliContent: "fancyzones")));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid", Parameters: [new("Command", new() { Type = "string" })], CliContent: "fancyzones")));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid", Input: "files", Parameters: [new("Files", new() { Type = "string" })], CliContent: "file-locksmith")));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("fixed", "none")]
     [DataRow("input", "text")]
     [DataRow("parameter", "none")]
@@ -151,7 +151,7 @@ public sealed class PowerShellCliTemplateTests
         StringAssert.Contains(script, "ArgumentList.Add");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("input", "text", 0)]
     [DataRow("fixed", "none", 0)]
     [DataRow("parameter", "none", 1)]
@@ -174,7 +174,7 @@ public sealed class PowerShellCliTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("input", "files", 0)]
     [DataRow("fixed", "none", 0)]
     [DataRow("parameter", "none", 1)]
@@ -198,14 +198,14 @@ public sealed class PowerShellCliTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Monitor", 0)]
     [DataRow("Hotkey", 10)]
     public void FixedNumericValuesMustSatisfyTheCliBounds(string name, int value)
     {
         var bindings = FixedDefaults("fancyzones");
         bindings[name] = Fixed(value);
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
@@ -217,18 +217,18 @@ public sealed class PowerShellCliTemplateTests
     {
         var bindings = FixedDefaults("fancyzones");
         bindings["Unknown"] = Fixed("value");
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings.Remove("Unknown");
         bindings["Command"] = new("parameter", JsonSerializer.SerializeToElement("get-layouts"));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["Command"] = new("unsupported");
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["Command"] = null!;
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         var mixed = FixedDefaults("file-locksmith");
         mixed["Json"] = new("input");
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "files", CliContent: "file-locksmith", CliBindings: mixed)));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "files", CliContent: "file-locksmith", CliBindings: mixed)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliBindings: bindings)));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
@@ -257,12 +257,12 @@ public sealed class PowerShellCliTemplateTests
         var parameter = manifest.Parameters.Single();
         Assert.IsTrue(parameter.IsRequired);
         Assert.IsNull(parameter.Default);
-        Assert.ThrowsException<InvalidDataException>(() => new PythonTransformInput().CreateRequest(manifest));
+        Assert.ThrowsExactly<InvalidDataException>(() => new PythonTransformInput().CreateRequest(manifest));
         var request = new PythonTransformInput { Params = new() { ["Monitor"] = "1" } }.CreateRequest(manifest);
         Assert.AreEqual(1, request["parameters"]!["Monitor"]!.GetValue<int>());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Monitor", "-1")]
     [DataRow("AllMonitors", "\"false\"")]
     [DataRow("Command", "\"unknown\"")]
@@ -270,7 +270,7 @@ public sealed class PowerShellCliTemplateTests
     {
         var bindings = FixedDefaults("fancyzones");
         bindings[name] = new("parameter", UseDefault: true, DefaultValue: JsonSerializer.Deserialize<JsonElement>(json));
-        Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
@@ -279,13 +279,13 @@ public sealed class PowerShellCliTemplateTests
     {
         var bindings = FixedDefaults("fancyzones");
         bindings["Monitor"] = new("fixed", JsonSerializer.SerializeToElement(0), UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(1));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["Monitor"] = new("input", UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(1));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "text", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "text", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["Monitor"] = new("parameter", UseDefault: false, DefaultValue: JsonSerializer.SerializeToElement(0));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["Monitor"] = new("parameter", UseDefault: true);
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
@@ -294,10 +294,10 @@ public sealed class PowerShellCliTemplateTests
     {
         var bindings = FixedDefaults("fancyzones");
         bindings["AllMonitors"] = Fixed("false");
-        Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         bindings["AllMonitors"] = Fixed(false);
         bindings["Command"] = Fixed("not-a-command");
-        Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.ThrowsExactly<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         Assert.IsFalse(Directory.Exists(_root));
     }
 
@@ -411,7 +411,7 @@ public sealed class PowerShellCliTemplateTests
         Assert.AreEqual(0, process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("fancyzones", "none", "text")]
     [DataRow("workspaces", "none", "text")]
     [DataRow("light-switch", "none", "text")]
@@ -433,7 +433,7 @@ public sealed class PowerShellCliTemplateTests
         Assert.IsFalse(PowerShellCliTemplates.All.Any(template => template.Id == id), "Mixed legacy contracts must not be offered for new creation.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("advanced-paste-file-result", false)]
     [DataRow("advanced-paste-file-result", true)]
     [DataRow("advanced-paste-text-file", false)]
@@ -476,7 +476,7 @@ public sealed class PowerShellCliTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("1, 2,1", true)]
     [DataRow("1,,2", false)]
     [DataRow("1,0", false)]
@@ -497,7 +497,7 @@ public sealed class PowerShellCliTemplateTests
         Assert.AreEqual(string.Empty, result.Stdout);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("file-locksmith-query", "files", "text")]
     [DataRow("file-locksmith-wait", "files", "none")]
     public void FileLocksmithBatchesCreateCompatiblePackagesAndNeverTerminateProcesses(string id, string input, string output)
@@ -515,7 +515,7 @@ public sealed class PowerShellCliTemplateTests
     {
         var bindings = FixedDefaults("power-display-profile");
         bindings["ProfileId"] = Fixed(0);
-        Assert.ThrowsException<InvalidDataException>(
+        Assert.ThrowsExactly<InvalidDataException>(
             () => ScriptTemplates.Create(
             _root,
             new("Invalid profile", Output: "none", CliContent: "power-display-profile", CliBindings: bindings)));

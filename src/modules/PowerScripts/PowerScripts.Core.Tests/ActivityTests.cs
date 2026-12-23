@@ -28,7 +28,7 @@ public sealed class ActivityTests
     [DataRow("--source")]
     [DataRow("module\nsecret")]
     public void ClientRejectsMissingOrInvalidConsumerIdentity(string? consumerId) =>
-        Assert.ThrowsException<ArgumentException>(() => new PowerScriptsClient(consumerId!));
+        Assert.ThrowsExactly<ArgumentException>(() => new PowerScriptsClient(consumerId!));
 
     [TestMethod]
     public void RunLifecyclePersistsOnlyBoundedMetadata()
@@ -158,9 +158,9 @@ public sealed class ActivityTests
     {
         Directory.CreateDirectory(Path.Combine(_directory, "activity.json"));
         var store = new ActivityStore(_directory);
-        Assert.ThrowsException<UnauthorizedAccessException>(() => store.List());
-        Assert.ThrowsException<UnauthorizedAccessException>(() => store.Start("id", "Name", "test-harness"));
-        Assert.ThrowsException<UnauthorizedAccessException>(() => store.ClearCompleted());
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => store.List());
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => store.Start("id", "Name", "test-harness"));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => store.ClearCompleted());
         Assert.AreEqual(0, Directory.GetFiles(_directory, "*.tmp").Length);
     }
 
@@ -170,8 +170,8 @@ public sealed class ActivityTests
         var path = Path.Combine(_directory, "activity.json");
         File.WriteAllText(path, "corrupt");
         var store = new ActivityStore(_directory);
-        Assert.ThrowsException<JsonException>(() => store.List());
-        Assert.ThrowsException<JsonException>(() => store.Start("id", "Name", "test-harness"));
+        Assert.ThrowsExactly<JsonException>(() => store.List());
+        Assert.ThrowsExactly<JsonException>(() => store.Start("id", "Name", "test-harness"));
         Assert.AreEqual("corrupt", File.ReadAllText(path));
     }
 

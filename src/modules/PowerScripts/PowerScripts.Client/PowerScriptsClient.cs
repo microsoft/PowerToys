@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -674,76 +673,29 @@ public sealed class PowerScriptsClient : IDisposable
     }
 
     /// <summary>
-    /// Resolves <c>PowerScripts.Host.exe</c>, or null when it cannot be found. Search order matches
-    /// every existing surface: the <c>POWERSCRIPTS_HOST</c> override, next to the calling app, a
-    /// <c>PowerScripts</c> subfolder or sibling, the per-user module directory, then (for in-repo dev builds) a
-    /// walk up to the architecture-matched deployment or host project output.
+    /// Resolves the deployed Host relative to the consuming binary. A missing deployment is
+    /// unavailable; it is never replaced by a user preference or an unrelated build output.
     /// </summary>
     public static string? ResolveHostPath() => ResolveHostPath(AppContext.BaseDirectory);
 
-    internal static string? ResolveHostPath(string baseDirectory) => ResolveHostPath(
-        baseDirectory,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "PowerToys", "PowerScripts"),
-        Environment.GetEnvironmentVariable(PowerScriptsProtocol.HostPathEnvironmentVariable));
-
-    internal static string? ResolveHostPath(string baseDirectory, string moduleDirectory, string? overridePath)
+    internal static string? ResolveHostPath(string baseDirectory)
     {
-        if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
+        var application = new DirectoryInfo(baseDirectory);
+        if (application.Parent is { } parent &&
+            (application.Name.Equals("WinUI3Apps", StringComparison.OrdinalIgnoreCase) || File.Exists(Path.Combine(parent.FullName, "PowerToys.exe"))))
         {
-            return overridePath;
-        }
-
-        // WinUI3Apps may contain a stale private copy from an earlier layout.
-        var runnerDirectory = new DirectoryInfo(baseDirectory).Parent?.FullName;
-        if (runnerDirectory is not null && File.Exists(Path.Combine(runnerDirectory, "PowerToys.exe")))
-        {
-            var deployedHost = Path.Combine(runnerDirectory, "PowerScripts", PowerScriptsProtocol.HostExeName);
+            var deployedHost = Path.Combine(parent.FullName, "PowerScripts", PowerScriptsProtocol.HostExeName);
             if (File.Exists(deployedHost))
             {
                 return deployedHost;
             }
         }
 
-        var candidates = new List<string>
+        string[] candidates =
         {
             Path.Combine(baseDirectory, PowerScriptsProtocol.HostExeName),
             Path.Combine(baseDirectory, "PowerScripts", PowerScriptsProtocol.HostExeName),
-            Path.GetFullPath(Path.Combine(baseDirectory, "..", "PowerScripts", PowerScriptsProtocol.HostExeName)),
-            Path.Combine(moduleDirectory, PowerScriptsProtocol.HostExeName),
         };
-
-        var platform = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "ARM64" : "x64";
-        var dir = new DirectoryInfo(baseDirectory);
-        while (dir is not null)
-        {
-            foreach (var config in new[] { "Debug", "Release" })
-            {
-                candidates.Add(Path.Combine(dir.FullName, platform, config, "PowerScripts", PowerScriptsProtocol.HostExeName));
-                var hostRoot = Path.Combine(dir.FullName, "src", "modules", "PowerScripts", "PowerScripts.Host", "bin");
-                foreach (var hostBin in new[] { Path.Combine(hostRoot, platform, config), Path.Combine(hostRoot, config) })
-                {
-                    if (Directory.Exists(hostBin))
-                    {
-                        try
-                        {
-                            var found = Directory
-                                .EnumerateFiles(hostBin, PowerScriptsProtocol.HostExeName, SearchOption.AllDirectories)
-                                .FirstOrDefault();
-                            if (!string.IsNullOrEmpty(found))
-                            {
-                                candidates.Add(found);
-                            }
-                        }
-                        catch (Exception)
-                        {
-                            // Ignore an unreadable probe directory.
-                        }
-                    }
-                }
-            }
-
-            dir = dir.Parent;
-        }
 
         return candidates.FirstOrDefault(File.Exists);
     }

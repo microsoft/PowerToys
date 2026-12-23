@@ -61,7 +61,7 @@ public class CliActionExecutionTests
         Assert.AreEqual(CliActionProvider.DefaultTimeoutMs, timeout);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, false, false)]
     [DataRow(false, false, false)]
     [DataRow(true, true, true)]
@@ -98,7 +98,7 @@ public class CliActionExecutionTests
         CollectionAssert.AreEqual(originalPolicies, settings.DisabledPolicies);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("fancyzones.get-layouts")]
     [DataRow("fancyzones.get-monitors")]
     public void DesktopIsolationIsReportedBeforeAttemptingToContactFancyZones(string commandId)
@@ -129,7 +129,7 @@ public class CliActionExecutionTests
         Assert.AreEqual(0, settings.DisabledPolicies.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("fancyzones.get-layouts")]
     [DataRow("fancyzones.get-monitors")]
     public void AcceptedDesktopExceptionPreservesTheRemainingSandboxSettings(string commandId)
@@ -185,7 +185,7 @@ public class CliActionExecutionTests
         Assert.IsNull(CliActionProvider.GetUnavailableReason(desktop, AcceptedDirectSettings()));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null, false)]
     [DataRow("false", false)]
     [DataRow("TRUE", true)]
@@ -363,7 +363,7 @@ public class CliActionExecutionTests
         CollectionAssert.AreEqual(new[] { "fixed subcommand", "--filename=@snapshot", "--empty", string.Empty, literal }, start.ArgumentList.ToArray());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("../other.exe")]
     [DataRow("..\\other.exe")]
     [DataRow("C:\\other.exe")]
@@ -377,9 +377,9 @@ public class CliActionExecutionTests
     [TestMethod]
     public void ActionReaderBoundsEntrySizeAndNestingDepth()
     {
-        Assert.ThrowsException<InvalidDataException>(() => CliActionProvider.Parse(new string(' ', CliActionProvider.MaximumActionBytes + 1)));
+        Assert.ThrowsExactly<InvalidDataException>(() => CliActionProvider.Parse(new string(' ', CliActionProvider.MaximumActionBytes + 1)));
         var nested = new string('[', 20) + "0" + new string(']', 20);
-        Assert.ThrowsException<InvalidDataException>(() => CliActionProvider.Parse(nested));
+        Assert.ThrowsExactly<InvalidDataException>(() => CliActionProvider.Parse(nested));
     }
 
     private static MxcSettings AcceptedDirectSettings() => new() { Enabled = false, RiskAccepted = true };

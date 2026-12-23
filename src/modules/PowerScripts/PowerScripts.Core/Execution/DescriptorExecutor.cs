@@ -36,9 +36,9 @@ public static class DescriptorExecutor
         var execute = manifest.Execute
             ?? throw new InvalidOperationException($"Script '{manifest.Id}' has no x-execute recipe.");
 
-        if (execute.Command is not { Count: > 0 } command)
+        if (execute.Command is not { Count: > 0 } command || !ManifestValidator.IsEntryRecipe(command, manifest.Entry))
         {
-            return new ScriptExecutionResult { ExitCode = 2, StdErr = $"Script '{manifest.Id}' declares an empty x-execute.command." };
+            return new ScriptExecutionResult { ExitCode = 2, StdErr = $"Script '{manifest.Id}' must launch its approved entry." };
         }
 
         if (!File.Exists(manifest.EntryFullPath))
@@ -58,11 +58,18 @@ public static class DescriptorExecutor
 
         // Fixed leading arguments from the recipe (command[1..]); a token that names the entry script
         // is resolved to its full path so the launch doesn't depend on the working directory.
-        for (var i = 1; i < command.Count; i++)
+        for (var i = 1; i < command.Count - 1; i++)
         {
-            psi.ArgumentList.Add(ResolveArgToken(command[i], manifest));
+            psi.ArgumentList.Add(command[i]);
         }
 
+        if ((command[0].Equals("powershell", StringComparison.OrdinalIgnoreCase) || command[0].Equals("pwsh", StringComparison.OrdinalIgnoreCase)) &&
+            !command[^2].Equals("-File", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add("-File");
+        }
+
+        psi.ArgumentList.Add(manifest.EntryFullPath);
         var usesJsonStdin = execute.UsesJsonStdin;
         if (!usesJsonStdin)
         {
@@ -126,25 +133,7 @@ public static class DescriptorExecutor
             : "--" + name;
 
     /// <summary>
-    /// Resolves a command token: the entry-script name becomes its absolute path; any other token that
-    /// names an existing file in the script folder is likewise made absolute; everything else is passed
-    /// through unchanged.
-    /// </summary>
-    private static string ResolveArgToken(string token, PowerScriptManifest manifest)
-    {
-        if (string.Equals(token, manifest.Entry, StringComparison.OrdinalIgnoreCase))
-        {
-            return manifest.EntryFullPath;
-        }
-
-        var candidate = Path.Combine(manifest.FolderPath, token);
-        return File.Exists(candidate) ? candidate : token;
-    }
-
-    /// <summary>
-    /// Resolves the interpreter named in <c>command[0]</c>. Well-known logical names (<c>python</c>,
-    /// <c>pwsh</c>) are mapped to an executable actually present on this machine; anything else
-    /// (an absolute path, <c>cmd</c>, <c>wsl</c>, …) is used as-is and resolved via PATH by the OS.
+    /// Resolves a supported interpreter before launch, independently of the script working directory.
     /// </summary>
     private static string ResolveInterpreter(string command)
     {
@@ -152,12 +141,12 @@ public static class DescriptorExecutor
         {
             case "python":
             case "python3":
-                return FirstOnPath("python.exe", "python3.exe", "py.exe") ?? "python.exe";
+                return FirstOnPath("python.exe", "python3.exe", "py.exe") ?? throw new FileNotFoundException("Python interpreter not found.");
             case "pwsh":
             case "powershell":
-                return FirstOnPath("pwsh.exe", "powershell.exe") ?? "powershell.exe";
+                return FirstOnPath("pwsh.exe", "powershell.exe") ?? throw new FileNotFoundException("PowerShell interpreter not found.");
             default:
-                return command;
+                throw new InvalidDataException("Unsupported PowerScripts interpreter.");
         }
     }
 
@@ -171,9 +160,10 @@ public static class DescriptorExecutor
             {
                 try
                 {
-                    if (File.Exists(Path.Combine(directory.Trim(), fileName)))
+                    var candidate = Path.Combine(directory.Trim(), fileName);
+                    if (Path.IsPathFullyQualified(candidate) && File.Exists(candidate))
                     {
-                        return fileName;
+                        return candidate;
                     }
                 }
                 catch (Exception)

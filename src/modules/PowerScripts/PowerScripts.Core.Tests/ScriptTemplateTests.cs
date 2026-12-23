@@ -51,7 +51,7 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void InvalidOrOversizedCustomIconsCreateNoPackage(bool oversized)
@@ -63,7 +63,7 @@ public class ScriptTemplateTests
             var source = Path.Combine(workspace, "source.ico");
             File.WriteAllBytes(source, new byte[oversized ? (1024 * 1024) + 1 : 6]);
             var root = Path.Combine(workspace, "packages");
-            Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", IconSource: source)));
+            Assert.ThrowsExactly<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", IconSource: source)));
             Assert.IsFalse(Directory.Exists(root));
         }
         finally
@@ -76,13 +76,13 @@ public class ScriptTemplateTests
     public void ConflictingOrUnsupportedIconSourcesCreateNoPackage()
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-custom-icon-conflict-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Conflict", IconPreset: "image", IconSource: Path.Combine(Path.GetTempPath(), "source.ico"))));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Relative", IconSource: "source.ico")));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Not an icon", IconSource: Path.Combine(Path.GetTempPath(), "source.png"))));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, new("Conflict", IconPreset: "image", IconSource: Path.Combine(Path.GetTempPath(), "source.ico"))));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, new("Relative", IconSource: "source.ico")));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, new("Not an icon", IconSource: Path.Combine(Path.GetTempPath(), "source.png"))));
         Assert.IsFalse(Directory.Exists(root));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("bolt")]
     [DataRow("text")]
     [DataRow("files")]
@@ -121,7 +121,7 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow("../image")]
     [DataRow("C:\\custom.ico")]
@@ -129,7 +129,7 @@ public class ScriptTemplateTests
     public void InvalidPresetIconsCreateNoFiles(string preset)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-icon-rejected-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Icon package", IconPreset: preset)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, new("Icon package", IconPreset: preset)));
         Assert.IsFalse(Directory.Exists(root));
     }
 
@@ -164,13 +164,13 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("../greeting")]
     [DataRow("missing")]
     public void UnknownTemplateDoesNotCreateAnyFiles(string id)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-rejected-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(id, root));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(id, root));
         Assert.IsFalse(Directory.Exists(root));
     }
 
@@ -201,7 +201,7 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("greeting", "", null)]
     [DataRow("greeting", "   ", null)]
     [DataRow("greeting", "Name\nwith controls", null)]
@@ -213,12 +213,12 @@ public class ScriptTemplateTests
     public void InvalidCustomizationCreatesNoFiles(string id, string name, string? extensions)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-invalid-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(id, root, new(name, FileExtensions: extensions)));
+        Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(id, root, new(name, FileExtensions: extensions)));
         Assert.IsFalse(Directory.Exists(root));
     }
 
-    [DataTestMethod]
-    [DynamicData(nameof(ConfiguredCombinations), DynamicDataSourceType.Method)]
+    [TestMethod]
+    [DynamicData(nameof(ConfiguredCombinations))]
     public void ConfiguredCreationMatchesSelectedContractWithoutPolicyChanges(string runtime, string input, string output)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-configured-" + Guid.NewGuid().ToString("N"));
@@ -290,7 +290,7 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("powershell", 1, 1)]
     [DataRow("python", 1, 1)]
     [DataRow("powershell", 1, 0)]
@@ -336,8 +336,8 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
-    [DynamicData(nameof(ConfiguredCombinations), DynamicDataSourceType.Method)]
+    [TestMethod]
+    [DynamicData(nameof(ConfiguredCombinations))]
     public void GeneratedExamplesExecuteWithUsefulResults(string runtime, string input, string output)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-execution-" + Guid.NewGuid().ToString("N"));
@@ -454,7 +454,7 @@ public class ScriptTemplateTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("powershell", "image")]
     [DataRow("powershell", "audio")]
     [DataRow("python", "image")]
@@ -594,7 +594,7 @@ public class ScriptTemplateTests
         Assert.IsTrue(samples.All(sample => Math.Abs(sample) <= 3276), "Keep demonstration audio at a low amplitude.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("missing", "none", "text", null, 1, 0)]
     [DataRow("powershell", "html", "text", null, 1, 0)]
     [DataRow("python", "none", "video", null, 1, 0)]
@@ -608,7 +608,7 @@ public class ScriptTemplateTests
     public void InvalidConfiguredContractCreatesNothing(string runtime, string input, string output, string? extensions, int minimum, int maximum)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-configured-invalid-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             root,
             new ScriptTemplateOptions("My script", FileExtensions: extensions, Runtime: runtime, Input: input, Output: output, MinFiles: minimum, MaxFiles: maximum)));
@@ -647,7 +647,7 @@ public class ScriptTemplateTests
     public void UnsafeCliParameterNamesNeverPublishPackages(string name)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-template-parameter-invalid-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsException<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentException>(
             () => ScriptTemplates.Create(
             root,
             new("Invalid", CliContent: "fancyzones", Parameters: new[] { new ScriptTemplateParameter(name, new() { Type = "string" }) })));
@@ -667,7 +667,7 @@ public class ScriptTemplateTests
         if (failure == "duplicate")
         {
             parameters.Add(new("MODE", new() { Type = "string" }));
-            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
+            Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
         }
         else
         {
@@ -688,7 +688,7 @@ public class ScriptTemplateTests
                 schema.Maximum = 1;
             }
 
-            Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
+            Assert.ThrowsExactly<InvalidDataException>(() => ScriptTemplates.Create(root, new("Invalid", CliContent: "fancyzones", Parameters: parameters)));
         }
 
         Assert.IsFalse(Directory.Exists(root));
@@ -704,11 +704,11 @@ public class ScriptTemplateTests
         var options = new ScriptTemplateOptions("Example", Parameters: [new("count", new() { Type = "integer" })]);
         if (id is null)
         {
-            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(root, options));
+            Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(root, options));
         }
         else
         {
-            Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(id, root, options));
+            Assert.ThrowsExactly<ArgumentException>(() => ScriptTemplates.Create(id, root, options));
         }
 
         Assert.IsFalse(Directory.Exists(root));

@@ -35,7 +35,7 @@ VPN/desktop access; guest root is not Windows administrator.
 
 If incompatible, explain alternatives. Do not change settings or invent metadata
 overrides. Advanced `x-execute` recipes do not select built-in Python environments;
-explicit `wsl.exe` recipes are refused with MXC enabled.
+they invoke only the descriptor's own entry with a supported Python or PowerShell interpreter.
 
 ## Approved PowerToys CLI recipes
 

@@ -34,7 +34,7 @@ public sealed class CliCatalogueTests
         Assert.IsFalse(wire.TryGetProperty("commandSynopsis", out _), "Documentation internals must not alter discovery's wire contract.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("duplicate-module")]
     [DataRow("duplicate-recipe")]
     [DataRow("missing-documentation")]
@@ -43,7 +43,7 @@ public sealed class CliCatalogueTests
     public void InvalidDefinitionsFailBeforeEnteringTheCatalogue(string problem)
     {
         var module = new ExampleCliModule(problem);
-        Assert.ThrowsException<InvalidOperationException>(
+        Assert.ThrowsExactly<InvalidOperationException>(
             () => PowerShellCliTemplates.CreateCatalogue(
             problem == "duplicate-module" ? [module, module] : [module]));
     }
@@ -96,8 +96,8 @@ public sealed class CliCatalogueTests
         Assert.AreEqual(0, process.ExitCode, stderr.GetAwaiter().GetResult());
         var actual = JsonSerializer.Deserialize<string[]>(stdout.GetAwaiter().GetResult())!;
         CollectionAssert.AreEqual((string[])["inspect", "--label", value, "--count", "7", "--json", "--", @"C:\fixtures\one file.txt", @"C:\fixtures\two.txt"], actual);
-        Assert.ThrowsException<ArgumentException>(() => CliArgument.Switch("--bad", Text("Bad", "Not boolean.")));
-        Assert.ThrowsException<ArgumentException>(() => CliArgument.Option("--bad", Flag("Bad", "Not a value option.")));
+        Assert.ThrowsExactly<ArgumentException>(() => CliArgument.Switch("--bad", Text("Bad", "Not boolean.")));
+        Assert.ThrowsExactly<ArgumentException>(() => CliArgument.Option("--bad", Flag("Bad", "Not a value option.")));
     }
 
     private sealed class ExampleCliModule(string? problem = null) : PowerShellCliModule

@@ -141,7 +141,7 @@ public sealed class BuiltinCliCatalogTests
         Assert.AreEqual("file", parsed.Bindings[^1].Parameter);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("unknown-root")]
     [DataRow("version")]
     [DataRow("empty")]
@@ -271,25 +271,25 @@ public sealed class BuiltinCliCatalogTests
             default: Assert.Fail($"Unknown mutation '{mutation}'."); break;
         }
 
-        Assert.ThrowsException<InvalidDataException>(() => BuiltinCliCatalog.Parse(root.ToJsonString()), mutation);
+        Assert.ThrowsExactly<InvalidDataException>(() => BuiltinCliCatalog.Parse(root.ToJsonString()), mutation);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("{}")]
     [DataRow("[]")]
     [DataRow("{\"schemaVersion\":1,\"commands\":[]}")]
     [DataRow("{\"schemaVersion\":2,\"schemaVersion\":2,\"modules\":[]}")]
     public void InvalidRootStructureIsRejected(string json) =>
-        Assert.ThrowsException<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
+        Assert.ThrowsExactly<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
 
     [TestMethod]
     public void NestedDuplicateMembersAndOversizedCataloguesAreRejected()
     {
         var json = Catalog().ToJsonString().Replace("\"kind\":\"switch\"", "\"kind\":\"switch\",\"kind\":\"option\"", StringComparison.Ordinal);
-        Assert.ThrowsException<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
+        Assert.ThrowsExactly<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
         json = Catalog().ToJsonString().Replace("\"control\":\"choice\"", "\"control\":\"choice\",\"control\":\"choice\"", StringComparison.Ordinal);
-        Assert.ThrowsException<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
-        Assert.ThrowsException<InvalidDataException>(() => BuiltinCliCatalog.Parse(new string(' ', BuiltinCliCatalog.MaximumCatalogBytes + 1)));
+        Assert.ThrowsExactly<InvalidDataException>(() => BuiltinCliCatalog.Parse(json));
+        Assert.ThrowsExactly<InvalidDataException>(() => BuiltinCliCatalog.Parse(new string(' ', BuiltinCliCatalog.MaximumCatalogBytes + 1)));
     }
 
     private static JsonObject Module(JsonObject root) => root["modules"]![0]!.AsObject();

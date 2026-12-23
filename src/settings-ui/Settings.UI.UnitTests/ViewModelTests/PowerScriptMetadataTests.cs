@@ -159,7 +159,7 @@ public class PowerScriptMetadataTests
         Assert.AreEqual("PowerScripts_DetailsYes", rows["Result0_Required"].Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"C:\scripts\my project\script.ps1")]
     [DataRow(@"C:\scripts\my project\script.py")]
     [DataRow(@"C:\scripts\my project\script.cmd")]
@@ -180,6 +180,6 @@ public class PowerScriptMetadataTests
         Assert.AreEqual(path, start.FileName);
         Assert.AreEqual("edit", start.Verb);
         Assert.IsTrue(start.UseShellExecute);
-        Assert.ThrowsException<System.ArgumentException>(() => PowerScriptFileEditor.CreateStartInfo(@"C:\scripts\script.py", isMetadata: true));
+        Assert.ThrowsExactly<System.ArgumentException>(() => PowerScriptFileEditor.CreateStartInfo(@"C:\scripts\script.py", isMetadata: true));
     }
 }

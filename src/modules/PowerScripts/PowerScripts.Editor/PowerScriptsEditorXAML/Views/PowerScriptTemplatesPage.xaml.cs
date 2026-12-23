@@ -531,6 +531,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
         ReplaceRows(Places, available);
         ReplaceRows(UnavailablePlaces, unavailable);
         PlacesEmpty.Visibility = BoolToVisibility(Places.Count == 0);
+        PlacesEmptyDescription.Text = PowerScriptsViewModel.GetEmptyPlacesDescription(_input, _output);
         UnavailableExpander.Visibility = BoolToVisibility(UnavailablePlaces.Count > 0);
     }
 
@@ -567,9 +568,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
     private void UpdateCreates()
     {
-        var name = ProjectNameTextBox.Text.Trim();
-        var slug = new string(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-        CreatesPath.Text = ViewModel.ScriptsFolder is string root ? Path.Combine(root, slug.Length == 0 ? "untitled-script" : slug) : string.Empty;
+        CreatesPath.Text = ViewModel.ScriptsFolder is string root ? Format("PowerScripts_NewScript_ParentFolder", root) : string.Empty;
 
         var entry = !IsCliContent && _runtime == "python" ? "script.py" : "script.ps1";
         var files = new List<string> { entry, entry + ".tool.json", "README.md" };

@@ -45,11 +45,11 @@ public class PowerScriptCliArgumentTests
     [TestMethod]
     public void CliModulesRejectMissingOrConflictingMetadataInsteadOfPublishingBlankChoices()
     {
-        Assert.ThrowsException<ArgumentException>(() => PowerScriptCliModule.FromTemplates(new[]
+        Assert.ThrowsExactly<ArgumentException>(() => PowerScriptCliModule.FromTemplates(new[]
         {
             new PowerScriptOperationTemplate { Id = "query", Group = "Module" },
         }));
-        Assert.ThrowsException<ArgumentException>(() => PowerScriptCliModule.FromTemplates(new[]
+        Assert.ThrowsExactly<ArgumentException>(() => PowerScriptCliModule.FromTemplates(new[]
         {
             new PowerScriptOperationTemplate { Id = "query", ModuleId = "module", Group = "Module" },
             new PowerScriptOperationTemplate { Id = "change", ModuleId = "module", Group = "Different module" },
@@ -135,7 +135,7 @@ public class PowerScriptCliArgumentTests
         Assert.AreEqual("provided", argument.ToBinding()["value"].GetValue<string>());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("""{"type":"string"}""", true)]
     [DataRow("""{"type":"string","format":"file-path"}""", false)]
     [DataRow("""{"type":"integer","minimum":0}""", false)]
@@ -148,7 +148,7 @@ public class PowerScriptCliArgumentTests
             },
             useInput: false);
         Assert.IsFalse(argument.TryValidateForCreate(out _));
-        Assert.ThrowsException<ArgumentException>(() => argument.ToBinding());
+        Assert.ThrowsExactly<ArgumentException>(() => argument.ToBinding());
     }
 
     [TestMethod]
@@ -196,7 +196,7 @@ public class PowerScriptCliArgumentTests
             ["x-ui"] = new JsonObject { ["control"] = "choice", ["trueLabel"] = trueLabel, ["falseLabel"] = falseLabel },
         };
 
-        Assert.ThrowsException<ArgumentException>(() => new PowerScriptOperationParameter(
+        Assert.ThrowsExactly<ArgumentException>(() => _ = new PowerScriptOperationParameter(
             new PowerScriptOperationTemplateParameter { Name = "json", Schema = schema }));
     }
 

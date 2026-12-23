@@ -72,7 +72,7 @@ public class SandboxAccessTests
     {
         var access = new SandboxAccessSettings();
         access.Filesystem.ReadWritePaths.Add(Path.Combine(_root, name));
-        Assert.ThrowsException<InvalidDataException>(() => Configuration(access));
+        Assert.ThrowsExactly<InvalidDataException>(() => Configuration(access));
     }
 
     [TestMethod]
@@ -93,11 +93,11 @@ public class SandboxAccessTests
     {
         var access = new SandboxAccessSettings();
         access.Filesystem.BlockedPaths.Add(Path.Combine(_root, "scripts"));
-        Assert.ThrowsException<InvalidDataException>(() => Configuration(access));
+        Assert.ThrowsExactly<InvalidDataException>(() => Configuration(access));
         access.Filesystem.BlockedPaths.Clear();
         access.Filesystem.WriteBlockedPaths.Add(Path.Combine(_root, "data"));
         access.Filesystem.ReadWritePaths.Add(Path.Combine(_root, "data"));
-        Assert.ThrowsException<InvalidDataException>(() => Configuration(access));
+        Assert.ThrowsExactly<InvalidDataException>(() => Configuration(access));
     }
 
     [TestMethod]
@@ -122,7 +122,7 @@ public class SandboxAccessTests
                 break;
         }
 
-        Assert.ThrowsException<InvalidDataException>(() => MxcProcessRunner.ValidateAccessSettings(access, scripts));
+        Assert.ThrowsExactly<InvalidDataException>(() => MxcProcessRunner.ValidateAccessSettings(access, scripts));
     }
 
     [TestMethod]
@@ -144,7 +144,7 @@ public class SandboxAccessTests
     [DataRow(@"C:\data\file.txt:stream")]
     [DataRow(@"C:\data\*")]
     public void Unsafe_Path_Forms_Are_Refused(string path) =>
-        Assert.ThrowsException<InvalidDataException>(() => SandboxAccessPolicy.NormalizePath(path));
+        Assert.ThrowsExactly<InvalidDataException>(() => SandboxAccessPolicy.NormalizePath(path));
 
     [TestMethod]
     public void Path_And_Registry_Scopes_Are_Boundary_Safe()
@@ -153,7 +153,7 @@ public class SandboxAccessTests
         Assert.IsFalse(SandboxAccessPolicy.IsSameOrChild(@"C:\database", @"C:\data"));
         Assert.IsTrue(SandboxAccessPolicy.MatchesRegistryKey(@"HKCU:\Software\Example\Options", RegistryScope));
         Assert.IsFalse(SandboxAccessPolicy.MatchesRegistryKey(@"HKCU\Software\ExampleOther", RegistryScope));
-        Assert.ThrowsException<InvalidDataException>(() => SandboxAccessPolicy.NormalizeRegistryKey(@"HKCU\Software"));
+        Assert.ThrowsExactly<InvalidDataException>(() => SandboxAccessPolicy.NormalizeRegistryKey(@"HKCU\Software"));
     }
 
     [TestMethod]
@@ -176,7 +176,7 @@ public class SandboxAccessTests
     {
         var access = new SandboxAccessSettings();
         access.Filesystem.ReadWritePaths.Add(@"C:\");
-        Assert.ThrowsException<InvalidDataException>(() => SandboxAccessPolicy.Validate(access));
+        Assert.ThrowsExactly<InvalidDataException>(() => SandboxAccessPolicy.Validate(access));
     }
 
     [TestMethod]
@@ -217,11 +217,11 @@ public class SandboxAccessTests
         var invocation = HostActionInvocation.Create(Manifest())!;
         var request = JsonSerializer.Serialize(new { protocolVersion = 1, token = invocation.Token, action = "notify", data = new { title = "Done", message = "Test" } });
         invocation.ValidateRequest(request);
-        Assert.ThrowsException<InvalidDataException>(() => invocation.ValidateRequest(request));
+        Assert.ThrowsExactly<InvalidDataException>(() => invocation.ValidateRequest(request));
         var other = HostActionInvocation.Create(Manifest())!;
-        Assert.ThrowsException<InvalidDataException>(() => other.ValidateRequest(request));
+        Assert.ThrowsExactly<InvalidDataException>(() => other.ValidateRequest(request));
         var wrongAction = HostActionInvocation.Create(Manifest())!;
-        Assert.ThrowsException<InvalidDataException>(() => wrongAction.ValidateRequest(
+        Assert.ThrowsExactly<InvalidDataException>(() => wrongAction.ValidateRequest(
             JsonSerializer.Serialize(new { protocolVersion = 1, token = wrongAction.Token, action = "show-dialog", data = new { title = "Done", message = "Test" } })));
     }
 
@@ -269,13 +269,13 @@ public class SandboxAccessTests
     {
         var access = new SandboxAccessSettings();
         using var request = JsonDocument.Parse("""{"action":"notify","data":{"title":"Done","message":"Test"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(request.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(request.RootElement, access, _root));
         access.Desktop.AllowNotifications = true;
         HostActionPolicy.Authorize(request.RootElement, access, _root);
         using var duplicate = JsonDocument.Parse("""{"action":"notify","data":{"title":"Done","message":"Test","message":"Other"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(duplicate.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(duplicate.RootElement, access, _root));
         using var extra = JsonDocument.Parse("""{"action":"notify","data":{"title":"Done","message":"Test","executable":"cmd.exe"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(extra.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(extra.RootElement, access, _root));
     }
 
     [TestMethod]
@@ -284,15 +284,15 @@ public class SandboxAccessTests
         var access = new SandboxAccessSettings();
         access.Desktop.RegistryReadKeys.Add(@"HKCU\Software\Example");
         using var read = JsonDocument.Parse("""{"action":"registry-read","data":{"key":"HKCU\\Software\\Example","name":"Option"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(read.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(read.RootElement, access, _root));
         access.Desktop.AllowRegistryAccess = true;
         HostActionPolicy.Authorize(read.RootElement, access, _root);
         using var write = JsonDocument.Parse("""{"action":"registry-write","data":{"key":"HKCU\\Software\\Example","name":"Option","kind":"dword","value":1}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(write.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(write.RootElement, access, _root));
         access.Desktop.RegistryWriteKeys.Add(@"HKCU\Software\Example");
         HostActionPolicy.Authorize(write.RootElement, access, _root);
         using var outside = JsonDocument.Parse("""{"action":"registry-write","data":{"key":"HKCU\\Software\\ExampleOther","name":"Option","kind":"string","value":"data"}}""");
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(outside.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(outside.RootElement, access, _root));
     }
 
     [TestMethod]
@@ -303,13 +303,13 @@ public class SandboxAccessTests
         access.Desktop.AllowedApplications.Add(application);
         access.Desktop.AllowedUrlHosts.Add("example.com");
         using var valid = JsonDocument.Parse(JsonSerializer.Serialize(new { action = "open-url", data = new { application, url = "https://example.com/test" } }));
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(valid.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(valid.RootElement, access, _root));
         access.Desktop.AllowApplicationLaunch = true;
         HostActionPolicy.Authorize(valid.RootElement, access, _root);
         using var otherHost = JsonDocument.Parse(JsonSerializer.Serialize(new { action = "open-url", data = new { application, url = "https://example.com.evil.test/" } }));
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(otherHost.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(otherHost.RootElement, access, _root));
         using var command = JsonDocument.Parse(JsonSerializer.Serialize(new { action = "launch-application", data = new { application, arguments = "-command Remove-Item" } }));
-        Assert.ThrowsException<InvalidDataException>(() => HostActionPolicy.Authorize(command.RootElement, access, _root));
+        Assert.ThrowsExactly<InvalidDataException>(() => HostActionPolicy.Authorize(command.RootElement, access, _root));
     }
 
     private PowerScriptManifest Manifest() => new()

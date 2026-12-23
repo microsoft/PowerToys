@@ -38,9 +38,6 @@ public static class PowerScriptsProtocol
     /// <summary>The host executable file name.</summary>
     public const string HostExeName = "PowerScripts.Host.exe";
 
-    /// <summary>Environment variable that points directly at the host executable (used in dev builds).</summary>
-    public const string HostPathEnvironmentVariable = "POWERSCRIPTS_HOST";
-
     /// <summary>Environment variable that overrides the scripts root the host scans.</summary>
     public const string RootEnvironmentVariable = "POWERSCRIPTS_ROOT";
 
