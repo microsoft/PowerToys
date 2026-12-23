@@ -81,6 +81,7 @@ namespace PowerScripts.UI.ViewModels
         {
             bool Added(IEnumerable<string> next, IEnumerable<string> previous) =>
                 next.Except(previous, StringComparer.OrdinalIgnoreCase).Any();
+            bool Removed(IEnumerable<string> next, IEnumerable<string> previous) => Added(previous, next);
             return (proposed.Desktop.AllowWindowInteraction && !current.Desktop.AllowWindowInteraction) ||
                 (proposed.Desktop.AllowInputSimulation && !current.Desktop.AllowInputSimulation) ||
                 (proposed.Desktop.AllowNotifications && !current.Desktop.AllowNotifications) ||
@@ -89,6 +90,8 @@ namespace PowerScripts.UI.ViewModels
                 (proposed.Desktop.AllowRegistryAccess && !current.Desktop.AllowRegistryAccess) ||
                 Added(proposed.Filesystem.ReadOnlyPaths, current.Filesystem.ReadOnlyPaths) ||
                 Added(proposed.Filesystem.ReadWritePaths, current.Filesystem.ReadWritePaths) ||
+                Removed(proposed.Filesystem.BlockedPaths, current.Filesystem.BlockedPaths) ||
+                Removed(proposed.Filesystem.WriteBlockedPaths, current.Filesystem.WriteBlockedPaths) ||
                 Added(proposed.Desktop.AllowedApplications, current.Desktop.AllowedApplications) ||
                 Added(proposed.Desktop.AllowedFilePaths, current.Desktop.AllowedFilePaths) ||
                 Added(proposed.Desktop.AllowedUrlHosts, current.Desktop.AllowedUrlHosts) ||

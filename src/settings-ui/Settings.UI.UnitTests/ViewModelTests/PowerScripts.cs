@@ -528,6 +528,21 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void RemovingAFileBlockRequiresConfirmationEvenWhenTheGrantIsUnchanged(bool writeOnly)
+        {
+            var current = new SandboxAccessSettings();
+            current.Filesystem.ReadWritePaths.Add(@"C:\documents");
+            var restricted = current.Clone();
+            var blocks = writeOnly ? restricted.Filesystem.WriteBlockedPaths : restricted.Filesystem.BlockedPaths;
+            blocks.Add(@"C:\documents\private");
+
+            Assert.IsFalse(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(restricted, current));
+            Assert.IsTrue(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(current, restricted));
+        }
+
+        [TestMethod]
         public void AdvancedAccessLoadsUnacceptedGrantsRestrictivelyAndKeepsBlocks()
         {
             var saved = new SandboxAccessSettings();
