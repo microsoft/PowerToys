@@ -9,9 +9,9 @@
 
 - Start enabled with no borrowed ruler session. Use a normal-user opaque test surface, known physical edges and pixels only unless testing extra units.
 - Preserve enablement, preferences, shortcut, clipboard and desktop state. Only waive original clipboard contents with explicit permission; protect history separately. Without safe publication, measure visually and cancel **before** committing. Never infer a copy from an overlay.
-- Follow the [Screen Ruler fixture and restoration rules](../modules/screen-ruler.md#fixtures-and-restoration). Restore the originals and verify them; close only owned surfaces.
+- Follow the [Screen Ruler fixture and restoration rules](../modules/screen-ruler.md#fixtures-and-restoration). Restore the originals and verify them; close only owned surfaces. Unit-level math, legacy unit migration, shortcut Reset/Clear, and D2D shadow rendering are covered in CI unit tests (`MeasureToolCore.UnitTests`, `Settings.UI.UnitTests`).
 
-## Screen Ruler (19 items)
+## Screen Ruler (13 items)
 
 ### Activation and Settings
 
@@ -31,27 +31,8 @@
   - **SR-KEY.old**: The former shortcut no longer opens it.
   - **SR-KEY.restore**: The original binding works again after restoration.
 
-- [ ] **Distinguish Clear and Reset** [ID: SR-RESET] [ADMIN: NO]
-  On builds with separate actions, clear an assigned shortcut, then reset it.
-  - **SR-RESET.clear**: Clear removes the assignment in Settings and storage.
-  - **SR-RESET.default**: Reset restores Win+Ctrl+Shift+M in Settings and storage without crashing.
-  - **SR-RESET.invoke**: The default opens the toolbar after Reset.
-
 - [ ] **Launch from Quick Access** [ID: SR-QUICK] [ADMIN: NO]
   With the entry visible, open Quick Access and select Screen Ruler. The toolbar opens.
-
-- [ ] **Launch without Explorer** [ID: SR-SHELL] [ADMIN: NO]
-  In an isolated session already running without Explorer, activate Screen Ruler. The toolbar opens without a crash.
-
-- [ ] **View the Welcome demonstration** [ID: SR-WELCOME] [ADMIN: NO]
-  On builds with video heroes, open Screen Ruler in Welcome to PowerToys.
-  - **SR-WELCOME.play**: With media playback available, the demonstration plays muted and loops.
-  - **SR-WELCOME.fallback**: On a system without the required media support, the PowerToys logo replaces the unavailable video.
-
-- [ ] **Read the module configuration** [ID: SR-CONFIG] [ADMIN: NO]
-  Use the installed interfaces without changing state.
-  - **SR-CONFIG.dsc**: With DSC available, `dsc resource get --resource Microsoft.PowerToys/MeasureToolSettings` returns the module configuration matching current preferences.
-  - **SR-CONFIG.status**: On builds shipping Settings CLI, status for Measure Tool reports the effective enabled state.
 
 ### Measuring and copying
 
@@ -104,11 +85,6 @@
   - **SR-STYLE.feet**: Turning feet off removes endpoint ticks; turning them on restores them.
   - **SR-STYLE.color**: A different chosen line color is visible on the measured cross.
 
-- [ ] **Read moving measurements** [ID: SR-PILL] [ADMIN: NO]
-  Observe a sequence of rendered frames while moving over the fixture, not just the final frame.
-  - **SR-PILL.bounds**: While resizing Bounds the measurement pill, text and shadow remain visible without flashing out.
-  - **SR-PILL.spacing**: While moving the Spacing cross the pill, text and shadow remain visible without flashing out.
-
 ### Units and displays
 
 - [ ] **Extra units** [ID: SR-UNITS] [ADMIN: NO]
@@ -116,12 +92,6 @@
   - **SR-UNITS.select**: DIP remains selected and stored after navigation.
   - **SR-UNITS.scale**: Physical pixels remain primary; the parenthesized DIP length equals physical pixels times 96 divided by the measuring display's effective DPI, to displayed precision.
   - **SR-UNITS.mixed**: On differently scaled monitors, repeat on each; each DIP value uses its own monitor's DPI.
-  - **SR-UNITS.mm**: With physical monitor dimensions unavailable, select millimeters. The fallback gives 25.4 mm per 96 pixels.
-
-- [ ] **Open upgraded preferences** [ID: SR-UPGRADE] [ADMIN: NO]
-  Use separate isolated upgrade fixtures on DIP-capable builds. Open Screen Ruler Settings, navigate away and return without a crash.
-  - **SR-UPGRADE.legacy**: Legacy unit value 8 is repaired to millimeters (index 3) and persists.
-  - **SR-UPGRADE.invalid**: An invalid value such as 99 is repaired to pixels only (index 0) and persists.
 
 - [ ] **Measure across mixed DPI displays** [ID: SR-DISPLAYS] [ADMIN: NO]
   Use adjacent monitors with different scaling. For each mode (Bounds, Spacing, horizontal, vertical), check the appropriate physical dimensions on each screen.

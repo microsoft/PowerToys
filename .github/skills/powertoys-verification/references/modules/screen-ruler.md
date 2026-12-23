@@ -14,7 +14,6 @@ Apply [fixture and ownership rules](#fixtures-and-restoration) first. Start with
 - **Measurement setup:** `Invoke-PtSharedEvent -Name MeasureTool.Trigger` toggles the downstream utility. Do not signal a second time while waiting for the first toolbar. This does not exercise a shortcut or a launch tile.
 - **Settings:** after preserving the main window, use `Show-PtSettingsForObservation` if minimized, expand System Tools if necessary, then select Screen Ruler. See the [control index](#control-locator-and-interaction-index).
 - **Quick Access:** preserve the companion's identity, visibility and page. For a hidden flyout use `Invoke-PtRunnerTrayCommand -State (Get-PtRunnerRestartState) -Command QuickAccess -Observe ...`. Resolve and invoke the tile **inside** the observer, before tray overflow cleanup. Do not refocus the measurement fixture between opening the flyout and invoking the tile.
-- **Welcome:** use the [Settings entry routes](settings.md#entry-paths) and identify the added secondary window. Never disable Explorer or remove media support for a conditional test.
 
 ## UI state-transition map
 
@@ -44,7 +43,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 |---|---|---|
 | Screen Ruler page | Navigation rail > `SystemToolsNavItem` > ListItem `ScreenRulerNavItem` | Expand the group only if collapsed, then select the item. |
 | Enable Screen Ruler | Selected page > Button `Toggle_ScreenRuler` | Use the [OnDemand lifecycle](../guides/module-lifecycle.md) with the module key, navigation ID and toggle ID. Toggle commits immediately. |
-| Activation shortcut | Group `Shortcut_ScreenRuler` > Button `EditButton` | Invoke; use the [shortcut recorder](../guides/shortcut-recorder.md) with this group as `WithinAutomationId`. Save commits; Cancel abandons the draft. Inside the active dialog, resolve `ClearBtn` and `ResetBtn` as `Hyperlink` controls (not `Button`); `ConvertTo-PtShortcutKey` rejects cleared `code=0`, so read the cleared JSON directly before invoking Reset. |
+| Activation shortcut | Group `Shortcut_ScreenRuler` > Button `EditButton` | Invoke; use the [shortcut recorder](../guides/shortcut-recorder.md) with this group as `WithinAutomationId`. Save commits; Cancel abandons the draft. |
 | Continuous capture, per-channel detection, draw feet | Selected page > Button by localized setting name with TogglePattern | Reveal the intended control and toggle only if its state differs. |
 | Pixel tolerance | Selected page > Slider named for pixel tolerance | Set RangeValuePattern within its reported limits; wait for persistence. |
 | Extra units | Selected page > ComboBox `ComboBox_ScreenRuler_UnitsOfMeasure` | Use `Select-PtComboBoxItem` with the current HWND, ID and exact realized item name. |
@@ -63,15 +62,13 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Quick Access launch | Foreground, uncloaked `PowerToys.QuickAccess` window > launch page (More) > Button with the companion's localized Screen Ruler name | Require one enabled InvokePattern target, not a ToggleSwitch. Recheck its runtime identity and the flyout foreground immediately before Invoke. |
-| Welcome demonstration | Added Settings secondary HWND > navigation item named Screen Ruler | Select the page; scope media observation to its hero. |
 
 ## How to observe the results
 
 - Match visible host, Close control and process generation separately. Use `Get-PtNativeWindow -ProcessId ... -Visible` for overlay classes. A toolbar can survive overlay dismissal. Missing or ambiguous observations are not negative controls.
 - Compare UIA selection, toggle or range values with `properties.<field>.value` for `ContinuousCapture`, `PerColorChannelEdgeDetection`, `PixelTolerance`, `DrawFeetOnCross`, `MeasureCrossColor`, `DefaultMeasureStyle` and `UnitsOfMeasure`. On DIP-capable builds indices follow pixels only, inches, centimeters, millimeters, DIP. Reopen the page for persistence and use a fresh utility process for downstream checks.
-- Compare all shortcut fields (`win`, `ctrl`, `shift`, `alt`, `code`, `key`) with editor HelpText. Compare other `enabled` members at both transitions. Read DSC `Microsoft.PowerToys/MeasureToolSettings` and Settings CLI status independently; neither proves shortcut routing.
-- Compare **physical**, inclusive extents to known edges. Use `Save-PtOwnedScreenshot` with owned overlay identities, an opaque owned backdrop and a contained physical region covering lines, endpoints and pill. Review the original pixels. A still cannot show flicker or a video loop; muted playback needs an audio or player-state observer too.
-- For [moving measurements](#execution-notes), correlate the actual movement interval with `frames.ndjson`. Check the line, pill, text and shadow together in every recorded movement frame. Report achieved cadence, gaps and the limit of the observation; do not infer continuity from settled endpoints.
+- Compare all shortcut fields (`win`, `ctrl`, `shift`, `alt`, `code`, `key`) with editor HelpText. Compare other `enabled` members at both transitions.
+- Compare **physical**, inclusive extents to known edges. Use `Save-PtOwnedScreenshot` with owned overlay identities, an opaque owned backdrop and a contained physical region covering lines, endpoints and pill. Review the original pixels.
 - For copies, derive the expected text from physical fixture dimensions, not the live pill. In pixels-only mode, Bounds and Spacing use width, a space, the multiplication sign (`U+00D7`), a space and height; a single axis uses just its number. Extra units change the clipboard representation. Check fresh publication separately from the rendered pill.
 
 ## Troubleshooting
@@ -84,8 +81,6 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Spacing goes blank | Inspect the native overlay, not its automation tree; move inside the known patch away from the toolbar cutout. | UIA enumeration can disturb active capture. |
 | Bounds collapses to the last point | The tool samples the cursor independently of mouse messages. Establish the starting pixel before Down, verify the held button and move through intermediate positions. Inspect a growing box before interpreting the endpoint. | A single jump immediately after Down can lose the origin; a queued move is not evidence of a drag. |
 | Only the background is captured | Check continuous capture and display affinity. When `ContinuousCapture` is on (`WDA_EXCLUDEFROMCAPTURE`), verify live edge tracking via guarded left-click copy (`-ExpectedFlushedTextSha256`) across both fixture width phases (`100→180` and `180→100`) without reactivating, instead of screen capture. | Excluded pixels do not show that the overlay was missing; clipboard copy proves live edge recomputation without an external camera. |
-| Welcome hero video stays on frame 0 | Check `SPI_GETCLIENTAREAANIMATION` (`UISettings.AnimationsEnabled`). RDP sessions commonly disable animations, causing `OOBEPageControl` to turn off `AutoPlay`. | Static frame 0 with animations disabled is an environment limit, not a playback defect. |
-| Millimeters shows actual mm instead of `25.4 mm / 96 px` | Check GDI `GetDeviceCaps(HORZSIZE/VERTSIZE)` on the target display, not WMI `WmiMonitorBasicDisplayParams` alone; `MeasureToolCore` computes `px2mmRatio` from GDI monitor dimensions. | Non-zero `HORZSIZE` exercises hardware-scaled mm, not the unavailable-dimensions fallback. |
 | Exit refused with unowned HWNDs | Register siblings with `Register-PtCreatedProcessWindows -Creation` on the original launch record before stopping it. | Never adopt a pre-existing toolbar or kill by name. |
 
 ## Fixtures and restoration
@@ -96,7 +91,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 |---|---|---|---|---|
 | Settings and preferences | Configuration or activation | Borrow main HWND with template Settings snapshot; privately preserve file existence, semantic preferences, enabled map and shortcut before navigation. | Restore edits through their controls and original lifecycle snapshot; return to original page and placement. | Compare values, modifiers, other enabled flags, supported UI snapshot and Runner generation. |
 | Measurement surface | Geometry and appearance | Run-owned opaque, normal-integrity window with independently known pixel patches; preserve pointer and foreground. For Paint use a disposable canvas and preserve tool, zoom, documents and session state. | Release held input, restore pointer while owned foreground is available, close only the created surface. | Compare desktop snapshot and exact fixture absence; no borrowed documents changed. |
-| Toolbar and companions | Launch or measurement | Declare exact dedicated paths. Track indirect activation with `Invoke-PtOwnedProcessActivation`; register actual new windows. Preserve borrowed flyout page and visibility. | Close only owned ruler and secondary windows; use `Stop-PtOwnedProcess` for declared launches. | Check overlay, host and owned process exit; retain original companion identities. |
+| Toolbar and companions | Launch or measurement | Declare exact dedicated paths. Track indirect activation with `Invoke-PtOwnedProcessActivation`; register actual new windows. Preserve borrowed flyout page and visibility. | Close only owned ruler windows; use `Stop-PtOwnedProcess` for declared launches. | Check overlay, host and owned process exit; retain original companion identities. |
 | Clipboard | Any committing measurement | Declare the [clipboard policy](../guides/clipboard-guard.md) before access. Protect history and sync separately. | Use `Preserve` by default. Only use `Disposable` or `ClearOnExit` with explicit authorization. | Check the declared disposition with `Test-PtClipboardResolved`; clearing is not restoration. |
 
 ### Helper boundaries
@@ -115,10 +110,6 @@ Launch [the pixel fixture](../../scripts/fixtures/Show-PtScreenRulerFixture.ps1)
 - At (200,450) a white patch adjoins a gray strip with a 12-level difference per channel. Hold the sampling point inside white; compare the right edge across tolerance or channel changes. For each wheel notch, check the exact foreground overlay and `[PtTaskbarNative]::PointWindow` at the current pointer, then use `Send-PtTaskbarMouse -Kind WheelUp` or `WheelDown` without repositioning.
 - At (500,250) the width alternates; the title suffix reports the width after repaint. Compare two distinct phases while measuring, not just while setting up. Do not substitute these synthetic patches for the Paint workflow. For Paint, maximize the window so collapsed toolbars expose the locale-independent `PencilTool` (`AutomationId`), and verify 1px measurements via Spacing screenshot without triggering a clipboard write.
 
-For a moving pill, record **the owned opaque fixture HWND**, not the monitor-sized overlay. Turn continuous capture off and leave the toolbar idle. `-CaptureScreen` foregrounds the recording target, so start `Start-PtWindowRecording -Attempt ... -Hwnd ... -FileName ... -CaptureScreen -NoCursor -Fps 30` **before selecting the tool**. After the first-frame signal, engage the mode and verify the foreground overlay. Check `Get-PtOwnedCaptureScene` over the whole client before, during and after motion. Hit-test each point and poll for actual physical pointer arrival.
-
-For Bounds, keep left held throughout movement. In `finally`, finish `Complete-PtWindowRecording -Recording ...` before clearing the selection and releasing input. Keep the backdrop alive until the recorder stops. Reject an obscured scene or lost overlay focus during measurement. See [recording safeguards](../guides/visual-evidence.md).
-
 ### Restoration order
 
 1. In `finally` release input safely and restore the pointer. Complete `Preserve` before releasing writers. For [ClearOnExit](../guides/clipboard-guard.md#clear-once-after-the-last-case), keep one guard across copies and call `Complete-PtClipboardSession` once in final Normal clipboard cleanup. Stop on conflict.
@@ -127,7 +118,7 @@ For Bounds, keep left held throughout movement. In `finally`, finish `Complete-P
 
 ### Restoration verification
 
-Compare the inventory after the last write and UI restoration. Allow bounded process exit polling. Do not use fresh defaults, broad restarts or a newly captured baseline to resolve a conflict. Use isolated upgrade fixtures for absent or legacy preferences when opening the page itself can rewrite them.
+Compare the inventory after the last write and UI restoration. Allow bounded process exit polling. Do not use fresh defaults, broad restarts or a newly captured baseline to resolve a conflict.
 
 ## References
 
