@@ -208,11 +208,37 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         // A resolved file can still be a prefix of a cached suggestion, e.g. "notepad.exe"
         // for "notepad". Never delay the Run command to enumerate its parent folder.
         var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cacheOnly: timedOut || isFile, cancellationToken);
-        var suggestions = await listing;
-        if (!cancellationToken.IsCancellationRequested)
+        var publishedHistory = false;
+        if (!listing.IsCompleted)
         {
-            SetResults(suggestions);
+            // A slow share can block the shared Shell worker. Give fast listings time
+            // to finish in a single update, then show the command and history first.
+            await Task.WhenAny(listing, Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken));
+            if (!listing.IsCompleted && !cancellationToken.IsCancellationRequested)
+            {
+                SetResults([]);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    publishedHistory = true;
+                    RaiseItemsChanged();
+                }
+            }
         }
+
+        var suggestions = await listing;
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (publishedHistory && _currentHistoryItems.Count > 0)
+        {
+            // Keep visible history items in place so a late suggestion cannot replace the selection.
+            var visiblePaths = _currentHistoryItems.Select(GetHistoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            suggestions.RemoveAll(item => item is IFileItem file && visiblePaths.Contains(file.FullPath));
+        }
+
+        SetResults(suggestions);
     }
 
     private async Task<List<ListItem>> CreatePathItemsAsync(
@@ -466,6 +492,17 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         return items;
     }
 
+    private static string? GetHistoryPath(ListItem item)
+    {
+        // A file suggestion cannot replace a command that passes arguments to the same executable.
+        if (item is RunExeItem { HasArguments: true })
+        {
+            return null;
+        }
+
+        return item is IFileItem file ? file.FullPath : item.Title;
+    }
+
     private void FilterHistoryItems(string newSearch, string searchText)
     {
         var histItemsNotInSearchList = new List<KeyValuePair<string, ListItem>>(_historyItems.Count);
@@ -486,12 +523,11 @@ public sealed partial class RunListPage : AsyncDynamicListPage
                 continue;
             }
 
-            var historyItem = kv.Value;
-            var historyPath = historyItem is IFileItem file ? file.FullPath : historyItem.Title;
+            var historyPath = GetHistoryPath(kv.Value);
             var found = false;
             foreach (var item in itemsToRemove)
             {
-                if (historyPath.Equals(item, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(historyPath, item, StringComparison.OrdinalIgnoreCase))
                 {
                     found = true;
                     break;

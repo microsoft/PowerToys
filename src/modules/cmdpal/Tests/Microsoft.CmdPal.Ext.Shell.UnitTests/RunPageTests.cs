@@ -36,6 +36,14 @@ public class RunPageTests : CommandPaletteUnitTestBase
     /// </summary>
     private const int ExeItemCount = 1;
 
+    private async Task UpdatePageAndWaitForItems(RunListPage page, Action modification)
+    {
+        // A slow directory can publish the command before its suggestions are ready.
+        var wait = TimeSpan.FromSeconds(10);
+        await base.UpdatePageAndWaitForItems(page, modification).WaitAsync(wait);
+        await page.CurrentSearchTask.WaitAsync(wait);
+    }
+
     internal static Mock<IRunHistoryService> CreateMockHistoryService(IList<string> historyItems = null)
     {
         var mockHistoryService = new Mock<IRunHistoryService>();

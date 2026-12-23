@@ -285,6 +285,118 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    public async Task PathSearch_KeepsHistoryWithArgumentsAlongsideTheFile()
+    {
+        const string folder = @"C:\Tools\";
+        const string file = folder + "example.exe";
+        const string command = file + " --arg";
+        var history = RunPageTests.CreateMockHistoryService([command]);
+        UseLiteralPaths(history);
+        history.Setup(service => service.ParseCommandline(command, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = file, Arguments = "--arg" });
+        using var page = new RunListPage(history.Object, null, _ => [file]);
+        var original = page.GetItems().Single();
+
+        page.SearchText = folder + "exa";
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var items = page.GetItems();
+        Assert.HasCount(3, items);
+        Assert.AreSame(original, items[1]);
+        Assert.AreEqual(file, items[2].TextToSuggest);
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public async Task SlowDirectory_PublishesCurrentCommandAndHistoryBeforeSuggestions(bool supersede, bool withArguments)
+    {
+        const string folder = @"C:\Tools\";
+        const string nextFolder = @"C:\Next\";
+        const string file = folder + "example.exe";
+        var historyItem = withArguments ? file + " --arg" : file;
+        var history = RunPageTests.CreateMockHistoryService([historyItem, "unrelated.exe"]);
+        UseLiteralPaths(history);
+        history.Setup(service => service.ParseCommandline(historyItem, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = file, Arguments = withArguments ? "--arg" : string.Empty });
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = TimeSpan.FromSeconds(10);
+        using var page = new RunListPage(history.Object, null, path =>
+        {
+            if (path == folder)
+            {
+                release.Task.WaitAsync(wait).GetAwaiter().GetResult();
+                return [path + "example.exe", path + "other.exe"];
+            }
+
+            return [path + "example.exe"];
+        });
+        _ = page.GetItems();
+        await UpdatePageAndWaitForItems(page, () => page.SearchText = @"C:\Other\").WaitAsync(wait);
+        await page.CurrentSearchTask.WaitAsync(wait);
+
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.ItemsChanged += (_, _) =>
+        {
+            if (!first.TrySetResult())
+            {
+                second.TrySetResult();
+            }
+        };
+
+        page.SearchText = folder;
+        var listing = page.CurrentSearchTask;
+        RunExeItem visibleHistory;
+        try
+        {
+            await first.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.IsFalse(listing.IsCompleted);
+            AssertRunCommand(page, folder);
+            var items = page.GetItems();
+            Assert.HasCount(2, items);
+            visibleHistory = Assert.IsInstanceOfType<RunExeItem>(items[1]);
+            Assert.AreEqual(historyItem, visibleHistory.Title);
+            if (supersede)
+            {
+                // A later folder search is queued behind the first one on the same worker.
+                page.SearchText = nextFolder;
+                await second.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.IsFalse(page.CurrentSearchTask.IsCompleted);
+                AssertRunCommand(page, nextFolder);
+                Assert.HasCount(1, page.GetItems());
+            }
+        }
+        finally
+        {
+            release.TrySetResult(true);
+        }
+
+        await Task.WhenAll(listing, page.CurrentSearchTask, second.Task).WaitAsync(wait);
+        var activeFolder = supersede ? nextFolder : folder;
+        AssertRunCommand(page, activeFolder);
+        var finalItems = page.GetItems();
+        if (supersede)
+        {
+            Assert.HasCount(2, finalItems);
+            Assert.AreEqual(nextFolder + "example.exe", finalItems[1].TextToSuggest);
+        }
+        else
+        {
+            Assert.HasCount(withArguments ? 4 : 3, finalItems);
+            Assert.AreSame(visibleHistory, finalItems[1]);
+            if (withArguments)
+            {
+                Assert.AreEqual(file, finalItems[2].TextToSuggest);
+            }
+
+            Assert.AreEqual(folder + "other.exe", finalItems[^1].TextToSuggest);
+        }
+    }
+
+    [TestMethod]
     [DataRow(@"\\server\public")]
     [DataRow(@"\\server\public\")]
     public async Task PathSearch_FiltersSharesByName(string share)
