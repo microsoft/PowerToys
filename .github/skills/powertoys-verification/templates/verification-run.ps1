@@ -54,6 +54,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'registrypreview'{'registry-preview'}
     'screenruler'{'screen-ruler'} 'measuretool'{'screen-ruler'}
     'hosts'{'hosts-file-editor'} 'hostsfileeditor'{'hosts-file-editor'}
+    'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
 }
 $profileKey=if($inventoryKey -in 'color-picker','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
 if($Scenario -eq 'A' -and $profileKey -and (-not $ResourcePlan -or $Cleanup)){
