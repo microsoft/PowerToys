@@ -30,11 +30,9 @@ namespace PowerDisplay.Common.Drivers
         public string FriendlyName { get; init; }
 
         /// <summary>
-        /// Gets the 1-based monitor number derived from the active <c>QueryDisplayConfig</c>
-        /// path priority order (<c>paths[0] = 1</c>, <c>paths[1] = 2</c>, etc.).
-        /// Note: Windows does not expose a documented public API for the exact numbers shown
-        /// by Windows Settings → System → Display → "Identify", so this index may differ from
-        /// Windows Settings numbering on some multi-monitor topologies.
+        /// Gets the monitor number based on QueryDisplayConfig path index.
+        /// This matches the number shown in Windows Display Settings "Identify" feature.
+        /// 1-based index (paths[0] = 1, paths[1] = 2, etc.)
         /// </summary>
         public int MonitorNumber { get; init; }
 

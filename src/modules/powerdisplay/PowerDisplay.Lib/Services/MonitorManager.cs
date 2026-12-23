@@ -524,7 +524,7 @@ namespace PowerDisplay.Common.Services
                 return false;
             }
 
-            var displayById = new Dictionary<string, MonitorDisplayInfo>(MonitorIdComparer.Instance);
+            var sourceById = new Dictionary<string, string>(MonitorIdComparer.Instance);
             var targetsPerSource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var display in displays)
             {
@@ -539,33 +539,24 @@ namespace PowerDisplay.Common.Services
                 var id = MonitorIdentity.FromDevicePath(display.DevicePath);
                 if (!string.IsNullOrEmpty(id))
                 {
-                    displayById[id] = display;
+                    sourceById[id] = display.GdiDeviceName;
                 }
             }
 
             var changed = false;
             foreach (var monitor in monitors)
             {
-                if (!displayById.TryGetValue(monitor.Id, out var displayInfo))
+                if (!sourceById.TryGetValue(monitor.Id, out var gdiDeviceName))
                 {
                     monitor.IsDisplaySourceVerified = false;
                     continue;
                 }
 
-                var gdiDeviceName = displayInfo.GdiDeviceName;
                 if (!string.Equals(monitor.GdiDeviceName, gdiDeviceName, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.LogInfo($"[MonitorManager] Display source for {monitor.Id} changed: {monitor.GdiDeviceName} -> {gdiDeviceName}");
                     monitor.GdiDeviceName = gdiDeviceName;
                     changed = true;
-                }
-
-                // Keep MonitorNumber aligned with the latest QueryDisplayConfig snapshot so
-                // flyout cards and Power Display's Identify overlay stay in sync after topology changes.
-                if (displayInfo.MonitorNumber > 0 && monitor.MonitorNumber != displayInfo.MonitorNumber)
-                {
-                    Logger.LogInfo($"[MonitorManager] Monitor number for {monitor.Id} changed: {monitor.MonitorNumber} -> {displayInfo.MonitorNumber}");
-                    monitor.MonitorNumber = displayInfo.MonitorNumber;
                 }
 
                 monitor.SharesDisplaySource = targetsPerSource[gdiDeviceName] > 1;

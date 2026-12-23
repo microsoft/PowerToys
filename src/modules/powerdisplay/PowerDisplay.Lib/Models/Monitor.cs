@@ -30,7 +30,6 @@ namespace PowerDisplay.Common.Models
         private int _currentColorTemperature = 0x05; // Default to 6500K preset (VCP 0x14 value)
         private int _currentInputSource; // VCP 0x60 value
         private int _currentPowerState = 0x01; // Default to On (VCP 0xD6 value)
-        private int _monitorNumber;
         private int _orientation;
         private int _currentRefreshRate = -1;
         private IReadOnlyList<int> _availableRefreshRates = Array.Empty<int>();
@@ -320,18 +319,7 @@ namespace PowerDisplay.Common.Models
         /// <summary>
         /// Gets or sets monitor number (1, 2, 3...)
         /// </summary>
-        public int MonitorNumber
-        {
-            get => _monitorNumber;
-            set
-            {
-                if (_monitorNumber != value)
-                {
-                    _monitorNumber = value;
-                    OnPropertyChanged();
-                }
-            }
-        }
+        public int MonitorNumber { get; set; }
 
         /// <summary>
         /// Gets or sets the GDI device name (e.g., "\\.\DISPLAY1").

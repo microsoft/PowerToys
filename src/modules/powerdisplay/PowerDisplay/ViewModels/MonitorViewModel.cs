@@ -1019,11 +1019,6 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ShowRefreshRate));
         }
-        else if (e.PropertyName == nameof(Monitor.MonitorNumber))
-        {
-            OnPropertyChanged(nameof(MonitorNumber));
-            OnPropertyChanged(nameof(DisplayName));
-        }
     }
 
     // Slider commit handlers — debounced via ScheduleCommit. The setters store the

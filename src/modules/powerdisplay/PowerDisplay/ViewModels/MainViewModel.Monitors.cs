@@ -195,14 +195,12 @@ public partial class MainViewModel
         }
 
         var supportedBefore = Monitors.Select(vm => vm.SupportsRefreshRate).ToList();
-        var monitorNumbersBefore = Monitors.Select(vm => vm.MonitorNumber).ToList();
 
         _monitorManager.RefreshDisplayModes();
 
-        // A resolution or topology change can add/remove refresh-rate options or update active
-        // path indices (MonitorNumber). Publish those changes to settings; user flags are preserved.
-        if (!Monitors.Select(vm => vm.SupportsRefreshRate).SequenceEqual(supportedBefore) ||
-            !Monitors.Select(vm => vm.MonitorNumber).SequenceEqual(monitorNumbersBefore))
+        // A resolution change can add or remove refresh-rate options. Publish the new
+        // capability so Settings enables or disables the checkbox; user flags are preserved.
+        if (!Monitors.Select(vm => vm.SupportsRefreshRate).SequenceEqual(supportedBefore))
         {
             SaveMonitorsToSettings();
         }

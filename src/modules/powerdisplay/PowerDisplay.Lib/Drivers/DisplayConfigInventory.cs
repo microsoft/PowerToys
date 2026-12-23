@@ -83,9 +83,8 @@ namespace PowerDisplay.Common.Drivers
                     }
                 }
 
-                // Get information for each active path.
-                // MonitorNumber is the 1-based QueryDisplayConfig active path index (path priority order),
-                // not guaranteed to match Windows Settings -> System -> Display -> "Identify" numbering.
+                // Get information for each path
+                // The path index corresponds to Windows Display Settings "Identify" number
                 for (int i = 0; i < pathCount; i++)
                 {
                     var path = paths[i];
@@ -113,7 +112,7 @@ namespace PowerDisplay.Common.Drivers
                         DevicePath = devicePath,
                         GdiDeviceName = gdiDeviceName,
                         FriendlyName = friendlyName ?? string.Empty,
-                        MonitorNumber = i + 1, // 1-based QueryDisplayConfig path index
+                        MonitorNumber = i + 1, // 1-based, matches Windows Display Settings
                         RefreshRate = path.TargetInfo.RefreshRate.Denominator != 0
                             ? (double)path.TargetInfo.RefreshRate.Numerator / path.TargetInfo.RefreshRate.Denominator
                             : 0,

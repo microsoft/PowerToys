@@ -773,7 +773,7 @@ flowchart TB
         DevicePath["Device Path<br/>(Unique per target)"]
         HardwareId["Hardware ID<br/>(e.g., DEL41B4)"]
         InstanceName["WMI Instance Name<br/>(e.g., DISPLAY\\BOE0900\\...)"]
-        MonitorNumber["Monitor Number<br/>(1-based QueryDisplayConfig path index)"]
+        MonitorNumber["Monitor Number<br/>(1-based, matches Windows Settings)"]
     end
 
     EnumDisplayMonitors --> HMONITOR
@@ -807,7 +807,7 @@ flowchart TB
 | **Device Path** | `QueryDisplayConfig` | String | `\\?\DISPLAY#DEL41B4#5&12a3b4c&0&UID123#{...}` | Unique per target; used as primary key in `MonitorDisplayInfo` |
 | **Hardware ID** | EDID (via `QueryDisplayConfig`) | String | `DEL41B4` | Manufacturer (3-char PnP ID) + Product Code (4-char hex); identifies monitor model |
 | **WMI Instance Name** | `WmiMonitorBrightness` | String | `DISPLAY\BOE0900\4&10fd3ab1&0&UID265988_0` | WMI object identifier; contains hardware ID in second segment |
-| **Monitor Number** | `QueryDisplayConfig` path index | Integer | `1`, `2`, `3` | 1-based active path priority index (not guaranteed to match Windows Settings → Display → "Identify") |
+| **Monitor Number** | `QueryDisplayConfig` path index | Integer | `1`, `2`, `3` | 1-based; matches Windows Settings → Display → "Identify" feature |
 
 #### DDC/CI Monitor Discovery Flow
 
@@ -1021,14 +1021,16 @@ flowchart TB
     style Seg3 fill:#e0e0e0
 ```
 
-##### Monitor Number (QueryDisplayConfig Path Index)
+##### Monitor Number (Windows Display Settings)
 
-The `MonitorNumber` in PowerDisplay is derived from the 1-based **active path index** in `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)`:
+The `MonitorNumber` in PowerDisplay corresponds exactly to the number shown in:
+- Windows Settings → System → Display → "Identify" button
+- The number overlay that appears on each display
+
+This is derived from the **path index** in `QueryDisplayConfig`:
 - `paths[0]` → Monitor 1
 - `paths[1]` → Monitor 2
 - etc.
-
-Because Windows does not expose a documented public API for the exact numbers shown by Windows Settings → System → Display → "Identify", PowerDisplay's `MonitorNumber` reflects CCD path priority order and is kept consistent between the flyout cards and PowerDisplay's own "Identify" overlay.
 
 #### Display Rotation and GDI Device Name
 
