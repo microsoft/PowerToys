@@ -6,6 +6,7 @@ using Microsoft.CmdPal.Common.Commands;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Shell;
+using Microsoft.CmdPal.Ext.Shell.Helpers;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
@@ -91,7 +92,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(FullString, false, success);
+        _telemetryService?.LogRunCommand(nameof(RunExeItem), false, success);
     }
 
     public void RunAsAdmin()
@@ -102,7 +103,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(FullString, true, success);
+        _telemetryService?.LogRunCommand(nameof(RunExeItem), true, success);
     }
 
     public void RunAsOther()
@@ -113,7 +114,7 @@ internal sealed partial class RunExeItem : FileItem
             _addToHistory?.Invoke(FullString);
         }
 
-        _telemetryService?.LogRunCommand(FullString, false, success);
+        _telemetryService?.LogRunCommand(nameof(RunExeItem), false, success);
     }
 
     internal static IContextItem[] BuildContextMenu(
@@ -214,7 +215,7 @@ internal sealed partial class RunCommandCommand : InvokableCommand
             _addToHistory?.Invoke(_commandline);
         }
 
-        _telemetryService?.LogRunCommand(_commandline, _runAs == RunType.AsAdmin, success);
+        _telemetryService?.LogRunCommand(nameof(ExecutionShell.RunCommand), _runAs == RunType.AsAdmin, success);
         return CommandResult.Dismiss();
     }
 }

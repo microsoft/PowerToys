@@ -36,7 +36,7 @@ internal sealed partial class OpenUrlWithHistoryCommand : OpenUrlCommand
             }
         }
 
-        _telemetryService?.LogOpenUri(_url, isWebUrl, success);
+        _telemetryService?.LogOpenUri(isWebUrl, success);
 
         return CommandResult.Dismiss();
     }

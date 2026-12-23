@@ -146,12 +146,18 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.CmdPal_ColdLaunch | Occurs when Command Palette starts for the first time (cold start). |
 | Microsoft.PowerToys.CmdPal_DockConfiguration | Tracks dock configuration at startup including whether the dock is enabled, dock side (top, bottom, left, or right), and the list of extension commands pinned to the start, center, and end sections of the dock. |
 | Microsoft.PowerToys.CmdPal_ExtensionInvoked | Tracks command and page invocations by provider ID, with command details, success status, and execution time. Commands from the current installed-app catalog use `AllApps` when no provider is known. Other unattributed commands use `unknown`. |
+| Microsoft.PowerToys.CmdPal_GenericLogEvent | Records only the event name when Run reports an unrecognized event. |
 | Microsoft.PowerToys.CmdPal_Heartbeat | Records process health and performance metrics when built-in extensions load, external extensions load, and every 30 minutes. Includes the trigger, process uptime, loaded extension count, working set size, private memory size, and managed heap size. |
 | Microsoft.PowerToys.CmdPal_OpenPage | Triggered when a page is opened within the Command Palette, tracking navigation depth. |
-| Microsoft.PowerToys.CmdPal_OpenUri | Occurs when a URI is opened through the Command Palette, including whether it's a web URL. |
+| Microsoft.PowerToys.CmdPal_OpenUri | For a URI opened from Run history, records whether it uses HTTP or HTTPS and whether the launch succeeded. The URI field stays empty. |
 | Microsoft.PowerToys.CmdPal_ReactivateInstance | Triggered when an existing Command Palette instance is reactivated. |
-| Microsoft.PowerToys.CmdPal_RunCommand | Logs when a command is executed through the Command Palette, including admin elevation status. |
-| Microsoft.PowerToys.CmdPal_RunQuery | Triggered when a search query is performed, including result count and duration. |
+| Microsoft.PowerToys.CmdPal_RunCommand | Records a fixed launch category, whether the user requested administrator privileges, and whether the launch succeeded. |
+| Microsoft.PowerToys.CmdPal_RunQuery | Records the result count and duration of a Run query. The query field stays empty. The Run extension does not currently emit this event. |
+| Microsoft.PowerToys.CmdPal_Run_BuildItemsForDirectory | Counts the files and folders returned for a directory. |
+| Microsoft.PowerToys.CmdPal_Run_BuildListPathResolution | Records whether the input started with a tilde, whether parsing completed, whether the path identified a file, the result code, and elapsed time. |
+| Microsoft.PowerToys.CmdPal_Run_CreatePathItemsFiltered | Counts the suggestions that match the current filter. |
+| Microsoft.PowerToys.CmdPal_Run_LoadHistory | Records how many history entries Run tried to load, how many it loaded, and the elapsed time. |
+| Microsoft.PowerToys.CmdPal_Run_LoadHistoryItem | Records the result type, whether the item is a URI, timeout status, parsing result code, and parsing and total load times. |
 | Microsoft.PowerToys.CmdPal_SessionDuration | Logs session metrics from launch to dismissal including duration, commands executed, pages visited, search queries, navigation depth, and errors. |
 | Microsoft.PowerToys.CmdPalDismissedOnEsc | Occurs when the Command Palette is dismissed by pressing the Escape key. |
 | Microsoft.PowerToys.CmdPalDismissedOnLostFocus | Triggered when the Command Palette is dismissed due to losing focus. |

@@ -35,11 +35,11 @@ public interface IRunHistoryService
 
 public interface ITelemetryService
 {
-    void LogRunQuery(string query, int resultCount, ulong durationMs);
+    void LogRunQuery(int resultCount, ulong durationMs);
 
     void LogRunCommand(string command, bool asAdmin, bool success);
 
-    void LogOpenUri(string uri, bool isWeb, bool success);
+    void LogOpenUri(bool isWeb, bool success);
 
     void LogEvent(string eventName, IDictionary<string, object>? properties = null);
 }

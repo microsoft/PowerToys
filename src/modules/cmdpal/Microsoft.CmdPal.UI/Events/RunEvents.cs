@@ -9,7 +9,7 @@ using Microsoft.PowerToys.Telemetry.Events;
 
 namespace Microsoft.CmdPal.UI.Events;
 
-// Just put all the run events in one file for simplicity.
+// Keep legacy text fields empty for existing telemetry consumers.
 #pragma warning disable SA1402 // File may only contain a single type
 #pragma warning disable SA1649 // File name should match first type name
 
@@ -19,16 +19,15 @@ public class CmdPalRunQuery : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Query { get; set; }
+    public string Query { get; } = string.Empty;
 
     public int ResultCount { get; set; }
 
     public ulong DurationMs { get; set; }
 
-    public CmdPalRunQuery(string query, int resultCount, ulong durationMs)
+    public CmdPalRunQuery(int resultCount, ulong durationMs)
     {
         EventName = "CmdPal_RunQuery";
-        Query = query;
         ResultCount = resultCount;
         DurationMs = durationMs;
     }
@@ -61,16 +60,15 @@ public class CmdPalOpenUri : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Uri { get; set; }
+    public string Uri { get; } = string.Empty;
 
     public bool IsWeb { get; set; }
 
     public bool Success { get; set; }
 
-    public CmdPalOpenUri(string uri, bool isWeb, bool success)
+    public CmdPalOpenUri(bool isWeb, bool success)
     {
         EventName = "CmdPal_OpenUri";
-        Uri = uri;
         IsWeb = isWeb;
         Success = success;
     }
@@ -82,11 +80,11 @@ public class CmdPalRunBuildListPathResolution : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string NewSearch { get; set; }
+    public string NewSearch { get; } = string.Empty;
 
-    public string CorrectedSearchText { get; set; }
+    public string CorrectedSearchText { get; } = string.Empty;
 
-    public string Expanded { get; set; }
+    public string Expanded { get; } = string.Empty;
 
     public bool WithLeadingTilde { get; set; }
 
@@ -99,9 +97,6 @@ public class CmdPalRunBuildListPathResolution : EventBase, IEvent
     public int Result { get; set; }
 
     public CmdPalRunBuildListPathResolution(
-        string newSearch,
-        string correctedSearchText,
-        string expanded,
         bool withLeadingTilde,
         bool couldResolvePath,
         bool isFile,
@@ -109,9 +104,6 @@ public class CmdPalRunBuildListPathResolution : EventBase, IEvent
         int result)
     {
         EventName = "CmdPal_Run_BuildListPathResolution";
-        NewSearch = newSearch;
-        CorrectedSearchText = correctedSearchText;
-        Expanded = expanded;
         WithLeadingTilde = withLeadingTilde;
         CouldResolvePath = couldResolvePath;
         IsFile = isFile;
@@ -122,61 +114,20 @@ public class CmdPalRunBuildListPathResolution : EventBase, IEvent
 
 [EventData]
 [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
-public class CmdPalRunCreatePathItemsResolvedPath : EventBase, IEvent
-{
-    public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
-
-    public string FullFilePath { get; set; }
-
-    public string SearchText { get; set; }
-
-    public string DirectoryPath { get; set; }
-
-    public CmdPalRunCreatePathItemsResolvedPath(string fullFilePath, string searchText, string directoryPath)
-    {
-        EventName = "CmdPal_Run_CreatePathItemsResolvedPath";
-        FullFilePath = fullFilePath;
-        SearchText = searchText;
-        DirectoryPath = directoryPath;
-    }
-}
-
-[EventData]
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 public class CmdPalRunCreatePathItemsFiltered : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Dir { get; set; }
+    public string Dir { get; } = string.Empty;
 
-    public string FuzzyString { get; set; }
+    public string FuzzyString { get; } = string.Empty;
 
     public int FilteredCount { get; set; }
 
-    public CmdPalRunCreatePathItemsFiltered(string dir, string fuzzyString, int filteredCount)
+    public CmdPalRunCreatePathItemsFiltered(int filteredCount)
     {
         EventName = "CmdPal_Run_CreatePathItemsFiltered";
-        Dir = dir;
-        FuzzyString = fuzzyString;
         FilteredCount = filteredCount;
-    }
-}
-
-[EventData]
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
-public class CmdPalRunCreatePathItemsChangedDirectory : EventBase, IEvent
-{
-    public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
-
-    public string OldDir { get; set; }
-
-    public string NewDir { get; set; }
-
-    public CmdPalRunCreatePathItemsChangedDirectory(string oldDir, string newDir)
-    {
-        EventName = "CmdPal_Run_CreatePathItemsChangedDirectory";
-        OldDir = oldDir;
-        NewDir = newDir;
     }
 }
 
@@ -186,14 +137,13 @@ public class CmdPalRunBuildItemsForDirectory : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Dir { get; set; }
+    public string Dir { get; } = string.Empty;
 
     public int FileCount { get; set; }
 
-    public CmdPalRunBuildItemsForDirectory(string dir, int fileCount)
+    public CmdPalRunBuildItemsForDirectory(int fileCount)
     {
         EventName = "CmdPal_Run_BuildItemsForDirectory";
-        Dir = dir;
         FileCount = fileCount;
     }
 }
@@ -225,7 +175,7 @@ public class CmdPalRunLoadHistoryItem : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Type { get; set; }
+    public string Type { get; }
 
     public bool TimedOut { get; set; }
 
@@ -235,30 +185,34 @@ public class CmdPalRunLoadHistoryItem : EventBase, IEvent
 
     public bool IsUri { get; set; }
 
-    public string Target { get; set; }
+    public string Target { get; } = string.Empty;
 
-    public string Args { get; set; }
+    public string Args { get; } = string.Empty;
 
     public int ParseResult { get; set; }
 
     public CmdPalRunLoadHistoryItem(
-        string type,
+        bool hasItem,
         bool timedOut,
         long totalMs,
         long parseMs,
         bool isUri,
-        string target,
-        string args,
         int parseResult)
     {
         EventName = "CmdPal_Run_LoadHistoryItem";
-        Type = type;
+
+        // Preserve the original result categories without accepting arbitrary type names.
+        Type = (hasItem, isUri) switch
+        {
+            (false, _) => "null",
+            (true, true) => "ListItem",
+            (true, false) => "RunExeItem",
+        };
+
         TimedOut = timedOut;
         TotalMs = totalMs;
         ParseMs = parseMs;
         IsUri = isUri;
-        Target = target;
-        Args = args;
         ParseResult = parseResult;
     }
 }
@@ -269,15 +223,14 @@ public class CmdPalGenericLogEvent : EventBase, IEvent
 {
     public PartA_PrivTags PartA_PrivTags => PartA_PrivTags.ProductAndServiceUsage;
 
-    public string Name { get; set; }
+    public string Name { get; }
 
-    public string Message { get; set; }
+    public string Message { get; } = string.Empty;
 
-    public CmdPalGenericLogEvent(string name, string message)
+    public CmdPalGenericLogEvent(string name)
     {
         EventName = "CmdPal_GenericLogEvent";
         Name = name;
-        Message = message;
     }
 }
 

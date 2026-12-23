@@ -104,9 +104,9 @@ internal sealed class TelemetryForwarder :
     }
 
     // ITelemetryService implementation for dependency injection in extensions
-    public void LogRunQuery(string query, int resultCount, ulong durationMs)
+    public void LogRunQuery(int resultCount, ulong durationMs)
     {
-        PowerToysTelemetry.Log.WriteEvent(new CmdPalRunQuery(query, resultCount, durationMs));
+        PowerToysTelemetry.Log.WriteEvent(new CmdPalRunQuery(resultCount, durationMs));
     }
 
     public void LogRunCommand(string command, bool asAdmin, bool success)
@@ -114,9 +114,9 @@ internal sealed class TelemetryForwarder :
         PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCommand(command, asAdmin, success));
     }
 
-    public void LogOpenUri(string uri, bool isWeb, bool success)
+    public void LogOpenUri(bool isWeb, bool success)
     {
-        PowerToysTelemetry.Log.WriteEvent(new CmdPalOpenUri(uri, isWeb, success));
+        PowerToysTelemetry.Log.WriteEvent(new CmdPalOpenUri(isWeb, success));
     }
 
     public void LogEvent(string eventName, IDictionary<string, object>? properties = null)
@@ -130,9 +130,6 @@ internal sealed class TelemetryForwarder :
         {
             case "BuildListItems_PathResolution":
                 PowerToysTelemetry.Log.WriteEvent(new CmdPalRunBuildListPathResolution(
-                    GetString(properties, "newSearch"),
-                    GetString(properties, "correctedSearchText"),
-                    GetString(properties, "expanded"),
                     GetBool(properties, "withLeadingTilde"),
                     GetBool(properties, "couldResolvePath"),
                     GetBool(properties, "isFile"),
@@ -140,29 +137,13 @@ internal sealed class TelemetryForwarder :
                     GetInt(properties, "result")));
                 break;
 
-            case "CreatePathItems_ResolvedPath":
-                PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCreatePathItemsResolvedPath(
-                    GetString(properties, "fullFilePath"),
-                    GetString(properties, "searchText"),
-                    GetString(properties, "directoryPath")));
-                break;
-
             case "CreatePathItems_Filtered":
                 PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCreatePathItemsFiltered(
-                    GetString(properties, "dir"),
-                    GetString(properties, "fuzzyString"),
                     GetInt(properties, "filteredCount")));
-                break;
-
-            case "CreatePathItems_ChangedDirectory":
-                PowerToysTelemetry.Log.WriteEvent(new CmdPalRunCreatePathItemsChangedDirectory(
-                    GetString(properties, "old"),
-                    GetString(properties, "new")));
                 break;
 
             case "BuildItemsForDirectory":
                 PowerToysTelemetry.Log.WriteEvent(new CmdPalRunBuildItemsForDirectory(
-                    GetString(properties, "dir"),
                     GetInt(properties, "fileCount")));
                 break;
 
@@ -175,52 +156,19 @@ internal sealed class TelemetryForwarder :
 
             case "LoadHistoryItem":
                 PowerToysTelemetry.Log.WriteEvent(new CmdPalRunLoadHistoryItem(
-                    GetString(properties, "type"),
+                    GetBool(properties, "hasItem"),
                     GetBool(properties, "timedOut"),
                     GetLong(properties, "totalMs"),
                     GetLong(properties, "parseMs"),
                     GetBool(properties, "isUri"),
-                    GetString(properties, "target"),
-                    GetString(properties, "args"),
                     GetInt(properties, "parseResult")));
                 break;
 
             default:
-                // Unknown event name - log a generic event with the
-                // serialized properties. Add a concrete event type above to
-                // start collecting strongly-typed telemetry for new event
-                // names.
-                PowerToysTelemetry.Log.WriteEvent(new CmdPalGenericLogEvent(
-                    eventName,
-                    PrintProperties(properties)));
+                // Only known events can forward properties.
+                PowerToysTelemetry.Log.WriteEvent(new CmdPalGenericLogEvent(eventName));
                 break;
         }
-    }
-
-    private static string PrintProperties(IDictionary<string, object>? properties)
-    {
-        if (properties == null || properties.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var list = new List<string>();
-        foreach (KeyValuePair<string, object> kvp in properties)
-        {
-            list.Add($"{kvp.Key}={kvp.Value}");
-        }
-
-        return string.Join(", ", list);
-    }
-
-    private static string GetString(IDictionary<string, object>? properties, string key)
-    {
-        if (properties != null && properties.TryGetValue(key, out var v) && v is not null)
-        {
-            return v.ToString() ?? string.Empty;
-        }
-
-        return string.Empty;
     }
 
     private static bool GetBool(IDictionary<string, object>? properties, string key)
