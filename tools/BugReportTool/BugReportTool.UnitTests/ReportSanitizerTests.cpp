@@ -17,6 +17,25 @@ namespace BugReportToolUnitTests
     TEST_CLASS (ReportSanitizerTests)
     {
     public:
+        TEST_METHOD (StagesEachReportSeparatelyAndPreservesExistingScripts)
+        {
+            TemporaryDirectory temporary;
+            const auto scripts = temporary.path / L"PowerToys" / L"scripts";
+            const auto entry = scripts / L"example.ps1";
+            Write(entry, "user script");
+
+            const auto first = ReportSanitizer::CreateStagingDirectory(temporary.path, { scripts });
+            const auto second = ReportSanitizer::CreateStagingDirectory(temporary.path, { scripts });
+            Assert::IsTrue(first != second && first.parent_path() == temporary.path && second.parent_path() == temporary.path);
+            Assert::IsTrue(std::filesystem::is_empty(first) && std::filesystem::is_empty(second));
+            Assert::IsTrue(std::filesystem::remove(first));
+            Assert::IsTrue(std::filesystem::is_directory(second));
+            AssertTextEquals("user script", Read(entry));
+            Assert::ExpectException<std::runtime_error>([&] {
+                ReportSanitizer::CreateStagingDirectory(scripts, { scripts });
+            });
+        }
+
         TEST_METHOD (CopiesOtherDiagnosticsWithoutOpeningPowerScriptsData)
         {
             TemporaryDirectory temporary;

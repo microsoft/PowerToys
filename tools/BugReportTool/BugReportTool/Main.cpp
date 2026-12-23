@@ -3,6 +3,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <wil/resource.h>
 #include <Shlobj.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -322,12 +323,13 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     localLowPath += L"\\logs\\";
 
     const auto tempDir = temp_directory_path();
-    auto reportDir = temp_directory_path() / "PowerToys\\";
-    if (!DeleteFolder(reportDir))
-    {
-        printf("Failed to delete temp folder\n");
-        return 1;
-    }
+    path reportDir;
+    auto cleanup = wil::scope_exit([&] {
+        if (!reportDir.empty())
+        {
+            DeleteFolder(reportDir);
+        }
+    });
 
     vector<path> scriptsRoots;
     try
@@ -360,6 +362,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
             scriptsRoots.emplace_back(absolute(path(root.data())));
         }
 
+        reportDir = ReportSanitizer::CreateStagingDirectory(tempDir, scriptsRoots);
         ReportSanitizer::CopyReportableSettings(settingsRootPath, reportDir, scriptsRoots);
 
         // Remove updates folder contents
@@ -428,7 +431,6 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     catch (const std::exception& error)
     {
         printf("Failed to redact report data: %s\n", error.what());
-        DeleteFolder(reportDir);
         return 1;
     }
 
@@ -450,6 +452,5 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
         return 1;
     }
 
-    DeleteFolder(reportDir);
     return 0;
 }

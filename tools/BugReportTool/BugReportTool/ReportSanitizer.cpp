@@ -8,6 +8,7 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include <objbase.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -330,6 +331,28 @@ namespace
             fs::copy_file(source, destination);
         }
     }
+}
+
+fs::path ReportSanitizer::CreateStagingDirectory(const fs::path& tempDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    if (!MayCollect(tempDirectory, scriptsRoots))
+    {
+        throw std::runtime_error("Cannot stage a bug report in the selected temporary directory");
+    }
+
+    GUID id{};
+    wchar_t name[39]{};
+    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, name, static_cast<int>(std::size(name))))
+    {
+        throw std::runtime_error("Cannot generate a bug report directory name");
+    }
+
+    auto path = tempDirectory / (std::wstring(L"PowerToysReport-") + name);
+    if (!fs::create_directory(path))
+    {
+        throw std::runtime_error("Bug report staging directory already exists");
+    }
+    return path;
 }
 
 void ReportSanitizer::CopyReportableLogs(const fs::path& logsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
