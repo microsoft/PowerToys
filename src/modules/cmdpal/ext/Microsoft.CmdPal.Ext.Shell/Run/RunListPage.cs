@@ -326,7 +326,8 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// and set it to all the ListItems corresponding to the files in that path.
     /// It will also update _currentSubdir to the new path.
     ///
-    /// Returns true if the directory change was successful, false if it was cancelled.
+    /// Returns true when the listing is cached, including an empty result.
+    /// Returns false if the search is canceled or the listing provider throws.
     /// </summary>
     private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, CancellationToken cancellationToken)
     {
@@ -355,16 +356,9 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     }
 
     /// <summary>
-    /// Builds a dictionary of ListItems for all files in the specified
-    /// directory. Returns null if the operation was cancelled.
-    ///
-    /// To populate the list of items in the directory, we're using the Shell's
-    /// ACListISF API, which is what powers the AutoComplete in RunDlg.
+    /// Returns null on cancellation or if the listing provider throws.
+    /// GetSuggestionsForPath returns an empty listing for Shell expansion errors, which is cached.
     /// </summary>
-    /// <param name="directoryPath">The path of the directory to build items for.</param>
-    /// <param name="telemetryService">An optional telemetry service for logging events.</param>
-    /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
-    /// <returns>A dictionary mapping file names to ListItems, or null if cancelled.</returns>
     internal static async Task<Dictionary<string, RunExeItem>?> BuildItemsForDirectory(
         string directoryPath,
         bool withLeadingTilde,
@@ -372,9 +366,17 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         ITelemetryService? telemetryService,
         CancellationToken cancellationToken)
     {
-        // Get all the files in the directory.
-        // Run this on the OLE STA thread, because GetSuggestions needs OLE to work.
-        var files = await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
+        string[]? files;
+        try
+        {
+            // The Shell autocomplete API requires an OLE-initialized STA thread.
+            files = await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
+        }
+        catch (Exception)
+        {
+            // A Shell provider failure must not prevent the user from running the command.
+            return null;
+        }
 
         if (files is null || cancellationToken.IsCancellationRequested)
         {
@@ -386,31 +388,48 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             { "fileCount", files.Length },
         });
 
-        // Create a list of commands for each file
-        var newPathItems = new Dictionary<string, RunExeItem>(files.Length);
-        foreach (var f in files)
+        return CreateDirectoryItems(files, withLeadingTilde, telemetryService);
+    }
+
+    private static Dictionary<string, RunExeItem> CreateDirectoryItems(string[] files, bool withLeadingTilde, ITelemetryService? telemetryService)
+    {
+        var userProfile = withLeadingTilde ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : null;
+        var items = new Dictionary<string, RunExeItem>(files.Length);
+        foreach (var file in files)
         {
-            var textToSuggest = f;
-            if (withLeadingTilde)
+            if (string.IsNullOrWhiteSpace(file))
             {
-                var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                if (textToSuggest.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase))
-                {
-                    textToSuggest = string.Concat("~", textToSuggest.AsSpan(userProfile.Length));
-                }
+                continue;
             }
 
-            var item = new RunExeItem(f, string.Empty, f, null, telemetryService)
+            var textToSuggest = file;
+            if (!string.IsNullOrEmpty(userProfile) && file.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase))
+            {
+                textToSuggest = string.Concat("~", file.AsSpan(userProfile.Length));
+            }
+
+            var name = Path.GetFileName(file);
+            if (string.IsNullOrEmpty(name))
+            {
+                // Path.GetFileName treats a UNC share as a root. Filter by the share name
+                // while leaving drive roots such as C:\ intact.
+                var path = file.AsSpan().TrimEnd(['\\', '/']);
+                var lastSlash = path.LastIndexOfAny('\\', '/');
+                name = lastSlash < 0 ? file : path[(lastSlash + 1)..].ToString();
+            }
+
+            var item = new RunExeItem(file, string.Empty, file, null, telemetryService)
             {
                 Source = RunCommandSource.PathSuggestion,
-                Title = Path.GetFileName(f),
+                Title = name,
                 TextToSuggest = textToSuggest,
             };
 
-            newPathItems.Add(item.Title, item); // matches ToDictionary behavior (throws on duplicate keys)
+            // Merged Shell folders can return the same name from several locations.
+            items.TryAdd(item.Title, item);
         }
 
-        return newPathItems;
+        return items;
     }
 
     private void FilterHistoryItems(string newSearch, string searchText)

@@ -193,6 +193,63 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
         });
     }
 
+    [TestMethod]
+    [DataRow(@"\\server\public")]
+    [DataRow(@"\\server\public\")]
+    public async Task PathSearch_FiltersSharesByName(string share)
+    {
+        const string server = @"\\server\";
+        var history = RunPageTests.CreateMockHistoryService();
+
+        // Keep both the file probe and the listing off the network.
+        history.Setup(service => service.ParseCommandline(It.IsAny<string>(), string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = string.Empty, Arguments = string.Empty });
+        using var page = new RunListPage(history.Object, null, _ => [share, server + "private"]);
+
+        page.SearchText = server;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.HasCount(2, page.GetItems().OfType<RunExeItem>());
+
+        page.SearchText = server + "pu";
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var match = page.GetItems().OfType<RunExeItem>().Single();
+        Assert.AreEqual("public", match.Title);
+        Assert.AreEqual(share, match.TextToSuggest);
+        Assert.AreEqual(share, match.FullPath);
+    }
+
+    [TestMethod]
+    public async Task MergedFolder_KeepsFirstDuplicateAndLabelsRoots()
+    {
+        const string first = @"C:\One\same.txt";
+        const string root = @"C:\";
+        using var page = new RunListPage(RunPageTests.CreateMockHistoryService().Object, null, _ => [first, @"C:\Two\same.txt", root]);
+        page.SearchText = @"shell:desktop\";
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        AssertRunCommand(page, page.SearchText);
+        var suggestions = page.GetItems().OfType<RunExeItem>().ToArray();
+        Assert.HasCount(2, suggestions);
+        Assert.AreEqual(first, suggestions.Single(item => item.Title == "same.txt").FullPath);
+        Assert.AreEqual(root, suggestions.Single(item => item.Title == root).FullPath);
+    }
+
+    [TestMethod]
+    public async Task FailedListing_StillPublishesRunCommand()
+    {
+        var history = RunPageTests.CreateMockHistoryService();
+        UseLiteralPaths(history);
+        using var page = new RunListPage(history.Object, null, _ => throw new IOException());
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.ItemsChanged += (_, _) => published.TrySetResult();
+
+        page.SearchText = @"C:\Tools\";
+        await Task.WhenAll(page.CurrentSearchTask, published.Task).WaitAsync(TimeSpan.FromSeconds(5));
+
+        AssertRunCommand(page, page.SearchText);
+        Assert.HasCount(1, page.GetItems());
+    }
+
     private static void UseLiteralPaths(Mock<IRunHistoryService> history)
     {
         history.Setup(service => service.ParseCommandline(It.IsAny<string>(), string.Empty))
