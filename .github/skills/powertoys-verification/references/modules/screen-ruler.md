@@ -2,9 +2,10 @@
 
 ## Module facts
 
-- **Screen Ruler** (`Measure Tool` in `enabled` and the settings directory) is an on-demand WinUI toolbar with native, per-monitor Direct2D overlays. Source: `src\modules\MeasureTool`.
+- **Screen Ruler** (`Measure Tool` in `enabled` and the settings directory; lifecycle class: `OnDemand`) is an on-demand WinUI toolbar with native, per-monitor Direct2D overlays. Source: `src\modules\MeasureTool`.
 - Resolve `WinUI3Apps\PowerToys.MeasureToolUI.exe` relative to the running, verified PowerToys executable. Match the session, full image path, PID and start time. A configured module need not have a running UI.
 - `%LOCALAPPDATA%\Microsoft\PowerToys\Measure Tool\settings.json` holds `properties.ActivationShortcut` directly (default Win+Ctrl+Shift+M). Read the current binding; do not assume the default.
+- Toolbar logs are written under `%LOCALAPPDATA%\Microsoft\PowerToys\Measure Tool\MeasureToolUI\Logs\` (`App.xaml.cs`, `Logger.InitializeLogger`).
 
 ## Entry paths
 
@@ -33,6 +34,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Dragging | Right-click while held | Bounds | Selection cleared, overlay remains |
 | Dragging | Release left button | Bounds | Selection ends, overlay remains |
 | Spacing | Left-click without Shift | Toolbar | Measurement overlay closes |
+| Spacing | Shift+left-click | Spacing | Previous measurement retained on overlay |
 | Spacing | Right-click | Toolbar | Measurement overlay closes |
 
 ## Control locator and interaction index
@@ -80,7 +82,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Quick Access tile lookup times out | Resolve the visible HWND from the verified companion PID after uncloaking. Inspect Button names and patterns without swallowing provider errors. Use the [companion labels](#execution-notes). Back and toggles identify All apps; preserve its state before switching pages. | A hidden, offscreen or untranslated selector is not evidence that activation failed. Do not pick the first button or substitute the named event. |
 | Spacing goes blank | Inspect the native overlay, not its automation tree; move inside the known patch away from the toolbar cutout. | UIA enumeration can disturb active capture. |
 | Bounds collapses to the last point | The tool samples the cursor independently of mouse messages. Establish the starting pixel before Down, verify the held button and move through intermediate positions. Inspect a growing box before interpreting the endpoint. | A single jump immediately after Down can lose the origin; a queued move is not evidence of a drag. |
-| Only the background is captured | Check continuous capture and display affinity. When `ContinuousCapture` is on (`WDA_EXCLUDEFROMCAPTURE`), verify live edge tracking via guarded left-click copy (`-ExpectedFlushedTextSha256`) across both fixture width phases (`100→180` and `180→100`) without reactivating, instead of screen capture. | Excluded pixels do not show that the overlay was missing; clipboard copy proves live edge recomputation without an external camera. |
+| Only the background is captured | Check continuous capture and display affinity. When `ContinuousCapture` is on (`WDA_EXCLUDEFROMCAPTURE`), verify live edge tracking via guarded left-click copy (`-ExpectedFlushedTextSha256`) without reactivating, instead of screen capture. Because a plain left-click closes Spacing (`HandleCursorUp` returns `!shiftPress`), hold Shift (`Invoke-PtHeldKeys`) during the intermediate `100→180` copy to keep the overlay active for the `180→100` copy, and include the accumulated `\n`-separated measurements (e.g., `"180 × 90\n100 × 90"`) in the second expected UTF-8 digest. | Excluded pixels do not show that the overlay was missing; Shift-retained plus final clipboard copies prove bidirectional live edge recomputation in one session without an external camera. |
 | Exit refused with unowned HWNDs | Register siblings with `Register-PtCreatedProcessWindows -Creation` on the original launch record before stopping it. | Never adopt a pre-existing toolbar or kill by name. |
 
 ## Fixtures and restoration
@@ -97,6 +99,8 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 ### Helper boundaries
 
 `Clipboard.cpp` calls `OpenClipboard(nullptr)`, so the clipboard can lack an owner HWND. Derive `$expectedText` from the fixture before the gesture. Pass `-ExpectedFlushedTextSha256 (Get-PtReportHash -Bytes ([Text.Encoding]::UTF8.GetBytes($expectedText)))` to `Invoke-PtClipboardWrite` with the guard and ruler PID/start ticks. Guard the overlay and pointer, then release left and wait for fresh publication inside the action. Keep the ruler alive through confirmation. An ownerless digest match establishes content, not writer identity; independently compare the copied text in `-Observe` when the owner is present.
+
+If an ownerless copy writes unexpected text, `Invoke-PtClipboardWrite` throws on digest mismatch **before** `-Observe`. Under `Preserve` (and `ClearOnExit`), `Restore()` / `ClearOnExit()` re-runs `ConfirmWriteLocked()` on the `ConfirmationPending` write and repeats that failure, leaving the guard unresolved (and under `Preserve`, requiring explicit caller authorization for `Complete-PtClipboardSession -Guard $guard -DiscardOriginal -Reason ...`). To observe or diagnose potential mismatches safely without stranding clipboard restoration, require explicit **`Disposable`** authorization for committing copies and read mismatched clipboard text in a separate read-only step after catching the digest error. Under `Preserve`, only copy when exact output is pre-verified and never silently discard on mismatch.
 
 If safe publication is unavailable, hover only. For a held Bounds selection right-click to clear it **before** releasing left, then dismiss idle Bounds. Do not use Escape to cancel a pending Bounds copy.
 
@@ -123,6 +127,6 @@ Compare the inventory after the last write and UI restoration. Allow bounded pro
 ## References
 
 - [Session safety](../guides/session-safety.md), [shared helper workflow](../guides/helper-workflow.md)
-- `Settings.UI.Controls\QuickAccess\QuickAccessList.xaml` (`FlyoutMenuButton`), `QuickAccess.UI\Helpers\ResourceLoaderInstance.cs` (`ResourceLoader`), `QuickAccess.UI\QuickAccessXAML\MainWindow.xaml.cs` (`ShowWindow`)
-- `MeasureToolModuleInterface\dllmain.cpp` (`on_hotkey`); `MeasureToolUI\MeasureToolXAML\MainWindow.xaml.cs` (`UpdateToolUsageCompletionEvent`)
+- `Settings.UI.Controls\QuickAccess\QuickAccessList.xaml` (`FlyoutMenuButton`), `QuickAccess.UI\Helpers\ResourceLoaderInstance.cs` (`ResourceLoader`), `QuickAccess.UI\Services\QuickAccessFlyoutHost.cs` (`ShowFlyout`)
+- `MeasureToolModuleInterface\dllmain.cpp` (`on_hotkey`); `MeasureToolUI\MeasureToolXAML\App.xaml.cs` (`App`), `MainWindow.xaml.cs` (`UpdateToolUsageCompletionEvent`)
 - `MeasureToolCore`: `BoundsToolOverlayUI.cpp` (`BoundsToolWndProc`), `MeasureToolOverlayUI.cpp` (`HandleCursorUp`), `OverlayUI.cpp` (`CreateOverlayUIWindow`), `Clipboard.cpp` (`SetClipBoardToText`), `Measurement.cpp` (`PrintToStream`)
