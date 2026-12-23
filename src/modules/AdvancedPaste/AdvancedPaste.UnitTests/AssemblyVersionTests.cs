@@ -18,7 +18,7 @@ namespace AdvancedPaste.UnitTests
     [TestClass]
     public sealed class AssemblyVersionTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(typeof(ClipboardItemHelper))]
         [DataRow(typeof(AdvancedPastePolicy))]
         [DataRow(typeof(HeadlessTransformService))]

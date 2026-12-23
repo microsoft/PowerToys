@@ -49,7 +49,7 @@ namespace Peek.FilePreviewer.UnitTests
             byte[] buffer = new byte[ReadHelper.MaxReadableFileSizeBytes + 1];
             File.WriteAllBytes(_tempFilePath, buffer);
 
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => ReadHelper.Read(_tempFilePath));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ReadHelper.Read(_tempFilePath));
         }
 
         [TestMethod]
@@ -57,7 +57,7 @@ namespace Peek.FilePreviewer.UnitTests
         {
             File.WriteAllText(_tempFilePath, new string('a', 4096), Encoding.UTF8);
 
-            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => ReadHelper.Read(_tempFilePath, maxReadableFileSizeBytes: 1024));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ReadHelper.Read(_tempFilePath, maxReadableFileSizeBytes: 1024));
         }
 
         [TestMethod]
@@ -97,7 +97,7 @@ namespace Peek.FilePreviewer.UnitTests
             using var cts = new CancellationTokenSource();
             cts.Cancel();
 
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(
                 () => ReadHelper.Read(_tempFilePath, ReadHelper.MaxReadableFileSizeBytes, cts.Token));
         }
 

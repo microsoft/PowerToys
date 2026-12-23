@@ -302,7 +302,7 @@ public partial class ListViewModelTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, -1, false, true)]
     [DataRow(false, 1, false, true)]
     [DataRow(false, 2, false, false)]

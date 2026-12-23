@@ -16,6 +16,7 @@ using KeyboardManagerEditorUI.Controls;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -49,6 +50,12 @@ namespace KeyboardManagerEditorUI.Pages
         // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
         // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
         private bool _isReloadPending;
+
+        // Pending remap-count telemetry captured on committed edits and flushed on deactivation, reload, or close.
+        private bool _dirtyKeyRemaps;
+        private bool _dirtyShortcutRemaps;
+        private EditorSettings? _pendingTelemetrySettings;
+        private string? _pendingTelemetryProfile;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -128,6 +135,29 @@ namespace KeyboardManagerEditorUI.Pages
         private bool _hasAnyData;
         private bool _isSelectionMode;
         private int _selectedCount;
+        private MappingSortOrder _sortOrder = SettingsManager.EditorSettings.SortOrder;
+
+        public MappingSortOrder SortOrder
+        {
+            get => _sortOrder;
+            private set
+            {
+                if (_sortOrder != value)
+                {
+                    _sortOrder = value;
+                    RaisePropertyChanged(nameof(SortOrder));
+                    RaisePropertyChanged(nameof(IsSortDefault));
+                    RaisePropertyChanged(nameof(IsSortAlphabeticalAscending));
+                    RaisePropertyChanged(nameof(IsSortAlphabeticalDescending));
+                }
+            }
+        }
+
+        public bool IsSortDefault => _sortOrder == MappingSortOrder.Default;
+
+        public bool IsSortAlphabeticalAscending => _sortOrder == MappingSortOrder.AlphabeticalAscending;
+
+        public bool IsSortAlphabeticalDescending => _sortOrder == MappingSortOrder.AlphabeticalDescending;
 
         public string SearchText
         {
@@ -254,6 +284,7 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to initialize mapping service: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.MainPage", ex));
                 IsServiceRunning = false;
                 return;
             }
@@ -281,6 +312,35 @@ namespace KeyboardManagerEditorUI.Pages
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
+
+        internal void FlushPendingRemapCountTelemetry()
+        {
+            bool logKeyCounts = _dirtyKeyRemaps;
+            bool logShortcutCounts = _dirtyShortcutRemaps;
+            EditorSettings? settingsSnapshot = _pendingTelemetrySettings;
+            string? profileSnapshot = _pendingTelemetryProfile;
+
+            _dirtyKeyRemaps = false;
+            _dirtyShortcutRemaps = false;
+            _pendingTelemetrySettings = null;
+            _pendingTelemetryProfile = null;
+
+            KeyboardManagerTelemetryHelper.LogRemapCounts(settingsSnapshot, profileSnapshot, logKeyCounts, logShortcutCounts);
+        }
+
+        private void MarkRemapCountTelemetryDirty(ShortcutKeyMapping mapping)
+        {
+            if (KeyboardManagerTelemetryHelper.IsSingleKeyMapping(mapping))
+            {
+                _dirtyKeyRemaps = true;
+            }
+            else
+            {
+                _dirtyShortcutRemaps = true;
+            }
+
+            (_pendingTelemetrySettings, _pendingTelemetryProfile) = SettingsManager.CaptureTelemetrySnapshot();
+        }
 
         internal void RefreshServiceStatus()
         {
@@ -617,6 +677,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error saving mapping: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.RemappingDialog_PrimaryButtonClick", ex));
                 UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("Error_Generic_Title"), ResourceHelper.GetString("Error_Generic_Message") + ex.Message);
                 args.Cancel = true;
             }
@@ -654,8 +716,8 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.SaveMappingTransaction");
+            if (transactionLock is null)
             {
                 return false;
             }
@@ -675,6 +737,7 @@ namespace KeyboardManagerEditorUI.Pages
 
                 string? replacingId = null;
                 bool exactMatch = false;
+                ShortcutKeyMapping? replacedActiveMapping = null;
 
                 if (_isEditMode)
                 {
@@ -687,9 +750,14 @@ namespace KeyboardManagerEditorUI.Pages
 
                     replacingId = existingMapping.Id;
                     exactMatch = existingSettings.Shortcut.ExactMatch;
-                    if (existingSettings.IsActive && !DeleteMapping(candidateService, existingSettings.Shortcut))
+                    if (existingSettings.IsActive)
                     {
-                        return false;
+                        if (!DeleteMapping(candidateService, existingSettings.Shortcut))
+                        {
+                            return false;
+                        }
+
+                        replacedActiveMapping = existingSettings.Shortcut;
                     }
                 }
 
@@ -705,12 +773,16 @@ namespace KeyboardManagerEditorUI.Pages
                 if (!candidateService.SaveSettingsAndVerify())
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "SaveSettingsFailed"));
                     return false;
                 }
 
                 if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId))
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "CommitMetadataFailed"));
                     return false;
                 }
 
@@ -718,6 +790,13 @@ namespace KeyboardManagerEditorUI.Pages
                 _mappingService = candidateService;
                 candidateService = null;
                 previousService.Dispose();
+
+                MarkRemapCountTelemetryDirty(replacementMapping);
+                if (replacedActiveMapping is not null)
+                {
+                    MarkRemapCountTelemetryDirty(replacedActiveMapping);
+                }
+
                 return true;
             }
             catch (Exception ex)
@@ -728,6 +807,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", ex));
                 return false;
             }
             finally
@@ -898,6 +978,8 @@ namespace KeyboardManagerEditorUI.Pages
             if (!originalService.SaveSettingsAndVerify())
             {
                 Logger.LogError("Failed to restore the original mapping settings after a transaction failure.");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.RestoreOriginalMappingSettings", 0u, "RestoreSettingsFailed"));
             }
         }
 
@@ -951,6 +1033,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error deleting mapping: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.DeleteMapping_Click", ex));
             }
         }
 
@@ -1022,6 +1106,8 @@ namespace KeyboardManagerEditorUI.Pages
             {
                 RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 Logger.LogError("Error toggling shortcut active state: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.ToggleSwitch_Toggled", ex));
             }
         }
 
@@ -1040,8 +1126,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         private bool DeleteMappingTransaction(string mappingId)
         {
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.DeleteMappingTransaction");
+            if (transactionLock is null)
             {
                 return false;
             }
@@ -1051,17 +1137,35 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            return !settings.IsActive
-                ? SettingsManager.TryRemoveShortcutKeyMapping(mappingId)
-                : ExecuteMappingTransaction(
-                    candidate => DeleteMapping(candidate, settings.Shortcut),
-                    () => SettingsManager.TryRemoveShortcutKeyMapping(mappingId));
+            if (!settings.IsActive)
+            {
+                if (!SettingsManager.TryRemoveShortcutKeyMapping(mappingId))
+                {
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent("MainPage.DeleteMappingTransaction", 0u, "CommitMetadataFailed"));
+                    return false;
+                }
+
+                return true;
+            }
+
+            bool deleted = ExecuteMappingTransaction(
+                candidate => DeleteMapping(candidate, settings.Shortcut),
+                () => SettingsManager.TryRemoveShortcutKeyMapping(mappingId),
+                "MainPage.DeleteMappingTransaction");
+
+            if (deleted)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return deleted;
         }
 
         private bool SetMappingActiveStateTransaction(string mappingId, bool isActive)
         {
-            using FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
-            if (transactionLock == null || !SettingsManager.TryReloadSettings())
+            using FileStream? transactionLock = TryBeginMappingTransaction("MainPage.SetMappingActiveStateTransaction");
+            if (transactionLock is null)
             {
                 return false;
             }
@@ -1076,14 +1180,52 @@ namespace KeyboardManagerEditorUI.Pages
                 return true;
             }
 
-            return ExecuteMappingTransaction(
+            bool updated = ExecuteMappingTransaction(
                 candidate => isActive ? AddMapping(candidate, settings.Shortcut) : DeleteMapping(candidate, settings.Shortcut),
-                () => SettingsManager.TrySetShortcutKeyMappingActiveState(mappingId, isActive));
+                () => SettingsManager.TrySetShortcutKeyMappingActiveState(mappingId, isActive),
+                "MainPage.SetMappingActiveStateTransaction");
+
+            if (updated)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return updated;
+        }
+
+        private static FileStream? TryBeginMappingTransaction(string operationName)
+        {
+            FileStream? transactionLock = SettingsManager.TryAcquireMappingTransactionLock();
+            if (transactionLock is null)
+            {
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent(operationName, 0u, "TransactionLockTimeout"));
+                return null;
+            }
+
+            try
+            {
+                if (!SettingsManager.TryReloadSettings())
+                {
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "ReloadSettingsFailed"));
+                    return null;
+                }
+
+                FileStream acquiredLock = transactionLock;
+                transactionLock = null;
+                return acquiredLock;
+            }
+            finally
+            {
+                transactionLock?.Dispose();
+            }
         }
 
         private bool ExecuteMappingTransaction(
             Func<KeyboardMappingService, bool> updateCandidate,
-            Func<bool> commitMetadata)
+            Func<bool> commitMetadata,
+            string operationName = "MainPage.ExecuteMappingTransaction")
         {
             if (_mappingService == null)
             {
@@ -1108,12 +1250,16 @@ namespace KeyboardManagerEditorUI.Pages
                 if (!candidateService.SaveSettingsAndVerify())
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "SaveSettingsFailed"));
                     return false;
                 }
 
                 if (!commitMetadata())
                 {
                     RestoreOriginalMappingSettings(originalService);
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent(operationName, 0u, "CommitMetadataFailed"));
                     return false;
                 }
 
@@ -1131,6 +1277,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent(operationName, ex));
                 return false;
             }
             finally
@@ -1164,6 +1311,7 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 _isReloadPending = true;
+                FlushPendingRemapCountTelemetry();
 
                 // Keep the current view if the files are mid-write or locked; the next activation retries.
                 if (!SettingsManager.CorrelateServiceAndEditorMappings(regenerateUnreadableSettings: false))
@@ -1186,11 +1334,14 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to reload Keyboard Manager mappings after activation: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.ReloadIfChangedOnDisk", ex));
             }
         }
 
         private void LoadAllMappings()
         {
+            SortOrder = SettingsManager.EditorSettings.SortOrder;
             LoadRemappings();
             LoadTextMappings();
             LoadProgramShortcuts();
@@ -1442,13 +1593,29 @@ namespace KeyboardManagerEditorUI.Pages
             where T : IToggleableShortcut
         {
             view.Clear();
-            foreach (var item in source)
+            foreach (var item in MappingSortHelper.Sort(source.Where(item => RowMatches(item)), _sortOrder))
             {
-                if (RowMatches(item))
-                {
-                    view.Add(item);
-                }
+                view.Add(item);
             }
+        }
+
+        private void SortOrder_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not RadioMenuFlyoutItem item ||
+                item.Tag is not string tag ||
+                !Enum.TryParse(tag, out MappingSortOrder selectedOrder) ||
+                selectedOrder == _sortOrder)
+            {
+                return;
+            }
+
+            SortOrder = selectedOrder;
+            if (!SettingsManager.TrySetSortOrder(selectedOrder))
+            {
+                Logger.LogWarning($"Failed to persist Keyboard Manager sort order '{selectedOrder}'.");
+            }
+
+            ApplyFilter();
         }
 
         // Returns true when a row passes the active filters. Filter categories combine with AND;
@@ -1725,6 +1892,8 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error during bulk delete: " + ex.Message);
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("MainPage.DeleteSelectedBtn_Click", ex));
             }
 
             IsSelectionMode = false;
@@ -1749,15 +1918,25 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            if (disposing)
+            try
             {
-                _serviceCheckTimer?.Stop();
-                _serviceCheckTimer = null;
-                _mappingService?.Dispose();
-                _mappingService = null;
+                if (disposing)
+                {
+                    FlushPendingRemapCountTelemetry();
+                }
             }
+            finally
+            {
+                if (disposing)
+                {
+                    _serviceCheckTimer?.Stop();
+                    _serviceCheckTimer = null;
+                    _mappingService?.Dispose();
+                    _mappingService = null;
+                }
 
-            _disposed = true;
+                _disposed = true;
+            }
         }
 
         #endregion

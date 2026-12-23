@@ -287,7 +287,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
         [TestMethod]
         [Timeout(15000)]
-        public async Task TryHideOpenDialogSkipsWhenClosedAndHidesWhenOpenDuringUnloadAsync()
+        public async Task TryHideOpenDialogSkipsWhenClosedAndHidesWhenOpenOnNavigatingFromAsync()
         {
             var controller = new PowerAccentPage.CharacterSetsDialogController();
             var dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -297,6 +297,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.IsFalse(controller.IsDialogOpen);
 
             bool hiddenBeforeOpen = controller.TryHideOpenDialog(
+                hasXamlRoot: true,
                 hideDialog: () => hideCount++,
                 logWarning: warnings.Add);
 
@@ -313,6 +314,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.IsTrue(controller.IsDialogOpen);
 
             bool hiddenWhileOpen = controller.TryHideOpenDialog(
+                hasXamlRoot: true,
                 hideDialog: () =>
                 {
                     hideCount++;
@@ -330,6 +332,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.IsFalse(controller.IsDialogOpen);
 
             bool hiddenAfterClose = controller.TryHideOpenDialog(
+                hasXamlRoot: true,
                 hideDialog: () => hideCount++,
                 logWarning: warnings.Add);
 
@@ -340,7 +343,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
         [TestMethod]
         [Timeout(15000)]
-        public async Task TryHideOpenDialogCatchesAndLogsWarningWhenHideThrowsDuringUnloadAsync()
+        public async Task TryHideOpenDialogSkipsWhenXamlRootIsDetachedAsync()
         {
             var controller = new PowerAccentPage.CharacterSetsDialogController();
             var dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -356,6 +359,41 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.IsTrue(controller.IsDialogOpen);
 
             bool hidden = controller.TryHideOpenDialog(
+                hasXamlRoot: false,
+                hideDialog: () => hideCount++,
+                logWarning: warnings.Add);
+
+            Assert.IsFalse(hidden);
+            Assert.AreEqual(0, hideCount);
+            Assert.IsTrue(controller.IsDialogOpen);
+            Assert.IsEmpty(warnings);
+
+            dialogCompletion.SetResult();
+            bool opened = await openTask;
+
+            Assert.IsTrue(opened);
+            Assert.IsFalse(controller.IsDialogOpen);
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task TryHideOpenDialogCatchesAndLogsWarningWhenHideThrowsOnNavigatingFromAsync()
+        {
+            var controller = new PowerAccentPage.CharacterSetsDialogController();
+            var dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int hideCount = 0;
+            var warnings = new List<string>();
+
+            var openTask = controller.TryOpenAsync(
+                isLoaded: true,
+                hasXamlRoot: true,
+                prepareDialog: () => { },
+                showDialogAsync: () => dialogCompletion.Task);
+
+            Assert.IsTrue(controller.IsDialogOpen);
+
+            bool hidden = controller.TryHideOpenDialog(
+                hasXamlRoot: true,
                 hideDialog: () =>
                 {
                     hideCount++;
@@ -402,9 +440,15 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.IsFalse(controller.IsDialogOpen);
 
             var hideException = Assert.ThrowsExactly<ArgumentNullException>(() =>
-                controller.TryHideOpenDialog(null));
+                controller.TryHideOpenDialog(hasXamlRoot: true, hideDialog: null));
 
             Assert.AreEqual("hideDialog", hideException.ParamName);
+            Assert.IsFalse(controller.IsDialogOpen);
+
+            var detachedHideException = Assert.ThrowsExactly<ArgumentNullException>(() =>
+                controller.TryHideOpenDialog(hasXamlRoot: false, hideDialog: null));
+
+            Assert.AreEqual("hideDialog", detachedHideException.ParamName);
             Assert.IsFalse(controller.IsDialogOpen);
         }
 

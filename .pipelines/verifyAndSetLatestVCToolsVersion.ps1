@@ -13,21 +13,24 @@ $LatestVCToolsVersion = $LatestVCPackage.version;
 $VSRoot = (& 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' @vsWhereBaseArgs -property 'resolvedInstallationPath')
 $VCToolsRoot = Join-Path $VSRoot "VC\Tools\MSVC"
 
-# We have observed a few instances where the VC tools package version actually
-# differs from the version on the files themselves. We might as well check
-# whether the version we just found _actually exists_ before we use it.
-# We'll use whichever highest version exists.
+# The package and installed toolset can differ in build number. Stay on the
+# same major.minor so a newer preview toolset cannot win the fallback.
 $PackageVCToolPath = Join-Path $VCToolsRoot $LatestVCToolsVersion
 If ($Null -Eq (Get-Item $PackageVCToolPath -ErrorAction:Ignore)) {
-    $VCToolsVersions = Get-ChildItem $VCToolsRoot | ForEach-Object {
+    $PackageVersion = [Version]$LatestVCToolsVersion
+    $LatestActualVCToolsVersion = Get-ChildItem -LiteralPath $VCToolsRoot -Directory | ForEach-Object {
         [Version]$_.Name
-    } | Sort -Descending
-    $LatestActualVCToolsVersion = $VCToolsVersions | Select -First 1
+    } | Where-Object {
+        $_.Major -eq $PackageVersion.Major -and $_.Minor -eq $PackageVersion.Minor
+    } | Sort-Object -Descending | Select-Object -First 1
 
-    If ([Version]$LatestVCToolsVersion -Ne $LatestActualVCToolsVersion) {
-        Write-Output "VC Tools Mismatch: Directory = $LatestActualVCToolsVersion, Package = $LatestVCToolsVersion"
-        $LatestVCToolsVersion = $LatestActualVCToolsVersion.ToString(3)
+    If ($null -eq $LatestActualVCToolsVersion) {
+        Write-Warning "No installed MSVC toolset matches $($PackageVersion.ToString(2)) in $VCToolsRoot. Leaving toolset selection to MSBuild."
+        return
     }
+
+    Write-Output "VC Tools Mismatch: Directory = $LatestActualVCToolsVersion, Package = $LatestVCToolsVersion"
+    $LatestVCToolsVersion = $LatestActualVCToolsVersion.ToString()
 }
 
 Write-Output "Latest VCToolsVersion: $LatestVCToolsVersion"

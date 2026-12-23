@@ -95,7 +95,7 @@ public sealed partial class NewPlusTests
         CloseExplorerWindows();
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreNewPlusState()
     {
         // Stop the shared Runner before restoring bytes; otherwise shutdown can overwrite them.
