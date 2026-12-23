@@ -8,14 +8,13 @@ using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Shell;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.Foundation.Collections;
-using Windows.Win32.Foundation;
 
 namespace Microsoft.CmdPal.Ext.Run;
 
 internal static class RunDialogHelpers
 {
 #pragma warning disable SA1310 // Field names should not contain underscore
-    private static readonly HRESULT E_WAITTIMEOUT = new(-2147024638); // 0x80070102
+    internal const int E_WAITTIMEOUT = unchecked((int)0x80070102);
 #pragma warning restore SA1310 // Field names should not contain underscore
 
     public static ListItem? CreateListItemForCommandString(

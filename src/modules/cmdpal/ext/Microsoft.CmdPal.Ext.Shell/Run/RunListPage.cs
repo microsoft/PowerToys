@@ -18,26 +18,8 @@ using Windows.Win32.UI.Shell;
 namespace Microsoft.CmdPal.Ext.Run;
 
 /// <summary>
-/// This page powers the Run Dialog. It provides a list of items based on what
-/// the user is typing, including history items and file system items. It's a
-/// heavily trimmed version of what's in the ShellListPage, which is what powers
-/// the PowerToys shell plugin.
-///
-/// Because the run dialog doesn't actually need to select an item to run, this
-/// page is a bit different than other dynamic list pages. The items it returns
-/// _don't do anything_. They just have icons and titles to display in the
-/// suggestions list. They also have TextToSuggest set, so that if the user
-/// arrow-keys through the list, the text in the input box updates to match.
-///
-/// The list of results we return is made up of:
-///  * The history items that match what the user is typing
-///  * The files in the "current directory" that match what the user is typing.
-///    E.g. if the user types "C:\Win", we'll show files in C:\ that match "Win"
-///  * A notable difference: we don't have an "exe" item for exactly what the
-///    user typed.
-///
-/// When the user actually clicks the Run button, whatever is in the input box
-/// is what gets executed, regardless of what item is selected in the list.
+/// Shows a Run command for the current input, matching history entries and
+/// file system suggestions. Selecting a suggestion updates the input text.
 ///
 /// This class uses the AsyncDynamicListPage base class to handle all the
 /// cancellation and task management for async searches. We're just building
@@ -129,54 +111,41 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         var couldResolvePath = false;
         var isFile = false;
         ParseCommandlineResult? parseResult = null;
+        int hr;
 
-        // Create a timeout for file system operations (200ms)
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-        var timeoutToken = combinedCts.Token;
-
-        // Use Task.Run with timeout - this will actually timeout even if the
-        // sync operations don't respond to cancellation
-        var pathResolutionTask = Task.Run(
-            () =>
-            {
-                parseResult = _historyService.ParseCommandline(expanded, string.Empty);
-                if (parseResult is ParseCommandlineResult res && res.Result == 0)
-                {
-                    isFile = File.Exists(res.FilePath);
-                }
-
-                couldResolvePath = true;
-            },
-            CancellationToken.None); // Use None here since we're handling timeout differently
-
-        int hr = HRESULT.E_FAIL;
+        // Both operations share one deadline. Only the awaiting search can
+        // publish a result, even if a synchronous operation finishes late.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(200));
+        var token = deadline.Token;
         try
         {
-            // Wait for either completion or timeout
-            await pathResolutionTask.WaitAsync(timeoutToken);
-            if (parseResult is ParseCommandlineResult r)
+            var parsed = await Task.Run(() => _historyService.ParseCommandline(expanded, string.Empty), token).WaitAsync(token);
+            parseResult = parsed;
+            if (parsed.Success)
             {
-                hr = r.Result;
+                isFile = await Task.Run(() => File.Exists(parsed.FilePath), token).WaitAsync(token);
             }
+
+            couldResolvePath = true;
+            hr = parsed.Result;
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Timeout occurred
-            couldResolvePath = false;
-            hr = (HRESULT)(-2147024638);  // 0x80070102 = E_WAITTIMEOUT
+            return;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Timeout occurred (from WaitAsync)
-            couldResolvePath = false;
-            hr = (HRESULT)(-2147023673);  // 0x800704C7 = E_CANCELLED
+            hr = RunDialogHelpers.E_WAITTIMEOUT;
         }
         catch (Exception)
         {
-            // Handle any other exceptions that might bubble up
-            couldResolvePath = false;
             hr = HRESULT.E_UNEXPECTED;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
 
         var pathResolutionTime = timer.ElapsedMilliseconds;
@@ -194,16 +163,18 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        if (parseResult is ParseCommandlineResult result)
+        if (couldResolvePath && parseResult is { Success: true } && !isFile)
         {
-            if (couldResolvePath && result.Success && !isFile)
-            {
-                await CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
-            }
-
-            _exeItem = new RunCommandLineItem(result.FilePath, newSearch, (s) => _historyService.AddRunHistoryItem(s), _telemetryService);
+            await CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
         }
 
+        // Resolution supplies the icon and context menu. Run always executes the original input.
+        var resolvedPath = parseResult?.FilePath;
+        _exeItem = new RunCommandLineItem(
+            string.IsNullOrEmpty(resolvedPath) ? correctedSearchText : resolvedPath,
+            newSearch,
+            _historyService.AddRunHistoryItem,
+            _telemetryService);
         FilterHistoryItems(newSearch, searchText);
     }
 
@@ -237,6 +208,12 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         if (!directoryPath.EndsWith(Path.DirectorySeparatorChar))
         {
             directoryPath += Path.DirectorySeparatorChar;
+        }
+
+        // Check for cancellation before directory operations
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
 
         // Check for cancellation before file system enumeration

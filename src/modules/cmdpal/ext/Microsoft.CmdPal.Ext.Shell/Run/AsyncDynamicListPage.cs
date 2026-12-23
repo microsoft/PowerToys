@@ -23,7 +23,8 @@ namespace Microsoft.CmdPal.Ext.Run;
 public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposable
 {
     private CancellationTokenSource? _cancellationTokenSource;
-    private Task? _currentSearchTask;
+
+    internal Task CurrentSearchTask { get; private set; } = Task.CompletedTask;
 
     public override void UpdateSearchText(string oldSearch, string newSearch)
     {
@@ -47,7 +48,7 @@ public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposabl
         try
         {
             // Save the latest search task
-            _currentSearchTask = BuildListItemsForSearchAsync(newSearch, cancellationToken);
+            CurrentSearchTask = BuildListItemsForSearchAsync(newSearch, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -61,17 +62,17 @@ public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposabl
         }
 
         // Await the task to ensure only the latest one gets processed
-        _ = ProcessSearchResultsAsync(_currentSearchTask, newSearch);
+        _ = ProcessSearchResultsAsync(CurrentSearchTask, cancellationToken);
     }
 
-    protected async Task ProcessSearchResultsAsync(Task searchTask, string newSearch)
+    protected async Task ProcessSearchResultsAsync(Task searchTask, CancellationToken cancellationToken)
     {
         try
         {
             await searchTask;
 
-            // Ensure this is still the latest task
-            if (_currentSearchTask == searchTask)
+            // Cancel can resume the previous search inline before CurrentSearchTask changes.
+            if (!cancellationToken.IsCancellationRequested && CurrentSearchTask == searchTask)
             {
                 // The search results have already been updated in BuildListItemsForSearchAsync
                 IsLoading = false;
@@ -84,8 +85,10 @@ public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposabl
         }
         catch (Exception)
         {
-            // Handle other exceptions
-            IsLoading = false;
+            if (!cancellationToken.IsCancellationRequested && CurrentSearchTask == searchTask)
+            {
+                IsLoading = false;
+            }
         }
     }
 
