@@ -172,8 +172,13 @@ internal sealed partial class RunCommandLineItem : FileItem
             ProcessStartInfo startInfo;
             if (shell == ExecutionShell.RunCommand)
             {
-                var target = resolvedTarget ?? _parsed;
-                startInfo = new ProcessStartInfo(target?.FilePath ?? FullPath, target?.Arguments ?? string.Empty);
+                if ((resolvedTarget ?? ResolveTarget()) is not { } target)
+                {
+                    _telemetryService?.LogRunCommand(_source, runAs, false);
+                    return CommandResult.ShowToast(Resources.cmd_command_failed);
+                }
+
+                startInfo = new ProcessStartInfo(target.FilePath, target.Arguments ?? string.Empty);
             }
             else
             {
