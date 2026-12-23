@@ -13,9 +13,9 @@ Directory layout and module profile catalog for the `powertoys-verification` ski
 | Folder | Contents | When to read |
 |---|---|---|
 | [`scenarios/`](scenarios/index.md) | Scenario router (`index.md`) and Scenario B PR validation workflow (`pr-validation.md`) | Step 0 of every run |
-| [`guides/`](guides/pre-flight.md) | 18 shared operational guides (pre-flight, winapp toolchain/UIA, recording, reporting, session safety, visual evidence, fixtures, clipboard, shortcuts, lifecycle, etc.) | Before execution and on demand per capability |
-| [`modules/`](#module-profile-catalog) | 23 per-module verification profiles (`<module>.md`) | Only the profile matching the module under test |
-| [`release-checklist/`](release-checklist/index.md) | 23 Scenario A release checklists (`<module>.md`) + index (`index.md`) | Scenario A runs only (parsed directly by `Import-PtAssertionInventory`) |
+| [`guides/`](guides/pre-flight.md) | Shared operational guides (pre-flight, winapp toolchain/UIA, recording, reporting, session safety, visual evidence, fixtures, clipboard, shortcuts, lifecycle, etc.) | Before execution and on demand per capability |
+| [`modules/`](#module-profile-catalog) | Per-module verification profiles (`<module>.md`) | Only the profile matching the module under test |
+| [`release-checklist/`](release-checklist/index.md) | Scenario A release checklists (`<module>.md`) + index (`index.md`) | Scenario A runs only (parsed directly by `Import-PtAssertionInventory`) |
 
 ## Module profile catalog
 
