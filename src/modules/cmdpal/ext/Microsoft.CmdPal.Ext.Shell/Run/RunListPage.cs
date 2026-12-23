@@ -37,9 +37,10 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService? _telemetryService;
+    private readonly Func<string, string[]> _getSuggestionsForPath;
 
-    private readonly Dictionary<string, RunExeItem> _currentPathItems = new();
-    private readonly List<ListItem> _pathItems = [];
+    private Dictionary<string, RunExeItem> _currentPathItems = [];
+    private List<ListItem> _pathItems = [];
     private ListItem? _exeItem;
 
     private bool _loadedInitialHistory;
@@ -50,6 +51,14 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         IRunHistoryService runHistoryService,
         ITelemetryService? telemetryService,
         bool suppressUriFallback = false)
+        : this(runHistoryService, telemetryService, GetSuggestionsForPath)
+    {
+    }
+
+    internal RunListPage(
+        IRunHistoryService runHistoryService,
+        ITelemetryService? telemetryService,
+        Func<string, string[]> getSuggestionsForPath)
     {
         Icon = Icons.RunV2Icon;
         Id = BuiltInCommandIds.Run;
@@ -60,6 +69,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         _historyService = runHistoryService;
         _telemetryService = telemetryService;
+        _getSuggestionsForPath = getSuggestionsForPath;
     }
 
     protected async override Task BuildListItemsForSearchAsync(string newSearch, CancellationToken cancellationToken)
@@ -163,84 +173,82 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        if (couldResolvePath && parseResult is { Success: true } && !isFile)
-        {
-            await CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
-        }
-
         // Resolution supplies the icon and context menu. Run always executes the original input.
-        var resolvedPath = parseResult?.FilePath;
-        _exeItem = new RunCommandLineItem(
-            string.IsNullOrEmpty(resolvedPath) ? correctedSearchText : resolvedPath,
+        var filePath = parseResult?.FilePath;
+        var command = new RunCommandLineItem(
+            string.IsNullOrEmpty(filePath) ? correctedSearchText : filePath,
             newSearch,
             _historyService.AddRunHistoryItem,
             _telemetryService);
-        FilterHistoryItems(newSearch, searchText);
+
+        void SetResults(List<ListItem> suggestions)
+        {
+            _exeItem = command;
+            _pathItems = suggestions;
+            FilterHistoryItems(newSearch, searchText);
+        }
+
+        if (!couldResolvePath || parseResult is not { Success: true } || isFile)
+        {
+            SetResults([]);
+            return;
+        }
+
+        var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
+        var suggestions = await listing;
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            SetResults(suggestions);
+        }
     }
 
-    private async Task CreatePathItemsAsync(
+    private async Task<List<ListItem>> CreatePathItemsAsync(
         string searchText,
         bool withLeadingTilde,
         CancellationToken cancellationToken)
     {
-        // The way AutoComplete handles "expanding" paths means passing the
-        // entire string up to the last slash as the query to autocomplete on.
-        //
-        // we'll replicate that here
+        // AutoComplete expands the part of the input up to the last slash.
         var lastSlash = searchText.LastIndexOfAny(['\\', '/']);
 
-        // If the search text has no path separator (e.g. bare "c:"), there's
-        // nothing to browse — RunDlg only enumerates directory contents when
-        // there is at least one backslash in the input.
+        // RunDlg does not enumerate a directory for a bare drive like "C:".
         if (lastSlash < 0)
         {
-            _pathItems.Clear();
-            return;
+            return [];
         }
 
-        var directoryPath = searchText.Substring(0, lastSlash);
+        var directoryPath = searchText[..lastSlash];
 
-        // AutoComplete is crazy, and will just append the child items to a full
-        // path, without inserting a \. So you'll get things like
-        // "C:\windows\system32cmd.exe" for "C:\windows\system32"
-        //
-        // To mitigate: always make sure we've got a slash there.
+        // AutoComplete appends child names directly to the directory path.
+        // Without a trailing slash it would return "C:\WindowsSystem32".
         if (!directoryPath.EndsWith(Path.DirectorySeparatorChar))
         {
             directoryPath += Path.DirectorySeparatorChar;
         }
 
-        // Check for cancellation before directory operations
+        var sameDirectory = _currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase);
+        var pathTelemetry = _telemetryService;
         if (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return [];
         }
 
-        // Check for cancellation before file system enumeration
+        if (!sameDirectory && !await ChangeDirectory(directoryPath, withLeadingTilde, cancellationToken))
+        {
+            return [];
+        }
+
         if (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return [];
         }
 
-        // If the directory we're in changed, then first rebuild the cache
-        // of all the items in the directory, _then_ filter them below.
-        if (!_currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase))
-        {
-            var succeededWithoutBeingCancelled = await ChangeDirectory(directoryPath, withLeadingTilde, cancellationToken);
-            if (!succeededWithoutBeingCancelled)
-            {
-                return;
-            }
-        }
-
-        // Filter using the original input so a trailing dot remains part of the filter.
-        var newMatchedPathItems = FilterCurrentDirectoryFiles(
+        // Filter by the typed text. ParseCommandline can resolve "." and ".."
+        // or complete a filename, losing the prefix the user is still typing.
+        return FilterCurrentDirectoryFiles(
             searchText,
             directoryPath,
             _currentPathItems.AsReadOnly(),
-            _telemetryService);
-
-        ListHelpers.InPlaceUpdateList(_pathItems, newMatchedPathItems);
+            pathTelemetry);
     }
 
     internal static List<ListItem> FilterCurrentDirectoryFiles(
@@ -319,15 +327,13 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// It will also update _currentSubdir to the new path.
     ///
     /// Returns true if the directory change was successful, false if it was cancelled.
-    /// <param name="directoryPath">The path of the directory to change to.</param>
-    /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
     /// </summary>
     private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, CancellationToken cancellationToken)
     {
         var newPathItems = await BuildItemsForDirectory(
             directoryPath,
             withLeadingTilde,
-            _historyService,
+            _getSuggestionsForPath,
             _telemetryService,
             cancellationToken);
 
@@ -342,14 +348,8 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return false;
         }
 
-        // Add the commands to the list
-        _pathItems.Clear();
         _currentSubdir = directoryPath;
-        _currentPathItems.Clear();
-        foreach ((var k, var v) in newPathItems)
-        {
-            _currentPathItems[k] = v;
-        }
+        _currentPathItems = newPathItems;
 
         return true;
     }
@@ -368,24 +368,23 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     internal static async Task<Dictionary<string, RunExeItem>?> BuildItemsForDirectory(
         string directoryPath,
         bool withLeadingTilde,
-        IRunHistoryService historyService,
+        Func<string, string[]> getSuggestionsForPath,
         ITelemetryService? telemetryService,
         CancellationToken cancellationToken)
     {
         // Get all the files in the directory.
         // Run this on the OLE STA thread, because GetSuggestions needs OLE to work.
-        var files = await StaHelperService.RunOnStaAsync(() => GetSuggestionsForPath(directoryPath), cancellationToken) ?? [];
+        var files = await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
+
+        if (files is null || cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
 
         telemetryService?.LogEvent("BuildItemsForDirectory", new PropertySet()
         {
             { "fileCount", files.Length },
         });
-
-        // Check for cancellation after file enumeration
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
 
         // Create a list of commands for each file
         var newPathItems = new Dictionary<string, RunExeItem>(files.Length);

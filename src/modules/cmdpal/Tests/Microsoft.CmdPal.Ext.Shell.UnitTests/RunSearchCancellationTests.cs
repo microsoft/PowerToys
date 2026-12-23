@@ -73,6 +73,95 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    [DoNotParallelize]
+    [DataRow("")]
+    [DataRow("exam")]
+    public async Task SupersededDirectorySearch_DoesNotRestoreThePreviousCommandOrFilterHistory(string replacement)
+    {
+        const string historyItem = "example.exe";
+        var folder = Path.TrimEndingDirectorySeparator(Environment.SystemDirectory) + Path.DirectorySeparatorChar;
+        var history = RunPageTests.CreateMockHistoryService([historyItem]);
+        UseLiteralPaths(history);
+        var pending = new TaskCompletionSource<ParseCommandlineResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        history.Setup(service => service.ParseCommandline("exam", string.Empty))
+            .Returns(() => pending.Task.GetAwaiter().GetResult());
+
+        var telemetry = new Mock<ITelemetryService>();
+        var wait = TimeSpan.FromSeconds(10);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var page = new RunListPage(history.Object, telemetry.Object, _ =>
+        {
+            started.TrySetResult();
+            release.Task.WaitAsync(wait).GetAwaiter().GetResult();
+            return [historyItem];
+        });
+        _ = page.GetItems();
+
+        try
+        {
+            page.SearchText = folder;
+            var superseded = page.CurrentSearchTask;
+            await started.Task.WaitAsync(wait);
+            page.SearchText = replacement;
+            await Task.WhenAll(superseded, page.CurrentSearchTask).WaitAsync(wait);
+        }
+        finally
+        {
+            pending.TrySetResult(default);
+            release.TrySetResult();
+        }
+
+        var items = page.GetItems();
+        Assert.IsFalse(items.Any(item => item.TextToSuggest == folder));
+        Assert.IsTrue(items.Any(item => item.TextToSuggest == historyItem));
+        telemetry.Verify(service => service.LogEvent("BuildItemsForDirectory", It.IsAny<IDictionary<string, object>?>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CanceledDirectoryListing_DoesNotReportAnEmptyFolder()
+    {
+        var telemetry = new Mock<ITelemetryService>();
+        var result = await RunListPage.BuildItemsForDirectory(
+            Environment.SystemDirectory,
+            withLeadingTilde: false,
+            RunListPage.GetSuggestionsForPath,
+            telemetry.Object,
+            new CancellationToken(canceled: true));
+
+        Assert.IsNull(result);
+        telemetry.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task PathSearch_TimeoutClearsPreviousDirectorySuggestions()
+    {
+        var query = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "sys");
+        var history = RunPageTests.CreateMockHistoryService();
+        history.Setup(service => service.ParseCommandline(query, string.Empty))
+            .Returns(new ParseCommandlineResult { FilePath = query, Arguments = string.Empty });
+        var pending = new TaskCompletionSource<ParseCommandlineResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        history.Setup(service => service.ParseCommandline("slow", string.Empty))
+            .Returns(() => pending.Task.GetAwaiter().GetResult());
+        using var page = new RunListPage(history.Object, telemetryService: null);
+
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsNotEmpty(page.GetItems().OfType<RunExeItem>());
+
+        try
+        {
+            page.SearchText = "slow";
+            await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsEmpty(page.GetItems().OfType<RunExeItem>());
+        }
+        finally
+        {
+            pending.TrySetResult(default);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task CanceledParse_DoesNotPublishItems(bool dispose)
@@ -102,6 +191,12 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
             await superseded.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.AreEqual(dispose ? 0 : 1, notifications);
         });
+    }
+
+    private static void UseLiteralPaths(Mock<IRunHistoryService> history)
+    {
+        history.Setup(service => service.ParseCommandline(It.IsAny<string>(), string.Empty))
+            .Returns((string text, string _) => new ParseCommandlineResult { FilePath = text, Arguments = string.Empty });
     }
 
     private static void AssertRunCommand(RunListPage page, string input, string? expectedPath = null)
