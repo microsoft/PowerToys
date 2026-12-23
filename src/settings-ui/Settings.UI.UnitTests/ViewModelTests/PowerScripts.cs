@@ -83,6 +83,45 @@ namespace ViewModelTests
 
         [TestMethod]
         [DoNotParallelize]
+        public async Task TemplateCreationNeverUsesAnUnreadableOrChangedScriptsFolder()
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previousStore = SettingsStore.Current;
+            var previousRoot = Environment.GetEnvironmentVariable(PowerScriptsPaths.RootEnvironmentVariable);
+            try
+            {
+                Environment.SetEnvironmentVariable(PowerScriptsPaths.RootEnvironmentVariable, null);
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                var original = Path.Combine(directory.FullName, "original");
+                var changed = Path.Combine(directory.FullName, "changed");
+                PowerScriptsPaths.SaveConfiguredScriptsRoot(original);
+                var vm = CreateViewModel();
+                Task Create() => vm.CreateTemplateAsync("test", string.Empty, "powershell", "text", "text", "*", 1, 1);
+
+                using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.IsNull(CreateViewModel().ScriptsFolder);
+                    Assert.ThrowsException<IOException>(vm.RefreshConfiguration);
+                    Assert.AreEqual(original, vm.ScriptsFolder);
+                    await Assert.ThrowsExceptionAsync<IOException>(Create);
+                }
+
+                PowerScriptsPaths.SaveConfiguredScriptsRoot(changed);
+                await Assert.ThrowsExceptionAsync<InvalidOperationException>(Create);
+                Assert.AreEqual(changed, vm.ScriptsFolder);
+                Assert.IsFalse(Directory.Exists(original));
+                Assert.IsFalse(Directory.Exists(changed));
+            }
+            finally
+            {
+                SettingsStore.Current = previousStore;
+                Environment.SetEnvironmentVariable(PowerScriptsPaths.RootEnvironmentVariable, previousRoot);
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
         public async Task OrdinarySettingsEditsPreserveAnUnreadableConfig()
         {
             var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");

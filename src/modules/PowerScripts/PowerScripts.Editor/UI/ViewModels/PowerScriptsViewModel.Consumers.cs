@@ -237,6 +237,8 @@ public partial class PowerScriptsViewModel
 
         public string Id { get; }
 
+        public bool IsShipped => Id == "advanced-paste";
+
         public bool IsEnabled => _state?.IsEnabled == true;
 
         public bool CanChange => _state?.CanChange == true;

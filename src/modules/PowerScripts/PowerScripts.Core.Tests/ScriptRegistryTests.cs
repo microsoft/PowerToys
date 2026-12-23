@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -80,6 +81,43 @@ public class ScriptRegistryTests
         Assert.AreEqual(1, registry.Scripts.Count);
         Assert.AreEqual("good", registry.Scripts[0].Id);
         Assert.AreEqual(1, registry.Errors.Count);
+    }
+
+    [TestMethod]
+    public void Load_SkipsUnavailableChildButReportsUnavailableRoot()
+    {
+        WriteScript("good");
+        var target = Path.Combine(_root, "target");
+        var child = Path.Combine(_root, "offline");
+        Directory.CreateDirectory(target);
+        if (OperatingSystem.IsWindows())
+        {
+            // Directory junctions, unlike Windows symbolic links, do not require elevation.
+            using var process = Process.Start(new ProcessStartInfo("cmd.exe", "/d /c mklink /j offline target")
+            {
+                WorkingDirectory = _root,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            })!;
+            process.WaitForExit();
+            Assert.AreEqual(0, process.ExitCode);
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(child, target);
+        }
+
+        Directory.Delete(target);
+        var registry = new ScriptRegistry(_root);
+        registry.Load();
+        Assert.AreEqual("good", registry.Scripts.Single().Id);
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows still enumerates the dangling junction as a directory.
+            Assert.AreEqual(child, registry.Errors.Single().FolderPath);
+        }
+
+        Assert.ThrowsException<DirectoryNotFoundException>(() => new ScriptRegistry(target).Load());
     }
 
     [TestMethod]

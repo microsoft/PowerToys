@@ -959,6 +959,9 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_ModuleScriptsRootChanged" xml:space="preserve">
     <value>The scripts folder changed while loading. Return to Modules to reload the current folder.</value>
   </data>
+  <data name="PowerScripts_TemplateFolderChanged" xml:space="preserve">
+    <value>The scripts folder changed. Check the new location before creating your script.</value>
+  </data>
   <data name="PowerScripts_ConsumerModuleDisabled" xml:space="preserve">
     <value>Enable PowerScripts first. Your integration preference is kept.</value>
   </data>

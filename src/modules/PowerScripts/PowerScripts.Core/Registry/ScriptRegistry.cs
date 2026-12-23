@@ -45,12 +45,25 @@ public sealed class ScriptRegistry
         _unconfiguredScripts.Clear();
 
         var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (Directory.Exists(Root))
+        try
         {
             AddDescriptorEntries(Root, entries);
-            foreach (var folder in Directory.EnumerateDirectories(Root))
+        }
+        catch (DirectoryNotFoundException) when (string.Equals(Root, PowerScriptsPaths.DefaultScriptsRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            // A new installation has no scripts directory until the first script is created.
+            return;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(Root))
+        {
+            try
             {
                 AddDescriptorEntries(folder, entries);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _errors.Add(new ScriptLoadError(folder, ex.Message));
             }
         }
 

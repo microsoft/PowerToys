@@ -482,6 +482,11 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
         void AddPlace(string id, string icon, PowerScriptsViewModel.PowerScriptConsumerItem consumer, bool eligible, string detail, string whyKey)
         {
+            if (!consumer.IsShipped)
+            {
+                return;
+            }
+
             var rows = eligible ? available : unavailable;
             rows.Add(new PowerScriptPreviewRow
             {
@@ -564,7 +569,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
     {
         var name = ProjectNameTextBox.Text.Trim();
         var slug = new string(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-        CreatesPath.Text = Path.Combine(ViewModel.ScriptsFolder ?? string.Empty, slug.Length == 0 ? "untitled-script" : slug);
+        CreatesPath.Text = ViewModel.ScriptsFolder is string root ? Path.Combine(root, slug.Length == 0 ? "untitled-script" : slug) : string.Empty;
 
         var entry = !IsCliContent && _runtime == "python" ? "script.py" : "script.ps1";
         var files = new List<string> { entry, entry + ".tool.json", "README.md" };

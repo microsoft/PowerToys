@@ -295,12 +295,15 @@ public sealed class ConsumerSettingsTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
     public async Task ConcurrentEditorFolderAndConsumerSavesPreserveBothChoices()
     {
         var directory = Directory.CreateTempSubdirectory("powerscripts-config-");
+        var previous = SettingsStore.Current;
         try
         {
             var store = new FileSettingsStore(directory.FullName);
+            SettingsStore.Current = store;
             var extra = new string('x', 16384);
             store.WriteBlob(PowerScriptsPaths.ConfigFileName, new JsonObject
             {
@@ -334,6 +337,7 @@ public sealed class ConsumerSettingsTests
                     Assert.AreEqual(extra, (string?)config["unknown"]);
 
                     await worker.StandardInput.WriteLineAsync(folder);
+                    Assert.AreEqual(folder, PowerScriptsPaths.ReadConfiguredScriptsRoot());
                     var snapshot = settings.GetSnapshot();
                     Assert.IsFalse(snapshot.Consumers.Single(consumer => consumer.Id == "keyboard-manager").UserEnabled);
                     Assert.AreEqual(enabled, snapshot.Consumers.Single(consumer => consumer.Id == "file-explorer").UserEnabled);
@@ -353,6 +357,7 @@ public sealed class ConsumerSettingsTests
         }
         finally
         {
+            SettingsStore.Current = previous;
             directory.Delete(recursive: true);
         }
     }

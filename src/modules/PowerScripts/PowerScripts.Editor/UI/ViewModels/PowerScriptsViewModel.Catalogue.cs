@@ -13,6 +13,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using PowerScripts.Client;
+using PowerScripts.Core;
 
 namespace PowerScripts.UI.ViewModels;
 
@@ -52,7 +53,14 @@ public partial class PowerScriptsViewModel
             ["cliBindings"] = cliBindings,
         };
 
-        var result = JsonNode.Parse(await InvokeHostAsync(new[] { "template", "create", "--configure", "--root", ScriptsFolder }, request));
+        var root = await Task.Run(() => PowerScriptsPaths.ResolveScriptsRoot());
+        if (!string.Equals(root, ScriptsFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            ScriptsFolder = root;
+            throw new InvalidOperationException(GetResourceString("PowerScripts_TemplateFolderChanged"));
+        }
+
+        var result = JsonNode.Parse(await InvokeHostAsync(new[] { "template", "create", "--configure", "--root", root }, request));
         var entry = result?["entryPath"]?.GetValue<string>();
         if (string.IsNullOrWhiteSpace(entry) || !File.Exists(entry) || !File.Exists(entry + ".tool.json"))
         {

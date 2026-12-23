@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -60,7 +61,15 @@ namespace PowerScripts.UI.ViewModels
             _sendConfigMsg = sendConfigMsg;
 
             _moduleEnabledState = new(generalSettingsRepository.SettingsConfig.Enabled.PowerScripts);
-            _scriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
+            try
+            {
+                _scriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            {
+                // Leave the folder unset. Both pages retry on load and can display the error then.
+                ManagedCommon.Logger.LogWarning($"Unable to read the PowerScripts folder: {ex.Message}");
+            }
 
             Scripts = new ObservableCollection<PowerScriptListItem>();
             WslDistributions = new ObservableCollection<string>();
@@ -161,7 +170,7 @@ namespace PowerScripts.UI.ViewModels
         }
 
         public bool IsCustomFolder =>
-            !string.Equals(ScriptsFolder, PowerScriptsPaths.DefaultScriptsRoot, StringComparison.OrdinalIgnoreCase);
+            ScriptsFolder is not null && !string.Equals(ScriptsFolder, PowerScriptsPaths.DefaultScriptsRoot, StringComparison.OrdinalIgnoreCase);
 
         public string ExecutionSettingsSummary => string.Join(
             " | ",

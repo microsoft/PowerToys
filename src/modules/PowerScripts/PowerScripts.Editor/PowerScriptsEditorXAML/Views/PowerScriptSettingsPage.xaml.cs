@@ -530,6 +530,11 @@ public sealed partial class PowerScriptSettingsPage : Page
 
         void AddPlace(string id, string icon, PowerScriptsViewModel.PowerScriptConsumerItem consumer, bool eligible, Func<string> detail, string whyKey)
         {
+            if (!consumer.IsShipped)
+            {
+                return;
+            }
+
             eligible &= knownIo;
             var rows = eligible ? available : unavailable;
             rows.Add(new PowerScriptPreviewRow

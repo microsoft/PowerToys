@@ -92,32 +92,34 @@ public static class PowerScriptsPaths
 
     /// <summary>
     /// Reads the user-chosen scripts root from <see cref="ConfigFilePath"/>, or <c>null</c> if it is
-    /// missing, empty, or unreadable.
+    /// not configured. An unreadable config is not a request to switch to the default folder.
     /// </summary>
     public static string? ReadConfiguredScriptsRoot()
     {
-        try
+        var text = SettingsStore.Current.ReadBlobSnapshot(ConfigFileName);
+        if (text is null)
         {
-            var text = SettingsStore.Current.ReadBlob(ConfigFileName);
-            if (string.IsNullOrEmpty(text))
-            {
-                return null;
-            }
-
-            using var document = JsonDocument.Parse(text);
-            if (document.RootElement.TryGetProperty("scriptsRoot", out var value) &&
-                value.ValueKind == JsonValueKind.String)
-            {
-                var root = value.GetString();
-                return string.IsNullOrWhiteSpace(root) ? null : root;
-            }
-        }
-        catch (Exception)
-        {
-            // A corrupt or unreadable config simply falls back to the default.
+            return null;
         }
 
-        return null;
+        using var document = JsonDocument.Parse(text);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("PowerScripts config.json must contain a JSON object.");
+        }
+
+        if (!document.RootElement.TryGetProperty("scriptsRoot", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new InvalidDataException("PowerScripts scriptsRoot must be a string.");
+        }
+
+        var root = value.GetString();
+        return string.IsNullOrWhiteSpace(root) ? null : root;
     }
 
     /// <summary>

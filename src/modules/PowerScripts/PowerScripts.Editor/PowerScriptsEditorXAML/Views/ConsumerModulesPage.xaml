@@ -69,7 +69,8 @@
                     IsExpanded="{x:Bind ViewModel.AdvancedPasteConsumer.IsExpanded, Mode=TwoWay}"
                     ItemContainerStyleSelector="{x:Null}"
                     ItemTemplate="{StaticResource ModuleScriptTemplate}"
-                    ItemsSource="{x:Bind ViewModel.AdvancedPasteConsumer.ApplicableScripts, Mode=OneWay}">
+                    ItemsSource="{x:Bind ViewModel.AdvancedPasteConsumer.ApplicableScripts, Mode=OneWay}"
+                    Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.AdvancedPasteConsumer.IsShipped)}">
                     <tkcontrols:SettingsExpander.HeaderIcon>
                         <BitmapIcon ShowAsMonochrome="False" UriSource="ms-appx:///Assets/Settings/Icons/AdvancedPaste.png" />
                     </tkcontrols:SettingsExpander.HeaderIcon>
@@ -89,18 +90,9 @@
                         Tag="advanced-paste"
                         Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
-                <tkcontrols:SettingsExpander
-                    x:Name="FileExplorerExpander"
-                    Visibility="Collapsed">
-                </tkcontrols:SettingsExpander>
-                <tkcontrols:SettingsExpander
-                    x:Name="KeyboardManagerExpander"
-                    Visibility="Collapsed">
-                </tkcontrols:SettingsExpander>
-                <tkcontrols:SettingsExpander
-                    x:Name="CommandPaletteExpander"
-                    Visibility="Collapsed">
-                </tkcontrols:SettingsExpander>
+                <tkcontrols:SettingsExpander x:Name="FileExplorerExpander" Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.FileExplorerConsumer.IsShipped)}" />
+                <tkcontrols:SettingsExpander x:Name="KeyboardManagerExpander" Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.KeyboardManagerConsumer.IsShipped)}" />
+                <tkcontrols:SettingsExpander x:Name="CommandPaletteExpander" Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.CommandPaletteConsumer.IsShipped)}" />
                 <tkcontrols:SettingsCard x:Uid="PowerScripts_TerminalConnection">
                     <tkcontrols:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE756;" />
