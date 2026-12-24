@@ -211,6 +211,23 @@ than navigating in the same window, and the unpin methods terminate Peek before 
 Keep the checklist's same-resident-window pin/unpin observations required; those methods alone
 do not prove them.
 
+An opt-in extension of `TestPinWindowAndSwitchImages` is implemented in
+`Peek.UITests/PeekPinSessionWitness.cs`. Set `POWERTOYS_PEEK_PIN_SESSION_WITNESS=1` **only in an
+owned guest test process** to execute it; otherwise the original method's actions are unchanged.
+It preserves the original two-image move/pin/close/different-file-reopen assertion, then observes
+same-HWND/PID pin/switch, pinned normal close/reopen, real Unpin, resize around the current center
+(work-area clamping allowed), and unpinned normal close/reset/reopen. It copies the original PNG
+and JPEG into an owned two-file folder, verifies identical bytes and different source dimensions,
+and observes actual Shell selection/focus without repairing it after arrows or close.
+Pin state requires the shipped en-US `PinButton` HelpText: `Unpin the window` means pinned,
+`Pin the window to the current size` means unpinned. Missing/localized state is not a pass.
+Require the exact resident native window hidden after Escape and visible/uncloaked after reopening,
+four stable samples of each expected state/bounds, and a deliberately off-center position before
+the placement-reset check. Process replacement or HWND replacement fails the candidate.
+This adds no test method and retires no default check. Until candidate-bound owned-guest evidence
+exists, it is not routine replacement evidence; keep all existing pin/unpin cases and every
+required assertion enabled. The manual three-image pin-switch observation remains required.
+
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|
 | PEEK-IMAGE.behavior | Bitmap, sizing and title bar | Owned Peek HWND > preview > `ImagePreview`; title bar > `PinButton`, `LaunchAppButton`; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (PNG/QOI rows); routing only | Observe the source-sized 200×150 PNG and title controls before pinning in `PEEK-PIN-SWITCH`; no separate manual image launch. Retain JPEG, QOI and PNG `VisualAssert` witnesses. |

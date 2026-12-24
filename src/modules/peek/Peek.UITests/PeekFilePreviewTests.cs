@@ -13,7 +13,7 @@ using Microsoft.Win32;
 namespace Peek.UITests;
 
 [TestClass]
-public class PeekFilePreviewTests : UITestBase
+public partial class PeekFilePreviewTests : UITestBase
 {
     private const string PeekProcessName = "PowerToys.Peek.UI";
     private const string PersonalizeRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -138,11 +138,17 @@ public class PeekFilePreviewTests : UITestBase
     public async Task CleanupPeekTest()
     {
         await CaptureFailureArtifactsBeforeCleanupAsync(TimeSpan.FromSeconds(2));
-        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null);
+        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null && pinSessionWitnessDirectory is null);
         if (singleFilePreviewDirectory is not null)
         {
             Directory.Delete(singleFilePreviewDirectory, recursive: true);
             singleFilePreviewDirectory = null;
+        }
+
+        if (pinSessionWitnessDirectory is not null)
+        {
+            Directory.Delete(pinSessionWitnessDirectory, recursive: true);
+            pinSessionWitnessDirectory = null;
         }
     }
 
@@ -204,7 +210,24 @@ public class PeekFilePreviewTests : UITestBase
     {
         var firstImagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var secondImagePath = Path.GetFullPath(@".\TestAssets\2.jpg");
+        var runPinSessionWitness = string.Equals(
+            Environment.GetEnvironmentVariable(PinSessionWitnessEnvironmentVariable),
+            "1",
+            StringComparison.Ordinal);
+        if (runPinSessionWitness)
+        {
+            (firstImagePath, secondImagePath) = PreparePinSessionWitnessImages(firstImagePath, secondImagePath);
+        }
+
         var initialWindow = OpenPeekWindow(firstImagePath);
+        using var pinSessionResident = runPinSessionWitness ? Process.GetProcessById(initialWindow.ProcessId) : null;
+        if (runPinSessionWitness)
+        {
+            _ = pinSessionResident!.SafeHandle; // Hold the original kernel process identity through every close/reopen.
+            TestContext.WriteLine($"OPT-IN resident captured before any close: pid={initialWindow.ProcessId}, start={pinSessionResident!.StartTime:O}.");
+            ObservePinSession(initialWindow, initialWindow, firstImagePath, pinned: false, "initial unpinned preview");
+        }
+
         var movedBounds = MoveWindowBy(initialWindow, 100, 50);
 
         ClickPinButton(initialWindow);
@@ -212,6 +235,10 @@ public class PeekFilePreviewTests : UITestBase
 
         var secondWindow = OpenPeekWindow(secondImagePath);
         AssertBoundsEqual(movedBounds, GetWindowBounds(secondWindow), "when switching images while pinned");
+        if (runPinSessionWitness)
+        {
+            RunPinSessionWitness(initialWindow, secondWindow, firstImagePath, secondImagePath, movedBounds, pinSessionResident!);
+        }
     }
 
     [TestMethod(DisplayName = "Peek.Explorer.ForegroundRecovery")]
