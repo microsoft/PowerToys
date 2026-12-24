@@ -23,6 +23,7 @@ using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Windows.Graphics.Imaging;
 using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
 
 namespace Microsoft.CmdPal.Ext.Shell.UnitTests;
@@ -251,7 +252,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     public void RunWith_OptionalRunAsActionsStayNextToEachShellAndUseItsArguments()
     {
         var custom = new RunShell(ExecutionShell.Custom, Path.Combine(Environment.SystemDirectory, "cmd.exe"), "Dev", ["/k"]);
-        var settings = new RunSettings(PowerShellSeven, false, false, Terminal, [.. Catalog.Shells, custom], ShowRunAsInRunWith: true);
+        var settings = new RunSettings(PowerShellSeven, false, false, Terminal, [.. Catalog.Shells, custom], ShowAdminInRunWith: true, ShowDifferentUserInRunWith: true);
         var launches = new List<(string File, string Arguments, string Verb)>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
         {
@@ -276,8 +277,19 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
             Assert.AreEqual(shell.Name, normal?.Name);
             Assert.AreEqual(string.Format(System.Globalization.CultureInfo.CurrentCulture, adminFormat, shell.Name), admin?.Name);
             Assert.AreEqual(string.Format(System.Globalization.CultureInfo.CurrentCulture, userFormat, shell.Name), otherUser?.Name);
-            Assert.AreSame(Icons.AdminIcon, admin?.Icon);
-            Assert.AreSame(Icons.UserIcon, otherUser?.Icon);
+            if (shell == PowerShellSeven)
+            {
+                // This stub has no absolute icon path.
+                Assert.AreSame(Icons.AdminIcon, admin?.Icon);
+                Assert.AreSame(Icons.UserIcon, otherUser?.Icon);
+            }
+            else
+            {
+                Assert.AreSame(ShellIconWithBadge.For(shell, ShellRunAsType.Administrator), admin?.Icon);
+                Assert.AreSame(ShellIconWithBadge.For(shell, ShellRunAsType.OtherUser), otherUser?.Icon);
+                Assert.IsNotNull(admin?.Icon?.Light?.Data);
+                Assert.IsNotNull(otherUser?.Icon?.Light?.Data);
+            }
 
             launches.Clear();
             Invoke(normal);
@@ -300,35 +312,137 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
-    public void SettingsForm_RunAsChoicesAreOptInAndUpdateExistingItems()
+    public async Task RunWith_BadgesReuseTheShellImageAndCanBeReadMoreThanOnce()
+    {
+        var shell = RunShell.CommandPrompt;
+        var admin = ShellIconWithBadge.For(shell, ShellRunAsType.Administrator);
+        var user = ShellIconWithBadge.For(shell, ShellRunAsType.OtherUser);
+        Assert.AreSame(admin, ShellIconWithBadge.For(shell, ShellRunAsType.Administrator));
+        Assert.AreSame(user, ShellIconWithBadge.For(shell, ShellRunAsType.OtherUser));
+
+        var shield = await ReadPixelsAsync(admin);
+        var person = await ReadPixelsAsync(user);
+        CollectionAssert.AreEqual(shield, await ReadPixelsAsync(admin));
+
+        var custom = new RunShell(ExecutionShell.Custom, Environment.SystemDirectory + "/cmd.exe", "Custom", ["/k"]);
+        CollectionAssert.AreEqual(shield, await ReadPixelsAsync(ShellIconWithBadge.For(custom, ShellRunAsType.Administrator)));
+
+        // At 4x scale the 12 px badges start four menu pixels below the top of the icon.
+        const int rowBytes = 64 * 4;
+        const int top = 16 * rowBytes;
+        Assert.IsTrue(shield.AsSpan(0, top).ContainsAnyExcept((byte)0));
+        Assert.IsTrue(shield.AsSpan(0, top).SequenceEqual(person.AsSpan(0, top)));
+        Assert.IsFalse(shield.AsSpan(top, 4 * rowBytes).SequenceEqual(person.AsSpan(top, 4 * rowBytes)));
+
+        static async Task<byte[]> ReadPixelsAsync(IconInfo icon)
+        {
+            Assert.IsNotNull(icon.Light.Data);
+            using var stream = await icon.Light.Data.OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            Assert.AreEqual(64u, decoder.PixelWidth);
+            Assert.AreEqual(64u, decoder.PixelHeight);
+            return (await decoder.GetPixelDataAsync()).DetachPixelData();
+        }
+    }
+
+    [TestMethod]
+    public async Task RunWith_MissingShellRetriesWithNewBadgeStreamsAfterCooldown()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".exe");
+        var custom = new RunShell(ExecutionShell.Custom, path, "Custom", ["/k"]);
+        var clock = new Mock<TimeProvider> { CallBase = true };
+        var timestamp = 0L;
+        clock.Setup(provider => provider.GetTimestamp()).Returns(() => timestamp);
+        var admin = ShellIconWithBadge.For(custom, ShellRunAsType.Administrator, clock.Object);
+        var user = ShellIconWithBadge.For(custom, ShellRunAsType.OtherUser, clock.Object);
+        Assert.IsNotNull(admin.Light.Data);
+        using var fallback = await admin.Light.Data.OpenReadAsync();
+        Assert.IsGreaterThan(0UL, fallback.Size);
+
+        Assert.AreSame(admin, ShellIconWithBadge.For(custom, ShellRunAsType.Administrator, clock.Object));
+        timestamp += 5 * clock.Object.TimestampFrequency;
+        var retry = ShellIconWithBadge.For(custom, ShellRunAsType.Administrator, clock.Object);
+        Assert.IsNotNull(retry.Light.Data);
+        Assert.AreNotSame(admin.Light.Data, retry.Light.Data);
+        Assert.AreNotSame(user.Light.Data, ShellIconWithBadge.For(custom, ShellRunAsType.OtherUser, clock.Object).Light.Data);
+    }
+
+    [TestMethod]
+    public void SettingsForm_RunAsChoicesAreIndependentAndUpdateExistingItems()
     {
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         using var cleanup = new ScopeExit(() => File.Delete(path));
         var manager = new SettingsManager(path, Catalog);
         var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
         using var card = JsonDocument.Parse(form.TemplateJson);
-        var toggle = card.RootElement.GetProperty("body")[4].GetProperty("columns")[0].GetProperty("items")[0];
-        Assert.AreEqual("Input.Toggle", toggle.GetProperty("type").GetString());
-        Assert.AreEqual("shell.ShowRunAsInRunWith", toggle.GetProperty("id").GetString());
-        Assert.AreEqual("false", toggle.GetProperty("value").GetString());
+        var body = card.RootElement.GetProperty("body");
+        AssertToggle(4, "shell.ShowAdminInRunWith");
+        AssertToggle(5, "shell.ShowDifferentUserInRunWith");
 
-        var item = new RunCommandLineItem(ShellQuery, Parsed, manager.GetRunSettings(), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback);
-        Assert.HasCount(Catalog.Shells.Count - 1, GetChildren());
-        form.SubmitForm("""{"shell.ShowRunAsInRunWith":"true"}""", string.Empty);
-        var reopened = new SettingsManager(path, Catalog);
-        Assert.IsTrue(reopened.GetRunSettings().ShowRunAsInRunWith);
-        item.UpdateSettings(reopened.GetRunSettings());
-        Assert.HasCount((Catalog.Shells.Count * 3) - 1, GetChildren());
-
-        var updated = Assert.IsInstanceOfType<SettingsForm>(reopened.Settings.ToContent().Single());
-        updated.SubmitForm("""{"shell.ShowRunAsInRunWith":"false"}""", string.Empty);
-        item.UpdateSettings(new SettingsManager(path, Catalog).GetRunSettings());
-        Assert.HasCount(Catalog.Shells.Count - 1, GetChildren());
-
-        IContextItem[] GetChildren()
+        var launches = new List<string>();
+        var item = new RunCommandLineItem(ShellQuery, Parsed, manager.GetRunSettings(), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
         {
-            return item.MoreCommands.OfType<CommandContextItem>().Single(action => action.Title == Resources.run_with).MoreCommands;
+            Launch = info => launches.Add(info.Verb),
+        };
+
+        AssertChoices(string.Empty);
+        SaveAndReload("""{"shell.ShowAdminInRunWith":"true"}""");
+        AssertChoices(string.Empty, "RunAs");
+        SaveAndReload("""{"shell.ShowDifferentUserInRunWith":"true"}""");
+        AssertChoices(string.Empty, "RunAs", "RunAsUser");
+        SaveAndReload("""{"shell.ShowAdminInRunWith":"false"}""");
+        AssertChoices(string.Empty, "RunAsUser");
+        SaveAndReload("""{"shell.ShowDifferentUserInRunWith":"false"}""");
+        AssertChoices(string.Empty);
+
+        void AssertToggle(int index, string id)
+        {
+            var toggle = body[index].GetProperty("columns")[0].GetProperty("items")[0];
+            Assert.AreEqual("Input.Toggle", toggle.GetProperty("type").GetString());
+            Assert.AreEqual(id, toggle.GetProperty("id").GetString());
+            Assert.AreEqual("false", toggle.GetProperty("value").GetString());
         }
+
+        void SaveAndReload(string json)
+        {
+            form.SubmitForm(json, string.Empty);
+            manager = new SettingsManager(path, Catalog);
+            form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+            item.UpdateSettings(manager.GetRunSettings());
+        }
+
+        void AssertChoices(params string[] verbs)
+        {
+            launches.Clear();
+            var menu = item.MoreCommands.OfType<CommandContextItem>().Single(action => action.Title == Resources.run_with);
+            Invoke(menu.Command);
+            foreach (var child in menu.MoreCommands.OfType<CommandContextItem>())
+            {
+                Invoke(child.Command);
+            }
+
+            CollectionAssert.AreEqual(Catalog.Shells.SelectMany(_ => verbs).ToArray(), launches);
+        }
+    }
+
+    [TestMethod]
+    public void SettingsForm_CombinedRunAsSettingOnlySuppliesMissingChoices()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        File.WriteAllText(path, """{"shell.ShowRunAsInRunWith":"true"}""");
+        var settings = new SettingsManager(path, Catalog).GetRunSettings();
+        Assert.IsTrue(settings.ShowAdminInRunWith);
+        Assert.IsTrue(settings.ShowDifferentUserInRunWith);
+
+        File.WriteAllText(path, """{"shell.ShowRunAsInRunWith":"true","shell.ShowAdminInRunWith":"false"}""");
+        var manager = new SettingsManager(path, Catalog);
+        manager.SaveSettings();
+        using var saved = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.IsFalse(saved.RootElement.TryGetProperty("shell.ShowRunAsInRunWith", out _));
+        settings = new SettingsManager(path, Catalog).GetRunSettings();
+        Assert.IsFalse(settings.ShowAdminInRunWith);
+        Assert.IsTrue(settings.ShowDifferentUserInRunWith);
     }
 
     [TestMethod]

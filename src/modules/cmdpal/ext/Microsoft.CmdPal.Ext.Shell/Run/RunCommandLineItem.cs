@@ -123,9 +123,13 @@ internal sealed partial class RunCommandLineItem : FileItem
                 items.Add(new CommandContextItem(CreateChoice(shell)));
             }
 
-            if (settings.ShowRunAsInRunWith)
+            if (settings.ShowAdminInRunWith)
             {
                 items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.Administrator)));
+            }
+
+            if (settings.ShowDifferentUserInRunWith)
+            {
                 items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.OtherUser)));
             }
         }
@@ -263,6 +267,7 @@ internal sealed partial class RunCommandLineItem : FileItem
 
             Icon = runAs switch
             {
+                ShellRunAsType.Administrator or ShellRunAsType.OtherUser when isShellChoice && shell is not null => ShellIconWithBadge.For(shell, runAs),
                 ShellRunAsType.Administrator => Icons.AdminIcon,
                 ShellRunAsType.OtherUser => Icons.UserIcon,
                 _ => shell is null ? Icons.RunV2Icon : Icons.ForShell(shell),

@@ -16,6 +16,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     private const string ShellAction = "shell";
     private const string AppDefaultAction = DirectAction;
     private const string Namespace = "shell";
+    private const string PreviousRunAsKey = "shell.ShowRunAsInRunWith";
     private const string SelectionCacheKey = "shell.SelectionCache";
     private const string ExecutablePattern = """^[ \t]*(?i:"(?:[a-z]:\\|%[^%]+%\\)[^"\r\n]+\.exe"|(?:[a-z]:\\|%[^%]+%\\)[^\s"]+\.exe)""";
     private const string FlagsPattern = @"(?:[ \t]+(?!""?\{(?:command|args|shell)\}""?(?:\s|$))\S+)*[ \t]+";
@@ -45,10 +46,16 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Resources.leave_shell_open,
         false);
 
-    private readonly ToggleSetting _showRunAsInRunWith = new(
-        Namespaced(nameof(RunSettings.ShowRunAsInRunWith)),
-        Resources.show_run_as_in_run_with,
-        Resources.show_run_as_in_run_with_description,
+    private readonly ToggleSetting _showAdminInRunWith = new(
+        Namespaced(nameof(RunSettings.ShowAdminInRunWith)),
+        Resources.show_admin_in_run_with,
+        Resources.show_admin_in_run_with,
+        false);
+
+    private readonly ToggleSetting _showDifferentUserInRunWith = new(
+        Namespaced(nameof(RunSettings.ShowDifferentUserInRunWith)),
+        Resources.show_different_user_in_run_with,
+        Resources.show_different_user_in_run_with,
         false);
 
     private readonly KeyValueListSetting _customShells = CustomList(
@@ -109,7 +116,8 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Settings.Add(_shellCommandExecution);
         Settings.Add(_terminalHost);
         Settings.Add(_leaveShellOpen);
-        Settings.Add(_showRunAsInRunWith);
+        Settings.Add(_showAdminInRunWith);
+        Settings.Add(_showDifferentUserInRunWith);
         Settings.Add(_customShells);
         Settings.Add(_customHosts);
 
@@ -134,6 +142,18 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     protected override void LoadAdditionalSettings(JsonObject settings)
     {
+        // Respect either individual choice if the old combined setting is still present.
+        if (settings[PreviousRunAsKey] is JsonValue previous && previous.TryGetValue<string>(out var value) && value == "true")
+        {
+            foreach (var toggle in new[] { _showAdminInRunWith, _showDifferentUserInRunWith })
+            {
+                if (!settings.ContainsKey(toggle.Key))
+                {
+                    toggle.Value = true;
+                }
+            }
+        }
+
         _selectionCache = settings[SelectionCacheKey] as JsonObject;
 
         if (_selectionCache is not null && _terminalHost.Value is { } id && CachedString("hostId") == id && CachedString("hostPath") is { } path)
@@ -163,6 +183,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     protected override void SaveAdditionalSettings(JsonObject settings)
     {
+        settings.Remove(PreviousRunAsKey);
         var selection = GetSelection();
         var shell = selection.Shell;
         var host = selection.Host;
@@ -222,7 +243,15 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         var shell = _shells.FirstOrDefault(item => item.Id == ShellCommandExecution);
         var host = _hosts.FirstOrDefault(item => item.Id == _terminalHost.Value);
         var choices = shell?.Executable.Length == 0 ? _shells.Where(item => item != shell).ToArray() : _shells;
-        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices, Installed.ResolveSystemHost, _showRunAsInRunWith.Value);
+        return new RunSettings(
+            shell,
+            DefaultAction == ShellAction,
+            LeaveShellOpen,
+            host,
+            choices,
+            Installed.ResolveSystemHost,
+            _showAdminInRunWith.Value,
+            _showDifferentUserInRunWith.Value);
     }
 
     internal void UpdateCatalog(RunShellCatalog catalog)

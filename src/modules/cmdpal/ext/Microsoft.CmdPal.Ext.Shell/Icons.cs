@@ -31,7 +31,9 @@ internal sealed class Icons
         {
             ExecutionShell.Cmd => Path.Combine(Environment.SystemDirectory, "cmd.exe"),
             ExecutionShell.Powershell => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            _ => shell.Executable,
+
+            // The native thumbnail loader needs Windows separators, including for custom templates.
+            _ => shell.Executable.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar),
         };
 
         if (!Path.IsPathFullyQualified(path))
