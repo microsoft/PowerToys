@@ -38,8 +38,9 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
     {
         _launchContext = launchContext;
         _exitApplication = exitApplication;
-        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-        SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SetReloadDispatcher(action => _dispatcherQueue.TryEnqueue(() => action()));
+        var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        _dispatcherQueue = dispatcherQueue;
+        SettingsRepository<GeneralSettings>.InitializeWithReloadDispatcher(SettingsUtils.Default, action => dispatcherQueue.TryEnqueue(() => action()));
 
         _coordinator = new QuickAccessCoordinator(_launchContext, RequestHide);
         _launcherViewModel = new LauncherViewModel(_coordinator);
