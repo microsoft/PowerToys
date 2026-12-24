@@ -95,7 +95,7 @@ module nav item is hidden, open `FileManagementNavItem`, select
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Image Resizer - enable switch | Image Resizer page > enable card (source anchor `ImageResizerEnableToggle`) > its toggle. | Use the Settings enablement helper in Entry paths. Read current state first; menu observation is separate. |
-| Add new size | Presets card > `AddSizeButton`; current `EditSizeDialog` > label-scoped Name, Fit, dimensions and unit fields. | Invoke, fill the draft using supported Value/Selection patterns, then Save to add or Cancel to discard. Re-query height visibility after unit changes. |
+| Add new size | Presets card > **AutomationId:** `AddSizeButton`; current dialog > label-scoped Name, Fit, dimensions and unit fields. | Invoke, fill the draft using supported Value/Selection patterns, then Save to add or Cancel to discard. Re-query height visibility after unit changes. |
 | Remove preset | `ImagesSizesListView` > `SettingsCard` named `Edit the <preset> preset` > **More options** > current flyout's **Delete** item. | The enclosing `ListViewItem` can have the same Name. Resolve the unique `SettingsCard` by class and scope **More options** to its current selector. Confirm the named dialog with **Yes**; verify the row disappears and the saved list changes. |
 
 **Image Resizer window.** Load owned input images and resolve the Input page.
@@ -103,7 +103,7 @@ The existing CLI entry covers engine options; it does not prove GUI binding.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Size selector | Input page > ComboBox `SizeComboBox`. | Expand and select a preset by its current Name. Runtime `itm-<name>-…` identifiers are not stable. |
+| Size selector | Input page > ComboBox **AutomationId:** `SizeComboBox`. | Expand and select a preset by its current Name. Runtime `itm-<name>-…` identifiers are not stable. |
 | Start or cancel | Input page > localized **Resize** or **Cancel** `Button`. | Invoke **Resize** and observe processing, results, or the finished output. **Cancel** should close the input window without starting the batch. |
 | Stop or close | Progress page > **Stop** `Button`; results page > **Close** `Button`. | Resolve the button in the current page; neither action proves that files already created were undone. Inspect the owned directory. |
 
@@ -156,7 +156,10 @@ For a resize output or calculation, prefer a non-desktop test. Use the UI
 paths below when the question is whether the control, binding or entry point
 works, not to repeat the engine's combinations.
 
-**Custom editor:** In the Image Resizer window, expand `SizeComboBox` and
+In the UIA path, **ID** means a stable `AutomationId`. If no ID is listed,
+use the scoped control type and localized Name from the current UIA tree.
+
+**Custom editor:** In the Image Resizer window, expand **ID:** `SizeComboBox` and
 select the custom-size `ListItem`. In the newly visible input subtree,
 locate `WidthNumberBox` and `HeightNumberBox` by source anchor, and the two
 localized fit and unit `ComboBox` controls. Select dropdown options by their
@@ -164,13 +167,13 @@ current popup `ListItem` names, then re-read the selected value and the
 visible numeric fields before invoking the Input page **Resize** button.
 Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 
-| ID | Scenario | UI control or entry path | Optional headless drive | Observe |
+| Scenario ID | Scenario | UIA path: ID or scoped type and Name | Optional headless drive | Observe |
 |---|---|---|---|---|
 | L309 | Hide disabled command | Settings Image Resizer page > enable card > `ToggleSwitch` off; inspect the selected-image menu HWND | None for rendering | Command absent and sibling entries still present; observe modern and classic separately |
 | L310 | Launch enabled command | Same `ToggleSwitch` on; selected-image Explorer menu HWND > **Resize with Image Resizer** `MenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
-| L311 | Remove and add presets | `ImagesSizesListView` > named `SettingsCard` > **More options** > **Delete**; confirm **Yes**. `AddSizeButton` > `EditSizeDialog` > **Name** > **Save**. Reopen Image Resizer and expand `SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
-| L312 | Resize a single image | Select one image; `SizeComboBox` → **Small**; **Resize** | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
-| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; `SizeComboBox` → **Small**; **Resize** | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
+| L311 | Remove and add presets | Settings list > named `SettingsCard` > **More options** > **Delete**; confirm **Yes**. **ID:** `AddSizeButton` > current dialog > **Name** `Edit` > **Save** `Button`. Reopen Image Resizer and expand **ID:** `SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
+| L312 | Resize a single image | Select one image; **ID:** `SizeComboBox` → **Small** `ListItem`; Input page > **Resize** `Button` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
+| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; **ID:** `SizeComboBox` → **Small** `ListItem`; Input page > **Resize** `Button` | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
 | L314 | Warn on GIF input | Input page of a window opened on a `.gif` > visible `InfoBar` or child `Text` with the warning message | None for the visible warning | Actual warning is visible and text matches; it is not an invokable control |
 | L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
 | L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
