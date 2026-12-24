@@ -25,7 +25,7 @@
 
 - [ ] **PowerToys Settings toggle, launch cards, and global activation shortcut** [ID: CP-LIFECYCLE] [ADMIN: NO]
   Exercise module enablement, shortcut activation, dismissal, and PowerToys Settings cards while PowerToys runs unelevated.
-  - **CP-LIFECYCLE.unelevated**: With Command Palette enabled in PowerToys Settings (`CmdPalNavItem`) while PowerToys runs unelevated, pressing the configured activation shortcut (default `Win+Alt+Space`) shows the `"Command Palette"` window with `MainSearchBox` ready, and `Escape` hides/cloaks it while keeping `Microsoft.CmdPal.UI.exe` resident.
+  - **CP-LIFECYCLE.unelevated**: With Command Palette enabled in PowerToys Settings (`CmdPalNavItem`) while PowerToys runs unelevated, pressing the configured activation shortcut (default `Win+Alt+Space`) shows the `"Command Palette"` window with `MainSearchBox` ready; starting on Home with an empty query, pressing `Escape` hides/cloaks it while keeping `Microsoft.CmdPal.UI.exe` resident.
   - **CP-LIFECYCLE.disable**: Disabling Command Palette in PowerToys Settings terminates `Microsoft.CmdPal.UI.exe`; pressing the activation shortcut afterward neither launches the process nor shows the window. Re-enabling restarts the process and restores shortcut activation.
   - **CP-LIFECYCLE.settings-cards**: Clicking the Launch (`x-cmdpal:`) and Settings (`x-cmdpal://settings`) cards on the PowerToys Settings Command Palette page opens `"Command Palette"` and `"Command Palette Settings"` respectively.
 
@@ -44,18 +44,18 @@
 
 - [ ] **Compact mode and vertical launch position** [ID: CP-COMPACT] [ADMIN: NO]
   Configure compact opening mode in Personalization, observe the palette's compact and expanded states, then restore the original values.
-  - **CP-COMPACT.toggle**: Enabling compact opening mode persists `CompactMode: true` to `settings.json`; reopening Command Palette opens collapsed to the search bar and expands to show results when a query is entered.
+  - **CP-COMPACT.toggle**: Enabling compact opening mode persists `CompactMode: true` to `settings.json`; after establishing empty Home (clearing `MainSearchBox` on Home) and dismissing, reopening Command Palette opens collapsed to the search bar and expands to show results when a query is entered.
   - **CP-COMPACT.position**: Adjusting the compact center height percentage persists `CompactCenterHeightPercentage` to `settings.json` and retains the value across page navigation.
 
 - [ ] **Quick Access Shelf and pinned commands** [ID: CP-SHELF-PIN] [ADMIN: NO]
   Pin and unpin a command and toggle the Quick Access Shelf without losing pre-existing user pins.
   - **CP-SHELF-PIN.pin-unpin**: Pinning an unpinned built-in command via `MoreContextMenuButton` adds it to `PinnedCommands` in `settings.json` and shows it in the pinned area; unpinning removes only that owned pin from UI and `settings.json`.
-  - **CP-SHELF-PIN.shelf-toggle**: Toggling `Quick access shelf` in Personalization (with Compact Mode enabled) persists `ShowQuickAccessShelf` to `settings.json` and toggles the shelf surface visibility when shelf items are present.
+  - **CP-SHELF-PIN.shelf-toggle**: Toggling `Quick access shelf` in Personalization (with Compact Mode enabled) persists `ShowQuickAccessShelf` to `settings.json` and toggles the shelf surface visibility when observed on collapsed Home (empty query on Home) with shelf items present.
 
 - [ ] **Fallback v2 grouped results and fallback ranker** [ID: CP-FALLBACK] [ADMIN: NO]
   Verify Fallback v2 search results on Home and the fallback ranker dialog in Extensions Settings.
   - **CP-FALLBACK.grouped**: Typing a general query on Home (such as `12+34` or a Windows Setting name) displays Fallback v2 results grouped under section headings without stalling search.
-  - **CP-FALLBACK.ranker**: Opening Extensions > `MoreButton` > Reorder fallbacks opens `FallbackRankerDialog`, displays fallback providers, and cancels cleanly without altering `FallbackRanks`.
+  - **CP-FALLBACK.ranker**: Opening Extensions > `MoreButton` > Reorder fallbacks opens `FallbackRankerDialog`, displays fallback providers, and dismissing without reordering leaves `FallbackRanks` unchanged (note dragging saves immediately and the dialog has no cancel-rollback button).
 
 ### Core built-in extensions
 
@@ -86,7 +86,7 @@
   With an owned Win32 fixture window minimized behind an owned decoy window, open `Switch between open windows` (`<`), filter by the target window's unique title, and press Enter; verify the target window is restored and becomes the foreground window.
 
 - [ ] **Window Walker extension when PowerToys runs as admin** [ID: CP-EXT-WINDOWWALKER-ADMIN] [ADMIN: YES]
-  When PowerToys is running as administrator, open `Switch between open windows` and select an owned open window; verify focus switches to that window.
+  Capture original PowerToys Runner elevation (declaring `AllowRunnerRestart=$true` before capturing any borrowed Settings snapshot) and an owned open fixture window's exact PID/HWND. When PowerToys is running as administrator, open `Switch between open windows` and select that owned open window; verify focus switches to it, close only the owned fixture window, and restore original Runner elevation via `Restart-PtRunner` (using `-ReplacementIdentity` for any borrowed Settings window) if changed.
 
 - [ ] **Bookmarks extension** [ID: CP-EXT-BOOKMARKS] [ADMIN: NO]
   Add, open, and delete an owned folder bookmark without touching pre-existing user bookmarks.
@@ -114,7 +114,7 @@
   Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake`), Windows Terminal's own `windowingBehavior` (`settings.json`), and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile); disable `OpenNewTab` and `OpenQuake` via settings UI and ensure Terminal `windowingBehavior` is `"useNew"` so the elevated launch creates a new isolated Terminal window rather than reusing an existing Terminal window. In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile, verify an elevated Windows Terminal window opens, close only that owned window, and restore all Terminal settings and `appsettings.json` baseline afterward.
 
 - [ ] **Windows Services start, stop, and restart** [ID: CP-EXT-SERVICES-ADMIN] [ADMIN: YES]
-  Select an explicitly authorized, noncritical test service (or require a disposable test environment), capture its initial `Status`, `StartType`, and affected dependent/dependency service states via `Get-Service`, start, stop, and restart that service in `Manage Windows services`, verify each runtime transition via `Get-Service`, and restore and verify the target and any affected dependent/dependency services to their captured baseline states.
+  Select an explicitly authorized, noncritical, startable, stoppable, non-disabled, non-paused test service whose affected dependencies are also non-paused (or require a disposable test environment), capture its initial `Status`, `StartType`, and affected dependent/dependency service states via `Get-Service`, exercise `Start`, `Restart` (while the service is `Running`, because `ServiceHelper.Search` only exposes Restart for a running service), and `Stop` in `Manage Windows services`, verify each runtime transition via `Get-Service`, and restore and verify the target and any affected dependent/dependency services to their captured baseline states.
 
 - [ ] **Windows System Commands network adapter copy** [ID: CP-EXT-SYSCOM] [ADMIN: NO]
   Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin). When using `Invoke-PtClipboardWrite` (under any policy), supply the exact expected full Markdown payload SHA-256 (`-ExpectedFlushedTextSha256`) for ownerless write confirmation; otherwise run on an explicitly authorized disposable Windows user profile using a separate disposable clipboard observation path (outside `Invoke-PtClipboardWrite`).
