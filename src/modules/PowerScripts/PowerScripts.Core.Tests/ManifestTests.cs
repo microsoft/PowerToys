@@ -45,6 +45,35 @@ public class ManifestTests
     }
 
     [TestMethod]
+    [DataRow("\r")]
+    [DataRow("\n")]
+    [DataRow("\u2028")]
+    [DataRow("\u2029")]
+    [DataRow("\u2067")]
+    [DataRow("\U000E0001")]
+    public void ConsentFieldsRequireSingleLineText(string character)
+    {
+        var manifest = new PowerScriptManifest { Id = "sample", Entry = "sample.ps1", Name = $"A{character}B", Capabilities = { $"C{character}D" } };
+        var errors = ManifestValidator.Validate(manifest, string.Empty);
+        Assert.IsTrue(errors.Any(error => error.Contains("Consent metadata", StringComparison.Ordinal)));
+        Assert.IsTrue(errors.Any(error => error.Contains("capabilities", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void ConsentMetadataMustFitWithoutDroppingDeclaredCapabilities()
+    {
+        var manifest = new PowerScriptManifest { Id = "sample", Entry = "sample.ps1", Name = "Résumé", Publisher = new string('p', 128), Source = new string('s', 256) };
+        manifest.Capabilities.Add(new string('a', 190));
+        manifest.Capabilities.Add(new string('b', 192));
+        Assert.AreEqual(0, ManifestValidator.Validate(manifest, string.Empty).Count);
+        manifest.Source += "s";
+        manifest.Capabilities[1] += "b";
+        var errors = ManifestValidator.Validate(manifest, string.Empty);
+        Assert.IsTrue(errors.Any(error => error.Contains("Consent metadata", StringComparison.Ordinal)));
+        Assert.IsTrue(errors.Any(error => error.Contains("capabilities", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public void Validator_Flags_FileInput_WithoutExtensions()
     {
         var manifest = new PowerScriptManifest

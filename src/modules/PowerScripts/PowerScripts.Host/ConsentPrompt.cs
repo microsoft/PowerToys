@@ -2,7 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using PowerScripts.Core.Manifest;
 
 namespace PowerScripts.Host;
@@ -48,11 +50,11 @@ internal static class ConsentPrompt
             $"A PowerScript is about to run for the first time (or its contents changed).\n\n" +
             $"Name:          {manifest.Name}\n" +
             $"Id:               {manifest.Id}\n" +
-            $"Publisher:     {publisher}\n" +
-            $"Source:         {source}\n" +
+            $"Publisher (declared): {publisher}\n" +
+            $"Source (declared):    {source}\n" +
             $"Runtime:       {manifest.Runtime}\n" +
             $"Declares:      {capabilities}\n" +
-            $"Script file:    {manifest.EntryFullPath}\n\n" +
+            $"Script file:    {DisplayPath(manifest.EntryFullPath)}\n\n" +
             (manifest.Runtime == ScriptRuntime.Python
                 ? "When Python runs in managed Linux, approved scripts share one Linux environment. Background processes can keep running and access files staged for later scripts, including clipboard input. Scripts can also read or change files left in other runs' workspaces.\n\n"
                 : string.Empty) +
@@ -69,5 +71,24 @@ internal static class ConsentPrompt
             MBYESNO | MBICONWARNING | MBDEFBUTTON2 | MBTOPMOST | MBSETFOREGROUND);
 
         return result == IDYES;
+    }
+
+    private static string DisplayPath(string path)
+    {
+        // Unlike the validated descriptor fields, parent directory names come from the filesystem.
+        const int maxLength = 260;
+        var start = Math.Max(0, path.Length - maxLength);
+        if (start > 0 && char.IsLowSurrogate(path[start]))
+        {
+            start++;
+        }
+
+        var result = new StringBuilder(start > 0 ? "..." : string.Empty);
+        foreach (var rune in path.AsSpan(start).EnumerateRunes())
+        {
+            result.Append(Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? "\uFFFD" : rune.ToString());
+        }
+
+        return result.ToString();
     }
 }

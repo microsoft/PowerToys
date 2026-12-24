@@ -243,6 +243,10 @@ so declared defaults and required options apply consistently.
 Root `x-powerscript` is optional and contains only `capabilities`,
 `publisher`, `version`, `source`, and `icon`. Capabilities describe intent, not
 permissions. Each consumer module owns script selection and applicability.
+Consent metadata is single-line: the ID, title and publisher may each use up to
+128 UTF-16 code units, the source 256, and the complete comma-separated capability
+list 384. Control, formatting and line-separator characters are not accepted.
+Invalid descriptors cannot run; consent never hides part of a capability list.
 Icons are package-relative ICO files, at most 1 MiB, with no traversal,
 absolute/URL paths, or symlink/junction escapes.
 There are no runtime, function, I/O, file-filter, or MXC fields at the root.
@@ -678,9 +682,10 @@ consumers use the same process/JSON API. No MCP server is required to author scr
 ### Upgrade and uninstall with managed Linux
 
 Closing the editor or exiting PowerToys does not release a warm Linux container.
-Before repair, upgrade or uninstall, setup checks the installed Host and MXC
-files with Windows Restart Manager. If they are in use, setup stops before
-closing PowerToys or replacing files. This is intentional: setup does not
+During repair, upgrade or uninstall, setup first closes its usual PowerToys
+clients, then checks the installed Host and MXC files with Windows Restart
+Manager. It briefly waits for client-owned Hosts to exit. If files are still in
+use, setup stops before replacing them. This is intentional: setup does not
 interrupt a standalone script or discard guest work on the owner's behalf.
 Let active scripts finish, close standalone Host sessions and exit PowerToys.
 If managed Linux is warm, save guest work, then run

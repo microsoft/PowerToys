@@ -67,4 +67,17 @@ namespace updating
         }
         return result;
     }
+
+    inline DWORD WaitForPowerScriptsPayload(const std::filesystem::path& installation, DWORD graceMilliseconds)
+    {
+        const auto result = CheckPowerScriptsPayload(installation);
+        if (result != ERROR_SHARING_VIOLATION)
+        {
+            return result;
+        }
+
+        // A fresh Restart Manager session is needed to observe holders that exited during the grace period.
+        Sleep(graceMilliseconds);
+        return CheckPowerScriptsPayload(installation);
+    }
 }

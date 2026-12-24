@@ -1685,7 +1685,8 @@ UINT __stdcall CheckPowerScriptsPayloadCA(MSIHANDLE hInstall)
                 result = ERROR_BAD_PATHNAME;
                 break;
             }
-            if (!folder.empty() && (result = updating::CheckPowerScriptsPayload(folder)) != ERROR_SUCCESS)
+            // Client-owned idle Hosts exit asynchronously when their owner closes.
+            if (!folder.empty() && (result = updating::WaitForPowerScriptsPayload(folder, 3000)) != ERROR_SUCCESS)
             {
                 break;
             }

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <common/updating/configBackup.h>
@@ -101,11 +102,17 @@ namespace UpdatingUnitTests
                 PROCESS_INFORMATION child{};
                 Assert::IsTrue(CreateProcessW(image.c_str(), nullptr, nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child) != FALSE);
                 const auto active = updating::CheckPowerScriptsPayload(dir.path());
-                TerminateProcess(child.hProcess, 0);
-                WaitForSingleObject(child.hProcess, INFINITE);
-                CloseHandle(child.hThread);
-                CloseHandle(child.hProcess);
+                std::thread ownerExit([child]() {
+                    Sleep(400);
+                    TerminateProcess(child.hProcess, 0);
+                    WaitForSingleObject(child.hProcess, INFINITE);
+                    CloseHandle(child.hThread);
+                    CloseHandle(child.hProcess);
+                });
+                const auto released = updating::WaitForPowerScriptsPayload(dir.path(), 1000);
+                ownerExit.join();
                 Assert::AreEqual<DWORD>(ERROR_SHARING_VIOLATION, active);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, released);
                 Assert::AreEqual<DWORD>(ERROR_SUCCESS, updating::CheckPowerScriptsPayload(dir.path()));
             }
         }

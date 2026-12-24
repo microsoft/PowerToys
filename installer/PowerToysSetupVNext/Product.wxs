@@ -161,8 +161,8 @@
       <?if $(var.PerUser) = "true" ?>
       <Custom Action="UninstallDSCModule" After="InstallFinalize" Condition="Installed AND (REMOVE=&quot;ALL&quot;)" />
       <?endif?>
-      <Custom Action="TerminateProcesses" Before="InstallValidate" />
-      <Custom Action="CheckPowerScriptsPayload" Before="TerminateProcesses" Condition="Installed OR WIX_UPGRADE_DETECTED OR PREVIOUSVERSIONSINSTALLED" />
+      <Custom Action="TerminateProcesses" Before="CheckPowerScriptsPayload" />
+      <Custom Action="CheckPowerScriptsPayload" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED OR PREVIOUSVERSIONSINSTALLED" />
       <Custom Action="LaunchPowerToys" Before="InstallFinalize" Condition="NOT Installed" />
 
       <!-- Restore built-in "New" context menu in case user disabled it via New+ -->

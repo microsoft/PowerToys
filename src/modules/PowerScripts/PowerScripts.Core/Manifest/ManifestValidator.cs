@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
+using System.Text;
 using PowerScripts.Core.Cli;
 
 namespace PowerScripts.Core.Manifest;
@@ -37,6 +38,12 @@ public static class ManifestValidator
         if (string.IsNullOrWhiteSpace(manifest.Name))
         {
             errors.Add("'name' is required.");
+        }
+
+        if (manifest.Id is { Length: > 128 } || !IsSingleLine(manifest.Name, 128) ||
+            !IsSingleLine(manifest.Publisher, 128) || !IsSingleLine(manifest.Source, 256))
+        {
+            errors.Add("Consent metadata must be single-line text without control or format characters (id, title and publisher: 128 characters; source: 256).");
         }
 
         if (string.IsNullOrWhiteSpace(manifest.Entry))
@@ -77,9 +84,10 @@ public static class ManifestValidator
             }
         }
 
-        if (manifest.Capabilities.Any(string.IsNullOrWhiteSpace))
+        if (manifest.Capabilities.Any(value => string.IsNullOrWhiteSpace(value) || !IsSingleLine(value, 384)) ||
+            manifest.Capabilities.Sum(value => (long)value.Length) + (2L * Math.Max(manifest.Capabilities.Count - 1, 0)) > 384)
         {
-            errors.Add("Each 'capabilities' entry must be a non-empty name.");
+            errors.Add("Each 'capabilities' entry must be a non-empty, single-line name without control or format characters; the full list must fit in 384 characters.");
         }
 
         if (manifest.Execute is { } execute)
@@ -159,6 +167,10 @@ public static class ManifestValidator
                 return false;
         }
     }
+
+    private static bool IsSingleLine(string? value, int maxLength) =>
+        value is null || (value.Length <= maxLength && !value.EnumerateRunes().Any(rune =>
+            Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
 
     private static bool IsValidId(string id)
     {
