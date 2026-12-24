@@ -659,3 +659,23 @@ See [consumer integration](CONSUMER-INTEGRATION.md), [API design](DESIGN.md), an
 typed parameters, templates, discovery, trust, output validation, isolation,
 and real CLI execution. The client is the managed integration boundary; native
 consumers use the same process/JSON API. No MCP server is required to author scripts.
+
+### Upgrade and uninstall with managed Linux
+
+Closing the editor or exiting PowerToys does not release a warm Linux container.
+If setup reports files in use, let active scripts finish first. Before retrying,
+run `.\PowerScripts.Host.exe linux-container-recover` from the **installed** PowerScripts
+directory as the user who ran the script. Check `isReady` and `message` in the JSON
+output, not just the command's exit code. Recovery discards changes inside the guest. If it reports that
+Windows must restart, save your work, restart Windows, and retry setup before running
+another script. Do not end `wxc-wslc-daemon.exe` in Task Manager: doing so can leave
+its image disk attached.
+
+**Release validation:** On a disposable Windows machine, test a signed upgrade and
+an uninstall from a build that already includes PowerScripts. For each operation test
+both an active script and an idle, warm guest left by a completed script. Start
+setup **before** using recovery so a file lock is observable. Record the installer
+result, any files-in-use or restart prompt, and whether following it lets setup finish.
+After upgrade, run an approved managed Linux script from the new installation; after
+uninstall, verify that the installed PowerScripts payload is gone and the user-selected
+script catalogue is intact. A passing Host unit test does not exercise MSI file replacement.
