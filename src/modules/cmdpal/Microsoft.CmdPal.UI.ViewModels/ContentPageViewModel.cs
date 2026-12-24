@@ -57,7 +57,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     private void Model_ItemsChanged(object sender, IItemsChangedEventArgs args) => FetchContent();
 
     //// Run on background thread, from InitializeAsync or Model_ItemsChanged
-    internal void FetchContent()
+    private void FetchContent()
     {
         using var operation = TryBeginPageOperation();
         if (operation is null)

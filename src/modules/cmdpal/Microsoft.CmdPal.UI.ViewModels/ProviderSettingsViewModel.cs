@@ -27,6 +27,7 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
 
     private readonly CommandProviderWrapper _provider;
     private readonly ISettingsService _settingsService;
+    private readonly CommandSettingsViewModel? _visitSettings;
     private readonly Lock _initializeSettingsLock = new();
 
     private ProviderSettings _providerSettings;
@@ -43,12 +44,16 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
         _providerSettings = providerSettings;
         _settingsService = settingsService;
 
-        LoadingSettings = _provider.Settings?.HasSettings ?? false;
+        // A delayed fetch from an earlier visit must never replace a new visit's edited form.
+        _visitSettings = provider.Settings?.CreateForVisit();
+        LoadingSettings = CommandSettings?.HasSettings ?? false;
 
         BuildFallbackViewModels();
     }
 
     public CommandProviderWrapper Provider => _provider;
+
+    private CommandSettingsViewModel? CommandSettings => _visitSettings ?? _provider.Settings;
 
     public string DisplayName => _provider.DisplayName;
 
@@ -190,14 +195,14 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (_provider.Settings is null)
+            if (CommandSettings is null)
             {
                 return false;
             }
 
-            if (_provider.Settings.Initialized)
+            if (CommandSettings.Initialized)
             {
-                return _provider.Settings.HasSettings;
+                return CommandSettings.HasSettings;
             }
 
             // settings still need to be loaded.
@@ -214,23 +219,24 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (_provider.Settings is null)
+            if (CommandSettings is null)
             {
                 return null;
             }
 
-            // Each visit has its own view model. Fetch dynamic choices once, even when
-            // the provider's page is cached, and leave the form alone during edits.
-            if (_provider.Settings.Initialized && (!LoadingSettings || !_provider.Settings.RefreshOnOpen))
+            if (CommandSettings.Initialized)
             {
                 LoadingSettings = false;
-                return _provider.Settings.SettingsPage;
+                return CommandSettings.SettingsPage;
             }
 
             // Don't load the settings if we're already working on it
             lock (_initializeSettingsLock)
             {
-                _initializeSettingsTask ??= Task.Run(InitializeSettingsPage);
+                if (!_disposed)
+                {
+                    _initializeSettingsTask ??= Task.Run(InitializeSettingsPage);
+                }
             }
 
             return null;
@@ -303,13 +309,14 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
 
     private void InitializeSettingsPage()
     {
-        if (_provider.Settings is null)
+        var settings = CommandSettings;
+        if (settings is null)
         {
             return;
         }
 
-        _provider.Settings.SafeInitializeProperties();
-        _provider.Settings.DoOnUiThread(() =>
+        settings.SafeInitializeProperties();
+        settings.DoOnUiThread(() =>
         {
             if (_disposed)
             {
@@ -339,13 +346,30 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_initializeSettingsLock)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (_visitSettings is not null && _initializeSettingsTask is not null)
+            {
+                _ = CleanupVisitAsync(_visitSettings, _initializeSettingsTask);
+            }
         }
 
-        _disposed = true;
         _provider.CommandsChanged -= Provider_CommandsChanged;
         GC.SuppressFinalize(this);
+    }
+
+    private static async Task CleanupVisitAsync(CommandSettingsViewModel settings, Task initialization)
+    {
+        await initialization.ConfigureAwait(false);
+        if (settings.SettingsPage is { } page)
+        {
+            await page.CleanupAsync().ConfigureAwait(false);
+        }
     }
 }

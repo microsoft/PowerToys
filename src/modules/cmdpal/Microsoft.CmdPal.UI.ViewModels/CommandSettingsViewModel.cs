@@ -18,11 +18,19 @@ public partial class CommandSettingsViewModel(ICommandSettings? _unsafeSettings,
 
     public bool Initialized { get; private set; }
 
-    internal bool RefreshOnOpen { get; } = !provider.IsExtension && _unsafeSettings is IDynamicCommandSettings { RefreshOnOpen: true };
-
     public bool HasSettings =>
         _model.Unsafe is not null && // We have a settings model AND
         (!Initialized || SettingsPage is not null); // we weren't initialized, OR we were, and we do have a settings page
+
+    internal CommandSettingsViewModel? CreateForVisit()
+    {
+        if (!provider.IsExtension && _model.Unsafe is IDynamicCommandSettings { RefreshOnOpen: true } dynamicSettings)
+        {
+            return new CommandSettingsViewModel(dynamicSettings, provider, mainThread);
+        }
+
+        return null;
+    }
 
     private void UnsafeInitializeProperties()
     {
@@ -43,14 +51,7 @@ public partial class CommandSettingsViewModel(ICommandSettings? _unsafeSettings,
     {
         try
         {
-            if (Initialized && RefreshOnOpen)
-            {
-                SettingsPage?.FetchContent();
-            }
-            else
-            {
-                UnsafeInitializeProperties();
-            }
+            UnsafeInitializeProperties();
         }
         catch (Exception ex)
         {
