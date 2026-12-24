@@ -19,6 +19,12 @@
 - Preserve module settings, shortcut, pin/placement state and original windows. Track owned Peek,
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
 - See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
+- The profile's layered-coverage table maps each stable assertion to the smallest trustworthy
+  tests and its remaining live boundary. Run `Peek.Common.UnitTests`, `Peek.UI.UnitTests` and
+  `Peek.FilePreviewer.UnitTests` before desktop verification. Headless routing/placement requests
+  do not prove rendered content, actual pin/placement, Shell selection, focus or hotkeys.
+  All 18 live assertions remain required; do not count an unavailable desktop as a pass or move
+  required cases into an unexecuted on-demand recipe.
 
 ## Peek (18 items)
 
@@ -53,8 +59,12 @@
 - [ ] **Pinned placement after reopen** [ID: PEEK-PIN-REOPEN] [ADMIN: NO]
   **Pin, close and reopen** — With the window pinned at a known place/size, close Peek (`Esc`) and reopen it on the same selection. Confirm the new window opens at the **same pinned place and size**.
 
-- [ ] **Unpinned placement across files** [ID: PEEK-UNPIN-SWITCH] [ADMIN: NO]
-  **Unpin, switch file** — From the pinned window, **unpin**, then switch to a different file. Confirm the window **moves to the default placement** (leaves the pinned coordinates and re-centers/sizes to the new file).
+- [ ] **Unpinned placement across files** [ID: PEEK-UNPIN-SWITCH] [ADMIN: NO] [CLARITY: REWRITTEN]
+  **Unpin, switch file** — From the pinned window, **unpin**, then switch within that same
+  resident window to a different-sized image. Confirm it **resizes for the new preview**, rather
+  than retaining the pinned size. With Peek in foreground, resizing keeps its current center
+  where possible, clamped inside the monitor work area; it does not unconditionally recenter.
+  Record native bounds before/after, the foreground HWND and the monitor work area.
 
 - [ ] **Unpinned placement after reopen** [ID: PEEK-UNPIN-REOPEN] [ADMIN: NO]
   **Unpin, close and reopen** — With the window unpinned, close (`Esc`) and reopen Peek. Confirm the new window opens at the **default place/size**, not the previously-pinned coordinates.

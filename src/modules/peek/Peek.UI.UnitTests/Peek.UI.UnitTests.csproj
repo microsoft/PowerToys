@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.CsWinRT.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputPath>$(SolutionDir)$(Platform)\$(Configuration)\tests\Peek.UI.UnitTests\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <!-- Compile the shipped rules, not a second implementation. Only OS adapters are
+       replaced: no WinUI initialization, Shell COM, deletion, or HWND is exercised. -->
+  <ItemGroup>
+    <Compile Include="..\Peek.UI\MainWindowViewModel.cs" Link="Product\MainWindowViewModel.cs" />
+    <Compile Include="..\Peek.UI\Services\NeighboringItemsQuery.cs" Link="Product\NeighboringItemsQuery.cs" />
+    <Compile Include="..\Peek.UI\Models\NeighboringItems.cs" Link="Product\NeighboringItems.cs" />
+    <Compile Include="..\Peek.UI\Models\NeighboringItemsEnumerator.cs" Link="Product\NeighboringItemsEnumerator.cs" />
+    <Compile Include="..\Peek.UI\Models\SelectedItem*.cs" Link="Product\%(Filename)%(Extension)" />
+    <Compile Include="..\Peek.UI\Models\PreviewPlacementState.cs" Link="Product\PreviewPlacementState.cs" />
+    <Compile Include="..\Peek.UI\Extensions\WindowExtensions.cs" Link="Product\WindowExtensions.cs" />
+    <Compile Include="..\Peek.Common\Helpers\MathHelper.cs" Link="Product\MathHelper.cs" />
+  </ItemGroup>
+</Project>
