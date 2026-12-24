@@ -23,8 +23,8 @@ public sealed class SettingsKeyTests
     [TestMethod]
     public void SettingsRequiresPairingKeyCodec()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => new Class.Settings(null!));
-        Assert.ThrowsException<ArgumentNullException>(() => new Class.Settings(null!, new MouseWithoutBordersSettings(), null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Class.Settings(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Class.Settings(null!, new MouseWithoutBordersSettings(), null!));
     }
 
     [TestMethod]
@@ -94,7 +94,7 @@ public sealed class SettingsKeyTests
         Assert.AreEqual("TEST-KEY", settings.MyKey);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("mwb-dpapi:v1:!")]
     [DataRow("mwb-dpapi:v1:")]
     [DataRow("mwb-dpapi:v2:TEST")]
@@ -106,11 +106,11 @@ public sealed class SettingsKeyTests
         var settings = CreateSettings(properties, new DpapiPairingKeyCodec(identity.User!));
 
         Assert.AreEqual(MouseWithoutBordersIpc.PairingConfiguredIndicator, settings.PairingKeyDisplayText);
-        Assert.ThrowsException<CryptographicException>(() => _ = settings.MyKey);
+        Assert.ThrowsExactly<CryptographicException>(() => _ = settings.MyKey);
         Assert.AreEqual(value, properties.SecurityKey.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("TEST-KEY")]
     [DataRow("********")]
     [DataRow("                ")]
@@ -204,7 +204,7 @@ public sealed class SettingsKeyTests
         Assert.AreEqual("TEST-KEY", properties.SecurityKey.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("mwb-dpapi:v1:!")]
     [DataRow("mwb-dpapi:v1:")]
     [DataRow("mwb-dpapi:v2:TEST")]
@@ -223,7 +223,7 @@ public sealed class SettingsKeyTests
         Assert.AreEqual("REPLACEMENT", codec.Decrypt(properties.SecurityKey.Value));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("mwb-dpapi:v1:!")]
@@ -238,7 +238,7 @@ public sealed class SettingsKeyTests
         Assert.AreEqual(value, properties.SecurityKey.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     public void InvalidNewServiceKeyDoesNotReuseUnreadableStoredValue(string value)
@@ -250,11 +250,11 @@ public sealed class SettingsKeyTests
 
         if (value is null)
         {
-            Assert.ThrowsException<ArgumentNullException>(() => settings.MyKey = value);
+            Assert.ThrowsExactly<ArgumentNullException>(() => settings.MyKey = value);
         }
         else
         {
-            Assert.ThrowsException<ArgumentException>(() => settings.MyKey = value);
+            Assert.ThrowsExactly<ArgumentException>(() => settings.MyKey = value);
         }
 
         Assert.AreEqual("mwb-dpapi:v1:!", properties.SecurityKey.Value);
@@ -269,7 +269,7 @@ public sealed class SettingsKeyTests
         settings.MyKey = "PREVIOUS-KEY";
         var stored = properties.SecurityKey.Value;
 
-        Assert.ThrowsException<ArgumentException>(() => settings.MyKey = "mwb-dpapi:v1:TEST");
+        Assert.ThrowsExactly<ArgumentException>(() => settings.MyKey = "mwb-dpapi:v1:TEST");
 
         Assert.AreEqual(stored, properties.SecurityKey.Value);
         Assert.AreEqual("PREVIOUS-KEY", settings.MyKey);
@@ -368,7 +368,7 @@ public sealed class SettingsKeyTests
         service.MyKey = "SERVICE-KEY";
         var stored = properties.SecurityKey.Value;
         var normal = CreateSettings(properties, new PassthroughPairingKeyCodec());
-        Assert.ThrowsException<CryptographicException>(() => _ = normal.MyKey);
+        Assert.ThrowsExactly<CryptographicException>(() => _ = normal.MyKey);
         Assert.AreEqual(stored, properties.SecurityKey.Value);
         Assert.AreEqual(MouseWithoutBordersIpc.PairingConfiguredIndicator, normal.PairingKeyDisplayText);
         normal.MyKey = "NORMAL-KEY";
@@ -383,7 +383,7 @@ public sealed class SettingsKeyTests
         var properties = new MouseWithoutBordersProperties();
         properties.SecurityKey.Value = "OLD-PLAINTEXT";
         var settings = CreateSettings(properties, new DpapiPairingKeyCodec(identity.User!));
-        Assert.ThrowsException<CryptographicException>(() => _ = settings.MyKey);
+        Assert.ThrowsExactly<CryptographicException>(() => _ = settings.MyKey);
         Assert.AreEqual("OLD-PLAINTEXT", properties.SecurityKey.Value);
         settings.MyKey = "NEW-KEY";
         Assert.AreEqual("NEW-KEY", settings.MyKey);
@@ -410,14 +410,14 @@ public sealed class SettingsKeyTests
     [TestMethod]
     public void PairingAuthorizationIsIndependentOfJson()
     {
-        Assert.ThrowsException<UnauthorizedAccessException>(() =>
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() =>
             Program.EnsurePairingOperationAuthorized(true, false));
         Program.EnsurePairingOperationAuthorized(false, false);
         Program.EnsurePairingOperationAuthorized(false, true);
         Program.EnsurePairingOperationAuthorized(true, true);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false, false)]
     [DataRow(false, false, true)]
     [DataRow(false, true, false)]
@@ -448,7 +448,7 @@ public sealed class SettingsKeyTests
             Assert.AreEqual(0u, Encryption.MagicNumber);
             Assert.IsTrue(settings.IsPairingKeyModeMismatch);
             Assert.IsFalse(Encryption.KeyCorrupted);
-            Assert.ThrowsException<CryptographicException>(() => _ = settings.MyKey);
+            Assert.ThrowsExactly<CryptographicException>(() => _ = settings.MyKey);
             if (!serviceMode)
             {
                 Assert.AreEqual(MouseWithoutBordersIpc.PairingConfiguredIndicator, settings.PairingKeyDisplayText);
@@ -515,7 +515,7 @@ public sealed class SettingsKeyTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow(null)]
     [DataRow(" \t\r\n")]
@@ -526,9 +526,8 @@ public sealed class SettingsKeyTests
         {
             Encryption.MyKey = key;
             using var stream = new MemoryStream();
-            Assert.ThrowsException<CryptographicException>(() => Encryption.GetEncryptedStream(stream));
-            Assert.ThrowsException<CryptographicException>(() => Encryption.GetDecryptedStream(stream));
-            Assert.AreEqual(0L, stream.Length);
+            Assert.ThrowsExactly<CryptographicException>(() => AuthenticatedStream.Open(stream, true, false, Encryption.MyKey));
+            Assert.AreEqual(0, stream.ToArray().Length);
         }
         finally
         {

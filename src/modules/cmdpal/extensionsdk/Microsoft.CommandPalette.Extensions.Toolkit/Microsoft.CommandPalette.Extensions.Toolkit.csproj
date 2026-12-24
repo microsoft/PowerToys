@@ -26,6 +26,9 @@
   <PropertyGroup>
     <CsWinRTIncludes>Microsoft.CommandPalette.Extensions</CsWinRTIncludes>
     <CsWinRTGeneratedFilesDir>$(OutDir)</CsWinRTGeneratedFilesDir>
+    <!-- Generate wrappers for the Toolkit's managed types and async adapters. -->
+    <RemoveCsWinRTPackageAnalyzer>false</RemoveCsWinRTPackageAnalyzer>
+    <CsWinRTCcwLookupTableGeneratorEnabled>true</CsWinRTCcwLookupTableGeneratorEnabled>
   </PropertyGroup>
 
   <ItemDefinitionGroup>

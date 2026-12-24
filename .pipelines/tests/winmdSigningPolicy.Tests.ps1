@@ -128,4 +128,14 @@ Describe 'WinMD release signing policy' {
         $signOperation.KeyCode | Should Be 'CP-231522'
         ($signOperation.Parameters | Where-Object parameterName -eq 'Append').parameterValue | Should Be '/as'
     }
+
+    It 'signs DesktopFlyouts.WinUI.dll with the external-component identity' {
+        $batches = @(Get-MatchingSigningBatch -SigningPolicy $signingPolicies.Core -PayloadPath 'WinUI3Apps\DesktopFlyouts.WinUI.dll')
+
+        $batches.Count | Should Be 1
+        $signOperation = $batches[0].SigningInfo.Operations | Where-Object OperationSetCode -eq 'SigntoolSign'
+        $signOperation.KeyCode | Should Be 'CP-231522'
+        ($signOperation.Parameters | Where-Object parameterName -eq 'Append').parameterValue | Should Be '/as'
+        ($batches[0].SigningInfo.Operations | Where-Object OperationSetCode -eq 'SigntoolVerify').KeyCode | Should Be 'CP-231522'
+    }
 }

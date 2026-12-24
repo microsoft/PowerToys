@@ -12,7 +12,7 @@ public sealed class SandboxBackendTests
 {
     private static readonly string[] LegacyMappedPaths = [@"C:\MwbArchive", @"C:\MwbPayload", @"C:\MwbTools", @"C:\MwbInput", @"C:\MwbOutput"];
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null, 19045, "Legacy")]
     [DataRow(null, 26200, "Legacy")]
     [DataRow("Legacy", 19045, "Legacy")]
@@ -32,7 +32,7 @@ public sealed class SandboxBackendTests
         Assert.ThrowsExactly<ArgumentException>(() => SandboxBackendSelection.Resolve(string.Empty, 26200));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void BothBackendsKeepClipboardAndDeviceIsolation(bool legacy)

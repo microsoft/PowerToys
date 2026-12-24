@@ -77,7 +77,7 @@ public class DockMonitorDisplayNameTests
         Assert.IsTrue(result[0].Enabled);
         Assert.IsTrue(result[0].IsCustomized);
         Assert.AreEqual(DockSide.Left, result[0].Side);
-        Assert.AreEqual(config.CenterBands, result[0].CenterBands);
+        Assert.AreSame(config.CenterBands, result[0].CenterBands);
         Assert.AreSame(result, MonitorConfigReconciler.Reconcile(result, [WirelessMonitor], Now));
     }
 

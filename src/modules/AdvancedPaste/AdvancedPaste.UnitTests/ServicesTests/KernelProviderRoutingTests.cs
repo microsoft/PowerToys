@@ -131,7 +131,7 @@ public sealed class KernelProviderRoutingTests
             },
             "assistant response");
 
-        await Assert.ThrowsExceptionAsync<ProviderPolicyDisabledException>(() => fixture.TransformAsync("query", "B"));
+        await Assert.ThrowsExactlyAsync<ProviderPolicyDisabledException>(() => fixture.TransformAsync("query", "B"));
 
         fixture.VerifyNoProviderAccess();
     }
@@ -163,7 +163,7 @@ public sealed class KernelProviderRoutingTests
             },
             "assistant response");
 
-        await Assert.ThrowsExceptionAsync<ProviderPolicyDisabledException>(() => fixture.TransformAsync("query", "B"));
+        await Assert.ThrowsExactlyAsync<ProviderPolicyDisabledException>(() => fixture.TransformAsync("query", "B"));
 
         fixture.VerifyNoProviderAccess();
     }

@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.Collections.Generic;
 using System.Text.Json;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -144,19 +146,199 @@ namespace ViewModelTests
             Assert.AreEqual(selected.Name, preview[viewModel.ColorFormatsPreviewIndex].Key);
         }
 
-        private static ColorPickerViewModel CreateIsolatedViewModel()
+        [TestMethod]
+        public void ActivationShortcut_ResetRestoresDefaultAndNotifies()
+        {
+            var settings = new ColorPickerSettings();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateIsolatedViewModel(settings, msg =>
+            {
+                ipcMessages.Add(msg);
+                return 0;
+            });
+
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4B); // Ctrl+Alt+K
+            ipcMessages.Clear();
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = null;
+
+            var expected = settings.Properties.DefaultActivationShortcut;
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[ColorPickerSettings.ModuleName]);
+            Assert.AreEqual(1, ipcMessages.Count);
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changedProperties.Clear();
+            viewModel.ActivationShortcut = null;
+
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ClearAssignsEmptyHotkey()
+        {
+            var settings = new ColorPickerSettings();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateIsolatedViewModel(settings, msg =>
+            {
+                ipcMessages.Add(msg);
+                return 0;
+            });
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            Assert.AreEqual(1, ipcMessages.Count);
+        }
+
+        [TestMethod]
+        public void InitializeWithSingleColorFormatDisablesDeleteAndReorder()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+            settings.Properties.VisibleColorFormats.Add("HEX", new KeyValuePair<bool, string>(true, "%Rex%Grx%Blx"));
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            var onlyFormat = viewModel.ColorFormats[0];
+            Assert.IsFalse(onlyFormat.CanBeDeleted);
+            Assert.IsFalse(onlyFormat.CanMoveUp);
+            Assert.IsFalse(onlyFormat.CanMoveDown);
+            Assert.AreEqual(-1, viewModel.DeleteModel(onlyFormat));
+            Assert.HasCount(1, viewModel.ColorFormats);
+        }
+
+        [TestMethod]
+        public void DeleteModelUpdatesActionStatesAndBlocksDeletingLastFormat()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+            settings.Properties.VisibleColorFormats.Add("HEX", new KeyValuePair<bool, string>(true, "%Rex%Grx%Blx"));
+            settings.Properties.VisibleColorFormats.Add("RGB", new KeyValuePair<bool, string>(true, "rgb(%Re, %Gr, %Bl)"));
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.HasCount(2, viewModel.ColorFormats);
+            Assert.IsTrue(viewModel.ColorFormats[0].CanBeDeleted);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveUp);
+            Assert.IsTrue(viewModel.ColorFormats[0].CanMoveDown);
+            Assert.IsTrue(viewModel.ColorFormats[1].CanBeDeleted);
+            Assert.IsTrue(viewModel.ColorFormats[1].CanMoveUp);
+            Assert.IsFalse(viewModel.ColorFormats[1].CanMoveDown);
+
+            var deletedIndex = viewModel.DeleteModel(viewModel.ColorFormats[0]);
+
+            Assert.AreEqual(0, deletedIndex);
+            Assert.HasCount(1, viewModel.ColorFormats);
+            var remainingFormat = viewModel.ColorFormats[0];
+            Assert.AreEqual("RGB", remainingFormat.Name);
+            Assert.IsFalse(remainingFormat.CanBeDeleted);
+            Assert.IsFalse(remainingFormat.CanMoveUp);
+            Assert.IsFalse(remainingFormat.CanMoveDown);
+
+            var blockedDeleteIndex = viewModel.DeleteModel(remainingFormat);
+
+            Assert.AreEqual(-1, blockedDeleteIndex);
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.AreSame(remainingFormat, viewModel.ColorFormats[0]);
+            Assert.HasCount(1, settings.Properties.VisibleColorFormats);
+        }
+
+        [TestMethod]
+        public void InitializeWithEmptyColorFormatsDoesNotThrow()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.IsEmpty(viewModel.ColorFormats);
+            Assert.IsEmpty(viewModel.ColorFormatsPreview);
+            Assert.AreEqual(-1, viewModel.ColorFormatsPreviewIndex);
+            Assert.AreEqual(-1, viewModel.DeleteModel(null));
+
+            viewModel.AddNewColorFormat("HEX", "%Rex%Grx%Blx", true);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanBeDeleted);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveUp);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveDown);
+            Assert.AreEqual(0, viewModel.ColorFormatsPreviewIndex);
+        }
+
+        [TestMethod]
+        public void InitializeWithNullColorFormatsNormalizesAndPersistsAddedFormat()
+        {
+            const string json = """
+                {
+                  "properties": {
+                    "visiblecolorformats": null
+                  }
+                }
+                """;
+
+            var settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.ColorPickerSettings);
+
+            Assert.IsNotNull(settings);
+            Assert.IsNotNull(settings.Properties.VisibleColorFormats);
+            Assert.IsEmpty(settings.Properties.VisibleColorFormats);
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.IsEmpty(viewModel.ColorFormats);
+            Assert.IsEmpty(viewModel.ColorFormatsPreview);
+            Assert.AreEqual(-1, viewModel.ColorFormatsPreviewIndex);
+
+            viewModel.AddNewColorFormat("HEX", "%Rex%Grx%Blx", true);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.HasCount(1, settings.Properties.VisibleColorFormats);
+            Assert.IsTrue(settings.Properties.VisibleColorFormats.TryGetValue("HEX", out var hexFormat));
+            Assert.IsTrue(hexFormat.Key);
+            Assert.AreEqual("%Rex%Grx%Blx", hexFormat.Value);
+
+            var serialized = JsonSerializer.Serialize(settings, SettingsSerializationContext.Default.ColorPickerSettings);
+            var roundTripped = JsonSerializer.Deserialize(serialized, SettingsSerializationContext.Default.ColorPickerSettings);
+
+            Assert.IsNotNull(roundTripped);
+            Assert.HasCount(1, roundTripped.Properties.VisibleColorFormats);
+            Assert.IsTrue(roundTripped.Properties.VisibleColorFormats.TryGetValue("HEX", out var roundTrippedHex));
+            Assert.IsTrue(roundTrippedHex.Key);
+            Assert.AreEqual("%Rex%Grx%Blx", roundTrippedHex.Value);
+        }
+
+        private static ColorPickerViewModel CreateIsolatedViewModel(
+            ColorPickerSettings colorPickerSettings = null,
+            Func<string, int> ipcCallback = null)
         {
             var settingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<ColorPickerSettings>();
             var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
             var colorPickerSettingsRepository = new Mock<ISettingsRepository<ColorPickerSettings>>();
-            colorPickerSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new ColorPickerSettings());
+            colorPickerSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(colorPickerSettings ?? new ColorPickerSettings());
 
             return new ColorPickerViewModel(
                 settingsUtils.Object,
                 generalSettingsRepository.Object,
                 colorPickerSettingsRepository.Object,
-                _ => 0);
+                ipcCallback ?? (_ => 0));
         }
 
         private static int ColorPickerIsEnabledByDefaultIPC(string msg)

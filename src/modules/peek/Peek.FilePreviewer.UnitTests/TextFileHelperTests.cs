@@ -176,7 +176,7 @@ namespace Peek.FilePreviewer.UnitTests
             using var cts = new CancellationTokenSource();
             cts.Cancel();
 
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => TextFileHelper.IsTextFileAsync(_tempFilePath, cancellationToken: cts.Token));
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => TextFileHelper.IsTextFileAsync(_tempFilePath, cancellationToken: cts.Token));
         }
     }
 }

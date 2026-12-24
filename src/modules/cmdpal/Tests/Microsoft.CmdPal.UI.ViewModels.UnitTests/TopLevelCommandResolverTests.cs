@@ -167,7 +167,7 @@ public class TopLevelCommandResolverTests
         Assert.AreEqual(0, sections.Regular.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, "Command", true)]
     [DataRow(true, "Command", false)]
     [DataRow(false, "", false)]

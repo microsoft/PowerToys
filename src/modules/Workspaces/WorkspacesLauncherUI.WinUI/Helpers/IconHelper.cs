@@ -13,16 +13,17 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Management.Deployment;
 using WorkspacesCsharpLibrary;
+using WorkspacesLauncherUI.Data;
 
 namespace WorkspacesLauncherUI.Helpers
 {
     internal static class IconHelper
     {
-        public static BitmapImage TryGetApplicationIcon(string path, string packageFullName, string pwaAppId)
+        public static BitmapImage TryGetApplicationIcon(ApplicationWrapper application)
         {
-            return TryGetPackagedAppIcon(packageFullName) ??
-                   TryGetPwaIcon(pwaAppId) ??
-                   TryGetExecutableIcon(path) ??
+            return TryGetPwaIcon(application.PwaAppId, application.ApplicationPath, application.AppUserModelId) ??
+                   TryGetPackagedAppIcon(application.PackageFullName) ??
+                   TryGetExecutableIcon(application.ApplicationPath) ??
                    TryLoadImageFile(Path.Combine(AppContext.BaseDirectory, "Assets", "Workspaces", "DefaultIcon.ico"));
         }
 
@@ -49,14 +50,14 @@ namespace WorkspacesLauncherUI.Helpers
             }
         }
 
-        private static BitmapImage TryGetPwaIcon(string pwaAppId)
+        private static BitmapImage TryGetPwaIcon(string pwaAppId, string browserPath, string appUserModelId)
         {
             if (string.IsNullOrWhiteSpace(pwaAppId))
             {
                 return null;
             }
 
-            return TryLoadImageFile(PwaHelper.GetPwaIconFilename(pwaAppId));
+            return TryLoadImageFile(PwaHelper.GetPwaIconFilename(pwaAppId, browserPath, appUserModelId));
         }
 
         private static BitmapImage TryGetExecutableIcon(string path)
@@ -136,6 +137,9 @@ namespace WorkspacesLauncherUI.Helpers
             using Bitmap bitmap = new(32, 32);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {
+                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
                 graphics.DrawImage(image, 0, 0, 32, 32);
             }
 

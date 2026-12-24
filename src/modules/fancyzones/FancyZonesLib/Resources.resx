@@ -218,7 +218,7 @@
     <comment>FancyZones is a product name, keep as is.</comment>
   </data>
   <data name="Cant_Drag_Elevated" xml:space="preserve">
-    <value>We've detected an application running with administrator privileges. This will prevent certain interactions with these applications.</value>
+    <value>We've detected an application running with administrator privileges. This will prevent certain interactions with this application.</value>
     <comment>administrator is context of user account.</comment>
   </data>
   <data name="Cant_Drag_Elevated_Learn_More" xml:space="preserve">

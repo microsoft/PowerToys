@@ -17,7 +17,7 @@ namespace BgcodeThumbnailProviderUnitTests
     [STATestClass]
     public class BgcodeThumbnailProviderTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("HelperFiles/sample.bgcode")]
         public void GetThumbnailValidStreamBgcode(string filePath)
         {
@@ -86,7 +86,7 @@ namespace BgcodeThumbnailProviderUnitTests
             Assert.ThrowsExactly<InvalidDataException>(() => BgcodeHelper.GetBestThumbnail(reader));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(BgcodeBlockType.FileMetadataBlock)]
         [DataRow(BgcodeBlockType.PrinterMetadataBlock)]
         [DataRow(BgcodeBlockType.PrintMetadataBlock)]
@@ -100,7 +100,7 @@ namespace BgcodeThumbnailProviderUnitTests
             Assert.ThrowsExactly<InvalidDataException>(() => BgcodeHelper.GetBestThumbnail(reader));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(BgcodeCompressionType.NoCompression)]
         [DataRow(BgcodeCompressionType.DeflateAlgorithm)]
         public void ThumbnailStoredSizeAboveAllocationLimitShouldBeRejected(BgcodeCompressionType compression)

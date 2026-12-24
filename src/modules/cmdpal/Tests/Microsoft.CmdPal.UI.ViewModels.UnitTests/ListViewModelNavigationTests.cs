@@ -142,7 +142,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     [Timeout(15000)]
@@ -338,7 +338,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -500,7 +500,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -563,7 +563,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -753,7 +753,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Fetching")]
     [DataRow("Committed")]
     [DataRow("Published")]
@@ -1057,7 +1057,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -1136,7 +1136,7 @@ public sealed partial class ListViewModelNavigationTests
         void OnSearchSuggestionChanged(object? sender, PageSearchSuggestionChangedEventArgs e) => Interlocked.Increment(ref suggestions);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false, false)]
     [DataRow(false, false, true)]
     [DataRow(false, true, false)]
@@ -1228,7 +1228,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, false, true)]
     [DataRow(false, false, false)]
     [DataRow(false, true, true)]
@@ -1283,7 +1283,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -1480,7 +1480,7 @@ public sealed partial class ListViewModelNavigationTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -1520,7 +1520,41 @@ public sealed partial class ListViewModelNavigationTests
         void OnCommandBarContextChanged(object? sender, PageCommandBarContextChangedEventArgs e) => contexts.Add(e.Context);
     }
 
-    [DataTestMethod]
+    [TestMethod]
+    [DataRow(false, false, false)]
+    [DataRow(true, false, true)]
+    [DataRow(false, true, true)]
+    public async Task ContentAvailabilityReflectsItemsAndEmptyState(
+        bool hasItems,
+        bool hasEmptyContent,
+        bool expectedHasContent)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        IListItem[] items = hasItems ? [CreateItem("Item")] : [];
+        var page = new StaticPage(items);
+        if (hasEmptyContent)
+        {
+            page.EmptyContent = new CommandItem(title: "No items");
+        }
+
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            Assert.IsTrue(viewModel.HasContent, "A page that has not finished initializing has a loading body to show.");
+            Assert.IsTrue(await viewModel.InitializeAsync());
+            scheduler.Drain();
+            Assert.AreEqual(expectedHasContent, viewModel.HasContent);
+        }
+        finally
+        {
+            viewModel.Dispose();
+            scheduler.Drain();
+            viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task EmptyPageRetainsItsActionWhenSelectionIsClearedOrRestored(bool resume)

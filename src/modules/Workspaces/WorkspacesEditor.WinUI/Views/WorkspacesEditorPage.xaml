@@ -8,15 +8,21 @@
     xmlns:models="using:WorkspacesEditor.Models"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Converters"
+    AutomationProperties.LandmarkType="Main"
     mc:Ignorable="d">
     <Page.Resources>
         <toolkit:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <toolkit:BoolToObjectConverter
+            x:Key="BoolToOpacity"
+            FalseValue="0.4"
+            TrueValue="1" />
 
         <DataTemplate x:Key="headerTemplate" x:DataType="models:MonitorHeaderRow">
             <Border HorizontalAlignment="Stretch">
                 <TextBlock
                     Margin="0,16,0,8"
                     VerticalAlignment="Center"
+                    AutomationProperties.HeadingLevel="Level2"
                     FontWeight="SemiBold"
                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                     Text="{x:Bind MonitorName, Mode=OneWay}" />
@@ -24,7 +30,23 @@
         </DataTemplate>
 
         <DataTemplate x:Key="appTemplate" x:DataType="models:Application">
-            <Grid>
+            <Grid
+                x:Name="AppRowGrid"
+                DataContext="{x:Bind}"
+                SizeChanged="AppRowGrid_SizeChanged">
+                <Button
+                    x:Name="ToggleApplicationInclusionButton"
+                    Margin="0,18,52,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    AutomationProperties.AutomationId="ToggleApplicationInclusionButton"
+                    AutomationProperties.Name="{x:Bind DeleteButtonAccessibleName, Mode=OneWay}"
+                    Canvas.ZIndex="1"
+                    Click="DeleteButtonClicked"
+                    Content="{x:Bind DeleteButtonContent, Mode=OneWay}"
+                    Loaded="ToggleApplicationInclusionButton_Loaded"
+                    SizeChanged="ToggleApplicationInclusionButton_SizeChanged"
+                    Tag="{x:Bind}" />
                 <tkcontrols:SettingsExpander
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
@@ -33,7 +55,7 @@
                     IsEnabled="{x:Bind IsIncluded, Mode=OneWay}"
                     IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}">
                     <tkcontrols:SettingsExpander.HeaderIcon>
-                        <ImageIcon Source="{x:Bind IconImage, Mode=OneWay}" />
+                        <ImageIcon Opacity="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}" Source="{x:Bind IconImage, Mode=OneWay}" />
                     </tkcontrols:SettingsExpander.HeaderIcon>
                     <tkcontrols:SettingsExpander.Header>
                         <StackPanel Orientation="Horizontal">
@@ -43,12 +65,16 @@
                                 VerticalAlignment="Center"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{x:Bind RepeatIndexString, Mode=OneWay}" />
-                            <TextBlock
+                            <FontIcon
                                 Margin="8,0,0,0"
                                 VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Content"
+                                AutomationProperties.Name="{x:Bind NotFoundTooltip, Mode=OneTime}"
                                 FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="16"
                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                Text="&#xE7BA;"
+                                Glyph="&#xE7BA;"
+                                ToolTipService.ToolTip="{x:Bind NotFoundTooltip, Mode=OneTime}"
                                 Visibility="{x:Bind IsNotFound, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
                         </StackPanel>
                     </tkcontrols:SettingsExpander.Header>
@@ -56,35 +82,34 @@
                         <TextBlock
                             FontSize="12"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Opacity="{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}"
                             Text="{x:Bind AppMainParams, Mode=OneWay}"
                             Visibility="{x:Bind IsAppMainParamVisible, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
                     </tkcontrols:SettingsExpander.Description>
-                    <Button
-                        Grid.Column="4"
-                        Width="Auto"
-                        Margin="12,4"
-                        AutomationProperties.Name="{x:Bind DeleteButtonAccessibleName, Mode=OneWay}"
-                        Click="DeleteButtonClicked"
-                        Content="{x:Bind DeleteButtonContent, Mode=OneWay}"
-                        IsEnabled="True"
-                        Tag="{x:Bind}" />
+                    <Border
+                        x:Name="ToggleApplicationInclusionSpacer"
+                        IsHitTestVisible="False"
+                        Loaded="ToggleApplicationInclusionSpacer_Loaded"
+                        SizeChanged="ToggleApplicationInclusionSpacer_SizeChanged" />
                     <tkcontrols:SettingsExpander.Items>
 
                         <tkcontrols:SettingsCard x:Uid="LaunchAsAdminCard" ContentAlignment="Left">
                             <CheckBox
                                 x:Uid="LaunchAsAdminLabel"
                                 MinWidth="12"
+                                AutomationProperties.AutomationId="LaunchAsAdminCheckBox"
                                 IsChecked="{x:Bind IsElevated, Mode=TwoWay}"
                                 IsEnabled="{x:Bind CanLaunchElevated, Mode=OneWay}" />
                         </tkcontrols:SettingsCard>
-                        <tkcontrols:SettingsCard x:Uid="CliArgsTextBox">
-
+                        <tkcontrols:SettingsCard
+                            x:Uid="CliArgsTextBox"
+                            HorizontalContentAlignment="Stretch"
+                            ContentAlignment="Vertical">
                             <TextBox
                                 x:Uid="CliArgsInput"
-                                MinWidth="200"
-                                Margin="12,0,0,0"
                                 HorizontalAlignment="Stretch"
                                 VerticalContentAlignment="Center"
+                                AutomationProperties.AutomationId="CommandLineTextBox"
                                 Text="{x:Bind CommandLineArguments, Mode=TwoWay}"
                                 TextChanged="CommandLineTextBox_TextChanged" />
                         </tkcontrols:SettingsCard>
@@ -110,6 +135,7 @@
                                     x:Uid="LeftTextBox"
                                     MinWidth="60"
                                     Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="LeftTextBox"
                                     Text="{x:Bind Position.X, Mode=OneWay}"
                                     TextChanged="LeftTextBox_TextChanged" />
                                 <TextBlock
@@ -120,6 +146,7 @@
                                     x:Uid="TopTextBox"
                                     MinWidth="60"
                                     Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="TopTextBox"
                                     Text="{x:Bind Position.Y, Mode=OneWay}"
                                     TextChanged="TopTextBox_TextChanged" />
                                 <TextBlock
@@ -130,6 +157,7 @@
                                     x:Uid="WidthTextBox"
                                     MinWidth="60"
                                     Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="WidthTextBox"
                                     Text="{x:Bind Position.Width, Mode=OneWay}"
                                     TextChanged="WidthTextBox_TextChanged" />
                                 <TextBlock
@@ -139,6 +167,7 @@
                                 <TextBox
                                     x:Uid="HeightTextBox"
                                     MinWidth="60"
+                                    AutomationProperties.AutomationId="HeightTextBox"
                                     Text="{x:Bind Position.Height, Mode=OneWay}"
                                     TextChanged="HeightTextBox_TextChanged" />
                             </StackPanel>
@@ -157,9 +186,11 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid MaxWidth="1000" Margin="24">
+        <Grid MaxWidth="1000" Margin="24,16,24,12">
             <StackPanel
                 HorizontalAlignment="Right"
                 Orientation="Horizontal"
@@ -167,6 +198,7 @@
                 <Button
                     x:Name="RevertButton"
                     x:Uid="RevertButton"
+                    AutomationProperties.AutomationId="RevertButton"
                     Click="RevertButtonClicked"
                     IsEnabled="{x:Bind EditedProject.IsRevertEnabled, Mode=OneWay}"
                     Style="{StaticResource SubtleButtonStyle}">
@@ -178,7 +210,9 @@
                 <Button
                     x:Name="LaunchEditButton"
                     x:Uid="LaunchEditButton"
-                    Click="LaunchEditButtonClicked">
+                    AutomationProperties.AutomationId="LaunchEditButton"
+                    Click="LaunchEditButtonClicked"
+                    IsEnabled="{x:Bind ViewModel.CanLaunchAndEdit, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon FontSize="16" Glyph="&#xE8A7;" />
                         <TextBlock x:Uid="LaunchEditLabel" VerticalAlignment="Center" />
@@ -193,26 +227,21 @@
                 <Button
                     x:Name="SaveButton"
                     x:Uid="SaveBtn"
+                    AutomationProperties.AutomationId="SaveButton"
                     Click="SaveButtonClicked"
-                    IsEnabled="{x:Bind EditedProject.CanBeSaved, Mode=OneWay}"
+                    IsEnabled="{x:Bind ViewModel.CanSaveDraft, Mode=OneWay}"
                     Style="{ThemeResource AccentButtonStyle}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                            Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                            Text="&#xE74E;" />
-                        <TextBlock
-                            x:Uid="SaveLabel"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE74E;" />
+                        <TextBlock x:Uid="SaveLabel" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Button
                     x:Name="DeleteWorkspaceButton"
                     x:Uid="DeleteWorkspaceButton"
+                    AutomationProperties.AutomationId="DeleteWorkspaceButton"
                     Click="DeleteWorkspaceButtonClicked"
+                    IsEnabled="{x:Bind ViewModel.CanDeleteDraft, Mode=OneWay}"
                     Style="{StaticResource SubtleButtonStyle}">
                     <ToolTipService.ToolTip>
                         <TextBlock x:Uid="DeleteWorkspaceButtonToolTip" />
@@ -221,72 +250,123 @@
                 </Button>
             </StackPanel>
         </Grid>
+        <InfoBar
+            x:Uid="WorkspaceMissingMonitor"
+            Grid.Row="1"
+            MaxWidth="1000"
+            Margin="24,0"
+            IsClosable="False"
+            IsOpen="{x:Bind EditedProject.HasUnresolvedMonitors, Mode=OneWay}"
+            Severity="Warning">
+            <InfoBar.ActionButton>
+                <Button
+                    x:Uid="RecaptureCurrentLayoutButton"
+                    AutomationProperties.AutomationId="RecaptureCurrentLayoutButton"
+                    Click="RecaptureCurrentLayoutButtonClicked"
+                    IsEnabled="{x:Bind ViewModel.CanRecaptureCurrentLayout, Mode=OneWay}" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+        <!--  pinned preview & workspace properties  -->
+        <Grid
+            x:Name="PreviewPropertiesCard"
+            Grid.Row="2"
+            MaxWidth="1000"
+            Margin="24,12,24,12"
+            Padding="16"
+            HorizontalAlignment="Stretch"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            ColumnSpacing="24"
+            CornerRadius="{StaticResource ControlCornerRadius}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="240" />
+                <ColumnDefinition
+                    Width="*"
+                    MinWidth="280"
+                    MaxWidth="360" />
+            </Grid.ColumnDefinitions>
+
+            <Border
+                x:Name="PreviewBorder"
+                Height="200"
+                MinWidth="160"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                Background="{ThemeResource ControlAltFillColorTertiaryBrush}"
+                CornerRadius="8">
+                <Image
+                    x:Uid="WorkspacePreviewImage"
+                    Margin="8"
+                    AutomationProperties.AutomationId="WorkspacePreviewImage"
+                    Source="{x:Bind EditedProject.PreviewImage, Mode=OneWay}"
+                    Stretch="Uniform" />
+            </Border>
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Vertical"
+                Spacing="4">
+                <TextBox
+                    x:Name="EditNameTextBox"
+                    x:Uid="EditNameTextBox"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.AutomationId="EditNameTextBox"
+                    GotFocus="EditNameTextBox_GotFocus"
+                    KeyDown="EditNameTextBoxKeyDown"
+                    Text="{x:Bind EditedProject.Name, Mode=TwoWay}"
+                    TextChanged="EditNameTextBox_TextChanged" />
+                <CheckBox
+                    x:Uid="CreateShortcutCheckBox"
+                    Margin="0,4,0,0"
+                    AutomationProperties.AutomationId="CreateShortcutCheckBox"
+                    IsChecked="{x:Bind EditedProject.IsShortcutNeeded, Mode=TwoWay}" />
+                <CheckBox
+                    x:Uid="MoveExistingWindowsCheckBox"
+                    AutomationProperties.AutomationId="MoveExistingWindowsCheckBox"
+                    IsChecked="{x:Bind EditedProject.MoveExistingWindows, Mode=TwoWay}" />
+            </StackPanel>
+        </Grid>
         <!--  app list  -->
         <ScrollViewer
-            Grid.Row="1"
+            Grid.Row="3"
             HorizontalAlignment="Stretch"
             VerticalScrollBarVisibility="Auto">
-            <Grid Margin="24">
-                <Grid MaxWidth="1000" RowSpacing="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid
-                        Padding="16"
-                        HorizontalAlignment="Stretch"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        ColumnSpacing="24"
-                        CornerRadius="{StaticResource ControlCornerRadius}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <Grid
-                            Width="160"
-                            Height="120"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Top"
-                            Background="{ThemeResource ControlAltFillColorTertiaryBrush}"
-                            CornerRadius="8">
-                            <!--  THIS IS JUST A PLACEHOLDER.. SNAPSHOT IMAGE GOES HERE  -->
-                        </Grid>
-                        <StackPanel
-                            Grid.Column="1"
-                            Orientation="Vertical"
-                            Spacing="8">
-                            <TextBox
-                                x:Name="EditNameTextBox"
-                                x:Uid="EditNameTextBox"
-                                Width="224"
-                                HorizontalAlignment="Left"
-                                GotFocus="EditNameTextBox_GotFocus"
-                                KeyDown="EditNameTextBoxKeyDown"
-                                Text="{x:Bind EditedProject.Name, Mode=TwoWay}"
-                                TextChanged="EditNameTextBox_TextChanged" />
-                            <CheckBox
-                                x:Uid="CreateShortcutCheckBox"
-                                Margin="0,4,0,0"
-                                IsChecked="{x:Bind EditedProject.IsShortcutNeeded, Mode=TwoWay}" />
-                            <CheckBox x:Uid="MoveExistingWindowsCheckBox" IsChecked="{x:Bind EditedProject.MoveExistingWindows, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Grid>
-                    <ItemsRepeater
-                        x:Name="CapturedAppList"
-                        x:Uid="CapturedAppListControl"
-                        Grid.Row="1"
-                        ItemTemplate="{StaticResource AppListDataTemplateSelector}"
-                        ItemsSource="{x:Bind EditedProject.ApplicationsListed, Mode=OneWay}">
-                        <ItemsRepeater.Layout>
-                            <StackLayout Spacing="4" />
-                        </ItemsRepeater.Layout>
-                    </ItemsRepeater>
-                </Grid>
+            <Grid Margin="24,0,24,24">
+                <ItemsRepeater
+                    x:Name="CapturedAppList"
+                    x:Uid="CapturedAppListControl"
+                    MaxWidth="1000"
+                    AutomationProperties.AutomationId="CapturedAppList"
+                    ItemTemplate="{StaticResource AppListDataTemplateSelector}"
+                    ItemsSource="{x:Bind EditedProject.ApplicationsListed, Mode=OneWay}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="4" />
+                    </ItemsRepeater.Layout>
+                </ItemsRepeater>
             </Grid>
         </ScrollViewer>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="DefaultHeightState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowHeight="620" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PreviewBorder.Height" Value="200" />
+                        <Setter Target="PreviewPropertiesCard.Padding" Value="16" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactHeightState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowHeight="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PreviewBorder.Height" Value="140" />
+                        <Setter Target="PreviewPropertiesCard.Padding" Value="12" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
     </Grid>
 </Page>
 

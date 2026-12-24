@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text.Json.Nodes;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.KeyboardManager.UITests;
@@ -60,7 +60,7 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
     [TestCleanup]
     public Task CleanupTest() => CleanupKeyboardManagerTestAsync();
 
-    [TestMethod("KeyboardManager.Editor.SearchAndFilter")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.SearchAndFilter")]
     [TestCategory("Keyboard Manager")]
     public void SearchesFiltersAndRecoversFromNoResults()
     {
@@ -124,7 +124,7 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
             $"Searching and filtering changed the persisted profile. Profile: {KeyboardManagerSettings.ReadProfile().ToJsonString()}");
     }
 
-    [TestMethod("KeyboardManager.Editor.BulkDelete")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.BulkDelete")]
     [TestCategory("Keyboard Manager")]
     public void BulkDeletesTheSelectedRemappings()
     {

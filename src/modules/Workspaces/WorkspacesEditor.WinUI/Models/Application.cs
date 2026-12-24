@@ -48,7 +48,6 @@ namespace WorkspacesEditor.Models
             MonitorNumber = other.MonitorNumber;
             Version = other.Version;
 
-            Parent = other.Parent;
             IsNotFound = other.IsNotFound;
             IsHighlighted = other.IsHighlighted;
             RepeatIndex = other.RepeatIndex;
@@ -58,6 +57,7 @@ namespace WorkspacesEditor.Models
             Aumid = other.Aumid;
             IsExpanded = other.IsExpanded;
             IsIncluded = other.IsIncluded;
+            Parent = other.Parent;
         }
 
         public Project Parent { get; set; }
@@ -101,13 +101,11 @@ namespace WorkspacesEditor.Models
 
         public string Id { get; set; }
 
+        internal string IdWithoutBraces => Guid.TryParseExact(Id, "B", out var guid) ? guid.ToString("D") : Id;
+
         public string AppName { get; set; }
 
         public string AppTitle { get; set; }
-
-        public string PackageFullName { get; set; }
-
-        public string AppUserModelId { get; set; }
 
         public string CommandLineArguments { get; set; }
 
@@ -132,22 +130,80 @@ namespace WorkspacesEditor.Models
             }
         }
 
-        public bool Minimized { get; set; }
+        private bool _minimized;
+        private bool _maximized;
 
-        public bool Maximized { get; set; }
+        public bool Minimized
+        {
+            get => _minimized;
+            set => UpdateWindowState(_maximized, value);
+        }
 
-        public bool EditPositionEnabled => !Minimized && !Maximized;
+        public bool Maximized
+        {
+            get => _maximized;
+            set => UpdateWindowState(value, _minimized);
+        }
+
+        public bool EditPositionEnabled => !_minimized && !_maximized;
 
         public int PositionComboboxIndex
         {
-            get => Maximized ? (int)WindowPositionKind.Maximized : Minimized ? (int)WindowPositionKind.Minimized : (int)WindowPositionKind.Custom;
+            get => _maximized ? (int)WindowPositionKind.Maximized : _minimized ? (int)WindowPositionKind.Minimized : (int)WindowPositionKind.Custom;
             set
             {
-                Maximized = value == (int)WindowPositionKind.Maximized;
-                Minimized = value == (int)WindowPositionKind.Minimized;
-                OnPropertyChanged(nameof(EditPositionEnabled));
+                if (value is < (int)WindowPositionKind.Custom or > (int)WindowPositionKind.Minimized)
+                {
+                    return;
+                }
+
+                bool maximized = value == (int)WindowPositionKind.Maximized;
+                bool minimized = value == (int)WindowPositionKind.Minimized;
+                if (!UpdateWindowState(maximized, minimized))
+                {
+                    return;
+                }
+
                 RedrawPreviewImage();
             }
+        }
+
+        private bool UpdateWindowState(bool maximized, bool minimized)
+        {
+            if (_maximized == maximized && _minimized == minimized)
+            {
+                return false;
+            }
+
+            bool wasEditPositionEnabled = EditPositionEnabled;
+            bool maximizedChanged = _maximized != maximized;
+            bool minimizedChanged = _minimized != minimized;
+
+            _maximized = maximized;
+            _minimized = minimized;
+
+            if (maximizedChanged)
+            {
+                OnPropertyChanged(nameof(Maximized));
+            }
+
+            if (minimizedChanged)
+            {
+                OnPropertyChanged(nameof(Minimized));
+            }
+
+            OnPropertyChanged(nameof(PositionComboboxIndex));
+
+            if (wasEditPositionEnabled != EditPositionEnabled)
+            {
+                OnPropertyChanged(nameof(EditPositionEnabled));
+                if (IsIncluded)
+                {
+                    Parent?.NotifyCanBeSavedChanged();
+                }
+            }
+
+            return true;
         }
 
         public string AppMainParams
@@ -170,6 +226,9 @@ namespace WorkspacesEditor.Models
         public bool IsAppMainParamVisible => !string.IsNullOrWhiteSpace(AppMainParams);
 
         [JsonIgnore]
+        public string NotFoundTooltip => ResourceLoaderInstance.ResourceLoader?.GetString("NotFoundTooltip") ?? "The application cannot be found";
+
+        [JsonIgnore]
         public bool IsHighlighted { get; set; }
 
         [ObservableProperty]
@@ -187,8 +246,13 @@ namespace WorkspacesEditor.Models
             get => _position;
             set
             {
+                bool sizeChanged = value.Width != _position.Width || value.Height != _position.Height;
                 _position = value;
                 _scaledPosition = null;
+                if (sizeChanged && IsIncluded && EditPositionEnabled)
+                {
+                    Parent?.NotifyCanBeSavedChanged();
+                }
             }
         }
 
@@ -214,7 +278,22 @@ namespace WorkspacesEditor.Models
             }
         }
 
-        public int MonitorNumber { get; set; }
+        private int _monitorNumber;
+
+        public int MonitorNumber
+        {
+            get => _monitorNumber;
+            set
+            {
+                if (_monitorNumber != value)
+                {
+                    _monitorNumber = value;
+                    _monitorSetup = null;
+                    _scaledPosition = null;
+                    Parent?.NotifyApplicationsChanged();
+                }
+            }
+        }
 
         private MonitorSetup _monitorSetup;
 
@@ -231,16 +310,6 @@ namespace WorkspacesEditor.Models
         public void InitializationFinished()
         {
             _isInitialized = true;
-            LoadIcon();
-        }
-
-        private void LoadIcon()
-        {
-            _iconImage = IconHelper.TryGetExecutableIcon(AppPath);
-            if (_iconImage == null && !string.IsNullOrEmpty(AppPath))
-            {
-                IsNotFound = true;
-            }
         }
 
         [ObservableProperty]
@@ -250,9 +319,9 @@ namespace WorkspacesEditor.Models
         {
             get
             {
-                string deleteStr = ResourceLoaderInstance.ResourceLoader?.GetString("Delete") ?? "Remove";
+                string removeStr = ResourceLoaderInstance.ResourceLoader?.GetString("Remove") ?? "Remove";
                 string addBackStr = ResourceLoaderInstance.ResourceLoader?.GetString("AddBack") ?? "Add back";
-                return IsIncluded ? deleteStr : addBackStr;
+                return IsIncluded ? removeStr : addBackStr;
             }
         }
 
@@ -269,12 +338,28 @@ namespace WorkspacesEditor.Models
             {
                 IsExpanded = false;
             }
+
+            Parent?.NotifyMonitorReferencesChanged();
         }
 
         private BitmapImage _iconImage;
+        private bool _isIconImageLoaded;
 
         [JsonIgnore]
-        public BitmapImage IconImage => _iconImage;
+        public BitmapImage IconImage
+        {
+            get
+            {
+                // Create WinUI images only when the UI requests them, not during model initialization.
+                if (!_isIconImageLoaded)
+                {
+                    _iconImage = IconHelper.TryGetApplicationIcon(this);
+                    _isIconImageLoaded = true;
+                }
+
+                return _iconImage;
+            }
+        }
 
         internal void CommandLineTextChanged(string newCommandLineValue)
         {
@@ -283,11 +368,46 @@ namespace WorkspacesEditor.Models
             OnPropertyChanged(nameof(IsAppMainParamVisible));
         }
 
+        internal void ApplyDraftSettings(Application beforeCapture, Application current)
+        {
+            CommandLineArguments = current.CommandLineArguments;
+            IsElevated = current.IsElevated;
+            IsIncluded = current.IsIncluded;
+            if (ReferenceEquals(beforeCapture, current))
+            {
+                return;
+            }
+
+            if (beforeCapture.PositionComboboxIndex != current.PositionComboboxIndex)
+            {
+                UpdateWindowState(current.Maximized, current.Minimized);
+            }
+
+            // The snapshot owns the new layout except for fields edited while it was running.
+            var before = beforeCapture.Position;
+            var edited = current.Position;
+            if (before != edited)
+            {
+                Position = new WindowPosition
+                {
+                    X = before.X == edited.X ? Position.X : edited.X,
+                    Y = before.Y == edited.Y ? Position.Y : edited.Y,
+                    Width = before.Width == edited.Width ? Position.Width : edited.Width,
+                    Height = before.Height == edited.Height ? Position.Height : edited.Height,
+                };
+            }
+        }
+
         internal void UpdatePositionX(string text)
         {
             if (!int.TryParse(text, out int value))
             {
                 value = 0;
+            }
+
+            if (Position.X == value)
+            {
+                return;
             }
 
             Position = new WindowPosition { X = value, Y = Position.Y, Width = Position.Width, Height = Position.Height };
@@ -301,6 +421,11 @@ namespace WorkspacesEditor.Models
                 value = 0;
             }
 
+            if (Position.Y == value)
+            {
+                return;
+            }
+
             Position = new WindowPosition { X = Position.X, Y = value, Width = Position.Width, Height = Position.Height };
             MarkPositionChanged();
         }
@@ -312,6 +437,11 @@ namespace WorkspacesEditor.Models
                 value = 0;
             }
 
+            if (Position.Width == value)
+            {
+                return;
+            }
+
             Position = new WindowPosition { X = Position.X, Y = Position.Y, Width = value, Height = Position.Height };
             MarkPositionChanged();
         }
@@ -321,6 +451,11 @@ namespace WorkspacesEditor.Models
             if (!int.TryParse(text, out int value))
             {
                 value = 0;
+            }
+
+            if (Position.Height == value)
+            {
+                return;
             }
 
             Position = new WindowPosition { X = Position.X, Y = Position.Y, Width = Position.Width, Height = value };
@@ -335,8 +470,6 @@ namespace WorkspacesEditor.Models
                 Parent.InitializePreview();
             }
         }
-
-        public string Version { get; set; }
 
         public new void Dispose()
         {

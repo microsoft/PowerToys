@@ -20,6 +20,7 @@ enum PowerRenameFlags
     Uppercase = 0x200,
     Lowercase = 0x400,
     Titlecase = 0x800,
+    TitleCase = 0x800,
     Capitalized = 0x1000,
     RandomizeItems = 0x2000,
     CreationTime = 0x4000,
@@ -28,6 +29,8 @@ enum PowerRenameFlags
     // Metadata source flags
     MetadataSourceEXIF = 0x20000,    // Default
     MetadataSourceXMP = 0x40000,
+    // Additional casing flags
+    SentenceCase = 0x80000,
 };
 
 enum PowerRenameFilters
@@ -44,6 +47,7 @@ enum class PowerRenameItemRenameStatus {
     ItemNameTooLong,
     ItemNameInvalidChar,
     ItemNameAlreadyExists,
+    ItemUnavailable,
 };
 
 interface __declspec(uuid("3ECBA62B-E0F0-4472-AA2E-DEE7A1AA46B9")) IPowerRenameRegExEvents : public IUnknown
@@ -56,7 +60,7 @@ public:
     IFACEMETHOD(OnMetadataChanged)() = 0;
 };
 
-interface __declspec(uuid("E3ED45B5-9CE0-47E2-A595-67EB950B9B72")) IPowerRenameRegEx : public IUnknown
+interface __declspec(uuid("0AB8689F-5180-483E-9411-0BE1D335A2A4")) IPowerRenameRegEx : public IUnknown
 {
 public:
     IFACEMETHOD(Advise)(_In_ IPowerRenameRegExEvents* regExEvents, _Out_ DWORD* cookie) = 0;
@@ -73,6 +77,7 @@ public:
     IFACEMETHOD(ResetMetadata)() = 0;
     IFACEMETHOD(GetMetadataType)(_Out_ PowerRenameLib::MetadataType* metadataType) = 0;
     IFACEMETHOD(Replace)(_In_ PCWSTR source, _Outptr_ PWSTR* result, unsigned long& enumIndex) = 0;
+    IFACEMETHOD(GetSearchTermValid)(_Out_ bool* valid) = 0;
 };
 
 interface __declspec(uuid("C7F59201-4DE1-4855-A3A2-26FC3279C8A5")) IPowerRenameItem : public IUnknown
