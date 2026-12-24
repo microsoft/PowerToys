@@ -138,7 +138,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                 }
 
                 var actualImagePath = NativeMethods.GetProcessImagePath(processHandle);
-                var ownImagePath = Environment.ProcessPath ?? throw new InvalidOperationException("The current process has no executable path.");
+                var ownImagePath = ResolveCanonicalPath(
+                    Environment.ProcessPath ?? throw new InvalidOperationException("The current process has no executable path."));
 
                 if (!NativeMethods.OpenProcessToken(processHandle, NativeMethods.TokenQuery, out var tokenHandle))
                 {
@@ -172,6 +173,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
 
                 if (!TryVerifyPeerExecutableIdentity(
                         actualImagePath,
+                        ownImagePath,
                         expectedExeName,
                         out var actualFullPath,
                         out rejectionReason))
@@ -208,24 +210,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
 
         private static bool TryVerifyPeerExecutableIdentity(
             string peerImagePath,
-            string expectedExeName,
-            out string resolvedPeerImagePath,
-            out string rejectionReason)
-        {
-            var ownImagePath = Environment.ProcessPath ?? throw new InvalidOperationException("The current process has no executable path.");
-            return TryVerifyPeerExecutableIdentity(peerImagePath, ownImagePath, expectedExeName, out resolvedPeerImagePath, out rejectionReason);
-        }
-
-        private static bool TryVerifyPeerExecutableIdentity(
-            string peerImagePath,
             string ownImagePath,
             string expectedExeName,
             out string resolvedPeerImagePath,
             out string rejectionReason)
         {
             resolvedPeerImagePath = string.Empty;
-            var normalizedPeerImagePath = Path.GetFullPath(peerImagePath);
-            var normalizedOwnImagePath = Path.GetFullPath(ownImagePath);
+            var normalizedPeerImagePath = ResolveCanonicalPath(peerImagePath);
+            var normalizedOwnImagePath = ResolveCanonicalPath(ownImagePath);
 
             if (!string.Equals(Path.GetFileName(normalizedPeerImagePath), expectedExeName, StringComparison.OrdinalIgnoreCase))
             {
@@ -246,6 +238,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
             return true;
         }
 
+        private static string ResolveCanonicalPath(string path)
+        {
+            var fullPath = Path.GetFullPath(path);
+            return NativeMethods.TryGetFinalPathName(fullPath, out var finalPath)
+                ? Path.GetFullPath(finalPath)
+                : fullPath;
+        }
+
         private static bool HaveEqualOrNestedDirectories(string firstDirectory, string secondDirectory)
         {
             var normalizedFirst = NormalizeDirectoryPath(firstDirectory);
@@ -258,7 +258,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
 
         private static string NormalizeDirectoryPath(string directoryPath)
         {
-            return Path.GetFullPath(directoryPath)
+            return ResolveCanonicalPath(directoryPath)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
@@ -647,6 +647,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
         {
             internal const uint ProcessQueryLimitedInformation = 0x1000;
             internal const uint TokenQuery = 0x0008;
+            internal const uint FileShareReadWriteDelete = 0x00000007;
+            internal const uint OpenExisting = 3;
+            internal const uint FileFlagBackupSemantics = 0x02000000;
+            internal const uint FileNameNormalized = 0x0;
+            internal const uint VolumeNameDos = 0x0;
             internal const uint WinTrustUiNone = 2;
             internal const uint WinTrustRevokeNone = 0;
             internal const uint WinTrustChoiceFile = 1;
@@ -701,6 +706,23 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                 char[] exeName,
                 ref uint size);
 
+            [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+            private static extern SafeFileHandle CreateFile(
+                string fileName,
+                uint desiredAccess,
+                uint shareMode,
+                IntPtr securityAttributes,
+                uint creationDisposition,
+                uint flagsAndAttributes,
+                IntPtr templateFile);
+
+            [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+            private static extern uint GetFinalPathNameByHandle(
+                SafeFileHandle fileHandle,
+                char[] filePath,
+                uint filePathLength,
+                uint flags);
+
             [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
             internal static extern int WinVerifyTrust(
                 IntPtr windowHandle,
@@ -750,6 +772,61 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                 }
 
                 return new string(buffer, 0, unchecked((int)length));
+            }
+
+            internal static bool TryGetFinalPathName(string path, out string finalPath)
+            {
+                finalPath = string.Empty;
+
+                using var handle = CreateFile(
+                    path,
+                    0,
+                    FileShareReadWriteDelete,
+                    IntPtr.Zero,
+                    OpenExisting,
+                    FileFlagBackupSemantics,
+                    IntPtr.Zero);
+                if (handle.IsInvalid)
+                {
+                    return false;
+                }
+
+                var buffer = new char[1024];
+                var length = GetFinalPathNameByHandle(handle, buffer, unchecked((uint)buffer.Length), VolumeNameDos | FileNameNormalized);
+                if (length == 0)
+                {
+                    return false;
+                }
+
+                if (length >= buffer.Length)
+                {
+                    buffer = new char[length];
+                    length = GetFinalPathNameByHandle(handle, buffer, unchecked((uint)buffer.Length), VolumeNameDos | FileNameNormalized);
+                    if (length == 0 || length >= buffer.Length)
+                    {
+                        return false;
+                    }
+                }
+
+                finalPath = StripExtendedPathPrefix(new string(buffer, 0, unchecked((int)length)));
+                return !string.IsNullOrEmpty(finalPath);
+            }
+
+            private static string StripExtendedPathPrefix(string path)
+            {
+                const string UncPrefix = @"\\?\UNC\";
+                if (path.StartsWith(UncPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return string.Concat(@"\\", path.AsSpan(UncPrefix.Length));
+                }
+
+                const string ExtendedPrefix = @"\\?\";
+                if (path.StartsWith(ExtendedPrefix, StringComparison.Ordinal))
+                {
+                    return path.Substring(ExtendedPrefix.Length);
+                }
+
+                return path;
             }
         }
     }
