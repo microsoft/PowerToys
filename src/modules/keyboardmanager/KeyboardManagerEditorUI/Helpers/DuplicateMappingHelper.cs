@@ -37,11 +37,12 @@ namespace KeyboardManagerEditorUI.Helpers
             // Only rows that are active belong to the current profile's engine configuration;
             // inactive ones are retained metadata for other profiles and must not block an edit.
             // Always and Alone remaps of the same key use separate engine tables, as in HasDuplicateEditorMapping.
+            SingleKeyRemapCondition effectiveCondition = EffectiveCondition(shortcutKeysString, condition);
             int matches = entries
                 .Where(kvp => kvp.Value.IsActive)
                 .Where(kvp => editingId == null || kvp.Key != editingId)
                 .Count(kvp => areShortcutsEqual(kvp.Value.Shortcut.OriginalKeys, shortcutKeysString) &&
-                              kvp.Value.Shortcut.Condition == condition &&
+                              EffectiveCondition(kvp.Value.Shortcut) == effectiveCondition &&
                               IsSameAppScope(
                                   EffectiveTargetApp(kvp.Value.Shortcut.OriginalKeys, kvp.Value.Shortcut.TargetApp),
                                   EffectiveTargetApp(shortcutKeysString, appName)));
@@ -57,20 +58,29 @@ namespace KeyboardManagerEditorUI.Helpers
             IEnumerable<KeyValuePair<string, ShortcutSettings>> entries,
             ShortcutKeyMapping replacementMapping,
             string? replacingId,
-            Func<string, string, bool> areShortcutsEqual) =>
-            entries.Any(entry =>
+            Func<string, string, bool> areShortcutsEqual)
+        {
+            SingleKeyRemapCondition replacementCondition = EffectiveCondition(replacementMapping);
+            return entries.Any(entry =>
                 entry.Value.IsActive &&
                 !entry.Key.Equals(replacingId, StringComparison.OrdinalIgnoreCase) &&
                 areShortcutsEqual(entry.Value.Shortcut.OriginalKeys, replacementMapping.OriginalKeys) &&
 
                 // An Always and an Alone remap of the same key are distinct (separate engine tables),
                 // so only treat it as a duplicate when the condition matches too.
-                entry.Value.Shortcut.Condition == replacementMapping.Condition &&
+                EffectiveCondition(entry.Value.Shortcut) == replacementCondition &&
                 IsSameAppScope(
                     EffectiveTargetApp(entry.Value.Shortcut.OriginalKeys, entry.Value.Shortcut.TargetApp),
                     EffectiveTargetApp(replacementMapping.OriginalKeys, replacementMapping.TargetApp)));
+        }
 
         private static string? EffectiveTargetApp(string originalKeys, string? targetApp) =>
             originalKeys.Contains(';') ? targetApp : string.Empty;
+
+        private static SingleKeyRemapCondition EffectiveCondition(ShortcutKeyMapping mapping) =>
+            RemappingHelper.GetEffectiveCondition(mapping.OperationType, mapping.OriginalKeys, mapping.Condition);
+
+        private static SingleKeyRemapCondition EffectiveCondition(string originalKeys, SingleKeyRemapCondition condition) =>
+            RemappingHelper.GetEffectiveCondition(ShortcutOperationType.RemapShortcut, originalKeys, condition);
     }
 }
