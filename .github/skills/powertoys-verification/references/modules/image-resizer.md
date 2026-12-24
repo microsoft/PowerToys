@@ -194,6 +194,23 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 | L328 | Replace original | Input page > `CheckBox` named **Overwrite files**; check and read back its toggle state | CLI `--replace` | Original path has resized bytes and no copy remains |
 | L329 | Match target orientation | Input page > `CheckBox` named **Ignore the orientation of pictures**; read back both states on separate runs with a landscape source and portrait target | CLI `--ignore-orientation=false` versus `--ignore-orientation` | Keep the mode fixed during comparison. The target is unswapped when unchecked and swapped when checked; Stretch exposes the target dimensions directly |
 
+**Preset row menu (L311):** With `$settingsHwnd` set to the current Settings
+window and `$presetName` set to an owned preset, resolve the card before
+opening its menu. Searching by the row label alone also finds its containing
+`ListViewItem`; using that label as the root is ambiguous.
+
+```powershell
+$label = "Edit the $presetName preset" # English UI; use the observed localized Name otherwise.
+$tree = Invoke-PtWinApp -Arguments @('search', $label, '-w', "$settingsHwnd", '--json') | ConvertFrom-Json
+$cards = @($tree.matches | Where-Object { $_.name -ceq $label -and $_.className -eq 'SettingsCard' })
+if ($cards.Count -ne 1 -or !$cards[0].selector) { throw 'Expected one preset SettingsCard.' }
+Invoke-PtWinApp -Arguments @('invoke', 'More options', '--root', $cards[0].selector, '--type', 'Button', '-w', "$settingsHwnd")
+```
+
+Resolve **Delete** in the newly opened flyout, not in the original row.
+Then confirm **Yes** and use the persisted list and reopened selector
+observations above. Do not reuse the card's runtime selector after a list edit.
+
 ## Troubleshooting
 - **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI drives the shared engine; retain the Explorer-menu route for menu-to-launch wiring.
 - **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast Ids to `[int]` in authorized configuration fixtures. The Settings preset controls avoid bypassing the add/remove UI.
