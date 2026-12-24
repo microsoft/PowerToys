@@ -31,13 +31,13 @@ internal static class ShellTokenProcessLauncher
     /// captured streams, or <c>null</c> when the process could not be de-elevated and launched (in
     /// which case the caller must not run the script at all).
     /// </summary>
-    public static ProcessRunResult? TryRun(ProcessStartInfo startInfo, string? standardInput, int timeoutMs) =>
-        Run(startInfo, standardInput, timeoutMs, useShellToken: true);
+    public static ProcessRunResult? TryRun(ProcessStartInfo startInfo, string? standardInput, int timeoutMs, bool ownsDescendants) =>
+        Run(startInfo, standardInput, timeoutMs, useShellToken: true, ownsDescendants);
 
-    internal static ProcessRunResult RunAsCurrentUser(ProcessStartInfo startInfo, string? standardInput, int timeoutMs) =>
-        Run(startInfo, standardInput, timeoutMs, useShellToken: false) ?? throw new Win32Exception();
+    internal static ProcessRunResult RunAsCurrentUser(ProcessStartInfo startInfo, string? standardInput, int timeoutMs, bool ownsDescendants) =>
+        Run(startInfo, standardInput, timeoutMs, useShellToken: false, ownsDescendants) ?? throw new Win32Exception();
 
-    private static ProcessRunResult? Run(ProcessStartInfo startInfo, string? standardInput, int timeoutMs, bool useShellToken)
+    private static ProcessRunResult? Run(ProcessStartInfo startInfo, string? standardInput, int timeoutMs, bool useShellToken, bool ownsDescendants)
     {
         IntPtr shellToken = IntPtr.Zero;
         IntPtr primaryToken = IntPtr.Zero;
@@ -81,6 +81,10 @@ internal static class ShellTokenProcessLauncher
             var workingDirectory = string.IsNullOrEmpty(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory;
 
             using var job = new ScriptProcessJob();
+            if (ownsDescendants)
+            {
+                job.SetKillOnClose(true);
+            }
 
             IntPtr environmentPtr = IntPtr.Zero;
             try
@@ -122,7 +126,7 @@ internal static class ShellTokenProcessLauncher
                     using var output = new StreamReader(outPipe, startInfo.StandardOutputEncoding ?? Encoding.UTF8);
                     using var error = new StreamReader(errPipe, startInfo.StandardErrorEncoding ?? Encoding.UTF8);
                     var input = new StreamWriter(inPipe, startInfo.StandardInputEncoding ?? new UTF8Encoding(false));
-                    return ProcessPipeCapture.Collect(
+                    var result = ProcessPipeCapture.Collect(
                         output,
                         error,
                         input,
@@ -130,7 +134,24 @@ internal static class ShellTokenProcessLauncher
                         timeoutMs,
                         remaining => WaitForSingleObject(pi.HProcess, unchecked((uint)remaining)) == WAITOBJECT0,
                         () => GetExitCodeProcess(pi.HProcess, out var code) ? code : throw new Win32Exception(),
-                        job.Terminate);
+                        () =>
+                        {
+                            if (ownsDescendants)
+                            {
+                                job.Terminate();
+                            }
+                            else
+                            {
+                                // A failed control request must not force-detach the daemon's VHD.
+                                TerminateProcess(pi.HProcess, 124);
+                            }
+                        });
+                    if (ownsDescendants && result.ExitCode == 0)
+                    {
+                        job.SetKillOnClose(false);
+                    }
+
+                    return result;
                 }
                 finally
                 {

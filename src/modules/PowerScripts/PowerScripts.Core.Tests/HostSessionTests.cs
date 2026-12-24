@@ -204,6 +204,45 @@ public sealed class HostSessionTests
     }
 
     [TestMethod]
+    public async Task CancellingClientOwnsActiveCaptureAfterInterpreterExit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        using var pool = CreatePool();
+        var root = Directory.CreateTempSubdirectory("ps-capture-");
+        try
+        {
+            var path = Path.Combine(root.FullName, "child");
+            var run = pool.InvokeAsync(["capture-job", path], null, cancel.Token);
+            while (!File.Exists(path))
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            using var child = Process.GetProcessById(int.Parse(File.ReadAllText(path), System.Globalization.CultureInfo.InvariantCulture));
+            try
+            {
+                using var parent = Process.GetProcessById(int.Parse(File.ReadAllText(path + ".parent"), System.Globalization.CultureInfo.InvariantCulture));
+                await parent.WaitForExitAsync(timeout.Token);
+            }
+            catch (ArgumentException)
+            {
+                // The interpreter already exited.
+            }
+
+            Assert.IsFalse(child.HasExited);
+            cancel.Cancel();
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => run);
+            Assert.IsTrue(child.WaitForExit(2000), "Client cancellation left a child running.");
+        }
+        finally
+        {
+            pool.Dispose();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task ExecutionPoolDoesNotSerializeOrCrossCancelIndependentRuns()
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-parallel-" + Guid.NewGuid().ToString("N"));

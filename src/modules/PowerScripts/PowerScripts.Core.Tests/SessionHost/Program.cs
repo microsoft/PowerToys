@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text.Json;
 using PowerScripts.Client;
 using PowerScripts.Core;
+using PowerScripts.Core.Security;
 using PowerScripts.Core.Storage;
 
 if (args is ["job-child"])
@@ -24,7 +25,9 @@ if (args is ["job-parent"] or ["job-parent", _])
         Console.WriteLine(child.Id.ToString(CultureInfo.InvariantCulture));
         if (args.Length == 2)
         {
-            File.WriteAllText(args[1], child.Id.ToString(CultureInfo.InvariantCulture));
+            File.WriteAllText(args[1] + ".parent", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            File.WriteAllText(args[1] + ".tmp", child.Id.ToString(CultureInfo.InvariantCulture));
+            File.Move(args[1] + ".tmp", args[1], overwrite: true);
         }
 
         Console.ReadLine();
@@ -88,6 +91,12 @@ while (await PowerScriptsSessionProtocol.ReadAsync(input) is { } frame)
 {
     using var document = JsonDocument.Parse(frame);
     var command = document.RootElement.GetProperty("arguments").EnumerateArray().Select(value => value.GetString()!).ToArray();
+    if (command is ["capture-job", var markerPath])
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { ArgumentList = { "job-parent", markerPath } };
+        ProcessRunner.Run(start, new ProcessExecutionContext(), "start\n", mxcSettings: new MxcSettings { Enabled = false, RiskAccepted = true });
+    }
+
     if (command[0] is "block" or "exit")
     {
         var marker = Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + Environment.NewLine;

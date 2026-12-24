@@ -90,7 +90,10 @@ public static class ProcessRunner
 
     internal static IProcessLauncher SecureLauncher { get; } = new SecureProcessLauncher();
 
-    private sealed class SecureProcessLauncher : IProcessLauncher
+    // The WSLC daemon owns the guest beyond the lifetime of the calling Host.
+    internal static IProcessLauncher ManagedLinuxLauncher { get; } = new SecureProcessLauncher(ownsDescendants: false);
+
+    private sealed class SecureProcessLauncher(bool ownsDescendants = true) : IProcessLauncher
     {
         public ProcessRunResult Run(ProcessStartInfo startInfo, string? standardInput, int timeoutMs)
         {
@@ -110,15 +113,15 @@ public static class ProcessRunner
 
             // This launches wxc-exec itself when MXC is enabled. Therefore an elevated PowerToys host
             // never bypasses the existing shell-token de-elevation boundary on the way into MXC.
-            var deElevated = ShellTokenProcessLauncher.TryRun(startInfo, standardInput, timeoutMs);
+            var deElevated = ShellTokenProcessLauncher.TryRun(startInfo, standardInput, timeoutMs, ownsDescendants);
             return deElevated ?? new ProcessRunResult(RefusedElevatedExitCode, string.Empty, RefusedElevatedMessage);
         }
 
-        private static ProcessRunResult RunDirect(ProcessStartInfo startInfo, string? standardInput, int timeoutMs)
+        private ProcessRunResult RunDirect(ProcessStartInfo startInfo, string? standardInput, int timeoutMs)
         {
             if (OperatingSystem.IsWindows())
             {
-                return ShellTokenProcessLauncher.RunAsCurrentUser(startInfo, standardInput, timeoutMs);
+                return ShellTokenProcessLauncher.RunAsCurrentUser(startInfo, standardInput, timeoutMs, ownsDescendants);
             }
 
             using var process = new Process { StartInfo = startInfo };

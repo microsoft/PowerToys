@@ -66,7 +66,7 @@ public static class MxcLinuxProcessRunner
             return new ProcessRunResult(2, string.Empty, imageError);
         }
 
-        launcher ??= ProcessRunner.SecureLauncher;
+        launcher ??= ProcessRunner.ManagedLinuxLauncher;
         var executor = ResolveRuntime(settings);
         if (executor is null)
         {
@@ -161,7 +161,7 @@ public static class MxcLinuxProcessRunner
         }
 
         settings ??= MxcSettings.Load();
-        launcher ??= ProcessRunner.SecureLauncher;
+        launcher ??= ProcessRunner.ManagedLinuxLauncher;
         var directory = runDirectoryFactory?.Invoke() ?? Directory.CreateTempSubdirectory("PowerScripts-probe-").FullName;
         try
         {
@@ -211,7 +211,7 @@ public static class MxcLinuxProcessRunner
         MxcSettings? settings = null, IProcessLauncher? launcher = null, string? sessionDirectory = null)
     {
         settings ??= MxcSettings.Load();
-        launcher ??= ProcessRunner.SecureLauncher;
+        launcher ??= ProcessRunner.ManagedLinuxLauncher;
         var executor = ResolveRuntime(settings);
         if (executor is null)
         {
@@ -248,7 +248,7 @@ public static class MxcLinuxProcessRunner
         }
 
         settings ??= MxcSettings.Load();
-        launcher ??= ProcessRunner.SecureLauncher;
+        launcher ??= ProcessRunner.ManagedLinuxLauncher;
         var executor = ResolveRuntime(settings);
         if (executor is null)
         {

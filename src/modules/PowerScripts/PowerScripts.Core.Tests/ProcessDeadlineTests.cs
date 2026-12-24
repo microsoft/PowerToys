@@ -72,6 +72,7 @@ public sealed class ProcessDeadlineTests
         finally
         {
             File.Delete(path);
+            File.Delete(path + ".parent");
         }
     }
 

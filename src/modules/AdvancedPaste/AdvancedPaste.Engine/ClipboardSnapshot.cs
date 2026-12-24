@@ -17,6 +17,9 @@ namespace AdvancedPaste;
 
 internal sealed record ClipboardSnapshot(string? Text, string? Html, IReadOnlyList<string> FilePaths, byte[]? BitmapBytes)
 {
+    internal static bool FitsDecodedBitmapBudget(uint width, uint height) =>
+        width != 0 && height != 0 && (ulong)width * height <= 128UL * 1024 * 1024 / 4;
+
     internal static async Task<ClipboardSnapshot> FromViewAsync(DataPackageView content, bool encodeBitmapAsPng = false)
     {
         var text = content.Contains(StandardDataFormats.Text)
@@ -40,6 +43,11 @@ internal sealed record ClipboardSnapshot(string? Text, string? Html, IReadOnlyLi
             if (png is not null)
             {
                 var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
+                if (!FitsDecodedBitmapBudget(decoder.PixelWidth, decoder.PixelHeight))
+                {
+                    throw new InvalidDataException("The bitmap exceeds the decoded image size limit.");
+                }
+
                 using var pixels = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight);
                 var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, png);
                 encoder.SetSoftwareBitmap(pixels);

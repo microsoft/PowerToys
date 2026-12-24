@@ -315,7 +315,7 @@ internal static class PowerScriptsService
             var reference = await clipboard.GetBitmapAsync().AsTask(token).WaitAsync(token);
             using var bitmapReference = await reference.OpenReadAsync().AsTask(token);
             var decoder = await BitmapDecoder.CreateAsync(bitmapReference).AsTask(token);
-            if ((long)decoder.PixelWidth * decoder.PixelHeight * 4 > 128 * 1024 * 1024)
+            if (!ClipboardSnapshot.FitsDecodedBitmapBudget(decoder.PixelWidth, decoder.PixelHeight))
             {
                 throw Failure("PowerScriptsMediaTooLarge");
             }

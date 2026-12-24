@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+extern alias SettingsApp;
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -54,6 +56,14 @@ public class SettingsCliTests
             SettingsCliHelper.GetModulesAndStatus(settingsUtils, _ => null));
 
         Assert.AreEqual(corruptSettings, mockFileSystem.File.ReadAllText(settingsFilePath));
+    }
+
+    [TestMethod]
+    public void TestPowerScriptsUsesItsUtilityGroupPolicy()
+    {
+        Assert.AreEqual(
+            (int)SettingsApp::PowerToys.GPOWrapper.GPOWrapper.GetConfiguredPowerScriptsEnabledValue(),
+            (int)SettingsCliHelper.GetModuleGpoRule("PowerScripts"));
     }
 
     [TestMethod]

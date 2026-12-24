@@ -20,6 +20,15 @@ namespace AdvancedPaste.UnitTests.ServicesTests;
 public sealed class PowerScriptsServiceTests
 {
     [TestMethod]
+    [DataRow(8192u, 4096u, true)]
+    [DataRow(8192u, 4097u, false)]
+    [DataRow(uint.MaxValue, uint.MaxValue, false)]
+    public void DecodedImageBudgetAppliesBeforePixelAllocation(uint width, uint height, bool fits)
+    {
+        Assert.AreEqual(fits, ClipboardSnapshot.FitsDecodedBitmapBudget(width, height));
+    }
+
+    [TestMethod]
     [DataRow(nameof(StandardDataFormats.Text))]
     [DataRow(nameof(StandardDataFormats.Html))]
     [DataRow(nameof(StandardDataFormats.StorageItems))]
