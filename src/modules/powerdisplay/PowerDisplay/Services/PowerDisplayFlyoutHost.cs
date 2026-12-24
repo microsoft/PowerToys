@@ -40,7 +40,6 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
 
     private Func<Rectangle?>? _getTrayIconBounds;
     private Func<Rectangle?>? _getActiveTrayPressBounds;
-    private Rectangle? _pendingTrayDismissBounds;
     private DisplayArea? _activeDisplayArea;
     private CancellationTokenSource? _cliServerCts;
     private bool _hasInitialized;
@@ -141,17 +140,8 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
             return false;
         }
 
-        bool matchesDismissBounds = true;
-        if (_pendingTrayDismissBounds is Rectangle dismissBounds)
-        {
-            _pendingTrayDismissBounds = null;
-            if (_getTrayIconBounds?.Invoke() is Rectangle currentBounds)
-            {
-                matchesDismissBounds = dismissBounds.IntersectsWith(currentBounds);
-            }
-        }
-
-        var result = _visibilityState.HandleTrayLeftButtonDown(Environment.TickCount64, matchesDismissBounds);
+        var currentBounds = ToTrayIconBounds(_getTrayIconBounds?.Invoke());
+        var result = _visibilityState.HandleTrayLeftButtonDown(Environment.TickCount64, currentBounds);
         ExecuteCommand(result.FlyoutCommand);
         return result.SuppressLeftButtonUp;
     }
@@ -195,8 +185,6 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
 
         if (command.Action == PowerDisplayFlyoutState.FlyoutAction.Show)
         {
-            _pendingTrayDismissBounds = null;
-
             if (_flyout.TransitionState == DesktopFlyoutTransitionState.Opening)
             {
                 // Cancel DesktopFlyout's deferred hide without restarting the opening animation
@@ -222,7 +210,6 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         }
         else if (command.Action == PowerDisplayFlyoutState.FlyoutAction.Hide)
         {
-            _pendingTrayDismissBounds = null;
             _flyout.Hide();
         }
     }
@@ -412,29 +399,17 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         }
 
         var transitionState = MapTransitionState(_flyout.TransitionState);
-        bool dismissedByTrayPress = false;
+        TrayIconBounds? activeTrayPressBounds = null;
         if (transitionState is PowerDisplayFlyoutState.TransitionState.Closing or PowerDisplayFlyoutState.TransitionState.Closed
             && _visibilityState.IsVisibleOrOpening)
         {
-            if (_getActiveTrayPressBounds?.Invoke() is Rectangle pressedBounds)
-            {
-                dismissedByTrayPress = true;
-                _pendingTrayDismissBounds = pressedBounds;
-            }
-            else
-            {
-                _pendingTrayDismissBounds = null;
-            }
-        }
-        else if (transitionState is PowerDisplayFlyoutState.TransitionState.Opening or PowerDisplayFlyoutState.TransitionState.Open)
-        {
-            _pendingTrayDismissBounds = null;
+            activeTrayPressBounds = ToTrayIconBounds(_getActiveTrayPressBounds?.Invoke());
         }
 
         var pendingReopenGeneration = _visibilityState.OnTransitionStateChanged(
             transitionState,
             Environment.TickCount64,
-            dismissedByTrayPress);
+            activeTrayPressBounds);
 
         switch (transitionState)
         {
@@ -471,6 +446,13 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         }
 
         ExecuteCommand(_visibilityState.ConsumePendingReopen(generation));
+    }
+
+    private static TrayIconBounds? ToTrayIconBounds(Rectangle? rect)
+    {
+        return rect is Rectangle r
+            ? new TrayIconBounds(r.Left, r.Top, r.Right, r.Bottom)
+            : null;
     }
 
     private static PowerDisplayFlyoutState.TransitionState MapTransitionState(DesktopFlyoutTransitionState transitionState)

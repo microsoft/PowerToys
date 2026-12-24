@@ -11,6 +11,9 @@ namespace PowerDisplay.UnitTests;
 [TestClass]
 public sealed class PowerDisplayFlyoutStateTests
 {
+    private static readonly TrayIconBounds PinnedIconBounds = new(1846, 1780, 1910, 1876);
+    private static readonly TrayIconBounds OverflowIconBounds = new(1855, 1666, 1935, 1746);
+
     [TestMethod]
     public void RequestShow_FromClosed_PreservesTriggerSource()
     {
@@ -318,7 +321,7 @@ public sealed class PowerDisplayFlyoutStateTests
         Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
 
         // Opening finishes and enters Closing before WM_LBUTTONUP arrives.
-        state.OnTransitionStateChanged(TransitionState.Closing, 160, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 160, PinnedIconBounds);
         Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
 
         var generation = state.OnTransitionStateChanged(TransitionState.Closed, 300);
@@ -336,14 +339,14 @@ public sealed class PowerDisplayFlyoutStateTests
         state.RequestShow(TriggerSource.TrayIcon);
         state.OnTransitionStateChanged(TransitionState.Opening, 100);
         state.OnTransitionStateChanged(TransitionState.Open, 200);
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
 
-        var dismissPress = state.HandleTrayLeftButtonDown(310);
+        var dismissPress = state.HandleTrayLeftButtonDown(310, PinnedIconBounds);
         Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, dismissPress.FlyoutCommand.Action);
 
         // A second tray click while the close animation is still running is a new reopen gesture.
-        var reopenPress = state.HandleTrayLeftButtonDown(350);
+        var reopenPress = state.HandleTrayLeftButtonDown(350, PinnedIconBounds);
         Assert.IsFalse(reopenPress.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, reopenPress.FlyoutCommand.Action);
         Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
@@ -365,9 +368,9 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
 
         // User switched to another window (not a press on the PowerDisplay tray icon).
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: false);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, activeTrayPressBounds: null);
 
-        var press = state.HandleTrayLeftButtonDown(320);
+        var press = state.HandleTrayLeftButtonDown(320, PinnedIconBounds);
         Assert.IsFalse(press.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
         Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
@@ -389,10 +392,10 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
 
         // Animations disabled: switching to another window closes synchronously to Closed.
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: false);
-        state.OnTransitionStateChanged(TransitionState.Closed, 300, dismissedByTrayPress: false);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, activeTrayPressBounds: null);
+        state.OnTransitionStateChanged(TransitionState.Closed, 300, activeTrayPressBounds: null);
 
-        var press = state.HandleTrayLeftButtonDown(320);
+        var press = state.HandleTrayLeftButtonDown(320, PinnedIconBounds);
         Assert.IsFalse(press.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
     }
@@ -405,10 +408,26 @@ public sealed class PowerDisplayFlyoutStateTests
         state.RequestShow(TriggerSource.TrayIcon);
         state.OnTransitionStateChanged(TransitionState.Opening, 100);
         state.OnTransitionStateChanged(TransitionState.Open, 200);
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
 
         // E.g. dismiss hit the overflow chevron, then the subsequent click targeted the icon inside overflow.
-        var press = state.HandleTrayLeftButtonDown(360, matchesDismissBounds: false);
+        var press = state.HandleTrayLeftButtonDown(360, OverflowIconBounds);
+        Assert.IsFalse(press.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
+    }
+
+    [TestMethod]
+    public void TrayLeftButtonDown_WhenCurrentBoundsLookupFails_DoesNotSuppress()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.TrayIcon);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+
+        // Without confirmed matching bounds (e.g. Shell_NotifyIconGetRect failed), do not swallow the click.
+        var press = state.HandleTrayLeftButtonDown(320, currentTrayBounds: null);
         Assert.IsFalse(press.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
     }
@@ -424,15 +443,15 @@ public sealed class PowerDisplayFlyoutStateTests
 
         // Windows 11 taskbar activates on mouse-down (t=300) and emits WM_LBUTTONDOWN on mouse-up
         // after Closing finishes (t=480 -> t=500).
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
         state.OnTransitionStateChanged(TransitionState.Closed, 480);
 
-        var dismissPress = state.HandleTrayLeftButtonDown(500);
+        var dismissPress = state.HandleTrayLeftButtonDown(500, PinnedIconBounds);
         Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, dismissPress.FlyoutCommand.Action);
 
         // A follow-up click right after is a genuine reopen gesture.
-        var reopenPress = state.HandleTrayLeftButtonDown(540);
+        var reopenPress = state.HandleTrayLeftButtonDown(540, PinnedIconBounds);
         Assert.IsFalse(reopenPress.SuppressLeftButtonUp);
     }
 
@@ -449,7 +468,7 @@ public sealed class PowerDisplayFlyoutStateTests
         Assert.AreEqual(FlyoutAction.Hide, state.RequestHide().Action);
         state.OnTransitionStateChanged(TransitionState.Closing, 300);
 
-        var press = state.HandleTrayLeftButtonDown(320);
+        var press = state.HandleTrayLeftButtonDown(320, PinnedIconBounds);
         Assert.IsFalse(press.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
 
@@ -475,11 +494,11 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Closing, 300);
 
         // First tray click queues reopen.
-        Assert.IsFalse(state.HandleTrayLeftButtonDown(320).SuppressLeftButtonUp);
+        Assert.IsFalse(state.HandleTrayLeftButtonDown(320, PinnedIconBounds).SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
 
         // Second tray click during the same Closing transition flips back to closed.
-        Assert.IsFalse(state.HandleTrayLeftButtonDown(350).SuppressLeftButtonUp);
+        Assert.IsFalse(state.HandleTrayLeftButtonDown(350, PinnedIconBounds).SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
 
         Assert.IsNull(state.OnTransitionStateChanged(TransitionState.Closed, 400));
@@ -495,15 +514,15 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
 
         // Animations disabled: focus-loss Hide() from tray press transitions synchronously to Closed before WM_LBUTTONDOWN.
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: true);
-        state.OnTransitionStateChanged(TransitionState.Closed, 300, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+        state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
 
-        var dismissPress = state.HandleTrayLeftButtonDown(320);
+        var dismissPress = state.HandleTrayLeftButtonDown(320, PinnedIconBounds);
         Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, dismissPress.FlyoutCommand.Action);
 
         // A subsequent genuine click after the dismiss gesture is consumed must reopen immediately.
-        var reopenPress = state.HandleTrayLeftButtonDown(360);
+        var reopenPress = state.HandleTrayLeftButtonDown(360, PinnedIconBounds);
         Assert.IsFalse(reopenPress.SuppressLeftButtonUp);
     }
 
@@ -515,10 +534,10 @@ public sealed class PowerDisplayFlyoutStateTests
         state.RequestShow(TriggerSource.TrayIcon);
         state.OnTransitionStateChanged(TransitionState.Opening, 100);
         state.OnTransitionStateChanged(TransitionState.Open, 200);
-        state.OnTransitionStateChanged(TransitionState.Closing, 300, dismissedByTrayPress: true);
-        state.OnTransitionStateChanged(TransitionState.Closed, 300, dismissedByTrayPress: true);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+        state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
 
-        var press = state.HandleTrayLeftButtonDown(300 + ImplicitDismissGracePeriodMs + 1);
+        var press = state.HandleTrayLeftButtonDown(300 + ImplicitDismissGracePeriodMs + 1, PinnedIconBounds);
         Assert.IsFalse(press.SuppressLeftButtonUp);
     }
 

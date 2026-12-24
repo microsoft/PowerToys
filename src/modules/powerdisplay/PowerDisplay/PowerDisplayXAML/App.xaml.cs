@@ -36,7 +36,7 @@ namespace PowerDisplay
         private PowerDisplayFlyoutHost? _flyoutHost;
         private TrayIconService? _trayIconService;
         private List<Action>? _deferredStartupEvents = [];
-        private bool _pendingExternalToggle;
+        private bool _pendingStartupToggle;
         private bool _isExiting;
         private bool _disposed;
 
@@ -137,6 +137,20 @@ namespace PowerDisplay
                     Logger.LogInfo("OnLaunched: PowerDisplay started in standalone mode (no runner PID)");
                 }
 
+                // Connect to the Runner's Named Pipe immediately (before WinUI bootstrap and flyout
+                // host initialization) because PowerToys Runner only waits 15 seconds for the pipe
+                // connection before terminating PowerDisplay. UI/ViewModel commands that arrive
+                // before startup completes are deferred until the flyout host is ready.
+                if (!string.IsNullOrEmpty(_pipeName))
+                {
+                    Logger.LogInfo($"OnLaunched: Starting Named Pipe processing for pipe: {_pipeName}");
+                    ProcessNamedPipe(_pipeName);
+                }
+                else
+                {
+                    Logger.LogInfo("OnLaunched: No pipe name provided, skipping Named Pipe setup");
+                }
+
                 // Keep a hidden message window alive to initialize WinUI default styles for the
                 // DesktopFlyout XAML island and to host WM_HOTKEY and WM_DISPLAYCHANGE messages.
                 var bootstrapContent = new Grid();
@@ -168,9 +182,9 @@ namespace PowerDisplay
                 // Note: PowerDisplay.exe should NOT listen to RefreshMonitorsEvent
                 // That event is sent BY PowerDisplay TO Settings UI for one-way notification
                 Logger.LogInfo("OnLaunched: Registering Windows Events for IPC...");
-                RegisterHostEvent(
+                RegisterEvent(
                     Constants.TogglePowerDisplayEvent(),
-                    host => host.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea),
+                    () => HandleToggleRequest("ToggleEvent"),
                     "Toggle");
                 RegisterHostEvent(
                     Constants.SettingsUpdatedPowerDisplayEvent(),
@@ -222,34 +236,7 @@ namespace PowerDisplay
                 _trayIconService.SetupTrayIcon();
                 Logger.LogTrace("OnLaunched: TrayIconService initialized");
 
-                CompleteStartupAndDrainDeferredEvents();
-
-                // Connect to Named Pipe for IPC with module DLL (if pipe name provided)
-                if (!string.IsNullOrEmpty(_pipeName))
-                {
-                    Logger.LogInfo($"OnLaunched: Starting Named Pipe processing for pipe: {_pipeName}");
-                    ProcessNamedPipe(_pipeName);
-                }
-                else
-                {
-                    Logger.LogInfo("OnLaunched: No pipe name provided, skipping Named Pipe setup");
-                }
-
-                // Flyout visibility depends on launch mode or any activation redirected during startup.
-                bool isStandaloneMode = _powerToysRunnerPid <= 0;
-                Logger.LogInfo($"OnLaunched: isStandaloneMode={isStandaloneMode}, pendingExternalToggle={_pendingExternalToggle}");
-
-                if (isStandaloneMode || _pendingExternalToggle)
-                {
-                    _pendingExternalToggle = false;
-                    _flyoutHost.ShowFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea);
-                }
-                else
-                {
-                    // PowerToys mode - flyout remains closed until show/toggle event received.
-                    // Background monitor discovery runs automatically via MainViewModel.
-                    Logger.LogInfo("OnLaunched: Flyout host created and hidden, waiting for show/toggle event (PowerToys mode)");
-                }
+                CompleteStartup(isStandaloneMode: _powerToysRunnerPid <= 0);
 
                 Logger.LogInfo("OnLaunched: Application launch completed");
             }
@@ -270,24 +257,32 @@ namespace PowerDisplay
                 return;
             }
 
-            _dispatcherQueue.TryEnqueue(() =>
-            {
-                if (_disposed)
-                {
-                    return;
-                }
+            _dispatcherQueue.TryEnqueue(() => HandleToggleRequest("RedirectActivation"));
+        }
 
-                if (_flyoutHost is not null)
-                {
-                    Logger.LogTrace("RequestExternalToggle: Toggling flyout from redirect activation");
-                    _flyoutHost.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea);
-                }
-                else
-                {
-                    Logger.LogTrace("RequestExternalToggle: Flyout host not ready yet, queuing initial show");
-                    _pendingExternalToggle = true;
-                }
-            });
+        private void HandleToggleRequest(string source)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_deferredStartupEvents is not null)
+            {
+                _pendingStartupToggle = !_pendingStartupToggle;
+                Logger.LogTrace($"HandleToggleRequest ({source}): Startup not complete yet, pendingStartupToggle={_pendingStartupToggle}");
+                return;
+            }
+
+            if (_flyoutHost is PowerDisplayFlyoutHost host)
+            {
+                Logger.LogTrace($"HandleToggleRequest ({source}): Toggling flyout");
+                host.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea);
+            }
+            else
+            {
+                Logger.LogError($"HandleToggleRequest ({source}): _flyoutHost is null");
+            }
         }
 
         /// <summary>
@@ -314,24 +309,47 @@ namespace PowerDisplay
                 CancellationToken.None);
         }
 
-        private void CompleteStartupAndDrainDeferredEvents()
+        private void CompleteStartup(bool isStandaloneMode)
         {
-            var deferredEvents = _deferredStartupEvents;
-            _deferredStartupEvents = null;
-
-            if (deferredEvents is null || _disposed)
+            if (_disposed || _flyoutHost is null)
             {
+                _deferredStartupEvents = null;
+                _pendingStartupToggle = false;
                 return;
             }
 
-            foreach (var deferredEvent in deferredEvents)
+            while (_deferredStartupEvents is { Count: > 0 })
             {
-                if (_disposed)
-                {
-                    break;
-                }
+                var batch = _deferredStartupEvents;
+                _deferredStartupEvents = [];
 
-                deferredEvent();
+                foreach (var deferredEvent in batch)
+                {
+                    if (_disposed)
+                    {
+                        _deferredStartupEvents = null;
+                        _pendingStartupToggle = false;
+                        return;
+                    }
+
+                    deferredEvent();
+                }
+            }
+
+            bool shouldShowInitially = isStandaloneMode ^ _pendingStartupToggle;
+            Logger.LogInfo($"OnLaunched: isStandaloneMode={isStandaloneMode}, pendingStartupToggle={_pendingStartupToggle}, shouldShowInitially={shouldShowInitially}");
+            _pendingStartupToggle = false;
+            _deferredStartupEvents = null;
+
+            if (shouldShowInitially)
+            {
+                _flyoutHost.ShowFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea);
+            }
+            else
+            {
+                // PowerToys mode (or even number of toggles during startup) - flyout remains closed until toggled.
+                // Background monitor discovery runs automatically via MainViewModel.
+                Logger.LogInfo("OnLaunched: Flyout host created and hidden, waiting for show/toggle event");
             }
         }
 
@@ -461,6 +479,7 @@ namespace PowerDisplay
 
             _disposed = true;
             _deferredStartupEvents = null;
+            _pendingStartupToggle = false;
             _trayIconService?.Destroy();
             _trayIconService = null;
             _flyoutHost?.Dispose();
@@ -475,7 +494,13 @@ namespace PowerDisplay
         /// </summary>
         private void ProcessNamedPipe(string pipeName)
         {
-            void OnMessage(string message) => _dispatcherQueue.TryEnqueue(async () => await OnNamedPipeMessage(message));
+            void OnMessage(string message) => _dispatcherQueue.TryEnqueue(async () =>
+            {
+                if (!_disposed)
+                {
+                    await OnNamedPipeMessage(message);
+                }
+            });
 
             Task.Run(async () => await NamedPipeProcessor.ProcessNamedPipeAsync(
                 pipeName,
@@ -496,7 +521,7 @@ namespace PowerDisplay
 
             if (messageType == Constants.PowerDisplayToggleMessage())
             {
-                _flyoutHost?.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea);
+                HandleToggleRequest("NamedPipe");
             }
             else if (messageType == Constants.PowerDisplayApplyProfileMessage())
             {
@@ -508,11 +533,14 @@ namespace PowerDisplay
                     return;
                 }
 
-                if (_flyoutHost is PowerDisplayFlyoutHost host)
+                if (_deferredStartupEvents is not null)
                 {
-                    Logger.LogInfo($"[NamedPipe] Applying profile id: {profileId}");
-                    await host.ViewModel.ApplyProfileByIdAsync(profileId);
+                    Logger.LogTrace($"[NamedPipe] Deferring ApplyProfile id={profileId} until startup completes");
+                    _deferredStartupEvents.Add(() => _ = ApplyProfileFromNamedPipeAsync(profileId));
+                    return;
                 }
+
+                await ApplyProfileFromNamedPipeAsync(profileId);
             }
             else if (messageType == Constants.PowerDisplayTerminateAppMessage())
             {
@@ -524,6 +552,17 @@ namespace PowerDisplay
             {
                 Logger.LogWarning($"[NamedPipe] Unknown message type: {messageType}");
             }
+        }
+
+        private async Task ApplyProfileFromNamedPipeAsync(int profileId)
+        {
+            if (_disposed || _flyoutHost is not PowerDisplayFlyoutHost host)
+            {
+                return;
+            }
+
+            Logger.LogInfo($"[NamedPipe] Applying profile id: {profileId}");
+            await host.ViewModel.ApplyProfileByIdAsync(profileId);
         }
     }
 }

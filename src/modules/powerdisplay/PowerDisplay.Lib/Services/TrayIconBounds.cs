@@ -22,4 +22,17 @@ public readonly record struct TrayIconBounds(int Left, int Top, int Right, int B
     /// <returns><see langword="true"/> when the point is inside the rectangle.</returns>
     public bool Contains(int x, int y)
         => IsValid && x >= Left && x < Right && y >= Top && y < Bottom;
+
+    /// <summary>
+    /// Determines whether this rectangle overlaps with <paramref name="other"/>.
+    /// </summary>
+    /// <param name="other">The rectangle to test for intersection.</param>
+    /// <returns><see langword="true"/> when both rectangles are valid and intersect.</returns>
+    public bool IntersectsWith(TrayIconBounds other)
+        => IsValid
+            && other.IsValid
+            && Left < other.Right
+            && Right > other.Left
+            && Top < other.Bottom
+            && Bottom > other.Top;
 }
