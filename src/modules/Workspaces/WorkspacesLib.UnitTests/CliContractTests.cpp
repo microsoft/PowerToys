@@ -1,7 +1,10 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT license.
 #include "pch.h"
 #include <WorkspacesLib/CliCommands.h>
+#include <WorkspacesLib/LauncherContract.h>
 #include <WorkspacesLib/LaunchingStatus.h>
+#include <WorkspacesLib/PlacementCalculation.h>
+#include <filesystem>
 #include <fstream>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -374,6 +377,160 @@ namespace WorkspacesLibUnitTests
             project.apps[0].isMinimized = false;
             project.apps[0].monitor = 99;
             Assert::ExpectException<WorkspacesCli::Error>([&] { WorkspacesCli::ValidateLaunch(project); });
+        }
+
+        TEST_METHOD (LauncherContract_ParseArgumentsSupportsLegacyOrderingAndStrictDraftSyntax)
+        {
+            const std::wstring id = L"{6CF910A2-D2E0-436D-A50E-41432A88452A}";
+            const std::wstring token = L"{49330ECB-5917-4DF3-B70A-1F2D7FE4899B}";
+
+            const auto standard = WorkspacesLauncherContract::ParseArguments({ id, L"1" });
+            Assert::IsTrue(standard.has_value());
+            Assert::AreEqual(id, standard->request.id);
+            Assert::IsTrue(standard->request.invokePoint == InvokePoint::Shortcut);
+            Assert::IsFalse(standard->draftToken.has_value());
+
+            const auto legacyReordered = WorkspacesLauncherContract::ParseArguments({ L"restarted", L"2", id });
+            Assert::IsTrue(legacyReordered.has_value());
+            Assert::AreEqual(id, legacyReordered->request.id);
+            Assert::IsTrue(legacyReordered->request.invokePoint == InvokePoint::LaunchAndEdit);
+
+            const auto withDraft = WorkspacesLauncherContract::ParseArguments({ id, L"2", L"--editor-draft=" + token });
+            Assert::IsTrue(withDraft.has_value());
+            Assert::AreEqual(id, withDraft->request.id);
+            Assert::IsTrue(withDraft->request.invokePoint == InvokePoint::LaunchAndEdit);
+            Assert::AreEqual(token, *withDraft->draftToken);
+
+            Assert::IsFalse(WorkspacesLauncherContract::ParseArguments({ id, L"0", L"--editor-draft=" + token }).has_value());
+            Assert::IsFalse(WorkspacesLauncherContract::ParseArguments({ L"--editor-draft=" + token, id, L"2" }).has_value());
+            Assert::IsFalse(WorkspacesLauncherContract::ParseArguments({ L"0" }).has_value());
+            Assert::IsFalse(WorkspacesLauncherContract::ParseArguments({ L"not-a-guid", L"0" }).has_value());
+        }
+
+        TEST_METHOD (LauncherContract_ReadEditorDraftRejectsMissingWrongIdAndMalformedTokens)
+        {
+            const auto tempDir = std::filesystem::temp_directory_path() / L"PowerToys-LauncherContractTests";
+            std::filesystem::create_directories(tempDir);
+            const auto basePath = (tempDir / L"temp-workspaces.json").wstring();
+            const std::wstring token = L"{49330ECB-5917-4DF3-B70A-1F2D7FE4899B}";
+            const auto draftFile = basePath + L"." + token;
+
+            auto project = Project();
+            project.apps.resize(1);
+            const auto writeDraft = [&](const WorkspacesData::WorkspacesProject& p) {
+                std::wofstream out(draftFile, std::ios::binary | std::ios::trunc);
+                out << WorkspacesData::WorkspacesProjectJSON::ToJson(p).Stringify().c_str();
+            };
+
+            std::filesystem::remove(draftFile);
+            Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(project.id, token, basePath).has_value());
+
+            writeDraft(project);
+            const auto matched = WorkspacesLauncherContract::ReadEditorDraft(project.id, token, basePath);
+            Assert::IsTrue(matched.has_value());
+            Assert::AreEqual(project.id, matched->id);
+
+            Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(L"{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", token, basePath).has_value());
+            Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(project.id, L"49330ECB-5917-4DF3-B70A-1F2D7FE4899B", basePath).has_value());
+            Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(project.id, L"{not-a-guid}", basePath).has_value());
+
+            std::filesystem::remove_all(tempDir);
+        }
+
+        TEST_METHOD (LauncherContract_ExitCodeForResultDistinguishesRecaptureFromNormalLaunch)
+        {
+            WorkspacesSession::Result failedResult{};
+            const auto app = Project().apps.front();
+            failedResult.applications[app].state = LaunchingState::Failed;
+
+            Assert::AreEqual(1, WorkspacesLauncherContract::ExitCodeForResult(InvokePoint::LaunchAndEdit, failedResult));
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForResult(InvokePoint::EditorButton, failedResult));
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForResult(InvokePoint::Shortcut, failedResult));
+
+            WorkspacesSession::Result partialResult = failedResult;
+            partialResult.launchedAnyApplication = true;
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForResult(InvokePoint::LaunchAndEdit, partialResult));
+        }
+
+        TEST_METHOD (LauncherContract_ExitCodeForSessionErrorMapsBusyCanceledAndPolicyCodes)
+        {
+            const WorkspacesSession::Error busy{ 5, L"busy", "Already running" };
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::EditorButton, busy));
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::Shortcut, busy));
+            Assert::AreEqual(5, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::LaunchAndEdit, busy));
+
+            const WorkspacesSession::Error canceled{ 12, L"canceled", "Canceled" };
+            Assert::AreEqual(0, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::Shortcut, canceled));
+            Assert::AreEqual(12, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::LaunchAndEdit, canceled));
+
+            const WorkspacesSession::Error storageError{ 7, L"storageError", "Read failed" };
+            Assert::AreEqual(1, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::EditorButton, storageError));
+            Assert::AreEqual(1, WorkspacesLauncherContract::ExitCodeForSessionError(InvokePoint::LaunchAndEdit, storageError));
+        }
+
+        TEST_METHOD (PlacementCalculation_MissingMonitorFallsBackMinimizedToPrimaryWorkArea)
+        {
+            auto app = Project().apps.front();
+            app.monitor = 2;
+            app.isMinimized = false;
+            app.isMaximized = true;
+            app.position = { 200, 150, 800, 600 };
+
+            const std::vector<WorkspacesData::WorkspacesProject::Monitor> savedMonitors{
+                { .number = 1, .dpi = 96 },
+                { .number = 2, .dpi = 144 },
+            };
+            const std::vector<WorkspacesData::WorkspacesProject::Monitor> currentMonitors{
+                { .number = 1, .dpi = 96 },
+            };
+            const HMONITOR primary = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(0x1001));
+            const RECT primaryWorkArea{ 0, 0, 1920, 1040 };
+
+            const auto plan = WorkspacesPlacement::CalculateTargetPlacement(
+                app, savedMonitors, currentMonitors, primary, primaryWorkArea, 96);
+            Assert::IsTrue(plan.has_value());
+            Assert::IsTrue(plan->usedPrimaryFallback);
+            Assert::IsTrue(plan->monitor == primary);
+            Assert::IsTrue(plan->launchMinimized);
+            Assert::IsFalse(plan->launchMaximized);
+            Assert::AreEqual(0L, plan->rect.left);
+            Assert::AreEqual(0L, plan->rect.top);
+            Assert::AreEqual(1920L, plan->rect.right);
+            Assert::AreEqual(1040L, plan->rect.bottom);
+
+            app.monitor = 99;
+            Assert::IsFalse(WorkspacesPlacement::CalculateTargetPlacement(
+                app, savedMonitors, currentMonitors, primary, primaryWorkArea, 96).has_value());
+        }
+
+        TEST_METHOD (PlacementCalculation_ConnectedMonitorScalesDpiAndExpandsZeroMaximizedRect)
+        {
+            auto app = Project().apps.front();
+            app.monitor = 1;
+            app.position = { 100, 200, 600, 400 };
+
+            const HMONITOR monitor1 = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(0x2001));
+            const std::vector<WorkspacesData::WorkspacesProject::Monitor> savedMonitors{ { .number = 1, .dpi = 144 } };
+            const std::vector<WorkspacesData::WorkspacesProject::Monitor> currentMonitors{ { .monitor = monitor1, .number = 1, .dpi = 96 } };
+            const RECT workArea{ 0, 0, 1920, 1040 };
+
+            const auto scaled = WorkspacesPlacement::CalculateTargetPlacement(
+                app, savedMonitors, currentMonitors, monitor1, workArea, 96, workArea);
+            Assert::IsTrue(scaled.has_value());
+            Assert::IsFalse(scaled->usedPrimaryFallback);
+            Assert::AreEqual(150L, scaled->rect.left);
+            Assert::AreEqual(300L, scaled->rect.top);
+            Assert::AreEqual(1050L, scaled->rect.right);
+            Assert::AreEqual(900L, scaled->rect.bottom);
+
+            app.isMaximized = true;
+            app.position = { 0, 0, 0, 0 };
+            const auto expanded = WorkspacesPlacement::CalculateTargetPlacement(
+                app, savedMonitors, currentMonitors, monitor1, workArea, 96, workArea);
+            Assert::IsTrue(expanded.has_value());
+            Assert::IsTrue(expanded->launchMaximized);
+            Assert::AreEqual(1920L, expanded->rect.right);
+            Assert::AreEqual(1040L, expanded->rect.bottom);
         }
 
         TEST_METHOD (ListingLegacyApplicationsDoesNotAssignIds)

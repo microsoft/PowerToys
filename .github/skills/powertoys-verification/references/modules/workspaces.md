@@ -194,7 +194,7 @@ where Windows is part of the claim.
 | WS22.preview; WS22.reopen (migrated); WS22.launch-rectangle | Custom geometry, capture/save smoke second half | Editor > row-local Left/Top/Width/Height > preview > Save > card Launch; saved DIP values versus observed HWND rectangle/DPI | E: `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties` | File test proves non-zero/negative coordinate roundtrip, not pixels or real placement. Continue WS07's same saved capture through launch, record frame tolerance and monitor identity, and measure actual windows. |
 | WS23.save (migrated); WS24.cancel-edit | Commit versus discard | Editor > `SaveButton` or `AppTitleBar` > `PART_BackButton`; reloaded file | E: `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties`; `ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion` | Save persists rename/properties/history and preserves peer; Back writes no bytes, for all states. WS07 retains Save-to-list; WS24 retains actual Back-to-list/reopen wiring. Conflict read retry must not silently discard a draft. |
 | Draft/conflict desktop methods (no original checklist ID) | Failed load/save, draft validity, and explicit reload | Editor > `ReloadWorkspacesAction`, `DiscardAndReloadWorkspaceAction`, Save/Delete/LaunchEdit affordances | E: `WorkspaceEditorStorageTests.StartupReadFailureOnLockedFileCanBeRetriedWithoutChangingBytes`, `FailedInitialAndSubsequentLoadsCanBeRetriedWithoutAnEmptyWorkspaceMessage`, `ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion` (save/delete × malformed/exclusively locked file), `DiscardAfterExternalDeletionReturnsToTheUpdatedOverview`, `DiscardAfterAnAddCollisionLoadsTheExistingWorkspace`, `DraftValidityTracksEmptyNameAndMissingMonitorForSaveAndLaunchAndEdit`; `WorkspaceDraftModelRegressionTests.MissingMonitorBlocksSavingUntilTheUnresolvedRowIsExcludedOrRecaptured`; `WorkspaceEditSessionTests.FailedSaveAddAndDeleteRetainTheDraftAndCanBeRetried` | Full locked-file read retry, conflict/discard state chain, empty-name/missing-monitor command eligibility, and byte invariance are proven headlessly with real files; the redundant desktop UITest methods (`WorkspaceEditorDraftActionsTests`, `WorkspaceEditorStorageRecoveryTests`) were removed. |
-| WS26.create-shortcut; WS23.rename-shortcut; WS26.invoke-shortcut; WS26.delete-shortcut | Shell shortcut lifecycle | Editor > `CreateShortcutCheckBox`, `EditNameTextBox` > Save; actual `.lnk`, card, Shell activation | E: `WorkspaceShortcutRegressionTests.Rename_PreservesShortcutOwnedBySameNameWorkspace` protects ownership, not the whole lifecycle | Create, rename/remove obsolete name, Shell launch/placement and external-delete checkbox readback remain live together under WS26. |
+| WS26.create-shortcut; WS23.rename-shortcut; WS26.invoke-shortcut; WS26.delete-shortcut | Shell shortcut lifecycle | Editor > `CreateShortcutCheckBox`, `EditNameTextBox` > Save; actual `.lnk`, card, Shell activation | E: `WorkspaceShortcutRegressionTests.ShortcutLifecycle_CreateRenameExternalDeleteAndUncheckRoundTrip`, `Rename_PreservesShortcutOwnedBySameNameWorkspace`, `Remove_PreservesForeignShortcutAndIcon` | Real temp-folder `.lnk` creation, rename/obsolete removal, external-delete detection, and uncheck removal are headless; live Shell `.lnk` launch remains targeted troubleshooting. |
 | WS27.recapture; WS27.edit-layout | Launch/edit/recapture | Editor > `LaunchEditButton` > actual launcher completion > Snapshot Creator > Capture > draft/Revert; scroll viewport | E: `WorkspaceEditSessionTests.LaunchAndEditUsesCurrentApplicationIdsAndArguments`, `EditsDuringCaptureSurviveAcceptanceAndRevert`, `UnsuccessfulLaunchDoesNotEnterCaptureMode` | Headless identity/retained-edit/outcome tests do not prove real launch/capture enumeration or rendered layout. |
 | WS28.reuse-on; WS28.reuse-off | Existing-window smoke | Editor > `MoveExistingWindowsCheckBox` > Save > Launch; exact fixture PID/HWND set and before/after bounds | N: `CliContractTests.FinalArrangerResultRetainsLaunchedAndExistingOutcomes` proves result decoding only | Start at measured wrong coordinates. Enabled: exact original PID/HWND moves, no replacement. Disabled: original stays; distinguish newly launched instances. Keep `MoveExistingWindowsReusesTheOriginalProcessAndWindow` and enabled `LauncherMovesOwnedExistingWindowsWithoutCreatingProcessesOrWindows`; neither a count-only check nor a result enum proves reuse. |
 | WS29.unpacked; WS29.packaged | Actual app identities and placement | Same saved WS07 capture > card Launch; actual executable/package identity, PID/HWND count, state and monitor | — | Close only owned captured fixtures, launch that saved capture, verify each identity once and actual placement. Seeded JSON launch tests alone do not link capture to relaunch. |
@@ -202,7 +202,7 @@ where Windows is part of the claim.
 | WS31.cancel-launch; WS32.dismiss-launch | Cancel versus dismiss | Launcher > `CancelButton` / `DismissButton`; exact owned process starts after action | — | Cancel stops pending work but preserves started apps; Dismiss only closes UI and work continues. Mock IPC/status tests cannot replace the process boundary. |
 | WS33.pwa-profile | Non-default browser profile | Actual PWA executable/identity/profile after capture/relaunch | N: `PwaHelperTests.ChromeQualifiedAndDefaultWindowsResolveTheirOwnInstallations` covers fixture path resolution only | Keep actual non-default-profile PWA activation live; a preserved ID or resolved path is not a launched profile. |
 | WS34.packaged-admin; WS35.packaged-arguments | Packaged activation variants | Actual package identity/token and observable argument result | — | Targeted elevation-capable and argument-capable packages; require trusted fixture deployment and real OS activation. |
-| WS36.monitor-added; WS37.monitor-removed | Display topology changes | Actual physical display topology and measured window rectangles | — | Two displays/hotplug; monitor-model serialization and missing-monitor validation do not prove on-screen recovery. |
+| WS36.monitor-added; WS37.monitor-removed | Display topology changes | Actual physical display topology and measured window rectangles | N: `CliContractTests.PlacementCalculation_MissingMonitorFallsBackMinimizedToPrimaryWorkArea`, `PlacementCalculation_ConnectedMonitorScalesDpiAndExpandsZeroMaximizedRect` (`WorkspacesLib/PlacementCalculation.h`) | Disconnected-monitor primary fallback, DPI scaling, and zero-rect maximized expansion are headless; physical two-display hotplug remains targeted hardware troubleshooting. |
 | WS40.light; WS40.dark; WS40.high-contrast | Theme/rendering | Editor and Launcher HWNDs under each Windows theme | — | Pixels/readability/backdrop require real rendered surfaces; model/XAML tests are not visual sign-off. |
 
 Build each project first with `tools\build\build.ps1 -Platform x64 -Configuration Debug -Path
@@ -225,16 +225,21 @@ The default native result/argument tests above do not open and arrange Windows a
 
 **Desktop execution policy.** The routine release checklist is reduced to **2 standard-user
 desktop smoke scenarios / 5 assertions**: capture/save/relaunch (`WS-SMOKE-CAPTURE-RELAUNCH`)
-and exact PID/HWND reuse (`WS-SMOKE-REUSE`). In `Workspaces.UITests`, 18 headless-covered or
-superseded desktop test methods (22 rows) were removed (`WorkspaceEditingTests`,
-`WorkspaceEditorDraftActionsTests`, `WorkspaceEditorStorageRecoveryTests`, capture-cancel,
-redundant Settings/hotkey entry, seeded placement, and progress-state duplicates), leaving
-only genuine OS-boundary tests (`WorkspacesTests`: 16 methods / 25 rows; `WorkspaceExistingWindowTests`:
-1 method / 1 row; plus 15 / 19 non-UI harness tests). Targeted OS/hardware checks (elevated
-capture/launch, non-default browser-profile PWA, mixed-DPI/multi-monitor topology, and
-Windows themes) remain tracked in the table above where Windows is part of the claim. Run
-live witnesses only in an owned isolated VM or an explicitly approved isolated session;
-report blocked matrix/hardware prerequisites without using the shared user's desktop.
+and exact PID/HWND reuse (`WS-SMOKE-REUSE`). In `Workspaces.UITests`, `WorkspacesTests`
+(`UITestBase`) is reduced from **34 methods / 47 rows to 2 desktop smoke witnesses / 2 rows**
+(`CaptureIncludesPackagedUnpackagedAndMinimizedWindows` and
+`MoveExistingWindowsReusesTheOriginalProcessAndWindow`), plus 1 native fixture
+(`WorkspaceExistingWindowTests`) and 15 non-UI harness tests (19 rows). Launcher CLI
+argument/mutex/tagged-draft/exit-code contracts (`WorkspacesLib/LauncherContract.h`),
+disconnected-monitor/DPI placement math (`WorkspacesLib/PlacementCalculation.h`),
+real temp-folder `.lnk` shortcut lifecycle (`WorkspaceShortcutRegressionTests`),
+window-placement storage (`MainWindowConstraintTests`), Settings ViewModel IPC/hotkey
+(`Settings.UI.UnitTests`), and full editor/launcher logic are verified headlessly in CI.
+Targeted OS/hardware checks (elevated capture/launch, non-default browser-profile PWA,
+mixed-DPI/multi-monitor topology, and Windows themes) remain tracked in the table above
+where Windows is part of the claim. Run live witnesses only in an owned isolated VM or an
+explicitly approved isolated session; report blocked matrix/hardware prerequisites without
+using the shared user's desktop.
 
 - Reading a changed input confirms the current draft, not persistence or launch behavior.
   Use Save and reopen for persistence checks; launch and observe the application when the
