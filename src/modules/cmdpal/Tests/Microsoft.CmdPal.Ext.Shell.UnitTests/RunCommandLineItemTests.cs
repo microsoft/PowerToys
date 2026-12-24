@@ -759,6 +759,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var telemetry = new Mock<ITelemetryService>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, new RunSettings(RunShell.CommandPrompt, true, false), history.Object, telemetry.Object, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info =>
             {
                 Assert.AreEqual("RunAs", info.Verb);

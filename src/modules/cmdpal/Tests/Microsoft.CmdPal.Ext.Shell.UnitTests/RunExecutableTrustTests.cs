@@ -202,6 +202,72 @@ public class RunExecutableTrustTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Approval_SurvivesEquivalentCatalogRefresh(bool runWith)
+    {
+        var path = RunShell.CommandPrompt.Executable;
+        var shell = new RunShell(ExecutionShell.Custom, path, "Console", ["/c"]);
+        var host = new RunTerminal(TerminalHost.Custom, path, "Window", ["/k"]);
+        var settings = new RunSettings(runWith ? RunShell.WindowsPowerShell : shell, true, false, host, [shell]);
+        var launches = new List<ProcessStartInfo>();
+        var item = CreateItem(InstalledTools(), launches, settings);
+        var menu = Assert.IsInstanceOfType<CommandContextItem>(item.MoreCommands[1]);
+        var prompt = Invoke(runWith ? menu.Command : item.Command);
+
+        var refreshed = shell with { Arguments = ["/c"] };
+        item.UpdateSettings(settings with
+        {
+            SelectedShell = runWith ? RunShell.WindowsPowerShell : refreshed,
+            AvailableShells = [RunShell.CommandPrompt, refreshed],
+            Host = host with { Arguments = ["/k"] },
+        });
+
+        Assert.AreEqual(CommandResultKind.Dismiss, Accept(prompt).Kind);
+        Assert.AreEqual(path, launches.Single().FileName);
+        StringAssert.Contains(launches.Single().Arguments, "/c");
+        StringAssert.Contains(launches.Single().Arguments, "/k");
+    }
+
+    [TestMethod]
+    public void Approval_RejectsEditedOrRemovedRunWithChoice()
+    {
+        var shell = new RunShell(ExecutionShell.Custom, RunShell.CommandPrompt.Executable, "Console", ["/c"]);
+        var settings = new RunSettings(RunShell.WindowsPowerShell, false, false, AvailableShells: [shell]);
+        var launches = new List<ProcessStartInfo>();
+        var item = CreateItem(InstalledTools(), launches, settings);
+        var menu = Assert.IsInstanceOfType<CommandContextItem>(item.MoreCommands[1]);
+        var first = Invoke(menu.Command);
+        item.UpdateSettings(settings with { AvailableShells = [shell with { Arguments = ["/k"] }] });
+        Assert.AreEqual(CommandResultKind.ShowToast, Accept(first).Kind);
+
+        var second = Invoke(Assert.IsInstanceOfType<CommandContextItem>(item.MoreCommands[1]).Command);
+        item.UpdateSettings(settings with { AvailableShells = RunShellCatalog.Inbox });
+        Assert.AreEqual(CommandResultKind.ShowToast, Accept(second).Kind);
+        Assert.IsEmpty(launches);
+    }
+
+    [TestMethod]
+    public void Approval_ShowsTheLaunchAliasAndRejectsADifferentApplicationInTheSamePackage()
+    {
+        const string target = @"C:\Packages\Term\term.exe";
+        const string alias = @"C:\WindowsApps\term.exe";
+        var appId = "Vendor.Term_123!App";
+        var trust = new RunExecutableTrust((path, _) => new RunExecutableResolver.Lease(new(path, target, appId, false, "1")));
+        var launches = new List<ProcessStartInfo>();
+        var item = CreateItem(trust, launches, new RunSettings(Shell with { Executable = alias }, true, false));
+        var first = Invoke(item.Command);
+        var prompt = Assert.IsInstanceOfType<IConfirmationArgs>(first.Args);
+        StringAssert.Contains(prompt.Description, alias);
+        StringAssert.Contains(prompt.Description, target);
+        StringAssert.Contains(prompt.Description, appId);
+
+        appId = "Vendor.Term_123!Other";
+        Assert.AreEqual(CommandResultKind.ShowToast, Accept(first).Kind);
+        Assert.IsEmpty(launches);
+    }
+
+    [TestMethod]
     public void Approval_CustomTemplatesRequireConsentEvenForProtectedFiles()
     {
         var path = RunShell.CommandPrompt.Executable;

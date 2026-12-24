@@ -67,7 +67,8 @@ internal static partial class RunExecutableResolver
             var fingerprint = trusted
                 ? FormattableString.Invariant($"{info.dwVolumeSerialNumber:X8}{info.nFileIndexHigh:X8}{info.nFileIndexLow:X8}{info.ftLastWriteTime.dwHighDateTime:X8}{info.ftLastWriteTime.dwLowDateTime:X8}")
                 : Convert.ToHexString(SHA256.HashData(file));
-            var identity = new Identity(package is null ? resolved : path, resolved, package?.Family, trusted, fingerprint);
+            var appId = package is null ? null : $"{package.Family}!{package.Application}";
+            var identity = new Identity(package is null ? resolved : path, resolved, appId, trusted, fingerprint);
             var lease = new Lease(identity, file, link);
             file = null;
             link = null;
@@ -107,7 +108,7 @@ internal static partial class RunExecutableResolver
             : null;
     }
 
-    internal sealed record Identity(string LaunchPath, string Target, string? Package, bool IsProtected, string Fingerprint);
+    internal sealed record Identity(string LaunchPath, string Target, string? AppUserModelId, bool IsProtected, string Fingerprint);
 
     // Keep files open without write or delete sharing through Process.Start. Confirmation
     // releases the handles and reopens both files after the user responds.

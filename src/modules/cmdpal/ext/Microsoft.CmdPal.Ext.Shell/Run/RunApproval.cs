@@ -59,7 +59,7 @@ internal sealed partial record RunApproval(
 
     private static string Describe(RunExecutableResolver.Identity file, string? flags)
     {
-        var target = file.Package is null ? file.Target : $"{file.Target}\n{file.Package}";
+        var target = file.AppUserModelId is null ? file.Target : $"{file.LaunchPath}\n{file.Target}\n{file.AppUserModelId}";
         return string.IsNullOrEmpty(flags) ? target : $"{target}\n{flags}";
     }
 

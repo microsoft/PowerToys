@@ -174,7 +174,14 @@ public class RunHistoryTimeoutTests : CommandPaletteUnitTestBase
         item.Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb));
         var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
         Invoke(item.Command);
-        Invoke(actions[0].Command);
+        var shell = Invoke(actions[0].Command);
+        if (shell.Kind == CommandResultKind.Confirm)
+        {
+            // The test machine's system directory permissions may require approval.
+            shell = RunExecutableTrustTests.Accept(shell);
+        }
+
+        Assert.AreEqual(CommandResultKind.Dismiss, shell.Kind);
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         history.Verify(service => service.RunCommand(CommandLine, profile, false, 0), Times.Once);
         history.Verify(service => service.ParseCommandline(CommandLine, string.Empty), Times.Once);

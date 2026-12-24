@@ -25,12 +25,11 @@ internal sealed partial class RunCommandLineItem : FileItem
     private readonly ITelemetryService? _telemetryService;
     private readonly RunCommandSource _source;
     private readonly Action<string> _addToHistory;
-    private RunSettings _settings;
-    private Lazy<IContextItem[]> _lazyMoreCommands;
+    private volatile CommandMenu _menu;
 
     internal RunExecutableTrust Trust { get; init; } = RunExecutableTrust.Session;
 
-    public override IContextItem[] MoreCommands => _lazyMoreCommands.Value;
+    public override IContextItem[] MoreCommands => _menu.Items.Value;
 
     internal RunCommandLineItem(
         string commandLine,
@@ -54,9 +53,8 @@ internal sealed partial class RunCommandLineItem : FileItem
         Subtitle = commandLine;
         TextToSuggest = commandLine;
 
-        _settings = settings;
+        _menu = new CommandMenu(this, settings);
         Command = CreatePrimaryCommand(settings);
-        _lazyMoreCommands = new Lazy<IContextItem[]>(() => BuildContextMenu(settings));
     }
 
     internal bool HasArguments => !string.IsNullOrEmpty(_parsed?.Arguments);
@@ -77,15 +75,28 @@ internal sealed partial class RunCommandLineItem : FileItem
 
     internal void UpdateSettings(RunSettings settings)
     {
-        if (_settings == settings)
+        if (_menu.Settings == settings)
         {
             return;
         }
 
-        _settings = settings;
-        _lazyMoreCommands = new Lazy<IContextItem[]>(() => BuildContextMenu(settings));
+        _menu = new CommandMenu(this, settings);
         Command = CreatePrimaryCommand(settings);
         OnPropertyChanged(nameof(MoreCommands));
+    }
+
+    // Discovery publishes new choices from a worker thread. Read the settings and menu as one snapshot.
+    private sealed class CommandMenu
+    {
+        internal CommandMenu(RunCommandLineItem owner, RunSettings settings)
+        {
+            Settings = settings;
+            Items = new Lazy<IContextItem[]>(() => owner.BuildContextMenu(settings));
+        }
+
+        internal RunSettings Settings { get; }
+
+        internal Lazy<IContextItem[]> Items { get; }
     }
 
     private RunCommand CreatePrimaryCommand(RunSettings settings)
@@ -173,13 +184,8 @@ internal sealed partial class RunCommandLineItem : FileItem
         }
     }
 
-    private ICommandResult Execute(RunShell? shell, ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
+    private ICommandResult ExecuteDirect(ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
     {
-        if (shell is not null)
-        {
-            return ExecuteShell(shell, runAs);
-        }
-
         if (_source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
         {
             // Windows owns the Run dialog's error UI, including a canceled elevation prompt.
@@ -196,9 +202,8 @@ internal sealed partial class RunCommandLineItem : FileItem
         return Start(new ProcessStartInfo(target.FilePath, target.Arguments ?? string.Empty), runAs, direct: true);
     }
 
-    private ICommandResult ExecuteShell(RunShell shell, ShellRunAsType runAs, RunApproval? confirmed = null)
+    private ICommandResult ExecuteShell(RunSettings settings, RunShell shell, ShellRunAsType runAs, bool isShellChoice, RunApproval? confirmed = null)
     {
-        var settings = _settings;
         var host = settings.Host;
         if (host.Kind == TerminalHost.System && runAs == ShellRunAsType.None && settings.ResolveSystemHost is { } resolve)
         {
@@ -225,7 +230,19 @@ internal sealed partial class RunCommandLineItem : FileItem
         }
         else if (!Trust.IsApproved(request))
         {
-            return request.Confirm(() => settings == _settings ? ExecuteShell(shell, runAs, request) : Unavailable());
+            return request.Confirm(() =>
+            {
+                // A catalog refresh rebuilds the choices and templates even if the selected pair did not change.
+                var latest = _menu.Settings;
+                var current = isShellChoice ? latest.Choices.FirstOrDefault(choice => choice.Id == shell.Id) : latest.Shell;
+                if (current is null || latest.LeaveShellOpen != settings.LeaveShellOpen ||
+                    (!isShellChoice && latest.UseShellByDefault != settings.UseShellByDefault))
+                {
+                    return Unavailable();
+                }
+
+                return ExecuteShell(latest, current, runAs, isShellChoice, request);
+            });
         }
 
         // Pass only the checked paths to the launcher, including the shell argument to a host.
@@ -289,12 +306,14 @@ internal sealed partial class RunCommandLineItem : FileItem
         private readonly RunCommandLineItem _item;
         private readonly RunShell? _shell;
         private readonly ShellRunAsType _runAs;
+        private readonly bool _isShellChoice;
 
         internal RunCommand(RunCommandLineItem item, RunShell? shell, ShellRunAsType runAs, bool isShellChoice = false)
         {
             _item = item;
             _shell = shell;
             _runAs = runAs;
+            _isShellChoice = isShellChoice;
 
             Icon = runAs switch
             {
@@ -336,10 +355,12 @@ internal sealed partial class RunCommandLineItem : FileItem
             if (RecheckTarget && _item.ResolveTarget() is { Success: true } target &&
                 string.IsNullOrEmpty(target.Arguments) && (target.IsUri || Directory.Exists(target.FilePath)))
             {
-                return _item.Execute(null, _runAs, target);
+                return _item.ExecuteDirect(_runAs, target);
             }
 
-            return _item.Execute(_shell, _runAs);
+            return _shell is null
+                ? _item.ExecuteDirect(_runAs)
+                : _item.ExecuteShell(_item._menu.Settings, _shell, _runAs, _isShellChoice);
         }
     }
 }
