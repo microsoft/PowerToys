@@ -376,10 +376,10 @@ namespace ImageResizer.Utilities
         }
 
         [TestMethod]
-        public async Task ResizeOperationRefusesToOverwriteTgaWithTrailingMetadataWhenKeepingMetadata()
+        public async Task ResizeOperationAllowsOverwritingTgaWithEmptyStandardFooter()
         {
             using var inputDir = new TestDirectory();
-            var inputPath = Path.Combine(inputDir, "with_footer.tga");
+            var inputPath = Path.Combine(inputDir, "empty_footer.tga");
             var pixels = new byte[4 * 4 * 4];
             byte[] footer = new byte[26];
             System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
@@ -387,6 +387,43 @@ namespace ImageResizer.Utilities
             using (var fs = File.Create(inputPath))
             {
                 TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+                fs.Write(footer);
+            }
+
+            using (var inStream = File.OpenRead(inputPath))
+            {
+                var decoded = TgaCodec.Decode(inStream);
+                Assert.IsFalse(decoded.HasTrailingMetadata);
+            }
+
+            var keepSettings = new Settings { SelectedSizeIndex = 0, RemoveMetadata = false, Replace = true };
+            keepSettings.Sizes.Clear();
+            keepSettings.Sizes.Add(new ResizeSize { Name = "Half", Width = 2, Height = 2, Fit = ResizeFit.Stretch });
+            await new ResizeOperation(inputPath, inputDir, keepSettings).ExecuteAsync();
+
+            using var outStream = File.OpenRead(inputPath);
+            var resized = TgaCodec.Decode(outStream);
+            Assert.AreEqual(2, resized.Width);
+            Assert.AreEqual(2, resized.Height);
+            Assert.IsFalse(resized.HasTrailingMetadata);
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationRefusesToOverwriteTgaWithTrailingMetadataWhenKeepingMetadata()
+        {
+            using var inputDir = new TestDirectory();
+            var inputPath = Path.Combine(inputDir, "with_extension.tga");
+            var pixels = new byte[4 * 4 * 4];
+            byte[] extensionArea = new byte[4];
+            byte[] footer = new byte[26];
+            uint extensionOffset = 18 + (uint)pixels.Length;
+            BitConverter.GetBytes(extensionOffset).CopyTo(footer, 0);
+            System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
+
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+                fs.Write(extensionArea);
                 fs.Write(footer);
             }
 
@@ -411,6 +448,81 @@ namespace ImageResizer.Utilities
             Assert.AreEqual(2, resized.Width);
             Assert.AreEqual(2, resized.Height);
             Assert.IsFalse(resized.HasTrailingMetadata);
+        }
+
+        [TestMethod]
+        public void DecodeUncompressedWithShortRasterAndFooterThrowsInsteadOfReadingFooterAsPixels()
+        {
+            // 4x2 32-bit needs 32 raster bytes; provide only 8 raster bytes + 26-byte footer (34 >= 32 total bytes)
+            byte[] footer = new byte[26];
+            System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
+
+            byte[] truncated = BuildUncompressedTga(
+                width: 4,
+                height: 2,
+                bitsPerPixel: 32,
+                topOrigin: true,
+                pixels: new byte[8]);
+
+            using var stream = new MemoryStream();
+            stream.Write(truncated);
+            stream.Write(footer);
+            stream.Position = 0;
+
+            var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+            Assert.AreEqual(Resources.Error_TgaUnexpectedEndOfStream, ex.Message);
+        }
+
+        [TestMethod]
+        public void DecodeRleBelowMinimumPacketBytesThrowsBeforeAllocating()
+        {
+            // 129x1 32-bit RLE requires at least 2 packets * (1 + 4) = 10 bytes
+            var header = new byte[18];
+            header[2] = 10; // RLE true-color
+            header[12] = 129; // width = 129
+            header[14] = 1; // height = 1
+            header[16] = 32;
+            header[17] = 0x28;
+
+            byte[] singlePacket = [0xFF, 1, 2, 3, 4]; // only 5 bytes
+            using var stream = new MemoryStream();
+            stream.Write(header);
+            stream.Write(singlePacket);
+            stream.Position = 0;
+
+            var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+            Assert.AreEqual(Resources.Error_TgaUnexpectedEndOfRleStream, ex.Message);
+        }
+
+        [TestMethod]
+        public void DecodeRleWithShortRasterAndFooterThrowsInsteadOfReadingFooterAsPixels()
+        {
+            // 130x1 32-bit RLE: first packet encodes 128 pixels (5 bytes), second packet is truncated,
+            // followed immediately by a 26-byte TGA 2.0 footer so raw bytes >= minRleBytes (10).
+            byte[] footer = new byte[26];
+            System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
+
+            var header = new byte[18];
+            header[2] = 10; // RLE true-color
+            header[12] = 130; // width = 130
+            header[14] = 1; // height = 1
+            header[16] = 32;
+            header[17] = 0x28;
+
+            byte[] rleData =
+            [
+                0xFF, 10, 20, 30, 255, // run of 128 pixels (5 bytes)
+                0x80, 40, 50, // run of 1 pixel, truncated payload (3 bytes instead of 5)
+            ];
+
+            using var stream = new MemoryStream();
+            stream.Write(header);
+            stream.Write(rleData);
+            stream.Write(footer);
+            stream.Position = 0;
+
+            var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+            Assert.AreEqual(Resources.Error_TgaUnexpectedEndOfRleStream, ex.Message);
         }
 
         private static byte[] BuildUncompressedTga(int width, int height, byte bitsPerPixel, bool topOrigin, byte[] pixels)

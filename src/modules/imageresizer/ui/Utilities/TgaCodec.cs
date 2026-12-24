@@ -15,10 +15,13 @@ namespace ImageResizer.Utilities
     internal static class TgaCodec
     {
         private const int HeaderSize = 18;
+        private const int FooterSize = 26;
+        private const int MaxRlePacketPixels = 128;
         private const byte ImageTypeUncompressedTrueColor = 2;
         private const byte ImageTypeUncompressedGrayscale = 3;
         private const byte ImageTypeRleTrueColor = 10;
         private const byte ImageTypeRleGrayscale = 11;
+        private static readonly byte[] FooterSignature = "TRUEVISION-XFILE.\0"u8.ToArray();
         internal const long MaxDecodedBytes = 256L * 1024 * 1024;
 
         public static bool IsTgaPath(string path)
@@ -82,19 +85,55 @@ namespace ImageResizer.Utilities
                 throw new InvalidDataException(Resources.Error_TgaDimensionsExceedMaxSize);
             }
 
+            long rasterEndOffset = stream.CanSeek ? stream.Length : long.MaxValue;
+            bool hasFooter = false;
+            bool footerHasMetadata = false;
+            if (stream.CanSeek && stream.Length - stream.Position >= FooterSize)
+            {
+                long savedPosition = stream.Position;
+                stream.Position = stream.Length - FooterSize;
+                var footer = new byte[FooterSize];
+                ReadExactlyOrThrow(stream, footer, 0, FooterSize);
+                stream.Position = savedPosition;
+
+                if (footer.AsSpan(8).SequenceEqual(FooterSignature))
+                {
+                    hasFooter = true;
+                    uint extensionOffset = (uint)(footer[0] | (footer[1] << 8) | (footer[2] << 16) | (footer[3] << 24));
+                    uint developerOffset = (uint)(footer[4] | (footer[5] << 8) | (footer[6] << 16) | (footer[7] << 24));
+                    footerHasMetadata = extensionOffset != 0 || developerOffset != 0;
+
+                    rasterEndOffset = stream.Length - FooterSize;
+                    if (extensionOffset != 0 && extensionOffset < rasterEndOffset)
+                    {
+                        rasterEndOffset = extensionOffset;
+                    }
+
+                    if (developerOffset != 0 && developerOffset < rasterEndOffset)
+                    {
+                        rasterEndOffset = developerOffset;
+                    }
+                }
+            }
+
             int pixelCount = (int)pixelCountLong;
             long rawByteCount = pixelCountLong * bytesPerPixel;
             if (stream.CanSeek)
             {
-                long remainingBytes = stream.Length - stream.Position;
-                if (!isRle && remainingBytes < rawByteCount)
+                long remainingRasterBytes = rasterEndOffset - stream.Position;
+                if (!isRle && remainingRasterBytes < rawByteCount)
                 {
                     throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfStream);
                 }
 
-                if (isRle && remainingBytes < 1 + bytesPerPixel)
+                if (isRle)
                 {
-                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
+                    long minPacketCount = (pixelCountLong + MaxRlePacketPixels - 1) / MaxRlePacketPixels;
+                    long minRleBytes = minPacketCount * (1L + bytesPerPixel);
+                    if (remainingRasterBytes < minRleBytes)
+                    {
+                        throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
+                    }
                 }
             }
 
@@ -106,16 +145,24 @@ namespace ImageResizer.Utilities
             var bgra = new byte[pixelCount * 4];
             if (isRle)
             {
-                DecodeRleToBgra(stream, bgra, width, height, bytesPerPixel, bitsPerPixel, isGrayscale, hasAlpha, topOrigin, rightOrigin);
+                DecodeRleToBgra(stream, bgra, width, height, bytesPerPixel, bitsPerPixel, isGrayscale, hasAlpha, topOrigin, rightOrigin, rasterEndOffset);
             }
             else
             {
                 DecodeUncompressedToBgra(stream, bgra, width, height, bytesPerPixel, bitsPerPixel, isGrayscale, hasAlpha, topOrigin, rightOrigin);
             }
 
-            bool hasTrailingMetadata = stream.CanSeek
-                ? stream.Position < stream.Length
-                : stream.ReadByte() != -1;
+            bool hasTrailingMetadata;
+            if (stream.CanSeek)
+            {
+                hasTrailingMetadata = hasFooter
+                    ? footerHasMetadata || stream.Position != stream.Length - FooterSize
+                    : stream.Position < stream.Length;
+            }
+            else
+            {
+                hasTrailingMetadata = stream.ReadByte() != -1;
+            }
 
             return new TgaImage(width, height, bgra, hasAlpha, imageId, hasTrailingMetadata);
         }
@@ -245,22 +292,30 @@ namespace ImageResizer.Utilities
             bool isGrayscale,
             bool hasAlpha,
             bool topOrigin,
-            bool rightOrigin)
+            bool rightOrigin,
+            long rasterEndOffset)
         {
             int pixelCount = width * height;
+            long remainingRasterBytes = stream.CanSeek ? rasterEndOffset - stream.Position : long.MaxValue;
             var pixelBuffer = new byte[bytesPerPixel];
-            var rawPacketBuffer = new byte[128 * bytesPerPixel];
+            var rawPacketBuffer = new byte[MaxRlePacketPixels * bytesPerPixel];
             var bgraPixel = new byte[4];
             int decodedPixels = 0;
 
             while (decodedPixels < pixelCount)
             {
+                if (remainingRasterBytes < 1)
+                {
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
+                }
+
                 int packetHeader = stream.ReadByte();
                 if (packetHeader < 0)
                 {
                     throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
                 }
 
+                remainingRasterBytes -= 1;
                 int count = (packetHeader & 0x7F) + 1;
                 if (decodedPixels + count > pixelCount)
                 {
@@ -269,7 +324,13 @@ namespace ImageResizer.Utilities
 
                 if ((packetHeader & 0x80) != 0)
                 {
+                    if (remainingRasterBytes < bytesPerPixel)
+                    {
+                        throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
+                    }
+
                     ReadExactlyOrThrow(stream, pixelBuffer, 0, bytesPerPixel);
+                    remainingRasterBytes -= bytesPerPixel;
                     ConvertPixelToBgra(pixelBuffer, 0, bgraPixel, 0, bitsPerPixel, isGrayscale, hasAlpha);
                     for (int i = 0; i < count; i++)
                     {
@@ -287,7 +348,14 @@ namespace ImageResizer.Utilities
                 }
                 else
                 {
-                    ReadExactlyOrThrow(stream, rawPacketBuffer, 0, count * bytesPerPixel);
+                    int payloadBytes = count * bytesPerPixel;
+                    if (remainingRasterBytes < payloadBytes)
+                    {
+                        throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
+                    }
+
+                    ReadExactlyOrThrow(stream, rawPacketBuffer, 0, payloadBytes);
+                    remainingRasterBytes -= payloadBytes;
                     for (int i = 0; i < count; i++)
                     {
                         int pixelIndex = decodedPixels + i;
