@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Windows.System;
@@ -78,6 +79,7 @@ namespace KeyboardManagerEditorUI.Helpers
             catch (Exception ex)
             {
                 Logger.LogWarning($"Keyboard hook unavailable: {ex.Message}");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("KeyboardHookHelper.ActivateHook", ex));
             }
         }
 

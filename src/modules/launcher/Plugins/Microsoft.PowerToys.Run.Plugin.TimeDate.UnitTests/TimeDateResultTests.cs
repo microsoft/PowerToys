@@ -61,7 +61,6 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("month and year", "March 2022")]
         [DataRow("ISO 8601", "2022-03-02T22:30:45")]
         [DataRow("ISO 8601 with time zone", "2022-03-02T22:30:45")]
-        [DataRow("RFC1123", "Wed, 02 Mar 2022 22:30:45 GMT")]
         [DataRow("Date and time in filename-compatible format", "2022-03-02_22-30-45")]
         public void LocalFormatsWithShortTimeAndShortDate(string formatLabel, string expectedResult)
         {
@@ -96,7 +95,6 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("month and year", "March 2022")]
         [DataRow("ISO 8601", "2022-03-02T22:30:45")]
         [DataRow("ISO 8601 with time zone", "2022-03-02T22:30:45")]
-        [DataRow("RFC1123", "Wed, 02 Mar 2022 22:30:45 GMT")]
         [DataRow("Date and time in filename-compatible format", "2022-03-02_22-30-45")]
         public void LocalFormatsWithShortTimeAndLongDate(string formatLabel, string expectedResult)
         {
@@ -131,7 +129,6 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("month and year", "March 2022")]
         [DataRow("ISO 8601", "2022-03-02T22:30:45")]
         [DataRow("ISO 8601 with time zone", "2022-03-02T22:30:45")]
-        [DataRow("RFC1123", "Wed, 02 Mar 2022 22:30:45 GMT")]
         [DataRow("Date and time in filename-compatible format", "2022-03-02_22-30-45")]
         public void LocalFormatsWithLongTimeAndShortDate(string formatLabel, string expectedResult)
         {
@@ -166,7 +163,6 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("month and year", "March 2022")]
         [DataRow("ISO 8601", "2022-03-02T22:30:45")]
         [DataRow("ISO 8601 with time zone", "2022-03-02T22:30:45")]
-        [DataRow("RFC1123", "Wed, 02 Mar 2022 22:30:45 GMT")]
         [DataRow("Date and time in filename-compatible format", "2022-03-02_22-30-45")]
         public void LocalFormatsWithLongTimeAndLongDate(string formatLabel, string expectedResult)
         {
@@ -186,6 +182,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
         [DataRow("ISO 8601 UTC with time zone", "yyyy-MM-ddTHH:mm:ss'Z'")]
         [DataRow("Universal time format: YYYY-MM-DD hh:mm:ss", "u")]
+        [DataRow("RFC1123", "R")]
         [DataRow("Date and time in filename-compatible format", "yyyy-MM-dd_HH-mm-ss")]
         public void UtcFormatsWithShortTimeAndShortDate(string formatLabel, string expectedFormat)
         {
@@ -206,6 +203,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
         [DataRow("ISO 8601 UTC with time zone", "yyyy-MM-ddTHH:mm:ss'Z'")]
         [DataRow("Universal time format: YYYY-MM-DD hh:mm:ss", "u")]
+        [DataRow("RFC1123", "R")]
         [DataRow("Date and time in filename-compatible format", "yyyy-MM-dd_HH-mm-ss")]
         public void UtcFormatsWithShortTimeAndLongDate(string formatLabel, string expectedFormat)
         {
@@ -226,6 +224,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
         [DataRow("ISO 8601 UTC with time zone", "yyyy-MM-ddTHH:mm:ss'Z'")]
         [DataRow("Universal time format: YYYY-MM-DD hh:mm:ss", "u")]
+        [DataRow("RFC1123", "R")]
         [DataRow("Date and time in filename-compatible format", "yyyy-MM-dd_HH-mm-ss")]
         public void UtcFormatsWithLongTimeAndShortDate(string formatLabel, string expectedFormat)
         {
@@ -246,6 +245,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
         [DataRow("ISO 8601 UTC with time zone", "yyyy-MM-ddTHH:mm:ss'Z'")]
         [DataRow("Universal time format: YYYY-MM-DD hh:mm:ss", "u")]
+        [DataRow("RFC1123", "R")]
         [DataRow("Date and time in filename-compatible format", "yyyy-MM-dd_HH-mm-ss")]
         public void UtcFormatsWithLongTimeAndLongDate(string formatLabel, string expectedFormat)
         {
@@ -258,6 +258,20 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
 
             // Assert
             Assert.AreEqual(expectedResult, result?.Value);
+        }
+
+        [TestMethod]
+        public void Rfc1123FormatConvertsLocalTimeToUtc()
+        {
+            // Setup: a local time whose UTC equivalent is known, so the expected value doesn't depend on the machine's time zone
+            var utcTime = new DateTime(2022, 03, 02, 22, 30, 45, DateTimeKind.Utc);
+            var helperResults = AvailableResultsList.GetList(true, false, false, utcTime.ToLocalTime(), CalendarWeekRule.FirstDay, DayOfWeek.Sunday);
+
+            // Act
+            var result = helperResults.FirstOrDefault(x => x.Label.Equals("RFC1123", StringComparison.OrdinalIgnoreCase));
+
+            // Assert
+            Assert.AreEqual("Wed, 02 Mar 2022 22:30:45 GMT", result?.Value);
         }
 
         [TestMethod]

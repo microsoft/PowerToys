@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Settings;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -33,6 +34,7 @@ namespace KeyboardManagerEditorUI
     public partial class App : Application
     {
         private readonly SingleInstanceHelper? _singleInstance;
+        private readonly Action? _flushTelemetry;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="App"/> class.
@@ -40,13 +42,14 @@ namespace KeyboardManagerEditorUI
         /// executed, and as such is the logical equivalent of main() or WinMain().
         /// </summary>
         public App()
-            : this(null)
+            : this(null, null)
         {
         }
 
-        internal App(SingleInstanceHelper? singleInstance)
+        internal App(SingleInstanceHelper? singleInstance, Action? flushTelemetry = null)
         {
             _singleInstance = singleInstance;
+            _flushTelemetry = flushTelemetry;
 
             string appLanguage = LanguageHelper.LoadLanguage();
             if (!string.IsNullOrEmpty(appLanguage))
@@ -54,16 +57,34 @@ namespace KeyboardManagerEditorUI
                 Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
             }
 
-            // Initialize the logger synchronously, before anything else can log. Doing this on a
-            // background task races window creation, so a failure during startup leaves no trace
-            // at all - which is exactly what happened in #49399.
-            Logger.InitializeLogger("\\Keyboard Manager\\WinUI3Editor\\Logs");
+            // Initialize the logger synchronously when App is constructed directly outside Program.Main.
+            if (string.IsNullOrEmpty(Logger.CurrentLogFile))
+            {
+                Logger.InitializeLogger(Program.LogPath);
+            }
 
             this.InitializeComponent();
 
             UnhandledException += App_UnhandledException;
 
-            SettingsManager.CorrelateServiceAndEditorMappings();
+            try
+            {
+                if (SettingsManager.IsNativeServiceAvailable && !SettingsManager.CorrelateServiceAndEditorMappings())
+                {
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        new KeyboardManagerErrorEvent("App.CorrelateServiceAndEditorMappings", 0u, "CorrelationFailed"));
+                }
+            }
+            catch (Exception ex)
+            {
+                Exception telemetryException = ex is TypeInitializationException { InnerException: not null }
+                    ? ex.InnerException
+                    : ex;
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("App.CorrelateServiceAndEditorMappings", telemetryException));
+                _flushTelemetry?.Invoke();
+                throw;
+            }
         }
 
         /// <summary>
@@ -102,6 +123,8 @@ namespace KeyboardManagerEditorUI
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
         {
             Logger.LogError("Unhandled exception", e.Exception);
+            KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("App.UnhandledException", e.Exception));
+            _flushTelemetry?.Invoke();
         }
 
         internal static MainWindow MainWindow { get; private set; } = null!;

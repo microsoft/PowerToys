@@ -289,9 +289,9 @@ namespace Microsoft.PowerToys.Run.Plugin.System.Components
         /// </summary>
         /// <param name="speed">The adapter speed as <see langword="long"/>.</param>
         /// <returns>A formatted string like `100 MB/s`</returns>
-        private static string GetFormattedSpeedValue(long speed)
+        internal static string GetFormattedSpeedValue(long speed)
         {
-            return (speed >= 1000000000) ? string.Format(CultureInfo.InvariantCulture, MicrosoftPluginSysGbps, speed / 1000000000) : string.Format(CultureInfo.InvariantCulture, MicrosoftPluginSysMbps, speed / 1000000);
+            return (speed >= 1000000000) ? string.Format(CultureInfo.InvariantCulture, MicrosoftPluginSysGbps, Math.Round(speed / 1000000000d, 1)) : string.Format(CultureInfo.InvariantCulture, MicrosoftPluginSysMbps, speed / 1000000);
         }
 
         /// <summary>
