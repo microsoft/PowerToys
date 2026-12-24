@@ -138,7 +138,7 @@ public partial class PeekFilePreviewTests : UITestBase
     public async Task CleanupPeekTest()
     {
         await CaptureFailureArtifactsBeforeCleanupAsync(TimeSpan.FromSeconds(2));
-        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null && pinSessionWitnessDirectory is null);
+        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null && pinSessionWitnessDirectory is null && openWithWitnessDirectory is null);
         if (singleFilePreviewDirectory is not null)
         {
             Directory.Delete(singleFilePreviewDirectory, recursive: true);
@@ -149,6 +149,12 @@ public partial class PeekFilePreviewTests : UITestBase
         {
             Directory.Delete(pinSessionWitnessDirectory, recursive: true);
             pinSessionWitnessDirectory = null;
+        }
+
+        if (openWithWitnessDirectory is not null)
+        {
+            Directory.Delete(openWithWitnessDirectory, recursive: true);
+            openWithWitnessDirectory = null;
         }
     }
 
@@ -287,6 +293,12 @@ public partial class PeekFilePreviewTests : UITestBase
     [TestCategory("Open with default program")]
     public void TestOpenWithDefaultProgramByButton()
     {
+        if (Environment.GetEnvironmentVariable("POWERTOYS_PEEK_OPEN_WITH_SESSION_WITNESS") == "1")
+        {
+            RunOpenWithRoutesWitness();
+            return;
+        }
+
         var zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
         var peekWindow = OpenPeekWindow(zipPath);
 

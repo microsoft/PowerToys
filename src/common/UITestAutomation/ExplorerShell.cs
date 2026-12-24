@@ -117,6 +117,95 @@ public static class ExplorerShell
             recover: _ => TrySetView(explorerWindow, mode, iconSize));
     }
 
+    /// <summary>Read the filesystem or archive namespace path displayed by an exact Explorer HWND.</summary>
+    public static string? TryGetFolderPath(IntPtr explorerWindow)
+    {
+        if (explorerWindow == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        object? shellObject = null;
+        ShellWindows? shellWindows = null;
+        try
+        {
+            var shellType = Type.GetTypeFromCLSID(ShellApplicationClassId, throwOnError: true)!;
+            shellObject = Activator.CreateInstance(shellType);
+            shellWindows = ((Shell32.IShellDispatch2)shellObject!).Windows();
+            foreach (IWebBrowserApp browser in shellWindows)
+            {
+                object? document = null;
+                Shell32.Folder? folder = null;
+                Shell32.FolderItem? self = null;
+                try
+                {
+                    if (browser.HWND != explorerWindow.ToInt64())
+                    {
+                        continue;
+                    }
+
+                    document = browser.Document;
+                    if (document is not Shell32.IShellFolderViewDual2 view)
+                    {
+                        return null;
+                    }
+
+                    folder = view.Folder;
+                    if (folder is not Shell32.Folder2 folder2)
+                    {
+                        return null;
+                    }
+
+                    self = folder2.Self;
+                    var path = self?.Path;
+                    if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
+                    {
+                        return null;
+                    }
+
+                    return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                }
+                finally
+                {
+                    if (self is not null)
+                    {
+                        Marshal.ReleaseComObject(self);
+                    }
+
+                    if (folder is not null)
+                    {
+                        Marshal.ReleaseComObject(folder);
+                    }
+
+                    if (document is not null)
+                    {
+                        Marshal.ReleaseComObject(document);
+                    }
+
+                    Marshal.ReleaseComObject(browser);
+                }
+            }
+        }
+        catch (COMException)
+        {
+            // An Explorer tab may be navigating or closing; let the caller's bounded wait retry.
+        }
+        finally
+        {
+            if (shellWindows is not null)
+            {
+                Marshal.ReleaseComObject(shellWindows);
+            }
+
+            if (shellObject is not null)
+            {
+                Marshal.ReleaseComObject(shellObject);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Read the current selected path set and focused path from an Explorer window.</summary>
     public static SelectionSnapshot? TryGetSelection(IntPtr explorerWindow)
     {

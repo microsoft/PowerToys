@@ -252,6 +252,13 @@ in the desktop suite. Real shortcut editing and concurrent CLI launches remain r
 manual/live witnesses. The manual three-image pin-switch observation remains required; the
 two-image resident witness does not replace it or the remaining manual assertions.
 
+An additional **non-routine opt-in candidate** in `Peek.UITests/PeekOpenWithWitness.cs` reuses
+one Runner and one source Explorer for button Invoke and physical Enter, with distinct
+byte-identical ZIP fixtures, exact Shell destination paths, and a fresh Peek for Enter.
+`POWERTOYS_PEEK_OPEN_WITH_SESSION_WITNESS=1` enables it inside the button case only.
+It is not replacement evidence until its full journey passes on an approved interactive
+desktop. Keep both original default Open-with methods enabled; the default count remains14.
+
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|
 | PEEK-IMAGE.behavior | Bitmap, sizing and title bar | Owned Peek HWND > preview > `ImagePreview`; title bar > `PinButton`, `LaunchAppButton`; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (PNG/QOI rows); routing only | Observe the source-sized 200×150 PNG and title controls before pinning in `PEEK-PIN-SWITCH`; no separate manual image launch. Retain JPEG, QOI and PNG `VisualAssert` witnesses. |
