@@ -770,6 +770,9 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
 
         $withCmdPal = @('\??\C:\Program Files\WindowsApps\Microsoft.CommandPalette\Microsoft.CmdPal.UI.exe', '')
         Test-PtBaselinePendingFileRenames -Entries $withCmdPal | Should Be $true
+
+        $withCmdPalPkg = @('\??\C:\Program Files\WindowsApps\Microsoft.CommandPalette_0.14.13562.0_x64__8wekyb3d8bbwe\resources.pri', '')
+        Test-PtBaselinePendingFileRenames -Entries $withCmdPalPkg | Should Be $true
     }
 
     It 'refuses rollback uninstall when the installed executable is unsigned/sideloaded' {
@@ -815,6 +818,11 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
             } catch { $caughtNew = $_ }
             ($null -ne $caughtNew) | Should Be $true
             $caughtNew.Exception.Message | Should Match 'not covered by the preservation receipt'
+
+            # Unrelated differently-cased entry does not trigger witness mismatch (Ordinal matching matches UnsetAdvancedPasteAPIKeyCA)
+            $diffCaseUnrelated = [pscustomobject]@{ Resource = 'HTTPS://PLATFORM.OPENAI.COM/API-KEYS'; UserName = 'other_user'; Password = 'unrelated-changed-secret' }
+            $liveWithUnrelated = Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred, $diffCaseUnrelated) } -Context 'test uninstall'
+            $liveWithUnrelated.Count | Should Be 1
 
             # Secret rotated in place (same Resource + UserName, different Password) is rejected before uninstall
             $caughtRot = $null

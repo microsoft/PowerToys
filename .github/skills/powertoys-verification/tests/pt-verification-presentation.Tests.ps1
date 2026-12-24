@@ -294,6 +294,28 @@ Stop-PtVerificationAttempt $a -Reason 'done'
 '@ | Set-Content -LiteralPath $tmp3 -Encoding utf8
             $r3 = Test-PtDriverScript -Path $tmp3
             @($r3.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 1
+
+            # Driver-local wrapper calling Invoke-PtWinApp must be recognized, and unrelated $fixture.Status -eq 'Ok' must not false-flag
+            $tmp4 = Join-Path $env:TEMP ('pt-lint-test-local-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1')
+            @'
+function Drive-LocalStep { Invoke-PtWinApp -Arguments @('inspect') }
+$obs = Get-PtUiObservation -Hwnd 123 -AutomationId 'Toggle'
+if ($fixture.Status -eq 'Ok') { }
+if ($obs.Status -eq 'Ok') { }
+$a = Start-PtVerificationAttempt -Run $run -Context Preflight -Kind Normal -Name 'Local' -Activate
+Drive-LocalStep
+Stop-PtVerificationAttempt $a -Reason 'done'
+'@ | Set-Content -LiteralPath $tmp4 -Encoding utf8
+            try {
+                $r4 = Test-PtDriverScript -Path $tmp4
+                @($r4.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 0
+                # Only $obs.Status -eq 'Ok' (line 4) is flagged, not $fixture.Status -eq 'Ok' (line 3)
+                $obsIssues = @($r4.Issues | Where-Object Kind -eq 'InvalidObservationStatus')
+                $obsIssues.Count | Should Be 1
+                $obsIssues[0].Line | Should Be 4
+            } finally {
+                Remove-Item -LiteralPath $tmp4 -Force -ErrorAction SilentlyContinue
+            }
         }
         finally {
             Remove-Item -LiteralPath $tmp1, $tmp2, $tmp3 -Force -ErrorAction SilentlyContinue

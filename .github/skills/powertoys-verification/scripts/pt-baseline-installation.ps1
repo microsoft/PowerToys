@@ -329,8 +329,8 @@ function Save-PtBaselineInstaller {
 
 function Test-PtBaselinePendingFileRenames {
     param([object[]]$Entries)
-    # Only PowerToys/CmdPal pending file renames block installation; unrelated Edge/Copilot temp-delete pairs do not.
-    $matches = @($Entries | Where-Object { $_ -and ([string]$_) -match 'PowerToys|CmdPal' })
+    # Only PowerToys/CmdPal/CommandPalette pending file renames block installation; unrelated Edge/Copilot temp-delete pairs do not.
+    $matches = @($Entries | Where-Object { $_ -and ([string]$_) -match 'PowerToys|CmdPal|CommandPalette' })
     return ($matches.Count -gt 0)
 }
 
@@ -878,9 +878,9 @@ function Get-PtBaselineVaultWitnessDigest {
                 $res = [string]$e.Resource
                 $usr = [string]$e.UserName
                 $hit = $false
-                foreach ($p in $usernamePrefixes) { if ($usr.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break } }
+                foreach ($p in $usernamePrefixes) { if ($usr.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } }
                 if (-not $hit) {
-                    foreach ($p in $resourcePrefixes) { if ($res.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break } }
+                    foreach ($p in $resourcePrefixes) { if ($res.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } }
                 }
                 if ($hit) {
                     if (-not ($e.PSObject.Properties['Password'] -or ($e -is [Collections.IDictionary] -and $e.Contains('Password')))) {
@@ -911,8 +911,8 @@ $records = [Collections.Generic.List[string]]::new()
 foreach ($c in $all) {
     $res = [string]$c.Resource; $usr = [string]$c.UserName
     $hit = $false
-    foreach ($p in $usrPrefixes) { if ($usr.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break } }
-    if (-not $hit) { foreach ($p in $resPrefixes) { if ($res.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break } } }
+    foreach ($p in $usrPrefixes) { if ($usr.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } }
+    if (-not $hit) { foreach ($p in $resPrefixes) { if ($res.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } } }
     if ($hit) {
         $c.RetrievePassword()
         $records.Add("$res`0$usr`0$([string]$c.Password)")
@@ -941,11 +941,16 @@ try {
         [void]$psi.ArgumentList.Add($ps5Witness)
         $proc = [Diagnostics.Process]::Start($psi)
         try {
+            $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+            $stderrTask = $proc.StandardError.ReadToEndAsync()
             $proc.StandardInput.WriteLine($keyHex)
             $proc.StandardInput.Close()
-            $stdout = $proc.StandardOutput.ReadToEnd().Trim()
-            $stderr = $proc.StandardError.ReadToEnd().Trim()
-            $proc.WaitForExit(30000) | Out-Null
+            if (-not $proc.WaitForExit(30000)) {
+                try { $proc.Kill($true); $proc.WaitForExit(5000) | Out-Null } catch {}
+                throw 'Timed out after 30s waiting for PasswordVault secret witness process.'
+            }
+            $stdout = $stdoutTask.GetAwaiter().GetResult().Trim()
+            $stderr = $stderrTask.GetAwaiter().GetResult().Trim()
             if ($proc.ExitCode -ne 0 -or $stdout -notmatch '^[0-9A-F]{64}$') {
                 throw "Failed to compute private PasswordVault secret witness: $stderr"
             }
@@ -1128,6 +1133,9 @@ function Enter-PtReleaseComparisonBaseline {
 
         $stateDirectory = Join-Path $directoryPath 'state'
         [void][IO.Directory]::CreateDirectory($stateDirectory)
+        if ($session.CredentialPreservationAuthorized -and $session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0) {
+            Save-PtBaselineVaultWitness -Session $session -StateDirectory $stateDirectory -VaultReader $VaultReader
+        }
         $receipt = & $PreserveState $stateDirectory
         if ($receipt -isnot [string] -or -not [IO.Path]::GetFullPath($receipt).StartsWith("$stateDirectory\", [StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($receipt)) {
             throw 'PreserveState must return one existing immutable receipt file inside the private state directory.'
@@ -1135,7 +1143,7 @@ function Enter-PtReleaseComparisonBaseline {
         $session.StateReceipt = [IO.Path]::GetFullPath($receipt)
         $session.StateReceiptSha256 = (Get-FileHash -LiteralPath $receipt).Hash
         if ($session.CredentialPreservationAuthorized -and $session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0) {
-            Save-PtBaselineVaultWitness -Session $session -StateDirectory $stateDirectory -VaultReader $VaultReader
+            Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'post-PreserveState witness check' | Out-Null
         }
         $session.StateTouched = $true
         $session.SafeForTarget = $false
@@ -1446,6 +1454,9 @@ function Invoke-PtReleaseComparison {
                     if (-not $session.StateTouched) {
                         $stateDirectory = Join-Path $session.Directory 'state'
                         [void][IO.Directory]::CreateDirectory($stateDirectory)
+                        if ($session.CredentialPreservationAuthorized -and $session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0) {
+                            Save-PtBaselineVaultWitness -Session $session -StateDirectory $stateDirectory -VaultReader $VaultReader
+                        }
                         $receipt = & $PreserveState $stateDirectory
                         if ($receipt -isnot [string] -or -not [IO.Path]::GetFullPath($receipt).StartsWith("$stateDirectory\", [StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($receipt)) {
                             throw 'PreserveState must return one existing immutable receipt file inside the private state directory.'
@@ -1453,7 +1464,7 @@ function Invoke-PtReleaseComparison {
                         $session.StateReceipt = [IO.Path]::GetFullPath($receipt)
                         $session.StateReceiptSha256 = (Get-FileHash -LiteralPath $receipt).Hash
                         if ($session.CredentialPreservationAuthorized -and $session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0) {
-                            Save-PtBaselineVaultWitness -Session $session -StateDirectory $stateDirectory -VaultReader $VaultReader
+                            Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'post-PreserveState witness check' | Out-Null
                         }
                         $session.StateTouched = $true
                         $session.SafeForTarget = $false

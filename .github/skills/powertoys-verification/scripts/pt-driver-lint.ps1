@@ -354,9 +354,29 @@ function Test-PtDriverScript {
         }
     }
 
-    # 3. Get-PtUiObservation returns Status='Observed', not 'Ok'
-    $usesUiObs = @($commands | Where-Object { $_.GetCommandName() -ieq 'Get-PtUiObservation' }).Count -gt 0
-    if ($usesUiObs) {
+    # 3. Get-PtUiObservation returns Status='Observed', not 'Ok'.
+    #    Restrict this check to variables assigned from Get-PtUiObservation or direct (Get-PtUiObservation ...).Status expressions
+    #    so unrelated driver objects with a .Status property (e.g. $fixture.Status -eq 'Ok') are not false-flagged.
+    $uiObsVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $assignments = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] }, $true)
+    foreach ($asgn in $assignments) {
+        if ($asgn.Left -is [Management.Automation.Language.VariableExpressionAst]) {
+            $rhsCmds = @($asgn.Right.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+            if ($rhsCmds -icontains 'Get-PtUiObservation') {
+                [void]$uiObsVars.Add($asgn.Left.VariablePath.UserPath)
+            }
+        }
+    }
+    $isUiObsStatusMember = {
+        param($expr)
+        if ($expr -isnot [Management.Automation.Language.MemberExpressionAst] -or $expr.Member.Extent.Text -ine 'Status') { return $false }
+        if ($expr.Expression -is [Management.Automation.Language.VariableExpressionAst]) {
+            return $uiObsVars.Contains($expr.Expression.VariablePath.UserPath)
+        }
+        $innerCmds = @($expr.Expression.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+        return ($innerCmds -icontains 'Get-PtUiObservation')
+    }
+    if ($uiObsVars.Count -gt 0 -or @($commands | Where-Object { $_.GetCommandName() -ieq 'Get-PtUiObservation' }).Count -gt 0) {
         $binOps = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.BinaryExpressionAst] }, $true)
         foreach ($bo in $binOps) {
             if ($bo.Operator -notin @(
@@ -365,9 +385,9 @@ function Test-PtDriverScript {
                 [Management.Automation.Language.TokenKind]::Ine,
                 [Management.Automation.Language.TokenKind]::Cne
             )) { continue }
-            $leftStatus = ($bo.Left -is [Management.Automation.Language.MemberExpressionAst] -and $bo.Left.Member.Extent.Text -ieq 'Status')
+            $leftStatus = (& $isUiObsStatusMember $bo.Left)
             $rightOk = ($bo.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Right.Value -ieq 'Ok')
-            $rightStatus = ($bo.Right -is [Management.Automation.Language.MemberExpressionAst] -and $bo.Right.Member.Extent.Text -ieq 'Status')
+            $rightStatus = (& $isUiObsStatusMember $bo.Right)
             $leftOk = ($bo.Left -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Left.Value -ieq 'Ok')
             if (($leftStatus -and $rightOk) -or ($rightStatus -and $leftOk)) {
                 $issues.Add([pscustomobject]@{
@@ -379,11 +399,22 @@ function Test-PtDriverScript {
     }
 
     # 4. Standalone Start-PtVerificationAttempt without a recorded step/probe in its enclosing block withholds Signoff.
-    #    Compute transitive closure of all *-Pt* helpers that call a step-producing primitive internally
-    #    (e.g. Select-PtComboBoxItem, Set-PtModuleEnabled, Invoke-PtShortcutGuideCycle) so valid helpers are not false-flagged.
+    #    Compute transitive closure across both shipped *-Pt* helpers and driver-local function definitions,
+    #    and leave dynamic invocations (& $cb / . $cb) unresolved so valid callback wrappers are not false-flagged.
     $stepProducingSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($seed in @('Invoke-PtVerificationStep','Invoke-PtWinApp','Get-PtUiObservation','Invoke-PtCleanupPlan','Add-PtAgentExecutionStatistics','Invoke-PtVerificationCase')) {
         [void]$stepProducingSet.Add($seed)
+    }
+    $localFuncCalls = @{}
+    foreach ($localFn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        $callees = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $hasDyn = $false
+        foreach ($ic in $localFn.Body.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
+            $cn = $ic.GetCommandName()
+            if ($cn) { [void]$callees.Add($cn) }
+            elseif ($ic.InvocationOperator -in @([Management.Automation.Language.TokenKind]::Ampersand, [Management.Automation.Language.TokenKind]::Dot)) { $hasDyn = $true }
+        }
+        $localFuncCalls[$localFn.Name] = [pscustomobject]@{ Callees = @($callees); HasDynamic = $hasDyn }
     }
     $changed = $true
     while ($changed) {
@@ -398,13 +429,34 @@ function Test-PtDriverScript {
                 }
             }
         }
+        foreach ($fnName in $localFuncCalls.Keys) {
+            if ($stepProducingSet.Contains($fnName)) { continue }
+            $info = $localFuncCalls[$fnName]
+            if ($info.HasDynamic) {
+                [void]$stepProducingSet.Add($fnName)
+                $changed = $true
+                continue
+            }
+            foreach ($callee in $info.Callees) {
+                if ($stepProducingSet.Contains($callee)) {
+                    [void]$stepProducingSet.Add($fnName)
+                    $changed = $true
+                    break
+                }
+            }
+        }
     }
     $startAttemptCalls = @($commands | Where-Object { $_.GetCommandName() -ieq 'Start-PtVerificationAttempt' })
     foreach ($sa in $startAttemptCalls) {
         $scope = $sa.Parent
         while ($scope -and $scope -isnot [Management.Automation.Language.ScriptBlockAst]) { $scope = $scope.Parent }
         if ($scope) {
-            $scopeCmds = @($scope.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+            $scopeCmdNodes = @($scope.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true))
+            $hasDynamicCall = @($scopeCmdNodes | Where-Object {
+                (-not $_.GetCommandName()) -and $_.InvocationOperator -in @([Management.Automation.Language.TokenKind]::Ampersand, [Management.Automation.Language.TokenKind]::Dot)
+            }).Count -gt 0
+            if ($hasDynamicCall) { continue }
+            $scopeCmds = @($scopeCmdNodes | ForEach-Object { $_.GetCommandName() })
             if (-not @($scopeCmds | Where-Object { $_ -and $stepProducingSet.Contains($_) }).Count) {
                 $issues.Add([pscustomobject]@{
                     Line = $sa.Extent.StartLineNumber; Kind = 'EmptyVerificationAttempt'; Command = 'Start-PtVerificationAttempt'
