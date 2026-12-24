@@ -17,6 +17,7 @@ namespace ImageResizer.Utilities
         private const byte ImageTypeUncompressedGrayscale = 3;
         private const byte ImageTypeRleTrueColor = 10;
         private const byte ImageTypeRleGrayscale = 11;
+        internal const long MaxDecodedBytes = 256L * 1024 * 1024;
 
         public static bool IsTgaPath(string path)
             => string.Equals(Path.GetExtension(path), ".tga", StringComparison.OrdinalIgnoreCase);
@@ -73,18 +74,33 @@ namespace ImageResizer.Utilities
 
             int bytesPerPixel = bitsPerPixel / 8;
             long pixelCountLong = (long)width * height;
-            if (pixelCountLong > int.MaxValue / 4)
+            if (pixelCountLong > MaxDecodedBytes / 4)
             {
                 throw new InvalidDataException("TGA image dimensions exceed supported maximum size.");
             }
 
             int pixelCount = (int)pixelCountLong;
+            long rawByteCount = pixelCountLong * bytesPerPixel;
+            if (stream.CanSeek)
+            {
+                long remainingBytes = stream.Length - stream.Position;
+                if (!isRle && remainingBytes < rawByteCount)
+                {
+                    throw new InvalidDataException("Unexpected end of TGA stream.");
+                }
+
+                if (isRle && remainingBytes < 1 + bytesPerPixel)
+                {
+                    throw new InvalidDataException("Unexpected end of stream while decoding RLE TGA data.");
+                }
+            }
+
             int alphaBits = descriptor & 0x0F;
             bool topOrigin = (descriptor & 0x20) != 0;
             bool rightOrigin = (descriptor & 0x10) != 0;
             bool hasAlpha = bitsPerPixel == 32 || (bitsPerPixel == 16 && alphaBits > 0);
 
-            var rawPixels = new byte[pixelCount * bytesPerPixel];
+            var rawPixels = new byte[(int)rawByteCount];
             if (isRle)
             {
                 DecodeRle(stream, rawPixels, pixelCount, bytesPerPixel);
@@ -111,15 +127,20 @@ namespace ImageResizer.Utilities
             return new TgaImage(width, height, bgra, hasAlpha);
         }
 
+        public static void ValidateDimensions(int width, int height)
+        {
+            if (width <= 0 || height <= 0 || width > ushort.MaxValue || height > ushort.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(width), "TGA dimensions must be between 1 and 65535.");
+            }
+        }
+
         public static void Encode(Stream stream, int width, int height, byte[] bgraPixels, bool includeAlpha)
         {
             ArgumentNullException.ThrowIfNull(stream);
             ArgumentNullException.ThrowIfNull(bgraPixels);
 
-            if (width <= 0 || height <= 0 || width > ushort.MaxValue || height > ushort.MaxValue)
-            {
-                throw new ArgumentOutOfRangeException(nameof(width), "TGA dimensions must be between 1 and 65535.");
-            }
+            ValidateDimensions(width, height);
 
             int expectedLength = checked(width * height * 4);
             if (bgraPixels.Length < expectedLength)
@@ -161,10 +182,12 @@ namespace ImageResizer.Utilities
             }
         }
 
-        public static async Task<InMemoryRandomAccessStream> EncodeAsPngStreamAsync(TgaImage image)
+        public static async Task EncodeAsPngStreamAsync(TgaImage image, IRandomAccessStream destination)
         {
-            var pngStream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, pngStream);
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentNullException.ThrowIfNull(destination);
+
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, destination);
             encoder.SetPixelData(
                 BitmapPixelFormat.Bgra8,
                 image.HasAlpha ? BitmapAlphaMode.Straight : BitmapAlphaMode.Ignore,
@@ -174,8 +197,7 @@ namespace ImageResizer.Utilities
                 96.0,
                 image.BgraPixels);
             await encoder.FlushAsync();
-            pngStream.Seek(0);
-            return pngStream;
+            destination.Seek(0);
         }
 
         private static void DecodeRle(Stream stream, byte[] destination, int pixelCount, int bytesPerPixel)

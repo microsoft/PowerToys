@@ -1565,7 +1565,7 @@ UINT __stdcall CleanImageResizerRuntimeRegistryCA(MSIHANDLE hInstall)
     try
     {
         const wchar_t* CLSID_STR = L"{51B4D7E5-7568-4234-B4BB-47FB3C016A69}";
-        const wchar_t* exts[] = { L".bmp", L".dib", L".gif", L".jfif", L".jpe", L".jpeg", L".jpg", L".jxr", L".png", L".rle", L".tif", L".tiff", L".wdp" };
+        const wchar_t* exts[] = { L".bmp", L".dib", L".gif", L".jfif", L".jpe", L".jpeg", L".jpg", L".jxr", L".png", L".rle", L".tga", L".tif", L".tiff", L".wdp" };
 
         auto deleteKeyRecursive = [](HKEY root, const std::wstring &path) {
             RegDeleteTreeW(root, path.c_str());

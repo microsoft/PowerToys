@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using ImageResizer.Models;
@@ -169,6 +170,96 @@ namespace ImageResizer.Utilities
             Assert.AreEqual(8, resized.Height);
             Assert.IsTrue(resized.HasAlpha);
             AssertPixelNear(resized.BgraPixels, 0, 20, 120, 220, 180, tolerance: 1);
+        }
+
+        [TestMethod]
+        public void DecodeTruncatedUncompressedLargeDimensionsThrowsBeforeAllocating()
+        {
+            byte[] tga = BuildUncompressedTga(
+                width: 4096,
+                height: 4096,
+                bitsPerPixel: 32,
+                topOrigin: true,
+                pixels: [1, 2, 3, 4]);
+
+            using var stream = new MemoryStream(tga);
+            Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+        }
+
+        [TestMethod]
+        public void DecodeExceedingBudgetThrowsInvalidDataExceptionForRawAndRle()
+        {
+            foreach (byte imageType in new byte[] { 2, 10 })
+            {
+                var header = new byte[18];
+                header[2] = imageType;
+                header[12] = 0x20;
+                header[13] = 0x4E; // width = 20000
+                header[14] = 0x20;
+                header[15] = 0x4E; // height = 20000
+                header[16] = 32;
+                header[17] = 0x28;
+
+                using var stream = new MemoryStream(header);
+                Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+            }
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationPreservesOriginalTgaExtensionCasing()
+        {
+            using var inputDir = new TestDirectory();
+            using var outputDir = new TestDirectory();
+
+            var inputPath = Path.Combine(inputDir, "sample.TGA");
+            var pixels = new byte[4 * 4 * 4];
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+            }
+
+            var settings = new Settings { SelectedSizeIndex = 0 };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize
+            {
+                Name = "Small",
+                Width = 2,
+                Height = 2,
+                Fit = ResizeFit.Stretch,
+            });
+
+            await new ResizeOperation(inputPath, outputDir, settings).ExecuteAsync();
+
+            var outputPath = outputDir.File();
+            Assert.AreEqual(".TGA", Path.GetExtension(outputPath));
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationRejectsTgaDimensionsAboveLimitBeforeCreatingOutputFile()
+        {
+            using var inputDir = new TestDirectory();
+            using var outputDir = new TestDirectory();
+
+            var inputPath = Path.Combine(inputDir, "sample.tga");
+            var pixels = new byte[4 * 4 * 4];
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+            }
+
+            var settings = new Settings { SelectedSizeIndex = 0 };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize
+            {
+                Name = "TooWide",
+                Width = 70000,
+                Height = 4,
+                Fit = ResizeFit.Stretch,
+            });
+
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
+                new ResizeOperation(inputPath, outputDir, settings).ExecuteAsync());
+            Assert.AreEqual(0, Directory.GetFiles(outputDir).Length);
         }
 
         private static byte[] BuildUncompressedTga(int width, int height, byte bitsPerPixel, bool topOrigin, byte[] pixels)
