@@ -2,7 +2,8 @@
 
 ## Module facts
 
-Start with the [scenario recipes](#recipes), or use the [release checklist](../release-checklist/image-resizer.md) for the routine smoke.
+Start with the [control index](#control-locator-and-interaction-index) or the
+[release checklist](../release-checklist/image-resizer.md) for the routine smoke.
 
 - **Module:** `Image Resizer`, an on-demand GUI and CLI. Source: `src\modules\imageresizer`.
 - **Executables:** `PowerToys.ImageResizer.exe` and `PowerToys.ImageResizerCLI.exe` under the install's `WinUI3Apps` directory.
@@ -21,8 +22,19 @@ Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` →
 --show-config  --help   <files…>     (also accepts \\.\pipe\<name> and stdin file list)
 ```
 Use `--show-config` to read effective settings. For copy-mode checks, pass
-`--replace=false --destination <ownedDir>` and decode the output to verify
-its dimensions.
+`--replace=false --destination <ownedDir>` and decode the output. Supply
+dimensions with `--unit`; a unit without width or height does not select
+custom sizing. Example arguments for an owned landscape source:
+
+```text
+--width 10 --height 5 --unit Centimeter --fit Stretch --ignore-orientation=false --shrink-only=false
+--width 4 --height 3 --unit Inch --fit Stretch --ignore-orientation=false --shrink-only=false
+--width 50 --unit Percent --fit Fit
+--width 500 --height 300 --unit Pixel --fit Stretch --ignore-orientation=false --shrink-only=false
+```
+
+Use `--size <presetIndex>` for a preset and `--filename` to exercise filename
+tokens without the desktop.
 **Boolean overrides:** Bare `--ignore-orientation`, `--shrink-only`, `--replace`, `--keep-date-modified`, and `--remove-metadata` set the option to true. Use `--option=false` for an explicit false control; omission preserves the saved setting. Drive Settings claims through the UI; CLI overrides do not prove UI binding.
 
 ### Direct GUI launch — for UI content and controls
@@ -34,7 +46,7 @@ or selection transport. Use the control index below for dialog behavior.
 ### Explorer menu and Settings
 For one image, use `Open-PtExplorerContextMenu -ExplorerHwnd <hwnd> -FileName <img>`.
 For a batch, that helper would replace the selection with one file. Use the
-[batch selection recipe](#batch-selection-l313) instead. Both routes use the
+[batch selection recipe](#open-a-batch-menu-without-changing-selection) instead. Both routes use the
 selected-file menu, not the folder-background menu.
 When validating a candidate build, verify the registered menu provider's
 package or DLL path and the launched executable path independently. Switching
@@ -68,54 +80,33 @@ are separate from the resize window.
 
 ## Control locator and interaction index
 
+Scope `Invoke-PtWinApp` to the window's HWND. Use the listed `AutomationId`
+where available; otherwise match the scoped `ControlType` and current localized
+`Name`. XAML `x:Name` and `x:Uid` alone do not verify an automation ID.
+
+| Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
+|---|---|---|
+| Image Resizer enablement | Settings → Image Resizer page → enable `ToggleSwitch` | Use the Settings enablement helper above. Observe the actual Explorer menu separately. |
+| Add a preset | Settings → Image Resizer page → `AutomationId=AddSizeButton`; in the opened dialog, `ControlType=Edit`, `Name="Name"` and `ControlType=Button`, `Name="Save"` | Invoke Add, enter the name and desired size, then Save. Compare the saved list with the selector in a fresh resize window. |
+| Delete a preset | Settings → preset list → named `SettingsCard` → **More options** → **Delete** | Use [Open a preset row menu](#open-a-preset-row-menu), then confirm **Yes** in the dialog for that preset. |
+| Filename format | Settings → **Filename format** card → `Edit` | Enter the format and leave the field. Read back the saved value before checking the output filename. |
+| File modified date | Settings → file modified date card → `ComboBox` | Select **Original file timestamp** or **Timestamp of resize action**. For in-place resize, compare the timestamp at the same path before and after. |
+| Resize with Image Resizer | Selected-file Explorer menu HWND → `ControlType=MenuItem`, `Name="Resize with Image Resizer"` | Invoke using `Invoke-PtContextMenuItem` after checking the selection. For absence, use [Check disabled Explorer menus](#check-disabled-explorer-menus). |
+| Size selector | Image Resizer → Input page → `AutomationId=SizeComboBox` (`ComboBox`) | Expand and select a current `ListItem` by name, such as **Small** or **Custom**. Re-resolve the popup items after opening. |
+| Width and height | Image Resizer → Custom editor → number fields; source anchors `WidthNumberBox` and `HeightNumberBox` | Set the visible fields and read back the values before resizing. |
+| Fit mode | Image Resizer → Custom editor → fit `ComboBox` | Select **Fill**, **Fit**, or **Stretch** in its popup and read back the selection. |
+| Unit | Image Resizer → Custom editor → unit `ComboBox` | Select centimeters, inches, percent, or pixels and read it back. Recheck height visibility after changing units. |
+| Make pictures smaller but not larger | Image Resizer → Input page → `CheckBox` with that name | Set and read back the toggle. Use a larger target to check that a small image does not grow. |
+| Overwrite files | Image Resizer → Input page → `CheckBox`, `Name="Overwrite files"` | Set and read back the toggle. Use only a disposable input for overwrite; check the original path and absence of an extra copy. |
+| Ignore the orientation of pictures | Image Resizer → Input page → `CheckBox` with that name | Read back both settings on separate runs; keep fit and unit constant. Stretch exposes the swapped versus unswapped target directly. |
+| GIF warning | Image Resizer → Input page opened on a `.gif` → visible `InfoBar` or child `Text` | Read “Gif files with animations may not be correctly resized.” This is not an interactive control. |
+| Resize, Cancel, Stop, Close | Image Resizer → current Input, Progress, or Results page → `Button` with the corresponding name | Invoke and observe the next state. For Resize, check each output, not just the number of files or window closure. |
+
 ### Recipes
 
-Use these recipes to investigate an affected scenario. The
-[release checklist](../release-checklist/image-resizer.md) defines the routine smoke.
-For a resize output or calculation, prefer a non-desktop test. Use the UI
-paths below when the question is whether the control, binding or entry point
-works, not to repeat the engine's combinations.
+#### Open a preset row menu
 
-Read each UIA path as **window → parent → element**. Scope `Invoke-PtWinApp`
-to the window's HWND. Match the current localized Name; `x:Name` is a source
-anchor and `x:Uid` is a resource key, not a verified `AutomationId`.
-
-| Locator keyword | Meaning |
-|---|---|
-| `AutomationId` | Stable UIA identifier, for example `AutomationId=AddSizeButton`. Match it inside the target window. |
-| `ControlType` | UIA role, for example `ControlType=Button` or `ControlType=ComboBox`. |
-| `Name` | UIA label in the current language, for example `Name="Resize"`. If no stable `AutomationId` is listed, match both `ControlType` and `Name` under the stated parent. |
-
-**Custom editor:** In the Image Resizer window, expand `AutomationId=SizeComboBox` and
-select the custom-size `ListItem`. In the newly visible input subtree,
-locate `WidthNumberBox` and `HeightNumberBox` by source anchor, and the two
-localized fit and unit `ComboBox` controls. Select dropdown options by their
-current popup `ListItem` names, then re-read the selected value and the
-visible numeric fields before invoking the Input page **Resize** button.
-Use scoped selectors from the current UIA inspection, not fixed popup slugs.
-
-| Scenario ID | Scenario | UIA path: window → parent → locator | Optional headless drive | Observe |
-|---|---|---|---|---|
-| L309 | Hide disabled command | Settings Image Resizer page > `ToggleSwitch` off via the enablement helper. On Win11, open the selected-image modern menu and read it with `Get-PtContextMenuItems`. Then open **Show more options** with `Open-PtShowMoreOptionsMenu -MenuHwnd <modernHwnd>` and read the returned classic HWND separately. On Win10, inspect the classic file menu directly | None for rendering | On each opened surface, the Image Resizer command is absent and sibling entries still present |
-| L310 | Launch enabled command | Same `ToggleSwitch` on; invoke **Resize with Image Resizer** on the selected-image menu HWND with `Invoke-PtContextMenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
-| L311 | Remove and add presets | **Settings window → Image Resizer page:** In the preset list, open the named `SettingsCard` → **More options** → **Delete**; confirm **Yes**. Invoke `AutomationId=AddSizeButton` (`ControlType=Button`); in the opened dialog, set `ControlType=Edit`, `Name="Name"`, then invoke `ControlType=Button`, `Name="Save"`. **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
-| L312 | Resize a single image | Select one image; **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` (`ControlType=ComboBox`), select `ControlType=ListItem`, `Name="Small"`, then invoke `ControlType=Button`, `Name="Resize"` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
-| L313 | Resize a batch | Open the [file menu without changing the selection](#batch-selection-l313); then use the L312 locator path in the Image Resizer window | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
-| L314 | Warn on GIF input | Input page of a window opened on a `.gif` > visible `InfoBar` or child `Text` | None for the visible warning | Read the warning: “Gif files with animations may not be correctly resized.” |
-| L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
-| L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
-| L318 | Stretch | Custom editor > fit `ComboBox` > **Stretch**; set both dimension fields | CLI `--width --height --fit Stretch` | Exact target pixels from independent axis scaling |
-| L320 | Centimeters | Custom editor > unit `ComboBox` > centimeters option | CLI `--width 10 --height 5 --unit Centimeter --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the actual fixture DPI |
-| L321 | Inches | Custom editor > unit `ComboBox` > inches option | CLI `--width 4 --height 3 --unit Inch --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the actual fixture DPI |
-| L322 | Percent | Custom editor > unit `ComboBox` > percent option; recheck whether height is shown | CLI `--width 50 --unit Percent --fit Fit` | Dimensions scale from original pixels, regardless of DPI |
-| L323 | Pixels | Custom editor > unit `ComboBox` > pixels option | CLI `--width 500 --height 300 --unit Pixel --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the literal target |
-| L325 | Filename tokens | Settings Image Resizer page > **Filename format** card > `Edit`; set text, leave the field and verify the persisted value before resizing | CLI `--filename` | Actual file name contains all six expected substitutions |
-| L326 | Preserve modified time | Settings Image Resizer page > file modified date card > `ComboBox`; select **Use original date modified** or its control option | CLI `--keep-date-modified` versus `--keep-date-modified=false` | Compare the output timestamp to the source and control. For an in-place resize, use L328 and compare the timestamp at the original path before and after Resize |
-| L327 | Shrink only | Input page > `CheckBox` named **Make pictures smaller but not larger**; check and read back its toggle state | CLI `--shrink-only` | Small source does not grow; larger control still shrinks |
-| L328 | Replace original | Input page > `CheckBox` named **Overwrite files**; check and read back its toggle state | CLI `--replace` | Original path has resized bytes and no copy remains |
-| L329 | Match target orientation | Input page > `CheckBox` named **Ignore the orientation of pictures**; read back both states on separate runs with a landscape source and portrait target | CLI `--ignore-orientation=false` versus `--ignore-orientation` | Keep the mode fixed during comparison. The target is unswapped when unchecked and swapped when checked; Stretch exposes the target dimensions directly |
-
-**Preset row menu (L311):** With `$settingsHwnd` set to the current Settings
+With `$settingsHwnd` set to the current Settings
 window and `$presetName` set to an owned preset, resolve the card before
 opening its menu. Searching by the row label alone also finds its containing
 `ListViewItem`; using that label as the root is ambiguous.
@@ -134,18 +125,35 @@ Invoke-PtWinApp -Arguments @('invoke', $buttons[0].selector, '-w', "$settingsHwn
 Resolve **Delete** in the newly opened flyout, not in the original row.
 Then confirm **Yes**. Re-resolve the card's runtime selector after any list edit.
 
-#### Batch selection (L313)
+#### Open a batch menu without changing selection
 
 In the owned Explorer window, select all requested files with
 `Select-PtExplorerFiles -ExplorerWindow $window -FileNames $fileNames`.
 Compare the full paths from `$window.Document.SelectedItems()` with the exact
 fixture paths: same count and same paths, not just a nonempty selection.
-Use `Assert-PtForegroundOrAbort -Hwnd $window.HWND`, then guarded Shift+F10
-(`Send-PtChord -Mods 0x10 -Key 0x79 -Hwnd $window.HWND`). Do not click or
-reselect a row. Identify the opened file context menu using the
+Guard the owned Explorer HWND with `Assert-PtForegroundOrAbort`. Resolve one
+selected file's `ListItem` under **Items View** using its unique visible name.
+Use `winapp ui focus` on that row's current selector, not a click or
+single-file selection helper. Immediately before Shift+F10, check
+`winapp ui get-focused` for that same file row in the owned window and
+compare the full Shell selection again. If focus or selection differs, stop.
+Send guarded Shift+F10 (`Send-PtChord -Mods 0x10 -Key 0x79 -Hwnd $window.HWND`).
+Identify the opened file context menu using the
 [Explorer flow guide](../guides/explorer-context-menu-flow.md), verify the same
 selection again, and invoke **Resize with Image Resizer** in that menu. If
 the selection or menu is wrong, stop rather than exercising a single file.
+
+#### Check disabled Explorer menus
+
+On Win11, open the modern selected-file menu and use `Get-PtContextMenuItems`
+on its HWND. Built-in verbs alone do not establish readiness. Poll the same
+menu until a known enabled packaged sibling command is visible. Re-read the
+menu after the packaged entries settle and require the sibling to remain
+visible and Image Resizer to be absent on those observations. If the sibling
+never appears, report modern-menu absence as unverified, not a pass.
+Then use `Open-PtShowMoreOptionsMenu -MenuHwnd <modernHwnd>` and inspect the
+returned classic HWND separately. Require the expected sibling controls and
+Image Resizer absence there too. On Win10, inspect the classic file menu directly.
 
 ## How to observe the results
 

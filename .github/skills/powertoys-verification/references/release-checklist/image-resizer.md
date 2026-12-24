@@ -11,7 +11,7 @@ Use one disposable 1200×800 JPEG and the default **Small** preset (854×480,
 Fit). Record the original source bytes. Restore any settings changed through
 the UI and remove only the owned image files.
 
-Use the [Image Resizer recipes](../modules/image-resizer.md#recipes) to drive
+Use the [Image Resizer control index](../modules/image-resizer.md#control-locator-and-interaction-index) to drive
 the smoke or investigate a specific behavior. The smoke covers only the
 observations below.
 
