@@ -73,6 +73,7 @@ namespace PtClipboard
         private int pendingWriter;
         private long pendingWriterStartTicks;
         private string pendingExpectedFlushedTextSha256;
+        private string pendingExpectedFlushedTextSubstring;
 
         private static long GetWriterStartTicks(int processId)
         {
@@ -222,12 +223,23 @@ namespace PtClipboard
 
         public void BeginWrite(int writerPid, long writerStartTicks)
         {
-            BeginWrite(writerPid, writerStartTicks, null);
+            BeginWrite(writerPid, writerStartTicks, null, null);
         }
 
         public void BeginWrite(int writerPid, long writerStartTicks, string expectedFlushedTextSha256)
         {
-            if (!string.IsNullOrEmpty(expectedFlushedTextSha256))
+            BeginWrite(writerPid, writerStartTicks, expectedFlushedTextSha256, null);
+        }
+
+        public void BeginWrite(int writerPid, long writerStartTicks, string expectedFlushedTextSha256, string expectedFlushedTextSubstring)
+        {
+            bool hasSha = !string.IsNullOrEmpty(expectedFlushedTextSha256);
+            bool hasSub = !string.IsNullOrEmpty(expectedFlushedTextSubstring);
+            if (hasSha && hasSub)
+                throw new ArgumentException("Specify either expectedFlushedTextSha256 or expectedFlushedTextSubstring, not both.");
+            if (hasSub && string.IsNullOrWhiteSpace(expectedFlushedTextSubstring))
+                throw new ArgumentException("Expected flushed text substring must be non-empty and non-whitespace.", nameof(expectedFlushedTextSubstring));
+            if (hasSha)
             {
                 if (expectedFlushedTextSha256.Length != 64)
                     throw new ArgumentException("Expected flushed text SHA-256 must be a 64-character hex digest.", nameof(expectedFlushedTextSha256));
@@ -247,7 +259,8 @@ namespace PtClipboard
                     throw new InvalidOperationException("Clipboard writer identity changed.");
                 pendingWriter = writerPid;
                 pendingWriterStartTicks = writerStartTicks;
-                pendingExpectedFlushedTextSha256 = string.IsNullOrEmpty(expectedFlushedTextSha256) ? null : expectedFlushedTextSha256;
+                pendingExpectedFlushedTextSha256 = hasSha ? expectedFlushedTextSha256 : null;
+                pendingExpectedFlushedTextSubstring = hasSub ? expectedFlushedTextSubstring : null;
                 PendingSequence = 0;
                 PendingWriteState = "Prepared";
             }
@@ -269,11 +282,13 @@ namespace PtClipboard
             if (disposed) throw new ObjectDisposedException(nameof(ClipboardGuard));
             if (PendingWriteState != "Prepared") throw new InvalidOperationException("No prepared clipboard action to fail.");
             pendingExpectedFlushedTextSha256 = null;
+            pendingExpectedFlushedTextSubstring = null;
             PendingWriteState = "ActionFailed";
         }
 
-        private static bool MatchesExpectedFlushedTextLocked(string expectedSha256)
+        private static bool TryReadUnicodeTextLocked(out string text)
         {
+            text = null;
             const uint CF_UNICODETEXT = 13;
             IntPtr handle = GetClipboardData(CF_UNICODETEXT);
             if (handle == IntPtr.Zero) return false;
@@ -290,15 +305,29 @@ namespace PtClipboard
                     if (Marshal.ReadInt16(ptr, i * 2) == 0) { nulIndex = i; break; }
                 }
                 if (nulIndex < 0) return false;
-                string text = Marshal.PtrToStringUni(ptr, nulIndex);
-                using (var sha = SHA256.Create())
-                {
-                    byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
-                    string actualHex = BitConverter.ToString(hash).Replace("-", string.Empty);
-                    return string.Equals(actualHex, expectedSha256, StringComparison.OrdinalIgnoreCase);
-                }
+                text = Marshal.PtrToStringUni(ptr, nulIndex);
+                return text != null;
             }
             finally { GlobalUnlock(handle); }
+        }
+
+        private static bool MatchesExpectedFlushedTextLocked(string expectedSha256)
+        {
+            string text;
+            if (!TryReadUnicodeTextLocked(out text)) return false;
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                string actualHex = BitConverter.ToString(hash).Replace("-", string.Empty);
+                return string.Equals(actualHex, expectedSha256, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        private static bool ContainsExpectedFlushedTextLocked(string expectedSubstring)
+        {
+            string text;
+            if (!TryReadUnicodeTextLocked(out text)) return false;
+            return text.IndexOf(expectedSubstring, StringComparison.Ordinal) >= 0;
         }
 
         private void ConfirmWriteLocked()
@@ -310,14 +339,16 @@ namespace PtClipboard
             uint writer = 0;
             if (ownerHwnd != IntPtr.Zero) NativeWindow.GetWindowThreadProcessId(ownerHwnd, out writer);
             bool ownerMatches = (ownerHwnd != IntPtr.Zero && writer == (uint)pendingWriter) ||
-                (ownerHwnd == IntPtr.Zero && !string.IsNullOrEmpty(pendingExpectedFlushedTextSha256) &&
-                 MatchesExpectedFlushedTextLocked(pendingExpectedFlushedTextSha256));
+                (ownerHwnd == IntPtr.Zero && (
+                    (!string.IsNullOrEmpty(pendingExpectedFlushedTextSha256) && MatchesExpectedFlushedTextLocked(pendingExpectedFlushedTextSha256)) ||
+                    (!string.IsNullOrEmpty(pendingExpectedFlushedTextSubstring) && ContainsExpectedFlushedTextLocked(pendingExpectedFlushedTextSubstring))));
             if (PendingSequence == ExpectedSequence || actual != PendingSequence || !ownerMatches ||
                 GetWriterStartTicks(pendingWriter) != pendingWriterStartTicks)
                 throw new InvalidOperationException("Pending clipboard write no longer matches its sealed sequence/writer identity.");
             ExpectedSequence = actual;
             hasConfirmedWrite = true;
             pendingExpectedFlushedTextSha256 = null;
+            pendingExpectedFlushedTextSubstring = null;
             PendingWriteState = "None";
         }
 
