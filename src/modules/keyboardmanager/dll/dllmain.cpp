@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <interface/powertoy_module_interface.h>
 #include <common/SettingsAPI/settings_objects.h>
+#include <common/utils/EventWaiter.h>
 #include <common/utils/resources.h>
 #include "Generated Files/resource.h"
 #include <keyboardmanager/common/KeyboardManagerConstants.h>
@@ -9,8 +10,8 @@
 #include <shellapi.h>
 #include <common/utils/logger_helper.h>
 #include <common/interop/shared_constants.h>
-#include <thread>
 #include <atomic>
+#include <mutex>
 
 BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
 {
@@ -40,6 +41,8 @@ namespace
     const wchar_t JSON_KEY_CODE[] = L"code";
     const wchar_t JSON_KEY_EDITOR_SHORTCUT[] = L"EditorShortcut";
     const wchar_t JSON_KEY_USE_NEW_EDITOR[] = L"useNewEditor";
+    const wchar_t EDITOR_UI_ACTIVATE_EVENT[] = L"Local\\PowerToys_KeyboardManagerEditorUI_ActivateEvent";
+    constexpr DWORD ALLOW_ANY_FOREGROUND_PROCESS = 0xFFFFFFFFul; // ASFW_ANY
 }
 
 // Implement the PowerToy Module Interface and all the required methods.
@@ -47,7 +50,7 @@ class KeyboardManager : public PowertoyModuleIface
 {
 private:
     // The PowerToy state.
-    bool m_enabled = false;
+    std::atomic<bool> m_enabled{ false };
     bool m_active = false;
 
     // The PowerToy name that will be shown in the settings.
@@ -66,11 +69,11 @@ private:
 
     HANDLE m_hProcess = nullptr;
     HANDLE m_hEditorProcess = nullptr;
+    std::mutex m_editorMutex;
 
     HANDLE m_hTerminateEngineEvent = nullptr;
     HANDLE m_open_new_editor_event_handle{ nullptr };
-    std::thread m_editor_listener_thread;
-    std::atomic<bool> m_editor_listener_running{ false };
+    EventWaiter m_openEditorEventWaiter;
 
 
     void refresh_process_state()
@@ -244,13 +247,30 @@ public:
         }
 
         m_open_new_editor_event_handle = CreateDefaultEvent(CommonSharedConstants::OPEN_NEW_KEYBOARD_MANAGER_EVENT);
+        if (!m_open_new_editor_event_handle)
+        {
+            Logger::error(L"Failed to create open new editor event");
+            auto message = get_last_error_message(GetLastError());
+            if (message.has_value())
+            {
+                Logger::error(message.value());
+            }
+        }
 
         init_settings();
-    };
+
+        m_openEditorEventWaiter.start(CommonSharedConstants::OPEN_NEW_KEYBOARD_MANAGER_EVENT, [this](DWORD err) {
+            if (err == ERROR_SUCCESS)
+            {
+                launch_editor(false);
+            }
+        });
+    }
 
     ~KeyboardManager()
     {
-        StopOpenEditorListener();
+        m_enabled.store(false);
+        m_openEditorEventWaiter.stop();
         stop_engine();
         if (m_hTerminateEngineEvent)
         {
@@ -262,10 +282,13 @@ public:
             CloseHandle(m_open_new_editor_event_handle);
             m_open_new_editor_event_handle = nullptr;
         }
-        if (m_hEditorProcess)
         {
-            CloseHandle(m_hEditorProcess);
-            m_hEditorProcess = nullptr;
+            std::lock_guard<std::mutex> lock(m_editorMutex);
+            if (m_hEditorProcess)
+            {
+                CloseHandle(m_hEditorProcess);
+                m_hEditorProcess = nullptr;
+            }
         }
     }
 
@@ -334,27 +357,29 @@ public:
     // Enable the powertoy
     virtual void enable()
     {
-        m_enabled = true;
+        m_enabled.store(true);
         // Log telemetry
         Trace::EnableKeyboardManager(true);
         start_engine();
-        StartOpenEditorListener();
     }
 
     // Disable the powertoy
     virtual void disable()
     {
-        m_enabled = false;
+        m_enabled.store(false);
+        if (m_open_new_editor_event_handle)
+        {
+            ResetEvent(m_open_new_editor_event_handle);
+        }
         // Log telemetry
         Trace::EnableKeyboardManager(false);
-        StopOpenEditorListener();
         stop_engine();
     }
 
     // Returns if the powertoys is enabled
     virtual bool is_enabled() override
     {
-        return m_enabled;
+        return m_enabled.load();
     }
 
     // Returns whether the PowerToys should be enabled by default
@@ -381,85 +406,86 @@ public:
         return count;
     }
 
-    void StartOpenEditorListener()
+    bool launch_editor(bool viaHotkey)
     {
-        if (m_editor_listener_running || !m_open_new_editor_event_handle)
+        std::lock_guard<std::mutex> lock(m_editorMutex);
+        if (!m_enabled.load())
         {
-            return;
+            return false;
         }
 
-        m_editor_listener_running = true;
-        m_editor_listener_thread = std::thread([this]() {
-            while (m_editor_listener_running)
-            {
-                const DWORD wait_result = WaitForSingleObject(m_open_new_editor_event_handle, 500);
-                if (!m_editor_listener_running)
-                {
-                    break;
-                }
+        auto try_activate_running_editor = [](DWORD editorPid) -> bool {
+            AllowSetForegroundWindow(editorPid ? editorPid : ALLOW_ANY_FOREGROUND_PROCESS);
 
-                if (wait_result == WAIT_OBJECT_0)
+            HANDLE activateEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, EDITOR_UI_ACTIVATE_EVENT);
+            if (activateEvent)
+            {
+                const BOOL signaled = SetEvent(activateEvent);
+                CloseHandle(activateEvent);
+                if (signaled)
                 {
-                    launch_editor();
+                    return true;
                 }
             }
-        });
-    }
 
-    void StopOpenEditorListener()
-    {
-        if (!m_editor_listener_running)
-        {
-            return;
-        }
+            if (editorPid == 0)
+            {
+                return false;
+            }
 
-        m_editor_listener_running = false;
-        if (m_open_new_editor_event_handle)
-        {
-            SetEvent(m_open_new_editor_event_handle);
-        }
-        if (m_editor_listener_thread.joinable())
-        {
-            m_editor_listener_thread.join();
-        }
-    }
+            struct EnumContext
+            {
+                DWORD pid = 0;
+                bool activated = false;
+            };
 
-    bool launch_editor()
-    {
-        // Check if editor is already running
+            EnumContext context{ editorPid, false };
+            EnumWindows(
+                [](HWND hwnd, LPARAM lParam) -> BOOL {
+                    auto* ctx = reinterpret_cast<EnumContext*>(lParam);
+                    if (ctx == nullptr)
+                    {
+                        return FALSE;
+                    }
+
+                    DWORD windowPid = 0;
+                    GetWindowThreadProcessId(hwnd, &windowPid);
+                    if (windowPid == ctx->pid && IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == nullptr)
+                    {
+                        if (IsIconic(hwnd))
+                        {
+                            ShowWindow(hwnd, SW_RESTORE);
+                        }
+
+                        SetForegroundWindow(hwnd);
+                        ctx->activated = true;
+                        return FALSE; // Stop enumerating
+                    }
+                    return TRUE;
+                },
+                reinterpret_cast<LPARAM>(&context));
+
+            return context.activated;
+        };
+
+        // Check if editor launched by runner is already running
         if (m_hEditorProcess)
         {
             if (WaitForSingleObject(m_hEditorProcess, 0) == WAIT_TIMEOUT)
             {
                 // Editor still running, bring it to front
-                DWORD editorPid = GetProcessId(m_hEditorProcess);
-                if (editorPid)
-                {
-                    AllowSetForegroundWindow(editorPid);
-
-                    // Find the editor's main window and set it to foreground
-                    EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
-                        DWORD windowPid = 0;
-                        GetWindowThreadProcessId(hwnd, &windowPid);
-                        if (windowPid == static_cast<DWORD>(lParam) && IsWindowVisible(hwnd))
-                        {
-                            SetForegroundWindow(hwnd);
-                            if (IsIconic(hwnd))
-                            {
-                                ShowWindow(hwnd, SW_RESTORE);
-                            }
-                            return FALSE; // Stop enumerating
-                        }
-                        return TRUE;
-                    }, static_cast<LPARAM>(editorPid));
-                }
+                try_activate_running_editor(GetProcessId(m_hEditorProcess));
                 return true;
             }
-            else
-            {
-                CloseHandle(m_hEditorProcess);
-                m_hEditorProcess = nullptr;
-            }
+
+            CloseHandle(m_hEditorProcess);
+            m_hEditorProcess = nullptr;
+        }
+
+        // Check if an externally started editor instance is already running
+        if (try_activate_running_editor(0))
+        {
+            return true;
         }
 
         unsigned long powertoys_pid = GetCurrentProcessId();
@@ -470,7 +496,7 @@ public:
         sei.lpFile = L"WinUI3Apps\\PowerToys.KeyboardManagerEditorUI.exe";
         sei.nShow = SW_SHOWNORMAL;
         sei.lpParameters = executable_args.data();
-        if (ShellExecuteExW(&sei) == false)
+        if (!ShellExecuteExW(&sei))
         {
             Logger::error(L"Failed to start new keyboard manager editor");
             auto message = get_last_error_message(GetLastError());
@@ -482,20 +508,20 @@ public:
         }
 
         m_hEditorProcess = sei.hProcess;
-        
+
         // Log telemetry for editor launch
         if (m_hEditorProcess)
         {
-            Trace::LaunchEditor(true); // true = launched via hotkey/event
+            Trace::LaunchEditor(viaHotkey);
         }
-        
+
         return m_hEditorProcess != nullptr;
     }
 
     // Process the hotkey event
     virtual bool on_hotkey(size_t hotkeyId) override
     {
-        if (!m_enabled)
+        if (!m_enabled.load())
         {
             return false;
         }
@@ -511,7 +537,7 @@ public:
         if (hotkeyId == 0)
         {
             // Open the editor
-            launch_editor();
+            launch_editor(true);
         }
 
         return true;

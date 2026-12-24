@@ -12,7 +12,6 @@ using AdaptiveCards.ObjectModel.WinUI3;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
-using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -144,6 +143,44 @@ public sealed partial class DockPageNavigationViewModelTests
     }
 
     [TestMethod]
+    public async Task TrayRootHasBackButtonWithoutAddingAPageToTheStack()
+    {
+        var route = NewRoute();
+        using var navigation = CreateNavigation(route, hasExternalBackTarget: true);
+
+        Assert.IsTrue(await navigation.NavigateAsync(CreateOwnerMessage(new ListPage(), route, new TestAppExtensionHost(), new TestProviderContext("tray-provider"))));
+        Assert.IsTrue(navigation.HasBackButton);
+        Assert.IsTrue(navigation.CurrentPage!.HasBackButton);
+        Assert.IsFalse(navigation.CurrentPage.IsRootPage);
+        Assert.IsFalse(navigation.CanGoBack);
+        Assert.IsFalse(await navigation.GoBackAsync());
+
+        Assert.IsTrue(await navigation.NavigateAsync(CreatePageMessage(new TestContentPage(), navigation)));
+        Assert.IsTrue(navigation.CanGoBack);
+        Assert.IsTrue(await navigation.GoBackAsync());
+        Assert.IsTrue(navigation.HasBackButton);
+        Assert.IsFalse(navigation.CanGoBack);
+        Assert.AreEqual(0, navigation.BackStackDepth);
+    }
+
+    [TestMethod]
+    public async Task HandleCommandResult_GoBackFromTrayRootRequestsRootBack()
+    {
+        var route = NewRoute();
+        using var navigation = CreateNavigation(route, hasExternalBackTarget: true);
+        Assert.IsTrue(await navigation.NavigateAsync(CreateOwnerMessage(new ListPage(), route, new TestAppExtensionHost(), CommandProviderContext.Empty)));
+        var rootBackRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeRequests = 0;
+        navigation.RootBackRequested += (_, _) => rootBackRequested.TrySetResult();
+        navigation.CloseRequested += (_, _) => closeRequests++;
+
+        Assert.IsTrue(navigation.HandleCommandResult(navigation.CurrentPage!, CommandResult.GoBack()));
+
+        await rootBackRequested.Task.WaitAsync(WaitTimeout);
+        Assert.AreEqual(0, closeRequests);
+    }
+
+    [TestMethod]
     public async Task NavigateAsync_KeepsSupportedPagesInOneRoute()
     {
         var route = NewRoute();
@@ -155,6 +192,7 @@ public sealed partial class DockPageNavigationViewModelTests
         Assert.IsInstanceOfType<ListViewModel>(navigation.CurrentPage);
         Assert.IsTrue(navigation.CurrentPage.IsRootPage);
         Assert.IsFalse(navigation.CurrentPage.HasBackButton);
+        Assert.IsFalse(navigation.HasBackButton);
         Assert.AreEqual(route, navigation.CurrentPage.DockRoute);
 
         Assert.IsTrue(await navigation.NavigateAsync(CreatePageMessage(new TestContentPage { Name = "Content" }, navigation)));
@@ -248,7 +286,7 @@ public sealed partial class DockPageNavigationViewModelTests
         Assert.IsTrue(await navigation.NavigateAsync(CreatePageMessage(new TestContentPage(), navigation)));
         var current = navigation.CurrentPage;
 
-        Assert.IsFalse(await navigation.NavigateAsync(new PerformCommandMessage(new ExtensionObject<ICommand>(new ListPage()), root)));
+        Assert.IsFalse(await navigation.NavigateAsync(new PerformCommandMessage(CreateCommandViewModel(new ListPage(), root), root)));
         Assert.IsFalse(await navigation.NavigateAsync(CreateOwnerMessage(new ListPage(), route, host, CommandProviderContext.Empty)));
 
         Assert.AreSame(current, navigation.CurrentPage);
@@ -378,7 +416,7 @@ public sealed partial class DockPageNavigationViewModelTests
         var sourcePage = navigation.CurrentPage!;
 
         var result = new HandleCommandResultMessage(new(CommandResult.KeepOpen()), sourcePage);
-        var command = new PerformCommandMessage(new ExtensionObject<ICommand>(new NoOpCommand()), sourcePage);
+        var command = new PerformCommandMessage(CreateCommandViewModel(new NoOpCommand(), sourcePage), sourcePage);
 
         Assert.AreEqual(route, result.DockRoute);
         Assert.AreSame(sourcePage, result.Context?.Page);
@@ -556,12 +594,14 @@ public sealed partial class DockPageNavigationViewModelTests
     private static DockPageNavigationViewModel CreateNavigation(
         DockCommandRoute route,
         TaskScheduler? scheduler = null,
-        IPageViewModelFactoryService? factory = null) =>
+        IPageViewModelFactoryService? factory = null,
+        bool hasExternalBackTarget = false) =>
         new(
             route,
             scheduler ?? TaskScheduler.Default,
             factory ?? new CommandPalettePageViewModelFactory(TaskScheduler.Default, DefaultContextMenuFactory.Instance),
-            new TestAppHostService());
+            new TestAppHostService(),
+            hasExternalBackTarget);
 
     // The dock's first request: it has an owning provider, but no source page.
     private static PerformCommandMessage CreateOwnerMessage(
@@ -569,7 +609,7 @@ public sealed partial class DockPageNavigationViewModelTests
         DockCommandRoute route,
         AppExtensionHost host,
         ICommandProviderContext providerContext) =>
-        new(new ExtensionObject<ICommand>(page))
+        new(CreateCommandViewModel(page, Mock.Of<IPageContext>()))
         {
             Context = new SourceContext(host, providerContext),
             DockRoute = route,
@@ -577,7 +617,14 @@ public sealed partial class DockPageNavigationViewModelTests
 
     // A request sent by the page the flyout currently shows.
     private static PerformCommandMessage CreatePageMessage(IPage page, DockPageNavigationViewModel navigation) =>
-        new(new ExtensionObject<ICommand>(page), navigation.CurrentPage);
+        new(CreateCommandViewModel(page, navigation.CurrentPage!), navigation.CurrentPage);
+
+    private static CommandViewModel CreateCommandViewModel(ICommand command, IPageContext pageContext)
+    {
+        var viewModel = new CommandViewModel(command, new(pageContext));
+        viewModel.FastInitializeProperties();
+        return viewModel;
+    }
 
     private static CommandResult CreateResult(CommandResultKind kind) =>
         kind switch

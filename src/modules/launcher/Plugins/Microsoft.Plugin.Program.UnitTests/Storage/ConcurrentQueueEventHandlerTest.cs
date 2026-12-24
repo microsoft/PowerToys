@@ -13,7 +13,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Storage
     [TestClass]
     public class ConcurrentQueueEventHandlerTest
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow]
         public async Task EventHandlerMustReturnEmptyPathForEmptyQueueAsync()
         {
@@ -28,7 +28,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Storage
             Assert.IsTrue(string.IsNullOrEmpty(appPath));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(10)]
         public async Task EventHandlerMustReturnPathForConcurrentQueueWithSameFilePathsAsync(int itemCount)
@@ -50,7 +50,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Storage
             Assert.AreEqual(0, eventHandlingQueue.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(5)]
         public async Task EventHandlerMustReturnPathAndRetainDifferentFilePathsInQueueAsync(int itemCount)
         {
@@ -77,7 +77,7 @@ namespace Microsoft.Plugin.Program.UnitTests.Storage
             Assert.AreEqual(itemCount, eventHandlingQueue.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(5)]
         public async Task EventHandlerMustReturnPathAndRetainAllPathsAfterEncounteringADifferentPathAsync(int itemCount)
         {

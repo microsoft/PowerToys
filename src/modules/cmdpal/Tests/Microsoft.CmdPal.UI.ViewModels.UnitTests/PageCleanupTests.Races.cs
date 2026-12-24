@@ -63,7 +63,7 @@ public sealed partial class PageCleanupTests
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task CleanupWaitsForEveryInFlightNotification(bool finishTitleFirst)
@@ -129,7 +129,7 @@ public sealed partial class PageCleanupTests
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task CleanupRequestedInsideAnExtensionGetterDoesNotDeadlock(bool duringInitialization)
@@ -265,7 +265,7 @@ public sealed partial class PageCleanupTests
         list.VerifyRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>(), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]

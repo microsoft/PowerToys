@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Tasks;
 using ManagedCommon;
@@ -20,6 +21,7 @@ using Microsoft.PowerToys.Settings.UI.Services;
 using Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard;
 using Microsoft.PowerToys.Settings.UI.Views;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using PowerToys.Interop;
 using Windows.UI.Popups;
@@ -117,7 +119,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (settingsWindow == null)
             {
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
             }
 
             if (isNewWindowSession)
@@ -138,6 +140,17 @@ namespace Microsoft.PowerToys.Settings.UI
             {
                 settingsWindow.EnsurePageIsSelected();
             }
+        }
+
+        internal static bool IsCurrentProcessElevated()
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        internal static bool ResolveElevatedStatus(bool isProcessElevated, string elevatedStatusArg)
+        {
+            return isProcessElevated || string.Equals(elevatedStatusArg, "true", StringComparison.Ordinal);
         }
 
         private void OnLaunchedToSetSetting(string[] cmdArgs)
@@ -182,7 +195,7 @@ namespace Microsoft.PowerToys.Settings.UI
             try
             {
                 var requestedSettings = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(ipcFileName), SourceGenerationContextContext.Default.DictionaryStringListString);
-                File.WriteAllText(ipcFileName, GetSettingCommandLineCommand.Execute(requestedSettings));
+                File.WriteAllText(ipcFileName, GetSettingCommandLineCommand.Execute(requestedSettings, SettingsUtils.Default));
             }
             catch (Exception ex)
             {
@@ -203,7 +216,7 @@ namespace Microsoft.PowerToys.Settings.UI
             _ = int.TryParse(cmdArgs[(int)Arguments.PTPid], out int powerToysPID);
             PowerToysPID = powerToysPID;
 
-            IsElevated = cmdArgs[(int)Arguments.ElevatedStatus] == "true";
+            IsElevated = ResolveElevatedStatus(IsElevated, cmdArgs[(int)Arguments.ElevatedStatus]);
             IsUserAnAdmin = cmdArgs[(int)Arguments.IsUserAdmin] == "true";
             ShowOobe = cmdArgs[(int)Arguments.ShowOobeWindow] == "true";
             ShowScoobe = cmdArgs[(int)Arguments.ShowScoobeWindow] == "true";
@@ -242,7 +255,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (!ShowOobe && !ShowScoobe)
             {
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
                 settingsWindow.Activate();
                 settingsWindow.NavigateToSection(StartupPage);
 
@@ -255,7 +268,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 // Create the Settings window hidden so that it's fully initialized and
                 // it will be ready to receive the notification if the user opens
                 // the Settings from the tray icon.
-                settingsWindow = new MainWindow(true);
+                settingsWindow = CreateMainWindow(createHidden: true);
 
                 if (ShowOobe)
                 {
@@ -275,6 +288,8 @@ namespace Microsoft.PowerToys.Settings.UI
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
+            IsElevated = IsCurrentProcessElevated();
+
             var cmdArgs = Environment.GetCommandLineArgs();
 
             if (cmdArgs?.Length >= RequiredArgumentsLaunchedFromRunnerQty)
@@ -298,7 +313,7 @@ namespace Microsoft.PowerToys.Settings.UI
 #if DEBUG
                 // For debugging purposes
                 // Window is also needed to show MessageDialog
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
                 settingsWindow.Activate();
                 settingsWindow.NavigateToSection(StartupPage);
 
@@ -332,12 +347,21 @@ namespace Microsoft.PowerToys.Settings.UI
             return 0;
         }
 
-        private static SettingsUtils settingsUtils = SettingsUtils.Default;
-        private static ThemeService themeService = new ThemeService(SettingsRepository<GeneralSettings>.GetInstance(settingsUtils));
-
-        public static ThemeService ThemeService => themeService;
+        public static ThemeService ThemeService { get; private set; }
 
         private static MainWindow settingsWindow;
+
+        private static MainWindow CreateMainWindow(bool createHidden = false)
+        {
+            if (ThemeService == null)
+            {
+                var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                var repository = SettingsRepository<GeneralSettings>.InitializeWithReloadDispatcher(SettingsUtils.Default, action => dispatcherQueue.TryEnqueue(() => action()));
+                ThemeService = new ThemeService(repository);
+            }
+
+            return new MainWindow(createHidden);
+        }
 
         public static void ClearSettingsWindow()
         {

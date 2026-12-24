@@ -117,7 +117,7 @@ public partial class PageViewModelTests
         Action confirmation = () => { };
         Func<ICommandResult, bool> resultHandler = _ => true;
 
-        var perform = new PerformCommandMessage(new ExtensionObject<ICommand>(new NoOpCommand()), viewModel)
+        var perform = new PerformCommandMessage(new CommandViewModel(new NoOpCommand(), new(viewModel)), viewModel)
         {
             OnBeforeShowConfirmation = confirmation,
             ResultHandler = resultHandler,
@@ -144,6 +144,55 @@ public partial class PageViewModelTests
     }
 
     [TestMethod]
+    public void CommandMessages_PreserveFallbackAndSourceContexts()
+    {
+        var page = new TestPageViewModel(new Page(), TaskScheduler.Default);
+        var sender = new object();
+        var fallbackContext = new FallbackQueryContext(
+            page.ExtensionHost,
+            page.ProviderContext,
+            sender,
+            System.Threading.CancellationToken.None);
+        page.InheritFallbackContext(fallbackContext);
+        var command = new NoOpCommand();
+        var item = new CommandItem(command);
+        var itemViewModel = new CommandItemViewModel(new(item), new(page), DefaultContextMenuFactory.Instance);
+        itemViewModel.InheritFallbackContext(fallbackContext);
+        itemViewModel.FastInitializeProperties();
+        var commandViewModel = new CommandViewModel(command, new(page));
+
+        try
+        {
+            PerformCommandMessage[] messages =
+            [
+                new(commandViewModel, page),
+                new(commandViewModel, new ExtensionObject<ICommandItem>(item), page),
+                new(itemViewModel),
+                new(itemViewModel, item, page),
+                new(itemViewModel.Command, page),
+            ];
+
+            foreach (var message in messages)
+            {
+                Assert.IsNotNull(message.Context);
+                Assert.AreSame(page, message.Context.Page);
+                Assert.AreSame(fallbackContext, message.FallbackContext);
+                Assert.AreSame(sender, message.CommandContext);
+                Assert.AreSame(command, message.Command.Model.Unsafe);
+            }
+
+            var result = new HandleCommandResultMessage(new(Mock.Of<ICommandResult>()), page);
+            Assert.IsNotNull(result.Context);
+            Assert.AreSame(page, result.Context.Page);
+            Assert.AreSame(fallbackContext, result.FallbackContext);
+        }
+        finally
+        {
+            itemViewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void PerformCommandConstructors_PreserveInvocationPayload(bool withPage)
@@ -152,16 +201,18 @@ public partial class PageViewModelTests
         page.DockRoute = new DockCommandRoute((nint)42, Guid.NewGuid());
         var sourcePage = withPage ? page : null;
         var command = new NoOpCommand();
+        var commandViewModel = new CommandViewModel(command, new(page));
+        commandViewModel.FastInitializeProperties();
         var listItem = new ListItem(command);
         var commandItem = new CommandItem(command);
         var contextItem = new CommandContextItem(command);
         var confirmation = new ConfirmResultViewModel(Mock.Of<IConfirmationArgs>(), new(page));
         (PerformCommandMessage Message, object? Payload)[] cases =
         [
-            (new(new ExtensionObject<ICommand>(command), sourcePage), null),
-            (new(new ExtensionObject<ICommand>(command), new ExtensionObject<IListItem>(listItem), sourcePage), listItem),
-            (new(new ExtensionObject<ICommand>(command), new ExtensionObject<ICommandItem>(commandItem), sourcePage), commandItem),
-            (new(new ExtensionObject<ICommand>(command), new ExtensionObject<ICommandContextItem>(contextItem), sourcePage), contextItem),
+            (new(commandViewModel, sourcePage), null),
+            (new(commandViewModel, new ExtensionObject<IListItem>(listItem), sourcePage), listItem),
+            (new(commandViewModel, new ExtensionObject<ICommandItem>(commandItem), sourcePage), commandItem),
+            (new(commandViewModel, new ExtensionObject<ICommandContextItem>(contextItem), sourcePage), contextItem),
             (new(confirmation, sourcePage), null),
         ];
 
@@ -213,7 +264,7 @@ public partial class PageViewModelTests
                 command.InitializeProperties();
                 var message = new PerformCommandMessage(command);
 
-                Assert.AreSame(command.Command.Model, message.Command);
+                Assert.AreSame(command.Command, message.Command);
                 Assert.AreSame(command.Model.Unsafe, message.CommandContext);
                 if (withPage)
                 {
@@ -246,7 +297,7 @@ public partial class PageViewModelTests
     {
         var page = new TestPageViewModel(new Page(), TaskScheduler.Default);
         var originalProvider = page.ProviderContext;
-        var perform = new PerformCommandMessage(new ExtensionObject<ICommand>(new NoOpCommand()), page);
+        var perform = new PerformCommandMessage(new CommandViewModel(new NoOpCommand(), new(page)), page);
         var handled = new HandleCommandResultMessage(new(Mock.Of<ICommandResult>()), page);
 
         page.SetProviderContext(Mock.Of<ICommandProviderContext>());

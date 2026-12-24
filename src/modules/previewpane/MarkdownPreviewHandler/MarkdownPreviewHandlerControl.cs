@@ -156,8 +156,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Markdown
 
                 var webView2Options = new CoreWebView2EnvironmentOptions("--block-new-web-contents");
                 ConfiguredTaskAwaitable<CoreWebView2Environment>.ConfiguredTaskAwaiter
-                        webView2EnvironmentAwaiter = CoreWebView2Environment
-                            .CreateAsync(userDataFolder: _webView2UserDataFolder, options: webView2Options)
+                        webView2EnvironmentAwaiter = CreateWebView2EnvironmentAsync(_webView2UserDataFolder, webView2Options)
                             .ConfigureAwait(true).GetAwaiter();
                 webView2EnvironmentAwaiter.OnCompleted(async () =>
                 {
@@ -280,6 +279,15 @@ namespace Microsoft.PowerToys.PreviewHandler.Markdown
                     catch (NullReferenceException)
                     {
                     }
+                    catch (Exception ex)
+                    {
+                        // WebView2 initialization can fail with a COMException (e.g. timeout or resource in use).
+                        // This callback is async void, so an escaping exception would crash the preview host.
+                        if (!IsDisposed && !Disposing)
+                        {
+                            ShowPreviewError(ex);
+                        }
+                    }
                 });
 
                 try
@@ -292,24 +300,44 @@ namespace Microsoft.PowerToys.PreviewHandler.Markdown
             }
             catch (Exception ex)
             {
-                try
-                {
-                    PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewError { Message = ex.Message });
-                }
-                catch
-                { // Should not crash if sending telemetry is failing. Ignore the exception.
-                }
-
-                Controls.Clear();
-                _infoBarDisplayed = true;
-                _infoBar = GetTextBoxControl(Resources.MarkdownNotPreviewedError);
-                Resize += FormResized;
-                Controls.Add(_infoBar);
+                ShowPreviewError(ex);
             }
             finally
             {
                 base.DoPreview(dataSource);
             }
+        }
+
+        /// <summary>
+        /// Creates the WebView2 environment used to render the Markdown preview.
+        /// </summary>
+        /// <param name="userDataFolder">The WebView2 user data folder path.</param>
+        /// <param name="options">The WebView2 environment options.</param>
+        /// <returns>A task representing the asynchronous environment creation.</returns>
+        protected virtual Task<CoreWebView2Environment> CreateWebView2EnvironmentAsync(string userDataFolder, CoreWebView2EnvironmentOptions options)
+        {
+            return CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder, options: options);
+        }
+
+        /// <summary>
+        /// Reports a preview failure and replaces the preview with an error info bar.
+        /// </summary>
+        /// <param name="ex">The exception which occurred.</param>
+        private void ShowPreviewError(Exception ex)
+        {
+            try
+            {
+                PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewError { Message = ex.Message });
+            }
+            catch
+            { // Should not crash if sending telemetry is failing. Ignore the exception.
+            }
+
+            Controls.Clear();
+            _infoBarDisplayed = true;
+            _infoBar = GetTextBoxControl(Resources.MarkdownNotPreviewedError);
+            Resize += FormResized;
+            Controls.Add(_infoBar);
         }
 
         /// <summary>

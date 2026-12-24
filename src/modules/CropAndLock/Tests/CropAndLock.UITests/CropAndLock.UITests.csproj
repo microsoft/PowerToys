@@ -3,12 +3,11 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <IsPackable>false</IsPackable>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <RootNamespace>Microsoft.CropAndLock.UITests</RootNamespace>
     <AssemblyName>CropAndLock.UITests</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -21,7 +20,7 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" />
-    <ProjectReference Include="..\..\..\..\common\UITestAutomation.Next\UITestAutomation.Next.csproj" />
+    <ProjectReference Include="..\..\..\..\common\UITestAutomation\UITestAutomation.csproj" />
     <!-- Share identical fixture source without loading the self-contained packaged executable into the test host. -->
     <ProjectReference Include="..\CropAndLock.TestApp\CropAndLock.TestApp.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="..\CropAndLock.TestApp\CropSourceForm.cs" Link="CropSourceForm.cs" />

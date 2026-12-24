@@ -32,7 +32,7 @@ namespace ViewModelTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(UpdatingSettings.UpdatingState.UpToDate, (int)UpdateViewModel.TransientUpdateOperation.None, UpdateViewModel.UpdateUIState.UpToDate)]
         [DataRow(UpdatingSettings.UpdatingState.NetworkError, (int)UpdateViewModel.TransientUpdateOperation.None, UpdateViewModel.UpdateUIState.NetworkError)]
         [DataRow(UpdatingSettings.UpdatingState.ReadyToDownload, (int)UpdateViewModel.TransientUpdateOperation.None, UpdateViewModel.UpdateUIState.ReadyToDownload)]
@@ -58,7 +58,10 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void CheckForUpdatesShouldShowProgressAndSendActionOnly()
+        [DataRow(UpdatingSettings.UpdatingState.UpToDate)]
+        [DataRow(UpdatingSettings.UpdatingState.ReadyToDownload)]
+        [DataRow(UpdatingSettings.UpdatingState.ReadyToInstall)]
+        public void CheckForUpdatesCommandShouldShowProgressAndSendActionOnly(UpdatingSettings.UpdatingState initialState)
         {
             string sentMessage = null;
             var generalSettings = new GeneralSettings
@@ -71,18 +74,26 @@ namespace ViewModelTests
             var settingsBeforeCheck = generalSettings.ToJsonString();
             var viewModel = CreateViewModel(
                 new TestSettingsRepository(generalSettings),
-                new UpdatingSettings(),
+                new UpdatingSettings
+                {
+                    State = initialState,
+                },
                 message =>
                 {
                     sentMessage = message;
                     return 0;
                 });
 
-            viewModel.CheckForUpdates();
+            viewModel.DismissActivity();
+            Assert.IsFalse(viewModel.IsActivityVisible);
+            Assert.IsTrue(viewModel.CheckForUpdatesCommand.CanExecute(null));
+
+            viewModel.CheckForUpdatesCommand.Execute(null);
 
             Assert.AreEqual(UpdateViewModel.UpdateUIState.Checking, viewModel.CurrentUpdateUIState);
             Assert.IsTrue(viewModel.IsActivityVisible);
             Assert.IsFalse(viewModel.CanStartAction);
+            Assert.IsFalse(viewModel.CheckForUpdatesCommand.CanExecute(null));
 
             using var message = JsonDocument.Parse(sentMessage);
             var generalAction = message.RootElement.GetProperty("action").GetProperty("general");

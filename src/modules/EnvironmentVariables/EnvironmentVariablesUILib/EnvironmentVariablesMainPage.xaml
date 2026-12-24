@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:i="using:Microsoft.Xaml.Interactivity"
     xmlns:ic="using:Microsoft.Xaml.Interactions.Core"
+    xmlns:local="using:EnvironmentVariablesUILib"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:EnvironmentVariablesUILib.Models"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
@@ -41,7 +42,7 @@
                                 FontSize="16"
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="&#xE930;"
-                                Visibility="{x:Bind IsAppliedFromProfile, Converter={StaticResource BoolToVisibilityConverter}}">
+                                Visibility="{x:Bind IsAppliedFromProfile, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ToolTipService.ToolTip>
                                     <TextBlock x:Uid="VariableIsAppliedByActiveProfileTooltip" TextWrapping="Wrap" />
                                 </ToolTipService.ToolTip>
@@ -54,29 +55,29 @@
                                 x:Name="VariableValuesList"
                                 HorizontalAlignment="Left"
                                 ItemsSource="{x:Bind ValuesList, Mode=TwoWay}"
-                                Visibility="{x:Bind ShowAsList, Converter={StaticResource BoolToVisibilityConverter}}">
+                                Visibility="{x:Bind ShowAsList, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="x:String">
+                                    <DataTemplate x:DataType="models:ValuesListItem">
                                         <TextBlock
                                             Margin="0,2,0,2"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             IsTextSelectionEnabled="True"
                                             Style="{StaticResource CaptionTextBlockStyle}"
-                                            Text="{Binding Text}" />
+                                            Text="{x:Bind Text}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock
                                 IsTextSelectionEnabled="True"
                                 Text="{x:Bind Values, Mode=TwoWay}"
-                                Visibility="{x:Bind ShowAsList, Converter={StaticResource BoolToInvertedVisibilityConverter}}" />
+                                Visibility="{x:Bind ShowAsList, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}" />
                         </StackPanel>
                     </tkcontrols:SettingsCard.Description>
                     <Button
                         x:Uid="More_Options_Button"
                         AutomationProperties.AutomationId="VariableOptionsButton"
                         Content="{ui:FontIcon Glyph=&#xE712;}"
-                        IsEnabled="{x:Bind IsEditable}"
+                        IsEnabled="{x:Bind IsEditable, Mode=OneWay}"
                         Style="{StaticResource SubtleButtonStyle}">
                         <Button.Flyout>
                             <MenuFlyout>
@@ -132,8 +133,11 @@
         </Grid.RowDefinitions>
 
         <!--  buttons  -->
-        <StackPanel Orientation="Horizontal">
-            <Button AutomationProperties.AutomationId="NewProfileButton" Command="{x:Bind NewProfileCommand}">
+        <StackPanel Orientation="Horizontal" Visibility="{x:Bind ViewModel.IsDisabledByPolicy, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
+            <Button
+                AutomationProperties.AutomationId="NewProfileButton"
+                Command="{x:Bind NewProfileCommand}"
+                IsEnabled="{x:Bind ViewModel.IsDisabledByPolicy, Converter={StaticResource BoolNegationConverter}}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon
                         x:Name="Icon"
@@ -148,7 +152,13 @@
             </Button>
         </StackPanel>
 
-        <Grid Grid.Row="1">
+        <StackPanel Grid.Row="1">
+            <InfoBar
+                x:Uid="DisabledByPolicyInfoBar"
+                AutomationProperties.AutomationId="DisabledByPolicyInfoBar"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsDisabledByPolicy}"
+                Severity="Error" />
             <InfoBar
                 x:Name="InvalidStateInfoBar"
                 x:Uid="InvalidStateInfoBar"
@@ -166,12 +176,13 @@
                         Visibility="{x:Bind ViewModel.IsInfoBarButtonVisible, Mode=OneWay}" />
                 </InfoBar.ActionButton>
             </InfoBar>
-        </Grid>
+        </StackPanel>
 
         <Grid
             Grid.Row="2"
             Margin="0,24,0,0"
-            ColumnSpacing="12">
+            ColumnSpacing="12"
+            Visibility="{x:Bind ViewModel.IsDisabledByPolicy, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
             <Grid.ColumnDefinitions>
                 <!--  Left side  -->
                 <ColumnDefinition Width="*" />
@@ -306,7 +317,7 @@
                             <StackPanel
                                 Orientation="Horizontal"
                                 Spacing="4"
-                                Visibility="{x:Bind ViewModel.IsElevated, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
+                                Visibility="{x:Bind ViewModel.CanWriteSystemVariables, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
                                 <Border
                                     Width="12"
                                     Height="12"
@@ -319,6 +330,13 @@
                                         Glyph="&#xEA1F;" />
                                 </Border>
                                 <TextBlock x:Uid="EditSystemDefaultSetInfoBar" />
+                                <HyperlinkButton
+                                    x:Uid="RestartAsAdministratorButton"
+                                    Padding="4,0,4,0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="RestartAsAdministratorButton"
+                                    Click="RestartAsAdministratorButton_Click"
+                                    Visibility="{x:Bind ViewModel.CanRequestElevation, Converter={StaticResource BoolToVisibilityConverter}}" />
                             </StackPanel>
                         </tkcontrols:SettingsExpander.Description>
                         <StackPanel Orientation="Horizontal">
@@ -327,7 +345,7 @@
                                 x:Uid="AddVariableContent"
                                 Click="AddDefaultVariableBtn_Click"
                                 CommandParameter="{x:Bind ViewModel.SystemDefaultSet}"
-                                IsEnabled="{x:Bind ViewModel.IsElevated}"
+                                IsEnabled="{x:Bind ViewModel.CanWriteSystemVariables}"
                                 Style="{StaticResource AccentButtonStyle}">
                                 <ToolTipService.ToolTip>
                                     <TextBlock x:Uid="AddVariableTooltip" TextWrapping="Wrap" />
@@ -374,10 +392,10 @@
                     BorderThickness="1"
                     CornerRadius="{ThemeResource ControlCornerRadius}">
                     <ScrollViewer x:Name="AppliedVariablesScrollViewer" HorizontalScrollBarVisibility="Auto">
-                        <ItemsControl Margin="12,8,12,0" ItemsSource="{x:Bind ViewModel.AppliedVariables, Mode=TwoWay}">
-                            <ItemsControl.ItemTemplate>
+                        <ItemsRepeater Margin="12,8,12,0" ItemsSource="{x:Bind ViewModel.AppliedVariables, Mode=OneWay}">
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Variable">
-                                    <Grid Height="56" ColumnSpacing="12">
+                                    <local:AppliedVariableItemPanel Height="56" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="24" />
                                             <ColumnDefinition />
@@ -391,25 +409,25 @@
 
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock
-                                                Text="{x:Bind Name}"
+                                                Text="{x:Bind Name, Mode=OneWay}"
                                                 TextTrimming="CharacterEllipsis"
                                                 TextWrapping="NoWrap" />
                                             <TextBlock
                                                 Grid.Row="1"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind Values}"
+                                                Text="{x:Bind Values, Mode=OneWay}"
                                                 TextTrimming="CharacterEllipsis"
                                                 TextWrapping="NoWrap">
                                                 <ToolTipService.ToolTip>
-                                                    <TextBlock Text="{x:Bind Values}" TextWrapping="WrapWholeWords" />
+                                                    <TextBlock Text="{x:Bind Values, Mode=OneWay}" TextWrapping="WrapWholeWords" />
                                                 </ToolTipService.ToolTip>
                                             </TextBlock>
                                         </StackPanel>
-                                    </Grid>
+                                    </local:AppliedVariableItemPanel>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                     </ScrollViewer>
                 </Grid>
             </Grid>
@@ -427,6 +445,7 @@
             <StackPanel
                 MinWidth="320"
                 HorizontalAlignment="Stretch"
+                x:DataType="models:Variable"
                 Spacing="16">
                 <TextBox
                     x:Uid="AddNewVariableName"
@@ -457,7 +476,7 @@
             <ContentDialog.DataContext>
                 <models:Variable />
             </ContentDialog.DataContext>
-            <ScrollViewer>
+            <ScrollViewer x:DataType="models:Variable">
                 <StackPanel
                     MinWidth="320"
                     HorizontalAlignment="Stretch"
@@ -493,7 +512,7 @@
                         ItemsSource="{Binding ValuesList, Mode=TwoWay}"
                         Visibility="{Binding ShowAsList, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="models:ValuesListItem">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -505,7 +524,7 @@
                                         Background="Transparent"
                                         BorderBrush="Transparent"
                                         LostFocus="EditVariableValuesListTextBox_LostFocus"
-                                        Text="{Binding Text}" />
+                                        Text="{x:Bind Text}" />
                                     <Button
                                         x:Uid="More_Options_Button"
                                         Grid.Column="1"
@@ -560,7 +579,7 @@
         <ContentDialog
             x:Name="AddProfileDialog"
             x:Uid="AddProfileDialog"
-            IsPrimaryButtonEnabled="{Binding Valid, Mode=OneWay}"
+            IsPrimaryButtonEnabled="{x:Bind ((models:ProfileVariablesSet)AddProfileDialog.DataContext).Valid, Mode=OneWay}"
             IsSecondaryButtonEnabled="True"
             PrimaryButtonStyle="{StaticResource AccentButtonStyle}">
             <ContentDialog.DataContext>
@@ -571,7 +590,7 @@
                     MinWidth="360"
                     HorizontalAlignment="Stretch"
                     Spacing="12">
-                    <Grid ColumnSpacing="12">
+                    <Grid x:DataType="models:ProfileVariablesSet" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -596,7 +615,7 @@
                             OnContent="" />
                     </Grid>
 
-                    <Grid>
+                    <Grid x:DataType="models:ProfileVariablesSet">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition />
                             <ColumnDefinition />
@@ -691,7 +710,7 @@
                                     <tkcontrols:SwitchPresenter
                                         x:Name="AddVariableSwitchPresenter"
                                         Grid.Row="1"
-                                        Value="{Binding SelectedItem.Tag, ElementName=SwitchViewsSegmentedView}">
+                                        Value="{x:Bind ((tkcontrols:SegmentedItem)SwitchViewsSegmentedView.SelectedItem).Tag, Mode=OneWay}">
                                         <tkcontrols:Case Value="NewVariable">
                                             <StackPanel Grid.Row="1" Orientation="Vertical">
 
@@ -739,13 +758,13 @@
                                                                 VerticalAlignment="Center"
                                                                 Orientation="Vertical">
                                                                 <TextBlock
-                                                                    Text="{x:Bind Name}"
+                                                                    Text="{x:Bind Name, Mode=OneWay}"
                                                                     TextTrimming="CharacterEllipsis"
                                                                     TextWrapping="NoWrap" />
                                                                 <TextBlock
                                                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                                     Style="{StaticResource CaptionTextBlockStyle}"
-                                                                    Text="{x:Bind Values}"
+                                                                    Text="{x:Bind Values, Mode=OneWay}"
                                                                     TextTrimming="CharacterEllipsis"
                                                                     TextWrapping="NoWrap" />
                                                             </StackPanel>

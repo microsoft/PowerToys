@@ -39,7 +39,7 @@ public class ThumbnailHelperTests
         Assert.AreEqual(modeBefore, ShellThreadErrorModeScope.CurrentMode);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MissingShortcutDoesNotReturnAnIcon(bool jumbo)
@@ -51,7 +51,7 @@ public class ThumbnailHelperTests
         Assert.IsNull(result);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"C:\Files\image.jfif")]
     [DataRow(@"C:\Files\image.dib")]
     [DataRow(@"C:\Files\image.avif")]
@@ -90,7 +90,7 @@ public class ThumbnailHelperTests
             $"Image-path classification allocated {allocated} bytes across 1,000 calls.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow(@"C:\Files\document.txt")]

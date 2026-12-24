@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -90,6 +91,89 @@ namespace ViewModelTests
                 MeasureToolViewModel.MaximumUnitsOfMeasureIndex,
                 itemCount - 1,
                 "MaximumUnitsOfMeasureIndex must match the highest selectable ComboBoxItem index.");
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ResetRestoresDefaultAndNotifies()
+        {
+            var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
+            generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
+
+            var measureToolSettings = new MeasureToolSettings();
+            var measureToolSettingsRepository = new Mock<ISettingsRepository<MeasureToolSettings>>();
+            measureToolSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(measureToolSettings);
+
+            var ipcMessages = new List<string>();
+            using var viewModel = new MeasureToolViewModel(
+                settingsUtils.Object,
+                generalSettingsRepository.Object,
+                measureToolSettingsRepository.Object,
+                msg =>
+                {
+                    ipcMessages.Add(msg);
+                    return 0;
+                });
+
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x52); // Ctrl+Alt+R
+            ipcMessages.Clear();
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = null;
+
+            var expected = measureToolSettings.Properties.DefaultActivationShortcut;
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(MeasureToolViewModel.ActivationShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[MeasureToolSettings.ModuleName]);
+            Assert.AreEqual(1, ipcMessages.Count);
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changedProperties.Clear();
+            viewModel.ActivationShortcut = null;
+
+            CollectionAssert.Contains(changedProperties, nameof(MeasureToolViewModel.ActivationShortcut));
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ClearAssignsEmptyHotkey()
+        {
+            var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
+            generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
+
+            var measureToolSettings = new MeasureToolSettings();
+            var measureToolSettingsRepository = new Mock<ISettingsRepository<MeasureToolSettings>>();
+            measureToolSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(measureToolSettings);
+
+            var ipcMessages = new List<string>();
+            using var viewModel = new MeasureToolViewModel(
+                settingsUtils.Object,
+                generalSettingsRepository.Object,
+                measureToolSettingsRepository.Object,
+                msg =>
+                {
+                    ipcMessages.Add(msg);
+                    return 0;
+                });
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(MeasureToolViewModel.ActivationShortcut));
+            Assert.AreEqual(1, ipcMessages.Count);
         }
     }
 }
