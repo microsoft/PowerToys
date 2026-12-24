@@ -14,6 +14,7 @@ namespace Microsoft.PowerToys.Run.Plugin.System.UnitTests
         [DataRow(100000000L, "100 Mbps")]
         [DataRow(1000000000L, "1 Gbps")]
         [DataRow(1201000000L, "1.2 Gbps")]
+        [DataRow(1250000000L, "1.2 Gbps")]
         [DataRow(2500000000L, "2.5 Gbps")]
         [DataRow(10000000000L, "10 Gbps")]
         public void GetFormattedSpeedValueTest(long speed, string expectedResult)
