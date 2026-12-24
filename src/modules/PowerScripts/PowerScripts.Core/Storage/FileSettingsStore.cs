@@ -40,14 +40,29 @@ public sealed class FileSettingsStore : ISettingsStore
         }
     }
 
-    public string? ReadBlobSnapshot(string key) => WithBlobLock(key, ReadCurrent);
+    public string? ReadBlobSnapshot(string key)
+    {
+        var path = Path.GetFullPath(ResolvePath(key));
+        try
+        {
+            // With no parent there can be neither a blob nor an active writer. Don't create
+            // the settings and lock directories just to read first-run defaults.
+            _ = File.GetAttributes(Path.GetDirectoryName(path)!);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
+        return WithBlobLockAtPath(path, ReadCurrent);
+    }
 
     public void WriteBlob(string key, string contents) => UpdateBlob(key, _ => contents);
 
     public bool UpdateBlob(string key, Func<string?, string?> update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        return WithBlobLock(key, path =>
+        return WithBlobLockAtPath(Path.GetFullPath(ResolvePath(key)), path =>
         {
             var current = ReadCurrent(path);
             var contents = update(current);
@@ -61,9 +76,8 @@ public sealed class FileSettingsStore : ISettingsStore
         });
     }
 
-    private T WithBlobLock<T>(string key, Func<string, T> action)
+    private static T WithBlobLockAtPath<T>(string path, Func<string, T> action)
     {
-        var path = Path.GetFullPath(ResolvePath(key));
         using var lease = StoreFileLock.Acquire(path, static () => new IOException("PowerScripts settings are busy. Try again."));
         return action(path);
     }

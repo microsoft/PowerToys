@@ -226,17 +226,27 @@ public class CliActionContractTests
     }
 
     [TestMethod]
-    public void NonProviderExplicitRecipeKeepsItsExistingRuntimeClassification()
+    [DataRow("entry.ps1", true)]
+    [DataRow("entry.custom", false)]
+    public void NonProviderPowerShellRecipeRequiresPowerShellEntry(string entry, bool valid)
     {
         var descriptor = TestTool.Descriptor();
         descriptor["x-execute"] = new JsonObject
         {
-            ["command"] = new JsonArray("pwsh", "entry.custom"),
+            ["command"] = new JsonArray("pwsh", entry),
         };
-        var manifest = TestTool.Parse(descriptor, "entry.custom");
+        var manifest = TestTool.Parse(descriptor, entry);
 
         Assert.AreEqual(ScriptRuntime.PowerShell, manifest.Runtime);
-        Assert.AreEqual(0, ManifestValidator.Validate(manifest, string.Empty).Count);
+        var errors = ManifestValidator.Validate(manifest, string.Empty);
+        if (valid)
+        {
+            Assert.AreEqual(0, errors.Count);
+        }
+        else
+        {
+            Assert.IsTrue(errors.Any(error => error.Contains("x-execute.command", StringComparison.Ordinal)));
+        }
     }
 
     [TestMethod]
