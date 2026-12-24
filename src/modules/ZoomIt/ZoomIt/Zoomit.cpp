@@ -503,12 +503,23 @@ static void LogHotkeyRegistrationResult( const wchar_t* phase, HWND hWnd, int ho
 //----------------------------------------------------------------------------
 static BOOL RegisterZoomItHotKey( HWND hWnd, int id, UINT modifiers, UINT key )
 {
-    std::vector<HKL> layouts( GetKeyboardLayoutList( 0, nullptr ) );
-    GetKeyboardLayoutList( static_cast<int>( layouts.size() ), layouts.data() );
-    if( std::any_of( layouts.begin(), layouts.end(),
-                     [=]( HKL layout ) { return IsAltGrCharacterHotkey( modifiers, key, layout ); } ) )
+    if( ( modifiers & ( MOD_CONTROL | MOD_ALT ) ) == ( MOD_CONTROL | MOD_ALT ) && !( modifiers & MOD_WIN ) )
     {
-        return TRUE;
+        const int count = GetKeyboardLayoutList( 0, nullptr );
+        if( count > 0 )
+        {
+            std::vector<HKL> layouts( count );
+            const int written = GetKeyboardLayoutList( count, layouts.data() );
+            if( written > 0 )
+            {
+                layouts.resize( ( std::min )( count, written ) );
+                if( std::any_of( layouts.begin(), layouts.end(),
+                                 [=]( HKL layout ) { return IsAltGrCharacterHotkey( modifiers, key, layout ); } ) )
+                {
+                    return TRUE;
+                }
+            }
+        }
     }
     return RegisterHotKey( hWnd, id, modifiers, key );
 }
