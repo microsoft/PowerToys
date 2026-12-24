@@ -46,12 +46,21 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
     internal static RunShellCatalog DetectLocal(CancellationToken cancellationToken)
     {
+        return DetectLocal(null, cancellationToken);
+    }
+
+    internal static RunShellCatalog DetectLocal(RunShellSelection? selection, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var git = ReadRegistry(@"HKEY_CURRENT_USER\Software\GitForWindows", "InstallPath")
-            ?? ReadRegistry(@"HKEY_LOCAL_MACHINE\Software\GitForWindows", "InstallPath");
-        var distro = ReadRegistry(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss", "DefaultDistribution");
+        var git = selection is null || selection.Shell.Kind == ExecutionShell.GitBash
+            ? ReadRegistry(@"HKEY_CURRENT_USER\Software\GitForWindows", "InstallPath")
+                ?? ReadRegistry(@"HKEY_LOCAL_MACHINE\Software\GitForWindows", "InstallPath")
+            : null;
+        var distro = selection is null || selection.Shell.Kind == ExecutionShell.Wsl
+            ? ReadRegistry(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss", "DefaultDistribution")
+            : null;
 
         return Detect(
             Environment.GetEnvironmentVariable("PATH") ?? string.Empty,
@@ -59,21 +68,25 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             local,
             git,
             !string.IsNullOrWhiteSpace(distro),
-            CreateFileProbe(cancellationToken));
+            CreateFileProbe(cancellationToken),
+            selection);
     }
 
     private static Func<string, bool> CreateFileProbe(CancellationToken cancellationToken)
     {
         // A mapped drive on PATH can stall provider startup when its share is offline.
-        var networkDrives = DriveInfo.GetDrives()
-            .Where(drive => drive.DriveType == DriveType.Network)
-            .Select(drive => drive.Name[0])
-            .ToHashSet();
-
+        var networkDrives = new Dictionary<char, bool>();
         return path =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path);
+            var drive = char.ToUpperInvariant(path[0]);
+            if (!networkDrives.TryGetValue(drive, out var network))
+            {
+                network = new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Network;
+                networkDrives.Add(drive, network);
+            }
+
+            return !network && File.Exists(path);
         };
     }
 
@@ -83,7 +96,8 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         string local,
         string? git,
         bool hasDistribution,
-        Func<string, bool> exists)
+        Func<string, bool> exists,
+        RunShellSelection? selection = null)
     {
         // Ignore relative and UNC entries. In particular, never probe the app's working directory.
         var directories = path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -97,7 +111,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         var shells = new List<RunShell>(Inbox);
         var hosts = new List<RunTerminal> { default };
 
-        AddShell(ExecutionShell.PowerShellSeven, Find("pwsh.exe", Path.Combine(programs, "PowerShell", "7"), windowsApps));
+        AddShell(ExecutionShell.PowerShellSeven, "pwsh.exe", Path.Combine(programs, "PowerShell", "7"), windowsApps);
         var gitDirectories = new[] { git, Path.Combine(programs, "Git"), Path.Combine(local, "Programs", "Git") }
             .Where(dir => !string.IsNullOrEmpty(dir))
             .Select(dir => Path.Combine(dir!, "bin"))
@@ -106,17 +120,24 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
                 .Select(dir => Path.Combine(Path.GetDirectoryName(dir)!, "bin")));
 
         // System32\bash.exe is the WSL compatibility launcher, not Git Bash.
-        AddShell(ExecutionShell.GitBash, gitDirectories.Where(IsLocalPath)
-            .Select(dir => Path.Combine(dir, "bash.exe")).FirstOrDefault(exists));
-        if (hasDistribution)
+        if (selection is null || selection.Shell.Kind == ExecutionShell.GitBash)
         {
-            AddShell(ExecutionShell.Wsl, Find("wsl.exe", Environment.SystemDirectory));
+            var bash = gitDirectories.Where(IsLocalPath).Select(dir => Path.Combine(dir, "bash.exe")).FirstOrDefault(ShellExists);
+            if (bash is not null)
+            {
+                shells.Add(new RunShell(ExecutionShell.GitBash, bash));
+            }
         }
 
-        AddShell(ExecutionShell.Nushell, Find("nu.exe", Path.Combine(programs, "nu", "bin"), Path.Combine(programs, "Nushell")));
+        if (hasDistribution)
+        {
+            AddShell(ExecutionShell.Wsl, "wsl.exe", Environment.SystemDirectory);
+        }
+
+        AddShell(ExecutionShell.Nushell, "nu.exe", Path.Combine(programs, "nu", "bin"), Path.Combine(programs, "Nushell"));
 
         var consoleHost = Path.Combine(Environment.SystemDirectory, "conhost.exe");
-        if (exists(consoleHost))
+        if (CheckHost(TerminalHost.ConsoleHost) && HostExists(consoleHost))
         {
             hosts.Add(new RunTerminal(TerminalHost.ConsoleHost, consoleHost));
         }
@@ -124,35 +145,71 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         // A family-specific alias still identifies its edition if Windows returns an incomplete catalog.
         foreach (var (family, kind, alias) in LegacyHosts)
         {
-            AddHost(kind, PackageAlias(windowsApps, family, alias, exists));
+            if (CheckHost(kind) && PackageAlias(windowsApps, family, alias, HostExists) is { } executable)
+            {
+                hosts.Add(new RunTerminal(kind, executable));
+            }
         }
 
         // The shared wt.exe may redirect to any edition. Never use it for the saved stable Terminal ID.
         if (!hosts.Any(IsTerminalEdition))
         {
-            AddHost(TerminalHost.TerminalAlias, Find("wt.exe", windowsApps));
+            AddHost(TerminalHost.TerminalAlias, "wt.exe", windowsApps);
         }
 
-        AddHost(TerminalHost.WezTerm, Find("wezterm-gui.exe", Path.Combine(programs, "WezTerm")) ?? Find("wezterm.exe", Path.Combine(programs, "WezTerm")));
-        AddHost(TerminalHost.Alacritty, Find("alacritty.exe", Path.Combine(programs, "Alacritty")));
+        AddHost(TerminalHost.WezTerm, "wezterm-gui.exe", Path.Combine(programs, "WezTerm"));
+        AddHost(TerminalHost.WezTerm, "wezterm.exe", Path.Combine(programs, "WezTerm"));
+        AddHost(TerminalHost.Alacritty, "alacritty.exe", Path.Combine(programs, "Alacritty"));
+
+        // A cached registration must still have its exact, supported family-specific alias.
+        if (selection?.Host.PackageFamily is { } package && selection.HostPath is not null &&
+            package.Contains('_') && package.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_') &&
+            !LegacyHosts.Any(entry => string.Equals(entry.Family, package, StringComparison.OrdinalIgnoreCase)))
+        {
+            foreach (var (alias, kind) in Launchers)
+            {
+                if (PackageAlias(windowsApps, package, alias, HostExists) is { } executable)
+                {
+                    hosts.Add(new RunTerminal(kind, executable, selection.Host.Name, PackageFamily: package));
+                    break;
+                }
+            }
+        }
+
         return new RunShellCatalog(shells, hosts);
 
-        string? Find(string executable, params string[] locations)
+        // Only probe paths constructed by normal discovery. Never execute a path read from the cache.
+        bool ShellExists(string candidate)
         {
-            return locations.Where(IsLocalPath).Concat(directories).Select(dir => Path.Combine(dir, executable)).FirstOrDefault(exists);
+            return (selection?.ShellPath is null || string.Equals(candidate, selection.ShellPath, StringComparison.OrdinalIgnoreCase)) && exists(candidate);
         }
 
-        void AddShell(ExecutionShell kind, string? executable)
+        bool HostExists(string candidate)
         {
-            if (executable is not null)
+            return (selection?.HostPath is null || string.Equals(candidate, selection.HostPath, StringComparison.OrdinalIgnoreCase)) && exists(candidate);
+        }
+
+        bool CheckHost(TerminalHost kind)
+        {
+            return selection is null || (selection.Host.PackageFamily is null && selection.Host.Kind == kind);
+        }
+
+        IEnumerable<string> Candidates(string executable, params string[] locations)
+        {
+            return locations.Where(IsLocalPath).Concat(directories).Select(dir => Path.Combine(dir, executable));
+        }
+
+        void AddShell(ExecutionShell kind, string file, params string[] locations)
+        {
+            if ((selection is null || selection.Shell.Kind == kind) && Candidates(file, locations).FirstOrDefault(ShellExists) is { } executable)
             {
                 shells.Add(new RunShell(kind, executable));
             }
         }
 
-        void AddHost(TerminalHost kind, string? executable)
+        void AddHost(TerminalHost kind, string file, string location)
         {
-            if (executable is not null)
+            if (CheckHost(kind) && !hosts.Any(host => host.Kind == kind) && Candidates(file, location).FirstOrDefault(HostExists) is { } executable)
             {
                 hosts.Add(new RunTerminal(kind, executable));
             }

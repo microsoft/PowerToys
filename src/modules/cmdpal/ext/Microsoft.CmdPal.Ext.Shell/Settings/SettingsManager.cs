@@ -16,6 +16,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     private const string ShellAction = "shell";
     private const string AppDefaultAction = DirectAction;
     private const string Namespace = "shell";
+    private const string SelectionCacheKey = "shell.SelectionCache";
     private const string ExecutablePattern = """^[ \t]*(?i:"(?:[a-z]:\\|%[^%]+%\\)[^"\r\n]+\.exe"|(?:[a-z]:\\|%[^%]+%\\)[^\s"]+\.exe)""";
     private const string FlagsPattern = @"(?:[ \t]+(?!""?\{(?:command|args|shell)\}""?(?:\s|$))\S+)*[ \t]+";
 
@@ -60,6 +61,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         @"\{shell\}\s+\{args\}\s*$",
         Resources.custom_host_error);
 
+    private JsonObject? _selectionCache;
     private RunShellCatalog _installed;
     private IReadOnlyList<RunShell> _shells = Array.Empty<RunShell>();
     private IReadOnlyList<RunTerminal> _hosts = Array.Empty<RunTerminal>();
@@ -117,12 +119,15 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     public override void LoadSettings()
     {
+        _selectionCache = null;
         base.LoadSettings();
         RefreshChoices(_installed);
     }
 
     protected override void LoadAdditionalSettings(JsonObject settings)
     {
+        _selectionCache = settings[SelectionCacheKey] as JsonObject;
+
         // Old selections encoded Terminal and the shell in one number. An explicit host takes precedence.
         var shell = ShellCommandExecution switch
         {
@@ -140,6 +145,56 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
                 _terminalHost.Value = nameof(TerminalHost.Terminal);
             }
         }
+    }
+
+    protected override void SaveAdditionalSettings(JsonObject settings)
+    {
+        var selection = GetSelection();
+        var shell = selection.Shell;
+        var host = selection.Host;
+        var cache = new JsonObject();
+
+        // Custom templates are already persisted. Never copy their arguments or command text.
+        if (shell.Kind is ExecutionShell.PowerShellSeven or ExecutionShell.GitBash or ExecutionShell.Wsl or ExecutionShell.Nushell)
+        {
+            cache["shellId"] = shell.Id;
+            cache["shellPath"] = shell.Executable.Length != 0 ? shell.Executable : selection.ShellPath;
+        }
+
+        if (host.PackageFamily is not null || host.Kind is not (TerminalHost.System or TerminalHost.Custom))
+        {
+            cache["hostId"] = host.Id;
+            cache["hostPath"] = host.Executable ?? selection.HostPath;
+            if (host.PackageFamily is not null)
+            {
+                cache["hostName"] = host.Name;
+            }
+        }
+
+        _selectionCache = cache;
+        if (cache.Count == 0)
+        {
+            settings.Remove(SelectionCacheKey);
+        }
+        else
+        {
+            settings[SelectionCacheKey] = cache;
+        }
+    }
+
+    private string? CachedString(string key)
+    {
+        return _selectionCache?[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    }
+
+    internal RunShellSelection GetSelection()
+    {
+        var settings = GetRunSettings();
+        return new RunShellSelection(
+            settings.Shell,
+            settings.Host,
+            CachedString("shellId") == settings.Shell.Id ? CachedString("shellPath") : null,
+            CachedString("hostId") == settings.Host.Id ? CachedString("hostPath") : null);
     }
 
     public override void SaveSettings()
@@ -218,7 +273,8 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
             else if (selected.StartsWith(RunTerminal.PackagePrefix, StringComparison.Ordinal))
             {
                 var family = selected[RunTerminal.PackagePrefix.Length..];
-                hosts.Add(new RunTerminal(TerminalHost.Custom, null, family, PackageFamily: family));
+                var name = CachedString("hostId") == selected ? CachedString("hostName") : null;
+                hosts.Add(new RunTerminal(TerminalHost.Custom, null, name ?? family, PackageFamily: family));
             }
             else if (selected != nameof(TerminalHost.Custom) && Enum.IsDefined(typeof(TerminalHost), selected))
             {

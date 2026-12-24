@@ -24,6 +24,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
     private readonly RunSettingsPage _settingsPage;
+    private readonly Func<RunShellSelection, CancellationToken, RunShellCatalog>? _verifySelection;
     private readonly Func<CancellationToken, RunShellCatalog> _detectLocal;
     private readonly Func<CancellationToken, Task<RunShellCatalog>> _detectRegistered;
     private readonly TimeSpan _discoveryTimeout;
@@ -33,7 +34,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     internal Task Discovery { get; private set; } = Task.CompletedTask;
 
     public ShellCommandsProvider(IRunHistoryService runHistoryService, ITelemetryService telemetryService)
-        : this(runHistoryService, telemetryService, new SettingsManager(), RunShellCatalog.DetectLocal, RunShellCatalog.DetectRegisteredAsync)
+        : this(runHistoryService, telemetryService, new SettingsManager(), RunShellCatalog.DetectLocal, RunShellCatalog.DetectRegisteredAsync, verifySelection: RunShellCatalog.DetectLocal)
     {
     }
 
@@ -43,8 +44,10 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         SettingsManager settingsManager,
         Func<CancellationToken, RunShellCatalog> detectLocal,
         Func<CancellationToken, Task<RunShellCatalog>> detectRegistered,
-        TimeSpan? discoveryTimeout = null)
+        TimeSpan? discoveryTimeout = null,
+        Func<RunShellSelection, CancellationToken, RunShellCatalog>? verifySelection = null)
     {
+        _verifySelection = verifySelection;
         _detectLocal = detectLocal;
         _detectRegistered = detectRegistered;
         _discoveryTimeout = discoveryTimeout ?? TimeSpan.FromSeconds(30);
@@ -98,13 +101,14 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
             // Neither optional Windows registration nor a stalled file probe should block the other.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(_discoveryTimeout);
-            var local = ProbeAsync(ct => Task.FromResult(_detectLocal(ct)), timeout.Token);
+            var selection = _settingsManager.GetSelection();
+            var local = ProbeAsync(ct => Task.FromResult(DetectLocal(selection, ct)), timeout.Token);
             var registered = ProbeAsync(_detectRegistered, timeout.Token);
             var first = await Task.WhenAny(local, registered).ConfigureAwait(false);
             var published = false;
             if ((!local.IsCompleted || !registered.IsCompleted) && await first.ConfigureAwait(false) is { } available)
             {
-                PublishCatalog(available with { IsPartial = true });
+                PublishCatalog(available with { IsPartial = true }, token);
                 published = true;
             }
 
@@ -113,14 +117,14 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
             if (localResult is not null && registeredResult is not null)
             {
                 var combined = localResult.Merge(registeredResult);
-                PublishCatalog(combined);
+                PublishCatalog(combined, token);
                 state = combined.IsPartial ? RunDiscoveryState.Partial : RunDiscoveryState.Complete;
             }
             else if ((localResult ?? registeredResult) is { } partial)
             {
                 if (!published)
                 {
-                    PublishCatalog(partial with { IsPartial = true });
+                    PublishCatalog(partial with { IsPartial = true }, token);
                 }
 
                 state = RunDiscoveryState.Partial;
@@ -147,6 +151,27 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         }
     }
 
+    private RunShellCatalog DetectLocal(RunShellSelection selection, CancellationToken token)
+    {
+        if (_verifySelection is not null && (selection.Shell.Executable.Length == 0 ||
+            (selection.Host.Kind != TerminalHost.System && selection.Host.Executable is null)))
+        {
+            try
+            {
+                var verified = _verifySelection(selection, token);
+                PublishCatalog(verified with { IsPartial = true }, token);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                // A stale or unreadable cache should never prevent the full scan.
+                CoreLogger.LogDebug($"Run selection check failed ({ex.GetType().Name}).");
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        return _detectLocal(token);
+    }
+
     private static async Task<RunShellCatalog?> ProbeAsync(Func<CancellationToken, Task<RunShellCatalog>> probe, CancellationToken token)
     {
         try
@@ -166,11 +191,11 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         }
     }
 
-    private void PublishCatalog(RunShellCatalog catalog)
+    private void PublishCatalog(RunShellCatalog catalog, CancellationToken cancellationToken)
     {
         lock (_lifetime)
         {
-            if (!_disposed)
+            if (!_disposed && !cancellationToken.IsCancellationRequested)
             {
                 _settingsManager.UpdateCatalog(catalog);
                 ApplySettings();
