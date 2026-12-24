@@ -198,6 +198,56 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    public void ShellActions_UseAppIconsWithoutChangingMenuAndRunAsIcons()
+    {
+        var pwsh = new RunShell(ExecutionShell.PowerShellSeven, @"C:\Program Files\PowerShell\7\pwsh.exe");
+        var gitBash = new RunShell(ExecutionShell.GitBash, @"C:\Tools\Git\bin\bash.exe");
+        var custom = new RunShell(ExecutionShell.Custom, @"D:\Tools\My Shell.exe", "Custom", ["-c"]);
+        var settings = new RunSettings(pwsh, false, false, Terminal, [.. RunShellCatalog.Inbox, pwsh, gitBash, custom]);
+        var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History);
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Assert.AreSame(Icons.RunV2Icon, item.Command?.Icon);
+        AssertAppIcon(actions[0].Command, pwsh.Executable);
+
+        var submenu = actions.Single(action => action.Title == Resources.run_with);
+        Assert.AreSame(Icons.ShellIcon, submenu.Icon);
+
+        // The parent command is the first shell inside the submenu.
+        AssertAppIcon(submenu.Command, Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+        var children = submenu.MoreCommands.OfType<CommandContextItem>().ToArray();
+        AssertAppIcon(children[0].Command, Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
+        AssertAppIcon(children[1].Command, pwsh.Executable);
+        AssertAppIcon(children[2].Command, @"C:\Tools\Git\git-bash.exe", gitBash.Executable);
+        AssertAppIcon(children[3].Command, custom.Executable);
+
+        item.UpdateSettings(settings with { UseShellByDefault = true });
+        AssertAppIcon(item.Command, pwsh.Executable);
+        actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Assert.AreSame(Icons.RunV2Icon, actions[0].Command?.Icon);
+        Assert.AreSame(Icons.AdminIcon, actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command?.Icon);
+        Assert.AreSame(Icons.UserIcon, actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command?.Icon);
+
+        static void AssertAppIcon(ICommand? command, params string[] paths)
+        {
+            Assert.IsTrue(AppIconProtocol.TryParse(command?.Icon?.Light?.Icon, out var candidates, out var jumbo));
+            Assert.IsFalse(jumbo);
+            CollectionAssert.AreEqual(paths, candidates);
+        }
+    }
+
+    [TestMethod]
+    public void ShellActions_KeepGenericIconUntilSelectedShellIsAvailable()
+    {
+        var settings = new RunSettings(new RunShell(ExecutionShell.Nushell, string.Empty), true, false);
+        var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback);
+        Assert.AreSame(Icons.ShellIcon, item.Command?.Icon);
+
+        var shell = new RunShell(ExecutionShell.Nushell, @"C:\Tools\nu.exe");
+        item.UpdateSettings(settings with { SelectedShell = shell });
+        Assert.AreEqual(AppIconProtocol.Create(shell.Executable), item.Command?.Icon?.Light?.Icon);
+    }
+
+    [TestMethod]
     public void RunWith_SubmenuKeepsBothRunAsActionsOnTheParent()
     {
         var settings = new RunSettings(RunShell.CommandPrompt, true, true, AvailableShells: Catalog.Shells);

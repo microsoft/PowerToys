@@ -255,7 +255,7 @@ internal sealed partial class RunCommandLineItem : FileItem
             {
                 ShellRunAsType.Administrator => Icons.AdminIcon,
                 ShellRunAsType.OtherUser => Icons.UserIcon,
-                _ => shell is null ? Icons.RunV2Icon : Icons.ShellIcon,
+                _ => shell is null ? Icons.RunV2Icon : Icons.ForShell(shell),
             };
         }
 
