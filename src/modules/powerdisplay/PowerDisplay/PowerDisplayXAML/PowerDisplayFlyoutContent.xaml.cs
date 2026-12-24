@@ -5,6 +5,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using ManagedCommon;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -23,10 +24,14 @@ public sealed partial class PowerDisplayFlyoutContent : UserControl
 {
     private const double IslandBorderThicknessDip = 2.0;
     private const double DefaultStatusBarHeightDip = 48.0;
+    private const double ScaleChangeEpsilon = 0.001;
 
     private readonly Action _requestHide;
     private readonly Func<bool> _canDismissOnEscape;
     private readonly Func<double> _getAdaptiveSubFlyoutMaxWidthDip;
+
+    private XamlRoot? _subscribedXamlRoot;
+    private double _lastRasterizationScale;
 
     public PowerDisplayFlyoutContent(
         MainViewModel viewModel,
@@ -40,18 +45,69 @@ public sealed partial class PowerDisplayFlyoutContent : UserControl
         _getAdaptiveSubFlyoutMaxWidthDip = getAdaptiveSubFlyoutMaxWidthDip ?? throw new ArgumentNullException(nameof(getAdaptiveSubFlyoutMaxWidthDip));
 
         InitializeComponent();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
         RootGrid.DataContext = ViewModel;
         Bindings.Update();
     }
 
     public event EventHandler? ContentSizeChanged;
 
+    internal event EventHandler? DisplayScaleChanged;
+
     public MainViewModel ViewModel { get; }
+
+    internal WindowId? TryGetHostWindowId()
+    {
+        var windowId = XamlRoot?.ContentIslandEnvironment?.AppWindowId;
+        return windowId is { Value: not 0 } ? windowId : null;
+    }
 
     internal void UpdateMaxHeight(int maxHeightDip)
     {
         double statusBarHeight = StatusBar.ActualHeight > 0 ? StatusBar.ActualHeight : DefaultStatusBarHeightDip;
         MainScrollViewer.MaxHeight = Math.Max(0, maxHeightDip - statusBarHeight - IslandBorderThicknessDip);
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        UpdateXamlRootSubscription(XamlRoot);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        UpdateXamlRootSubscription(null);
+    }
+
+    private void UpdateXamlRootSubscription(XamlRoot? xamlRoot)
+    {
+        if (ReferenceEquals(_subscribedXamlRoot, xamlRoot))
+        {
+            return;
+        }
+
+        if (_subscribedXamlRoot is not null)
+        {
+            _subscribedXamlRoot.Changed -= OnXamlRootChanged;
+        }
+
+        _subscribedXamlRoot = xamlRoot;
+
+        if (_subscribedXamlRoot is not null)
+        {
+            _lastRasterizationScale = _subscribedXamlRoot.RasterizationScale;
+            _subscribedXamlRoot.Changed += OnXamlRootChanged;
+        }
+    }
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        double scale = sender.RasterizationScale;
+        if (Math.Abs(scale - _lastRasterizationScale) > ScaleChangeEpsilon)
+        {
+            _lastRasterizationScale = scale;
+            DisplayScaleChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void MainContainer_SizeChanged(object sender, SizeChangedEventArgs e)

@@ -201,6 +201,10 @@ namespace PowerDisplay
                     Constants.HotkeyUpdatedPowerDisplayEvent(),
                     host => host.ReloadHotkeySettings(),
                     "HotkeyUpdated");
+
+                // Re-read the shortcut once the HotkeyUpdated event handle is open so any
+                // update saved between host construction and listener registration is not lost.
+                _flyoutHost.ReloadHotkeySettings();
                 RegisterViewModelEvent(
                     Constants.PowerDisplaySendSettingsTelemetryEvent(),
                     vm => vm.SendSettingsTelemetry(),

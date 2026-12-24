@@ -23,6 +23,8 @@ namespace PowerDisplay.Helpers
 
         private nint _hwnd;
         private bool _isRegistered;
+        private uint _registeredModifiers;
+        private uint _registeredCode;
         private bool _disposed;
 
         public HotkeyService(SettingsUtils settingsUtils, Action hotkeyAction)
@@ -70,20 +72,36 @@ namespace PowerDisplay.Helpers
         /// </summary>
         public void ReloadSettings()
         {
-            UnregisterHotkey();
-
             var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
             var hotkey = settings?.Properties?.ActivationShortcut;
 
             if (hotkey == null || !hotkey.IsValid())
             {
+                UnregisterHotkey();
                 return;
             }
 
-            RegisterHotkey(hotkey);
+            uint modifiers = BuildModifiers(hotkey);
+            uint code = (uint)hotkey.Code;
+            if (_isRegistered && _registeredModifiers == modifiers && _registeredCode == code)
+            {
+                return;
+            }
+
+            UnregisterHotkey();
+            RegisterHotkey(hotkey, modifiers, code);
         }
 
-        private void RegisterHotkey(HotkeySettings hotkey)
+        private static uint BuildModifiers(HotkeySettings hotkey)
+        {
+            return ModNoRepeat
+                | (hotkey.Win ? ModWin : 0)
+                | (hotkey.Ctrl ? ModControl : 0)
+                | (hotkey.Alt ? ModAlt : 0)
+                | (hotkey.Shift ? ModShift : 0);
+        }
+
+        private void RegisterHotkey(HotkeySettings hotkey, uint modifiers, uint code)
         {
             if (_hwnd == 0)
             {
@@ -91,16 +109,11 @@ namespace PowerDisplay.Helpers
                 return;
             }
 
-            // Build modifiers using bit flags
-            uint modifiers = ModNoRepeat
-                | (hotkey.Win ? ModWin : 0)
-                | (hotkey.Ctrl ? ModControl : 0)
-                | (hotkey.Alt ? ModAlt : 0)
-                | (hotkey.Shift ? ModShift : 0);
-
-            if (RegisterHotKeyNative(_hwnd, HotkeyId, modifiers, (uint)hotkey.Code))
+            if (RegisterHotKeyNative(_hwnd, HotkeyId, modifiers, code))
             {
                 _isRegistered = true;
+                _registeredModifiers = modifiers;
+                _registeredCode = code;
             }
             else
             {
@@ -124,6 +137,8 @@ namespace PowerDisplay.Helpers
             }
 
             _isRegistered = false;
+            _registeredModifiers = 0;
+            _registeredCode = 0;
         }
 
         public void Dispose()

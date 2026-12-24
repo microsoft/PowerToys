@@ -26,7 +26,9 @@ namespace PowerDisplay.Services;
 /// </summary>
 internal sealed partial class PowerDisplayFlyoutHost : IDisposable
 {
+    private const uint WmSettingChange = 0x001A;
     private const uint WmDisplayChange = 0x007E;
+    private const nuint SpiSetWorkArea = 0x002F;
 
     private readonly SettingsUtils _settingsUtils;
     private readonly DispatcherQueue _dispatcherQueue;
@@ -40,7 +42,8 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
     private DisplayArea? _activeDisplayArea;
     private CancellationTokenSource? _cliServerCts;
     private bool _hasInitialized;
-    private bool _displayModeRefreshPending;
+    private bool _displayRefreshPending;
+    private bool _displayModesRefreshNeeded;
     private bool _contentSizeChangedDuringOpening;
     private bool _disposed;
 
@@ -58,31 +61,27 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         _flyout = new PowerDisplayFlyout(_viewModel, HideFlyout, GetAdaptiveSubFlyoutMaxWidthDip);
         _flyout.TransitionStateChanged += OnFlyoutTransitionStateChanged;
         _flyout.ContentSizeChanged += OnFlyoutContentSizeChanged;
+        _flyout.DisplayScaleChanged += OnFlyoutDisplayScaleChanged;
 
         // Register in-process hotkey on the hidden message window (CmdPal pattern).
         var hwnd = messageWindow.GetWindowHandle();
         _hotkeyService = new HotkeyService(_settingsUtils, () => ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.CursorWorkArea));
         _hotkeyService.Initialize(hwnd);
 
-        // Subclass the message window to route WM_HOTKEY and observe WM_DISPLAYCHANGE.
+        // Subclass the message window to route WM_HOTKEY and observe display/work-area changes.
         _messageHook = new WindowMessageHook(messageWindow, (uMsg, wParam, _) =>
         {
             if (uMsg == WmDisplayChange)
             {
                 // WM_DISPLAYCHANGE can arrive re-entrantly while our own ChangeDisplaySettingsEx
                 // call is still inside a ComboBox selection handler, so defer and coalesce re-reads.
-                if (!_displayModeRefreshPending)
-                {
-                    _displayModeRefreshPending = _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                    {
-                        _displayModeRefreshPending = false;
-                        if (!_disposed)
-                        {
-                            _viewModel.RefreshDisplayModes();
-                        }
-                    });
-                }
+                ScheduleDisplayRefresh(refreshDisplayModes: true);
+                return false;
+            }
 
+            if (uMsg == WmSettingChange && wParam == SpiSetWorkArea)
+            {
+                ScheduleDisplayRefresh(refreshDisplayModes: false);
                 return false;
             }
 
@@ -289,11 +288,93 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
             Math.Min(AppConstants.UI.FlyoutContextMenuAdaptiveMaxWidthDip, adaptiveMaxWidthDip));
     }
 
+    private void ScheduleDisplayRefresh(bool refreshDisplayModes)
+    {
+        _displayModesRefreshNeeded |= refreshDisplayModes;
+        if (_displayRefreshPending)
+        {
+            return;
+        }
+
+        _displayRefreshPending = _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            bool shouldRefreshDisplayModes = _displayModesRefreshNeeded;
+            _displayRefreshPending = false;
+            _displayModesRefreshNeeded = false;
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (shouldRefreshDisplayModes)
+            {
+                _viewModel.RefreshDisplayModes();
+            }
+
+            RefreshActiveDisplayMetrics();
+        });
+
+        if (!_displayRefreshPending)
+        {
+            _displayModesRefreshNeeded = false;
+        }
+    }
+
+    private void RefreshActiveDisplayMetrics()
+    {
+        if (!_visibilityState.IsVisibleOrOpening)
+        {
+            return;
+        }
+
+        var displayArea = ResolveActiveDisplayArea();
+        if (displayArea is null)
+        {
+            return;
+        }
+
+        _activeDisplayArea = displayArea;
+        int maxHeightDip = GetAdaptiveMaxHeightDip(displayArea);
+        Logger.LogTrace($"RefreshActiveDisplayMetrics: displayId={displayArea.DisplayId.Value}, workArea={displayArea.WorkArea.Width}x{displayArea.WorkArea.Height}, maxHeightDip={maxHeightDip}");
+        bool maxHeightChanged = _flyout.UpdateAdaptiveMaxHeight(maxHeightDip);
+        if (maxHeightChanged && _flyout.TransitionState == DesktopFlyoutTransitionState.Opening)
+        {
+            _contentSizeChangedDuringOpening = true;
+        }
+    }
+
+    private DisplayArea? ResolveActiveDisplayArea()
+    {
+        if (_flyout.TryGetCurrentDisplayArea() is { } flyoutDisplay)
+        {
+            return flyoutDisplay;
+        }
+
+        if (_activeDisplayArea is { } previousDisplay
+            && DisplayArea.GetFromDisplayId(previousDisplay.DisplayId) is { } refreshedDisplay)
+        {
+            return refreshedDisplay;
+        }
+
+        return FlyoutWindowHelper.TryGetDisplayAreaAtCursor(out var cursorDisplay)
+            ? cursorDisplay
+            : null;
+    }
+
     private void OnFlyoutContentSizeChanged(object? sender, EventArgs e)
     {
         if (!_disposed && _flyout.TransitionState == DesktopFlyoutTransitionState.Opening)
         {
             _contentSizeChangedDuringOpening = true;
+        }
+    }
+
+    private void OnFlyoutDisplayScaleChanged(object? sender, EventArgs e)
+    {
+        if (!_disposed)
+        {
+            ScheduleDisplayRefresh(refreshDisplayModes: false);
         }
     }
 
@@ -371,6 +452,7 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         _viewModel.InitializationCompleted -= OnViewModelInitializationCompleted;
         _flyout.TransitionStateChanged -= OnFlyoutTransitionStateChanged;
         _flyout.ContentSizeChanged -= OnFlyoutContentSizeChanged;
+        _flyout.DisplayScaleChanged -= OnFlyoutDisplayScaleChanged;
 
         _hotkeyService.Dispose();
         _messageHook.Dispose();

@@ -53,6 +53,14 @@ public sealed class PowerDisplayFlyoutState
 
     public bool IsVisibleOrOpening => _state is TransitionState.Opening or TransitionState.Open;
 
+    private bool IsVisibilityRequested =>
+        _state switch
+        {
+            TransitionState.Open => true,
+            TransitionState.Opening => !_explicitHideRequested,
+            _ => _reopenPending,
+        };
+
     public Command RequestShow(TriggerSource triggerSource)
     {
         _lastImplicitCloseTickMs = null;
@@ -103,12 +111,9 @@ public sealed class PowerDisplayFlyoutState
 
     public Command RequestToggle(TriggerSource triggerSource)
     {
-        if (_state is TransitionState.Opening or TransitionState.Open)
-        {
-            return RequestHide();
-        }
-
-        return RequestShow(triggerSource);
+        return IsVisibilityRequested
+            ? RequestHide()
+            : RequestShow(triggerSource);
     }
 
     public TrayPressResult HandleTrayLeftButtonDown(long nowTickMs)
@@ -120,8 +125,16 @@ public sealed class PowerDisplayFlyoutState
 
         if (_state == TransitionState.Closing)
         {
+            if (_explicitHideRequested)
+            {
+                // Close was initiated explicitly (e.g., Escape, hotkey, or an earlier tray press)
+                // rather than by focus loss from this click, so let WM_LBUTTONUP toggle normally.
+                return new TrayPressResult(SuppressLeftButtonUp: false, default);
+            }
+
             // Focus loss already started the close transition before WM_LBUTTONDOWN arrived.
-            // Cancel any queued reopen and suppress the matching WM_LBUTTONUP.
+            // Mark this close as handled so a subsequent click during Closing can queue a reopen,
+            // cancel any queued reopen, and suppress the matching WM_LBUTTONUP.
             _reopenPending = false;
             _reopenGeneration++;
             _explicitHideRequested = true;

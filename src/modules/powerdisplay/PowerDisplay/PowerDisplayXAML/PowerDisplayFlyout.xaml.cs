@@ -4,6 +4,7 @@
 
 using System;
 using DesktopFlyouts;
+using Microsoft.UI.Windowing;
 using PowerDisplay.ViewModels;
 
 namespace PowerDisplay;
@@ -28,15 +29,27 @@ public sealed partial class PowerDisplayFlyout : DesktopFlyout
             () => TransitionState is DesktopFlyoutTransitionState.Opening or DesktopFlyoutTransitionState.Open,
             getAdaptiveSubFlyoutMaxWidthDip);
         _content.ContentSizeChanged += OnContentSizeChanged;
+        _content.DisplayScaleChanged += OnContentDisplayScaleChanged;
         MainIsland.Content = _content;
     }
 
     internal event EventHandler? ContentSizeChanged;
 
-    internal void UpdateAdaptiveMaxHeight(int maxHeightDip)
+    internal event EventHandler? DisplayScaleChanged;
+
+    internal DisplayArea? TryGetCurrentDisplayArea()
     {
-        MaxHeight = maxHeightDip;
+        return _content.TryGetHostWindowId() is { } windowId
+            ? DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Nearest)
+            : null;
+    }
+
+    internal bool UpdateAdaptiveMaxHeight(int maxHeightDip)
+    {
+        bool maxHeightChanged = MaxHeight != maxHeightDip;
         _content.UpdateMaxHeight(maxHeightDip);
+        MaxHeight = maxHeightDip;
+        return maxHeightChanged;
     }
 
     internal void RefreshOpenLayout()
@@ -56,5 +69,10 @@ public sealed partial class PowerDisplayFlyout : DesktopFlyout
     private void OnContentSizeChanged(object? sender, EventArgs e)
     {
         ContentSizeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnContentDisplayScaleChanged(object? sender, EventArgs e)
+    {
+        DisplayScaleChanged?.Invoke(this, EventArgs.Empty);
     }
 }

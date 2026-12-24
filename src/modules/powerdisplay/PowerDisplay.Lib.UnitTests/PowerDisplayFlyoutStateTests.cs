@@ -69,6 +69,21 @@ public sealed class PowerDisplayFlyoutStateTests
     }
 
     [TestMethod]
+    public void RequestToggle_TwiceDuringOpening_CancelsDeferredHide()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        Assert.AreEqual(FlyoutAction.Show, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+
+        Assert.AreEqual(FlyoutAction.Hide, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+        Assert.AreEqual(
+            new Command(FlyoutAction.Show, TriggerSource.TrayIcon),
+            state.RequestToggle(TriggerSource.TrayIcon));
+        Assert.AreEqual(FlyoutAction.Hide, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+    }
+
+    [TestMethod]
     public void RequestShow_DuringOpening_ForwardsShowToCancelDeferredHide()
     {
         var state = new PowerDisplayFlyoutState();
@@ -102,7 +117,7 @@ public sealed class PowerDisplayFlyoutStateTests
     }
 
     [TestMethod]
-    public void RequestToggle_DuringClosing_ReplaysWithLatestTriggerSourceWhenClosed()
+    public void RequestShow_DuringClosing_CoalescesWithLatestTriggerSourceWhenClosed()
     {
         var state = new PowerDisplayFlyoutState();
 
@@ -111,9 +126,9 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
         state.OnTransitionStateChanged(TransitionState.Closing, 300);
 
-        // First queued reopen requests tray anchor, then hotkey supersedes with cursor work area.
-        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
-        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+        // Explicit show requests coalesce and preserve the latest trigger source.
+        Assert.AreEqual(FlyoutAction.None, state.RequestShow(TriggerSource.TrayIcon).Action);
+        Assert.AreEqual(FlyoutAction.None, state.RequestShow(TriggerSource.CursorWorkArea).Action);
 
         var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
         Assert.IsNotNull(generation);
@@ -121,6 +136,82 @@ public sealed class PowerDisplayFlyoutStateTests
         Assert.AreEqual(
             new Command(FlyoutAction.Show, TriggerSource.CursorWorkArea),
             state.ConsumePendingReopen(generation.Value));
+        Assert.AreEqual(FlyoutAction.None, state.ConsumePendingReopen(generation.Value).Action);
+    }
+
+    [TestMethod]
+    public void RequestToggle_OnceDuringClosing_ReplaysWithTriggerSourceWhenClosed()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.CursorWorkArea);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
+        Assert.IsNotNull(generation);
+
+        Assert.AreEqual(
+            new Command(FlyoutAction.Show, TriggerSource.TrayIcon),
+            state.ConsumePendingReopen(generation.Value));
+    }
+
+    [TestMethod]
+    public void RequestToggle_TwiceDuringClosing_CancelsReopenAndStaysClosed()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.TrayIcon);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+
+        // First toggle queues a reopen; second toggle flips requested visibility back to closed.
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+
+        Assert.IsNull(state.OnTransitionStateChanged(TransitionState.Closed, 400));
+    }
+
+    [TestMethod]
+    public void RequestToggle_ThreeTimesDuringClosing_ReplaysWithLatestTriggerSource()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.CursorWorkArea);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
+        Assert.IsNotNull(generation);
+        Assert.AreEqual(
+            new Command(FlyoutAction.Show, TriggerSource.TrayIcon),
+            state.ConsumePendingReopen(generation.Value));
+    }
+
+    [TestMethod]
+    public void RequestToggle_InClosedGapBeforeReplay_CancelsQueuedReopen()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.CursorWorkArea);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+        state.RequestToggle(TriggerSource.TrayIcon);
+
+        var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
+        Assert.IsNotNull(generation);
+
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.CursorWorkArea).Action);
         Assert.AreEqual(FlyoutAction.None, state.ConsumePendingReopen(generation.Value).Action);
     }
 
@@ -192,7 +283,7 @@ public sealed class PowerDisplayFlyoutStateTests
     }
 
     [TestMethod]
-    public void TrayLeftButtonDown_WhileClosingFromFocusLoss_SuppressesButtonUp()
+    public void TrayLeftButtonDown_WhileClosingFromFocusLoss_SuppressesOnlyDismissingClick()
     {
         var state = new PowerDisplayFlyoutState();
 
@@ -201,9 +292,70 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
         state.OnTransitionStateChanged(TransitionState.Closing, 300);
 
-        var result = state.HandleTrayLeftButtonDown(310);
-        Assert.IsTrue(result.SuppressLeftButtonUp);
-        Assert.AreEqual(FlyoutAction.None, result.FlyoutCommand.Action);
+        var dismissPress = state.HandleTrayLeftButtonDown(310);
+        Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, dismissPress.FlyoutCommand.Action);
+
+        // A second tray click while the close animation is still running is a new reopen gesture.
+        var reopenPress = state.HandleTrayLeftButtonDown(350);
+        Assert.IsFalse(reopenPress.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, reopenPress.FlyoutCommand.Action);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
+        Assert.IsNotNull(generation);
+        Assert.AreEqual(
+            new Command(FlyoutAction.Show, TriggerSource.TrayIcon),
+            state.ConsumePendingReopen(generation.Value));
+    }
+
+    [TestMethod]
+    public void TrayLeftButtonDown_WhileClosingFromExplicitHide_AllowsButtonUpToQueueReopen()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.CursorWorkArea);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+
+        // Explicit hide (e.g., Escape) is still animating when the user clicks the tray icon.
+        Assert.AreEqual(FlyoutAction.Hide, state.RequestHide().Action);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+
+        var press = state.HandleTrayLeftButtonDown(320);
+        Assert.IsFalse(press.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, press.FlyoutCommand.Action);
+
+        // Matching WM_LBUTTONUP toggles the flyout and queues a tray-anchored reopen.
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        var generation = state.OnTransitionStateChanged(TransitionState.Closed, 400);
+        Assert.IsNotNull(generation);
+        Assert.AreEqual(
+            new Command(FlyoutAction.Show, TriggerSource.TrayIcon),
+            state.ConsumePendingReopen(generation.Value));
+    }
+
+    [TestMethod]
+    public void TrayLeftButtonDown_SecondClickWhileClosingFromExplicitHide_CancelsQueuedReopen()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.CursorWorkArea);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        Assert.AreEqual(FlyoutAction.Hide, state.RequestHide().Action);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300);
+
+        // First tray click queues reopen.
+        Assert.IsFalse(state.HandleTrayLeftButtonDown(320).SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        // Second tray click during the same Closing transition flips back to closed.
+        Assert.IsFalse(state.HandleTrayLeftButtonDown(350).SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, state.RequestToggle(TriggerSource.TrayIcon).Action);
+
+        Assert.IsNull(state.OnTransitionStateChanged(TransitionState.Closed, 400));
     }
 
     [TestMethod]
