@@ -39,6 +39,8 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
     private readonly WindowMessageHook _messageHook;
 
     private Func<Rectangle?>? _getTrayIconBounds;
+    private Func<Rectangle?>? _getActiveTrayPressBounds;
+    private Rectangle? _pendingTrayDismissBounds;
     private DisplayArea? _activeDisplayArea;
     private CancellationTokenSource? _cliServerCts;
     private bool _hasInitialized;
@@ -93,9 +95,12 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
 
     public MainViewModel ViewModel => _viewModel;
 
-    public void SetTrayIconBoundsProvider(Func<Rectangle?> getTrayIconBounds)
+    public void SetTrayIconProviders(
+        Func<Rectangle?> getTrayIconBounds,
+        Func<Rectangle?> getActiveTrayPressBounds)
     {
         _getTrayIconBounds = getTrayIconBounds;
+        _getActiveTrayPressBounds = getActiveTrayPressBounds;
     }
 
     public void ShowFlyout(PowerDisplayFlyoutState.TriggerSource triggerSource)
@@ -136,7 +141,17 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
             return false;
         }
 
-        var result = _visibilityState.HandleTrayLeftButtonDown(Environment.TickCount64);
+        bool matchesDismissBounds = true;
+        if (_pendingTrayDismissBounds is Rectangle dismissBounds)
+        {
+            _pendingTrayDismissBounds = null;
+            if (_getTrayIconBounds?.Invoke() is Rectangle currentBounds)
+            {
+                matchesDismissBounds = dismissBounds.IntersectsWith(currentBounds);
+            }
+        }
+
+        var result = _visibilityState.HandleTrayLeftButtonDown(Environment.TickCount64, matchesDismissBounds);
         ExecuteCommand(result.FlyoutCommand);
         return result.SuppressLeftButtonUp;
     }
@@ -180,6 +195,16 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
 
         if (command.Action == PowerDisplayFlyoutState.FlyoutAction.Show)
         {
+            _pendingTrayDismissBounds = null;
+
+            if (_flyout.TransitionState == DesktopFlyoutTransitionState.Opening)
+            {
+                // Cancel DesktopFlyout's deferred hide without restarting the opening animation
+                // or overwriting the active display metrics of the in-flight show.
+                _flyout.Show(CreateCursorWorkAreaPosition());
+                return;
+            }
+
             if (!_hasInitialized)
             {
                 Logger.LogWarning("ShowFlyout: ViewModel not fully initialized yet, showing anyway");
@@ -197,6 +222,7 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         }
         else if (command.Action == PowerDisplayFlyoutState.FlyoutAction.Hide)
         {
+            _pendingTrayDismissBounds = null;
             _flyout.Hide();
         }
     }
@@ -386,7 +412,29 @@ internal sealed partial class PowerDisplayFlyoutHost : IDisposable
         }
 
         var transitionState = MapTransitionState(_flyout.TransitionState);
-        var pendingReopenGeneration = _visibilityState.OnTransitionStateChanged(transitionState, Environment.TickCount64);
+        bool dismissedByTrayPress = false;
+        if (transitionState is PowerDisplayFlyoutState.TransitionState.Closing or PowerDisplayFlyoutState.TransitionState.Closed
+            && _visibilityState.IsVisibleOrOpening)
+        {
+            if (_getActiveTrayPressBounds?.Invoke() is Rectangle pressedBounds)
+            {
+                dismissedByTrayPress = true;
+                _pendingTrayDismissBounds = pressedBounds;
+            }
+            else
+            {
+                _pendingTrayDismissBounds = null;
+            }
+        }
+        else if (transitionState is PowerDisplayFlyoutState.TransitionState.Opening or PowerDisplayFlyoutState.TransitionState.Open)
+        {
+            _pendingTrayDismissBounds = null;
+        }
+
+        var pendingReopenGeneration = _visibilityState.OnTransitionStateChanged(
+            transitionState,
+            Environment.TickCount64,
+            dismissedByTrayPress);
 
         switch (transitionState)
         {

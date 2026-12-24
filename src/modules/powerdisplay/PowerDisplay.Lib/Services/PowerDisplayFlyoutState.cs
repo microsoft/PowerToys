@@ -18,7 +18,7 @@ public sealed class PowerDisplayFlyoutState
     private bool _reopenPending;
     private int _reopenGeneration;
     private TriggerSource _pendingTriggerSource;
-    private long? _lastImplicitCloseTickMs;
+    private long? _pendingTrayDismissTickMs;
 
     public enum FlyoutAction
     {
@@ -63,7 +63,7 @@ public sealed class PowerDisplayFlyoutState
 
     public Command RequestShow(TriggerSource triggerSource)
     {
-        _lastImplicitCloseTickMs = null;
+        _pendingTrayDismissTickMs = null;
 
         if (_state == TransitionState.Open)
         {
@@ -93,7 +93,7 @@ public sealed class PowerDisplayFlyoutState
     {
         _reopenPending = false;
         _reopenGeneration++;
-        _lastImplicitCloseTickMs = null;
+        _pendingTrayDismissTickMs = null;
 
         if (_state is TransitionState.Opening or TransitionState.Open)
         {
@@ -116,39 +116,37 @@ public sealed class PowerDisplayFlyoutState
             : RequestShow(triggerSource);
     }
 
-    public TrayPressResult HandleTrayLeftButtonDown(long nowTickMs)
+    public TrayPressResult HandleTrayLeftButtonDown(long nowTickMs, bool matchesDismissBounds = true)
     {
-        if (_state is TransitionState.Opening or TransitionState.Open)
+        if (_state == TransitionState.Open || (_state == TransitionState.Opening && !_explicitHideRequested))
         {
             return new TrayPressResult(SuppressLeftButtonUp: true, RequestHide());
         }
 
-        if (_state == TransitionState.Closing)
+        if (_state == TransitionState.Opening)
         {
-            if (_explicitHideRequested)
-            {
-                // Close was initiated explicitly (e.g., Escape, hotkey, or an earlier tray press)
-                // rather than by focus loss from this click, so let WM_LBUTTONUP toggle normally.
-                return new TrayPressResult(SuppressLeftButtonUp: false, default);
-            }
-
-            // Focus loss already started the close transition before WM_LBUTTONDOWN arrived.
-            // Mark this close as handled so a subsequent click during Closing can queue a reopen,
-            // cancel any queued reopen, and suppress the matching WM_LBUTTONUP.
-            _reopenPending = false;
-            _reopenGeneration++;
-            _explicitHideRequested = true;
-            return new TrayPressResult(SuppressLeftButtonUp: true, default);
+            // A hide is already pending during Opening; let WM_LBUTTONUP flow through
+            // RequestToggle so the click can cancel the pending hide (or queue a reopen).
+            return new TrayPressResult(SuppressLeftButtonUp: false, default);
         }
 
-        if (_lastImplicitCloseTickMs is long closedAt)
+        if (_pendingTrayDismissTickMs is long dismissedAt)
         {
-            long elapsedMs = nowTickMs - closedAt;
-            if (elapsedMs >= 0 && elapsedMs <= ImplicitDismissGracePeriodMs)
+            _pendingTrayDismissTickMs = null;
+
+            long elapsedMs = nowTickMs - dismissedAt;
+            if (matchesDismissBounds && elapsedMs >= 0 && elapsedMs <= ImplicitDismissGracePeriodMs)
             {
-                // When Windows animations are disabled, DesktopFlyout completes its focus-loss
-                // close synchronously before WM_LBUTTONDOWN reaches the tray icon window.
-                _lastImplicitCloseTickMs = null;
+                // This WM_LBUTTONDOWN belongs to the tray press whose focus-loss started
+                // dismissing the flyout. Suppress the paired WM_LBUTTONUP once so releasing
+                // the button does not immediately reopen the flyout.
+                if (_state == TransitionState.Closing)
+                {
+                    _reopenPending = false;
+                    _reopenGeneration++;
+                    _explicitHideRequested = true;
+                }
+
                 return new TrayPressResult(SuppressLeftButtonUp: true, default);
             }
         }
@@ -156,7 +154,10 @@ public sealed class PowerDisplayFlyoutState
         return new TrayPressResult(SuppressLeftButtonUp: false, default);
     }
 
-    public int? OnTransitionStateChanged(TransitionState state, long nowTickMs)
+    public int? OnTransitionStateChanged(
+        TransitionState state,
+        long nowTickMs,
+        bool dismissedByTrayPress = false)
     {
         var previous = _state;
         _state = state;
@@ -166,14 +167,45 @@ public sealed class PowerDisplayFlyoutState
             _reopenPending = false;
             _reopenGeneration++;
             _explicitHideRequested = false;
-            _lastImplicitCloseTickMs = null;
+            _pendingTrayDismissTickMs = null;
+            return null;
+        }
+
+        if (state == TransitionState.Closing)
+        {
+            bool startedByTrayPress =
+                previous is TransitionState.Opening or TransitionState.Open
+                && !_explicitHideRequested
+                && dismissedByTrayPress;
+            _pendingTrayDismissTickMs = startedByTrayPress ? nowTickMs : null;
             return null;
         }
 
         if (state == TransitionState.Closed)
         {
-            bool closedImplicitly = previous != TransitionState.Closed && !_explicitHideRequested && !_reopenPending;
-            _lastImplicitCloseTickMs = closedImplicitly ? nowTickMs : null;
+            if (_explicitHideRequested || _reopenPending)
+            {
+                _pendingTrayDismissTickMs = null;
+            }
+            else if (previous == TransitionState.Closing)
+            {
+                // Keep an unconsumed tray-press dismissal alive across Closing -> Closed
+                // (e.g., when animations are off or the user holds the tray button until
+                // Closing completes before Explorer emits WM_LBUTTONDOWN/WM_LBUTTONUP).
+                if (_pendingTrayDismissTickMs.HasValue)
+                {
+                    _pendingTrayDismissTickMs = nowTickMs;
+                }
+            }
+            else if (previous is TransitionState.Opening or TransitionState.Open)
+            {
+                _pendingTrayDismissTickMs = dismissedByTrayPress ? nowTickMs : null;
+            }
+            else
+            {
+                _pendingTrayDismissTickMs = null;
+            }
+
             _explicitHideRequested = false;
 
             if (_reopenPending)
@@ -191,7 +223,7 @@ public sealed class PowerDisplayFlyoutState
         {
             _reopenPending = false;
             _explicitHideRequested = false;
-            _lastImplicitCloseTickMs = null;
+            _pendingTrayDismissTickMs = null;
             return new Command(FlyoutAction.Show, _pendingTriggerSource);
         }
 

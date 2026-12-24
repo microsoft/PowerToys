@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,7 @@ namespace PowerDisplay
         private WindowEx? _messageWindow;
         private PowerDisplayFlyoutHost? _flyoutHost;
         private TrayIconService? _trayIconService;
+        private List<Action>? _deferredStartupEvents = [];
         private bool _pendingExternalToggle;
         private bool _isExiting;
         private bool _disposed;
@@ -159,27 +161,10 @@ namespace PowerDisplay
                     return;
                 }
 
-                Logger.LogInfo("OnLaunched: Creating PowerDisplayFlyoutHost");
-                _flyoutHost = new PowerDisplayFlyoutHost(_messageWindow, _settingsUtils);
-                Logger.LogInfo("OnLaunched: PowerDisplayFlyoutHost created");
-
-                // Initialize tray icon service
-                Logger.LogTrace("OnLaunched: Initializing TrayIconService");
-                _trayIconService = new TrayIconService(
-                    _settingsUtils,
-                    _flyoutHost.HandleTrayLeftButtonDown,
-                    () => _flyoutHost.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.TrayIcon),
-                    Shutdown,
-                    OpenSettings);
-                _flyoutHost.SetTrayIconBoundsProvider(_trayIconService.TryGetTrayIconBounds);
-                _trayIconService.MouseWheelScrolled +=
-                    notches => _flyoutHost.ViewModel.AdjustBrightnessFromTrayWheel(notches);
-                _trayIconService.CanProcessMouseWheel =
-                    () => _flyoutHost.ViewModel.CanAdjustBrightnessFromTrayWheel;
-                _trayIconService.SetupTrayIcon();
-                Logger.LogTrace("OnLaunched: TrayIconService initialized");
-
-                // Set up Windows Events monitoring (Awake pattern)
+                // Register Windows Events before creating the flyout host and tray icon so every
+                // named event handle is open before any initial settings.json read (shortcut,
+                // tray icon, and flyout UI settings). Callbacks marshal to this UI thread and
+                // defer until both the host and tray icon are initialized.
                 // Note: PowerDisplay.exe should NOT listen to RefreshMonitorsEvent
                 // That event is sent BY PowerDisplay TO Settings UI for one-way notification
                 Logger.LogInfo("OnLaunched: Registering Windows Events for IPC...");
@@ -201,10 +186,6 @@ namespace PowerDisplay
                     Constants.HotkeyUpdatedPowerDisplayEvent(),
                     host => host.ReloadHotkeySettings(),
                     "HotkeyUpdated");
-
-                // Re-read the shortcut once the HotkeyUpdated event handle is open so any
-                // update saved between host construction and listener registration is not lost.
-                _flyoutHost.ReloadHotkeySettings();
                 RegisterViewModelEvent(
                     Constants.PowerDisplaySendSettingsTelemetryEvent(),
                     vm => vm.SendSettingsTelemetry(),
@@ -218,6 +199,30 @@ namespace PowerDisplay
                 RegisterViewModelEvent(PathConstants.LightSwitchLightThemeEventName, vm => vm.ApplyLightSwitchProfile(isLightMode: true), "LightSwitch-Light");
                 RegisterViewModelEvent(PathConstants.LightSwitchDarkThemeEventName, vm => vm.ApplyLightSwitchProfile(isLightMode: false), "LightSwitch-Dark");
                 Logger.LogInfo("OnLaunched: All Windows Events registered");
+
+                Logger.LogInfo("OnLaunched: Creating PowerDisplayFlyoutHost");
+                _flyoutHost = new PowerDisplayFlyoutHost(_messageWindow, _settingsUtils);
+                Logger.LogInfo("OnLaunched: PowerDisplayFlyoutHost created");
+
+                // Initialize tray icon service
+                Logger.LogTrace("OnLaunched: Initializing TrayIconService");
+                _trayIconService = new TrayIconService(
+                    _settingsUtils,
+                    _flyoutHost.HandleTrayLeftButtonDown,
+                    () => _flyoutHost.ToggleFlyout(PowerDisplayFlyoutState.TriggerSource.TrayIcon),
+                    Shutdown,
+                    OpenSettings);
+                _flyoutHost.SetTrayIconProviders(
+                    _trayIconService.TryGetTrayIconBounds,
+                    _trayIconService.TryGetActiveTrayPressBounds);
+                _trayIconService.MouseWheelScrolled +=
+                    notches => _flyoutHost.ViewModel.AdjustBrightnessFromTrayWheel(notches);
+                _trayIconService.CanProcessMouseWheel =
+                    () => _flyoutHost.ViewModel.CanAdjustBrightnessFromTrayWheel;
+                _trayIconService.SetupTrayIcon();
+                Logger.LogTrace("OnLaunched: TrayIconService initialized");
+
+                CompleteStartupAndDrainDeferredEvents();
 
                 // Connect to Named Pipe for IPC with module DLL (if pipe name provided)
                 if (!string.IsNullOrEmpty(_pipeName))
@@ -309,6 +314,27 @@ namespace PowerDisplay
                 CancellationToken.None);
         }
 
+        private void CompleteStartupAndDrainDeferredEvents()
+        {
+            var deferredEvents = _deferredStartupEvents;
+            _deferredStartupEvents = null;
+
+            if (deferredEvents is null || _disposed)
+            {
+                return;
+            }
+
+            foreach (var deferredEvent in deferredEvents)
+            {
+                if (_disposed)
+                {
+                    break;
+                }
+
+                deferredEvent();
+            }
+        }
+
         /// <summary>
         /// Register an event handler that operates on PowerDisplayFlyoutHost directly.
         /// NativeEventWaiter already marshals to the UI thread.
@@ -320,25 +346,37 @@ namespace PowerDisplay
                 eventName,
                 () =>
                 {
-                    Logger.LogInfo($"[EVENT] {logName} host event received from event '{eventName}'");
-                    if (_flyoutHost is PowerDisplayFlyoutHost host)
+                    if (_deferredStartupEvents is not null)
                     {
-                        try
-                        {
-                            action(host);
-                            Logger.LogTrace($"[EVENT] {logName}: Host action completed");
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.LogError($"[EVENT] {logName}: Host action failed: {ex.Message}");
-                        }
+                        Logger.LogTrace($"[EVENT] {logName}: Deferring host event until startup completes");
+                        _deferredStartupEvents.Add(() => InvokeHostEvent(action, logName, eventName));
+                        return;
                     }
-                    else
-                    {
-                        Logger.LogError($"[EVENT] {logName}: _flyoutHost is null");
-                    }
+
+                    InvokeHostEvent(action, logName, eventName);
                 },
                 CancellationToken.None);
+        }
+
+        private void InvokeHostEvent(Action<PowerDisplayFlyoutHost> action, string logName, string eventName)
+        {
+            Logger.LogInfo($"[EVENT] {logName} host event received from event '{eventName}'");
+            if (_flyoutHost is PowerDisplayFlyoutHost host)
+            {
+                try
+                {
+                    action(host);
+                    Logger.LogTrace($"[EVENT] {logName}: Host action completed");
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"[EVENT] {logName}: Host action failed: {ex.Message}");
+                }
+            }
+            else
+            {
+                Logger.LogError($"[EVENT] {logName}: _flyoutHost is null");
+            }
         }
 
         /// <summary>
@@ -351,13 +389,25 @@ namespace PowerDisplay
                 eventName,
                 () =>
                 {
-                    Logger.LogInfo($"[EVENT] {logName} event received");
-                    if (_flyoutHost is PowerDisplayFlyoutHost host)
+                    if (_deferredStartupEvents is not null)
                     {
-                        action(host.ViewModel);
+                        Logger.LogTrace($"[EVENT] {logName}: Deferring ViewModel event until startup completes");
+                        _deferredStartupEvents.Add(() => InvokeViewModelEvent(action, logName));
+                        return;
                     }
+
+                    InvokeViewModelEvent(action, logName);
                 },
                 CancellationToken.None);
+        }
+
+        private void InvokeViewModelEvent(Action<ViewModels.MainViewModel> action, string logName)
+        {
+            Logger.LogInfo($"[EVENT] {logName} event received");
+            if (_flyoutHost is PowerDisplayFlyoutHost host)
+            {
+                action(host.ViewModel);
+            }
         }
 
         /// <summary>
@@ -410,6 +460,7 @@ namespace PowerDisplay
             }
 
             _disposed = true;
+            _deferredStartupEvents = null;
             _trayIconService?.Destroy();
             _trayIconService = null;
             _flyoutHost?.Dispose();

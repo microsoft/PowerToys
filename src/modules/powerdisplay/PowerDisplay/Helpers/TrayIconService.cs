@@ -119,6 +119,23 @@ namespace PowerDisplay.Helpers
                 : null;
         }
 
+        /// <summary>
+        /// Returns the tray icon's screen bounds when the primary mouse button is currently
+        /// held down over the icon (indicating an in-progress click on the PowerDisplay tray icon).
+        /// </summary>
+        internal Rectangle? TryGetActiveTrayPressBounds()
+        {
+            if (!IsPrimaryMouseButtonDown()
+                || !GetCursorPos(out var cursor)
+                || !TryQueryTrayIconBounds(out var bounds)
+                || !bounds.Contains(cursor.X, cursor.Y))
+            {
+                return null;
+            }
+
+            return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        }
+
         public void SetupTrayIcon(bool? showSystemTrayIcon = null)
         {
             var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
@@ -242,6 +259,12 @@ namespace PowerDisplay.Helpers
             {
                 return "unknown";
             }
+        }
+
+        private static bool IsPrimaryMouseButtonDown()
+        {
+            int primaryButtonVk = GetSystemMetrics(SmSwapButton) != 0 ? VkRButton : VkLButton;
+            return (GetAsyncKeyState(primaryButtonVk) & 0x8000) != 0;
         }
 
         /// <summary>
@@ -630,6 +653,12 @@ namespace PowerDisplay.Helpers
         private static partial bool GetCursorPos(out POINT lpPoint);
 
         [LibraryImport("user32.dll")]
+        private static partial short GetAsyncKeyState(int vKey);
+
+        [LibraryImport("user32.dll")]
+        private static partial int GetSystemMetrics(int nIndex);
+
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static partial bool SetForegroundWindow(nint hWnd);
 
@@ -692,5 +721,8 @@ namespace PowerDisplay.Helpers
         }
 
         private const int GwlWndproc = -4;
+        private const int VkLButton = 0x01;
+        private const int VkRButton = 0x02;
+        private const int SmSwapButton = 23;
     }
 }
