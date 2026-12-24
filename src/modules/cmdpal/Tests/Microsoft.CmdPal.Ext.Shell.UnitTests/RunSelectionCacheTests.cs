@@ -151,6 +151,89 @@ public class RunSelectionCacheTests : CommandPaletteUnitTestBase
         Assert.HasCount(1, Detect(pair, _ => false).Hosts);
     }
 
+    [TestMethod]
+    public void Restart_KeepsSelectedSharedAliasWhenPreviewIsDiscovered()
+    {
+        const string shared = @"C:\local\Microsoft\WindowsApps\wt.exe";
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, Detect(null, candidate => candidate == shared));
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        form.SubmitForm("""{"shell.TerminalHost":"TerminalAlias"}""", string.Empty);
+        var reloaded = new SettingsManager(path);
+        reloaded.UpdateCatalog(Detect(reloaded.GetSelection(), candidate => candidate == shared));
+        Assert.AreEqual(shared, reloaded.GetRunSettings().Host.Executable);
+        var full = Detect(null, candidate => candidate is shared or PreviewPath);
+        reloaded.UpdateCatalog(full);
+        Assert.AreEqual(shared, reloaded.GetRunSettings().Host.Executable);
+        Assert.IsFalse(full.VisibleHosts(null).Any(host => host.Executable == shared));
+        Assert.IsTrue(full.VisibleHosts("TerminalAlias").Any(host => host.Executable == shared));
+    }
+
+    [TestMethod]
+    [DataRow("wezterm.exe", "WezTerm", "WezTermAlias")]
+    [DataRow("alacritty.exe", "Alacritty", "AlacrittyAlias")]
+    [DataRow("wt.exe", "TerminalStandalone", "TerminalAlias")]
+    public void Restart_DoesNotReplaceVerifiedStandaloneToolWithWindowsAppsAlias(string file, string id, string aliasId)
+    {
+        const string apps = @"C:\local\Microsoft\WindowsApps";
+        const string directories = apps + ";" + apps + @"\Example.Terminal_123;C:\tools";
+        var standalone = Path.Combine(@"C:\tools", file);
+        var shared = Path.Combine(apps, file);
+        var package = Path.Combine(apps, Family, file);
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, Detect(null, candidate => candidate == standalone));
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        form.SubmitForm($$"""{"shell.TerminalHost":"{{id}}"}""", string.Empty);
+        var reloaded = new SettingsManager(path);
+
+        bool Exists(string candidate)
+        {
+            return candidate == standalone || candidate == shared || candidate == package;
+        }
+
+        reloaded.UpdateCatalog(RunShellCatalog.Detect(directories, @"C:\Programs", @"C:\local", null, false, Exists, reloaded.GetSelection()));
+        Assert.AreEqual(standalone, reloaded.GetRunSettings().Host.Executable);
+        var full = RunShellCatalog.Detect(directories, @"C:\Programs", @"C:\local", null, false, Exists);
+        reloaded.UpdateCatalog(full);
+        Assert.AreEqual(standalone, reloaded.GetRunSettings().Host.Executable);
+        var alias = full.Hosts.Single(host => host.Id == aliasId);
+        Assert.AreEqual(shared, RunShellLauncher.CreateStartInfo(RunShell.CommandPrompt, alias, "echo hello", false)?.FileName);
+
+        reloaded.UpdateCatalog(RunShellCatalog.Detect(directories, @"C:\Programs", @"C:\local", null, false, candidate => candidate == shared || candidate == package));
+        Assert.IsNull(reloaded.GetRunSettings().Host.Executable);
+    }
+
+    [TestMethod]
+    [DataRow("TerminalAlias", @"C:\tools\wt.exe", "TerminalStandalone")]
+    [DataRow("TerminalAlias", PreviewPath, "TerminalPreview")]
+    [DataRow("TerminalAlias", @"C:\local\Microsoft\WindowsApps\Example.Terminal_123\wt.exe", "package:Example.Terminal_123")]
+    [DataRow("WezTerm", PackagePath, "package:Example.Terminal_123")]
+    [DataRow("Alacritty", @"C:\local\Microsoft\WindowsApps\Example.Terminal_123\alacritty.exe", "package:Example.Terminal_123")]
+    [DataRow("WezTerm", @"C:\local\Microsoft\WindowsApps\wezterm.exe", "WezTermAlias")]
+    [DataRow("Alacritty", @"C:\local\Microsoft\WindowsApps\alacritty.exe", "AlacrittyAlias")]
+    public void Restart_MigratesAmbiguousHostIdsUsingSavedCandidate(string id, string executable, string expected)
+    {
+        var path = Path.GetTempFileName();
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["shell.TerminalHost"] = id,
+            ["shell.SelectionCache"] = new { hostId = id, hostPath = executable },
+        }));
+        var manager = new SettingsManager(path);
+        var pair = manager.GetSelection();
+        Assert.AreEqual(expected, pair.Host.Id);
+        Assert.AreEqual(executable, pair.HostPath);
+        manager.UpdateCatalog(RunShellCatalog.Detect(
+            @"C:\local\Microsoft\WindowsApps;C:\tools", @"C:\Programs", @"C:\local", null, false, candidate => candidate == executable, pair));
+        Assert.AreEqual(executable, manager.GetRunSettings().Host.Executable);
+        manager.UpdateCatalog(Detect(null, candidate => candidate != executable && Path.GetFileName(candidate) == Path.GetFileName(executable)));
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual(expected, manager.GetRunSettings().Host.Id);
+    }
+
     private static RunShellCatalog Detect(RunShellSelection? selection, Func<string, bool> exists)
     {
         return RunShellCatalog.Detect(@"C:\tools", @"C:\Programs", @"C:\local", null, false, exists, selection);

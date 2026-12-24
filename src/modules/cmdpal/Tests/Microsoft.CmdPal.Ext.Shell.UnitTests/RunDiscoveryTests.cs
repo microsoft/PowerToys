@@ -52,8 +52,9 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
             path => path is Alias or @"C:\tools\wt.exe" or @"C:\tools\wezterm.exe" or @"C:\tools\alacritty.exe",
             [Example]);
 
-        Assert.HasCount(4, catalog.Hosts);
-        var host = catalog.Hosts.Single(item => item.UsesTerminalArguments);
+        Assert.HasCount(5, catalog.Hosts);
+        var host = catalog.Hosts.Single(item => item.PackageFamily == Family);
+        Assert.IsTrue(catalog.Hosts.Any(item => item.Kind == TerminalHost.TerminalStandalone));
         Assert.AreEqual(Alias, host.Executable);
         Assert.AreEqual("Example Terminal", host.Name);
         Assert.AreEqual("package:" + Family, host.Id);
@@ -75,7 +76,7 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
 
         Assert.HasCount(3, catalog.Hosts);
         Assert.IsTrue(catalog.Hosts.Any(item => item.Id == "package:" + Family));
-        Assert.IsTrue(catalog.Hosts.Any(item => item.Kind == TerminalHost.TerminalAlias));
+        Assert.IsTrue(catalog.Hosts.Any(item => item.Kind == TerminalHost.TerminalStandalone));
     }
 
     [TestMethod]
@@ -111,7 +112,7 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
         const string shared = @"C:\local\Microsoft\WindowsApps\wt.exe";
         const string preview = @"C:\local\Microsoft\WindowsApps\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\wt.exe";
         var catalog = DetectWithRegistrations(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path is preview or shared, []);
-        Assert.HasCount(2, catalog.Hosts);
+        Assert.HasCount(2, catalog.VisibleHosts(null).ToArray());
         Assert.AreEqual(new RunTerminal(TerminalHost.TerminalPreview, preview), catalog.Hosts[1]);
 
         var onlyShared = DetectWithRegistrations(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == shared, []);
@@ -196,18 +197,196 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
-    public void Discovery_SubsequentPartialResultsRecoverChoicesBySavedId()
+    public async Task Discovery_RefreshesEachSourceIndependentlyAcrossPartialAttemptsAsync()
     {
+        const string pwsh = @"C:\Programs\PowerShell\7\pwsh.exe";
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         var manager = new SettingsManager(path);
         manager.Settings.Update("""{"shell.TerminalHost":"package:Example.Terminal_123","shell.ShellCommandExecution":"6"}""");
-        manager.UpdateCatalog(ExampleCatalog() with { IsPartial = true });
-        var local = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == @"C:\Programs\PowerShell\7\pwsh.exe");
-        manager.UpdateCatalog(local with { IsPartial = true });
+        manager.UpdateCatalog(RunShellCatalog.Initial);
+        var local = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, file => file == pwsh);
+        var attempt = 1;
+        using var provider = new ShellCommandsProvider(
+            Mock.Of<IRunHistoryService>(),
+            Mock.Of<ITelemetryService>(),
+            manager,
+            _ => attempt switch
+            {
+                2 => local,
+                3 => RunShellCatalog.Initial,
+                _ => throw new IOException(),
+            },
+            _ => attempt switch
+            {
+                1 => Task.FromResult(ExampleCatalog()),
+                4 => Task.FromResult(RunShellCatalog.Initial),
+                _ => throw new IOException(),
+            });
+
+        await provider.Discovery.WaitAsync(TestTimeout);
         Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
-        Assert.AreEqual(@"C:\Programs\PowerShell\7\pwsh.exe", manager.GetRunSettings().Shell.Executable);
-        manager.UpdateCatalog(local);
+        var page = provider.Settings!.SettingsPage;
+        attempt = 2;
+        _ = page.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual(pwsh, manager.GetRunSettings().Shell.Executable);
+
+        attempt = 3;
+        _ = page.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.AreEqual(string.Empty, manager.GetRunSettings().Shell.Executable);
+        Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
+
+        attempt = 4;
+        _ = page.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
         Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual("package:" + Family, manager.GetRunSettings().Host.Id);
+        Assert.IsFalse(File.Exists(path));
+    }
+
+    [TestMethod]
+    public async Task Discovery_CompleteRegistrationSupersedesVerifiedPackageWhenLocalProbeFailsAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var manager = new SettingsManager(path);
+        manager.Settings.Update("""{"shell.TerminalHost":"package:Example.Terminal_123"}""");
+        manager.UpdateCatalog(RunShellCatalog.Initial);
+        var verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registrations = new TaskCompletionSource<RunShellCatalog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = false;
+        using var provider = new ShellCommandsProvider(
+            Mock.Of<IRunHistoryService>(),
+            Mock.Of<ITelemetryService>(),
+            manager,
+            _ =>
+            {
+                verified.TrySetResult();
+                throw new IOException();
+            },
+            _ => retry ? throw new IOException() : registrations.Task,
+            verifySelection: (_, _) => ExampleCatalog());
+
+        await verified.Task.WaitAsync(TestTimeout);
+        Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
+        registrations.SetResult(RunShellCatalog.Initial);
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual("package:" + Family, manager.GetRunSettings().Host.Id);
+
+        retry = true;
+        _ = provider.Settings!.SettingsPage.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.IsFalse(File.Exists(path));
+    }
+
+    [TestMethod]
+    public async Task Discovery_LocalRefreshRemovesLegacyAliasAfterRegistrationFailureAsync()
+    {
+        const string family = "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe";
+        var preview = new TerminalRegistration("Preview_1", family, "Preview");
+        var previous = RunShellCatalog.FromRegistrations([preview], @"C:\local", _ => true);
+        var manager = new SettingsManager(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        manager.Settings.Update("""{"shell.TerminalHost":"TerminalPreview"}""");
+        var retry = false;
+        using var provider = new ShellCommandsProvider(
+            Mock.Of<IRunHistoryService>(),
+            Mock.Of<ITelemetryService>(),
+            manager,
+            _ => retry ? RunShellCatalog.Initial : throw new IOException(),
+            _ => retry ? throw new IOException() : Task.FromResult(previous));
+
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNotNull(manager.GetRunSettings().Host.Executable);
+        retry = true;
+        _ = provider.Settings!.SettingsPage.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual(TerminalHost.TerminalPreview, manager.GetRunSettings().Host.Kind);
+    }
+
+    [TestMethod]
+    public async Task Discovery_RegistrationRefreshRemovesLegacyAliasAfterLocalFailureAsync()
+    {
+        const string family = "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe";
+        var preview = new TerminalRegistration("Preview_1", family, "Preview");
+        var missing = RunShellCatalog.FromRegistrations([preview], @"C:\local", _ => false);
+        var previous = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path.Contains(family, StringComparison.Ordinal));
+        var manager = new SettingsManager(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        manager.Settings.Update("""{"shell.TerminalHost":"TerminalPreview"}""");
+        var retry = false;
+        using var provider = new ShellCommandsProvider(
+            Mock.Of<IRunHistoryService>(),
+            Mock.Of<ITelemetryService>(),
+            manager,
+            _ => retry ? throw new IOException() : previous,
+            _ => retry ? Task.FromResult(missing) : throw new IOException());
+
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNotNull(manager.GetRunSettings().Host.Executable);
+        retry = true;
+        _ = provider.Settings!.SettingsPage.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual("Preview", manager.Installed.NeedsTemplate.Values.Single());
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Discovery_PartialScanSupersedesVerifiedAliasForCheckedPackageAsync(bool verifyFirst)
+    {
+        var manager = new SettingsManager(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        manager.Settings.Update("""{"shell.TerminalHost":"package:Example.Terminal_123"}""");
+        manager.UpdateCatalog(RunShellCatalog.Initial);
+        var missing = RunShellCatalog.FromRegistrations([Example], @"C:\local", _ => false) with { IsPartial = true };
+        var registration = new TaskCompletionSource<RunShellCatalog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim(verifyFirst);
+        var retry = false;
+        using var provider = new ShellCommandsProvider(
+            Mock.Of<IRunHistoryService>(),
+            Mock.Of<ITelemetryService>(),
+            manager,
+            _ =>
+            {
+                verified.TrySetResult();
+                return RunShellCatalog.Initial;
+            },
+            _ => retry ? Task.FromResult(ExampleCatalog() with { IsPartial = true }) : registration.Task,
+            verifySelection: (_, token) =>
+            {
+                release.Wait(TestTimeout, token);
+                return ExampleCatalog();
+            });
+
+        if (verifyFirst)
+        {
+            await verified.Task.WaitAsync(TestTimeout);
+            Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
+        }
+
+        registration.SetResult(missing);
+        try
+        {
+            Assert.IsTrue(SpinWait.SpinUntil(() => manager.Installed.NeedsTemplate.Count == 1, TestTimeout));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsNull(manager.GetRunSettings().Host.Executable);
+        Assert.AreEqual(Example.DisplayName, manager.Installed.NeedsTemplate.Values.Single());
+
+        retry = true;
+        _ = provider.Settings!.SettingsPage.GetContent();
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
+        Assert.IsEmpty(manager.Installed.NeedsTemplate);
     }
 
     [TestMethod]

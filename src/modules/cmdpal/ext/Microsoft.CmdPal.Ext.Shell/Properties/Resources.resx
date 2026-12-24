@@ -232,6 +232,15 @@
   <data name="host_console" xml:space="preserve">
     <value>Windows Console Host (conhost.exe)</value>
   </data>
+  <data name="host_terminal_standalone" xml:space="preserve">
+    <value>Terminal (standalone)</value>
+  </data>
+  <data name="host_wezterm_alias" xml:space="preserve">
+    <value>WezTerm (app execution alias)</value>
+  </data>
+  <data name="host_alacritty_alias" xml:space="preserve">
+    <value>Alacritty (app execution alias)</value>
+  </data>
   <data name="host_terminal_alias" xml:space="preserve">
     <value>Terminal (wt.exe alias)</value>
   </data>

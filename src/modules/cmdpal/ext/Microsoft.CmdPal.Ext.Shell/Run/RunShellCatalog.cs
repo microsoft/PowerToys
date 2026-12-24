@@ -32,7 +32,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         ("alacritty.exe", TerminalHost.Alacritty),
     ];
 
-    internal string[] NeedsTemplate { get; init; } = [];
+    internal IReadOnlyDictionary<string, string> NeedsTemplate { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     internal bool IsPartial { get; init; }
 
@@ -103,11 +103,15 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         var directories = path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(entry => Environment.ExpandEnvironmentVariables(entry.Trim('"')))
             .Where(IsLocalPath)
-            .Select(Path.TrimEndingDirectorySeparator)
+            .Select(entry => Path.TrimEndingDirectorySeparator(Path.GetFullPath(entry)))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         var windowsApps = Path.Combine(local, "Microsoft", "WindowsApps");
+        var appsPrefix = windowsApps + Path.DirectorySeparatorChar;
+        var standaloneDirectories = directories.Where(dir =>
+            !dir.Equals(windowsApps, StringComparison.OrdinalIgnoreCase) &&
+            !dir.StartsWith(appsPrefix, StringComparison.OrdinalIgnoreCase));
         var shells = new List<RunShell>(Inbox);
         var hosts = new List<RunTerminal> { default };
 
@@ -151,15 +155,19 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             }
         }
 
-        // The shared wt.exe may redirect to any edition. Never use it for the saved stable Terminal ID.
-        if (!hosts.Any(IsTerminalEdition))
+        // Keep shared aliases separate from standalone executables even when WindowsApps
+        // or a package subdirectory occurs first on PATH.
+        AddAlias(TerminalHost.TerminalAlias, "wt.exe");
+        AddStandalone(TerminalHost.TerminalStandalone, "wt.exe");
+        AddStandalone(TerminalHost.WezTerm, "wezterm-gui.exe", Path.Combine(programs, "WezTerm"));
+        AddStandalone(TerminalHost.WezTerm, "wezterm.exe", Path.Combine(programs, "WezTerm"));
+        AddStandalone(TerminalHost.Alacritty, "alacritty.exe", Path.Combine(programs, "Alacritty"));
+        if (directories.Contains(windowsApps, StringComparer.OrdinalIgnoreCase))
         {
-            AddHost(TerminalHost.TerminalAlias, "wt.exe", windowsApps);
+            AddAlias(TerminalHost.WezTermAlias, "wezterm-gui.exe");
+            AddAlias(TerminalHost.WezTermAlias, "wezterm.exe");
+            AddAlias(TerminalHost.AlacrittyAlias, "alacritty.exe");
         }
-
-        AddHost(TerminalHost.WezTerm, "wezterm-gui.exe", Path.Combine(programs, "WezTerm"));
-        AddHost(TerminalHost.WezTerm, "wezterm.exe", Path.Combine(programs, "WezTerm"));
-        AddHost(TerminalHost.Alacritty, "alacritty.exe", Path.Combine(programs, "Alacritty"));
 
         // A cached registration must still have its exact, supported family-specific alias.
         if (selection?.Host.PackageFamily is { } package && selection.HostPath is not null &&
@@ -194,22 +202,28 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             return selection is null || (selection.Host.PackageFamily is null && selection.Host.Kind == kind);
         }
 
-        IEnumerable<string> Candidates(string executable, params string[] locations)
-        {
-            return locations.Where(IsLocalPath).Concat(directories).Select(dir => Path.Combine(dir, executable));
-        }
-
         void AddShell(ExecutionShell kind, string file, params string[] locations)
         {
-            if ((selection is null || selection.Shell.Kind == kind) && Candidates(file, locations).FirstOrDefault(ShellExists) is { } executable)
+            var candidates = locations.Where(IsLocalPath).Concat(directories).Select(dir => Path.Combine(dir, file));
+            if ((selection is null || selection.Shell.Kind == kind) && candidates.FirstOrDefault(ShellExists) is { } executable)
             {
                 shells.Add(new RunShell(kind, executable));
             }
         }
 
-        void AddHost(TerminalHost kind, string file, string location)
+        void AddAlias(TerminalHost kind, string file)
         {
-            if (CheckHost(kind) && !hosts.Any(host => host.Kind == kind) && Candidates(file, location).FirstOrDefault(HostExists) is { } executable)
+            var alias = Path.Combine(windowsApps, file);
+            if (CheckHost(kind) && !hosts.Any(host => host.Kind == kind) && IsLocalPath(alias) && HostExists(alias))
+            {
+                hosts.Add(new RunTerminal(kind, alias));
+            }
+        }
+
+        void AddStandalone(TerminalHost kind, string file, params string[] locations)
+        {
+            var candidates = locations.Where(IsLocalPath).Concat(standaloneDirectories).Select(dir => Path.Combine(dir, file));
+            if (CheckHost(kind) && !hosts.Any(host => host.Kind == kind) && candidates.FirstOrDefault(HostExists) is { } executable)
             {
                 hosts.Add(new RunTerminal(kind, executable));
             }
@@ -220,7 +234,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
     {
         var windowsApps = Path.Combine(local, "Microsoft", "WindowsApps");
         var hosts = new List<RunTerminal> { default };
-        var needsTemplate = new List<string>();
+        var needsTemplate = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var registration in registered)
         {
             var family = registration.FamilyName;
@@ -242,38 +256,103 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
             if (!found)
             {
-                needsTemplate.Add(registration.DisplayName);
+                var id = legacy.Family is null ? RunTerminal.PackagePrefix + family : legacy.Kind.ToString();
+                needsTemplate[id] = registration.DisplayName;
             }
         }
 
-        return new RunShellCatalog(Inbox, hosts) { NeedsTemplate = needsTemplate.ToArray() };
+        return new RunShellCatalog(Inbox, hosts) { NeedsTemplate = needsTemplate };
+    }
+
+    internal RunShellCatalog LocalChoices()
+    {
+        return new RunShellCatalog(Shells, Hosts.Where(host => host.PackageFamily is null).ToArray());
+    }
+
+    internal RunShellCatalog RegisteredChoices()
+    {
+        return new RunShellCatalog(Inbox, Hosts.Where(host => host.PackageFamily is not null).ToArray()) { NeedsTemplate = NeedsTemplate };
+    }
+
+    private bool CoversHost(string id)
+    {
+        return NeedsTemplate.ContainsKey(id) || Hosts.Any(host => string.Equals(host.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
     internal RunShellCatalog Merge(RunShellCatalog other)
     {
         // Registered and standalone apps can share a launch protocol but have distinct saved IDs.
-        var hasEdition = Hosts.Any(IsTerminalEdition) || other.Hosts.Any(IsTerminalEdition);
-        var hosts = Hosts.Concat(other.Hosts)
-            .Where(item => !hasEdition || item.Kind != TerminalHost.TerminalAlias)
+        var hosts = Hosts.Concat(other.Hosts.Where(host => !NeedsTemplate.ContainsKey(host.Id)))
             .DistinctBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         return new RunShellCatalog(Shells.Concat(other.Shells).DistinctBy(item => item.Id).ToArray(), hosts)
         {
-            NeedsTemplate = NeedsTemplate.Union(other.NeedsTemplate, StringComparer.OrdinalIgnoreCase).ToArray(),
+            NeedsTemplate = NeedsTemplate.Concat(other.NeedsTemplate.Where(entry => !CoversHost(entry.Key)))
+                .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase),
             IsPartial = IsPartial || other.IsPartial,
         };
     }
 
-    private static bool IsTerminalEdition(RunTerminal host)
+    internal IEnumerable<RunTerminal> VisibleHosts(string? selectedId)
     {
-        return host.Kind is TerminalHost.Terminal or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary;
+        // Hide redundant shared aliases only in the picker. A saved alias must keep working
+        // if a new edition is installed or its package registration arrives later.
+        var kinds = Hosts.Select(host => host.Kind).ToHashSet();
+        foreach (var host in Hosts)
+        {
+            var redundant = host.Kind switch
+            {
+                TerminalHost.TerminalAlias => kinds.Contains(TerminalHost.Terminal) || kinds.Contains(TerminalHost.TerminalPreview) ||
+                    kinds.Contains(TerminalHost.TerminalCanary) || kinds.Contains(TerminalHost.TerminalStandalone),
+                TerminalHost.WezTermAlias => kinds.Contains(TerminalHost.WezTerm),
+                TerminalHost.AlacrittyAlias => kinds.Contains(TerminalHost.Alacritty),
+                _ => false,
+            };
+            if (!redundant || host.Id == selectedId)
+            {
+                yield return host;
+            }
+        }
     }
 
     private static string? PackageAlias(string windowsApps, string family, string alias, Func<string, bool> exists)
     {
         var executable = Path.Combine(windowsApps, family, alias);
         return IsLocalPath(executable) && exists(executable) ? executable : null;
+    }
+
+    internal static string MigrateHostId(string id, string path)
+    {
+        // Old PATH searches could select a shared alias, a package's own alias or a standalone tool.
+        if (id is not (nameof(TerminalHost.TerminalAlias) or nameof(TerminalHost.WezTerm) or nameof(TerminalHost.Alacritty)))
+        {
+            return id;
+        }
+
+        const string apps = @"\Microsoft\WindowsApps";
+        var directory = Path.GetDirectoryName(path);
+        if (directory?.EndsWith(apps, StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return id switch
+            {
+                nameof(TerminalHost.WezTerm) => nameof(TerminalHost.WezTermAlias),
+                nameof(TerminalHost.Alacritty) => nameof(TerminalHost.AlacrittyAlias),
+                _ => id,
+            };
+        }
+
+        if (Path.GetDirectoryName(directory)?.EndsWith(apps, StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var family = Path.GetFileName(directory);
+            var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(entry.Alias, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+            return legacy.Family is null ? RunTerminal.PackagePrefix + family : legacy.Kind.ToString();
+        }
+
+        return id == nameof(TerminalHost.TerminalAlias) && path.EndsWith(@"\wt.exe", StringComparison.OrdinalIgnoreCase)
+            ? nameof(TerminalHost.TerminalStandalone)
+            : id;
     }
 
     internal static RunShell? ParseShell(string name, string template)

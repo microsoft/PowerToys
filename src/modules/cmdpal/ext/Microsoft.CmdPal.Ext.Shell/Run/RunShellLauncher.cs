@@ -39,8 +39,8 @@ internal static class RunShellLauncher
 
             // Terminal splits commands on semicolons even inside quoted arguments.
             _ when host.UsesTerminalArguments => [EscapeSeparator(shell.Executable), .. args.Select(EscapeSeparator)],
-            TerminalHost.WezTerm => ["start", "--always-new-process", "--", shell.Executable, .. args],
-            TerminalHost.Alacritty => ["-e", shell.Executable, .. args],
+            TerminalHost.WezTerm or TerminalHost.WezTermAlias => ["start", "--always-new-process", "--", shell.Executable, .. args],
+            TerminalHost.Alacritty or TerminalHost.AlacrittyAlias => ["-e", shell.Executable, .. args],
             TerminalHost.Custom => [.. host.Arguments!, shell.Executable, .. args],
             _ => throw new ArgumentOutOfRangeException(nameof(host)),
         };

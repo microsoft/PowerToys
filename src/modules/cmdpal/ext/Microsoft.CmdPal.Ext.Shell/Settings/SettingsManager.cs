@@ -62,9 +62,10 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Resources.custom_host_error);
 
     private JsonObject? _selectionCache;
-    private RunShellCatalog _installed;
     private IReadOnlyList<RunShell> _shells = Array.Empty<RunShell>();
     private IReadOnlyList<RunTerminal> _hosts = Array.Empty<RunTerminal>();
+
+    internal RunShellCatalog Installed { get; private set; }
 
     private string DefaultAction => _defaultAction.Value is DirectAction or ShellAction ? _defaultAction.Value : AppDefaultAction;
 
@@ -86,7 +87,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     internal SettingsManager(string filePath, RunShellCatalog? installed = null)
     {
         FilePath = filePath;
-        _installed = installed ?? RunShellCatalog.Initial;
+        Installed = installed ?? RunShellCatalog.Initial;
         _shellCommandExecution = new ChoiceSetSetting(
             Namespaced(nameof(ShellCommandExecution)),
             Resources.shell_command_execution,
@@ -121,12 +122,18 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     {
         _selectionCache = null;
         base.LoadSettings();
-        RefreshChoices(_installed);
+        RefreshChoices(Installed);
     }
 
     protected override void LoadAdditionalSettings(JsonObject settings)
     {
         _selectionCache = settings[SelectionCacheKey] as JsonObject;
+
+        if (_selectionCache is not null && _terminalHost.Value is { } id && CachedString("hostId") == id && CachedString("hostPath") is { } path)
+        {
+            _terminalHost.Value = RunShellCatalog.MigrateHostId(id, path);
+            _selectionCache["hostId"] = _terminalHost.Value;
+        }
 
         // Old selections encoded Terminal and the shell in one number. An explicit host takes precedence.
         var shell = ShellCommandExecution switch
@@ -199,7 +206,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     public override void SaveSettings()
     {
-        RefreshChoices(_installed);
+        RefreshChoices(Installed);
         base.SaveSettings();
     }
 
@@ -213,24 +220,18 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     internal void UpdateCatalog(RunShellCatalog catalog)
     {
-        // A retry can recover some hosts or shells even if one of the probes still fails.
-        if (catalog.IsPartial)
-        {
-            catalog = catalog.Merge(_installed);
-        }
-
         RefreshChoices(catalog);
-        _installed = catalog;
+        Installed = catalog;
     }
 
     private void RefreshChoices(RunShellCatalog catalog)
     {
-        _customHosts.Description = catalog.NeedsTemplate.Length == 0
+        _customHosts.Description = catalog.NeedsTemplate.Count == 0
             ? Resources.custom_hosts_description
-            : Resources.custom_hosts_description + " " + string.Format(System.Globalization.CultureInfo.CurrentCulture, TemplateHintFormat, string.Join(", ", catalog.NeedsTemplate));
+            : Resources.custom_hosts_description + " " + string.Format(System.Globalization.CultureInfo.CurrentCulture, TemplateHintFormat, string.Join(", ", catalog.NeedsTemplate.Values.Distinct(StringComparer.OrdinalIgnoreCase)));
 
         var shells = new List<RunShell>(catalog.Shells);
-        var hosts = new List<RunTerminal>(catalog.Hosts);
+        var hosts = catalog.VisibleHosts(_terminalHost.Value).ToList();
         foreach (var (name, value) in _customShells.Value ?? [])
         {
             if (RunShellCatalog.ParseShell(name, value) is { } shell && !shells.Any(item => item.Id == shell.Id))

@@ -74,9 +74,10 @@ public class RunShellTests : CommandPaletteUnitTestBase
         const string shared = @"C:\local\Microsoft\WindowsApps\wt.exe";
         const string preview = @"C:\local\Microsoft\WindowsApps\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\wt.exe";
         var catalog = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path is shared or preview);
-        Assert.HasCount(2, catalog.Hosts);
-        Assert.AreEqual(TerminalHost.System, catalog.Hosts[0].Kind);
-        Assert.AreEqual(new RunTerminal(TerminalHost.TerminalPreview, preview), catalog.Hosts[1]);
+        var choices = catalog.VisibleHosts(null).ToArray();
+        Assert.HasCount(2, choices);
+        Assert.AreEqual(TerminalHost.System, choices[0].Kind);
+        Assert.AreEqual(new RunTerminal(TerminalHost.TerminalPreview, preview), choices[1]);
     }
 
     [TestMethod]
@@ -94,7 +95,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
             null,
             false,
             path => Path.GetFileName(path) is "wt.exe" or "wtai.exe");
-        Assert.HasCount(5, catalog.Hosts);
+        Assert.HasCount(5, catalog.VisibleHosts(null).ToArray());
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         using var cleanup = new ScopeExit(() => File.Delete(path));
         var manager = new SettingsManager(path, catalog);

@@ -62,11 +62,14 @@ internal enum TerminalHost
     ConsoleHost,
     Terminal,
     TerminalAlias,
+    TerminalStandalone,
     TerminalPreview,
     TerminalCanary,
     IntelligentTerminal,
     WezTerm,
+    WezTermAlias,
     Alacritty,
+    AlacrittyAlias,
     Custom,
 }
 
@@ -82,7 +85,7 @@ internal readonly record struct RunTerminal(
     internal string Id => PackageFamily is not null ? PackagePrefix + PackageFamily :
         Kind == TerminalHost.Custom ? RunShell.CustomPrefix + DisplayName : Kind.ToString();
 
-    internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalAlias or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
+    internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalAlias or TerminalHost.TerminalStandalone or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
 
     internal string Name => DisplayName ?? Kind switch
     {
@@ -90,11 +93,14 @@ internal readonly record struct RunTerminal(
         TerminalHost.ConsoleHost => Resources.host_console,
         TerminalHost.Terminal => Resources.host_terminal,
         TerminalHost.TerminalAlias => Resources.host_terminal_alias,
+        TerminalHost.TerminalStandalone => Resources.host_terminal_standalone,
         TerminalHost.TerminalPreview => Resources.host_terminal_preview,
         TerminalHost.TerminalCanary => Resources.host_terminal_canary,
         TerminalHost.IntelligentTerminal => Resources.host_intelligent_terminal,
         TerminalHost.WezTerm => Resources.host_wezterm,
+        TerminalHost.WezTermAlias => Resources.host_wezterm_alias,
         TerminalHost.Alacritty => Resources.host_alacritty,
+        TerminalHost.AlacrittyAlias => Resources.host_alacritty_alias,
         _ => Resources.host_system,
     };
 }

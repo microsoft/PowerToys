@@ -29,6 +29,9 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     private readonly Func<CancellationToken, Task<RunShellCatalog>> _detectRegistered;
     private readonly TimeSpan _discoveryTimeout;
 
+    private RunShellCatalog _provisional = RunShellCatalog.Initial;
+    private RunShellCatalog? _local;
+    private RunShellCatalog? _registered;
     private bool _disposed;
 
     internal Task Discovery { get; private set; } = Task.CompletedTask;
@@ -88,12 +91,13 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
                 return;
             }
 
+            var startup = _settingsPage.State == RunDiscoveryState.Idle;
             _settingsPage.SetState(RunDiscoveryState.Searching);
-            Discovery = DiscoverAsync(_stop.Token);
+            Discovery = DiscoverAsync(startup, _stop.Token);
         }
     }
 
-    private async Task DiscoverAsync(CancellationToken token)
+    private async Task DiscoverAsync(bool startup, CancellationToken token)
     {
         var state = RunDiscoveryState.Failed;
         try
@@ -101,38 +105,27 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
             // Neither optional Windows registration nor a stalled file probe should block the other.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(_discoveryTimeout);
-            var selection = _settingsManager.GetSelection();
-            var local = ProbeAsync(ct => Task.FromResult(DetectLocal(selection, ct)), timeout.Token);
-            var registered = ProbeAsync(_detectRegistered, timeout.Token);
-            var first = await Task.WhenAny(local, registered).ConfigureAwait(false);
-            var published = false;
-            if ((!local.IsCompleted || !registered.IsCompleted) && await first.ConfigureAwait(false) is { } available)
-            {
-                PublishCatalog(available with { IsPartial = true }, token);
-                published = true;
-            }
 
-            var localResult = await local.ConfigureAwait(false);
-            var registeredResult = await registered.ConfigureAwait(false);
-            if (localResult is not null && registeredResult is not null)
-            {
-                var combined = localResult.Merge(registeredResult);
-                PublishCatalog(combined, token);
-                state = combined.IsPartial ? RunDiscoveryState.Partial : RunDiscoveryState.Complete;
-            }
-            else if ((localResult ?? registeredResult) is { } partial)
-            {
-                if (!published)
-                {
-                    PublishCatalog(partial with { IsPartial = true }, token);
-                }
-
-                state = RunDiscoveryState.Partial;
-            }
-
+            // Only startup needs the saved hint. Retries start from the last published results,
+            // so they cannot restore a package that a previous scan ruled out.
+            _provisional = _settingsManager.Installed;
+            _local = null;
+            _registered = null;
+            var selection = startup ? _settingsManager.GetSelection() : null;
+            var local = ProbeAsync(ct => Task.FromResult(DetectLocal(selection, ct)), registered: false, timeout.Token);
+            var registered = ProbeAsync(_detectRegistered, registered: true, timeout.Token);
+            var results = await Task.WhenAll(local, registered).ConfigureAwait(false);
             if (timeout.IsCancellationRequested)
             {
                 state = RunDiscoveryState.TimedOut;
+            }
+            else if (results.All(result => result is { IsPartial: false }))
+            {
+                state = RunDiscoveryState.Complete;
+            }
+            else if (results.Any(result => result is not null))
+            {
+                state = RunDiscoveryState.Partial;
             }
         }
         catch (Exception ex)
@@ -151,15 +144,22 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         }
     }
 
-    private RunShellCatalog DetectLocal(RunShellSelection selection, CancellationToken token)
+    private RunShellCatalog DetectLocal(RunShellSelection? selection, CancellationToken token)
     {
-        if (_verifySelection is not null && (selection.Shell.Executable.Length == 0 ||
+        if (selection is not null && _verifySelection is not null && (selection.Shell.Executable.Length == 0 ||
             (selection.Host.Kind != TerminalHost.System && selection.Host.Executable is null)))
         {
             try
             {
                 var verified = _verifySelection(selection, token);
-                PublishCatalog(verified with { IsPartial = true }, token);
+                lock (_lifetime)
+                {
+                    if (!_disposed && !token.IsCancellationRequested)
+                    {
+                        _provisional = verified.Merge(_provisional);
+                        PublishCatalog();
+                    }
+                }
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -172,13 +172,32 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         return _detectLocal(token);
     }
 
-    private static async Task<RunShellCatalog?> ProbeAsync(Func<CancellationToken, Task<RunShellCatalog>> probe, CancellationToken token)
+    private async Task<RunShellCatalog?> ProbeAsync(Func<CancellationToken, Task<RunShellCatalog>> probe, bool registered, CancellationToken token)
     {
         try
         {
             // Stop waiting even when the underlying API ignores cancellation.
             var result = await Task.Run(() => probe(token), token).WaitAsync(token).ConfigureAwait(false);
-            return token.IsCancellationRequested ? null : result;
+            lock (_lifetime)
+            {
+                if (_disposed || token.IsCancellationRequested)
+                {
+                    return null;
+                }
+
+                if (registered)
+                {
+                    _registered = result;
+                }
+                else
+                {
+                    _local = result;
+                }
+
+                PublishCatalog();
+            }
+
+            return result;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -191,16 +210,24 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         }
     }
 
-    private void PublishCatalog(RunShellCatalog catalog, CancellationToken cancellationToken)
+    private void PublishCatalog()
     {
-        lock (_lifetime)
+        // A successful scan replaces its own source. Partial results replace only the
+        // families they checked, even if the cached alias finishes verification later.
+        var registered = _registered switch
         {
-            if (!_disposed && !cancellationToken.IsCancellationRequested)
-            {
-                _settingsManager.UpdateCatalog(catalog);
-                ApplySettings();
-            }
-        }
+            null => _provisional.RegisteredChoices(),
+            { IsPartial: true } => _registered.Merge(_provisional.RegisteredChoices()),
+            _ => _registered,
+        };
+
+        // Both probes check legacy Terminal editions. Prefer fresh registration data to
+        // previous aliases until the full local probe can report them authoritatively.
+        var catalog = _local is { IsPartial: false }
+            ? _local.Merge(registered.RegisteredChoices())
+            : (_local ?? RunShellCatalog.Initial).Merge(registered).Merge(_provisional.LocalChoices());
+        _settingsManager.UpdateCatalog(catalog);
+        ApplySettings();
     }
 
     private void OnSettingsChanged(object sender, Settings args)

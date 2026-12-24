@@ -466,6 +466,33 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Alacritty (app execution alias).
+        /// </summary>
+        public static string host_alacritty_alias {
+            get {
+                return ResourceManager.GetString("host_alacritty_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal (standalone).
+        /// </summary>
+        public static string host_terminal_standalone {
+            get {
+                return ResourceManager.GetString("host_terminal_standalone", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to WezTerm (app execution alias).
+        /// </summary>
+        public static string host_wezterm_alias {
+            get {
+                return ResourceManager.GetString("host_wezterm_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Terminal (wt.exe alias).
         /// </summary>
         public static string host_terminal_alias {
