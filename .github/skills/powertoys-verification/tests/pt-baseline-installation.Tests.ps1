@@ -630,6 +630,8 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
             $resOk.Target.Mode | Should Be 'AfterOnly'
             $script:afterOnlyRestored | Should Be $true
             $resOk.Recovery.Restored | Should Be $true
+            $resOk.Recovery.TargetRuntime.ProcessId | Should Be 1
+            $resOk.Recovery.TargetCompleted | Should Be $true
             $script:currentInstall.Version | Should Be '0.104.3561.0'
         }
         finally {
@@ -786,25 +788,113 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
         }
     }
 
-    It 'rechecks live PasswordVault before uninstall and refuses credentials added after PreserveState' {
-        $origCred = [pscustomobject]@{ Resource = 'https://platform.openai.com/api-keys'; UserName = 'PowerToys_AdvancedPaste_OpenAI' }
-        $newCred  = [pscustomobject]@{ Resource = 'https://api.mistral.ai/v1'; UserName = 'PowerToys_AdvancedPaste_Mistral' }
-        $origSnap = Get-PtBaselineUninstallAtRiskCredentials -VaultReader { @($origCred) }
-        $session = [pscustomobject]@{
-            AtRiskCredentials = $origSnap
-            CredentialPreservationAuthorized = $true
-        }
-        # Original covered credential passes
-        $liveOk = Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred) } -Context 'test uninstall'
-        $liveOk.Count | Should Be 1
-
-        # Credential added mid-run after PreserveState is rejected even when -AllowCredentialPreservation was granted
-        $caught = $null
+    It 'rechecks live PasswordVault before uninstall and refuses credentials added or rotated after PreserveState' {
+        $origCred = [pscustomobject]@{ Resource = 'https://platform.openai.com/api-keys'; UserName = 'PowerToys_AdvancedPaste_OpenAI'; Password = 'sk-original-secret-value' }
+        $rotatedCred = [pscustomobject]@{ Resource = 'https://platform.openai.com/api-keys'; UserName = 'PowerToys_AdvancedPaste_OpenAI'; Password = 'sk-rotated-secret-value' }
+        $newCred  = [pscustomobject]@{ Resource = 'https://api.mistral.ai/v1'; UserName = 'PowerToys_AdvancedPaste_Mistral'; Password = 'sk-new-secret-value' }
+        $stateDir = Join-Path $env:TEMP ('pt-vault-witness-test-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+        New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
         try {
-            Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred, $newCred) } -Context 'test uninstall' | Out-Null
-        } catch { $caught = $_ }
-        ($null -ne $caught) | Should Be $true
-        $caught.Exception.Message | Should Match 'not covered by the preservation receipt'
+            $origSnap = Get-PtBaselineUninstallAtRiskCredentials -VaultReader { @($origCred) }
+            $session = [pscustomobject]@{
+                AtRiskCredentials = $origSnap
+                CredentialPreservationAuthorized = $true
+            }
+            Save-PtBaselineVaultWitness -Session $session -StateDirectory $stateDir -VaultReader { @($origCred) }
+            # Verify no plaintext secret is stored on disk in the witness file
+            ([IO.File]::ReadAllText($session.VaultWitnessPath) -match 'sk-original-secret-value') | Should Be $false
+
+            # Unchanged covered credential passes
+            $liveOk = Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred) } -Context 'test uninstall'
+            $liveOk.Count | Should Be 1
+
+            # Credential added mid-run after PreserveState is rejected even when -AllowCredentialPreservation was granted
+            $caughtNew = $null
+            try {
+                Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred, $newCred) } -Context 'test uninstall' | Out-Null
+            } catch { $caughtNew = $_ }
+            ($null -ne $caughtNew) | Should Be $true
+            $caughtNew.Exception.Message | Should Match 'not covered by the preservation receipt'
+
+            # Secret rotated in place (same Resource + UserName, different Password) is rejected before uninstall
+            $caughtRot = $null
+            try {
+                Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($rotatedCred) } -Context 'test uninstall' | Out-Null
+            } catch { $caughtRot = $_ }
+            ($null -ne $caughtRot) | Should Be $true
+            $caughtRot.Exception.Message | Should Match 'changed or rotated after PreserveState'
+        }
+        finally {
+            Remove-Item -LiteralPath $stateDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'continues safely to Target upgrade when Baseline installs cleanly but Baseline Runner startup fails' {
+        $script:currentInstall = New-MockInstallation -Version '0.103.3551.0'
+        $script:startCalls = 0
+        $recoveryDir = Join-Path $env:LOCALAPPDATA ('PowerToys-Verification-Test-' + [guid]::NewGuid().ToString('N'))
+
+        Mock Get-PtBaselineInstallation { $script:currentInstall }
+        Mock Get-PtBaselineBootState { [pscustomobject]@{ Boot = '2026-12-24T00:00:00.0000000Z'; RebootPending = $false } }
+        Mock Assert-PtBaselineQuiescent { }
+        Mock Assert-PtBaselineInstaller { }
+        Mock Assert-PtBaselineRollbackMaterial { }
+        Mock Save-PtBaselineInstaller {
+            param($Selection, $Directory)
+            [void][IO.Directory]::CreateDirectory($Directory)
+            $p = Join-Path $Directory $Selection.AssetName
+            [IO.File]::WriteAllText($p, $Selection.Version)
+            [pscustomobject]@{ Path = $p; Selection = $Selection; Sha256 = $Selection.Digest.Substring(7) }
+        }
+        Mock Invoke-PtBaselineInstaller {
+            param($Session, $Artifact, $Operation)
+            $Session.InstallationTouched = $true
+            $Session.Installer = [pscustomobject]@{ Operation = $Operation; Path = $Artifact.Path; ProcessId = 42; StartTimeUtc = '2026-12-24T00:01:00Z'; Completed = $true; LaunchFailed = $false; ExitCode = 0 }
+            $script:currentInstall = New-MockInstallation -Version $Artifact.Selection.Version
+            Save-PtBaselineSession $Session 'InstallerCompleted'
+        }
+        Mock Confirm-PtBaselineRuntime {
+            param($Installation, $ProcessId)
+            [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = '2026-12-24T00:02:00Z'; Binary = $Installation }
+        }
+
+        $baseline = New-MockSelection -Version '0.103.3551.0' -SourceKind 'GitHubRelease'
+        $target = New-MockSelection -Version '0.104.3561.0' -SourceKind 'LocalValidatedInstaller' -LocalSourcePath 'C:\assets\PowerToysUserSetup-0.104.3561.0-x64.exe'
+
+        try {
+            $res = Invoke-PtReleaseComparison `
+                -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction KeepTarget } `
+                -Directory $recoveryDir `
+                -PreserveState {
+                    param($dir)
+                    $r = Join-Path $dir 'orig.json'
+                    '{"ok":true}' | Set-Content -LiteralPath $r
+                    $r
+                } `
+                -Quiesce { } `
+                -StartRuntime {
+                    $script:startCalls++
+                    if ($script:startCalls -eq 1) { throw 'baseline runner crashed on startup' }
+                    2222
+                } `
+                -CaptureBaseline { throw 'Should not run CaptureBaseline when Baseline startup failed' } `
+                -CaptureTarget { [pscustomobject]@{ Verified = 1 } } `
+                -RestoreState { } `
+                -VerifyState { $true } `
+                -VaultReader { @() } `
+                -AllowInstall
+
+            $res.BaselineStatus | Should Be 'Unavailable'
+            $res.BaselineError | Should Match 'baseline runner crashed on startup'
+            $res.TargetTransitioned | Should Be $true
+            $res.TargetExecuted | Should Be $true
+            $res.TargetError | Should BeNullOrEmpty
+            $res.FinalInstallation | Should Be 'Target'
+            $res.Recovery.Restored | Should Be $true
+        }
+        finally {
+            Remove-Item -LiteralPath $recoveryDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
