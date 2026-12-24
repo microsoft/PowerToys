@@ -116,7 +116,11 @@ coverage even when its item list is filtered.
 Group assertions sharing setup/actions into a logical flow. Preserve every assertion ID
 and independent outcome; do not impose one clip per assertion or a fixed assertion quota.
 More than ten assertions may share a small number of videos. One assertion can link to
-multiple ranges (for example before and after), and several assertions can share a range.
+multiple ranges (for example before and after), and several assertions can share a range
+**within the same `Invoke-PtVerificationCase` attempt** (`Add-PtVerificationObservation`
+requires evidence registered in that attempt, and every `MediaRanges[].Path` must reference
+a `Video` also listed in that observation's `-Evidence`; separate items need their own Normal
+capture).
 Use labeled `MediaRanges` on observations; reviewed judgments inherit those mappings.
 Labels identify the action/result and side, not just "video 1".
 Default to all changed claims in the requested PR, not only the latest discussion topic.
@@ -518,7 +522,9 @@ evidence:
   materials)**.
 - **Timing & cropping:** Assemble the captioned MP4 offline in the post-cleanup `Report`
   attempt (before sealing, so live desktop restoration is never delayed by encoding), register
-  it with `Add-PtVerificationArtifact -Kind Video`, and bind it via:
+  it with `Add-PtVerificationArtifact -Kind Video`, and bind it (along with any local
+  `-DraftComment` artifact on `Set-PtVerificationPrContext`, rather than creating a separate
+  step-less Diagnostic attempt that withholds Signoff) via:
 
 ```powershell
 Set-PtVerificationPresentationVideo -Run $attempt.Run -Video $presentationArtifact `

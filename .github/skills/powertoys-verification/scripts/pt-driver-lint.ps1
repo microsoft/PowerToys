@@ -297,6 +297,98 @@ function Test-PtDriverScript {
         }
     }
 
+    # Additional static contract checks for common Scenario B driver-wiring traps
+    $validInputRoles = @('Skill','Template','Profile','Checklist','Helper','Other')
+    $hashtables = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.HashtableAst] }, $true)
+    foreach ($ht in $hashtables) {
+        $kvMap = @{}
+        foreach ($pair in $ht.KeyValuePairs) {
+            $k = if ($pair.Item1 -is [Management.Automation.Language.StringConstantExpressionAst]) { $pair.Item1.Value }
+                 else { $pair.Item1.Extent.Text.Trim("'",'"') }
+            if ($k -and -not $kvMap.ContainsKey($k)) { $kvMap[$k] = $pair.Item2 }
+        }
+        # 1. Verification item schema: Admin must be 'NO'|'YES' (not boolean), UserVisible is required
+        #    (exclude VideoPlan flow hashtables, which carry 'Requirement' alongside Id/Assertions)
+        if ($kvMap.ContainsKey('Id') -and $kvMap.ContainsKey('Assertions') -and -not $kvMap.ContainsKey('Requirement')) {
+            if ($kvMap.ContainsKey('Admin')) {
+                $adminText = $kvMap['Admin'].Extent.Text.Trim()
+                if ($adminText -ieq '$true' -or $adminText -ieq '$false') {
+                    $issues.Add([pscustomobject]@{
+                        Line = $kvMap['Admin'].Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                        Detail = "Item 'Admin' must be string 'NO' or 'YES', not boolean ($adminText)."
+                    })
+                } elseif ($adminText -match "^['""]([^'""]+)['""]$" -and $Matches[1] -cnotin @('NO','YES')) {
+                    $issues.Add([pscustomobject]@{
+                        Line = $kvMap['Admin'].Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                        Detail = "Item 'Admin' value '$($Matches[1])' is invalid; expected 'NO' or 'YES'."
+                    })
+                }
+            } else {
+                $issues.Add([pscustomobject]@{
+                    Line = $ht.Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                    Detail = "Verification item hashtable is missing required 'Admin' ('NO' or 'YES')."
+                })
+            }
+            if (-not $kvMap.ContainsKey('UserVisible')) {
+                $issues.Add([pscustomobject]@{
+                    Line = $ht.Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                    Detail = "Verification item hashtable is missing required boolean 'UserVisible' (`$true or `$false)."
+                })
+            }
+        }
+        # 2. Custom -Inputs entry Role validation
+        if ($kvMap.ContainsKey('Path') -and $kvMap.ContainsKey('Role')) {
+            $roleText = $kvMap['Role'].Extent.Text.Trim()
+            if ($roleText -match "^['""]([^'""]+)['""]$" -and $Matches[1] -cnotin $validInputRoles) {
+                $issues.Add([pscustomobject]@{
+                    Line = $kvMap['Role'].Extent.StartLineNumber; Kind = 'InvalidInputRole'; Command = 'Get-PtVerificationInputs'
+                    Detail = "Unknown input Role '$($Matches[1])'. Valid: $($validInputRoles -join ', ')."
+                })
+            }
+        }
+    }
+
+    # 3. Get-PtUiObservation returns Status='Observed', not 'Ok'
+    $usesUiObs = @($commands | Where-Object { $_.GetCommandName() -ieq 'Get-PtUiObservation' }).Count -gt 0
+    if ($usesUiObs) {
+        $binOps = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.BinaryExpressionAst] }, $true)
+        foreach ($bo in $binOps) {
+            if ($bo.Operator -notin @(
+                [Management.Automation.Language.TokenKind]::Ieq,
+                [Management.Automation.Language.TokenKind]::Ceq,
+                [Management.Automation.Language.TokenKind]::Ine,
+                [Management.Automation.Language.TokenKind]::Cne
+            )) { continue }
+            $leftStatus = ($bo.Left -is [Management.Automation.Language.MemberExpressionAst] -and $bo.Left.Member.Extent.Text -ieq 'Status')
+            $rightOk = ($bo.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Right.Value -ieq 'Ok')
+            $rightStatus = ($bo.Right -is [Management.Automation.Language.MemberExpressionAst] -and $bo.Right.Member.Extent.Text -ieq 'Status')
+            $leftOk = ($bo.Left -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Left.Value -ieq 'Ok')
+            if (($leftStatus -and $rightOk) -or ($rightStatus -and $leftOk)) {
+                $issues.Add([pscustomobject]@{
+                    Line = $bo.Extent.StartLineNumber; Kind = 'InvalidObservationStatus'; Command = 'Get-PtUiObservation'
+                    Detail = "Get-PtUiObservation returns Status='Observed' on success (not 'Ok')."
+                })
+            }
+        }
+    }
+
+    # 4. Standalone Start-PtVerificationAttempt without a recorded step/probe in its enclosing block withholds Signoff
+    $stepProducingPattern = '^(Invoke-PtVerificationStep|Invoke-PtWinApp|Get-PtUiObservation|Invoke-PtCleanupPlan|Add-PtAgentExecutionStatistics|Invoke-PtVerificationCase)$'
+    $startAttemptCalls = @($commands | Where-Object { $_.GetCommandName() -ieq 'Start-PtVerificationAttempt' })
+    foreach ($sa in $startAttemptCalls) {
+        $scope = $sa.Parent
+        while ($scope -and $scope -isnot [Management.Automation.Language.ScriptBlockAst]) { $scope = $scope.Parent }
+        if ($scope) {
+            $scopeCmds = @($scope.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+            if (-not @($scopeCmds | Where-Object { $_ -and $_ -match $stepProducingPattern }).Count) {
+                $issues.Add([pscustomobject]@{
+                    Line = $sa.Extent.StartLineNumber; Kind = 'EmptyVerificationAttempt'; Command = 'Start-PtVerificationAttempt'
+                    Detail = "Start-PtVerificationAttempt has no recorded step/probe in its enclosing block and will withhold Signoff; use Invoke-PtVerificationCase or put PR context/draft artifacts in the template -Report callback."
+                })
+            }
+        }
+    }
+
     $result = [pscustomobject]@{
         Path = $resolvedPath
         Valid = ($issues.Count -eq 0)

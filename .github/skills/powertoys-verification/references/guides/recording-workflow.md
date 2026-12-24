@@ -20,8 +20,26 @@ Use PowerShell 7 and a **new, not-yet-created** workspace under `%TEMP%`. Declar
 finish [tool preparation](winapp-toolchain.md), then freeze the actual inputs, not just a Git SHA.
 For A, use the [module checklist instructions](../scenarios/index.md#module-checklist). For B, include the
 PR description, diff and derived checklist (each custom `-Inputs` entry requires an explicit
-`Role` such as `Checklist` or `Other`). In both, include the driver, template, profile
+`Role` from `Skill`, `Template`, `Profile`, `Checklist`, `Helper`, or `Other`, and each
+`$items` entry requires string `Admin = 'NO' | 'YES'`, `Clarity`, and boolean `UserVisible`).
+In both, include the driver, template, profile
 and other source/tool snapshots used; the template adds the skill and shared helpers.
+
+Minimal Scenario B `$items` / `$inputs` / `-Report` contract:
+
+```powershell
+$items = @(
+    @{ Id = 'PR12345-MAIN'; Admin = 'NO'; Clarity = 'CLEAR'; UserVisible = $true
+       Description = 'PR claim summary'
+       Assertions = @(@{ Id = 'behavior'; Description = 'Expected observable outcome.' }) }
+)
+$inputs = @(
+    @{ Path = $checklistPath; Name = 'pr-12345-checklist.md'; Role = 'Checklist' }
+    @{ Path = $PSCommandPath; Name = 'run-pr12345.ps1'; Role = 'Other' }
+)
+# Register Set-PtVerificationPrContext, Set-PtVerificationPresentationVideo, and any
+# local draft comment inside the template's -Report callback (not a separate step-less attempt).
+```
 
 Define the module-specific callbacks and plans before calling the
 [run template](../../templates/verification-run.ps1). **Preflight is read-only**: record the

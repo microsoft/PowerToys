@@ -331,6 +331,59 @@ function Stop-PtOwnedProcess {
     [pscustomobject]@{ProcessId=$record.ProcessId;Exited=$true;AlreadyExited=$false}
 }
 
+function Close-PtOwnedProcessWindow {
+    <#
+    .SYNOPSIS
+    Register all native sibling windows of a dedicated owned creation, close its visible owned windows via WM_CLOSE, and wait for process exit.
+    .NOTES
+    Convenience wrapper over Register-PtCreatedProcessWindows + Stop-PtOwnedProcess + Close-PtTrackedWindow
+    for dedicated single-app processes (such as WinUI 3 apps that create hidden helper HWNDs). Does not
+    adopt baseline windows or force-kill survivors; shared hosts remain protected by ownership checks.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Creation,
+        $PrimaryWindowIdentity = $null,
+        [ValidateRange(0.1,300)][double]$TimeoutSeconds = 15
+    )
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'A resource session is required.' }
+    Assert-PtResourceSession $session
+    $reg = Register-PtCreatedProcessWindows -Creation $Creation
+    if ($reg.AlreadyExited) {
+        return [pscustomobject]@{ ProcessId = $Creation.ProcessId; Exited = $true; AlreadyExited = $true; RegisteredSiblings = 0 }
+    }
+    $stop = Stop-PtOwnedProcess -Creation $Creation -TimeoutSeconds $TimeoutSeconds -RequestExit {
+        param($procIdentity, $mainId)
+        $closedAny = $false
+        if ($null -ne $mainId -and $mainId.hwnd -gt 0) {
+            try {
+                Close-PtTrackedWindow -Identity $mainId | Out-Null
+                $closedAny = $true
+            } catch {}
+        }
+        if (-not $closedAny) {
+            foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
+                $id = Get-PtWindowIdentity -Hwnd $w.Hwnd
+                Close-PtTrackedWindow -Identity $id | Out-Null
+                $closedAny = $true
+            }
+        }
+        if (-not $closedAny) {
+            foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId)) {
+                $id = Get-PtWindowIdentity -Hwnd $w.Hwnd
+                Close-PtTrackedWindow -Identity $id | Out-Null
+            }
+        }
+    } -ArgumentList @($PrimaryWindowIdentity)
+    [pscustomobject]@{
+        ProcessId          = $stop.ProcessId
+        Exited             = $stop.Exited
+        AlreadyExited      = $stop.AlreadyExited
+        RegisteredSiblings = $reg.Registered
+    }
+}
+
 function Assert-PtRunResourcePlan {
     <#.SYNOPSIS
     Fail before driving when a declared resource lacks its run-local restoration wiring.
