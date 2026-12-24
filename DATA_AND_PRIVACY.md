@@ -14,6 +14,9 @@ For more information, please read the [Microsoft privacy statement](https://priv
 2. **Stability**: Monitoring bugs and system crashes, as well as analyzing GitHub issue reports, assists us in prioritizing the most urgent issues.
 3. **Performance**: Assessing the performance of PowerToys features to load and execute gives us an understanding of what surfaces are causing slowdowns. This supports our commitment to providing you with tools that are both speedy and effective.
 
+Managed diagnostic events include fixed metadata that identifies the product and classifies the event as client diagnostic data.
+These values do not identify a user or device. Diagnostic data remains optional and off by default.
+
 ### Success story: Fixing FancyZones bugs with your help
 
 FancyZones had numerous bug reports related to virtual desktop interactions. Initially, these were considered lower priority, since the assumption was that virtual desktops were not widely used, so we chose to focus on more urgent issues. However, the volume of bug reports suggested otherwise, prompting us to add additional diagnostics to see virtual desktop usage with FancyZones. We discovered that virtual desktop usage was much higher among FancyZones users. This new understanding led us to prioritize this class of bugs and get them fixed.
@@ -47,6 +50,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.Repair_Cancel | Triggered when a PowerToys repair operation is cancelled by the user before completion. |
 | Microsoft.PowerToys.Repair_Fail | Triggered when the PowerToys repair operation fails to complete successfully due to an error. |
 | Microsoft.PowerToys.Runner_Launch | Indicates when the PowerToys Runner is launched. |
+| Microsoft.PowerToys.Runner_ModuleStateSnapshot | Logs all known modules' resolved enabled states once at startup, when diagnostic data is enabled. Includes PowerToys `Version`, `SchemaVersion` (1), and `ModuleStates` (a JSON object keyed by built-in module identifiers with `true`/`false` values). Startup resolution reflects saved preferences, native/OS defaults for missing preferences, and policy overrides. Does not reflect runtime module load or initialization failures, intentional invocation, or successful child-process launch, and does not include user-defined settings keys or configuration contents. |
 | Microsoft.PowerToys.ScoobeStartedEvent | Triggered when SCOOBE (Secondary Out-of-box experience) starts. |
 | Microsoft.PowerToys.Settings_CLICommand | Triggered when the Settings CLI is invoked, logging only a fixed command category and success status. Module names, settings values, and other arguments are not collected. |
 | Microsoft.PowerToys.SettingsBootEvent | Triggered when PowerToys settings are initialized at startup. |
@@ -141,7 +145,8 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.CmdPal_BeginInvoke | Triggered when the Command Palette is launched by the user. |
 | Microsoft.PowerToys.CmdPal_ColdLaunch | Occurs when Command Palette starts for the first time (cold start). |
 | Microsoft.PowerToys.CmdPal_DockConfiguration | Tracks dock configuration at startup including whether the dock is enabled, dock side (top, bottom, left, or right), and the list of extension commands pinned to the start, center, and end sections of the dock. |
-| Microsoft.PowerToys.CmdPal_ExtensionInvoked | Tracks extension usage including extension ID, command details, success status, and execution time. |
+| Microsoft.PowerToys.CmdPal_ExtensionInvoked | Tracks command and page invocations by provider ID, with command details, success status, and execution time. Commands from the current installed-app catalog use `AllApps` when no provider is known. Other unattributed commands use `unknown`. |
+| Microsoft.PowerToys.CmdPal_Heartbeat | Records process health and performance metrics when built-in extensions load, external extensions load, and every 30 minutes. Includes the trigger, process uptime, loaded extension count, working set size, private memory size, and managed heap size. |
 | Microsoft.PowerToys.CmdPal_OpenPage | Triggered when a page is opened within the Command Palette, tracking navigation depth. |
 | Microsoft.PowerToys.CmdPal_OpenUri | Occurs when a URI is opened through the Command Palette, including whether it's a web URL. |
 | Microsoft.PowerToys.CmdPal_ReactivateInstance | Triggered when an existing Command Palette instance is reactivated. |
@@ -216,7 +221,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.FileLocksmith_InvokedRet | Triggered when File Locksmith invocation returns a result. |
 | Microsoft.PowerToys.FileLocksmith_QueryContextMenuError | Occurs when there is an error querying the context menu for File Locksmith. |
 | Microsoft.PowerToys.FileLocksmith_ServicingWindowInitialization | Records the HRESULT result of initializing the servicing window for the packaged File Locksmith context-menu surrogate. |
-| Microsoft.PowerToys.FileLocksmith_CLICommand | Triggered when a File Locksmith CLI command is executed, logging the operation mode (query, kill, query-wait, query-json, or help) and success status. |
+| Microsoft.PowerToys.FileLocksmith_CLICommand | Triggered when a File Locksmith CLI command is executed, logging the operation mode (query, kill, query-wait, query-json, help, version, or unknown) and success status. |
 
 ### FileExplorerAddOns
 
@@ -469,6 +474,7 @@ Thank you for using PowerToys!
 
 | Event Name | Description |
 | --- | --- |
+| Microsoft.PowerToys.Workspaces_CLICommand | Triggered once per Workspaces CLI invocation when optional diagnostics are enabled. Records only a fixed command category (list, launch, help, version, none, or unknown) and success status. Workspace names and IDs, application paths, arguments, and error text are not collected. |
 | Microsoft.PowerToys.Workspaces_CreateEvent | Triggered when a new workspace is created. |
 | Microsoft.PowerToys.Workspaces_DeleteEvent | Triggered when a workspace is deleted. |
 | Microsoft.PowerToys.Workspaces_EditEvent | Triggered when a workspace is edited or modified. |

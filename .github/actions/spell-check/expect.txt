@@ -218,6 +218,7 @@ CHILDWINDOW
 CHOOSEFONT
 chu
 CIBUILD
+cifhbcnohmdccbgoicgdjpfamggdegmo
 cidl
 CIELCh
 cim
@@ -258,6 +259,7 @@ coclass
 CODENAME
 codereview
 Codespaces
+codicon
 Coen
 cognitiveservices
 COINIT
@@ -337,6 +339,7 @@ cursorwrap
 customaction
 CUSTOMACTIONTEST
 CUSTOMFORMATPLACEHOLDER
+cw5n1h2txyewy
 cvd
 CWMO
 CXSCREEN
@@ -420,6 +423,7 @@ dfx
 DIALOGEX
 diffs
 digicert
+dimm
 DINORMAL
 DISABLEASACTIONKEY
 DISABLENOSCROLL
@@ -439,12 +443,14 @@ dllmain
 Dmdo
 DMy
 DNLEN
+dompurify
 DONOTROUND
 DONTVALIDATEPATH
 dotnet
 downsampled
 downsampling
 downscale
+dpapi
 DPICHANGED
 DPIs
 dpm
@@ -503,11 +509,14 @@ ENABLETAB
 ENABLETEMPLATE
 encodedlaunch
 encryptor
+endfacet
 ENDSESSION
+endsolid
 ENSUREVISIBLE
 ENTERIDLE
 ENTERMENULOOP
 ENTERSIZEMOVE
+Entra
 ENTRYW
 ENU
 environmentvariables
@@ -518,6 +527,7 @@ EREOF
 EResize
 ERRORIMAGE
 ERRORTITLE
+esbuild
 esrp
 etd
 ETDT
@@ -569,6 +579,7 @@ fffffffzzz
 FFh
 Figma
 figma
+fmgjjmmmlfnkbppncijlocphclkkleod
 FILEEXPLORER
 fileexploreraddons
 fileexplorerpreview
@@ -698,6 +709,7 @@ HCRYPTPROV
 hcursor
 hcwhite
 hdc
+hdd
 HDEVNOTIFY
 hdmi
 hdr
@@ -822,6 +834,7 @@ imagingdevices
 ime
 IMEAceept
 imgflip
+immersivecontrolpanel
 inapp
 inbox
 INCONTACT
@@ -1190,6 +1203,8 @@ NCMOUSEMOVE
 ncpa
 NCPAINT
 NCRENDERING
+ncrypt
+ncryptprotect
 ndp
 NEEDDISPATCH
 netcoreapp
@@ -1276,6 +1291,7 @@ nowarn
 NOZORDER
 NPH
 npmjs
+npmrc
 NPU
 NResize
 NTAPI
@@ -1288,6 +1304,7 @@ NULLCURSOR
 nullonfailure
 nullref
 numberbox
+nvme
 nwc
 ocr
 Ocrsettings
@@ -1625,6 +1642,7 @@ rollups
 ROUNDSMALL
 rpcrt
 RRF
+rsmb
 rsop
 Rsp
 rstringalnum
@@ -1702,10 +1720,12 @@ SETWORKAREA
 SFBS
 sfgao
 SFGAOF
+SGNR
 SHACF
 SHANDLE
 sharepoint
 sharpfuzz
+shasum
 SHCNE
 SHCNF
 SHCONTF
@@ -1782,6 +1802,7 @@ SMTO
 SNAPPROCESS
 snk
 snwprintf
+sodimm
 softline
 softpub
 SOURCECLIENTAREAONLY
@@ -1789,6 +1810,7 @@ sourced
 sourcedoc
 SOURCEHEADER
 sourcesdirectory
+sparkline
 spdisp
 spdlog
 spdo
@@ -1978,6 +2000,7 @@ tstoi
 tsv
 tweakable
 TWF
+txyewy
 tymed
 TYPEKEYBOARD
 TYPEMOUSE
@@ -2042,6 +2065,7 @@ Usb
 USEDEFAULT
 USEFILEATTRIBUTES
 USEINSTALLERFORTEST
+USERCONFIG
 USESHOWWINDOW
 USESTDHANDLES
 USRDLL
@@ -2124,6 +2148,7 @@ wcsicmp
 wcsncpy
 wcsnicmp
 WDA
+wdk
 wdm
 wdp
 wdupenv
@@ -2222,6 +2247,7 @@ wprp
 wql
 wregex
 WResize
+WRITEFAULT
 WRITEOBJECTS
 Wrk
 wrl
@@ -2237,6 +2263,7 @@ WTSAT
 Wubi
 WUX
 Wwanpp
+Wzhudev
 xap
 Xbuttondown
 xclip

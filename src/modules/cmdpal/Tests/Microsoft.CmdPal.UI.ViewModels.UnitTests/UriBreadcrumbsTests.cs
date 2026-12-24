@@ -38,7 +38,7 @@ public class UriBreadcrumbsTests
         CollectionAssert.AreEqual(SingleDecodedExtensionBreadcrumbs, breadcrumbs);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("x-cmdpal://extensions/gallery/sample%2Fextension")]
     [DataRow("x-cmdpal://extensions/gallery/sample%5Cextension")]
     [DataRow("x-cmdpal://extensions/gallery/sample%0Aextension")]

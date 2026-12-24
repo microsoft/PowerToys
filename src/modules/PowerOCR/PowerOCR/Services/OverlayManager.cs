@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 
 using ManagedCommon;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -75,6 +76,11 @@ internal sealed partial class OverlayManager : IOverlayManager
         var session = new OverlaySession(viewModel);
         _session = session;
         PopulateLanguages(viewModel);
+
+        // Each session starts in the Settings default; S and T change it for this capture only.
+        var defaultCaptureMode = _userSettings.ReadDefaultCaptureMode();
+        viewModel.IsSingleLine = defaultCaptureMode == PowerOcrCaptureMode.SingleLine;
+        viewModel.IsTable = defaultCaptureMode == PowerOcrCaptureMode.Table;
 
         var displays = DisplayArea.FindAll();
         if (displays.Count == 0)
@@ -222,6 +228,7 @@ internal sealed partial class OverlayManager : IOverlayManager
         if (selectedLanguage is null)
         {
             string noLangMsg = ResourceLoaderInstance.ResourceLoader.GetString("NoOcrLanguages");
+            PlayHaptic(session, capture, HapticWaveform.Error);
             ShowErrorOnAll(session, noLangMsg);
             return;
         }
@@ -280,6 +287,7 @@ internal sealed partial class OverlayManager : IOverlayManager
                 if (IsCurrentSession(session))
                 {
                     Logger.LogError("OCR extraction failed", ex);
+                    PlayHaptic(session, capture, HapticWaveform.Error);
                     ShowErrorOnAll(session, ResourceLoaderInstance.ResourceLoader.GetString("OcrFailed"));
                 }
 
@@ -295,6 +303,7 @@ internal sealed partial class OverlayManager : IOverlayManager
             if (string.IsNullOrWhiteSpace(result))
             {
                 string noTextMsg = ResourceLoaderInstance.ResourceLoader.GetString("NoTextFound");
+                PlayHaptic(session, capture, HapticWaveform.Error);
                 ShowErrorOnAll(session, noTextMsg);
                 return;
             }
@@ -314,6 +323,7 @@ internal sealed partial class OverlayManager : IOverlayManager
                 if (IsCurrentSession(session))
                 {
                     Logger.LogError("Clipboard write failed", ex);
+                    PlayHaptic(session, capture, HapticWaveform.Error);
                     ShowErrorOnAll(session, ResourceLoaderInstance.ResourceLoader.GetString("ClipboardFailed"));
                 }
 
@@ -324,6 +334,9 @@ internal sealed partial class OverlayManager : IOverlayManager
             {
                 return;
             }
+
+            // Queued ahead of the native window's close command, so it plays before teardown.
+            PlayHaptic(session, capture, HapticWaveform.Success);
 
             // Emit telemetry and close
             PowerToysTelemetry.Log.WriteEvent(new PowerOCRCaptureEvent());
@@ -497,6 +510,17 @@ internal sealed partial class OverlayManager : IOverlayManager
     private bool IsCurrentSession(OverlaySession session)
     {
         return ReferenceEquals(_session, session) && !session.Token.IsCancellationRequested;
+    }
+
+    private void PlayHaptic(OverlaySession session, DisplayCapture capture, HapticWaveform waveform)
+    {
+        if (!IsCurrentSession(session))
+        {
+            return;
+        }
+
+        // Only the overlay that took the selection has the input device on its thread.
+        session.Windows.FirstOrDefault(window => window.IsShowing(capture))?.PlayHaptic(waveform);
     }
 
     private void ShowErrorOnAll(OverlaySession session, string message)

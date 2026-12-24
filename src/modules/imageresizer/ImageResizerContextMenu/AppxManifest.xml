@@ -37,7 +37,192 @@
       <Extensions>
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
-            <desktop5:ItemType Type="*">
+            <!-- Standard and modern WIC image formats -->
+            <desktop5:ItemType Type=".avci">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".avif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".bmp">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".dds">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".dib">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".emf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".gif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".heic">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".heif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".hif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".ico">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jfif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jpe">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jpeg">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jpg">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jxl">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".jxr">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".png">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".rle">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".tif">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".tiff">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".wdp">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".webp">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".wmf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <!-- RAW camera formats -->
+            <desktop5:ItemType Type=".3fr">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".ari">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".arw">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".bay">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".cap">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".cr2">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".cr3">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".crw">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".dcr">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".dcs">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".dng">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".drf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".eip">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".erf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".fff">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".iiq">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".k25">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".kdc">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mdc">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mef">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mos">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".mrw">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".nef">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".nrw">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".orf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".ori">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".pef">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".ptx">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".pxn">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".r3d">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".raf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".raw">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".rw2">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".rwl">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".rwz">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".sr2">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".srf">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".srw">
               <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
             </desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>

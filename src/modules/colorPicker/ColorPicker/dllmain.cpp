@@ -82,6 +82,9 @@ private:
                 m_hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
                 m_hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
                 m_hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
+
+                // A key code of 0 means the user cleared the shortcut, so don't fall back to the default.
+                return;
             }
             catch (...)
             {
@@ -93,15 +96,12 @@ private:
             Logger::info("ColorPicker settings are empty");
         }
 
-        if (!m_hotkey.key)
-        {
-            Logger::info("ColorPicker is going to use default shortcut");
-            m_hotkey.win = true;
-            m_hotkey.alt = false;
-            m_hotkey.shift = true;
-            m_hotkey.ctrl = false;
-            m_hotkey.key = 'C';
-        }
+        Logger::info("ColorPicker is going to use default shortcut");
+        m_hotkey.win = true;
+        m_hotkey.alt = false;
+        m_hotkey.shift = true;
+        m_hotkey.ctrl = false;
+        m_hotkey.key = 'C';
     }
 
     bool is_process_running()

@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <RootNamespace>Microsoft.PowerToys.QuickAccess</RootNamespace>
     <AssemblyName>PowerToys.QuickAccess</AssemblyName>
     <ApplicationIcon>..\..\runner\svgs\icon.ico</ApplicationIcon>
@@ -29,8 +29,7 @@
 
   <ItemGroup>
     <ApplicationDefinition Include="QuickAccessXaml\App.xaml" />
-    <Page Include="QuickAccessXaml\MainWindow.xaml" />
-    <Page Include="QuickAccessXaml\Flyout\ShellPage.xaml" />
+    <Page Include="QuickAccessXaml\Flyout\QuickAccessFlyout.xaml" />
     <Page Include="QuickAccessXaml\Flyout\LaunchPage.xaml" />
     <Page Include="QuickAccessXaml\Flyout\AppsListPage.xaml" />
   </ItemGroup>
@@ -70,8 +69,10 @@
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
     <PackageReference Include="CommunityToolkit.WinUI.Converters" />
     <PackageReference Include="CommunityToolkit.WinUI.Extensions" />
+    <PackageReference Include="DesktopFlyouts.WinUI" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="WinUIEx" />
+    <!-- Keep a direct reference to the central pin so CPM transitive pinning does not fail restore with NU1109 against DesktopFlyouts.WinUI. -->
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
   </ItemGroup>
 
   <ItemGroup>
@@ -80,7 +81,6 @@
     <ProjectReference Include="..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
     <ProjectReference Include="..\..\common\interop\PowerToys.Interop.vcxproj" />
     <ProjectReference Include="..\..\common\Common.UI\Common.UI.csproj" />
-    <ProjectReference Include="..\..\common\Common.UI.Controls\Common.UI.Controls.csproj" />
     <ProjectReference Include="..\Settings.UI.Library\Settings.UI.Library.csproj" />
     <ProjectReference Include="..\Settings.UI.Controls\Settings.UI.Controls.csproj" />
   </ItemGroup>

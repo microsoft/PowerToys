@@ -8,6 +8,8 @@ using System.Diagnostics;
 using System.Reflection;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common.Helpers;
+using Microsoft.CmdPal.UI.Controls;
+using Microsoft.CmdPal.UI.ExtViews.Controls;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CommandPalette.Extensions;
@@ -19,6 +21,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Windows.Graphics;
+using Windows.Storage.Streams;
 
 namespace Microsoft.CmdPal.UI.ManualTests;
 
@@ -70,7 +73,7 @@ public sealed partial class ManualListItemsViewTests
         _dispatcher = await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
-    [ClassCleanup]
+    [AssemblyCleanup]
     public static Task Cleanup() => _dispatcher is null ? Task.CompletedTask : OnUiThread(() =>
     {
         _window.Content = null;
@@ -78,7 +81,7 @@ public sealed partial class ManualListItemsViewTests
         return Task.CompletedTask;
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]
@@ -116,7 +119,7 @@ public sealed partial class ManualListItemsViewTests
         Assert.AreEqual(offset, scroll.VerticalOffset, 1, "LoadMore must not scroll a consumed reset back to the top.");
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task HomeFollowsLateFirstResultsUntilUserSelection(bool isGrid) => OnUiThread(async () =>
@@ -138,7 +141,7 @@ public sealed partial class ManualListItemsViewTests
         Assert.AreSame(later, fixture.Items.SelectedItem, "Explicit selection must end Home's first-result tracking.");
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task ForcedRefreshAcknowledgesDirectSelectionWithoutReplayingEffects(bool isGrid) => OnUiThread(async () =>
@@ -180,7 +183,7 @@ public sealed partial class ManualListItemsViewTests
         void OnSearchSuggestionChanged(object? sender, PageSearchSuggestionChangedEventArgs e) => suggestions++;
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task TemporarilyUnboundItemsCanClearAndReselectTheSameItem(bool isGrid) => OnUiThread(async () =>
@@ -199,6 +202,51 @@ public sealed partial class ManualListItemsViewTests
         await FlushDispatcherAsync();
         Assert.AreSame(selected, fixture.Items.SelectedItem);
         Assert.AreSame(selected, GetField<ListItemViewModel>(fixture.ViewModel, "_lastSelectedItem"));
+    });
+
+    [TestMethod]
+    public Task RecycledDetailsViewerUsesTheSelectedImageStream() => OnUiThread(async () =>
+    {
+        var context = new Mock<IPageContext>();
+        context.SetupGet(c => c.Scheduler).Returns(TaskScheduler.FromCurrentSynchronizationContext());
+        var page = new WeakReference<IPageContext>(context.Object);
+        using var firstStream = new InMemoryRandomAccessStream();
+        using var secondStream = new InMemoryRandomAccessStream();
+        var first = CreateImage(firstStream);
+        var second = CreateImage(secondStream);
+        var template = (DataTemplate)new DetailsPane().Resources["DetailsImageContentTemplate"];
+        var viewer = (ImageContentViewer)template.LoadContent();
+        var image = (IconBox)viewer.FindName("Image");
+        var host = new Grid { DataContext = first };
+        host.Children.Add(viewer);
+        try
+        {
+            _window.Content = host;
+            await FlushDispatcherAsync();
+            Assert.IsTrue(viewer.IsLoaded);
+            Assert.AreSame(first.Image, image.SourceKey);
+
+            // A recycled template receives its next item through the inherited DataContext.
+            host.DataContext = second;
+            Assert.AreSame(second, viewer.ViewModel);
+            Assert.AreSame(second.Image, image.SourceKey);
+            host.DataContext = first;
+            Assert.AreSame(first.Image, image.SourceKey);
+        }
+        finally
+        {
+            _window.Content = null;
+            first.SafeCleanup();
+            second.SafeCleanup();
+        }
+
+        ContentImageViewModel CreateImage(InMemoryRandomAccessStream stream)
+        {
+            var source = new ImageContent(new IconInfo(new IconData(RandomAccessStreamReference.CreateFromStream(stream))));
+            var vm = new ContentImageViewModel(source, page);
+            vm.InitializeProperties();
+            return vm;
+        }
     });
 
     [TestMethod]
@@ -242,7 +290,7 @@ public sealed partial class ManualListItemsViewTests
         }
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]

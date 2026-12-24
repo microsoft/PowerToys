@@ -7,13 +7,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Text;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
-using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -230,6 +230,30 @@ public partial class CommandItemViewModelTests
         Assert.IsTrue(viewModel.Command.IsInvokableCommand);
         Assert.IsFalse(viewModel.Command.IsPage);
         Assert.IsFalse(viewModel.Command.IsListPage);
+        GC.KeepAlive(pageContext);
+    }
+
+    [TestMethod]
+    [DataRow(null, "item-icon")]
+    [DataRow("command-icon", "command-icon")]
+    public void InitializeProperties_GivesThePrimaryContextItemTheCommandIconOrTheItemIcon(string? commandIcon, string expectedIcon)
+    {
+        // Fast init creates the primary context item before the icons load, and a toolkit command
+        // without an icon still returns an empty one. Neither may leave the primary entry without an icon.
+        var pageContext = new TestPageContext();
+        var command = new NoOpCommand { Name = "Primary" };
+        if (commandIcon is not null)
+        {
+            command.Icon = new IconInfo(commandIcon);
+        }
+
+        var item = new CommandItem(command) { Icon = new IconInfo("item-icon") };
+
+        var viewModel = new CommandItemViewModel(new(item), new WeakReference<IPageContext>(pageContext), DefaultContextMenuFactory.Instance);
+        viewModel.InitializeProperties();
+
+        var primary = (CommandContextItemViewModel)viewModel.AllCommands[0];
+        Assert.AreEqual(expectedIcon, primary.Icon.Light.Icon);
         GC.KeepAlive(pageContext);
     }
 
@@ -509,6 +533,47 @@ public partial class CommandItemViewModelTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CommandUpdate_KeepsTheRowIconWhenTheItemHasItsOwn(bool replaceCommand)
+    {
+        var ui = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+        var pageContext = new TestPageContext(ui.Scheduler);
+        var command = new NoOpCommand { Name = "Run one" };
+        var item = new CommandItem(command) { Icon = new IconInfo("item-icon") };
+        var viewModel = new CommandItemViewModel(new(item), new(pageContext), DefaultContextMenuFactory.Instance);
+        viewModel.SlowInitializeProperties();
+
+        using var services = new ServiceCollection().AddSingleton(Mock.Of<ISettingsService>()).BuildServiceProvider();
+        var adapter = new TopLevelViewModel(viewModel, TopLevelType.Normal, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, DefaultContextMenuFactory.Instance);
+        var row = new CommandItemViewModel(new(adapter), new(pageContext), DefaultContextMenuFactory.Instance);
+        row.SlowInitializeProperties();
+        await DeliverPendingUpdatesAsync(ui);
+        var rowIcon = row.Icon;
+
+        ConcurrentQueue<string> forwarded = new();
+        adapter.PropChanged += (_, args) => forwarded.Enqueue(args.PropertyName);
+
+        // Fallbacks publish a new command for each query, and a command can change its own icon,
+        // while the item keeps its own icon.
+        if (replaceCommand)
+        {
+            item.Command = new NoOpCommand { Name = "Run two" };
+        }
+        else
+        {
+            command.Icon = new IconInfo("command-icon");
+        }
+
+        await DeliverPendingUpdatesAsync(ui);
+
+        // A new icon view model gives the row a new icon key, which restarts its icon load.
+        Assert.IsFalse(forwarded.Contains(nameof(CommandItemViewModel.Icon)), string.Join(", ", forwarded));
+        Assert.AreSame(rowIcon, row.Icon);
+        GC.KeepAlive(pageContext);
+    }
+
+    [TestMethod]
     public async Task SdkMenuUpdate_PublishesPresentationStateAndCleanupClearsIt()
     {
         var uiTasks = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
@@ -524,7 +589,7 @@ public partial class CommandItemViewModelTests
         await uiTasks.StartNew(() => { });
 
         using var services = new ServiceCollection().AddSingleton(Mock.Of<ISettingsService>()).BuildServiceProvider();
-        var adapter = new TopLevelViewModel(viewModel, TopLevelType.Normal, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, item, DefaultContextMenuFactory.Instance);
+        var adapter = new TopLevelViewModel(viewModel, TopLevelType.Normal, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, DefaultContextMenuFactory.Instance);
         var wrappedViewModel = new CommandItemViewModel(new(adapter), new(pageContext), DefaultContextMenuFactory.Instance);
         wrappedViewModel.SlowInitializeProperties();
         var wrappedNotified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -612,9 +677,9 @@ public partial class CommandItemViewModelTests
             PerformCommandMessage? invocation = null;
             var events = new List<string>();
             var recipient = new object();
-            menu.CommandInvoking += (_, message) =>
+            menu.CommandInvoking += (_, e) =>
             {
-                invocation = message;
+                invocation = e.Message;
                 events.Add("invoking");
             };
             menu.CommandInvoked += (_, _) => events.Add("invoked");
@@ -763,7 +828,7 @@ public partial class CommandItemViewModelTests
             var parentCommand = (CommandContextItemViewModel)viewModel.SecondaryCommand!;
             var menu = new ContextMenuViewModel(new FuzzyMatcherProvider(new()));
             menu.PrepareForOpen(viewModel);
-            var invocations = new List<PerformCommandMessage>();
+            var invocations = new List<CommandInvokingEventArgs>();
             menu.CommandInvoking += (_, message) => invocations.Add(message);
 
             try
@@ -788,7 +853,8 @@ public partial class CommandItemViewModelTests
 
                 Assert.AreEqual(ContextKeybindingResult.Hide, menu.InvokeCommand(secondary, navigateSubmenus: false));
                 Assert.AreEqual(1, invocations.Count);
-                Assert.AreSame(parent, invocations[0].CommandContext);
+
+                Assert.AreSame(parent, invocations[0].Message.CommandContext);
                 menu.Close();
                 Assert.IsFalse(menu.CanPopContextStack());
                 Assert.IsNull(menu.SecondaryCommand);
@@ -1395,7 +1461,7 @@ public partial class CommandItemViewModelTests
         await uiTasks.StartNew(() => { });
 
         using var services = new ServiceCollection().AddSingleton(Mock.Of<ISettingsService>()).BuildServiceProvider();
-        var adapter = new TopLevelViewModel(source, TopLevelType.Normal, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, item, DefaultContextMenuFactory.Instance);
+        var adapter = new TopLevelViewModel(source, TopLevelType.Normal, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, DefaultContextMenuFactory.Instance);
         var wrapped = new ListItemViewModel(adapter, new(pageContext), DefaultContextMenuFactory.Instance);
         wrapped.SlowInitializeProperties();
         var secondary = (CommandContextItemViewModel)wrapped.SecondaryCommand!;
@@ -1572,6 +1638,42 @@ public partial class CommandItemViewModelTests
         }
     }
 
+    // Waits until queued notifications reach the row. Applying them by hand misses a batch the timer
+    // is already applying, so wait for the timer instead, a batch per hop: from the command to the
+    // item, which the adapter forwards to the row.
+    private static async Task DeliverPendingUpdatesAsync(TaskFactory ui)
+    {
+        for (var hop = 0; hop < 3; hop++)
+        {
+            await BatchMarker.QueueAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await ui.StartNew(() => { });
+        }
+    }
+
+    // The batch timer applies one batch at a time, in queue order, so it applies this after
+    // everything queued before it, including a batch it's in the middle of.
+    private sealed class BatchMarker : IBatchUpdateTarget
+    {
+        private readonly TaskCompletionSource _applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskScheduler UIScheduler => TaskScheduler.Default;
+
+        public static Task QueueAsync()
+        {
+            var marker = new BatchMarker();
+            BatchUpdateManager.Queue(marker);
+            return marker._applied.Task;
+        }
+
+        public void ApplyPendingUpdates() => _applied.TrySetResult();
+
+        public bool TryMarkBatchQueued() => true;
+
+        public void ClearBatchQueued()
+        {
+        }
+    }
+
     private sealed partial class CountingContextItem(ICommand command) : CommandContextItem(command)
     {
         public int ShortcutReadCount { get; private set; }
@@ -1602,5 +1704,33 @@ public partial class CommandItemViewModelTests
 
             set => base.MoreCommands = value;
         }
+    }
+
+    [TestMethod]
+    public void FallbackContext_PropagatesToSecondaryCommandViewModel()
+    {
+        var pageContext = new TestPageContext();
+        var secondary = new CommandContextItem(new NoOpCommand { Name = "Secondary" });
+        var item = new CommandItem(new NoOpCommand { Name = "Primary" })
+        {
+            MoreCommands = [secondary],
+        };
+        using var queryCancellation = new CancellationTokenSource();
+        var fallbackContext = new FallbackQueryContext(
+            null!,
+            CommandProviderContext.Empty,
+            item,
+            queryCancellation.Token);
+
+        var viewModel = new CommandItemViewModel(
+            new(item),
+            new(pageContext),
+            DefaultContextMenuFactory.Instance,
+            fallbackContext);
+        viewModel.SlowInitializeProperties();
+
+        Assert.IsNotNull(viewModel.SecondaryCommand?.FallbackContext);
+        Assert.AreSame(secondary, viewModel.SecondaryCommand.FallbackContext.InvocationContext);
+        Assert.AreEqual(queryCancellation.Token, viewModel.SecondaryCommand.FallbackContext.QueryToken);
     }
 }

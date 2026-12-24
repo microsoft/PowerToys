@@ -18,6 +18,12 @@ Advanced Paste is a PowerToys module that provides enhanced clipboard pasting wi
 
 TODO: Add implementation details
 
+### Hotkey and external ShowUI requests
+
+Hotkey copy/paste work runs on a module-owned worker and is cancelled if the originating foreground window, focused control, thread, or process changes. A missing focused control still permits the keyboard-input fallback when the foreground target is unchanged. Modifier checks include generic Ctrl, Shift, and Alt virtual keys as well as left/right variants.
+
+The ShowUI hotkey does not require a foreground target when auto-copy is disabled. External `ADVANCED_PASTE_SHOW_UI_EVENT` requests (including Command Palette) only open the UI using existing clipboard content, regardless of the hotkey auto-copy setting; they never copy from the launcher and are not cancelled when it dismisses. Module shutdown still cancels queued requests.
+
 ### Headless CLI
 
 `PowerToys.AdvancedPaste.CLI.exe` runs Advanced Paste actions without starting the Advanced Paste UI or communicating with Runner. It loads the same shared action engine, a startup snapshot of settings, policy, credential-vault entries, AI providers, OCR, and media-transcoding implementation used by the UI; live settings-file watching is disabled for the one-shot CLI process.
@@ -37,7 +43,7 @@ Input defaults to the clipboard; use at most one of `--input <path>`, `--stdin`,
 
 Clipboard modes use the Win32/OLE clipboard so they do not require a foreground app window. Like the Windows clipboard itself, they require an interactive user session; use file or standard-stream modes for services and session-0 automation.
 
-Built-in actions are `plain-text`, `markdown`, `json`, `fix-spelling-and-grammar`, `image-to-text`, `paste-as-txt-file`, `paste-as-png-file`, `paste-as-html-file`, `transcode-to-mp3`, `transcode-to-mp4`, and `paste-with-ai`. Use `actions list` to include configured custom actions. The CLI honors the Advanced Paste enabled policy and AI actions honor the configured provider, AI-related GPO, moderation, and credentials; `--provider <id>` selects another configured provider.
+Built-in actions are `plain-text`, `markdown`, `json`, `fix-spelling-and-grammar`, `image-to-text`, `paste-as-txt-file`, `paste-as-png-file`, `paste-as-jpg-file`, `paste-as-html-file`, `transcode-to-mp3`, `transcode-to-mp4`, and `paste-with-ai`. Use `actions list` to include configured custom actions. The CLI honors the Advanced Paste enabled policy and AI actions honor the configured provider, AI-related GPO, moderation, and credentials; `--provider <id>` selects another configured provider.
 
 Root `--help` and `transform --help` describe every built-in action, input/output defaults, AI/custom-action setup, examples, size limits, cancellation, and exit codes without loading settings or providers. `actions list` includes descriptions; its JSON array uses keys `name`, `kind`, `id`, `requiresPrompt`, and `description`. Saved custom actions are discovered through `actions list`, since they depend on the user's configuration.
 

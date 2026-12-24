@@ -4,6 +4,8 @@
 
 #include "NtdllBase.h"
 
+#include <chrono>
+
 class NtdllExtensions : protected Ntdll
 {
 private:
@@ -22,14 +24,14 @@ private:
     // Calls NtQuerySystemInformation and returns a buffer containing the result.
     MemoryLoopResult NtQuerySystemInformationMemoryLoop(ULONG SystemInformationClass);
 
-    std::wstring file_handle_to_kernel_name(HANDLE file_handle, std::vector<BYTE>& buffer);
-
 public:
+    constexpr static std::chrono::milliseconds DefaultHandleStallTimeout{ 200 };
     struct ProcessInfo
     {
         DWORD pid = 0;
         std::wstring name;
         std::wstring user;
+        std::wstring user_sid;
         std::vector<std::wstring> modules;
     };
 
@@ -45,10 +47,19 @@ public:
 
     std::wstring path_to_kernel_name(LPCWSTR path);
 
-    // Gives the user name of the account running this process
-    std::wstring pid_to_user(DWORD pid);
+    struct OwnerInfo
+    {
+        std::wstring name;
+        std::wstring sid;
+    };
 
-    std::vector<HandleInfo> handles() noexcept;
+    // Gives the short user name and the string SID of the account running this process.
+    // A field is left empty when it cannot be read.
+    OwnerInfo pid_to_owner(DWORD pid);
+
+    // Returns all open file handles in the system. A handle whose query makes no progress within
+    // stall_timeout is skipped.
+    std::vector<HandleInfo> handles(std::chrono::milliseconds stall_timeout = DefaultHandleStallTimeout) noexcept;
 
     // Returns the list of all processes.
     // On failure, returns an empty vector.

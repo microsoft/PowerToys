@@ -27,7 +27,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.AreEqual(7, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("CalendarFirstWeekRule")]
         [DataRow("FirstDayOfWeek")]
         [DataRow("OnlyDateTimeNowGlobal")]
@@ -47,7 +47,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.IsNotNull(result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("OnlyDateTimeNowGlobal", true)]
         [DataRow("TimeWithSeconds", false)]
         [DataRow("DateWithWeekday", false)]
@@ -65,7 +65,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.AreEqual(valueExpected, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("CalendarFirstWeekRule", -1)]
         [DataRow("FirstDayOfWeek", -1)]
         public void DefaultEnumValues(string name, int valueExpected)
@@ -81,7 +81,7 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.AreEqual(valueExpected, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("CustomFormats")]
         public void DefaultEmptyMultilineTextValues(string name)
         {

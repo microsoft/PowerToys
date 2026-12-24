@@ -26,8 +26,10 @@ namespace Peek.UI
             bool hasMoreThanOneItem = selectedItemsCount > 1;
             IsMultipleFilesActivation = hasMoreThanOneItem;
 
-            var neighboringItemsShellArray = hasMoreThanOneItem ? selectedItemsShellArray : FileExplorerHelper.GetItems(foregroundWindowHandle);
-            return neighboringItemsShellArray == null ? null : new NeighboringItems(neighboringItemsShellArray);
+            // With several files selected, leave the selection in File Explorer as it is.
+            object? folderView = null;
+            var neighboringItemsShellArray = hasMoreThanOneItem ? selectedItemsShellArray : FileExplorerHelper.GetItems(foregroundWindowHandle, out folderView);
+            return neighboringItemsShellArray == null ? null : new NeighboringItems(neighboringItemsShellArray, folderView);
         }
     }
 }

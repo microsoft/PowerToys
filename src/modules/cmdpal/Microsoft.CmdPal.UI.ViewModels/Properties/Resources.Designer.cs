@@ -385,47 +385,20 @@ namespace Microsoft.CmdPal.UI.ViewModels.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Open current log file.
+        /// </summary>
+        public static string builtin_log_file_command_name {
+            get {
+                return ResourceManager.GetString("builtin_log_file_command_name", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to View log folder.
         /// </summary>
         public static string builtin_log_folder_command_name {
             get {
                 return ResourceManager.GetString("builtin_log_folder_command_name", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to View log.
-        /// </summary>
-        public static string builtin_log_name {
-            get {
-                return ResourceManager.GetString("builtin_log_name", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Log.
-        /// </summary>
-        public static string builtin_log_page_name {
-            get {
-                return ResourceManager.GetString("builtin_log_page_name", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to View log messages.
-        /// </summary>
-        public static string builtin_log_subtitle {
-            get {
-                return ResourceManager.GetString("builtin_log_subtitle", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to View log.
-        /// </summary>
-        public static string builtin_log_title {
-            get {
-                return ResourceManager.GetString("builtin_log_title", resourceCulture);
             }
         }
 
@@ -597,6 +570,15 @@ namespace Microsoft.CmdPal.UI.ViewModels.Properties {
         public static string fallbacks {
             get {
                 return ResourceManager.GetString("fallbacks", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Gets the command that loads more fallback results.
+        /// </summary>
+        public static string fallback_load_more {
+            get {
+                return ResourceManager.GetString("fallback_load_more", resourceCulture);
             }
         }
 

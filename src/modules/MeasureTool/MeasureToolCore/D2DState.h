@@ -21,18 +21,19 @@ struct D2DState
     const DxgiAPI* dxgiAPI = nullptr;
 
     DxgiWindowState dxgiWindowState;
-    winrt::com_ptr<ID2D1BitmapRenderTarget> bitmapRt;
+    winrt::com_ptr<ID2D1DeviceContext> shadowCommandContext;
+    winrt::com_ptr<ID2D1SolidColorBrush> shadowBrush;
     winrt::com_ptr<IDWriteTextFormat> textFormat;
-    winrt::com_ptr<PerGlyphOpacityTextRender> textRenderer;
     std::vector<winrt::com_ptr<ID2D1SolidColorBrush>> solidBrushes;
+    winrt::com_ptr<PerGlyphOpacityTextRender> textRenderer;
     winrt::com_ptr<ID2D1Effect> shadowEffect;
-    winrt::com_ptr<ID2D1Effect> affineTransformEffect;
 
     float dpiScale = 1.f;
 
-    D2DState(const DxgiAPI*,
+    D2DState(const DxgiAPI* dxgi,
              HWND window,
-             std::vector<D2D1::ColorF> solidBrushesColors);
+             const std::vector<D2D1::ColorF>& solidBrushesColors);
+    void Recreate(HWND window, const std::vector<D2D1::ColorF>& solidBrushesColors);
     void DrawTextBox(const wchar_t* text,
                      const size_t textLen,
                      const size_t halfOpaqueSymbolPos[2],
@@ -40,4 +41,8 @@ struct D2DState
                      const bool screenQuadrantAware,
                      const HWND window) const;
     void ToggleAliasedLinesMode(const bool enabled) const;
+
+private:
+    void Initialize(HWND window, const std::vector<D2D1::ColorF>& solidBrushesColors);
+    void Reset() noexcept;
 };

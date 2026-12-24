@@ -140,7 +140,61 @@ namespace ImageResizer.Properties
             Assert.AreEqual("{{T}}{0}e{1}s{2}t{3}{4}{5}%7", result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
+        public void FileNameFormatUpdatesWhenFileNameChangesAfterRead()
+        {
+            var settings = new Settings { FileName = "%1 (%2)" };
+            Assert.AreEqual("{0} ({1})", settings.FileNameFormat);
+
+            settings.FileName = "%1_custom";
+
+            Assert.AreEqual("{0}_custom", settings.FileNameFormat);
+        }
+
+        [TestMethod]
+        public void SaveDoesNotWriteFileNameFormat()
+        {
+            var settings = new Settings();
+
+            settings.Save();
+
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            StringAssert.Contains(json, "\"imageresizer_fileName\"");
+            Assert.IsFalse(json.Contains("FileNameFormat", System.StringComparison.Ordinal), json);
+        }
+
+        [TestMethod]
+        public void ReloadWithoutSettingsFileHonorsFileNameSetAfterwards()
+        {
+            // Mirrors the CLI first run: Reload() saves defaults because settings.json is missing,
+            // then the --filename option is applied.
+            var settings = new Settings();
+            Assert.IsFalse(System.IO.File.Exists(Settings.SettingsPath));
+
+            settings.Reload();
+            settings.FileName = "%1_custom";
+
+            Assert.IsTrue(System.IO.File.Exists(Settings.SettingsPath));
+            Assert.AreEqual("{0}_custom", settings.FileNameFormat);
+        }
+
+        [TestMethod]
+        public void ReloadIgnoresFileNameFormatFromOlderSettingsFile()
+        {
+            // Older builds wrote a computed "FileNameFormat" value into settings.json.
+            var json = "{\"name\":\"Image Resizer\",\"version\":\"1\",\"properties\":{"
+                + "\"FileNameFormat\":\"{0} ({1})\","
+                + "\"imageresizer_fileName\":{\"value\":\"%1_old\"}}}";
+            System.IO.File.WriteAllText(Settings.SettingsPath, json);
+            var settings = new Settings();
+
+            settings.Reload();
+
+            Assert.AreEqual("%1_old", settings.FileName);
+            Assert.AreEqual("{0}_old", settings.FileNameFormat);
+        }
+
+        [TestMethod]
         [DataRow(0)]
         [DataRow(1)]
         [DataRow(2)]
@@ -182,7 +236,7 @@ namespace ImageResizer.Properties
             Assert.AreEqual(result, string.Empty);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(101)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsErrorWhenOutOfRange(int value)
@@ -199,7 +253,7 @@ namespace ImageResizer.Properties
                 result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(100)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsEmptyWhenInRange(int value)
@@ -688,12 +742,6 @@ namespace ImageResizer.Properties
             Assert.AreEqual(0, settings.Sizes[0].Id, "First size should keep its original ID.");
             Assert.AreEqual(1, settings.Sizes[1].Id, "Second size should have been assigned a new unique ID.");
             Assert.AreEqual(0, settings.SelectedSizeIndex, "SelectedSizeIndex should still refer to the first size.");
-        }
-
-        [ClassCleanup]
-        public static void ClassCleanup()
-        {
-            // No App instance to dispose in WinUI3 test environment
         }
 
         [TestCleanup]

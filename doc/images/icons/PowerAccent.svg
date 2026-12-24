@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="quick-accent-outer" x1="36.5" y1="-5.5" x2="104" y2="117.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B2BBC3"/>
+      <stop offset="1" stop-color="#9198A0"/>
+    </linearGradient>
+    <linearGradient id="quick-accent-inner" x1="64.5" y1="63" x2="163" y2="123" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6B7277"/>
+      <stop offset="1" stop-color="#383B3C"/>
+    </linearGradient>
+    <linearGradient id="quick-accent-chevron" x1="96" y1="51" x2="96" y2="99" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFBFB"/>
+      <stop offset="1" stop-color="#E2E2E2"/>
+    </linearGradient>
+    <filter id="quick-accent-shadow" x="25" y="8" width="145" height="145" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+  </defs>
+  <path d="M18 8a8 8 0 0 1 8-8h143a8 8 0 0 1 8 8v143a8 8 0 0 1-8 8h-57.32l-29.86 29.85a7.5 7.5 0 0 1-10.6 0L41.37 159H26a8 8 0 0 1-8-8Z" fill="url(#quick-accent-outer)"/>
+  <rect x="37.5" y="20.75" width="119.75" height="119.75" rx="8" fill="#000" fill-opacity="0.18" filter="url(#quick-accent-shadow)"/>
+  <rect x="37.5" y="19.75" width="119.75" height="119.75" rx="8" fill="url(#quick-accent-inner)"/>
+  <path d="M63.25 92.75 97.75 58.25l34.5 34.5" stroke="url(#quick-accent-chevron)" stroke-width="13.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
