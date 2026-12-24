@@ -1,8 +1,9 @@
 #include "pch.h"
 #include "Helpers.h"
 #include "MetadataTypes.h"
-#include <regex>
+#include "Randomizer.h"
 #include <ShlGuid.h>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <unordered_map>
@@ -19,6 +20,81 @@ namespace
     const int MAX_INPUT_STRING_LEN = 1024;
 
     const wchar_t c_rootRegPath[] = L"Software\\Microsoft\\PowerRename";
+
+    struct BraceSpan
+    {
+        size_t end = 0;
+        bool closed = false;
+        bool hasNestedBrace = false;
+    };
+
+    // Iterative brace-depth scanner (O(1) stack space) starting at the '$' of "${".
+    // Stops when the outer '{' is closed or at EOF, flagging any inner '{' as nested.
+    BraceSpan ScanBraceSpan(const std::wstring& input, size_t openDollarPos)
+    {
+        size_t j = openDollarPos + 2;
+        size_t depth = 1;
+        bool hasNestedBrace = false;
+        while (j < input.size() && depth > 0)
+        {
+            if (input[j] == L'{')
+            {
+                hasNestedBrace = true;
+                ++depth;
+            }
+            else if (input[j] == L'}')
+            {
+                --depth;
+            }
+            ++j;
+        }
+
+        return { j, depth == 0, hasNestedBrace };
+    }
+
+    struct PatternTables
+    {
+        std::unordered_set<std::wstring> datePatterns;
+        std::unordered_set<std::wstring> metadataPatterns;
+        size_t maxPatternLength = 0;
+    };
+
+    const PatternTables& GetPatternTables()
+    {
+        static const PatternTables tables = []() {
+            PatternTables result;
+            static constexpr std::array<PCWSTR, 24> dateNames = {
+                L"YYYY", L"YY", L"Y",
+                L"MMMM", L"MMM", L"MM", L"M",
+                L"DDDD", L"DDD", L"DD", L"D",
+                L"HH", L"H",
+                L"TT", L"tt",
+                L"hh", L"h",
+                L"mm", L"m",
+                L"ss", L"s",
+                L"fff", L"ff", L"f",
+            };
+            result.datePatterns.reserve(dateNames.size());
+            for (const auto name : dateNames)
+            {
+                const std::wstring pattern(name);
+                result.maxPatternLength = std::max(result.maxPatternLength, pattern.length());
+                result.datePatterns.insert(pattern);
+            }
+
+            const auto allMetadata = PowerRenameLib::MetadataPatternExtractor::GetAllPossiblePatterns();
+            result.metadataPatterns.reserve(allMetadata.size());
+            for (const auto& pattern : allMetadata)
+            {
+                result.maxPatternLength = std::max(result.maxPatternLength, pattern.length());
+                result.metadataPatterns.insert(pattern);
+            }
+
+            return result;
+        }();
+
+        return tables;
+    }
 
     enum class UnicodeCase
     {
@@ -472,36 +548,354 @@ HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR sour
     return hr;
 }
 
-bool isFileTimeUsed(_In_ PCWSTR source)
+namespace PowerRenameLib
 {
-    bool used = false;
-    static const std::array patterns = {
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$Y" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$M" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$D" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$h" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$m" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$s" }, 
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$f" },
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$H" },
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$T" },
-        std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$t" }
-    };
-    
-    for (size_t i = 0; !used && i < patterns.size(); i++)
+    // Tokenizes a raw replacement expression in one O(N) left-to-right pass without
+    // regexes. All syntax delimiters ('$', '{', '}', ASCII digits, and token names) are
+    // pure ASCII (< 0x80), so literal slices never split UTF-16 surrogate pairs or detach
+    // combining marks. Tokens are matched greedily from the original text and never
+    // reinterpreted after expansion.
+    std::vector<ReplacementToken> ParseReplacementTokens(const std::wstring& input, DWORD flags)
     {
-        if (std::regex_search(source, patterns[i]))
+        const bool enumerate = (flags & EnumerateItems) != 0;
+        const bool randomize = (flags & RandomizeItems) != 0;
+        const bool useRegex = (flags & UseRegularExpressions) != 0;
+        const auto& tables = GetPatternTables();
+
+        std::vector<ReplacementToken> tokens;
+        auto appendLiteral = [&tokens](std::wstring_view text) {
+            if (text.empty())
+            {
+                return;
+            }
+
+            if (!tokens.empty() && tokens.back().kind == ReplacementTokenKind::Literal)
+            {
+                tokens.back().raw.append(text);
+                tokens.back().value.append(text);
+            }
+            else
+            {
+                tokens.push_back({ ReplacementTokenKind::Literal, std::wstring(text), std::wstring(text) });
+            }
+        };
+
+        auto appendLiteralDollars = [&appendLiteral](size_t count) {
+            if (count > 0)
+            {
+                appendLiteral(std::wstring(count, L'$'));
+            }
+        };
+
+        size_t i = 0;
+        while (i < input.size())
         {
-            used = true;
+            if (input[i] != L'$')
+            {
+                const size_t literalEnd = input.find(L'$', i);
+                const size_t end = (literalEnd == std::wstring::npos) ? input.size() : literalEnd;
+                appendLiteral(std::wstring_view(input).substr(i, end - i));
+                i = end;
+                continue;
+            }
+
+            size_t next = i;
+            while (next < input.size() && input[next] == L'$')
+            {
+                ++next;
+            }
+            const size_t dollarCount = next - i;
+
+            if (next < input.size() && input[next] == L'{')
+            {
+                const size_t lastDollar = next - 1;
+                if (enumerate || randomize)
+                {
+                    const BraceSpan span = ScanBraceSpan(input, lastDollar);
+                    if (span.hasNestedBrace)
+                    {
+                        // Leave nested ${...${...}...} (or ${...{...}...}) spans entirely
+                        // literal.
+                        appendLiteral(std::wstring_view(input).substr(i, span.end - i));
+                        i = span.end;
+                        continue;
+                    }
+                    if (span.closed)
+                    {
+                        const std::wstring_view inner(input.data() + lastDollar + 2, span.end - lastDollar - 3);
+                        // When RandomizeItems is set without EnumerateItems, only consume
+                        // valid randomizer spans, so "$${foo}", "${$YYYY}", and Boost
+                        // "${1}" behave normally.
+                        const bool accepted = enumerate || (randomize && ParseRandomizerContent(inner).isValid());
+                        if (accepted)
+                        {
+                            // The final '$' belongs to the ${...} token so "$${}" stays
+                            // literal '$' + counter ("$0").
+                            const size_t preceding = dollarCount - 1;
+                            appendLiteralDollars((preceding / 2) + (preceding % 2));
+                            tokens.push_back({
+                                ReplacementTokenKind::BraceToken,
+                                input.substr(lastDollar, span.end - lastDollar),
+                                std::wstring(inner),
+                            });
+                            i = span.end;
+                            continue;
+                        }
+                    }
+                    else if (dollarCount == 1)
+                    {
+                        // Leave an unclosed non-nested "${" literal so later valid tokens
+                        // still expand.
+                        appendLiteral(L"${");
+                        i = next + 1;
+                        continue;
+                    }
+                }
+
+                if (useRegex && (dollarCount % 2 == 1))
+                {
+                    // Scan digits directly instead of calling ScanBraceSpan so repeated
+                    // unclosed "${" sequences stay O(N) when brace tokens are disabled.
+                    size_t endDigits = next + 1;
+                    while (endDigits < input.size() && input[endDigits] >= L'0' && input[endDigits] <= L'9')
+                    {
+                        ++endDigits;
+                    }
+
+                    if (endDigits > next + 1 && endDigits < input.size() && input[endDigits] == L'}')
+                    {
+                        const std::wstring_view digits(input.data() + next + 1, endDigits - (next + 1));
+                        const bool isZeroGroup = std::all_of(digits.begin(), digits.end(), [](wchar_t ch) { return ch == L'0'; });
+                        if (!isZeroGroup)
+                        {
+                            appendLiteralDollars((dollarCount - 1) / 2);
+                            const std::wstring raw = input.substr(lastDollar, (endDigits + 1) - lastDollar);
+                            tokens.push_back({ ReplacementTokenKind::RegexCapture, raw, raw });
+                            i = endDigits + 1;
+                            continue;
+                        }
+                    }
+                }
+
+                appendLiteralDollars((dollarCount / 2) + (dollarCount % 2));
+                i = next;
+                continue;
+            }
+
+            appendLiteralDollars(dollarCount / 2);
+            if ((dollarCount % 2 == 0) || next >= input.size())
+            {
+                if (dollarCount % 2 == 1)
+                {
+                    appendLiteral(L"$");
+                }
+                i = next;
+                continue;
+            }
+
+            // Greedy longest match across date and metadata names to prevent prefix
+            // collisions such as $DATE_TAKEN_YYYY vs $D and $HEIGHT vs $H.
+            const std::wstring metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
+            const std::wstring dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
+            if (!metadataMatch.empty() && metadataMatch.length() >= dateMatch.length())
+            {
+                tokens.push_back({
+                    ReplacementTokenKind::Metadata,
+                    input.substr(next - 1, 1 + metadataMatch.length()),
+                    metadataMatch,
+                });
+                i = next + metadataMatch.length();
+                continue;
+            }
+
+            if (!dateMatch.empty())
+            {
+                tokens.push_back({
+                    ReplacementTokenKind::Date,
+                    input.substr(next - 1, 1 + dateMatch.length()),
+                    dateMatch,
+                });
+                i = next + dateMatch.length();
+                continue;
+            }
+
+            if (useRegex)
+            {
+                const wchar_t ch = input[next];
+                if (ch == L'0')
+                {
+                    // Existing contract: $0 is literal "$0", not the whole-match capture.
+                    appendLiteral(L"$0");
+                    i = next + 1;
+                    continue;
+                }
+
+                if (ch >= L'1' && ch <= L'9')
+                {
+                    size_t endDigits = next + 1;
+                    while (endDigits < input.size() && input[endDigits] >= L'0' && input[endDigits] <= L'9')
+                    {
+                        ++endDigits;
+                    }
+                    const std::wstring digits = input.substr(next, endDigits - next);
+                    // Prefix with "0" ($n -> $0n) to preserve PR #5116's established contract:
+                    // - std::wregex reads strictly 2 digits ($01 + remaining digits), so $1-$9
+                    //   work safely before trailing digits and $123 stays group 1 + "23".
+                    // - boost::wregex reads all consecutive digits ($012 == group 12), so
+                    //   multi-digit groups continue to work when the search regex has 10+ groups.
+                    tokens.push_back({
+                        ReplacementTokenKind::RegexCapture,
+                        input.substr(next - 1, 1 + digits.length()),
+                        L"$0" + digits,
+                    });
+                    i = endDigits;
+                    continue;
+                }
+                if (ch == L'&' || ch == L'`' || ch == L'\'')
+                {
+                    const std::wstring raw = input.substr(next - 1, 2);
+                    tokens.push_back({ ReplacementTokenKind::RegexCapture, raw, raw });
+                    i = next + 1;
+                    continue;
+                }
+            }
+
+            appendLiteral(L"$");
+            i = next;
         }
+
+        return tokens;
     }
-    return used;
+
+    std::wstring FormatDateToken(std::wstring_view token, const SYSTEMTIME& fileTime, _In_ PCWSTR localeName)
+    {
+        wchar_t buffer[MAX_PATH] = {};
+        int hour12 = fileTime.wHour % 12;
+        if (hour12 == 0)
+        {
+            hour12 = 12;
+        }
+
+        if (token == L"YYYY")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%04d", fileTime.wYear);
+        }
+        else if (token == L"YY")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wYear % 100);
+        }
+        else if (token == L"Y")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wYear % 10);
+        }
+        else if (token == L"MMMM" || token == L"MMM" || token == L"DDDD" || token == L"DDD")
+        {
+            std::wstring format(token);
+            if (token == L"DDDD")
+            {
+                format = L"dddd";
+            }
+            else if (token == L"DDD")
+            {
+                format = L"ddd";
+            }
+            GetDateFormatEx(localeName, NULL, &fileTime, format.c_str(), buffer, ARRAYSIZE(buffer), NULL);
+            buffer[0] = towupper(buffer[0]);
+        }
+        else if (token == L"MM")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wMonth);
+        }
+        else if (token == L"M")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wMonth);
+        }
+        else if (token == L"DD")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wDay);
+        }
+        else if (token == L"D")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wDay);
+        }
+        else if (token == L"HH")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", hour12);
+        }
+        else if (token == L"H")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", hour12);
+        }
+        else if (token == L"TT")
+        {
+            return (fileTime.wHour < 12) ? L"AM" : L"PM";
+        }
+        else if (token == L"tt")
+        {
+            return (fileTime.wHour < 12) ? L"am" : L"pm";
+        }
+        else if (token == L"hh")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wHour);
+        }
+        else if (token == L"h")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wHour);
+        }
+        else if (token == L"mm")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wMinute);
+        }
+        else if (token == L"m")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wMinute);
+        }
+        else if (token == L"ss")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wSecond);
+        }
+        else if (token == L"s")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wSecond);
+        }
+        else if (token == L"fff")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%03d", fileTime.wMilliseconds);
+        }
+        else if (token == L"ff")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%02d", fileTime.wMilliseconds / 10);
+        }
+        else if (token == L"f")
+        {
+            StringCchPrintf(buffer, ARRAYSIZE(buffer), L"%d", fileTime.wMilliseconds / 100);
+        }
+        else
+        {
+            return L"$" + std::wstring(token);
+        }
+
+        return buffer;
+    }
 }
 
-bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataType, _In_opt_ PCWSTR filePath, bool isFolder)
+bool isFileTimeUsed(_In_ PCWSTR source, DWORD flags)
+{
+    if (!source || !*source)
+    {
+        return false;
+    }
+
+    const auto tokens = PowerRenameLib::ParseReplacementTokens(source, flags);
+    return std::any_of(tokens.begin(), tokens.end(), [](const PowerRenameLib::ReplacementToken& token) {
+        return token.kind == PowerRenameLib::ReplacementTokenKind::Date;
+    });
+}
+
+bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataType, _In_opt_ PCWSTR filePath, bool isFolder, DWORD flags)
 {
     if (!source) return false;
-    
+
     // Early exit: If file path is provided, check file type first (fastest checks)
     // This avoids expensive pattern matching for files that don't support metadata
     if (filePath != nullptr)
@@ -520,7 +914,7 @@ bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataTyp
 
         // Get file extension
         std::wstring extension = fs::path(filePath).extension().wstring();
-        
+
         // Convert to lowercase for case-insensitive comparison
         std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
 
@@ -547,146 +941,89 @@ bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataTyp
             return false;
         }
     }
-    
-    // Now check if any metadata pattern exists in the source string
-    // This is the most expensive check, so we do it last
-    std::wstring str(source);
-    
+
     // Get supported patterns for the specified metadata type
-    auto supportedPatterns = PowerRenameLib::MetadataPatternExtractor::GetSupportedPatterns(metadataType);
-    
-    // Check if any metadata pattern exists in the source string
-    for (const auto& pattern : supportedPatterns)
-    {
-        std::wstring searchPattern = L"$" + pattern;
-        if (str.find(searchPattern) != std::wstring::npos)
-        {
-            return true;
-        }
-    }
-    
-    // No metadata pattern found
-    return false;
+    const auto supportedPatterns = PowerRenameLib::MetadataPatternExtractor::GetSupportedPatterns(metadataType);
+    const std::unordered_set<std::wstring> supportedSet(supportedPatterns.begin(), supportedPatterns.end());
+    const auto tokens = PowerRenameLib::ParseReplacementTokens(source, flags);
+    return std::any_of(tokens.begin(), tokens.end(), [&supportedSet](const PowerRenameLib::ReplacementToken& token) {
+        return token.kind == PowerRenameLib::ReplacementTokenKind::Metadata &&
+               supportedSet.find(token.value) != supportedSet.end();
+    });
 }
 
+// Standalone date expansion helper sharing GetPatternTables()/FormatDateToken() with
+// ParseReplacementTokens(). Unlike ParseReplacementTokens(), runs of '$' are preserved
+// verbatim so callers that chain metadata or regex formatting still see escaped dollars.
 HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SYSTEMTIME fileTime)
 {
-    std::locale::global(std::locale(""));
-    HRESULT hr = E_INVALIDARG;
-    if (source && wcslen(source) > 0)
+    if (!source || wcslen(source) == 0)
     {
-        std::wstring res(source);
-        wchar_t replaceTerm[MAX_PATH] = { 0 };
-        wchar_t formattedDate[MAX_PATH] = { 0 };
-
-        wchar_t localeName[LOCALE_NAME_MAX_LENGTH];
-        if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
-        {
-            StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en_US");
-        }
-
-        int hour12 = (fileTime.wHour % 12);
-        if (hour12 == 0)
-        {
-            hour12 = 12;
-        }
-
-        // Order matters. Longer patterns are processed before any prefixes.
-        // Years.
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%04d"), L"$01", fileTime.wYear);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$YYYY"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", (fileTime.wYear % 100));
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$YY"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", (fileTime.wYear % 10));
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$Y"), replaceTerm);
-
-        // Months.
-        GetDateFormatEx(localeName, NULL, &fileTime, L"MMMM", formattedDate, MAX_PATH, NULL);
-        formattedDate[0] = towupper(formattedDate[0]);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MMMM"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"MMM", formattedDate, MAX_PATH, NULL);
-        formattedDate[0] = towupper(formattedDate[0]);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MMM"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMonth);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MM"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMonth);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$M"), replaceTerm);
-
-        // Days.
-        GetDateFormatEx(localeName, NULL, &fileTime, L"dddd", formattedDate, MAX_PATH, NULL);
-        formattedDate[0] = towupper(formattedDate[0]);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DDDD"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"ddd", formattedDate, MAX_PATH, NULL);
-        formattedDate[0] = towupper(formattedDate[0]);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DDD"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wDay);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DD"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wDay);
-        // $D overlaps with metadata patterns like $DATE_TAKEN_YYYY, so we use negative
-        // lookahead to prevent matching those.
-        res = regex_replace(
-            res,
-            std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$D(?!(ATE_TAKEN_|ESCRIPTION|OCUMENT_ID))"), /* #no-spell-check-line */
-            replaceTerm);
-
-        // Time.
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", hour12);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$HH"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", hour12);
-        // $H overlaps with metadata's $HEIGHT, so we use negative lookahead to prevent
-        // matching that.
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$H(?!(EIGHT))"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", (fileTime.wHour < 12) ? L"AM" : L"PM");
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$TT"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", (fileTime.wHour < 12) ? L"am" : L"pm");
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$tt"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wHour);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$hh"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wHour);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$h"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMinute);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$mm"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMinute);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$m"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wSecond);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$ss"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wSecond);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$s"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%03d"), L"$01", fileTime.wMilliseconds);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$fff"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMilliseconds / 10);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$ff"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMilliseconds / 100);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$f"), replaceTerm);
-
-        hr = StringCchCopy(result, cchMax, res.c_str());
+        return E_INVALIDARG;
     }
 
-    return hr;
+    std::locale::global(std::locale(""));
+    wchar_t localeName[LOCALE_NAME_MAX_LENGTH];
+    if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
+    {
+        StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en-US");
+    }
+
+    const auto& tables = GetPatternTables();
+    const std::wstring input(source);
+    std::wstring output;
+    output.reserve(input.length() * 2);
+
+    size_t pos = 0;
+    while (pos < input.size())
+    {
+        if (input[pos] != L'$')
+        {
+            const size_t literalEnd = input.find(L'$', pos);
+            const size_t end = (literalEnd == std::wstring::npos) ? input.size() : literalEnd;
+            output.append(input, pos, end - pos);
+            pos = end;
+            continue;
+        }
+
+        size_t next = pos;
+        while (next < input.size() && input[next] == L'$')
+        {
+            ++next;
+        }
+        const size_t dollarCount = next - pos;
+
+        // Preserve runs of '$' verbatim in GetDatedFileName. Only odd runs before a non-
+        // metadata date token expand the final '$' token.
+        if ((dollarCount % 2 == 0) || next >= input.size())
+        {
+            output.append(dollarCount, L'$');
+            pos = next;
+            continue;
+        }
+
+        const std::wstring metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
+        const std::wstring dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
+        if (!metadataMatch.empty() && metadataMatch.length() >= dateMatch.length())
+        {
+            output.append(dollarCount, L'$');
+            output.append(metadataMatch);
+            pos = next + metadataMatch.length();
+        }
+        else if (!dateMatch.empty())
+        {
+            output.append(dollarCount - 1, L'$');
+            output.append(PowerRenameLib::FormatDateToken(dateMatch, fileTime, localeName));
+            pos = next + dateMatch.length();
+        }
+        else
+        {
+            output.append(dollarCount, L'$');
+            pos = next;
+        }
+    }
+
+    return StringCchCopy(result, cchMax, output.c_str());
 }
 
 HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, const PowerRenameLib::MetadataPatternMap& patterns)
@@ -696,21 +1033,10 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         return E_INVALIDARG;
     }
 
-    std::wstring input(source);
+    const auto& tables = GetPatternTables();
+    const std::wstring input(source);
     std::wstring output;
-    output.reserve(input.length() * 2); // Reserve space to avoid frequent reallocations
-
-    // Build pattern lookup table for fast validation
-    // Using all possible patterns to recognize valid pattern names even when metadata is unavailable
-    auto allPatterns = PowerRenameLib::MetadataPatternExtractor::GetAllPossiblePatterns();
-    std::unordered_set<std::wstring> validPatterns;
-    validPatterns.reserve(allPatterns.size());
-    size_t maxPatternLength = 0;
-    for (const auto& pattern : allPatterns)
-    {
-        validPatterns.insert(pattern);
-        maxPatternLength = std::max(maxPatternLength, pattern.length());
-    }
+    output.reserve(input.length() * 2);
 
     size_t pos = 0;
     while (pos < input.length())
@@ -718,8 +1044,10 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         // Handle regular characters
         if (input[pos] != L'$')
         {
-            output += input[pos];
-            pos++;
+            const size_t literalEnd = input.find(L'$', pos);
+            const size_t end = (literalEnd == std::wstring::npos) ? input.length() : literalEnd;
+            output.append(input, pos, end - pos);
+            pos = end;
             continue;
         }
 
@@ -740,7 +1068,7 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
 
         // Odd number of dollars: pairs are escaped, last one might be a pattern prefix
         // e.g., $ -> might be pattern, $$$ -> $ + might be pattern
-        size_t escapedDollars = dollarCount / 2;
+        const size_t escapedDollars = dollarCount / 2;
 
         // If no more characters, output all dollar signs
         if (pos >= input.length())
@@ -750,7 +1078,7 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         }
 
         // Try to match a pattern (greedy matching for longest pattern)
-        std::wstring matchedPattern = FindLongestPattern(input, pos, maxPatternLength, validPatterns);
+        const std::wstring matchedPattern = FindLongestPattern(input, pos, tables.maxPatternLength, tables.metadataPatterns);
 
         if (matchedPattern.empty())
         {
@@ -759,12 +1087,9 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         }
         else
         {
-            // Pattern matched
-            output.append(escapedDollars, L'$'); // Output escaped dollars first
-
-            // Replace pattern with its value or keep pattern name if value unavailable
-            std::wstring replacementValue = GetPatternValue(matchedPattern, patterns);
-            output += replacementValue;
+            // Pattern matched. Output escaped dollars and the pattern value.
+            output.append(escapedDollars, L'$');
+            output += GetPatternValue(matchedPattern, patterns);
 
             pos += matchedPattern.length();
         }

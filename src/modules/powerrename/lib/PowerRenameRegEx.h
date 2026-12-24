@@ -4,11 +4,14 @@
 
 #include "Enumerating.h"
 
+#include "Helpers.h"
 #include "Randomizer.h"
 #include "MetadataTypes.h"
 #include "MetadataPatternExtractor.h"
 
 #include "PowerRenameInterfaces.h"
+
+#include <optional>
 
 #define DEFAULT_FLAGS 0
 
@@ -55,11 +58,18 @@ protected:
     void _OnFlagsChanged();
     void _OnFileTimeChanged();
     void _OnMetadataChanged();
-    HRESULT _OnEnumerateOrRandomizeItemsChanged();
+    void _UpdateParsedReplaceTokens();
     void _ValidateSearchTerm();
     PowerRenameLib::MetadataType _GetMetadataTypeFromFlags() const;
 
     size_t _Find(std::wstring data, std::wstring toSearch, bool caseInsensitive, size_t pos);
+
+    struct ParsedReplacementToken
+    {
+        PowerRenameLib::ReplacementToken token;
+        std::optional<Enumerator> enumerator;
+        std::optional<Randomizer> randomizer;
+    };
 
     bool _useBoostLib = false;
     DWORD m_flags = DEFAULT_FLAGS;
@@ -74,16 +84,12 @@ protected:
     PowerRenameLib::MetadataPatternMap m_metadataPatterns;
     bool m_useMetadata = false;
 
-    CSRWLock m_lock;
+    mutable CSRWLock m_lock;
     CSRWLock m_lockEvents;
 
     DWORD m_cookie = 0;
 
-    std::vector<Enumerator> m_enumerators;
-    std::vector<int32_t> m_replaceWithEnumeratorOffsets;
-
-    std::vector<Randomizer> m_randomizer;
-    std::vector<int32_t> m_replaceWithRandomizerOffsets;
+    std::vector<ParsedReplacementToken> m_parsedTokens;
 
     struct RENAME_REGEX_EVENT
     {

@@ -57,7 +57,7 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
 
     winrt::check_hresult(spRenameRegEx->GetReplaceTerm(&replaceTerm));
 
-    if (isFileTimeUsed(replaceTerm))
+    if (isFileTimeUsed(replaceTerm, flags))
     {
         useFileTime = true;
     }
@@ -86,7 +86,7 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     std::wstring filePathStr(filePath);  // Copy once for reuse
     CoTaskMemFree(filePath);  // Free immediately after copying
 
-    if (isMetadataUsed(replaceTerm, metadataType, filePathStr.c_str(), isFolder))
+    if (isMetadataUsed(replaceTerm, metadataType, filePathStr.c_str(), isFolder, flags))
     {
         useMetadata = true;
     }

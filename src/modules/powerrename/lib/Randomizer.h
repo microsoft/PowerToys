@@ -27,7 +27,8 @@ struct RandomizerOptions
     }
 };
 
-std::vector<RandomizerOptions> parseRandomizerOptions(const std::wstring& replaceWith);
+// Parses randomizer options from the content inside a single ${...} token.
+RandomizerOptions ParseRandomizerContent(std::wstring_view content);
 
 struct Randomizer
 {

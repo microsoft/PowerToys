@@ -27,7 +27,8 @@ struct EnumOptions
     }
 };
 
-std::vector<EnumOptions> parseEnumOptions(const std::wstring& replaceWith);
+// Parses counter options from the content inside a single ${...} token.
+EnumOptions ParseEnumContent(std::wstring_view content);
 
 struct Enumerator
 {
