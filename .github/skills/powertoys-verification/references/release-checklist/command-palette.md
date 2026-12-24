@@ -8,7 +8,7 @@
 
 ## Fixtures & conventions
 
-- Preserve PowerToys `settings.json`, Command Palette `%LOCALAPPDATA%\Packages\Microsoft.CommandPalette_8wekyb3d8bbwe\LocalState\settings.json`, `state.json`, any extension-owned bookmarks/history stores, clipboard contents, and borrowed PowerToys Settings UI state before mutating them.
+- Preserve PowerToys `settings.json`, Command Palette `%LOCALAPPDATA%\Packages\Microsoft.CommandPalette_8wekyb3d8bbwe\LocalState\settings.json`, `state.json`, extension settings/history stores (`calculator.settings.json`, `calculator_history.json`, `wt.settings.json`, `appsettings.json`, `websearch_history.json`, `bookmarks.json`), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (for `CP-EXT-REGISTRY-ADMIN`), clipboard contents, and borrowed PowerToys Settings UI state before mutating them (or use an isolated disposable Windows user profile).
 - Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk` or Desktop `.lnk`, indexed `.txt`/folder under `Downloads` or `Documents`, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or delete pre-existing bookmarks/history.
 - Declare `Microsoft.CmdPal.UI.exe` and `Microsoft.CmdPal.Ext.PowerToys.exe` ownership/borrowed boundaries before tests that can activate them; verify exact baseline restoration after final writes.
 - Do not execute destructive OS or machine-state actions (`lock`, `shutdown`, emptying a non-empty user Recycle Bin, WinGet package install, PowerToys uninstall) on a shared non-disposable desktop.
@@ -100,7 +100,7 @@
   Enter the `:` alias (or open `Browse the Windows registry`), navigate to `HKEY_CURRENT_USER\Software`, and invoke `SecondaryCommandButton` (`Copy key name (path)`); verify `HKEY_CURRENT_USER\Software` is copied to the clipboard.
 
 - [ ] **Registry extension open key in Registry Editor** [ID: CP-EXT-REGISTRY-ADMIN] [ADMIN: YES]
-  Enter the `:` alias, navigate to a registry key such as `HKEY_CURRENT_USER\Software`, and invoke the primary `Open` command; verify elevated `regedit.exe` opens.
+  Capture `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` existence, value kind, and data (or run on a disposable Windows user profile), because `RegistryHelper.OpenRegistryKey` overwrites `LastKey` before launching `regedit.exe` even if elevation is canceled. Enter the `:` alias, navigate to a registry key such as `HKEY_CURRENT_USER\Software`, invoke the primary `Open` command, verify elevated `regedit.exe` opens, close only the owned `regedit.exe` window, and restore and verify `LastKey` afterward.
 
 - [ ] **Windows Settings extension** [ID: CP-EXT-WINSETTINGS] [ADMIN: NO]
   Open `Windows Settings` (`$`), search for `Power and sleep` (or another standard Windows Settings page), and press Enter; verify Windows Settings opens, then close only the newly created Settings window.
@@ -108,10 +108,10 @@
 ### System, productivity, and PowerToys extensions
 
 - [ ] **Windows Terminal Profiles extension (standard user)** [ID: CP-EXT-TERMINAL] [ADMIN: NO]
-  Search `Open Windows Terminal profiles` (requires Windows Terminal installed), open the profile list, invoke a profile, verify a new owned Windows Terminal window opens, and close only that owned window.
+  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake` in `wt.settings.json`) and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile), and disable `OpenNewTab` and `OpenQuake` via settings UI so launching a profile creates a new isolated Terminal window rather than adding an owned tab inside a borrowed user Terminal window. Search `Open Windows Terminal profiles` (requires Windows Terminal installed), open the profile list, invoke a profile, verify a new owned Windows Terminal window opens, close only that owned window, and restore Terminal settings and `appsettings.json` baseline afterward.
 
 - [ ] **Windows Terminal Profiles launch as administrator** [ID: CP-EXT-TERMINAL-ADMIN] [ADMIN: YES]
-  In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile and verify an elevated Windows Terminal window opens.
+  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake`) and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile), and disable `OpenNewTab` and `OpenQuake` via settings UI so the elevated launch creates a new isolated Terminal window rather than reusing an existing Terminal window. In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile, verify an elevated Windows Terminal window opens, close only that owned window, and restore Terminal settings and `appsettings.json` baseline afterward.
 
 - [ ] **Windows Services start, stop, and restart** [ID: CP-EXT-SERVICES-ADMIN] [ADMIN: YES]
   In `Manage Windows services`, start, stop, and restart a safe reversible test service, verify each runtime transition via `Get-Service`, and restore its original service state.
@@ -121,8 +121,8 @@
   - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and observe that the copied Markdown adapter details contain the adapter's IP address (and paste cleanly into an owned Notepad fixture if checked).
 
 - [ ] **Web Search and WinGet extensions** [ID: CP-EXT-WEB-WINGET] [ADMIN: NO]
-  Verify Web Search launch and live WinGet package search without modifying machine-installed packages.
-  - **CP-EXT-WEB-WINGET.web-search**: Using `Web search` (`??`) with a safe query offers the search command and opens the default browser with the query URL (requires safe browser tab/window cleanup or isolated profile).
+  Verify Web Search launch and live WinGet package search without modifying machine-installed packages. Capture and restore `LocalState\websearch_history.json` (or use an isolated disposable Windows user profile) because Web Search updates a bounded history store.
+  - **CP-EXT-WEB-WINGET.web-search**: Using `Web search` (`??`) with a safe query offers the search command and opens the default browser with the query URL (requires safe browser tab/window cleanup or isolated profile, plus `websearch_history.json` baseline restoration).
   - **CP-EXT-WEB-WINGET.winget-search**: Opening `WinGet` (`Search packages`) and querying `vscode` returns matching WinGet package entries (network and WinGet COM availability required; installing packages is excluded on a shared workstation).
 
 - [ ] **Clipboard History extension** [ID: CP-EXT-CLIPBOARD] [ADMIN: NO]
