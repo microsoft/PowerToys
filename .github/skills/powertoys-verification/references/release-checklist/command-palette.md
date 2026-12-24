@@ -68,8 +68,8 @@
   In `Search apps`, select a Win32 application and invoke `Run as administrator` from its context menu; verify the target process launches elevated.
 
 - [ ] **Calculator extension and persistent history** [ID: CP-EXT-CALC] [ADMIN: NO]
-  Evaluate expressions via `Calculator` (or `=` alias) with clipboard preservation enabled.
-  - **CP-EXT-CALC.evaluate-copy**: Entering `1+2` returns `3` and `(12-3)*4` returns `36`; pressing Enter on the result copies the exact computed value to the clipboard.
+  Capture Calculator's `PrimaryAction` preference, set `PrimaryAction` to `Copy` through Calculator extension settings before pressing Enter (preventing `CalculatorPasteCommand` from sending `Ctrl+V` to a previously active user window), preserve `calculator_history.json` and `state.json` baselines (or run on an isolated disposable profile), evaluate expressions via `Calculator` (or `=` alias) with clipboard preservation enabled, and restore `PrimaryAction` and history baselines afterward.
+  - **CP-EXT-CALC.evaluate-copy**: With Calculator `PrimaryAction` set to `Copy`, entering `1+2` returns `3` and `(12-3)*4` returns `36`; pressing Enter on the result copies the exact computed value to the clipboard without pasting into another window.
   - **CP-EXT-CALC.history**: Reopening `Calculator` with an empty query shows the previously evaluated calculation in Calculator history.
 
 - [ ] **File Search (Indexer) extension** [ID: CP-EXT-FILES] [ADMIN: NO]
@@ -117,8 +117,8 @@
   In `Manage Windows services`, start, stop, and restart a safe reversible test service, verify each runtime transition via `Get-Service`, and restore its original service state.
 
 - [ ] **Windows System Commands network adapter copy** [ID: CP-EXT-SYSCOM] [ADMIN: NO]
-  Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin).
-  - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and verify the copied Markdown adapter details contain the adapter's IP address (and paste cleanly into an owned Notepad fixture if checked).
+  Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin). Under `Preserve`, supply the exact expected full Markdown payload SHA-256 (`-ExpectedFlushedTextSha256`) for ownerless restoration authority, or run under an authorized `Disposable` clipboard policy / disposable Windows user profile.
+  - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and observe that the copied Markdown adapter details contain the adapter's IP address (and paste cleanly into an owned Notepad fixture if checked).
 
 - [ ] **Web Search and WinGet extensions** [ID: CP-EXT-WEB-WINGET] [ADMIN: NO]
   Verify Web Search launch and live WinGet package search without modifying machine-installed packages.
@@ -126,7 +126,7 @@
   - **CP-EXT-WEB-WINGET.winget-search**: Opening `WinGet` (`Search packages`) and querying `vscode` returns matching WinGet package entries (network and WinGet COM availability required; installing packages is excluded on a shared workstation).
 
 - [ ] **Clipboard History extension** [ID: CP-EXT-CLIPBOARD] [ADMIN: NO]
-  With Windows Clipboard History enabled and an owned disposable text token placed on the clipboard under `Preserve` guard, open `Clipboard History` and verify the owned text token appears as a selectable history item without disclosing pre-existing user clipboard entries.
+  Requires an isolated **disposable Windows user profile** with Windows Clipboard History enabled (`Preserve` restores only the current clipboard, so placing a test token into a shared user's Clipboard History can leave entries behind or permanently evict existing items when full). Place an owned disposable text token on the clipboard, open `Clipboard History`, and verify the owned text token appears as a selectable history item without disclosing pre-existing entries.
 
 - [ ] **PowerToys extension (`Microsoft.CmdPal.Ext.PowerToys`)** [ID: CP-EXT-POWERTOYS] [ADMIN: NO]
   With the shipped PowerToys extension enabled, search for a PowerToys command (such as `PowerToys Settings` or a module command) and verify entries from `Microsoft.CmdPal.Ext.PowerToys` appear in results and invoke cleanly.

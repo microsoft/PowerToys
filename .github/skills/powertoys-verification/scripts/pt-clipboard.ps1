@@ -136,26 +136,17 @@ function Invoke-PtClipboardWrite {
     Optional 64-char hex SHA-256 of the UTF-8 encoded CF_UNICODETEXT payload expected from a declared
     writer that flushes the clipboard (e.g. WinRT Clipboard.Flush() leaving GetClipboardOwner()==0).
     Ownerless writes fail closed unless the locked clipboard's CF_UNICODETEXT matches this exact digest.
-    .PARAMETER ExpectedFlushedTextSubstring
-    Optional non-empty literal substring expected inside the locked CF_UNICODETEXT payload for flushed
-    ownerless writes whose dynamic/localized framing cannot be pre-hashed (e.g. adapter Markdown details
-    or formatted OCR/measurement text). Mutually exclusive with ExpectedFlushedTextSha256; still fails closed.
     #>
     param([Parameter(Mandatory)]$Guard,[Parameter(Mandatory)][int]$WriterProcessId,
         [Parameter(Mandatory)][long]$WriterStartTicks,[Parameter(Mandatory)][scriptblock]$Action,
         [object[]]$ArgumentList=@(),[scriptblock]$Observe,[object[]]$ObservationArgumentList=@(),
-        [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedFlushedTextSha256,
-        [ValidatePattern('\S')][string]$ExpectedFlushedTextSubstring)
+        [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedFlushedTextSha256)
     $ErrorActionPreference='Stop'
-    if($ExpectedFlushedTextSha256 -and $ExpectedFlushedTextSubstring){
-        throw 'Specify either -ExpectedFlushedTextSha256 or -ExpectedFlushedTextSubstring, not both.'
-    }
     Initialize-PtClipboardGuard
     $process=Get-Process -Id $WriterProcessId -ErrorAction Stop
     if($process.StartTime.ToUniversalTime().Ticks -ne $WriterStartTicks){throw 'Clipboard writer identity changed.'}
     Protect-PtClipboardWriter -Guard $Guard -ProcessId $WriterProcessId
-    if($ExpectedFlushedTextSubstring){$Guard.BeginWrite($WriterProcessId,$WriterStartTicks,$null,$ExpectedFlushedTextSubstring)}
-    elseif($ExpectedFlushedTextSha256){$Guard.BeginWrite($WriterProcessId,$WriterStartTicks,$ExpectedFlushedTextSha256,$null)}
+    if($ExpectedFlushedTextSha256){$Guard.BeginWrite($WriterProcessId,$WriterStartTicks,$ExpectedFlushedTextSha256)}
     else{$Guard.BeginWrite($WriterProcessId,$WriterStartTicks)}
     try{$output=@(& $Action @ArgumentList)}
     catch{
@@ -258,11 +249,7 @@ function Start-PtClipboardKeeperLoop {
                         $receipt.Phase='Captured'
                     }
                     Status {}
-                    BeginWrite {
-                        $sha = if($request.PSObject.Properties['ExpectedFlushedTextSha256'] -and $null -ne $request.ExpectedFlushedTextSha256){[string]$request.ExpectedFlushedTextSha256}else{$null}
-                        $sub = if($request.PSObject.Properties['ExpectedFlushedTextSubstring'] -and $null -ne $request.ExpectedFlushedTextSubstring){[string]$request.ExpectedFlushedTextSubstring}else{$null}
-                        $guard.BeginWrite([int]$request.WriterProcessId,[long]$request.WriterStartTicks,$sha,$sub)
-                    }
+                    BeginWrite {$guard.BeginWrite([int]$request.WriterProcessId,[long]$request.WriterStartTicks,[string]$request.ExpectedFlushedTextSha256)}
                     SealWrite {$guard.SealWrite([uint32]$request.Sequence)}
                     FailWrite {$guard.FailWrite()}
                     ConfirmWrite {$result=$guard.ConfirmWrite()}
@@ -358,7 +345,7 @@ function Connect-PtClipboardSession {
         OriginalWriterProcessId=0;Disposed=$false;KeeperErrors=@()}
     $session|Add-Member ScriptMethod Refresh {Invoke-PtClipboardSessionRequest $this Status|Out-Null}
     $session|Add-Member ScriptMethod AssertUnchanged {Invoke-PtClipboardSessionRequest $this AssertUnchanged|Out-Null}
-    $session|Add-Member ScriptMethod BeginWrite {param($writer,$ticks,$expectedFlushedTextSha256=$null,$expectedFlushedTextSubstring=$null) Invoke-PtClipboardSessionRequest $this BeginWrite @{WriterProcessId=$writer;WriterStartTicks=$ticks;ExpectedFlushedTextSha256=$expectedFlushedTextSha256;ExpectedFlushedTextSubstring=$expectedFlushedTextSubstring}|Out-Null}
+    $session|Add-Member ScriptMethod BeginWrite {param($writer,$ticks,$expectedFlushedTextSha256=$null) Invoke-PtClipboardSessionRequest $this BeginWrite @{WriterProcessId=$writer;WriterStartTicks=$ticks;ExpectedFlushedTextSha256=$expectedFlushedTextSha256}|Out-Null}
     $session|Add-Member ScriptMethod SealWrite {param($sequence) Invoke-PtClipboardSessionRequest $this SealWrite @{Sequence=$sequence}|Out-Null}
     $session|Add-Member ScriptMethod FailWrite {Invoke-PtClipboardSessionRequest $this FailWrite|Out-Null}
     $session|Add-Member ScriptMethod ConfirmWrite {Invoke-PtClipboardSessionRequest $this ConfirmWrite}
