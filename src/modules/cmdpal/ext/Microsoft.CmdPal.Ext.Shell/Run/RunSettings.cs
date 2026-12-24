@@ -61,6 +61,9 @@ internal enum TerminalHost
     System,
     ConsoleHost,
     Terminal,
+    TerminalPreview,
+    TerminalCanary,
+    IntelligentTerminal,
     WezTerm,
     Alacritty,
     Custom,
@@ -70,11 +73,16 @@ internal readonly record struct RunTerminal(TerminalHost Kind, string? Executabl
 {
     internal string Id => CustomName is null ? Kind.ToString() : RunShell.CustomPrefix + CustomName;
 
+    internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
+
     internal string Name => Kind switch
     {
         TerminalHost.Custom => CustomName ?? Resources.host_unavailable,
         TerminalHost.ConsoleHost => Resources.host_console,
         TerminalHost.Terminal => Resources.host_terminal,
+        TerminalHost.TerminalPreview => Resources.host_terminal_preview,
+        TerminalHost.TerminalCanary => Resources.host_terminal_canary,
+        TerminalHost.IntelligentTerminal => Resources.host_intelligent_terminal,
         TerminalHost.WezTerm => Resources.host_wezterm,
         TerminalHost.Alacritty => Resources.host_alacritty,
         _ => Resources.host_system,

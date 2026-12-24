@@ -27,7 +27,7 @@ internal static class RunShellLauncher
             return new ProcessStartInfo(shell.Executable, $"/s {(keepOpen ? "/k" : "/c")} \"{command}\"");
         }
 
-        var args = ShellArguments(shell, command, keepOpen, host.Kind);
+        var args = ShellArguments(shell, command, keepOpen, host);
         if (host.Kind == TerminalHost.System)
         {
             return new ProcessStartInfo(shell.Executable, ShellArgumentBuilder.BuildArguments(args));
@@ -38,7 +38,7 @@ internal static class RunShellLauncher
             TerminalHost.ConsoleHost => ["--", shell.Executable, .. args],
 
             // Terminal splits commands on semicolons even inside quoted arguments.
-            TerminalHost.Terminal => [EscapeSeparator(shell.Executable), .. args.Select(EscapeSeparator)],
+            _ when host.UsesTerminalArguments => [EscapeSeparator(shell.Executable), .. args.Select(EscapeSeparator)],
             TerminalHost.WezTerm => ["start", "--always-new-process", "--", shell.Executable, .. args],
             TerminalHost.Alacritty => ["-e", shell.Executable, .. args],
             TerminalHost.Custom => [.. host.Arguments!, shell.Executable, .. args],
@@ -53,13 +53,13 @@ internal static class RunShellLauncher
         return value.Replace(";", @"\;", StringComparison.Ordinal);
     }
 
-    private static string[] ShellArguments(RunShell shell, string command, bool keepOpen, TerminalHost host)
+    private static string[] ShellArguments(RunShell shell, string command, bool keepOpen, RunTerminal host)
     {
         switch (shell.Kind)
         {
             case ExecutionShell.Cmd:
                 var cmdOption = keepOpen ? "/k" : "/c";
-                if (host == TerminalHost.ConsoleHost && command.Contains('"'))
+                if (host.Kind == TerminalHost.ConsoleHost && command.Contains('"'))
                 {
                     // Console Host quotes each argument again. Keep quoted paths separate when that
                     // reproduces the original text, so cmd does not see backslashes before the quotes.
@@ -74,7 +74,7 @@ internal static class RunShellLauncher
             case ExecutionShell.Powershell:
             case ExecutionShell.PowerShellSeven:
                 // Encoding prevents Terminal from reinterpreting quotes and separators in scripts.
-                var encode = host == TerminalHost.Terminal;
+                var encode = host.UsesTerminalArguments;
                 var option = encode ? "-EncodedCommand" : "-Command";
                 var script = encode ? Convert.ToBase64String(Encoding.Unicode.GetBytes(command)) : command;
                 return keepOpen ? ["-NoExit", option, script] : [option, script];

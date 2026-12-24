@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.CmdPal.Common.Helpers;
@@ -65,6 +66,53 @@ public class RunShellTests : CommandPaletteUnitTestBase
         CollectionAssert.AreEqual(
             new[] { TerminalHost.System, TerminalHost.ConsoleHost, TerminalHost.Terminal, TerminalHost.WezTerm, TerminalHost.Alacritty },
             catalog.Hosts.Select(h => h.Kind).ToArray());
+    }
+
+    [TestMethod]
+    public void Discovery_DoesNotListTheSharedAliasAgainWhenOnlyPreviewIsInstalled()
+    {
+        const string shared = @"C:\local\Microsoft\WindowsApps\wt.exe";
+        const string preview = @"C:\local\Microsoft\WindowsApps\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\wt.exe";
+        var catalog = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path is shared or preview);
+        Assert.HasCount(2, catalog.Hosts);
+        Assert.AreEqual(TerminalHost.System, catalog.Hosts[0].Kind);
+        Assert.AreEqual(new RunTerminal(TerminalHost.TerminalPreview, preview), catalog.Hosts[1]);
+    }
+
+    [TestMethod]
+    [DataRow("Terminal", @"Microsoft.WindowsTerminal_8wekyb3d8bbwe\wt.exe")]
+    [DataRow("TerminalPreview", @"Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\wt.exe")]
+    [DataRow("TerminalCanary", @"Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe\wt.exe")]
+    [DataRow("IntelligentTerminal", @"Microsoft.IntelligentTerminal_8wekyb3d8bbwe\wtai.exe")]
+    public void PackagedTerminal_RoundTripsAndLaunchesTheSelectedApp(string id, string alias)
+    {
+        const string windowsApps = @"C:\local\Microsoft\WindowsApps";
+        var catalog = RunShellCatalog.Detect(
+            string.Empty,
+            @"C:\Programs",
+            @"C:\local",
+            null,
+            false,
+            path => Path.GetFileName(path) is "wt.exe" or "wtai.exe");
+        Assert.HasCount(5, catalog.Hosts);
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, catalog);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        form.SubmitForm($$"""{"shell.TerminalHost":"{{id}}"}""", string.Empty);
+
+        var host = new SettingsManager(path, catalog).GetRunSettings().Host;
+        Assert.AreEqual(id, host.Id);
+        var command = RunShellLauncher.CreateStartInfo(RunShell.CommandPrompt, host, "echo a;b", false);
+        var script = RunShellLauncher.CreateStartInfo(RunShell.WindowsPowerShell, host, TestCommand, true);
+        Assert.IsNotNull(command);
+        Assert.IsNotNull(script);
+        Assert.AreEqual(Path.Combine(windowsApps, alias), command.FileName);
+        Assert.AreEqual(command.FileName, script.FileName);
+        Assert.AreEqual(@"cmd.exe /s /c ""echo a\;b""", command.Arguments);
+        CollectionAssert.AreEqual(
+            new[] { "powershell.exe", "-NoExit", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(TestCommand)) },
+            CommandLineParser.ParseArguments(script.Arguments));
     }
 
     [TestMethod]
@@ -248,6 +296,8 @@ public class RunShellTests : CommandPaletteUnitTestBase
     [DataRow("shell.ShellCommandExecution", "6")]
     [DataRow("shell.TerminalHost", "custom:removed")]
     [DataRow("shell.TerminalHost", "ConsoleHost")]
+    [DataRow("shell.TerminalHost", "TerminalPreview")]
+    [DataRow("shell.TerminalHost", "IntelligentTerminal")]
     [DataRow("shell.TerminalHost", "WezTerm")]
     public void UnavailableSelection_NeverSubstitutesAnotherProgram(string key, string value)
     {

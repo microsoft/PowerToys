@@ -421,6 +421,33 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Terminal Preview.
+        /// </summary>
+        public static string host_terminal_preview {
+            get {
+                return ResourceManager.GetString("host_terminal_preview", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal Canary.
+        /// </summary>
+        public static string host_terminal_canary {
+            get {
+                return ResourceManager.GetString("host_terminal_canary", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Intelligent Terminal.
+        /// </summary>
+        public static string host_intelligent_terminal {
+            get {
+                return ResourceManager.GetString("host_intelligent_terminal", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to WezTerm.
         /// </summary>
         public static string host_wezterm {

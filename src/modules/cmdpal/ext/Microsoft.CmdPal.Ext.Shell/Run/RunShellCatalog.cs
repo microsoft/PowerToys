@@ -80,10 +80,29 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             hosts.Add(new RunTerminal(TerminalHost.ConsoleHost, consoleHost));
         }
 
-        AddHost(TerminalHost.Terminal, Find("wt.exe", windowsApps));
+        // The global wt.exe alias may point to any installed channel. Package aliases pin the choice
+        // across updates without storing a versioned installation directory.
+        var stable = PackageAlias("Microsoft.WindowsTerminal_8wekyb3d8bbwe", "wt.exe");
+        var preview = PackageAlias("Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe", "wt.exe");
+        var canary = PackageAlias("Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe", "wt.exe");
+        if (stable is null && preview is null && canary is null)
+        {
+            stable = Find("wt.exe", windowsApps);
+        }
+
+        AddHost(TerminalHost.Terminal, stable);
+        AddHost(TerminalHost.TerminalPreview, preview);
+        AddHost(TerminalHost.TerminalCanary, canary);
+        AddHost(TerminalHost.IntelligentTerminal, PackageAlias("Microsoft.IntelligentTerminal_8wekyb3d8bbwe", "wtai.exe"));
         AddHost(TerminalHost.WezTerm, Find("wezterm-gui.exe", Path.Combine(programs, "WezTerm")) ?? Find("wezterm.exe", Path.Combine(programs, "WezTerm")));
         AddHost(TerminalHost.Alacritty, Find("alacritty.exe", Path.Combine(programs, "Alacritty")));
         return new RunShellCatalog(shells, hosts);
+
+        string? PackageAlias(string family, string alias)
+        {
+            var executable = Path.Combine(windowsApps, family, alias);
+            return IsLocalPath(executable) && exists(executable) ? executable : null;
+        }
 
         string? Find(string executable, params string[] locations)
         {

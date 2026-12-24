@@ -235,6 +235,15 @@
   <data name="host_terminal" xml:space="preserve">
     <value>Terminal</value>
   </data>
+  <data name="host_terminal_preview" xml:space="preserve">
+    <value>Terminal Preview</value>
+  </data>
+  <data name="host_terminal_canary" xml:space="preserve">
+    <value>Terminal Canary</value>
+  </data>
+  <data name="host_intelligent_terminal" xml:space="preserve">
+    <value>Intelligent Terminal</value>
+  </data>
   <data name="host_wezterm" xml:space="preserve">
     <value>WezTerm</value>
   </data>
