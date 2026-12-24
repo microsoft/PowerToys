@@ -198,7 +198,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
             {
                 hosts.Add(new RunTerminal(TerminalHost.Custom, null, selected[RunShell.CustomPrefix.Length..]));
             }
-            else if (selected is nameof(TerminalHost.Terminal) or nameof(TerminalHost.WezTerm) or nameof(TerminalHost.Alacritty))
+            else if (selected is nameof(TerminalHost.ConsoleHost) or nameof(TerminalHost.Terminal) or nameof(TerminalHost.WezTerm) or nameof(TerminalHost.Alacritty))
             {
                 hosts.Add(new RunTerminal(Enum.Parse<TerminalHost>(selected), null));
             }

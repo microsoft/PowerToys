@@ -35,6 +35,8 @@ internal static class RunShellLauncher
 
         string[] hosted = host.Kind switch
         {
+            TerminalHost.ConsoleHost => ["--", shell.Executable, .. args],
+
             // Terminal splits commands on semicolons even inside quoted arguments.
             TerminalHost.Terminal => [EscapeSeparator(shell.Executable), .. args.Select(EscapeSeparator)],
             TerminalHost.WezTerm => ["start", "--always-new-process", "--", shell.Executable, .. args],
@@ -56,7 +58,19 @@ internal static class RunShellLauncher
         switch (shell.Kind)
         {
             case ExecutionShell.Cmd:
-                return ["/s", keepOpen ? "/k" : "/c", command];
+                var cmdOption = keepOpen ? "/k" : "/c";
+                if (host == TerminalHost.ConsoleHost && command.Contains('"'))
+                {
+                    // Console Host quotes each argument again. Keep quoted paths separate when that
+                    // reproduces the original text, so cmd does not see backslashes before the quotes.
+                    var tokens = CommandLineParser.ParseArguments(command);
+                    if (ShellArgumentBuilder.BuildArguments(tokens) == command)
+                    {
+                        return [cmdOption, .. tokens];
+                    }
+                }
+
+                return ["/s", cmdOption, command];
             case ExecutionShell.Powershell:
             case ExecutionShell.PowerShellSeven:
                 // Encoding prevents Terminal from reinterpreting quotes and separators in scripts.

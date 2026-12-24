@@ -59,6 +59,7 @@ internal sealed record RunShell(ExecutionShell Kind, string Executable, string? 
 internal enum TerminalHost
 {
     System,
+    ConsoleHost,
     Terminal,
     WezTerm,
     Alacritty,
@@ -72,6 +73,7 @@ internal readonly record struct RunTerminal(TerminalHost Kind, string? Executabl
     internal string Name => Kind switch
     {
         TerminalHost.Custom => CustomName ?? Resources.host_unavailable,
+        TerminalHost.ConsoleHost => Resources.host_console,
         TerminalHost.Terminal => Resources.host_terminal,
         TerminalHost.WezTerm => Resources.host_wezterm,
         TerminalHost.Alacritty => Resources.host_alacritty,

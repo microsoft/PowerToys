@@ -394,6 +394,15 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Windows Console Host (conhost.exe).
+        /// </summary>
+        public static string host_console {
+            get {
+                return ResourceManager.GetString("host_console", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Terminal.
         /// </summary>
         public static string host_terminal {

@@ -43,6 +43,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
             @"D:\tools\alacritty.exe",
             @"D:\tools\wezterm-gui.exe",
             Path.Combine(Environment.SystemDirectory, "wsl.exe"),
+            Path.Combine(Environment.SystemDirectory, "conhost.exe"),
         };
 
         var catalog = RunShellCatalog.Detect(
@@ -62,7 +63,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
             new[] { ExecutionShell.Cmd, ExecutionShell.Powershell, ExecutionShell.PowerShellSeven, ExecutionShell.GitBash, ExecutionShell.Wsl, ExecutionShell.Nushell },
             catalog.Shells.Select(s => s.Kind).ToArray());
         CollectionAssert.AreEqual(
-            new[] { TerminalHost.System, TerminalHost.Terminal, TerminalHost.WezTerm, TerminalHost.Alacritty },
+            new[] { TerminalHost.System, TerminalHost.ConsoleHost, TerminalHost.Terminal, TerminalHost.WezTerm, TerminalHost.Alacritty },
             catalog.Hosts.Select(h => h.Kind).ToArray());
     }
 
@@ -106,6 +107,58 @@ public class RunShellTests : CommandPaletteUnitTestBase
         {
             Assert.AreEqual(TestCommand, args[^1]);
         }
+    }
+
+    [TestMethod]
+    public void ConsoleHost_UsesOnlyTheSystemCopy()
+    {
+        var catalog = RunShellCatalog.Detect(
+            @"C:\tools",
+            @"C:\Programs",
+            @"C:\local",
+            null,
+            false,
+            path => path == @"C:\tools\conhost.exe");
+
+        Assert.AreEqual(TerminalHost.System, catalog.Hosts.Single().Kind);
+    }
+
+    [TestMethod]
+    public void ConsoleHost_RoundTripsIndependentlyOfTheDefaultAndShell()
+    {
+        var consolePath = Path.Combine(Environment.SystemDirectory, "conhost.exe");
+        var catalog = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == consolePath);
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, catalog);
+        Assert.AreEqual(TerminalHost.System, manager.GetRunSettings().Host.Kind);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        using var card = JsonDocument.Parse(form.TemplateJson);
+        var choice = card.RootElement.GetProperty("body")[2].GetProperty("choices")[1];
+        Assert.AreEqual(Resources.host_console, choice.GetProperty("title").GetString());
+        Assert.AreEqual("ConsoleHost", choice.GetProperty("value").GetString());
+        form.SubmitForm("""{"shell.TerminalHost":"ConsoleHost"}""", string.Empty);
+
+        var settings = new SettingsManager(path, catalog).GetRunSettings();
+        Assert.IsNull(settings.Primary);
+        Assert.AreEqual(TerminalHost.ConsoleHost, settings.Host.Kind);
+        var shell = new RunShell(ExecutionShell.PowerShellSeven, @"C:\My Tools\pwsh.exe");
+        var launch = RunShellLauncher.CreateStartInfo(shell, settings.Host, TestCommand, true);
+        Assert.IsNotNull(launch);
+        Assert.AreEqual(consolePath, launch.FileName);
+        CollectionAssert.AreEqual(new[] { "--", shell.Executable, "-NoExit", "-Command", TestCommand }, CommandLineParser.ParseArguments(launch.Arguments));
+    }
+
+    [TestMethod]
+    [DataRow(false, "/c")]
+    [DataRow(true, "/k")]
+    public void ConsoleHost_PreservesQuotedCmdPaths(bool keepOpen, string option)
+    {
+        const string command = "echo \"C:\\My Files\\test.txt\"";
+        var host = new RunTerminal(TerminalHost.ConsoleHost, Path.Combine(Environment.SystemDirectory, "conhost.exe"));
+        var launch = RunShellLauncher.CreateStartInfo(RunShell.CommandPrompt, host, command, keepOpen);
+        Assert.IsNotNull(launch);
+        Assert.AreEqual($"-- cmd.exe {option} {command}", launch.Arguments);
     }
 
     [TestMethod]
@@ -194,6 +247,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
     [DataRow("shell.ShellCommandExecution", "custom:removed")]
     [DataRow("shell.ShellCommandExecution", "6")]
     [DataRow("shell.TerminalHost", "custom:removed")]
+    [DataRow("shell.TerminalHost", "ConsoleHost")]
     [DataRow("shell.TerminalHost", "WezTerm")]
     public void UnavailableSelection_NeverSubstitutesAnotherProgram(string key, string value)
     {

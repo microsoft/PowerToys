@@ -73,6 +73,13 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         }
 
         AddShell(ExecutionShell.Nushell, Find("nu.exe", Path.Combine(programs, "nu", "bin"), Path.Combine(programs, "Nushell")));
+
+        var consoleHost = Path.Combine(Environment.SystemDirectory, "conhost.exe");
+        if (exists(consoleHost))
+        {
+            hosts.Add(new RunTerminal(TerminalHost.ConsoleHost, consoleHost));
+        }
+
         AddHost(TerminalHost.Terminal, Find("wt.exe", windowsApps));
         AddHost(TerminalHost.WezTerm, Find("wezterm-gui.exe", Path.Combine(programs, "WezTerm")) ?? Find("wezterm.exe", Path.Combine(programs, "WezTerm")));
         AddHost(TerminalHost.Alacritty, Find("alacritty.exe", Path.Combine(programs, "Alacritty")));

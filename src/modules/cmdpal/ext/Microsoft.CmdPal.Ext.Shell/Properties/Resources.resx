@@ -229,6 +229,9 @@
   <data name="host_system" xml:space="preserve">
     <value>System default</value>
   </data>
+  <data name="host_console" xml:space="preserve">
+    <value>Windows Console Host (conhost.exe)</value>
+  </data>
   <data name="host_terminal" xml:space="preserve">
     <value>Terminal</value>
   </data>
