@@ -169,9 +169,12 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
-        public async Task ExecuteReplacesOriginalWithConvertedFile()
+        [DataRow("%1 (%2)")]
+        [DataRow("%1")]
+        public async Task ExecuteReplacesOriginalWithConvertedFile(string fileName)
         {
-            var path = Path.Combine(_directory, "Test.png");
+            using var directory = new TestDirectory();
+            var path = Path.Combine(directory, "Test.png");
             File.Copy("Test.png", path);
 
             var operation = new ResizeOperation(
@@ -180,13 +183,49 @@ namespace ImageResizer.Models
                 Settings(
                     s =>
                     {
+                        s.FileName = fileName;
                         s.Replace = true;
                         s.OutputFormat = OutputFormat.Jpeg;
                     }));
 
             await operation.ExecuteAsync();
 
-            Assert.AreEqual("Test.jpg", _directory.FileNames.Single());
+            Assert.AreEqual("Test.jpg", directory.FileNames.Single());
+        }
+
+        [TestMethod]
+        [DataRow("%1 (%2)", "Test (Test).jpg")]
+        [DataRow("%1", "Test (1).jpg")]
+        public async Task ExecuteKeepsOriginalWhenConvertedTargetAlreadyExists(string fileName, string expectedOutputFileName)
+        {
+            using var directory = new TestDirectory();
+            var pngPath = Path.Combine(directory, "Test.png");
+            var existingJpgPath = Path.Combine(directory, "Test.jpg");
+            File.Copy("Test.png", pngPath);
+            File.Copy("Test.jpg", existingJpgPath);
+            var originalPngBytes = File.ReadAllBytes(pngPath);
+            var existingJpgBytes = File.ReadAllBytes(existingJpgPath);
+
+            var operation = new ResizeOperation(
+                pngPath,
+                null,
+                Settings(
+                    s =>
+                    {
+                        s.FileName = fileName;
+                        s.Replace = true;
+                        s.OutputFormat = OutputFormat.Jpeg;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            var files = directory.FileNames.ToList();
+            Assert.AreEqual(3, files.Count);
+            CollectionAssert.Contains(files, "Test.png");
+            CollectionAssert.Contains(files, "Test.jpg");
+            CollectionAssert.Contains(files, expectedOutputFileName);
+            CollectionAssert.AreEqual(originalPngBytes, File.ReadAllBytes(pngPath));
+            CollectionAssert.AreEqual(existingJpgBytes, File.ReadAllBytes(existingJpgPath));
         }
 
         [TestMethod]

@@ -156,14 +156,25 @@ namespace ImageResizer.Models
             if (_settings.Replace && !string.Equals(_fileSystem.Path.GetExtension(path), _fileSystem.Path.GetExtension(_file), StringComparison.OrdinalIgnoreCase))
             {
                 // Converted to another format: give the new file the original's name, then recycle the original.
+                // If a different file with the target name already exists, keep both it and the original.
                 var renamed = _fileSystem.Path.ChangeExtension(_file, _fileSystem.Path.GetExtension(path));
-                if (!_fileSystem.File.Exists(renamed))
+                if (string.Equals(_fileSystem.Path.GetFullPath(path), _fileSystem.Path.GetFullPath(renamed), StringComparison.OrdinalIgnoreCase))
                 {
-                    _fileSystem.File.Move(path, renamed);
-                    path = renamed;
+                    backup = _file;
                 }
-
-                backup = _file;
+                else if (!_fileSystem.File.Exists(renamed) && !_fileSystem.Directory.Exists(renamed))
+                {
+                    try
+                    {
+                        _fileSystem.File.Move(path, renamed);
+                        path = renamed;
+                        backup = _file;
+                    }
+                    catch (IOException) when (_fileSystem.File.Exists(renamed) || _fileSystem.Directory.Exists(renamed))
+                    {
+                        // Another parallel resize operation created the target path first.
+                    }
+                }
             }
             else if (_settings.Replace)
             {
