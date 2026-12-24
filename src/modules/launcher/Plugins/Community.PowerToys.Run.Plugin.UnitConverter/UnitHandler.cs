@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 
 using UnitsNet;
+using UnitsNet.Units;
 
 namespace Community.PowerToys.Run.Plugin.UnitConverter
 {
@@ -58,6 +59,16 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
         }
 
         /// <summary>
+        /// <see cref="InputInterpreter.OunceHandler"/> turns every ounce into a fluid ounce, because the quantity isn't known at that point.
+        /// Mass conversions need the ounce that is a unit of mass.
+        /// </summary>
+        private static string GetUnitForQuantity(string unit, QuantityInfo quantityInfo)
+        {
+            bool isFluidOunce = unit is "UsOunce" or "ImperialOunce";
+            return isFluidOunce && quantityInfo.UnitType == typeof(MassUnit) ? "oz" : unit;
+        }
+
+        /// <summary>
         /// Given parsed ConvertModel, computes result. (E.g "1 foot in cm").
         /// </summary>
         /// <returns>The converted value as a double.</returns>
@@ -83,11 +94,15 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
             var results = new List<UnitConversionResult>();
             foreach (var quantityInfo in _included)
             {
-                double convertedValue = UnitHandler.ConvertInput(convertModel, quantityInfo);
+                var quantityModel = new ConvertModel(
+                    convertModel.Value,
+                    GetUnitForQuantity(convertModel.FromUnit, quantityInfo),
+                    GetUnitForQuantity(convertModel.ToUnit, quantityInfo));
+                double convertedValue = UnitHandler.ConvertInput(quantityModel, quantityInfo);
 
                 if (!double.IsNaN(convertedValue))
                 {
-                    UnitConversionResult result = new UnitConversionResult(convertedValue, convertModel.ToUnit, quantityInfo);
+                    UnitConversionResult result = new UnitConversionResult(convertedValue, quantityModel.ToUnit, quantityInfo);
                     results.Add(result);
                 }
             }

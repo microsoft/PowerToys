@@ -230,6 +230,7 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
             HashSet<string> britishCultureNames = new HashSet<string>() { "en-AI", "en-VG", "en-GB", "en-KY", "en-MS", "en-AG", "en-DM", "en-GD", "en-KN", "en-LC", "en-VC", "en-IE", "en-GY", "en-AE" };
             if (string.Equals(split[1], "o.z", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[1], "ounce", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(split[1], "ounces", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[1], "o.z.", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[1], "oz", StringComparison.OrdinalIgnoreCase))
             {
@@ -245,6 +246,7 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
 
             if (string.Equals(split[3], "o.z", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[3], "ounce", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(split[3], "ounces", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[3], "o.z.", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(split[3], "oz", StringComparison.OrdinalIgnoreCase))
             {

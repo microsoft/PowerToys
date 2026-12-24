@@ -2,9 +2,11 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Globalization;
 using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Wox.Plugin;
 
 namespace Community.PowerToys.Run.Plugin.UnitConverter.UnitTest
 {
@@ -69,6 +71,33 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter.UnitTest
             var str = result.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Assert.AreEqual(3.240779289666357E-26, result.ConvertedValue);
             Assert.AreEqual("3.2407792896664E-26 parsec", str);
+        }
+
+        [TestMethod]
+        [DataRow("16 oz to kg", "en-US", "Mass", 0.45359237, "kg")]
+        [DataRow("16 ounce to kg", "en-US", "Mass", 0.45359237, "kg")]
+        [DataRow("16 ounces to kg", "en-US", "Mass", 0.45359237, "kg")]
+        [DataRow("16 oz to kg", "en-GB", "Mass", 0.45359237, "kg")]
+        [DataRow("1 kg to oz", "en-US", "Mass", 35.27396195, "oz")]
+        [DataRow("16 oz to liters", "en-US", "Volume", 0.473176473, "liters")]
+        [DataRow("16 ounces to liters", "en-US", "Volume", 0.473176473, "liters")]
+        [DataRow("16 ounces to liters", "en-GB", "Volume", 0.454609, "liters")]
+        [DataRow("2 liters to ounces", "en-US", "Volume", 67.6280454, "UsOunce")]
+        public void HandlesOuncesOfMassAndVolume(string query, string culture, string quantity, double expectedValue, string expectedUnit)
+        {
+            CultureInfo originalCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+                var result = UnitHandler.Convert(InputInterpreter.Parse(new Query(query))).Single();
+                Assert.AreEqual(quantity, result.QuantityInfo.Name);
+                Assert.AreEqual(expectedValue, result.ConvertedValue, 1e-6);
+                Assert.AreEqual(expectedUnit, result.UnitName);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = originalCulture;
+            }
         }
 
         [TestMethod]
