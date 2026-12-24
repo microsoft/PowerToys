@@ -355,43 +355,56 @@ function Test-PtDriverScript {
     }
 
     # 3. Get-PtUiObservation returns Status='Observed', not 'Ok'.
-    #    Restrict this check to variables assigned from Get-PtUiObservation or direct (Get-PtUiObservation ...).Status expressions
-    #    so unrelated driver objects with a .Status property (e.g. $fixture.Status -eq 'Ok') are not false-flagged.
-    $uiObsVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $assignments = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] }, $true)
-    foreach ($asgn in $assignments) {
-        if ($asgn.Left -is [Management.Automation.Language.VariableExpressionAst]) {
-            $rhsCmds = @($asgn.Right.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-            if ($rhsCmds -icontains 'Get-PtUiObservation') {
-                [void]$uiObsVars.Add($asgn.Left.VariablePath.UserPath)
+    #    Track variable provenance per ScriptBlockAst in source order (accounting for reassignment)
+    #    so same-named locals in separate functions or reassigned variables are never false-flagged.
+    $allBlocks = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.ScriptBlockAst] }, $true))
+    foreach ($blk in $allBlocks) {
+        $ownedNodes = @(
+            $blk.FindAll({
+                param($n)
+                if ($n -isnot [Management.Automation.Language.AssignmentStatementAst] -and
+                    $n -isnot [Management.Automation.Language.BinaryExpressionAst]) { return $false }
+                $p = $n.Parent
+                while ($p -and $p -isnot [Management.Automation.Language.ScriptBlockAst]) { $p = $p.Parent }
+                return ($p -eq $blk)
+            }, $true) | Sort-Object { $_.Extent.StartOffset }
+        )
+        $scopedObsVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($node in $ownedNodes) {
+            if ($node -is [Management.Automation.Language.AssignmentStatementAst]) {
+                if ($node.Left -is [Management.Automation.Language.VariableExpressionAst]) {
+                    $vName = $node.Left.VariablePath.UserPath
+                    $rhsCmds = @($node.Right.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+                    if ($rhsCmds -icontains 'Get-PtUiObservation') {
+                        [void]$scopedObsVars.Add($vName)
+                    } else {
+                        [void]$scopedObsVars.Remove($vName)
+                    }
+                }
+                continue
             }
-        }
-    }
-    $isUiObsStatusMember = {
-        param($expr)
-        if ($expr -isnot [Management.Automation.Language.MemberExpressionAst] -or $expr.Member.Extent.Text -ine 'Status') { return $false }
-        if ($expr.Expression -is [Management.Automation.Language.VariableExpressionAst]) {
-            return $uiObsVars.Contains($expr.Expression.VariablePath.UserPath)
-        }
-        $innerCmds = @($expr.Expression.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-        return ($innerCmds -icontains 'Get-PtUiObservation')
-    }
-    if ($uiObsVars.Count -gt 0 -or @($commands | Where-Object { $_.GetCommandName() -ieq 'Get-PtUiObservation' }).Count -gt 0) {
-        $binOps = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.BinaryExpressionAst] }, $true)
-        foreach ($bo in $binOps) {
-            if ($bo.Operator -notin @(
+            if ($node.Operator -notin @(
                 [Management.Automation.Language.TokenKind]::Ieq,
                 [Management.Automation.Language.TokenKind]::Ceq,
                 [Management.Automation.Language.TokenKind]::Ine,
                 [Management.Automation.Language.TokenKind]::Cne
             )) { continue }
-            $leftStatus = (& $isUiObsStatusMember $bo.Left)
-            $rightOk = ($bo.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Right.Value -ieq 'Ok')
-            $rightStatus = (& $isUiObsStatusMember $bo.Right)
-            $leftOk = ($bo.Left -is [Management.Automation.Language.StringConstantExpressionAst] -and $bo.Left.Value -ieq 'Ok')
+            $checkMember = {
+                param($expr)
+                if ($expr -isnot [Management.Automation.Language.MemberExpressionAst] -or $expr.Member.Extent.Text -ine 'Status') { return $false }
+                if ($expr.Expression -is [Management.Automation.Language.VariableExpressionAst]) {
+                    return $scopedObsVars.Contains($expr.Expression.VariablePath.UserPath)
+                }
+                $innerCmds = @($expr.Expression.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+                return ($innerCmds -icontains 'Get-PtUiObservation')
+            }
+            $leftStatus = (& $checkMember $node.Left)
+            $rightOk = ($node.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and $node.Right.Value -ieq 'Ok')
+            $rightStatus = (& $checkMember $node.Right)
+            $leftOk = ($node.Left -is [Management.Automation.Language.StringConstantExpressionAst] -and $node.Left.Value -ieq 'Ok')
             if (($leftStatus -and $rightOk) -or ($rightStatus -and $leftOk)) {
                 $issues.Add([pscustomobject]@{
-                    Line = $bo.Extent.StartLineNumber; Kind = 'InvalidObservationStatus'; Command = 'Get-PtUiObservation'
+                    Line = $node.Extent.StartLineNumber; Kind = 'InvalidObservationStatus'; Command = 'Get-PtUiObservation'
                     Detail = "Get-PtUiObservation returns Status='Observed' on success (not 'Ok')."
                 })
             }

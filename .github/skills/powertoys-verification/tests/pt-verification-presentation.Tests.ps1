@@ -295,13 +295,21 @@ Stop-PtVerificationAttempt $a -Reason 'done'
             $r3 = Test-PtDriverScript -Path $tmp3
             @($r3.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 1
 
-            # Driver-local wrapper calling Invoke-PtWinApp must be recognized, and unrelated $fixture.Status -eq 'Ok' must not false-flag
+            # Driver-local wrapper calling Invoke-PtWinApp must be recognized, unrelated $fixture.Status -eq 'Ok'
+            # and same-named $result in another function or after reassignment must not false-flag.
             $tmp4 = Join-Path $env:TEMP ('pt-lint-test-local-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1')
             @'
 function Drive-LocalStep { Invoke-PtWinApp -Arguments @('inspect') }
-$obs = Get-PtUiObservation -Hwnd 123 -AutomationId 'Toggle'
-if ($fixture.Status -eq 'Ok') { }
-if ($obs.Status -eq 'Ok') { }
+function Check-Ui {
+    $result = Get-PtUiObservation -Hwnd 123 -AutomationId 'Toggle'
+    if ($result.Status -eq 'Ok') { }
+    $result = Get-OtherFixture
+    if ($result.Status -eq 'Ok') { }
+}
+function Check-Fixture {
+    $result = Get-OtherFixture
+    if ($result.Status -eq 'Ok') { }
+}
 $a = Start-PtVerificationAttempt -Run $run -Context Preflight -Kind Normal -Name 'Local' -Activate
 Drive-LocalStep
 Stop-PtVerificationAttempt $a -Reason 'done'
@@ -309,7 +317,7 @@ Stop-PtVerificationAttempt $a -Reason 'done'
             try {
                 $r4 = Test-PtDriverScript -Path $tmp4
                 @($r4.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 0
-                # Only $obs.Status -eq 'Ok' (line 4) is flagged, not $fixture.Status -eq 'Ok' (line 3)
+                # Only line 4 ($result immediately after Get-PtUiObservation) is flagged; lines 6 (reassigned) and 10 (other scope) are not
                 $obsIssues = @($r4.Issues | Where-Object Kind -eq 'InvalidObservationStatus')
                 $obsIssues.Count | Should Be 1
                 $obsIssues[0].Line | Should Be 4

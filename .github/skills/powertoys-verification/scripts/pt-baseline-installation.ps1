@@ -855,7 +855,33 @@ function Assert-PtBaselineTargetProvenance {
     }
 }
 
-function Get-PtBaselineVaultWitnessDigest {
+function Assert-PtBaselinePreinstalledProvenance {
+    param(
+        [Parameter(Mandatory)]$Installation,
+        [Parameter(Mandatory)]$Baseline,
+        [string]$ExpectedRunnerSha256 = ''
+    )
+    if (-not $Installation.Installed -or -not (Test-PtBaselineInstallationMatch $Installation $Baseline)) {
+        throw 'Installed PowerToys does not match the selected baseline version, scope, and architecture.'
+    }
+    if ([string]::IsNullOrWhiteSpace($Installation.Path) -or -not [IO.File]::Exists($Installation.Path)) {
+        throw 'Pre-installed baseline Runner executable path is missing.'
+    }
+    $sig = Get-AuthenticodeSignature -LiteralPath $Installation.Path
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+        throw 'Pre-installed baseline Runner does not carry a valid Microsoft Corporation Authenticode signature; cannot certify BEFORE provenance.'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedRunnerSha256)) {
+        if ($ExpectedRunnerSha256 -notmatch '^[0-9A-Fa-f]{64}$') {
+            throw 'BaselineRunnerSha256 must be a 64-character hexadecimal SHA-256.'
+        }
+        if ($Installation.Sha256 -ine $ExpectedRunnerSha256) {
+            throw 'Pre-installed baseline Runner SHA-256 does not match the verified baseline provenance digest.'
+        }
+    }
+}
+
+function Get-PtBaselineVaultWitnessMap {
     param(
         [Parameter(Mandatory)][byte[]]$Key,
         [scriptblock]$VaultReader
@@ -869,10 +895,11 @@ function Get-PtBaselineVaultWitnessDigest {
     )
     $usernamePrefixes = @('PowerToys_AdvancedPaste_')
     $hmac = [Security.Cryptography.HMACSHA256]::new($Key)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
         if ($VaultReader) {
             $entries = @(& $VaultReader)
-            $records = [Collections.Generic.List[string]]::new()
+            $map = [ordered]@{}
             foreach ($e in $entries) {
                 if ($null -eq $e) { continue }
                 $res = [string]$e.Resource
@@ -886,13 +913,13 @@ function Get-PtBaselineVaultWitnessDigest {
                     if (-not ($e.PSObject.Properties['Password'] -or ($e -is [Collections.IDictionary] -and $e.Contains('Password')))) {
                         throw 'Custom VaultReader entries require a Password property to compute a secret-value rotation witness when -AllowCredentialPreservation is active.'
                     }
+                    $fp = [BitConverter]::ToString($sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes("$res`0$usr"))).Replace('-', '')
                     $pwd = [string]$e.Password
-                    $records.Add("$res`0$usr`0$pwd")
+                    $digest = [BitConverter]::ToString($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("$res`0$usr`0$pwd"))).Replace('-', '')
+                    $map[$fp] = $digest
                 }
             }
-            $sorted = @($records | Sort-Object -CaseSensitive)
-            $payload = [Text.Encoding]::UTF8.GetBytes(($sorted -join "`n"))
-            return ([BitConverter]::ToString($hmac.ComputeHash($payload)).Replace('-', ''))
+            return $map
         }
         $ps5Witness = @'
 $ErrorActionPreference = 'Stop'
@@ -907,24 +934,26 @@ try { $all = @($vault.RetrieveAll()) } catch {
 }
 $resPrefixes = @('https://platform.openai.com/api-keys','https://azure.microsoft.com/products/ai-services/openai-service','https://azure.microsoft.com/products/ai-services/ai-inference','https://console.mistral.ai/account/api-keys','https://ai.google.dev/')
 $usrPrefixes = @('PowerToys_AdvancedPaste_')
-$records = [Collections.Generic.List[string]]::new()
-foreach ($c in $all) {
-    $res = [string]$c.Resource; $usr = [string]$c.UserName
-    $hit = $false
-    foreach ($p in $usrPrefixes) { if ($usr.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } }
-    if (-not $hit) { foreach ($p in $resPrefixes) { if ($res.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } } }
-    if ($hit) {
-        $c.RetrievePassword()
-        $records.Add("$res`0$usr`0$([string]$c.Password)")
-    }
-}
-$sorted = @($records | Sort-Object -CaseSensitive)
+$map = [ordered]@{}
 $hmac = [Security.Cryptography.HMACSHA256]::new($keyBytes)
+$sha = [Security.Cryptography.SHA256]::Create()
 try {
-    $digest = [BitConverter]::ToString($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes(($sorted -join "`n")))).Replace('-', '')
-    Write-Output $digest
+    foreach ($c in $all) {
+        $res = [string]$c.Resource; $usr = [string]$c.UserName
+        $hit = $false
+        foreach ($p in $usrPrefixes) { if ($usr.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } }
+        if (-not $hit) { foreach ($p in $resPrefixes) { if ($res.StartsWith($p, [StringComparison]::Ordinal)) { $hit = $true; break } } }
+        if ($hit) {
+            $c.RetrievePassword()
+            $fp = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$res`0$usr"))).Replace('-', '')
+            $dg = [BitConverter]::ToString($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("$res`0$usr`0$([string]$c.Password)"))).Replace('-', '')
+            $map[$fp] = $dg
+        }
+    }
+    ConvertTo-Json -InputObject $map -Compress
 } finally {
     $hmac.Dispose()
+    $sha.Dispose()
     [Array]::Clear($keyBytes, 0, $keyBytes.Length)
 }
 '@
@@ -951,15 +980,19 @@ try {
             }
             $stdout = $stdoutTask.GetAwaiter().GetResult().Trim()
             $stderr = $stderrTask.GetAwaiter().GetResult().Trim()
-            if ($proc.ExitCode -ne 0 -or $stdout -notmatch '^[0-9A-F]{64}$') {
+            if ($proc.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($stdout)) {
                 throw "Failed to compute private PasswordVault secret witness: $stderr"
             }
-            return $stdout
+            $parsed = $stdout | ConvertFrom-Json
+            $map = [ordered]@{}
+            foreach ($prop in $parsed.PSObject.Properties) { $map[[string]$prop.Name] = [string]$prop.Value }
+            return $map
         } finally {
             $proc.Dispose()
         }
     } finally {
         $hmac.Dispose()
+        $sha256.Dispose()
     }
 }
 
@@ -972,12 +1005,12 @@ function Save-PtBaselineVaultWitness {
     Add-Type -AssemblyName System.Security -ErrorAction Stop
     $key = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
     try {
-        $digest = Get-PtBaselineVaultWitnessDigest -Key $key -VaultReader $VaultReader
+        $entriesMap = Get-PtBaselineVaultWitnessMap -Key $key -VaultReader $VaultReader
         $plainJson = ([ordered]@{
-            Schema = 'pt-vault-witness/v1'
+            Schema    = 'pt-vault-witness/v2'
             KeyBase64 = [Convert]::ToBase64String($key)
-            Digest = $digest
-        } | ConvertTo-Json -Compress)
+            Entries   = $entriesMap
+        } | ConvertTo-Json -Depth 4 -Compress)
         $plainBytes = [Text.Encoding]::UTF8.GetBytes($plainJson)
         $protected = [Security.Cryptography.ProtectedData]::Protect($plainBytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
         [Array]::Clear($plainBytes, 0, $plainBytes.Length)
@@ -1009,7 +1042,8 @@ function Assert-PtBaselineVaultSafeForUninstall {
     if ($uncovered.Count -gt 0) {
         throw "Refusing $Context because $($uncovered.Count) at-risk PasswordVault credential(s) were added after PreserveState and are not covered by the preservation receipt."
     }
-    # Independently verify secret values were not rotated after PreserveState via DPAPI-protected keyed HMAC witness.
+    # Validate per-credential keyed HMAC witnesses so unchanged surviving subsets after partial deletion pass,
+    # while any rotated or newly added credential is rejected before uninstall.
     $wPath = if ($Session.PSObject.Properties['VaultWitnessPath']) { [string]$Session.VaultWitnessPath } else { '' }
     $wSha  = if ($Session.PSObject.Properties['VaultWitnessSha256']) { [string]$Session.VaultWitnessSha256 } else { '' }
     if ([string]::IsNullOrWhiteSpace($wPath) -or [string]::IsNullOrWhiteSpace($wSha) -or -not [IO.File]::Exists($wPath)) {
@@ -1025,11 +1059,17 @@ function Assert-PtBaselineVaultSafeForUninstall {
     try {
         $witness = ([Text.Encoding]::UTF8.GetString($plainBytes) | ConvertFrom-Json)
         $key = [Convert]::FromBase64String([string]$witness.KeyBase64)
-        $liveDigest = Get-PtBaselineVaultWitnessDigest -Key $key -VaultReader $VaultReader
-        $expectedBytes = [Text.Encoding]::ASCII.GetBytes(([string]$witness.Digest).ToUpperInvariant())
-        $actualBytes = [Text.Encoding]::ASCII.GetBytes($liveDigest.ToUpperInvariant())
-        if (-not [Security.Cryptography.CryptographicOperations]::FixedTimeEquals($expectedBytes, $actualBytes)) {
-            throw "Refusing $Context because at-risk PasswordVault secret value(s) changed or rotated after PreserveState and are not covered by the preservation receipt."
+        $liveMap = Get-PtBaselineVaultWitnessMap -Key $key -VaultReader $VaultReader
+        foreach ($fp in $liveMap.Keys) {
+            $savedProp = $witness.Entries.PSObject.Properties[$fp]
+            if ($null -eq $savedProp) {
+                throw "Refusing $Context because a live at-risk PasswordVault credential has no matching preservation witness."
+            }
+            $expectedBytes = [Text.Encoding]::ASCII.GetBytes(([string]$savedProp.Value).ToUpperInvariant())
+            $actualBytes = [Text.Encoding]::ASCII.GetBytes(([string]$liveMap[$fp]).ToUpperInvariant())
+            if (-not [Security.Cryptography.CryptographicOperations]::FixedTimeEquals($expectedBytes, $actualBytes)) {
+                throw "Refusing $Context because at-risk PasswordVault secret value(s) changed or rotated after PreserveState and are not covered by the preservation receipt."
+            }
         }
     } finally {
         [Array]::Clear($plainBytes, 0, $plainBytes.Length)
@@ -1050,7 +1090,8 @@ function Enter-PtReleaseComparisonBaseline {
         [switch]$AllowMachineScope,
         [switch]$AllowCredentialPreservation,
         [scriptblock]$VaultReader,
-        [string]$OriginalRunnerSha256 = ''
+        [string]$OriginalRunnerSha256 = '',
+        [string]$BaselineRunnerSha256 = ''
     )
     if ($Plan.Schema -ne 'pt-release-comparison-plan/v1') { throw 'Invalid release comparison plan.' }
     $directoryPath = New-PtBaselinePrivateDirectory $Directory
@@ -1166,6 +1207,9 @@ function Enter-PtReleaseComparisonBaseline {
         if (-not (Test-PtBaselineInstallationMatch $installed $Plan.Baseline)) { throw 'Actual installation does not match the selected baseline.' }
         $session.BaselineInstalled = $true
         Save-PtBaselineSession $session 'BaselineInstalled'
+        if (-not $Plan.SwitchToBaselineRequired) {
+            Assert-PtBaselinePreinstalledProvenance -Installation $installed -Baseline $Plan.Baseline -ExpectedRunnerSha256 $BaselineRunnerSha256
+        }
         $runtimeId = & $StartRuntime $session
         $session.BaselineRuntime = Confirm-PtBaselineRuntime -Installation $installed -ProcessId $runtimeId
         $session.Runtime = $session.BaselineRuntime
@@ -1383,6 +1427,7 @@ function Invoke-PtReleaseComparison {
         [switch]$AllowCredentialPreservation,
         [scriptblock]$VaultReader,
         [string]$OriginalRunnerSha256 = '',
+        [string]$BaselineRunnerSha256 = '',
         [string]$TargetRunnerSha256 = ''
     )
     $plan = $null
@@ -1402,7 +1447,7 @@ function Invoke-PtReleaseComparison {
     try {
         if ($directoryExisted) { throw 'Release comparison requires a new recovery directory; an existing session will not be adopted.' }
         $plan = & $AcquirePlan
-        $session = Enter-PtReleaseComparisonBaseline -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope -AllowCredentialPreservation:$AllowCredentialPreservation -VaultReader $VaultReader -OriginalRunnerSha256 $OriginalRunnerSha256
+        $session = Enter-PtReleaseComparisonBaseline -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope -AllowCredentialPreservation:$AllowCredentialPreservation -VaultReader $VaultReader -OriginalRunnerSha256 $OriginalRunnerSha256 -BaselineRunnerSha256 $BaselineRunnerSha256
         if ($session.BaselineReady) {
             try {
                 $baseline = & $CaptureBaseline $session

@@ -326,6 +326,7 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
         Mock Get-PtBaselineBootState { [pscustomobject]@{ Boot = '2026-12-24T00:00:00.0000000Z'; RebootPending = $false } }
         Mock Assert-PtBaselineQuiescent { }
         Mock Assert-PtBaselineInstaller { }
+        Mock Assert-PtBaselinePreinstalledProvenance { }
         Mock Save-PtBaselineInstaller {
             param($Selection, $Directory)
             [void][IO.Directory]::CreateDirectory($Directory)
@@ -831,6 +832,15 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
             } catch { $caughtRot = $_ }
             ($null -ne $caughtRot) | Should Be $true
             $caughtRot.Exception.Message | Should Match 'changed or rotated after PreserveState'
+
+            # Per-credential witness: if a prior uninstall partially deleted 1 of 2 covered credentials,
+            # the unchanged surviving credential still passes rollback uninstall while a rotated survivor still fails.
+            $cred2 = [pscustomobject]@{ Resource = 'https://ai.google.dev/'; UserName = 'PowerToys_AdvancedPaste_Google'; Password = 'sk-google-secret' }
+            $snap2 = Get-PtBaselineUninstallAtRiskCredentials -VaultReader { @($origCred, $cred2) }
+            $session2 = [pscustomobject]@{ AtRiskCredentials = $snap2; CredentialPreservationAuthorized = $true }
+            Save-PtBaselineVaultWitness -Session $session2 -StateDirectory $stateDir -VaultReader { @($origCred, $cred2) }
+            $survivingOk = Assert-PtBaselineVaultSafeForUninstall -Session $session2 -VaultReader { @($origCred) } -Context 'rollback after partial delete'
+            $survivingOk.Count | Should Be 1
         }
         finally {
             Remove-Item -LiteralPath $stateDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -847,6 +857,7 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
         Mock Assert-PtBaselineQuiescent { }
         Mock Assert-PtBaselineInstaller { }
         Mock Assert-PtBaselineRollbackMaterial { }
+        Mock Assert-PtBaselinePreinstalledProvenance { }
         Mock Save-PtBaselineInstaller {
             param($Selection, $Directory)
             [void][IO.Directory]::CreateDirectory($Directory)
@@ -901,6 +912,76 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
             $res.Recovery.Restored | Should Be $true
         }
         finally {
+            Remove-Item -LiteralPath $recoveryDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe 'Assert-PtBaselinePreinstalledProvenance' {
+    BeforeAll {
+        . $scriptPath
+    }
+
+    It 'marks BEFORE unavailable when pre-installed baseline lacks Microsoft signature while still transitioning safely to Target' {
+        $unsignedBase = Join-Path $env:TEMP ('pt-unsigned-base-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.exe')
+        [IO.File]::WriteAllText($unsignedBase, 'unsigned-local-build')
+        $script:currentInstall = New-MockInstallation -Version '0.103.3551.0' -Path $unsignedBase
+        $recoveryDir = Join-Path $env:LOCALAPPDATA ('PowerToys-Verification-Test-' + [guid]::NewGuid().ToString('N'))
+
+        Mock Get-PtBaselineInstallation { $script:currentInstall }
+        Mock Get-PtBaselineBootState { [pscustomobject]@{ Boot = '2026-12-24T00:00:00.0000000Z'; RebootPending = $false } }
+        Mock Assert-PtBaselineQuiescent { }
+        Mock Assert-PtBaselineInstaller { }
+        Mock Save-PtBaselineInstaller {
+            param($Selection, $Directory)
+            [void][IO.Directory]::CreateDirectory($Directory)
+            $p = Join-Path $Directory $Selection.AssetName
+            [IO.File]::WriteAllText($p, $Selection.Version)
+            [pscustomobject]@{ Path = $p; Selection = $Selection; Sha256 = $Selection.Digest.Substring(7) }
+        }
+        Mock Invoke-PtBaselineInstaller {
+            param($Session, $Artifact, $Operation)
+            $Session.InstallationTouched = $true
+            $Session.Installer = [pscustomobject]@{ Operation = $Operation; Path = $Artifact.Path; ProcessId = 42; StartTimeUtc = '2026-12-24T00:01:00Z'; Completed = $true; LaunchFailed = $false; ExitCode = 0 }
+            $script:currentInstall = New-MockInstallation -Version $Artifact.Selection.Version
+            Save-PtBaselineSession $Session 'InstallerCompleted'
+        }
+        Mock Confirm-PtBaselineRuntime {
+            param($Installation, $ProcessId)
+            [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = '2026-12-24T00:02:00Z'; Binary = $Installation }
+        }
+
+        $baseline = New-MockSelection -Version '0.103.3551.0' -SourceKind 'GitHubRelease'
+        $target = New-MockSelection -Version '0.104.3561.0' -SourceKind 'LocalValidatedInstaller' -LocalSourcePath 'C:\assets\PowerToysUserSetup-0.104.3561.0-x64.exe'
+
+        try {
+            $res = Invoke-PtReleaseComparison `
+                -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction KeepTarget } `
+                -Directory $recoveryDir `
+                -PreserveState {
+                    param($dir)
+                    $r = Join-Path $dir 'orig.json'
+                    '{"ok":true}' | Set-Content -LiteralPath $r
+                    $r
+                } `
+                -Quiesce { } `
+                -StartRuntime { 3333 } `
+                -CaptureBaseline { throw 'Must not capture BEFORE on unsigned pre-installed baseline' } `
+                -CaptureTarget { [pscustomobject]@{ Verified = 1 } } `
+                -RestoreState { } `
+                -VerifyState { $true } `
+                -VaultReader { @() } `
+                -AllowInstall
+
+            $res.BaselineStatus | Should Be 'Unavailable'
+            $res.BaselineError | Should Match 'Microsoft Corporation Authenticode signature'
+            $res.TargetTransitioned | Should Be $true
+            $res.TargetExecuted | Should Be $true
+            $res.FinalInstallation | Should Be 'Target'
+            $res.Recovery.Restored | Should Be $true
+        }
+        finally {
+            Remove-Item -LiteralPath $unsignedBase -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $recoveryDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
