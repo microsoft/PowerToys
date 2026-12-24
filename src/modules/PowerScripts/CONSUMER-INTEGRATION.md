@@ -145,8 +145,8 @@ flag on every discovery/execution request, without requiring a persistent Runner
 The prototype's `PowerScripts\config.json` `enabled` value is a migration fallback only when the
 general flag is absent. An explicit general preference always wins, including an explicit disable.
 Missing preferences default off; unreadable or malformed general settings refuse execution.
-The development `POWERSCRIPTS_IGNORE_ENABLED=1` bypass is for isolated tests, not consumer code,
-and cannot override Group Policy. Disabling the module blocks subsequent runs without deleting
+The Host has no environment override for the module-enabled gate.
+Disabling the module blocks subsequent runs without deleting
 scripts, trust or bindings; it does not cancel already-running work.
 
 Put each consumer's integration switch in **PowerScripts app > Consumer modules**, not

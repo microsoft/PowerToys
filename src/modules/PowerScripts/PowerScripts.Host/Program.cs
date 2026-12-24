@@ -198,12 +198,19 @@ internal static class Program
                 return 1;
             }
 
-            if (args[0].ToLowerInvariant() is "linux-container-status" or "linux-container-setup" or "linux-container-recover")
+            if (args[0].ToLowerInvariant() is "linux-container-status" or "linux-container-setup" or "linux-container-recover" or "linux-container-release")
             {
                 if (args.Length != 1)
                 {
                     Console.Error.WriteLine("Managed Linux setup and status commands do not accept arguments.");
                     return 1;
+                }
+
+                if (args[0].Equals("linux-container-release", StringComparison.OrdinalIgnoreCase))
+                {
+                    var release = MxcLinuxProcessRunner.Recover();
+                    Console.Error.Write(release.StdErr);
+                    return release.ExitCode;
                 }
 
                 var image = PythonSettings.Load().Wsl.ContainerImage;
@@ -1022,6 +1029,7 @@ internal static class Program
         Console.WriteLine("  mxc-support [--json]                (probe whether MXC is available on this host)");
         Console.WriteLine("  linux-container-status             (check the managed Python image without downloading)");
         Console.WriteLine("  linux-container-recover            (safely reset only the idle PowerScripts Linux runtime, then check Python)");
+        Console.WriteLine("  linux-container-release            (release the idle Linux runtime for setup without starting another probe)");
         Console.WriteLine("  linux-container-setup              (explicitly download/cache the managed Python image)");
         Console.WriteLine("  trust list | approve <id> | revoke <id>   (manage which scripts are allowed to run)");
         Console.WriteLine("  template list | template cli-list | template cli-matrix | template create <template-id> [--configure] [--root <dir>]");

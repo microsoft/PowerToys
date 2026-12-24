@@ -21,16 +21,24 @@ $destination = Join-Path $cache ($dependency.MxcVersion + '\' + $Architecture.To
 $mutex = [Threading.Mutex]::new($false, ('Local\PowerToys.PowerScripts.Mxc.' + $dependency.MxcArchiveSha256))
 $locked = $false
 
-function Restore-VerifiedArchive([string]$Path, [string]$Url, [string]$Sha256) {
+function Restore-VerifiedArchive([string]$Path, [string]$Url, [string]$Sha256, [string]$Sha512) {
     if (-not (Test-Path -LiteralPath $Path)) {
         if ($Offline -or $ArchiveDirectory) {
             throw "Missing pinned archive '$Path'. Run the PowerScripts MXC dependency restore or supply a pre-provisioned PowerScriptsMxcArchiveDirectory."
         }
         $download = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.download'
         try {
-            Write-Host "Restoring MXC dependency from $Url"
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $download
+            if ($env:PowerScriptsMxcRequireAssetMirror -eq '1') {
+                if (-not $env:VCPKG_ROOT -or -not $env:X_VCPKG_ASSET_SOURCES) {
+                    throw 'Official PowerScripts restore requires the configured vcpkg asset mirror or a pre-provisioned archive directory.'
+                }
+                & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') x-download $download "--sha512=$Sha512" "--url=$Url" --x-asset-sources=x-block-origin
+                if ($LASTEXITCODE -ne 0) { throw "The asset mirror could not supply $Url. No direct download was attempted." }
+            } else {
+                Write-Host "Restoring MXC dependency from $Url"
+                [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $download
+            }
             if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $Sha256) {
                 throw 'Downloaded MXC dependency failed SHA-256 verification.'
             }
@@ -69,9 +77,9 @@ try {
     if (-not $locked) { throw 'Timed out waiting for the MXC dependency restore.' }
 
     New-Item -ItemType Directory -Path $cache -Force | Out-Null
-    Restore-VerifiedArchive $archivePath $dependency.MxcArchiveUrl $dependency.MxcArchiveSha256
+    Restore-VerifiedArchive $archivePath $dependency.MxcArchiveUrl $dependency.MxcArchiveSha256 $dependency.MxcArchiveSha512
     $sdkPath = Join-Path $archiveRoot ('wslc-' + $dependency.MxcWslcSdkVersion + '.nupkg')
-    Restore-VerifiedArchive $sdkPath $dependency.MxcWslcSdkUrl $dependency.MxcWslcSdkSha256
+    Restore-VerifiedArchive $sdkPath $dependency.MxcWslcSdkUrl $dependency.MxcWslcSdkSha256 $dependency.MxcWslcSdkSha512
     if ($AcquireOnly) { return }
 
     New-Item -ItemType Directory -Path $destination -Force | Out-Null

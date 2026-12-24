@@ -5,3 +5,4 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("PowerScripts.Core.Tests")]
+[assembly: InternalsVisibleTo("SessionHost")]

@@ -269,7 +269,9 @@ public class DescriptorTests
     }
 
     [TestMethod]
-    public void ArgvRecipesReceivePrimaryTextAndMappedNamedOptions()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ArgvRecipesReceivePrimaryTextAndMappedNamedOptions(bool declaresFlags)
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-argv-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -277,9 +279,23 @@ public class DescriptorTests
         {
             var descriptor = TestTool.Descriptor("text");
             descriptor["x-execute"] = JsonNode.Parse(DescriptorTestsScript6);
+            if (!declaresFlags)
+            {
+                descriptor["x-execute"]!["command"] = new JsonArray("powershell", "script.ps1");
+            }
+
             var manifest = TestTool.Parse(descriptor);
             manifest.FolderPath = root;
-            File.WriteAllText(manifest.EntryFullPath, "param([string]$Value)\nWrite-Output $Value\n");
+            const string script = """
+                param([string]$Value)
+                $arguments = [Environment]::GetCommandLineArgs()
+                foreach ($required in '-NoProfile', '-NonInteractive') {
+                    if (@($arguments -eq $required).Count -ne 1 -or
+                        [Array]::IndexOf($arguments, $required) -gt [Array]::IndexOf($arguments, '-File')) { exit 9 }
+                }
+                Write-Output $Value
+                """;
+            File.WriteAllText(manifest.EntryFullPath, script);
             var result = new ScriptExecutor(
                 new MxcSettings { Enabled = false, RiskAccepted = true })
                 .Execute(manifest, text: "literal 'value' with spaces");

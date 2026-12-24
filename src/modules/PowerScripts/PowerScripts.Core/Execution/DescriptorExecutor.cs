@@ -56,15 +56,23 @@ public static class DescriptorExecutor
             StandardErrorEncoding = Encoding.UTF8,
         };
 
-        // Fixed leading arguments from the recipe (command[1..]); a token that names the entry script
-        // is resolved to its full path so the launch doesn't depend on the working directory.
+        // Interpreter options must precede -File; after it PowerShell treats them as script arguments.
+        if (!command.Contains("-NoProfile", StringComparer.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add("-NoProfile");
+        }
+
+        if (!command.Contains("-NonInteractive", StringComparer.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add("-NonInteractive");
+        }
+
         for (var i = 1; i < command.Count - 1; i++)
         {
             psi.ArgumentList.Add(command[i]);
         }
 
-        if ((command[0].Equals("powershell", StringComparison.OrdinalIgnoreCase) || command[0].Equals("pwsh", StringComparison.OrdinalIgnoreCase)) &&
-            !command[^2].Equals("-File", StringComparison.OrdinalIgnoreCase))
+        if (!command[^2].Equals("-File", StringComparison.OrdinalIgnoreCase))
         {
             psi.ArgumentList.Add("-File");
         }

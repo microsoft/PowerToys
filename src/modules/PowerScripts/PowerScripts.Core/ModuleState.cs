@@ -18,11 +18,7 @@ namespace PowerScripts.Core;
 /// </summary>
 public static class ModuleState
 {
-    /// <summary>
-    /// Environment escape hatch (set to <c>1</c>) that bypasses the user enabled gate, for hermetic tests
-    /// and standalone/dev runs of the host outside a PowerToys installation.
-    /// </summary>
-    public const string IgnoreEnabledEnvironmentVariable = "POWERSCRIPTS_IGNORE_ENABLED";
+    internal static string GeneralSettingsPath { get; set; } = PowerScriptsPaths.PowerToysSettingsFilePath;
 
     /// <summary>
     /// Returns the policy-governed module state. Runner owns <c>enabled.PowerScripts</c> in general
@@ -34,14 +30,9 @@ public static class ModuleState
 
     internal static bool IsUserEnabled(JsonObject? config = null)
     {
-        if (string.Equals(Environment.GetEnvironmentVariable(IgnoreEnabledEnvironmentVariable), "1", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
         bool? legacyEnabled = config is null ? PowerScriptsPaths.ReadEnabledOverride() :
             config["enabled"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) ? enabled : null;
-        return IsPowerScriptsEnabled(PowerScriptsPaths.PowerToysSettingsFilePath, legacyEnabled);
+        return IsPowerScriptsEnabled(GeneralSettingsPath, legacyEnabled);
     }
 
     /// <summary>

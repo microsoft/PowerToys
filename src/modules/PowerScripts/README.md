@@ -516,7 +516,10 @@ archives. Build and publish only extract verified local archives; they never
 download them. For a network-isolated restore, set `PowerScriptsMxcArchiveDirectory`
 to a directory containing `0.8.0.zip` and `wslc-3.0.3.nupkg` (the unmodified
 archives pinned in `Mxc.Runtime.targets`). A missing or incorrect archive fails
-the restore rather than falling back to the network.
+the restore rather than falling back to the network. On a cold official build,
+the two archives are retrieved by SHA-512 through the release pipeline's
+Terrapin/vcpkg asset mirror, with origin fallback disabled. The same SHA-256
+checks apply before extraction regardless of how the archives were acquired.
 
 ### Python environments
 
@@ -675,10 +678,17 @@ consumers use the same process/JSON API. No MCP server is required to author scr
 ### Upgrade and uninstall with managed Linux
 
 Closing the editor or exiting PowerToys does not release a warm Linux container.
-If setup reports files in use, let active scripts finish first. Before retrying,
-run `.\PowerScripts.Host.exe linux-container-recover` from the **installed** PowerScripts
-directory as the user who ran the script. Check `isReady` and `message` in the JSON
-output, not just the command's exit code. Recovery discards changes inside the guest. If it reports that
+Before repair, upgrade or uninstall, setup checks the installed Host and MXC
+files with Windows Restart Manager. If they are in use, setup stops before
+closing PowerToys or replacing files. This is intentional: setup does not
+interrupt a standalone script or discard guest work on the owner's behalf.
+Let active scripts finish, close standalone Host sessions and exit PowerToys.
+If managed Linux is warm, save guest work, then run
+`.\PowerScripts.Host.exe linux-container-release` from the **installed**
+PowerScripts directory as the user who ran the script. This releases the idle
+guest and returns a nonzero exit code on failure; it does not probe or start
+another guest. On older builds use `linux-container-recover` and check `isReady`
+and `message` in its JSON output. Release discards changes inside the guest. If it reports that
 Windows must restart, save your work, restart Windows, and retry setup before running
 another script. Do not end `wxc-wslc-daemon.exe` in Task Manager: doing so can leave
 its image disk attached.

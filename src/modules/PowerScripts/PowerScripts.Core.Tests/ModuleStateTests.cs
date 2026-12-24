@@ -74,6 +74,26 @@ public class ModuleStateTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
+    public void EnvironmentCannotEnableAnExplicitlyDisabledModule()
+    {
+        const string oldOverride = "POWERSCRIPTS_IGNORE_ENABLED";
+        var previousPath = ModuleState.GeneralSettingsPath;
+        var previousOverride = Environment.GetEnvironmentVariable(oldOverride);
+        try
+        {
+            ModuleState.GeneralSettingsPath = WriteSettings("""{"enabled":{"PowerScripts":false}}""");
+            Environment.SetEnvironmentVariable(oldOverride, "1");
+            Assert.IsFalse(ModuleState.IsUserEnabled(new System.Text.Json.Nodes.JsonObject { ["enabled"] = true }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(oldOverride, previousOverride);
+            ModuleState.GeneralSettingsPath = previousPath;
+        }
+    }
+
+    [TestMethod]
     public void KeyAbsent_DefaultsOff()
     {
         var path = WriteSettings("{ \"enabled\": { \"Keyboard Manager\": true } }");

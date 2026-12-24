@@ -78,7 +78,13 @@ if (rootIndex >= 0)
 {
     var root = args[rootIndex + 1];
     SettingsStore.Current = new FileSettingsStore(Path.Combine(root, ".test-settings"));
-    Environment.SetEnvironmentVariable(ModuleState.IgnoreEnabledEnvironmentVariable, "1");
+    ModuleState.GeneralSettingsPath = Path.Combine(root, ".test-settings", "general.json");
+    if (!File.Exists(ModuleState.GeneralSettingsPath))
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ModuleState.GeneralSettingsPath)!);
+        File.WriteAllText(ModuleState.GeneralSettingsPath, """{"enabled":{"PowerScripts":true}}""");
+    }
+
     var entry = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "PowerScripts.Host.dll")).EntryPoint!;
 
     // A leading --root configures this test shim, not the real Host's session arguments.

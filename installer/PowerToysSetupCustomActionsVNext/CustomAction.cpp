@@ -11,6 +11,7 @@
 #include "../../src/common/utils/MsiUtils.h"
 #include "../../src/common/utils/modulesRegistry.h"
 #include "../../src/common/updating/installer.h"
+#include "../../src/common/updating/powerScriptsPayload.h"
 #include "../../src/common/version/version.h"
 #include "../../src/common/Telemetry/EtwTrace/EtwTrace.h"
 #include "../../src/common/utils/package.h"
@@ -1661,6 +1662,49 @@ UINT __stdcall CleanNewPlusRuntimeRegistryCA(MSIHANDLE hInstall)
     }
     er = er == ERROR_SUCCESS ? (SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE) : er;
     return WcaFinalize(er);
+}
+
+UINT __stdcall CheckPowerScriptsPayloadCA(MSIHANDLE hInstall)
+{
+    if (FAILED(WcaInitialize(hInstall, "CheckPowerScriptsPayload")))
+    {
+        return ERROR_INSTALL_FAILURE;
+    }
+
+    DWORD result = ERROR_SUCCESS;
+    try
+    {
+        for (const auto property : { L"INSTALLFOLDER", L"PREVIOUSINSTALLFOLDER" })
+        {
+            LPWSTR value = nullptr;
+            const auto hr = WcaGetProperty(property, &value);
+            std::wstring folder = value ? value : L"";
+            ReleaseStr(value);
+            if (FAILED(hr) || (folder.empty() && wcscmp(property, L"INSTALLFOLDER") == 0))
+            {
+                result = ERROR_BAD_PATHNAME;
+                break;
+            }
+            if (!folder.empty() && (result = updating::CheckPowerScriptsPayload(folder)) != ERROR_SUCCESS)
+            {
+                break;
+            }
+        }
+    }
+    catch (...)
+    {
+        result = ERROR_INSTALL_FAILURE;
+    }
+    if (result != ERROR_SUCCESS)
+    {
+        WcaLog(LOGMSG_STANDARD, "PowerScripts setup preflight failed: %lu", result);
+        PMSIHANDLE record = MsiCreateRecord(0);
+        MsiRecordSetStringW(record, 0, result == ERROR_SHARING_VIOLATION ?
+            L"PowerScripts is in use. Finish running scripts and close PowerScripts sessions and PowerToys. If you used managed Linux, save guest work and run PowerScripts.Host.exe linux-container-release from the installed PowerScripts folder as that user. If release is unavailable, restart Windows. Then retry setup." :
+            L"Setup could not verify that the installed PowerScripts runtime is idle. See the installer log for the Windows error. Restart Windows and retry setup.");
+        MsiProcessMessage(hInstall, INSTALLMESSAGE_ERROR, record);
+    }
+    return WcaFinalize(result == ERROR_SUCCESS ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE);
 }
 
 UINT __stdcall TerminateProcessesCA(MSIHANDLE hInstall)

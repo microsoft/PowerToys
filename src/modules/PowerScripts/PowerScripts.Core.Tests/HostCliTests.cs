@@ -246,6 +246,7 @@ public class HostCliTests
     [TestMethod]
     [DataRow("linux-container-status")]
     [DataRow("LINUX-CONTAINER-SETUP")]
+    [DataRow("linux-container-release")]
     public void LinuxEnvironmentCommandsRejectUnexpectedArgumentsBeforePreparation(string command)
     {
         var (exit, _, error) = RunHost(command, "unexpected");
@@ -989,8 +990,6 @@ public class HostCliTests
             psi.ArgumentList.Add("--consumer");
             psi.ArgumentList.Add("test-harness");
         }
-
-        psi.Environment[ModuleState.IgnoreEnabledEnvironmentVariable] = "1";
 
         using var p = Process.Start(psi)!;
         var result = ProcessPipeCapture.Collect(p, stdin, 15000);
