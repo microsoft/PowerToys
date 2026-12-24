@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
-using Microsoft.CmdPal.Ext.Shell.Helpers;
 using Microsoft.CmdPal.Ext.UnitTestBase;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -158,7 +157,7 @@ public class RunHistoryTimeoutTests : CommandPaletteUnitTestBase
             .Returns(() => release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
         history.Setup(service => service.RunCommand(CommandLine, It.IsAny<string>(), false, 0)).Returns(0);
         using var page = new RunListPage(history.Object, null);
-        page.UpdateSettings(new RunSettings(ExecutionShell.Cmd, false, false));
+        page.UpdateSettings(new RunSettings(RunShell.CommandPrompt, false, false));
 
         RunCommandLineItem item;
         try

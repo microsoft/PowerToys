@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.Shell.Properties;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -13,14 +15,15 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     private const string DirectAction = "direct";
     private const string ShellAction = "shell";
     private const string AppDefaultAction = DirectAction;
+    private const string Namespace = "shell";
+    private const string ExecutablePattern = """^[ \t]*(?i:"(?:[a-z]:\\|%[^%]+%\\)[^"\r\n]+\.exe"|(?:[a-z]:\\|%[^%]+%\\)[^\s"]+\.exe)""";
+    private const string FlagsPattern = @"(?:[ \t]+(?!""?\{(?:command|args|shell)\}""?(?:\s|$))\S+)*[ \t]+";
 
-    private static readonly string _namespace = "shell";
+    private static readonly CompositeFormat UnavailableFormat = CompositeFormat.Parse(Resources.unavailable_choice);
 
-    private static string Namespaced(string propertyName) => $"{_namespace}.{propertyName}";
-
-    private static readonly List<ChoiceSetSetting.Choice> _choices = RunSettings.Choices
-        .Select(choice => new ChoiceSetSetting.Choice(choice.Title, choice.Shell.ToString("D")))
-        .ToList();
+    private readonly RunShellCatalog _installed;
+    private readonly ChoiceSetSetting _shellCommandExecution;
+    private readonly ChoiceSetSetting _terminalHost;
 
     private readonly ChoiceSetSetting _defaultAction = new(
         Namespaced(nameof(DefaultAction)),
@@ -41,15 +44,24 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Resources.leave_shell_open,
         false);
 
-    private readonly ChoiceSetSetting _shellCommandExecution = new(
-        Namespaced(nameof(ShellCommandExecution)),
-        Resources.shell_command_execution,
-        Resources.shell_command_execution_description,
-        _choices)
-    {
-        // The former direct-run option ("2") now uses the default shell for the alternate action.
-        IgnoreUnknownValue = true,
-    };
+    private readonly KeyValueListSetting _customShells = CustomList(
+        "CustomShells",
+        Resources.custom_shells,
+        Resources.custom_shells_description,
+        Resources.custom_shell_placeholder,
+        @"\{command\}\s*$",
+        Resources.custom_shell_error);
+
+    private readonly KeyValueListSetting _customHosts = CustomList(
+        "CustomTerminalHosts",
+        Resources.custom_hosts,
+        Resources.custom_hosts_description,
+        Resources.custom_host_placeholder,
+        @"\{shell\}\s+\{args\}\s*$",
+        Resources.custom_host_error);
+
+    private IReadOnlyList<RunShell> _shells = Array.Empty<RunShell>();
+    private IReadOnlyList<RunTerminal> _hosts = Array.Empty<RunTerminal>();
 
     private string DefaultAction => _defaultAction.Value is DirectAction or ShellAction ? _defaultAction.Value : AppDefaultAction;
 
@@ -63,34 +75,177 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     public void AddCmdHistory(string cmdName) => Count[cmdName] = Count.TryGetValue(cmdName, out var currentCount) ? currentCount + 1 : 1;
 
-    internal static string SettingsJsonPath()
-    {
-        var directory = Utilities.BaseSettingsPath("Microsoft.CmdPal");
-        Directory.CreateDirectory(directory);
-
-        return Path.Combine(directory, $"{_namespace}.settings.json");
-    }
-
-    internal RunSettings GetRunSettings()
-    {
-        return new RunSettings(Enum.Parse<ExecutionShell>(ShellCommandExecution), DefaultAction == ShellAction, LeaveShellOpen);
-    }
-
     public SettingsManager()
         : this(SettingsJsonPath())
     {
     }
 
-    internal SettingsManager(string filePath)
+    internal SettingsManager(string filePath, RunShellCatalog? installed = null)
     {
         FilePath = filePath;
+        _installed = installed ?? RunShellCatalog.Detect();
+        _shellCommandExecution = new ChoiceSetSetting(
+            Namespaced(nameof(ShellCommandExecution)),
+            Resources.shell_command_execution,
+            Resources.shell_command_execution_description,
+            [new(RunShell.CommandPrompt.Name, RunShell.CommandPrompt.Id)]);
+        _terminalHost = new ChoiceSetSetting(
+            Namespaced("TerminalHost"),
+            Resources.terminal_host,
+            Resources.terminal_host_description,
+            [new(Resources.host_system, nameof(TerminalHost.System))]);
 
         Settings.Add(_defaultAction);
         Settings.Add(_shellCommandExecution);
+        Settings.Add(_terminalHost);
         Settings.Add(_leaveShellOpen);
+        Settings.Add(_customShells);
+        Settings.Add(_customHosts);
 
         LoadSettings();
+        Settings.SettingsChanged += (s, a) => SaveSettings();
+    }
 
-        Settings.SettingsChanged += (s, a) => this.SaveSettings();
+    internal static string SettingsJsonPath()
+    {
+        var directory = Utilities.BaseSettingsPath("Microsoft.CmdPal");
+        Directory.CreateDirectory(directory);
+
+        return Path.Combine(directory, $"{Namespace}.settings.json");
+    }
+
+    public override void LoadSettings()
+    {
+        base.LoadSettings();
+        RefreshChoices();
+    }
+
+    protected override void LoadAdditionalSettings(JsonObject settings)
+    {
+        // Old selections encoded Terminal and the shell in one number. An explicit host takes precedence.
+        var shell = ShellCommandExecution switch
+        {
+            "3" => ExecutionShell.Powershell,
+            "4" => ExecutionShell.PowerShellSeven,
+            "5" => ExecutionShell.Cmd,
+            _ => (ExecutionShell?)null,
+        };
+
+        if (shell.HasValue)
+        {
+            _shellCommandExecution.Value = shell.Value.ToString("D");
+            if (!settings.ContainsKey(_terminalHost.Key))
+            {
+                _terminalHost.Value = nameof(TerminalHost.Terminal);
+            }
+        }
+    }
+
+    public override void SaveSettings()
+    {
+        RefreshChoices();
+        base.SaveSettings();
+    }
+
+    internal RunSettings GetRunSettings()
+    {
+        var shell = _shells.FirstOrDefault(item => item.Id == ShellCommandExecution);
+        var host = _hosts.FirstOrDefault(item => item.Id == _terminalHost.Value);
+        var choices = shell?.Executable.Length == 0 ? _shells.Where(item => item != shell).ToArray() : _shells;
+        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices);
+    }
+
+    private void RefreshChoices()
+    {
+        var shells = new List<RunShell>(_installed.Shells);
+        var hosts = new List<RunTerminal>(_installed.Hosts);
+        foreach (var (name, value) in _customShells.Value ?? [])
+        {
+            if (RunShellCatalog.ParseShell(name, value) is { } shell && !shells.Any(item => item.Id == shell.Id))
+            {
+                shells.Add(shell);
+            }
+        }
+
+        foreach (var (name, value) in _customHosts.Value ?? [])
+        {
+            if (RunShellCatalog.ParseHost(name, value) is { } host && !hosts.Any(item => item.Id == host.Id))
+            {
+                hosts.Add(host);
+            }
+        }
+
+        // A missing installation or deleted template must never run the command in another interpreter.
+        if (!shells.Any(item => item.Id == ShellCommandExecution))
+        {
+            if (ShellCommandExecution.StartsWith(RunShell.CustomPrefix, StringComparison.Ordinal))
+            {
+                shells.Add(new RunShell(ExecutionShell.Custom, string.Empty, ShellCommandExecution[RunShell.CustomPrefix.Length..]));
+            }
+            else if (ShellCommandExecution is "6" or "7" or "8" or "9")
+            {
+                shells.Add(new RunShell(Enum.Parse<ExecutionShell>(ShellCommandExecution), string.Empty));
+            }
+            else
+            {
+                _shellCommandExecution.Value = RunShell.CommandPrompt.Id;
+            }
+        }
+
+        if (_terminalHost.Value is { } selected && !hosts.Any(item => item.Id == selected))
+        {
+            if (selected.StartsWith(RunShell.CustomPrefix, StringComparison.Ordinal))
+            {
+                hosts.Add(new RunTerminal(TerminalHost.Custom, null, selected[RunShell.CustomPrefix.Length..]));
+            }
+            else if (selected is nameof(TerminalHost.Terminal) or nameof(TerminalHost.WezTerm) or nameof(TerminalHost.Alacritty))
+            {
+                hosts.Add(new RunTerminal(Enum.Parse<TerminalHost>(selected), null));
+            }
+            else
+            {
+                _terminalHost.Value = nameof(TerminalHost.System);
+            }
+        }
+
+        _shells = shells;
+        _hosts = hosts;
+        _shellCommandExecution.Choices.Clear();
+        _terminalHost.Choices.Clear();
+        foreach (var shell in shells)
+        {
+            _shellCommandExecution.Choices.Add(new(ChoiceLabel(shell.Name, shell.Executable.Length != 0), shell.Id));
+        }
+
+        foreach (var host in hosts)
+        {
+            _terminalHost.Choices.Add(new(ChoiceLabel(host.Name, host.Kind == TerminalHost.System || host.Executable is not null), host.Id));
+        }
+    }
+
+    private static string ChoiceLabel(string name, bool available)
+    {
+        return available ? name : string.Format(System.Globalization.CultureInfo.CurrentCulture, UnavailableFormat, name);
+    }
+
+    private static KeyValueListSetting CustomList(string key, string title, string description, string placeholder, string suffix, string error)
+    {
+        return new KeyValueListSetting(Namespaced(key), title, description, [])
+        {
+            PreventDuplicateKeys = true,
+            KeyPlaceholder = Resources.custom_name,
+            MissingKeyErrorMessage = Resources.custom_name_error,
+            DuplicateKeyErrorMessage = Resources.custom_duplicate,
+            KeyValidationPattern = @"^[^\s,](?:[^,\r\n]*[^\s,])?$",
+            KeyValidationErrorMessage = Resources.custom_name_error,
+            ValuePlaceholder = placeholder,
+            ValueValidationPattern = ExecutablePattern + FlagsPattern + suffix,
+            ValueValidationErrorMessage = error,
+        };
+    }
+
+    private static string Namespaced(string propertyName)
+    {
+        return $"{Namespace}.{propertyName}";
     }
 }

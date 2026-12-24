@@ -1,0 +1,276 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.CmdPal.Common.Helpers;
+using Microsoft.CmdPal.Common.Services;
+using Microsoft.CmdPal.Ext.Run;
+using Microsoft.CmdPal.Ext.Shell.Helpers;
+using Microsoft.CmdPal.Ext.Shell.Properties;
+using Microsoft.CmdPal.Ext.UnitTestBase;
+using Microsoft.CommandPalette.Extensions;
+using Microsoft.CommandPalette.Extensions.Toolkit;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+
+namespace Microsoft.CmdPal.Ext.Shell.UnitTests;
+
+[TestClass]
+public class RunShellTests : CommandPaletteUnitTestBase
+{
+    private const string TestCommand = "echo \"two words\"; echo {args} & echo ěšč\\";
+    private static readonly RunShellCatalog Inbox = new(RunShellCatalog.Inbox, [default]);
+    private static readonly string ExampleExe = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
+    [TestMethod]
+    public void Discovery_UsesInstalledToolsAndNeverProbesRelativeOrUncDirectories()
+    {
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\Programs\Git\bin\bash.exe",
+            @"C:\local\Microsoft\WindowsApps\wt.exe",
+            @"D:\tools\pwsh.exe",
+            @"D:\tools\nu.exe",
+            @"D:\tools\alacritty.exe",
+            @"D:\tools\wezterm-gui.exe",
+            Path.Combine(Environment.SystemDirectory, "wsl.exe"),
+        };
+
+        var catalog = RunShellCatalog.Detect(
+            @"relative;\\server\tools;""D:\tools"";D:\TOOLS",
+            @"C:\Programs",
+            @"C:\local",
+            null,
+            true,
+            path =>
+            {
+                Assert.IsTrue(Path.IsPathFullyQualified(path));
+                Assert.IsFalse(path.StartsWith(@"\\", StringComparison.Ordinal));
+                return installed.Contains(path);
+            });
+
+        CollectionAssert.AreEqual(
+            new[] { ExecutionShell.Cmd, ExecutionShell.Powershell, ExecutionShell.PowerShellSeven, ExecutionShell.GitBash, ExecutionShell.Wsl, ExecutionShell.Nushell },
+            catalog.Shells.Select(s => s.Kind).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { TerminalHost.System, TerminalHost.Terminal, TerminalHost.WezTerm, TerminalHost.Alacritty },
+            catalog.Hosts.Select(h => h.Kind).ToArray());
+    }
+
+    [TestMethod]
+    public void Discovery_DoesNotMistakeWslStubsForInstalledShells()
+    {
+        var catalog = RunShellCatalog.Detect(
+            Environment.SystemDirectory,
+            @"C:\Programs",
+            @"C:\local",
+            null,
+            false,
+            path => path == Path.Combine(Environment.SystemDirectory, "bash.exe") || path == Path.Combine(Environment.SystemDirectory, "wsl.exe"));
+
+        CollectionAssert.AreEqual(Inbox.Shells.ToArray(), catalog.Shells.ToArray());
+        Assert.AreEqual(TerminalHost.System, catalog.Hosts.Single().Kind);
+    }
+
+    [TestMethod]
+    [DataRow(ExecutionShell.GitBash, false, "-c")]
+    [DataRow(ExecutionShell.GitBash, true, "-c")]
+    [DataRow(ExecutionShell.Wsl, false, "-c")]
+    [DataRow(ExecutionShell.Wsl, true, "-c")]
+    [DataRow(ExecutionShell.Nushell, false, "-c")]
+    [DataRow(ExecutionShell.Nushell, true, "-e")]
+    public void AdditionalShell_PreservesTheScriptAsOneArgument(ExecutionShell kind, bool keepOpen, string flag)
+    {
+        var shell = new RunShell(kind, @"C:\Programs\My shell.exe");
+        var launch = RunShellLauncher.CreateStartInfo(shell, default, TestCommand, keepOpen);
+        Assert.IsNotNull(launch);
+        var args = CommandLineParser.ParseArguments(launch.Arguments);
+
+        Assert.AreEqual(shell.Executable, launch.FileName);
+        Assert.AreEqual(flag, args[^2]);
+        Assert.AreEqual(kind == ExecutionShell.Wsl ? 4 : 2, args.Length);
+        if (keepOpen && kind != ExecutionShell.Nushell)
+        {
+            StringAssert.StartsWith(args[^1], TestCommand + "\nexec ");
+        }
+        else
+        {
+            Assert.AreEqual(TestCommand, args[^1]);
+        }
+    }
+
+    [TestMethod]
+    public void Hosts_KeepTheShellExecutableAndArgumentsSeparate()
+    {
+        var shell = new RunShell(ExecutionShell.Nushell, @"C:\My Tools\nu.exe");
+        var wez = RunShellLauncher.CreateStartInfo(shell, new RunTerminal(TerminalHost.WezTerm, "wezterm-gui.exe"), TestCommand, false);
+        var alacritty = RunShellLauncher.CreateStartInfo(shell, new RunTerminal(TerminalHost.Alacritty, "alacritty.exe"), TestCommand, false);
+        var terminal = RunShellLauncher.CreateStartInfo(shell, new RunTerminal(TerminalHost.Terminal, "wt.exe"), TestCommand, false);
+        Assert.IsNotNull(wez);
+        Assert.IsNotNull(alacritty);
+        Assert.IsNotNull(terminal);
+        CollectionAssert.AreEqual(new[] { "start", "--always-new-process", "--", shell.Executable, "-c", TestCommand }, CommandLineParser.ParseArguments(wez.Arguments));
+        CollectionAssert.AreEqual(new[] { "-e", shell.Executable, "-c", TestCommand }, CommandLineParser.ParseArguments(alacritty.Arguments));
+        CollectionAssert.AreEqual(new[] { shell.Executable, "-c", TestCommand.Replace(";", @"\;", StringComparison.Ordinal) }, CommandLineParser.ParseArguments(terminal.Arguments));
+    }
+
+    [TestMethod]
+    public void CustomLists_RoundTripAndRunWithUsesTheSelectedHost()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, Inbox);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        using var card = JsonDocument.Parse(form.TemplateJson);
+        var body = card.RootElement.GetProperty("body");
+        Assert.AreEqual("shell.TerminalHost", body[2].GetProperty("id").GetString());
+        Assert.AreEqual("Input.CommandPalette.KeyValueList", body[4].GetProperty("type").GetString());
+        Assert.AreEqual("Input.CommandPalette.KeyValueList", body[5].GetProperty("type").GetString());
+        Assert.IsTrue(body[4].GetProperty("preventDuplicateKeys").GetBoolean());
+        var shellTemplate = "\"" + ExampleExe + "\" --profile \"dev mode\" -c {command}";
+        var hostTemplate = "\"" + ExampleExe + "\" -e {shell} {args}";
+        var shellPattern = body[4].GetProperty("valueValidationPattern").GetString()!;
+        var hostPattern = body[5].GetProperty("valueValidationPattern").GetString()!;
+        Assert.IsTrue(Regex.IsMatch(shellTemplate, shellPattern));
+        Assert.IsTrue(Regex.IsMatch(hostTemplate, hostPattern));
+        Assert.IsFalse(Regex.IsMatch(shellTemplate + " {command}", shellPattern));
+        Assert.IsFalse(Regex.IsMatch(hostTemplate + " {shell} {args}", hostPattern));
+        Assert.IsFalse(Regex.IsMatch(@"C:\bad.exe {COMMAND}", shellPattern));
+
+        // KeyValueList submits its array as a JSON string and persists it as an array.
+        var payload = new Dictionary<string, string>
+        {
+            ["shell.CustomShells"] = JsonSerializer.Serialize(new[] { new { key = "Dev", value = shellTemplate }, new { key = "QA", value = shellTemplate } }),
+            ["shell.CustomTerminalHosts"] = JsonSerializer.Serialize(new[] { new { key = "Tabs", value = hostTemplate }, new { key = "Split", value = hostTemplate } }),
+        };
+        form.SubmitForm(JsonSerializer.Serialize(payload), string.Empty);
+        var updated = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        using var next = JsonDocument.Parse(updated.TemplateJson);
+        var saved = next.RootElement.GetProperty("body");
+        Assert.AreEqual(4, saved[1].GetProperty("choices").GetArrayLength());
+        Assert.AreEqual(3, saved[2].GetProperty("choices").GetArrayLength());
+        updated.SubmitForm("""{"shell.DefaultAction":"shell","shell.ShellCommandExecution":"custom:QA","shell.TerminalHost":"custom:Tabs"}""", string.Empty);
+
+        var settings = new SettingsManager(path, Inbox).GetRunSettings();
+        Assert.AreEqual("QA", settings.Primary?.Name);
+        Assert.AreEqual("Tabs", settings.Host.Name);
+        var launches = new List<ProcessStartInfo>();
+        var item = new RunCommandLineItem(TestCommand, new ParseCommandlineResult { FilePath = "tool.exe" }, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
+        {
+            Launch = launches.Add,
+        };
+
+        Invoke(item.Command);
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+        var submenu = actions.Single(action => action.Title == Resources.run_with);
+        var choices = submenu.MoreCommands.OfType<CommandContextItem>().Select(action => action.Command).Prepend(submenu.Command).ToArray();
+        Assert.HasCount(4, choices);
+        Invoke(choices.Single(command => command?.Name == "Dev"));
+        Invoke(choices.Single(command => command?.Name == RunShell.CommandPrompt.Name));
+
+        CollectionAssert.AreEqual(new[] { string.Empty, "RunAs", "RunAsUser", string.Empty, string.Empty }, launches.Select(info => info.Verb).ToArray());
+        foreach (var launch in launches.Take(4))
+        {
+            Assert.AreEqual(ExampleExe, launch.FileName);
+            CollectionAssert.AreEqual(new[] { "-e", ExampleExe, "--profile", "dev mode", "-c", TestCommand }, CommandLineParser.ParseArguments(launch.Arguments));
+        }
+
+        CollectionAssert.AreEqual(new[] { "-e", "cmd.exe", "/s", "/c", TestCommand }, CommandLineParser.ParseArguments(launches[4].Arguments));
+        Assert.AreEqual("QA", settings.Primary?.Name);
+    }
+
+    [TestMethod]
+    [DataRow("shell.ShellCommandExecution", "custom:removed")]
+    [DataRow("shell.ShellCommandExecution", "6")]
+    [DataRow("shell.TerminalHost", "custom:removed")]
+    [DataRow("shell.TerminalHost", "WezTerm")]
+    public void UnavailableSelection_NeverSubstitutesAnotherProgram(string key, string value)
+    {
+        var path = Path.GetTempFileName();
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        File.WriteAllText(path, $$"""{"shell.DefaultAction":"shell","{{key}}":"{{value}}"}""");
+        var manager = new SettingsManager(path, Inbox);
+        var settings = manager.GetRunSettings();
+        CollectionAssert.AreEqual(Inbox.Shells.ToArray(), settings.Choices.ToArray());
+        var history = new Mock<IRunHistoryService>();
+        var item = new RunCommandLineItem(TestCommand, null, settings, history.Object, null, RunCommandSource.History)
+        {
+            Launch = _ => Assert.Fail("Unexpected process launch"),
+        };
+
+        Assert.AreEqual(CommandResultKind.ShowToast, Invoke(item.Command).Kind);
+        history.Verify(service => service.ParseCommandline(TestCommand, string.Empty), Times.Once);
+        history.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public void RemoveSelectedShell_KeepsSelectionVisibleOnlyInSettings()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, Inbox);
+        manager.Settings.Update("""
+            {
+              "shell.ShellCommandExecution":"custom:Dev",
+              "shell.CustomShells":[{"key":"Dev","value":"C:\\Tools\\MyShell.exe -c {command}"}]
+            }
+            """);
+        manager.SaveSettings();
+        Assert.HasCount(3, manager.GetRunSettings().Choices);
+
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        form.SubmitForm("""{"shell.CustomShells":"[]"}""", string.Empty);
+        var reloaded = new SettingsManager(path, Inbox);
+        var settings = reloaded.GetRunSettings();
+        CollectionAssert.AreEqual(Inbox.Shells.ToArray(), settings.Choices.ToArray());
+        Assert.AreEqual("custom:Dev", settings.Shell.Id);
+        Assert.IsEmpty(settings.Shell.Executable);
+
+        var updated = Assert.IsInstanceOfType<SettingsForm>(reloaded.Settings.ToContent().Single());
+        using var card = JsonDocument.Parse(updated.TemplateJson);
+        var choice = card.RootElement.GetProperty("body")[1].GetProperty("choices")[2];
+        Assert.AreEqual("custom:Dev", choice.GetProperty("value").GetString());
+        StringAssert.Contains(choice.GetProperty("title").GetString(), "Dev");
+    }
+
+    [TestMethod]
+    public void SavedTerminalSetting_TakesPrecedenceOverLegacyCombinedChoice()
+    {
+        var path = Path.GetTempFileName();
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        File.WriteAllText(path, """{"shell.ShellCommandExecution":"3","shell.TerminalHost":"System"}""");
+        var settings = new SettingsManager(path, Inbox).GetRunSettings();
+        Assert.AreEqual(ExecutionShell.Powershell, settings.Shell.Kind);
+        Assert.AreEqual(TerminalHost.System, settings.Host.Kind);
+    }
+
+    [TestMethod]
+    public void Templates_RequireExecutableAndStandalonePlaceholders()
+    {
+        Assert.IsNull(RunShellCatalog.ParseShell("Bad", @"relative.exe -c {command}"));
+        Assert.IsNull(RunShellCatalog.ParseShell("Bad", @"C:\bad.cmd -c {command}"));
+        Assert.IsNull(RunShellCatalog.ParseShell("Bad", @"C:\bad.exe -c {command} {command}"));
+        Assert.IsNull(RunShellCatalog.ParseShell("Bad", @"C:\bad.exe -c missing"));
+        Assert.IsNull(RunShellCatalog.ParseHost("Bad", @"C:\host.exe {args} {shell}"));
+        Assert.IsNull(RunShellCatalog.ParseHost("Bad", @"C:\host.exe {shell}"));
+        Assert.IsNull(RunShellCatalog.ParseShell("Bad", @"C:\bad.exe {command} -c"));
+        Assert.IsNull(RunShellCatalog.ParseHost("Bad", @"C:\host.exe {shell} -c {args}"));
+        Assert.IsNull(RunShellCatalog.ParseHost("Bad", @"C:\host.exe {args} {shell} {args}"));
+    }
+
+    private static ICommandResult Invoke(ICommand? command)
+    {
+        return Assert.IsInstanceOfType<IInvokableCommand>(command).Invoke(null);
+    }
+}
