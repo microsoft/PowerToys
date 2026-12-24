@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ManagedCommon;
 using Windows.Win32.Foundation;
 using static PowerDisplay.Common.Drivers.NativeConstants;
@@ -30,6 +31,25 @@ namespace PowerDisplay.Common.Drivers
         {
             TryGetAllMonitorDisplayInfo(out var monitorInfo);
             return monitorInfo;
+        }
+
+        /// <summary>
+        /// Groups positive monitor numbers by GDI display source name from a single
+        /// <see cref="MonitorDisplayInfo"/> snapshot. In duplicate/mirror mode, multiple
+        /// targets share one GDI source and their sorted distinct numbers are combined.
+        /// </summary>
+        public static Dictionary<string, List<int>> BuildMonitorNumbersByGdiDeviceName(
+            IEnumerable<MonitorDisplayInfo> displays)
+        {
+            ArgumentNullException.ThrowIfNull(displays);
+
+            return displays
+                .Where(info => !string.IsNullOrEmpty(info.GdiDeviceName) && info.MonitorNumber > 0)
+                .GroupBy(info => info.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(info => info.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
+                    StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>

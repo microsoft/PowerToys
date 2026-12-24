@@ -318,7 +318,7 @@ namespace PowerDisplay.Common.Models
         }
 
         /// <summary>
-        /// Gets or sets monitor number (1, 2, 3...)
+        /// Gets or sets the live monitor number (1, 2, 3...) from the latest active display topology.
         /// </summary>
         public int MonitorNumber
         {
@@ -332,6 +332,20 @@ namespace PowerDisplay.Common.Models
                 }
             }
         }
+
+        /// <summary>
+        /// Gets or sets the 1-based path index captured during monitor discovery.
+        /// Kept separate from <see cref="MonitorNumber"/> so topology refreshes update live labels
+        /// without changing the discovery-time numbering used by one-shot legacy ID migration.
+        /// </summary>
+        public int DiscoveryMonitorNumber { get; set; }
+
+        /// <summary>
+        /// Gets the monitor number to use for one-shot legacy ID migration, preferring
+        /// <see cref="DiscoveryMonitorNumber"/> over the live <see cref="MonitorNumber"/>.
+        /// </summary>
+        public int GetMigrationMonitorNumber()
+            => DiscoveryMonitorNumber > 0 ? DiscoveryMonitorNumber : MonitorNumber;
 
         /// <summary>
         /// Gets or sets the GDI device name (e.g., "\\.\DISPLAY1").

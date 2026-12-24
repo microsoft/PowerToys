@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
+using PowerDisplay.Common.Drivers;
 using PowerDisplay.Common.Models;
 using PowerDisplay.Common.Services;
 using PowerDisplay.Helpers;
@@ -72,9 +73,12 @@ public partial class MainViewModel
     {
         try
         {
-            var discovered = Monitors
+            // Keep legacy ID migration anchored to the discovery-time monitor numbers rather
+            // than live refreshed labels so a path reorder during startup cannot swap saved
+            // profiles or state between identical monitors.
+            var discovered = _monitorManager.Monitors
                 .Where(monitor => !string.IsNullOrEmpty(monitor.Id))
-                .Select(monitor => (monitor.Id, monitor.MonitorNumber))
+                .Select(monitor => (monitor.Id, monitor.GetMigrationMonitorNumber()))
                 .ToList();
 
             await MigrateLegacySideFilesAsync(discovered, _cancellationTokenSource.Token);
@@ -189,25 +193,86 @@ public partial class MainViewModel
     /// </summary>
     public void RefreshDisplayModes()
     {
-        if (IsScanning || Monitors.Count == 0)
+        if (IsScanning || !IsInitialized)
         {
             return;
         }
 
-        var supportedBefore = Monitors.Select(vm => vm.SupportsRefreshRate).ToList();
-        var monitorNumbersBefore = Monitors.Select(vm => vm.MonitorNumber).ToList();
+        var complete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var inventory);
+        ApplyDisplayModeRefreshSnapshot(complete, inventory);
+    }
 
-        _monitorManager.RefreshDisplayModes();
+    private void ApplyDisplayModeRefreshSnapshot(
+        bool complete,
+        IReadOnlyDictionary<string, MonitorDisplayInfo> inventory)
+    {
+        if (IsScanning || !IsInitialized)
+        {
+            return;
+        }
 
-        // A resolution or topology change can add/remove refresh-rate options or update active
-        // path indices (MonitorNumber). Publish those changes to settings; user flags are preserved.
-        if (!Monitors.Select(vm => vm.SupportsRefreshRate).SequenceEqual(supportedBefore) ||
-            !Monitors.Select(vm => vm.MonitorNumber).SequenceEqual(monitorNumbersBefore))
+        var hadMonitors = _monitorManager.Monitors.Count > 0;
+        var supportedBefore = Monitors.Select(vm => (vm.Id, vm.SupportsRefreshRate)).ToList();
+
+        var refreshResult = _monitorManager.RefreshDisplayModes(complete, inventory);
+
+        if (refreshResult.RemovedAnyMonitors)
+        {
+            RemoveMissingMonitorViewModels();
+        }
+
+        var supportedChanged = !Monitors.Select(vm => (vm.Id, vm.SupportsRefreshRate)).SequenceEqual(supportedBefore);
+
+        // A resolution or topology change can add/remove refresh-rate options, drop inactive
+        // targets, or update active path indices (MonitorNumber) — including for hidden monitors.
+        // Publish those changes to settings; user flags are preserved.
+        if (supportedChanged || refreshResult.MonitorNumbersChanged)
         {
             SaveMonitorsToSettings();
         }
 
-        UIRefreshRequested?.Invoke(this, EventArgs.Empty);
+        if (hadMonitors || refreshResult.RemovedAnyMonitors)
+        {
+            UIRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (refreshResult.HasNewActiveDisplays)
+        {
+            _ = RefreshMonitorsAsync();
+        }
+    }
+
+    private void RemoveMissingMonitorViewModels()
+    {
+        var activeIds = new HashSet<string>(
+            _monitorManager.Monitors.Select(m => m.Id),
+            MonitorIdComparer.Instance);
+
+        var removedAny = false;
+        for (int i = Monitors.Count - 1; i >= 0; i--)
+        {
+            var vm = Monitors[i];
+            if (!activeIds.Contains(vm.Id))
+            {
+                Monitors.RemoveAt(i);
+                vm.Dispose();
+                removedAny = true;
+            }
+        }
+
+        if (!removedAny)
+        {
+            return;
+        }
+
+        CancelPendingLinkedBrightnessCommit();
+
+        // HasMonitors PropertyChanged also notifies surviving MonitorViewModels to recompute
+        // DisplayName (number suffix visibility depends on Monitors.Count).
+        OnPropertyChanged(nameof(HasMonitors));
+        OnPropertyChanged(nameof(ShowNoMonitorsMessage));
+        OnPropertyChanged(nameof(ShowLinkLevelsToggle));
+        RecomputeLinkedBrightnessAvailability();
     }
 
     /// <summary>

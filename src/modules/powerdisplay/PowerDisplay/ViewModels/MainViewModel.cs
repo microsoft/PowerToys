@@ -317,36 +317,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Get all display areas (virtual desktop regions)
             var displayAreas = DisplayArea.FindAll();
 
-            // Get all monitor info from QueryDisplayConfig so uncontrolled displays are also labeled,
-            // but prefer the live MonitorNumber already shown on discovered PowerDisplay cards so
-            // Identify overlays never drift out of sync with the flyout sliders.
-            var allDisplayInfo = DisplayConfigInventory.GetAllMonitorDisplayInfo().Values.ToList();
-            var discoveredNumberById = new Dictionary<string, int>(MonitorIdComparer.Instance);
-            foreach (var monitor in _monitorManager.Monitors)
+            // Capture one QueryDisplayConfig snapshot and use it both to refresh the live
+            // PowerDisplay cards and to build the Identify overlays so managed and unmanaged
+            // displays never mix numbers from different topology snapshots.
+            var complete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var inventory);
+            if (complete)
             {
-                if (!string.IsNullOrEmpty(monitor.Id) && monitor.MonitorNumber > 0)
-                {
-                    discoveredNumberById[monitor.Id] = monitor.MonitorNumber;
-                }
+                ApplyDisplayModeRefreshSnapshot(complete: true, inventory);
             }
 
-            // Build GDI name to MonitorNumber(s) mapping
-            // Note: In mirror mode, multiple monitors may share the same GdiDeviceName
-            var gdiToMonitorNumbers = allDisplayInfo
-                .Select(info =>
-                {
-                    var id = MonitorIdentity.FromDevicePath(info.DevicePath);
-                    var number = !string.IsNullOrEmpty(id) && discoveredNumberById.TryGetValue(id, out var discoveredNumber)
-                        ? discoveredNumber
-                        : info.MonitorNumber;
-                    return (info.GdiDeviceName, MonitorNumber: number);
-                })
-                .Where(entry => entry.MonitorNumber > 0)
-                .GroupBy(entry => entry.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(entry => entry.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
-                    StringComparer.OrdinalIgnoreCase);
+            // Build GDI name to MonitorNumber(s) mapping from the same snapshot.
+            // Note: In mirror mode, multiple monitors may share the same GdiDeviceName.
+            var gdiToMonitorNumbers = DisplayConfigInventory.BuildMonitorNumbersByGdiDeviceName(inventory.Values);
 
             // For each DisplayArea, get its HMONITOR, then get GDI device name to find MonitorNumber(s)
             int windowsCreated = 0;

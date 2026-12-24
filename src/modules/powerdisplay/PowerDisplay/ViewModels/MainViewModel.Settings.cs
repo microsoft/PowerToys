@@ -502,11 +502,16 @@ public partial class MainViewModel
                 (MonitorIdentity.IsLegacyId(m.Id) ? legacyEntries : retentionInput).Add(m);
             }
 
+            // Use discovery-time monitor numbers (kept separate from refreshed live labels) so
+            // a topology reorder during startup cannot swap saved preferences between identical monitors.
+            var migrationCandidates = _monitorManager.Monitors
+                .Where(m => !string.IsNullOrEmpty(m.Id))
+                .Select(m => (m.Id, m.GetMigrationMonitorNumber()))
+                .ToList();
+
             foreach (var legacy in legacyEntries)
             {
-                var newId = MonitorIdMigrator.MatchNewId(
-                    legacy.Id,
-                    monitors.Select(m => (m.Id, m.MonitorNumber)));
+                var newId = MonitorIdMigrator.MatchNewId(legacy.Id, migrationCandidates);
                 if (newId is null)
                 {
                     Logger.LogWarning(
@@ -537,6 +542,12 @@ public partial class MainViewModel
                 existing: retentionInput,
                 clock: _clock,
                 retentionDays: PowerDisplaySettings.MonitorEntryRetentionDays);
+
+            // Refresh MonitorNumber across both visible and hidden active monitors by ID without
+            // altering user visibility/feature flags, and clear colliding numbers on inactive retained rows.
+            MonitorSettingsRebuilder.SyncMonitorNumbers(
+                monitors,
+                _monitorManager.Monitors.Select(m => (m.Id, m.MonitorNumber)));
 
             // Update monitors list
             settings.Properties.Monitors.Clear();

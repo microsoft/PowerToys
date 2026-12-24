@@ -276,6 +276,7 @@ namespace PowerDisplay.Common.Drivers.WMI
                                 CommunicationMethod = "WMI",
                                 SupportsColorTemperature = false,
                                 MonitorNumber = displayInfo.MonitorNumber,
+                                DiscoveryMonitorNumber = displayInfo.MonitorNumber,
                                 GdiDeviceName = displayInfo.GdiDeviceName ?? string.Empty,
                             };
 

@@ -25,5 +25,8 @@ namespace PowerDisplay.Models
 
         /// <summary>Gets or sets the UTC timestamp of the last successful discovery; null on entries from old PowerDisplay versions.</summary>
         DateTime? LastSeenUtc { get; set; }
+
+        /// <summary>Gets or sets the persisted 1-based display path number shown alongside the monitor name.</summary>
+        int MonitorNumber { get; set; }
     }
 }
