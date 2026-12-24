@@ -226,10 +226,13 @@ The default native result/argument tests above do not open and arrange Windows a
 **Desktop execution policy.** The routine release checklist is reduced to **2 standard-user
 desktop smoke scenarios / 5 assertions**: capture/save/relaunch (`WS-SMOKE-CAPTURE-RELAUNCH`)
 and exact PID/HWND reuse (`WS-SMOKE-REUSE`). In `Workspaces.UITests`, `WorkspacesTests`
-(`UITestBase`) is reduced from **34 methods / 47 rows to 2 desktop smoke witnesses / 2 rows**
-(`CaptureIncludesPackagedUnpackagedAndMinimizedWindows` and
-`MoveExistingWindowsReusesTheOriginalProcessAndWindow`), plus 1 native fixture
-(`WorkspaceExistingWindowTests`) and 15 non-UI harness tests (19 rows). Launcher CLI
+(`UITestBase`) is reduced from **34 methods / 47 rows to 4 non-overlapping OS-boundary
+sanity tests / 4 rows**:
+`CaptureIncludesPackagedUnpackagedAndMinimizedWindows` (capture/save + packaged identity),
+`MoveExistingWindowsReusesTheOriginalProcessAndWindow` (exact PID/HWND reuse),
+`DisabledModuleRejectsShortcutUntilReenabled` (Runner keyboard hook + Settings enable/disable IPC),
+and `CancelLaunchStopsPendingAppsAndPreservesOpenedWindows` (multi-process Launcher ↔ UI Cancel IPC),
+plus 1 native fixture (`WorkspaceExistingWindowTests`) and 15 non-UI harness tests (19 rows). Launcher CLI
 argument/mutex/tagged-draft/exit-code contracts (`WorkspacesLib/LauncherContract.h`),
 disconnected-monitor/DPI placement math (`WorkspacesLib/PlacementCalculation.h`),
 real temp-folder `.lnk` shortcut lifecycle (`WorkspaceShortcutRegressionTests`),
