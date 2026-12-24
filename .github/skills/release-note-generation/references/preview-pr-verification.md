@@ -10,18 +10,19 @@ Users trigger this stage in natural language—either directly in chat with the 
 
 Examples:
 
-- *"Prepare a Dev preview for ADO build `<URL or ID>` and verify the PRs using Scenario B."*
+- *"Prepare a Dev preview for ADO build `<URL or ID>` and verify the PRs using Scenario B (with install permission for baseline-to-candidate BEFORE/AFTER comparison)."*
 - *"Prepare a Dev preview for build `<ID>` and validate PRs `#51234` and `#51235` against the installed candidate build."*
-- *"Prepare a Dev preview for build `<ID>` and verify FancyZones PRs against the installed candidate build."*
+- *"Prepare a Dev preview for build `<ID>` and verify FancyZones PRs with two-phase BEFORE/AFTER comparison and keep the new preview installed afterward."*
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | Behavioral PR verification | No | `off` | Opt-in toggle. Ordinary preview requests skip this stage and report `Not requested (default off)`. |
 | Branch scope | No | `refs/heads/main` (Dev preview) | Designed for Dev previews (`main`). Do not run automatically on `stable` (`Release preview`) builds; if explicitly requested for a `stable` preview, apply this same exact-candidate contract. |
 | PR scope | No | All `added` PRs from `delta-prs.json` (up to effective `MAX_AUTO`, default `25`) | Accepts explicit PR numbers, module/area filters, label filters, or a `MAX_AUTO` numeric override. Membership must remain a subset of canonical `delta-prs.json`; module/area and label filters evaluate against full GitHub PR labels and changed files, not normalized release-note columns. |
-| Candidate build prerequisite | Yes (for candidate-artifact sign-off) | Installed externally | The exact validated ADO candidate build must already be installed externally with verifiable provenance (see Step 2). Local ADO candidate deployment is not performed by this workflow because Scenario B's guarded baseline lifecycle accepts only official GitHub release installers. (Not required when the caller explicitly requests local PR-revision spot-checks instead of candidate-artifact sign-off.) |
+| Candidate build & comparison strategy | Yes (for candidate-artifact sign-off) | Read-only if candidate already installed; two-phase baseline→upgrade when install authority is granted | `release-note-generation` fixes two immutable endpoints—the previous baseline release (`previous-release.json`) and the new Step-7 validated ADO candidate installer (`release-context.json` + `assets-manifest.json`)—and passes them to Scenario B. With explicit installation authority (`-AllowInstall`), Scenario B runs its guarded two-phase lifecycle (`Invoke-PtReleaseComparison`: ensure baseline is installed, capture Phase 1 BEFORE evidence, upgrade once mid-run to the validated candidate installer, capture Phase 2 AFTER evidence). Without installation authority, the exact validated candidate must already be installed externally with verifiable provenance (`AfterOnly`). (Not required when the caller explicitly requests local PR-revision spot-checks instead of candidate-artifact sign-off.) |
+| Post-run installation action | No | `RestoreOriginal` | Applies to guarded two-phase baseline→upgrade runs: `RestoreOriginal` (default; skips redundant reinstall if the host originally ran the target candidate) or `KeepTarget` (retain the newly upgraded candidate after verified completion while still restoring preserved user state). |
 | Archive directory | No | `Generated Files/ReleaseNotes/preview-<buildId>/pr-verification/` | Root directory for `selection.json`, Scenario B's `index.html` (when at least one PR is verified), and unique per-PR archives. Caller may supply another archive path (for example under OneDrive `PowerToys\PR-Validation`). |
-| Resume / retry behavior | No | Reuse only matching archives | On rerun for the same `buildId` and `sourceCommit`, reuse a completed/sealed PR archive only when its `BITS:` mode and build provenance also match the current request (never reuse local PR-revision spot-check archives as candidate-artifact sign-off). Otherwise preserve earlier archives untouched and allocate a new unique archive directory for the fresh run or explicit retry. |
+| Resume / retry behavior | No | Reuse only matching archives | On rerun for the same `buildId` and `sourceCommit`, reuse a completed/sealed PR archive only when its `BITS:` mode, comparison strategy, and build provenance also match the current request (never reuse local PR-revision spot-check archives as candidate-artifact sign-off). Otherwise preserve earlier archives untouched and allocate a new unique archive directory for the fresh run or explicit retry. |
 
 ## Prerequisites and execution order
 
@@ -56,9 +57,13 @@ Write `<archiveDirectory>\selection.json` as a lightweight local handoff manifes
   "sourceCommit": "<40-char SHA>",
   "previousReleaseTag": "v0.0.0",
   "previousSourceCommit": "<40-char SHA>",
+  "candidateInstallerAsset": "PowerToysUserSetup-0.0.0.0-x64.exe",
+  "candidateInstallerSha256": "<64-char SHA-256>",
   "deltaMode": "same-lineage | branch-transition",
   "requestedScope": "all | explicit | module | label",
   "verificationMode": "candidate-artifact | local-pr-spot-check",
+  "comparisonStrategy": "two-phase-baseline-upgrade | after-only-installed | local-pr-spot-check",
+  "postRunAction": "RestoreOriginal | KeepTarget | None",
   "maxAuto": 25,
   "status": "ready | no-candidates | blocked",
   "statusReason": null,
@@ -93,24 +98,36 @@ Follow Scenario B's change-based selection rules:
 - Classify genuinely non-interactive PRs as **exempt from UI driving** only (never mark them as `PASS` or exempt from all validation). Record which build, unit, functional, or CLI checks apply and which were actually executed.
 - PRs requiring deep runtime checks without UI still count against `MAX_AUTO`.
 
-## Step 2 — Bind `BITS:` to the exact ADO candidate build
+## Step 2 — Bind fixed `(baseline, target)` release context and `BITS:`
 
-Follow the [Scenario B bits contract](../../powertoys-verification/references/scenarios/index.md#pr-validation) with strict release-artifact provenance. For Dev preview sign-off, the bits under test must be the **exact ADO candidate build** (`$context.version` @ `$context.sourceCommit`) validated in Step 7:
+Follow the [Scenario B bits contract](../../powertoys-verification/references/scenarios/index.md#pr-validation) with strict release-artifact provenance. `release-note-generation` fixes two immutable endpoints from the preview run and passes them to Scenario B:
 
-1. **Prove inclusion before driving:** `assets-manifest.json` records SHA-256 hashes of the downloaded installer EXEs and ZIPs (not extracted Runner or module binaries), while `release-context.json` identifies the ADO `buildId`, `version`, and `sourceCommit`. Neither file alone proves that the currently installed binaries came from that installer. Establish a verifiable link between the running installation and the validated candidate installer using one of:
-   - **Authenticated installer-payload comparison:** confirm valid Microsoft Authenticode signatures, exact four-component PE file/product versions, and SHA-256 matches between the installed Runner/target binaries and the payloads extracted or inspected from the validated candidate installer in `<run directory>\assets\`; or
-   - **Retained deployment receipt:** verify an external installation receipt recorded when that exact validated installer (`assets-manifest.json` installer SHA-256, `buildId`, and `sourceCommit`) was installed, corroborated by the currently running binaries' paths, versions, and SHA-256 hashes.
+- **Previous baseline release:** `$baseline.tag` / `$baseline.sourceCommit` from `<run directory>\previous-release.json` (official published GitHub release).
+- **New target candidate release:** `$context.buildId`, `$context.version`, `$context.tag`, `$context.sourceCommit` from `<run directory>\release-context.json`, paired with the host-architecture/scope Microsoft-signed installer and exact SHA-256 recorded in `<run directory>\assets\assets-manifest.json`.
 
-   A PR's merged status or a version string alone is **not** inclusion proof. If neither verifiable link can be established, block exact-candidate sign-off rather than assuming the running binaries match the candidate.
+Choose the execution route from explicit caller authority and current host state:
 
-2. **Exact candidate is already installed with verified provenance:**
-   - Declare `BITS: installed shipped artifact <version> (read-only)`.
-   - Drive read-only per Scenario B Step 2a (artifact immutable; capture pre-state and restore in `finally{}`).
+1. **Guarded two-phase baseline → upgrade → target comparison (when explicit installation authority is granted):**
+   - Pass both fixed endpoints into Scenario B's [two-phase release-pair lifecycle](../../powertoys-verification/references/guides/baseline-installation.md#two-phase-release-pair-comparison):
+     - Resolve the published previous baseline via `Resolve-PtBaselineRelease -Version $baseline.tag ...`.
+     - Resolve the Step-7 downloaded ADO candidate installer via `Resolve-PtLocalReleaseInstaller -Path ... -Version $context.version -Tag $context.tag -Commit $context.sourceCommit -BuildId $context.buildId -ExpectedSha256 <from assets-manifest.json> ...`.
+     - Plan with `New-PtReleaseComparisonPlan -Baseline $baselineSel -Target $targetSel -PostRunAction <RestoreOriginal|KeepTarget>` and execute with `Invoke-PtReleaseComparison ... -AllowInstall` (plus `-AllowMachineScope` if per-machine in an already elevated session, and `-AllowCredentialPreservation` only with preserving callbacks if at-risk PasswordVault credentials exist and an uninstall is planned).
+   - **Transition behavior:**
+     - If the currently installed version does **not** match the previous baseline, Scenario B caches rollback material, quiesces PowerToys, uninstalls the current version, and installs the previous baseline for Phase 1 BEFORE capture (0 installs if the host is already on the previous baseline).
+     - After Phase 1 captures eligible BEFORE evidence into a run-local staging folder, Scenario B performs **one** mid-run transition to the validated Step-7 target candidate installer (in-place forward upgrade when `Target.Version > Baseline.Version`) and independently verifies the running target Runner identity (`BITS: installed shipped artifact <target version> (read-only)`).
+     - Note that upgrading directly from the verified Step-7 installer via `Invoke-PtReleaseComparison` establishes candidate provenance automatically through the private hash-chained receipt (`pt-release-comparison-session/v1`) and `Confirm-PtBaselineRuntime`.
+   - Do **not** run ad hoc handwritten installer commands outside `pt-baseline-installation.ps1`, do **not** bypass UAC/elevation or reboot automatically, and do **not** provision a VM.
 
-3. **Exact candidate is not installed (or provenance cannot be verified):**
+2. **Read-only `AfterOnly` on an already-installed candidate (when installation authority is not granted):**
+   - **Prove inclusion before driving:** `assets-manifest.json` records SHA-256 hashes of the downloaded installer EXEs and ZIPs (not extracted Runner or module binaries), while `release-context.json` identifies the ADO `buildId`, `version`, and `sourceCommit`. Neither file alone proves that the currently installed binaries came from that installer. Establish a verifiable link between the running installation and the validated candidate installer using one of:
+     - **Authenticated installer-payload comparison:** confirm valid Microsoft Authenticode signatures, exact four-component PE file/product versions, and SHA-256 matches between the installed Runner/target binaries and the payloads extracted or inspected from the validated candidate installer in `<run directory>\assets\`; or
+     - **Retained deployment receipt:** verify an external installation receipt (or a prior verified `pt-release-comparison-session/v1` receipt) recorded when that exact validated installer (`assets-manifest.json` installer SHA-256, `buildId`, and `sourceCommit`) was installed, corroborated by the currently running binaries' paths, versions, and SHA-256 hashes.
+   - A PR's merged status or a version string alone is **not** inclusion proof. When verified, declare `BITS: installed shipped artifact <version> (read-only)` and drive read-only per Scenario B Step 2a (capture pre-state and restore in `finally{}`).
+
+3. **Neither installation authority nor verified preinstalled candidate is available:**
    - **Do not silently fall back to Scenario B Step 2b** (building individual PR heads in detached worktrees) and claim Dev preview artifact sign-off. Rebuilding individual PR revisions produces separate PR-level evidence, not proof that the signed ADO release artifact works.
-   - **Do not perform unguarded local ADO candidate installation:** Scenario B's [baseline-installation.md](../../powertoys-verification/references/guides/baseline-installation.md) lifecycle is limited to official GitHub release comparison baselines and rejects local or non-GitHub-release installers. Do **not** require or provision a VM, and do **not** run an ad hoc installer swap over an existing installation.
-   - **Block until installed externally:** Record `"status": "blocked"` in `selection.json` (`BLOCKED: exact candidate build not installed externally or provenance unverified`) without invoking `Export-PtBatchReport` on an empty batch, while preserving the completed packaging verification and unpublished draft.
+   - **Do not perform unguarded ad hoc installation:** without explicit installation authority for `Invoke-PtReleaseComparison` (and required scope/credential guards), do not uninstall or install PowerToys.
+   - **Block cleanly:** Record `"status": "blocked"` in `selection.json` (`BLOCKED: exact candidate build not installed externally with verified provenance and guarded two-phase installation was not authorized`) without invoking `Export-PtBatchReport` on an empty batch, while preserving the completed packaging verification and unpublished draft.
    - **Explicit local PR spot-check request:** Only if the caller explicitly asks to validate individual PR revisions via local worktree builds instead of the ADO candidate artifact, follow Scenario B Step 2b (`BITS: local build of <Module> @ <sha/branch>, sideloaded`) and clearly label the result as **PR-revision evidence, not candidate-artifact sign-off**.
 
 ## Step 3 — Execute Scenario B per PR
@@ -123,11 +140,9 @@ Delegate runtime verification to `.github/skills/powertoys-verification/` withou
 - **Derive checks from each PR:** Read `gh pr view` and `gh pr diff` to derive observable claims and directly affected regression risks. Do not impose a fixed assertion quota, do not expand into a full Scenario A module checklist, and do not enforce a minimum `winapp` command count.
 - **Record provenance:** Call `Set-PtVerificationPrContext` with the PR metadata, exact candidate build provenance (`buildId`, `version`, `sourceCommit`, installed path/hash, and payload comparison or deployment receipt reference), and comparison mode.
 - **Video-first visual evidence:** Read [PR visual evidence](../../powertoys-verification/references/guides/visual-evidence.md) and freeze the PR video plan before driving. Changed visual/UX behavior requires video by default (including static UI changes) with assertion-to-time-range links; screenshots supplement video rather than replacing it. Use explicit exemptions only for genuinely non-visual changes or explicit caller exclusions, and record evidence-backed blockers when capture is unavailable.
-- **Honest baseline comparison:** Keep the **release semantic comparison baseline** (`previous-release.json`) distinct from the **behavioral BEFORE baseline**:
-  - Perform at most one quick best-effort BEFORE check if an older PowerToys build is already installed.
-  - If it reproduces BEFORE, capture BEFORE -> AFTER evidence and record `-ComparisonMode BeforeAfter`.
-  - If it does not reproduce, is outside the affected range, or the PR is a new feature or dependency update, stop chasing BEFORE immediately and record `-ComparisonMode AfterOnly` with the exact reason. Never bisect, manufacture a baseline, swap releases automatically, or block target checks because BEFORE did not reproduce.
-  - Explicit official GitHub release baseline comparisons (never local ADO candidates) require `Resolve-PtBaselineRelease`, `New-PtBaselineInstallationPlan`, and `Invoke-PtBaselineComparison` from [baseline-installation.md](../../powertoys-verification/references/guides/baseline-installation.md) with explicit installation authority.
+- **Honest baseline comparison:** Keep the **release semantic comparison baseline** (`previous-release.json`) distinct from each PR's **behavioral BEFORE outcome**:
+  - In **two-phase baseline → upgrade mode** (`Invoke-PtReleaseComparison`), `previous-release.json` serves as the shared Phase 1 build for the entire batch. Triage PRs up front so only bug fixes and changes to existing visual/UX surfaces run Phase 1 BEFORE captures on the baseline (skipping brand-new features and non-visual PRs). After the single upgrade to the candidate build, Phase 2 consumes each PR's staged BEFORE clip (`-ComparisonMode BeforeAfter`, assembling labeled BEFORE → AFTER presentation video via `Join-PtVideoPresentation` / `MediaRanges`) when BEFORE reproduced, or records `-ComparisonMode AfterOnly` honestly (for new features, non-visual PRs, or bugs introduced after a `branch-transition` split that do not reproduce on `previous-release.json`). Never bisect, swap builds per PR, or block Phase 2 target checks because Phase 1 did not reproduce or was unavailable.
+  - In **read-only preinstalled-candidate mode** (without installation authority), record `-ComparisonMode AfterOnly` honestly (or `-ComparisonMode BeforeAfter` only if genuine BEFORE evidence on an older build was already captured) without swapping releases automatically.
 - **Shared state, failure isolation, and cleanup:**
   - Consult any recovery handoff and follow [session-safety.md](../../powertoys-verification/references/guides/session-safety.md) and [clipboard-guard.md](../../powertoys-verification/references/guides/clipboard-guard.md).
   - Serialize UI-driving PRs so shared PowerToys settings, Runner state, and desktop focus never collide.

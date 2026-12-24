@@ -29,6 +29,6 @@ Use explicit PASS, WARNING, or FAILURE wording. A successful live run ends with 
   2. **Product behavior verdicts:** per-PR counts and links (`PASS`, `FAIL` with `product` vs `checklist` cause, `BLOCKED`, `SKIPPED`), or explicit `No eligible PRs` / stage-level `BLOCKED` reason.
   3. **Visual/video coverage:** `Produced`, `Exempt`, `Blocked`, and `Missing` counts. Missing required video withholds complete sign-off without relabeling an independently established product PASS as FAIL.
   4. **Remaining / unverified scope:** deferred PRs above `MAX_AUTO`, UI-exempt PRs (with the non-UI checks actually run), removed PRs, and unattributed commits.
-  5. **Restoration & archive integrity:** machine restoration status, unresolved recovery obligations, and `Test-PtVerificationArchive` validation results.
+  5. **Restoration & archive integrity:** baseline→target installation transition and final host disposition (`RestoreOriginal` / `KeepTarget` when two-phase comparison ran), machine/state restoration status, unresolved recovery obligations, and `Test-PtVerificationArchive` validation results.
 
 Keep all `pr-verification/` files local in the run audit directory (or caller's archive). Never upload verification reports, media, or manifests as GitHub release assets, and never publish the release automatically.
