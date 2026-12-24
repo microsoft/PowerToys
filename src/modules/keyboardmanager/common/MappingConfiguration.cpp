@@ -520,8 +520,24 @@ bool MappingConfiguration::LoadSettings()
         currentConfig = *current_config;
         configurationNameResolved = true;
 
+        return LoadSettings(PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName), *current_config);
+    }
+    catch (...)
+    {
+        Logger::error(L"SettingsHelper::LoadSettings() failed");
+    }
+
+    return false;
+}
+
+bool MappingConfiguration::LoadSettings(const std::wstring& directory, const std::wstring& configurationName)
+{
+    currentConfig = configurationName;
+    configurationNameResolved = true;
+    try
+    {
         // Read the config file and load the remaps.
-        std::ifstream file(PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName) + L"\\" + *current_config + L".json", std::ios::binary);
+        std::ifstream file(directory + L"\\" + currentConfig + L".json", std::ios::binary);
         if (!file)
         {
             return false;
@@ -556,6 +572,11 @@ bool MappingConfiguration::IsConfigurationNameResolved() const
 
 // Save the updated configuration.
 bool MappingConfiguration::SaveSettingsToFile()
+{
+    return SaveSettingsToFile(PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName), KeyboardManagerConstants::SettingsEventName);
+}
+
+bool MappingConfiguration::SaveSettingsToFile(const std::wstring& directory, const std::wstring& settingsEventName)
 {
     bool result = true;
     json::JsonObject configJson;
@@ -769,7 +790,7 @@ bool MappingConfiguration::SaveSettingsToFile()
     configJson.SetNamedValue(KeyboardManagerConstants::RemapShortcutsSettingName, remapShortcuts);
     configJson.SetNamedValue(KeyboardManagerConstants::RemapShortcutsToTextSettingName, remapShortcutsToText);
 
-    const std::wstring settingsFilePath = PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName) + L"\\" + currentConfig + L".json";
+    const std::wstring settingsFilePath = directory + L"\\" + currentConfig + L".json";
     if (!WriteJsonAtomically(settingsFilePath, configJson))
     {
         result = false;
@@ -778,15 +799,15 @@ bool MappingConfiguration::SaveSettingsToFile()
 
     if (result)
     {
-        auto hEvent = CreateEvent(nullptr, false, false, KeyboardManagerConstants::SettingsEventName.c_str());
+        winrt::handle hEvent{ CreateEvent(nullptr, false, false, settingsEventName.c_str()) };
         if (hEvent)
         {
-            SetEvent(hEvent);
-            Logger::trace(L"Signaled {} event", KeyboardManagerConstants::SettingsEventName);
+            SetEvent(hEvent.get());
+            Logger::trace(L"Signaled {} event", settingsEventName);
         }
         else
         {
-            Logger::error(L"Failed to signal {} event", KeyboardManagerConstants::SettingsEventName);
+            Logger::error(L"Failed to signal {} event", settingsEventName);
         }
     }
 

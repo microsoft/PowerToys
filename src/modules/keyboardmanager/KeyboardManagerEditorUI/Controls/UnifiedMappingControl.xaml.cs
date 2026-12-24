@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using KeyboardManagerEditorUI.Domain;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 using ManagedCommon;
@@ -33,8 +34,8 @@ namespace KeyboardManagerEditorUI.Controls
 
         private readonly ObservableCollection<string> _triggerKeys = new();
         private readonly ObservableCollection<string> _actionKeys = new();
-        private List<string> _triggerKeysBeforeRecording = new();
-        private List<string> _actionKeysBeforeRecording = new();
+        private readonly KeyRecordingSession _triggerRecording = new();
+        private readonly KeyRecordingSession _actionRecording = new();
 
         private bool _disposed;
         private bool _internalUpdate;
@@ -222,7 +223,7 @@ namespace KeyboardManagerEditorUI.Controls
             if (TriggerKeyToggleBtn.IsChecked == true)
             {
                 _currentInputMode = KeyInputMode.OriginalKeys;
-                _triggerKeysBeforeRecording = _triggerKeys.ToList();
+                _triggerRecording.Begin(_triggerKeys);
 
                 // Uncheck action toggle if checked
                 if (ActionKeyToggleBtn?.IsChecked == true)
@@ -284,7 +285,7 @@ namespace KeyboardManagerEditorUI.Controls
             if (ActionKeyToggleBtn.IsChecked == true)
             {
                 _currentInputMode = KeyInputMode.RemappedKeys;
-                _actionKeysBeforeRecording = _actionKeys.ToList();
+                _actionRecording.Begin(_actionKeys);
 
                 // Uncheck trigger toggle if checked
                 if (TriggerKeyToggleBtn?.IsChecked == true)
@@ -510,70 +511,18 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         private static string? ValidateDropDownSelection(ObservableCollection<string> keys, int changedIndex, int newKeyCode, string newKeyName)
         {
-            const int maxShortcutSize = 5;
-
-            // KeyType: 0=Win, 1=Ctrl, 2=Alt, 3=Shift, 4=Action
-            int newKeyType = KeyboardManagerInterop.GetKeyType(newKeyCode);
-            bool isModifier = newKeyType < 4;
-
-            // Count only non-empty (real) entries to determine effective shortcut size.
-            int nonEmptyCount = keys.Count(k => !string.IsNullOrEmpty(k));
-
-            // Rule: action key at position 0 in multi-key shortcut (shortcut must start with modifier)
-            if (!isModifier && changedIndex == 0 && nonEmptyCount > 1)
+            return KeyPickerPolicy.Validate(keys, changedIndex, newKeyCode, KeyboardManagerInterop.GetKeyType, KeyboardManagerInterop.GetKeyCodeFromName) switch
             {
-                return ResourceHelper.GetString("Warning_ShortcutStartWithModifier");
-            }
-
-            // Rule: no repeated modifier types (skip empty placeholder slots)
-            if (isModifier)
-            {
-                for (int i = 0; i < keys.Count; i++)
-                {
-                    if (i == changedIndex || string.IsNullOrEmpty(keys[i]))
-                    {
-                        continue;
-                    }
-
-                    int existingKeyCode = KeyboardManagerInterop.GetKeyCodeFromName(keys[i]);
-                    int existingKeyType = KeyboardManagerInterop.GetKeyType(existingKeyCode);
-
-                    if (existingKeyType == newKeyType)
-                    {
-                        return ResourceHelper.GetString("Warning_RepeatedModifier");
-                    }
-                }
-            }
-
-            // Rule: modifier at last position when already at max size
-            if (isModifier && changedIndex == keys.Count - 1 && nonEmptyCount >= maxShortcutSize)
-            {
-                return ResourceHelper.GetString("Warning_MaxShortcutSize");
-            }
-
-            return null;
+                KeyPickerError.ShortcutStartWithModifier => ResourceHelper.GetString("Warning_ShortcutStartWithModifier"),
+                KeyPickerError.RepeatedModifier => ResourceHelper.GetString("Warning_RepeatedModifier"),
+                KeyPickerError.MaxShortcutSize => ResourceHelper.GetString("Warning_MaxShortcutSize"),
+                _ => null,
+            };
         }
 
         private void HandleAutoGrowShrink(ObservableCollection<string> keys, int changedIndex, int newKeyCode)
         {
-            const int maxShortcutSize = 5;
-
-            int keyType = KeyboardManagerInterop.GetKeyType(newKeyCode);
-            bool isModifier = keyType < 4;
-
-            if (isModifier && changedIndex == keys.Count - 1 && keys.Count < maxShortcutSize)
-            {
-                // Modifier at last position — auto-grow: add placeholder for next key
-                keys.Add(string.Empty);
-            }
-            else if (!isModifier)
-            {
-                // Action key — trim any trailing entries after this one
-                while (keys.Count > changedIndex + 1)
-                {
-                    keys.RemoveAt(keys.Count - 1);
-                }
-            }
+            KeyPickerPolicy.GrowOrTrim(keys, changedIndex, newKeyCode, KeyboardManagerInterop.GetKeyType);
         }
 
         #endregion
@@ -780,9 +729,16 @@ namespace KeyboardManagerEditorUI.Controls
         {
             void ApplyRecordingStopped()
             {
+                var keys = _currentInputMode == KeyInputMode.OriginalKeys ? _triggerKeys : _actionKeys;
+                var recording = _currentInputMode == KeyInputMode.OriginalKeys ? _triggerRecording : _actionRecording;
+                var result = recording.Stop(keys, restorePreviousKeys);
                 if (restorePreviousKeys)
                 {
-                    RestoreKeysBeforeRecording();
+                    RestoreKeys(keys, result);
+                    if (_currentInputMode == KeyInputMode.OriginalKeys)
+                    {
+                        UpdateAppSpecificCheckBoxState();
+                    }
                 }
 
                 UncheckAllToggleButtons();
@@ -927,22 +883,32 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public bool IsInputComplete()
         {
-            // Trigger keys are always required
-            if (GetTriggerKeys().Count == 0)
-            {
-                return false;
-            }
-
-            return CurrentActionType switch
-            {
-                ActionType.KeyOrShortcut => GetActionKeys().Count > 0,
-                ActionType.Text => !string.IsNullOrEmpty(TextContentBox?.Text),
-                ActionType.OpenUrl => !string.IsNullOrWhiteSpace(UrlPathInput?.Text),
-                ActionType.OpenApp => !string.IsNullOrWhiteSpace(ProgramPathInput?.Text),
-                ActionType.Disable => true,
-                _ => false,
-            };
+            return CaptureDraft().IsInputComplete;
         }
+
+        internal MappingDraft CaptureDraft() => new(GetTriggerKeys(), GetActionKeys())
+        {
+            Action = CurrentActionType switch
+            {
+                ActionType.Text => MappingAction.Text,
+                ActionType.OpenUrl => MappingAction.OpenUrl,
+                ActionType.OpenApp => MappingAction.OpenApp,
+                ActionType.Disable => MappingAction.Disable,
+                ActionType.MouseClick => MappingAction.MouseClick,
+                _ => MappingAction.KeyOrShortcut,
+            },
+            IsAppSpecific = GetIsAppSpecific(),
+            AppName = GetAppName(),
+            Text = GetTextContent(),
+            Url = GetUrl(),
+            ProgramPath = GetProgramPath(),
+            ProgramArgs = GetProgramArgs(),
+            StartInDirectory = GetStartInDirectory(),
+            Elevation = GetElevationLevel(),
+            IfRunningAction = GetIfRunningAction(),
+            Visibility = GetVisibility(),
+            Condition = GetCondition(),
+        };
 
         #endregion
 
@@ -1180,20 +1146,7 @@ namespace KeyboardManagerEditorUI.Controls
             }
         }
 
-        private void RestoreKeysBeforeRecording()
-        {
-            if (_currentInputMode == KeyInputMode.OriginalKeys)
-            {
-                RestoreKeys(_triggerKeys, _triggerKeysBeforeRecording);
-                UpdateAppSpecificCheckBoxState();
-            }
-            else
-            {
-                RestoreKeys(_actionKeys, _actionKeysBeforeRecording);
-            }
-        }
-
-        private static void RestoreKeys(ObservableCollection<string> keys, List<string> previousKeys)
+        private static void RestoreKeys(ObservableCollection<string> keys, IReadOnlyList<string> previousKeys)
         {
             keys.Clear();
             foreach (var key in previousKeys)

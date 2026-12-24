@@ -42,6 +42,8 @@
   <ItemGroup>
     <ClCompile Include="AppSpecificShortcutRemappingTests.cpp" />
     <ClCompile Include="CloseAndEndTaskTests.cpp" />
+    <ClCompile Include="DispatchBoundaryTests.cpp" />
+    <ClCompile Include="MappingConfigurationFileTests.cpp" />
     <ClCompile Include="MockedInputSanityTests.cpp" />
     <ClCompile Include="SetKeyEventTests.cpp" />
     <ClCompile Include="OSLevelShortcutRemappingTests.cpp" />

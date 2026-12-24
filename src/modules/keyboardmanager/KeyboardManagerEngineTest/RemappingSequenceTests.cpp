@@ -35,7 +35,7 @@ namespace RemappingLogicTests
             return result;
         }
 
-        void Reset(bool singleKey = false)
+        void Reset()
         {
             TestHelpers::ResetTestEnv(input, state);
             generated.clear();
@@ -48,21 +48,8 @@ namespace RemappingLogicTests
                 }
                 return false;
             });
-            // Match the relevant engine dispatch order, without installing an OS hook.
-            input.SetHookProc([this, singleKey](LowlevelKeyboardEvent* data) -> intptr_t {
-                if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
-                {
-                    return 1;
-                }
-                if (singleKey)
-                {
-                    return KeyboardEventHandlers::HandleSingleKeyRemapEvent(input, data, state);
-                }
-                if (KeyboardEventHandlers::HandleAppSpecificShortcutRemapEvent(input, data, state) == 1)
-                {
-                    return 1;
-                }
-                return KeyboardEventHandlers::HandleOSLevelShortcutRemapEvent(input, data, state);
+            input.SetHookProc([this](LowlevelKeyboardEvent* data) {
+                return KeyboardEventHandlers::DispatchRemappingEvent(input, data, state);
             });
         }
 
@@ -126,6 +113,80 @@ namespace RemappingLogicTests
         }
 
     public:
+        TEST_METHOD (ExactManualAppMappings_MatchAndPassThrough_WithRepeatsAndBothReleaseOrders)
+        {
+            const WORD rows[][4] = {
+                { VK_LCONTROL, 'A', VK_LCONTROL, 'V' },
+                { VK_LWIN, 'A', VK_LCONTROL, 'V' },
+                { VK_LCONTROL, 'V', VK_LWIN, 'A' },
+                { VK_LWIN, 'A', VK_LWIN, 'F' },
+                { VK_LCONTROL, 'A', 0, 'B' },
+                { VK_LCONTROL, 'A', 0, VK_LWIN },
+                { VK_LWIN, 'A', 0, 'B' },
+            };
+            for (const auto& app : { L"msedge.exe", L"windowsterminal.exe" })
+            {
+                for (const auto& row : rows)
+                {
+                    for (const bool matching : { false, true })
+                    {
+                        for (const bool modifierFirst : { false, true })
+                        {
+                            for (const bool repeat : { false, true })
+                            {
+                                Row(std::wstring{ L"Exact app " } + app + L" " + std::to_wstring(row[0]) + L"+" +
+                                    std::to_wstring(row[1]) + L" -> " + std::to_wstring(row[2]) + L"+" +
+                                    std::to_wstring(row[3]) + L", matching " + std::to_wstring(matching) +
+                                    L", modifier first " + std::to_wstring(modifierFirst) + L", repeat " + std::to_wstring(repeat));
+                                Reset();
+                                if (row[2] == 0)
+                                {
+                                    state.AddAppSpecificShortcut(app, Chord(row[0], row[1]), static_cast<DWORD>(row[3]));
+                                }
+                                else
+                                {
+                                    state.AddAppSpecificShortcut(app, Chord(row[0], row[1]), Chord(row[2], row[3]));
+                                }
+                                input.SetForegroundProcess(matching ? app : L"unrelated.exe");
+                                Send(row[0]);
+                                Send(row[1]);
+                                if (repeat)
+                                {
+                                    Send(row[1]);
+                                }
+                                KeyState(row[1], !matching);
+                                KeyState(row[3], matching);
+                                if (matching)
+                                {
+                                    if (row[2] != 0)
+                                    {
+                                        KeyState(row[2], true);
+                                    }
+                                    EventCount(row[3], true, repeat ? 2 : 1);
+                                }
+                                else
+                                {
+                                    KeyState(row[0], true);
+                                    Assert::IsTrue(generated.empty());
+                                }
+                                Release(row[0], row[1], modifierFirst);
+                                if (matching)
+                                {
+                                    Sequence({ { row[3], true }, { row[3], false } });
+                                    EventCount(row[3], false, 1);
+                                }
+                                else
+                                {
+                                    Assert::IsTrue(generated.empty());
+                                }
+                                AllReleased();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         TEST_METHOD (SingleKey_ModifierAndWindowsMappings_PreserveRepeatsAndRelease)
         {
             // A -> B already has a complete down/up characterization in SingleKeyRemappingTests.
@@ -138,7 +199,7 @@ namespace RemappingLogicTests
             for (const auto& row : rows)
             {
                 Row(L"Single key " + std::to_wstring(row[0]) + L" -> " + std::to_wstring(row[1]));
-                Reset(true);
+                Reset();
                 state.AddSingleKeyRemap(row[0], static_cast<DWORD>(row[1]));
                 Send(row[0]);
                 KeyState(row[0], false);
@@ -157,7 +218,7 @@ namespace RemappingLogicTests
             for (const WORD source : { static_cast<WORD>('A'), static_cast<WORD>(VK_LWIN) })
             {
                 Row(L"Disabled key " + std::to_wstring(source));
-                Reset(true);
+                Reset();
                 state.AddSingleKeyRemap(source, CommonSharedConstants::VK_DISABLED);
                 Send(source);
                 KeyState(source, false);
@@ -178,7 +239,7 @@ namespace RemappingLogicTests
             for (const auto& row : rows)
             {
                 Row(L"Key to shortcut " + std::to_wstring(row[0]));
-                Reset(true);
+                Reset();
                 state.AddSingleKeyRemap(row[0], Chord(row[1], row[2]));
                 Send(row[0]);
                 KeyState(row[0], false);

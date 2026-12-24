@@ -19,6 +19,28 @@ namespace EditorHelpersTests
     TEST_CLASS (EditorHelpersTests)
     {
     public:
+        TEST_METHOD (IsShortcutIllegal_RejectsSerializedWinLAndWinCtrlLOnEitherEndpoint)
+        {
+            const DWORD winKeys[] = { VK_LWIN, VK_RWIN, CommonSharedConstants::VK_WIN_BOTH };
+            for (const auto win : winKeys)
+            {
+                for (const bool control : { false, true })
+                {
+                    for (const bool sourceIsForbidden : { false, true })
+                    {
+                        const std::wstring forbidden = std::to_wstring(win) + (control ? L";162;76" : L";76");
+                        const std::wstring source = sourceIsForbidden ? forbidden : L"162;65";
+                        const std::wstring target = sourceIsForbidden ? L"162;86" : forbidden;
+                        Logger::WriteMessage((L"Forbidden serialized endpoint: " + source + L" -> " + target).c_str());
+                        Assert::IsTrue(EditorHelpers::IsShortcutIllegal(Shortcut(source.c_str())) ==
+                                       (sourceIsForbidden ? ShortcutErrorType::WinL : ShortcutErrorType::NoError));
+                        Assert::IsTrue(EditorHelpers::IsShortcutIllegal(Shortcut(target.c_str())) ==
+                                       (sourceIsForbidden ? ShortcutErrorType::NoError : ShortcutErrorType::WinL));
+                    }
+                }
+            }
+        }
+
         // Test if the DoKeysOverlap method returns SameKeyPreviouslyMapped on passing the same key for both arguments
         TEST_METHOD (DoKeysOverlap_ShouldReturnSameKeyPreviouslyMapped_OnPassingSameKeyForBothArguments)
         {
