@@ -349,29 +349,59 @@ function Close-PtOwnedProcessWindow {
     $session = Get-PtActiveResourceSession
     if (-not $session) { throw 'A resource session is required.' }
     Assert-PtResourceSession $session
+    if ($null -ne $PrimaryWindowIdentity) {
+        if ($PrimaryWindowIdentity.hwnd -le 0 -or
+            $PrimaryWindowIdentity.processId -ne $Creation.ProcessId -or
+            $PrimaryWindowIdentity.processStartTicks -ne $Creation.ProcessStartTicks) {
+            throw 'PrimaryWindowIdentity does not belong to the supplied owned process creation.'
+        }
+    }
     $reg = Register-PtCreatedProcessWindows -Creation $Creation
     if ($reg.AlreadyExited) {
         return [pscustomobject]@{ ProcessId = $Creation.ProcessId; Exited = $true; AlreadyExited = $true; RegisteredSiblings = 0 }
     }
     $stop = Stop-PtOwnedProcess -Creation $Creation -TimeoutSeconds $TimeoutSeconds -RequestExit {
         param($procIdentity, $mainId)
+        $isWindowClosed = {
+            param($winId)
+            if (-not [PtDesktop]::IsWindow([IntPtr][long]$winId.hwnd)) { return $true }
+            $curProc = Get-PtResourceProcessIdentity -ProcessId $winId.processId
+            if (-not $curProc -or $curProc.processStartTicks -ne $winId.processStartTicks) { return $true }
+            try {
+                $curWin = Get-PtWindowIdentity -Hwnd $winId.hwnd
+                return ($curWin.processId -ne $winId.processId -or $curWin.processStartTicks -ne $winId.processStartTicks)
+            } catch {
+                if (-not [PtDesktop]::IsWindow([IntPtr][long]$winId.hwnd)) { return $true }
+                throw
+            }
+        }
         $closedAny = $false
         if ($null -ne $mainId -and $mainId.hwnd -gt 0) {
-            try {
+            if (-not (& $isWindowClosed $mainId)) {
                 Close-PtTrackedWindow -Identity $mainId | Out-Null
                 $closedAny = $true
-            } catch {}
+            }
         }
         if (-not $closedAny) {
-            foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
-                $id = Get-PtWindowIdentity -Hwnd $w.Hwnd
+            $visibleIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
+                if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
+                    try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
+                }
+            })
+            foreach ($id in $visibleIds) {
+                if (& $isWindowClosed $id) { continue }
                 Close-PtTrackedWindow -Identity $id | Out-Null
                 $closedAny = $true
             }
         }
         if (-not $closedAny) {
-            foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId)) {
-                $id = Get-PtWindowIdentity -Hwnd $w.Hwnd
+            $allIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId)) {
+                if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
+                    try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
+                }
+            })
+            foreach ($id in $allIds) {
+                if (& $isWindowClosed $id) { continue }
                 Close-PtTrackedWindow -Identity $id | Out-Null
             }
         }

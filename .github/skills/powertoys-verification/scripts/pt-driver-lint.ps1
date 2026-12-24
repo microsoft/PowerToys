@@ -133,6 +133,11 @@ function Get-PtAstHelperCatalog {
                     if ($k -and $seenKeys.Add($k)) { $returnKeys.Add($k) }
                 }
             }
+            $calledPt = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($innerCmd in $fn.Body.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
+                $ic = $innerCmd.GetCommandName()
+                if ($ic -and $ic -match '^[A-Za-z]+-Pt[A-Za-z0-9]+$') { [void]$calledPt.Add($ic) }
+            }
             $catalog[$fn.Name] = [pscustomobject]@{
                 Script = $file.Name
                 Function = $fn.Name
@@ -140,6 +145,7 @@ function Get-PtAstHelperCatalog {
                 ValidParameterNames = @($allNames)
                 HasCmdletBinding = $hasCmdletBinding
                 ReturnKeys = $returnKeys.ToArray()
+                CalledPtFunctions = @($calledPt)
             }
         }
     }
@@ -298,7 +304,7 @@ function Test-PtDriverScript {
     }
 
     # Additional static contract checks for common Scenario B driver-wiring traps
-    $validInputRoles = @('Skill','Template','Profile','Checklist','Helper','Other')
+    $validInputRoles = @('Skill','Profile','Checklist','Helper','Other')
     $hashtables = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.HashtableAst] }, $true)
     foreach ($ht in $hashtables) {
         $kvMap = @{}
@@ -372,15 +378,34 @@ function Test-PtDriverScript {
         }
     }
 
-    # 4. Standalone Start-PtVerificationAttempt without a recorded step/probe in its enclosing block withholds Signoff
-    $stepProducingPattern = '^(Invoke-PtVerificationStep|Invoke-PtWinApp|Get-PtUiObservation|Invoke-PtCleanupPlan|Add-PtAgentExecutionStatistics|Invoke-PtVerificationCase)$'
+    # 4. Standalone Start-PtVerificationAttempt without a recorded step/probe in its enclosing block withholds Signoff.
+    #    Compute transitive closure of all *-Pt* helpers that call a step-producing primitive internally
+    #    (e.g. Select-PtComboBoxItem, Set-PtModuleEnabled, Invoke-PtShortcutGuideCycle) so valid helpers are not false-flagged.
+    $stepProducingSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($seed in @('Invoke-PtVerificationStep','Invoke-PtWinApp','Get-PtUiObservation','Invoke-PtCleanupPlan','Add-PtAgentExecutionStatistics','Invoke-PtVerificationCase')) {
+        [void]$stepProducingSet.Add($seed)
+    }
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        foreach ($entry in $catalog.Values) {
+            if ($stepProducingSet.Contains($entry.Function)) { continue }
+            foreach ($callee in @($entry.CalledPtFunctions)) {
+                if ($stepProducingSet.Contains($callee)) {
+                    [void]$stepProducingSet.Add($entry.Function)
+                    $changed = $true
+                    break
+                }
+            }
+        }
+    }
     $startAttemptCalls = @($commands | Where-Object { $_.GetCommandName() -ieq 'Start-PtVerificationAttempt' })
     foreach ($sa in $startAttemptCalls) {
         $scope = $sa.Parent
         while ($scope -and $scope -isnot [Management.Automation.Language.ScriptBlockAst]) { $scope = $scope.Parent }
         if ($scope) {
             $scopeCmds = @($scope.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-            if (-not @($scopeCmds | Where-Object { $_ -and $_ -match $stepProducingPattern }).Count) {
+            if (-not @($scopeCmds | Where-Object { $_ -and $stepProducingSet.Contains($_) }).Count) {
                 $issues.Add([pscustomobject]@{
                     Line = $sa.Extent.StartLineNumber; Kind = 'EmptyVerificationAttempt'; Command = 'Start-PtVerificationAttempt'
                     Detail = "Start-PtVerificationAttempt has no recorded step/probe in its enclosing block and will withhold Signoff; use Invoke-PtVerificationCase or put PR context/draft artifacts in the template -Report callback."

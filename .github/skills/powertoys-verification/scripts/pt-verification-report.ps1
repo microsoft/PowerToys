@@ -1406,6 +1406,30 @@ function Complete-PtVerificationItem {
     Add-PtReportEvent $Run 'ItemCompleted' @{ ItemId = $ItemId; Reason = $Reason; Caveats = $Caveats }
 }
 
+function Resolve-PtRegisteredVideoArtifact {
+    param(
+        [Parameter(Mandatory)]$Run,
+        [Parameter(Mandatory)]$Video
+    )
+    Assert-PtReportReference $Run $Video
+    $events = @(Read-PtReportEvents -Run $Run -Fresh)
+    $added = @($events | Where-Object {
+        $_.Type -eq 'ArtifactAdded' -and $null -ne $_.Data.File -and $_.Data.File.Path -ceq $Video.Path
+    })
+    if ($added.Count -ne 1) {
+        throw "PresentationVideo must reference an exact registered ArtifactAdded Video entry in this run (found $($added.Count) for '$($Video.Path)')."
+    }
+    $canonical = $added[0].Data.File
+    if ($canonical.Kind -cne 'Video') {
+        throw "PresentationVideo must reference a registered Video artifact (registered Kind is '$($canonical.Kind)' for '$($canonical.Path)')."
+    }
+    if ($canonical.Sha256 -cne $Video.Sha256 -or $canonical.Length -ne $Video.Length) {
+        throw "PresentationVideo identity disagrees with registered ArtifactAdded Video metadata for '$($canonical.Path)'."
+    }
+    [void](Get-PtReportVideoDuration (Resolve-PtReportPath $Run $canonical.Path))
+    return $canonical
+}
+
 function Set-PtVerificationPrContext {
     <#
     .SYNOPSIS
@@ -1442,24 +1466,22 @@ function Set-PtVerificationPrContext {
     if ($null -ne $DraftComment) {
         Assert-PtReportReference $Run $DraftComment
     }
+    $canonicalPresentationVideo = $null
     $normalizedPresentationRanges = @()
     if ($null -ne $PresentationVideo) {
-        Assert-PtReportReference $Run $PresentationVideo
-        if ($PresentationVideo.Kind -cne 'Video') {
-            throw "PresentationVideo must be a registered Video artifact (found Kind '$($PresentationVideo.Kind)')."
-        }
+        $canonicalPresentationVideo = Resolve-PtRegisteredVideoArtifact -Run $Run -Video $PresentationVideo
         if ($PresentationMediaRanges.Count) {
             $prepared = @(foreach ($r in $PresentationMediaRanges) {
                 if ($null -eq $r) { throw 'Presentation media range cannot be null.' }
                 $p = if ($r -is [Collections.IDictionary] -and $r.Contains('Path') -and $r['Path']) { [string]$r['Path'] }
                     elseif ($r.PSObject.Properties['Path'] -and $r.Path) { [string]$r.Path }
-                    else { [string]$PresentationVideo.Path }
-                if ($p -cne $PresentationVideo.Path) {
-                    throw "Presentation media range Path '$p' must match PresentationVideo '$($PresentationVideo.Path)'."
+                    else { [string]$canonicalPresentationVideo.Path }
+                if ($p -cne $canonicalPresentationVideo.Path) {
+                    throw "Presentation media range Path '$p' must match PresentationVideo '$($canonicalPresentationVideo.Path)'."
                 }
                 [ordered]@{ Path = $p; Label = [string]$r.Label; StartSeconds = $r.StartSeconds; EndSeconds = $r.EndSeconds }
             })
-            $normalizedPresentationRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($PresentationVideo) -MediaRanges $prepared)
+            $normalizedPresentationRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($canonicalPresentationVideo) -MediaRanges $prepared)
         }
     } elseif ($PresentationMediaRanges.Count) {
         throw 'PresentationMediaRanges requires PresentationVideo.'
@@ -1470,7 +1492,7 @@ function Set-PtVerificationPrContext {
         Modules = @($Modules | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         BuildProvenance = $BuildProvenance; ComparisonMode = $ComparisonMode; BaselineSummary = $BaselineSummary
         NonUiChecks = $NonUiChecks; DraftComment = $DraftComment
-        PresentationVideo = $PresentationVideo; PresentationMediaRanges = $normalizedPresentationRanges
+        PresentationVideo = $canonicalPresentationVideo; PresentationMediaRanges = $normalizedPresentationRanges
     })
 }
 
@@ -1493,26 +1515,23 @@ function Set-PtVerificationPresentationVideo {
     Assert-PtReportOpen $Run
     $metadata = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $Run.Workspace 'run.json')))
     if ($metadata.Scenario -cne 'B') { throw 'Set-PtVerificationPresentationVideo applies only to Scenario B runs.' }
-    Assert-PtReportReference $Run $Video
-    if ($Video.Kind -cne 'Video') {
-        throw "PresentationVideo must be a registered Video artifact (found Kind '$($Video.Kind)')."
-    }
+    $canonicalVideo = Resolve-PtRegisteredVideoArtifact -Run $Run -Video $Video
     $normalizedRanges = @()
     if ($MediaRanges.Count) {
         $prepared = @(foreach ($r in $MediaRanges) {
             if ($null -eq $r) { throw 'Presentation media range cannot be null.' }
             $p = if ($r -is [Collections.IDictionary] -and $r.Contains('Path') -and $r['Path']) { [string]$r['Path'] }
                 elseif ($r.PSObject.Properties['Path'] -and $r.Path) { [string]$r.Path }
-                else { [string]$Video.Path }
-            if ($p -cne $Video.Path) {
-                throw "Presentation media range Path '$p' must match PresentationVideo '$($Video.Path)'."
+                else { [string]$canonicalVideo.Path }
+            if ($p -cne $canonicalVideo.Path) {
+                throw "Presentation media range Path '$p' must match PresentationVideo '$($canonicalVideo.Path)'."
             }
             [ordered]@{ Path = $p; Label = [string]$r.Label; StartSeconds = $r.StartSeconds; EndSeconds = $r.EndSeconds }
         })
-        $normalizedRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($Video) -MediaRanges $prepared)
+        $normalizedRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($canonicalVideo) -MediaRanges $prepared)
     }
     Add-PtReportEvent $Run 'PresentationVideoRecorded' ([ordered]@{
-        Video = $Video
+        Video = $canonicalVideo
         Title = $Title
         MediaRanges = $normalizedRanges
     })

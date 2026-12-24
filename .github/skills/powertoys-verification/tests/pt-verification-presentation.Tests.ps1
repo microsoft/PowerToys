@@ -214,6 +214,20 @@ Describe 'Set-PtVerificationPresentationVideo, report.html featured layout, and 
                 ($null -ne $caughtNonVideo) | Should Be $true
                 $caughtNonVideo.Exception.Message | Should Match 'registered Video artifact'
 
+                # Forged reference that relabels a registered Evidence text file as Kind='Video' must also be rejected
+                $forged = [pscustomobject]@{ Path = $txtArt.Path; Kind = 'Video'; Length = $txtArt.Length; Sha256 = $txtArt.Sha256 }
+                $caughtForged = $null
+                try { Set-PtVerificationPresentationVideo -Run $run -Video $forged } catch { $caughtForged = $_ }
+                ($null -ne $caughtForged) | Should Be $true
+                $caughtForged.Exception.Message | Should Match "registered Kind is 'Evidence'"
+
+                $caughtForgedCtx = $null
+                try {
+                    Set-PtVerificationPrContext -Run $run -Number 123 -Title 'Test' -PresentationVideo $forged
+                } catch { $caughtForgedCtx = $_ }
+                ($null -ne $caughtForgedCtx) | Should Be $true
+                $caughtForgedCtx.Exception.Message | Should Match "registered Kind is 'Evidence'"
+
                 $mp4Path = New-PtVerificationArtifactPath -Attempt $att -Name 'clip.mp4'
                 New-MinimalTestMp4 -Path $mp4Path -DurationTicks 5000
                 $mp4Art = Add-PtVerificationArtifact -Attempt $att -Path $mp4Path -Kind Video -Description 'clip' -StepId $att.LastStepId
@@ -232,6 +246,45 @@ Describe 'Set-PtVerificationPresentationVideo, report.html featured layout, and 
         finally {
             Remove-Item -LiteralPath $ws -Recurse -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $chkFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe 'Test-PtDriverScript input roles and transitive step-recording helper detection' {
+    BeforeAll {
+        . (Join-Path $skillRoot 'scripts\pt-driver-lint.ps1')
+    }
+
+    It 'rejects unsupported Template input Role and accepts step-recording helpers inside Start-PtVerificationAttempt' {
+        $tmp1 = Join-Path $env:TEMP ('pt-lint-test-role-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1')
+        $tmp2 = Join-Path $env:TEMP ('pt-lint-test-helper-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1')
+        $tmp3 = Join-Path $env:TEMP ('pt-lint-test-empty-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.ps1')
+        try {
+            '$inputs = @(@{ Path = "foo.ps1"; Name = "foo.ps1"; Role = "Template" })' | Set-Content -LiteralPath $tmp1 -Encoding utf8
+            $r1 = Test-PtDriverScript -Path $tmp1
+            $r1.Valid | Should Be $false
+            @($r1.Issues | Where-Object Kind -eq 'InvalidInputRole').Count | Should Be 1
+
+            # Select-PtComboBoxItem records steps internally via Invoke-PtWinApp; must not false-flag EmptyVerificationAttempt
+            @'
+$a = Start-PtVerificationAttempt -Run $run -Context Preflight -Kind Normal -Name 'Select' -Activate
+Select-PtComboBoxItem -Hwnd 123 -ComboAutomationId 'Mode' -ItemText 'Normal'
+Stop-PtVerificationAttempt $a -Reason 'done'
+'@ | Set-Content -LiteralPath $tmp2 -Encoding utf8
+            $r2 = Test-PtDriverScript -Path $tmp2
+            @($r2.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 0
+
+            # Attempt calling only Set-PtVerificationPrContext (no step-producing helper) must still be flagged
+            @'
+$a = Start-PtVerificationAttempt -Run $run -Context Diagnostic -Kind Diagnostic -Name 'Empty' -Activate
+Set-PtVerificationPrContext -Run $run -Number 1 -Title 'Only context'
+Stop-PtVerificationAttempt $a -Reason 'done'
+'@ | Set-Content -LiteralPath $tmp3 -Encoding utf8
+            $r3 = Test-PtDriverScript -Path $tmp3
+            @($r3.Issues | Where-Object Kind -eq 'EmptyVerificationAttempt').Count | Should Be 1
+        }
+        finally {
+            Remove-Item -LiteralPath $tmp1, $tmp2, $tmp3 -Force -ErrorAction SilentlyContinue
         }
     }
 }

@@ -805,6 +805,78 @@ function New-PtReleaseComparisonPlan {
     }
 }
 
+function Assert-PtBaselineRollbackMaterial {
+    param(
+        [Parameter(Mandatory)]$Installation,
+        [Parameter(Mandatory)]$Installer,
+        [string]$ExpectedRunnerSha256 = ''
+    )
+    if (-not $Installation.Installed) { return }
+    Assert-PtBaselineInstaller $Installer
+    if ([string]::IsNullOrWhiteSpace($Installation.Path) -or -not [IO.File]::Exists($Installation.Path)) {
+        throw 'Cannot verify rollback material: installed Runner executable is missing.'
+    }
+    $sig = Get-AuthenticodeSignature -LiteralPath $Installation.Path
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw 'Installed PowerToys executable is not validly Microsoft-signed (locally rebuilt or sideloaded); cached official installer cannot reproduce exact original binaries. Refusing uninstall.'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedRunnerSha256)) {
+        if ($ExpectedRunnerSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw 'ExpectedRunnerSha256 must be a 64-character hexadecimal SHA-256.' }
+        if ($Installation.Sha256 -ine $ExpectedRunnerSha256) {
+            throw 'Installed Runner SHA-256 does not match the expected rollback identity; refusing uninstall.'
+        }
+    }
+}
+
+function Assert-PtBaselineTargetProvenance {
+    param(
+        [Parameter(Mandatory)]$Installation,
+        [Parameter(Mandatory)]$Target,
+        [string]$ExpectedRunnerSha256 = ''
+    )
+    if (-not $Installation.Installed -or -not (Test-PtBaselineInstallationMatch $Installation $Target)) {
+        throw 'BLOCKED: Installed PowerToys does not match the selected target version, scope, and architecture.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ExpectedRunnerSha256)) {
+        throw 'BLOCKED: Pre-installed same-version target lacks verified provenance; supply authenticated payload/deployment-receipt -TargetRunnerSha256 or execute the validated target installer.'
+    }
+    if ($ExpectedRunnerSha256 -notmatch '^[0-9A-Fa-f]{64}$') {
+        throw 'TargetRunnerSha256 must be a 64-character hexadecimal SHA-256.'
+    }
+    if ([string]::IsNullOrWhiteSpace($Installation.Path) -or -not [IO.File]::Exists($Installation.Path)) {
+        throw 'BLOCKED: Target Runner executable path is missing.'
+    }
+    $sig = Get-AuthenticodeSignature -LiteralPath $Installation.Path
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw 'BLOCKED: Pre-installed target Runner does not carry a valid Microsoft Corporation Authenticode signature.'
+    }
+    if ($Installation.Sha256 -ine $ExpectedRunnerSha256) {
+        throw 'BLOCKED: Pre-installed target Runner SHA-256 does not match the verified target provenance digest.'
+    }
+}
+
+function Assert-PtBaselineVaultSafeForUninstall {
+    param(
+        [Parameter(Mandatory)]$Session,
+        [scriptblock]$VaultReader,
+        [string]$Context = 'uninstall'
+    )
+    $live = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
+    if ($live.Count -le 0) { return $live }
+    if (-not $Session.CredentialPreservationAuthorized) {
+        throw "Refusing $Context because $($live.Count) at-risk PasswordVault credential(s) are currently present without -AllowCredentialPreservation."
+    }
+    $covered = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ($Session.PSObject.Properties['AtRiskCredentials'] -and $Session.AtRiskCredentials -and $Session.AtRiskCredentials.Fingerprints) {
+        foreach ($fp in @($Session.AtRiskCredentials.Fingerprints)) { [void]$covered.Add([string]$fp) }
+    }
+    $uncovered = @($live.Fingerprints | Where-Object { -not $covered.Contains([string]$_) })
+    if ($uncovered.Count -gt 0) {
+        throw "Refusing $Context because $($uncovered.Count) at-risk PasswordVault credential(s) were added after PreserveState and are not covered by the preservation receipt."
+    }
+    return $live
+}
+
 function Enter-PtReleaseComparisonBaseline {
     [CmdletBinding()]
     param(
@@ -816,7 +888,8 @@ function Enter-PtReleaseComparisonBaseline {
         [switch]$AllowInstall,
         [switch]$AllowMachineScope,
         [switch]$AllowCredentialPreservation,
-        [scriptblock]$VaultReader
+        [scriptblock]$VaultReader,
+        [string]$OriginalRunnerSha256 = ''
     )
     if ($Plan.Schema -ne 'pt-release-comparison-plan/v1') { throw 'Invalid release comparison plan.' }
     $directoryPath = New-PtBaselinePrivateDirectory $Directory
@@ -835,6 +908,7 @@ function Enter-PtReleaseComparisonBaseline {
         StateReceiptSha256               = ''
         StateTouched                     = $false
         InstallationTouched              = $false
+        TargetInstalledBySession         = $false
         AtRiskCredentials                = $null
         CredentialPreservationAuthorized = [bool]$AllowCredentialPreservation
         Installer                        = $null
@@ -887,6 +961,9 @@ function Enter-PtReleaseComparisonBaseline {
                 $rollback = Resolve-PtBaselineRelease -Version $Plan.Original.Version -Architecture $Plan.Original.Architecture -Scope $Plan.Original.Scope
                 $session.OriginalInstaller = Save-PtBaselineInstaller $rollback (Join-Path $directoryPath 'original')
             }
+            if ($Plan.SwitchToBaselineRequired -or $Plan.UninstallPlanned) {
+                Assert-PtBaselineRollbackMaterial -Installation $Plan.Original -Installer $session.OriginalInstaller -ExpectedRunnerSha256 $OriginalRunnerSha256
+            }
         }
         Save-PtBaselineSession $session 'InstallersVerified'
 
@@ -908,7 +985,8 @@ function Enter-PtReleaseComparisonBaseline {
             if (-not (Test-PtBaselineInstallationMatch (Get-PtBaselineInstallation) $Plan.Original -Exact)) { throw 'Installation changed before baseline replacement.' }
             Assert-PtBaselineInstaller $session.BaselineInstaller
             if ($Plan.Original.Installed) {
-                Assert-PtBaselineInstaller $session.OriginalInstaller
+                Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'baseline switch uninstall' | Out-Null
+                Assert-PtBaselineRollbackMaterial -Installation $Plan.Original -Installer $session.OriginalInstaller -ExpectedRunnerSha256 $OriginalRunnerSha256
                 Invoke-PtBaselineInstaller $session $session.OriginalInstaller Uninstall
                 if ((Get-PtBaselineInstallation).Installed) { throw 'Original installation remains after uninstall.' }
             }
@@ -935,7 +1013,9 @@ function Step-PtReleaseComparisonTarget {
     param(
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][scriptblock]$Quiesce,
-        [Parameter(Mandatory)][scriptblock]$StartRuntime
+        [Parameter(Mandatory)][scriptblock]$StartRuntime,
+        [scriptblock]$VaultReader,
+        [string]$TargetRunnerSha256 = ''
     )
     $session = Get-PtBaselineSession $Directory
     if ($session.Schema -ne 'pt-release-comparison-session/v1') { throw 'Expected a pt-release-comparison-session/v1 recovery session.' }
@@ -956,16 +1036,19 @@ function Step-PtReleaseComparisonTarget {
             Assert-PtBaselineQuiescent
             if ($session.Plan.TargetUpgradeInPlace) {
                 Invoke-PtBaselineInstaller $session $session.TargetInstaller Install
+                $session.TargetInstalledBySession = $true
             }
             else {
-                if ($session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0 -and -not $session.CredentialPreservationAuthorized) {
-                    throw 'Refusing baseline uninstall before target install because at-risk PasswordVault credentials exist without -AllowCredentialPreservation.'
-                }
+                Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'baseline uninstall before target install' | Out-Null
                 Assert-PtBaselineInstaller $session.BaselineInstaller
                 Invoke-PtBaselineInstaller $session $session.BaselineInstaller Uninstall
                 if ((Get-PtBaselineInstallation).Installed) { throw 'Baseline installation remains after uninstall before target install.' }
                 Invoke-PtBaselineInstaller $session $session.TargetInstaller Install
+                $session.TargetInstalledBySession = $true
             }
+        }
+        elseif (-not ($session.PSObject.Properties['TargetInstalledBySession'] -and [bool]$session.TargetInstalledBySession)) {
+            Assert-PtBaselineTargetProvenance -Installation $current -Target $session.Plan.Target -ExpectedRunnerSha256 $TargetRunnerSha256
         }
         $installed = Get-PtBaselineInstallation
         if (-not (Test-PtBaselineInstallationMatch $installed $session.Plan.Target)) { throw 'Actual installation does not match the selected target.' }
@@ -1066,9 +1149,7 @@ function Complete-PtReleaseComparison {
                     else {
                         throw 'Unexpected installation appeared; refuse to uninstall it.'
                     }
-                    if ($session.AtRiskCredentials -and $session.AtRiskCredentials.Count -gt 0 -and -not $session.CredentialPreservationAuthorized) {
-                        throw 'Refusing unexpected rollback uninstall because at-risk PasswordVault credentials exist without -AllowCredentialPreservation.'
-                    }
+                    Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'rollback uninstall' | Out-Null
                     Assert-PtBaselineInstaller $uninstallArtifact
                     Invoke-PtBaselineInstaller $session $uninstallArtifact Uninstall
                     $current = Get-PtBaselineInstallation
@@ -1128,7 +1209,9 @@ function Invoke-PtReleaseComparison {
         [switch]$AllowInstall,
         [switch]$AllowMachineScope,
         [switch]$AllowCredentialPreservation,
-        [scriptblock]$VaultReader
+        [scriptblock]$VaultReader,
+        [string]$OriginalRunnerSha256 = '',
+        [string]$TargetRunnerSha256 = ''
     )
     $plan = $null
     $session = $null
@@ -1147,7 +1230,7 @@ function Invoke-PtReleaseComparison {
     try {
         if ($directoryExisted) { throw 'Release comparison requires a new recovery directory; an existing session will not be adopted.' }
         $plan = & $AcquirePlan
-        $session = Enter-PtReleaseComparisonBaseline -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope -AllowCredentialPreservation:$AllowCredentialPreservation -VaultReader $VaultReader
+        $session = Enter-PtReleaseComparisonBaseline -Plan $plan -Directory $Directory -PreserveState $PreserveState -Quiesce $Quiesce -StartRuntime $StartRuntime -AllowInstall:$AllowInstall -AllowMachineScope:$AllowMachineScope -AllowCredentialPreservation:$AllowCredentialPreservation -VaultReader $VaultReader -OriginalRunnerSha256 $OriginalRunnerSha256
         if ($session.BaselineReady) {
             try {
                 $baseline = & $CaptureBaseline $session
@@ -1164,7 +1247,7 @@ function Invoke-PtReleaseComparison {
 
             $session = Get-PtBaselineSession $Directory
             if (-not $session.RebootRequired -and (-not $session.Installer -or $session.Installer.Completed)) {
-                $session = Step-PtReleaseComparisonTarget -Directory $Directory -Quiesce $Quiesce -StartRuntime $StartRuntime
+                $session = Step-PtReleaseComparisonTarget -Directory $Directory -Quiesce $Quiesce -StartRuntime $StartRuntime -VaultReader $VaultReader -TargetRunnerSha256 $TargetRunnerSha256
                 if ($session.TargetReady) {
                     $result.TargetTransitioned = $true
                     $result.TargetExecuted = $true
@@ -1188,9 +1271,18 @@ function Invoke-PtReleaseComparison {
         else {
             $result.BaselineError = $session.Error
             if ($session.SafeForTarget -and -not $session.InstallationTouched -and $plan.OriginalMatchesTarget) {
-                $result.TargetExecuted = $true
-                try { $result.Target = & $CaptureTarget $session ([pscustomobject]$result) }
-                catch { $result.TargetError = $_.Exception.Message }
+                try {
+                    $currentTarget = Get-PtBaselineInstallation
+                    Assert-PtBaselineTargetProvenance -Installation $currentTarget -Target $plan.Target -ExpectedRunnerSha256 $TargetRunnerSha256
+                    $runtimeId = & $StartRuntime $session
+                    $session.TargetRuntime = Confirm-PtBaselineRuntime -Installation $currentTarget -ProcessId $runtimeId
+                    $session.Runtime = $session.TargetRuntime
+                    $result.TargetExecuted = $true
+                    $result.Target = & $CaptureTarget $session ([pscustomobject]$result)
+                }
+                catch {
+                    $result.TargetError = $_.Exception.Message
+                }
             }
         }
     }

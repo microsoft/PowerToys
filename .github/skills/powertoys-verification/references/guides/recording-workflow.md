@@ -20,7 +20,7 @@ Use PowerShell 7 and a **new, not-yet-created** workspace under `%TEMP%`. Declar
 finish [tool preparation](winapp-toolchain.md), then freeze the actual inputs, not just a Git SHA.
 For A, use the [module checklist instructions](../scenarios/index.md#module-checklist). For B, include the
 PR description, diff and derived checklist (each custom `-Inputs` entry requires an explicit
-`Role` from `Skill`, `Template`, `Profile`, `Checklist`, `Helper`, or `Other`, and each
+`Role` from `Skill`, `Profile`, `Checklist`, `Helper`, or `Other` — use `Other` for template snapshots — and each
 `$items` entry requires string `Admin = 'NO' | 'YES'`, `Clarity`, and boolean `UserVisible`).
 In both, include the driver, template, profile
 and other source/tool snapshots used; the template adds the skill and shared helpers.

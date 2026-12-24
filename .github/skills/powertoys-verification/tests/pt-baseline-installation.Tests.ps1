@@ -266,6 +266,7 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
             param($Installation, $ProcessId)
             [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = '2026-12-24T00:02:00Z'; Binary = $Installation }
         }
+        Mock Assert-PtBaselineRollbackMaterial { }
 
         $baseline = New-MockSelection -Version '0.103.3551.0' -SourceKind 'GitHubRelease'
         $target = New-MockSelection -Version '0.104.3561.0' -SourceKind 'LocalValidatedInstaller' -LocalSourcePath 'C:\assets\PowerToysUserSetup-0.104.3561.0-x64.exe'
@@ -453,6 +454,7 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
             param($Installation, $ProcessId)
             [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = '2026-12-24T00:02:00Z'; Binary = $Installation }
         }
+        Mock Assert-PtBaselineRollbackMaterial { }
 
         $baseline = New-MockSelection -Version '0.103.3551.0' -SourceKind 'GitHubRelease'
         $target = New-MockSelection -Version '0.104.3561.0' -SourceKind 'LocalValidatedInstaller' -LocalSourcePath 'C:\assets\PowerToysUserSetup-0.104.3561.0-x64.exe'
@@ -564,21 +566,47 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
         }
     }
 
-    It 'falls back to nonblocking AfterOnly Target capture when Original already matches Target and Baseline is refused' {
+    It 'blocks unverified same-version AfterOnly reuse when Baseline is refused, and allows it only with verified target provenance and runtime confirmation' {
         $script:currentInstall = New-MockInstallation -Version '0.104.3561.0'
-        $recoveryDir = Join-Path $env:LOCALAPPDATA ('PowerToys-Verification-Test-' + [guid]::NewGuid().ToString('N'))
+        $recoveryDir1 = Join-Path $env:LOCALAPPDATA ('PowerToys-Verification-Test-' + [guid]::NewGuid().ToString('N'))
+        $recoveryDir2 = Join-Path $env:LOCALAPPDATA ('PowerToys-Verification-Test-' + [guid]::NewGuid().ToString('N'))
         $vaultEntries = @([pscustomobject]@{ Resource = 'https://platform.openai.com/api-keys'; UserName = 'PowerToys_AdvancedPaste_OpenAI' })
 
         Mock Get-PtBaselineInstallation { $script:currentInstall }
         Mock Get-PtBaselineBootState { [pscustomobject]@{ Boot = '2026-12-24T00:00:00.0000000Z'; RebootPending = $false } }
+        Mock Confirm-PtBaselineRuntime {
+            param($Installation, $ProcessId)
+            [pscustomobject]@{ ProcessId = $ProcessId; StartTimeUtc = '2026-12-24T00:02:00Z'; Binary = $Installation }
+        }
 
         $baseline = New-MockSelection -Version '0.103.3551.0' -SourceKind 'GitHubRelease'
         $target = New-MockSelection -Version '0.104.3561.0' -SourceKind 'LocalValidatedInstaller' -LocalSourcePath 'C:\assets\PowerToysUserSetup-0.104.3561.0-x64.exe'
 
         try {
-            $res = Invoke-PtReleaseComparison `
+            # Without verified TargetRunnerSha256, AfterOnly fallback must block rather than trusting version/scope/arch alone
+            $resBlocked = Invoke-PtReleaseComparison `
                 -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction RestoreOriginal } `
-                -Directory $recoveryDir `
+                -Directory $recoveryDir1 `
+                -PreserveState { param($dir) throw 'Should not touch state when preflight refuses uninstall' } `
+                -Quiesce { } `
+                -StartRuntime { 1 } `
+                -CaptureBaseline { throw 'Should not run Phase 1' } `
+                -CaptureTarget { throw 'Should not run CaptureTarget without verified provenance' } `
+                -RestoreState { } `
+                -VerifyState { $true } `
+                -VaultReader { $vaultEntries } `
+                -AllowInstall
+
+            $resBlocked.BaselineStatus | Should Be 'Unavailable'
+            $resBlocked.BaselineError | Should Match 'UnsetAdvancedPasteAPIKeyCA'
+            $resBlocked.TargetExecuted | Should Be $false
+            $resBlocked.TargetError | Should Match 'BLOCKED:.*provenance'
+
+            # With verified target provenance + runtime confirmation, nonblocking AfterOnly Target capture succeeds
+            Mock Assert-PtBaselineTargetProvenance { }
+            $resOk = Invoke-PtReleaseComparison `
+                -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction RestoreOriginal } `
+                -Directory $recoveryDir2 `
                 -PreserveState { param($dir) throw 'Should not touch state when preflight refuses uninstall' } `
                 -Quiesce { } `
                 -StartRuntime { 1 } `
@@ -587,17 +615,16 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
                 -RestoreState { } `
                 -VerifyState { $true } `
                 -VaultReader { $vaultEntries } `
+                -TargetRunnerSha256 $script:currentInstall.Sha256 `
                 -AllowInstall
 
-            $res.BaselineStatus | Should Be 'Unavailable'
-            $res.BaselineError | Should Match 'UnsetAdvancedPasteAPIKeyCA'
-            $res.TargetTransitioned | Should Be $false
-            $res.TargetExecuted | Should Be $true
-            $res.Target.Mode | Should Be 'AfterOnly'
+            $resOk.TargetTransitioned | Should Be $false
+            $resOk.TargetExecuted | Should Be $true
+            $resOk.Target.Mode | Should Be 'AfterOnly'
             $script:currentInstall.Version | Should Be '0.104.3561.0'
         }
         finally {
-            Remove-Item -LiteralPath $recoveryDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $recoveryDir1, $recoveryDir2 -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -610,6 +637,7 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
         Mock Get-PtBaselineBootState { [pscustomobject]@{ Boot = '2026-12-24T00:00:00.0000000Z'; RebootPending = $false } }
         Mock Assert-PtBaselineQuiescent { }
         Mock Assert-PtBaselineInstaller { }
+        Mock Assert-PtBaselineRollbackMaterial { }
         Mock Save-PtBaselineInstaller {
             param($Selection, $Directory)
             [void][IO.Directory]::CreateDirectory($Directory)
@@ -731,6 +759,43 @@ Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
 
         $withCmdPal = @('\??\C:\Program Files\WindowsApps\Microsoft.CommandPalette\Microsoft.CmdPal.UI.exe', '')
         Test-PtBaselinePendingFileRenames -Entries $withCmdPal | Should Be $true
+    }
+
+    It 'refuses rollback uninstall when the installed executable is unsigned/sideloaded' {
+        $unsignedExe = Join-Path $env:TEMP ('pt-unsigned-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.exe')
+        [IO.File]::WriteAllText($unsignedExe, 'not-a-signed-pe')
+        Mock Assert-PtBaselineInstaller { }
+        try {
+            $inst = [pscustomobject]@{ Installed = $true; Path = $unsignedExe; Sha256 = (Get-FileHash -LiteralPath $unsignedExe).Hash }
+            $caught = $null
+            try { Assert-PtBaselineRollbackMaterial -Installation $inst -Installer ([pscustomobject]@{ Path = $unsignedExe }) } catch { $caught = $_ }
+            ($null -ne $caught) | Should Be $true
+            $caught.Exception.Message | Should Match 'not validly Microsoft-signed'
+        }
+        finally {
+            Remove-Item -LiteralPath $unsignedExe -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'rechecks live PasswordVault before uninstall and refuses credentials added after PreserveState' {
+        $origCred = [pscustomobject]@{ Resource = 'https://platform.openai.com/api-keys'; UserName = 'PowerToys_AdvancedPaste_OpenAI' }
+        $newCred  = [pscustomobject]@{ Resource = 'https://api.mistral.ai/v1'; UserName = 'PowerToys_AdvancedPaste_Mistral' }
+        $origSnap = Get-PtBaselineUninstallAtRiskCredentials -VaultReader { @($origCred) }
+        $session = [pscustomobject]@{
+            AtRiskCredentials = $origSnap
+            CredentialPreservationAuthorized = $true
+        }
+        # Original covered credential passes
+        $liveOk = Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred) } -Context 'test uninstall'
+        $liveOk.Count | Should Be 1
+
+        # Credential added mid-run after PreserveState is rejected even when -AllowCredentialPreservation was granted
+        $caught = $null
+        try {
+            Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader { @($origCred, $newCred) } -Context 'test uninstall' | Out-Null
+        } catch { $caught = $_ }
+        ($null -ne $caught) | Should Be $true
+        $caught.Exception.Message | Should Match 'not covered by the preservation receipt'
     }
 }
 
