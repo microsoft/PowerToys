@@ -10,6 +10,39 @@
 
 namespace WorkspacesPlacement
 {
+    inline constexpr int PlacementDistanceAdditionBothNormal = 1;
+    inline constexpr int PlacementDistanceAdditionNormalAndMinimized = 10000;
+
+    inline bool MatchesExistingWindowCandidate(
+        const WorkspacesData::WorkspacesProject::Application& app,
+        const std::wstring& candidateName,
+        const std::wstring& candidateInstallPath,
+        const std::wstring& candidatePwaAppId) noexcept
+    {
+        return (app.name == candidateName || app.path == candidateInstallPath) && (app.pwaAppId == candidatePwaAppId);
+    }
+
+    inline int CalculateDistanceScore(
+        const WorkspacesData::WorkspacesProject::Application& app,
+        const RECT& windowDpiUnawareRect,
+        bool windowIsMinimized) noexcept
+    {
+        if (app.isMinimized && windowIsMinimized)
+        {
+            return 0;
+        }
+
+        const int placementDiffPenalty = (app.isMinimized || windowIsMinimized)
+            ? PlacementDistanceAdditionNormalAndMinimized
+            : PlacementDistanceAdditionBothNormal;
+
+        return placementDiffPenalty
+            + std::abs(app.position.x - windowDpiUnawareRect.left)
+            + std::abs(app.position.y - windowDpiUnawareRect.top)
+            + std::abs((app.position.x + app.position.width) - windowDpiUnawareRect.right)
+            + std::abs((app.position.y + app.position.height) - windowDpiUnawareRect.bottom);
+    }
+
     struct PlacementPlan
     {
         HMONITOR monitor{};

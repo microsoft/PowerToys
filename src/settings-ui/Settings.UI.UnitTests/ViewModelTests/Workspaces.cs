@@ -106,6 +106,41 @@ namespace ViewModelTests
             Assert.AreEqual(2, _sentMessages.Count);
         }
 
+        [TestMethod]
+        public void SettingSameEnabledOrHotkeyValueDoesNotSendDuplicateIpc()
+        {
+            var viewModel = CreateViewModel();
+            if (viewModel.IsEnabledGpoConfigured)
+            {
+                Assert.Inconclusive("Workspaces enabled state is controlled by host GPO.");
+            }
+
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+            bool currentEnabled = viewModel.IsEnabled;
+            HotkeySettings currentHotkey = viewModel.Hotkey;
+
+            viewModel.IsEnabled = currentEnabled;
+            viewModel.Hotkey = currentHotkey;
+
+            Assert.AreEqual(0, _sentMessages.Count);
+            Assert.AreEqual(0, changed.Count);
+
+            viewModel.IsEnabled = !currentEnabled;
+            CollectionAssert.Contains(changed, nameof(WorkspacesViewModel.IsEnabled));
+            Assert.AreEqual(1, _sentMessages.Count);
+        }
+
+        [TestMethod]
+        public void ConstructorRejectsNullDependencies()
+        {
+            var isolatedSettingsUtils = new SettingsUtils(new System.IO.Abstractions.TestingHelpers.MockFileSystem());
+            Assert.ThrowsExactly<ArgumentNullException>(() => new WorkspacesViewModel(null, _generalSettingsRepository, _moduleSettingsRepository, _ => 0));
+            Assert.ThrowsExactly<ArgumentNullException>(() => new WorkspacesViewModel(isolatedSettingsUtils, null, _moduleSettingsRepository, _ => 0));
+            Assert.ThrowsExactly<ArgumentNullException>(() => new WorkspacesViewModel(isolatedSettingsUtils, _generalSettingsRepository, null, _ => 0));
+        }
+
         private WorkspacesViewModel CreateViewModel()
         {
             var customFileSystem = new System.IO.Abstractions.TestingHelpers.MockFileSystem();

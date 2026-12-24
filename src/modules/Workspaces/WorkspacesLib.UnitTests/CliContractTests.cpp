@@ -533,6 +533,47 @@ namespace WorkspacesLibUnitTests
             Assert::AreEqual(1040L, expanded->rect.bottom);
         }
 
+        TEST_METHOD (PlacementCalculation_DistanceScorePrefersMatchingStateAndClosestBounds)
+        {
+            auto app = Project().apps.front();
+            app.position = { 100, 100, 400, 300 };
+            app.isMinimized = false;
+
+            const RECT exact{ 100, 100, 500, 400 };
+            const RECT shifted{ 150, 100, 550, 400 };
+
+            const int exactNormal = WorkspacesPlacement::CalculateDistanceScore(app, exact, false);
+            const int shiftedNormal = WorkspacesPlacement::CalculateDistanceScore(app, shifted, false);
+            const int exactMinimized = WorkspacesPlacement::CalculateDistanceScore(app, exact, true);
+
+            Assert::AreEqual(WorkspacesPlacement::PlacementDistanceAdditionBothNormal, exactNormal);
+            Assert::IsTrue(exactNormal < shiftedNormal);
+            Assert::IsTrue(shiftedNormal < exactMinimized);
+            Assert::AreEqual(WorkspacesPlacement::PlacementDistanceAdditionNormalAndMinimized, exactMinimized);
+
+            app.isMinimized = true;
+            Assert::AreEqual(0, WorkspacesPlacement::CalculateDistanceScore(app, shifted, true));
+            Assert::IsTrue(WorkspacesPlacement::CalculateDistanceScore(app, exact, false) >= WorkspacesPlacement::PlacementDistanceAdditionNormalAndMinimized);
+        }
+
+        TEST_METHOD (PlacementCalculation_ExistingWindowMatchingRequiresMatchingPwaAppId)
+        {
+            auto app = Project().apps.front();
+            app.name = L"Notepad";
+            app.path = L"C:\\Windows\\notepad.exe";
+            app.pwaAppId = L"";
+
+            Assert::IsTrue(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Notepad", L"C:\\Other\\app.exe", L""));
+            Assert::IsTrue(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Different Name", L"C:\\Windows\\notepad.exe", L""));
+            Assert::IsFalse(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Other", L"C:\\Other\\app.exe", L""));
+            Assert::IsFalse(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Notepad", L"C:\\Windows\\notepad.exe", L"pwa-123"));
+
+            app.pwaAppId = L"pwa-profile-work";
+            Assert::IsTrue(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Notepad", L"C:\\Windows\\notepad.exe", L"pwa-profile-work"));
+            Assert::IsFalse(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Notepad", L"C:\\Windows\\notepad.exe", L"pwa-profile-personal"));
+            Assert::IsFalse(WorkspacesPlacement::MatchesExistingWindowCandidate(app, L"Notepad", L"C:\\Windows\\notepad.exe", L""));
+        }
+
         TEST_METHOD (ListingLegacyApplicationsDoesNotAssignIds)
         {
             auto project = Project();

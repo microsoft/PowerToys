@@ -105,25 +105,15 @@ namespace PlacementHelper
         WINDOWPLACEMENT placement{};
         ::GetWindowPlacement(window, &placement);
 
-        if (app.isMinimized && (placement.showCmd == SW_SHOWMINIMIZED))
+        const bool windowIsMinimized = placement.showCmd == SW_SHOWMINIMIZED;
+        RECT windowPosition{};
+        if (!app.isMinimized || !windowIsMinimized)
         {
-            // The most preferred case: both windows are minimized. The 'distance' between these 2 windows is 0, the lowest value
-            return 0;
+            GetWindowRect(window, &windowPosition);
+            DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
         }
 
-        int placementDiffPenalty = PlacementDistanceAdditionBothNormal;
-        if (app.isMinimized || (placement.showCmd == SW_SHOWMINIMIZED))
-        {
-            // The least preferred case: one window is minimized the other one isn't.
-            // We add a high number to the real distance, as we want this 2 windows be matched only if there is no other match
-            placementDiffPenalty = PlacementDistanceAdditionNormalAndMinimized;
-        }
-
-        RECT windowPosition;
-        GetWindowRect(window, &windowPosition);
-        DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
-
-        return placementDiffPenalty + abs(app.position.x - windowPosition.left) + abs(app.position.y - windowPosition.top) + abs(app.position.x + app.position.width - windowPosition.right) + abs(app.position.y + app.position.height - windowPosition.bottom);
+        return WorkspacesPlacement::CalculateDistanceScore(app, windowPosition, windowIsMinimized);
     }
 }
 
@@ -241,7 +231,7 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
             }
         }
 
-        if ((app.name == appData.name || app.path == appData.installPath) && (app.pwaAppId == appData.pwaAppId))
+        if (WorkspacesPlacement::MatchesExistingWindowCandidate(app, appData.name, appData.installPath, appData.pwaAppId))
         {
             if (!appDataNearest.has_value())
             {
