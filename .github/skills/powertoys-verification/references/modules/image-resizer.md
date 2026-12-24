@@ -20,7 +20,9 @@ Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` →
 --quality/-q  --keep-date-modified  --filename/-n "<%1..%6>"  --destination/-d <dir>
 --show-config  --help   <files…>     (also accepts \\.\pipe\<name> and stdin file list)
 ```
-`--show-config` dumps the effective settings (great pre/post check). `-d <dir>` keeps outputs isolated. Assert output dimensions with `[System.Drawing.Image]::FromFile(p)`.
+Use `--show-config` to read effective settings. For copy-mode checks, pass
+`--replace=false --destination <ownedDir>` and decode the output to verify
+its dimensions.
 **Boolean overrides:** Bare `--ignore-orientation`, `--shrink-only`, `--replace`, `--keep-date-modified`, and `--remove-metadata` set the option to true. Use `--option=false` for an explicit false control; omission preserves the saved setting. Drive Settings claims through the UI; CLI overrides do not prove UI binding.
 
 ### Direct GUI launch — for UI content and controls
@@ -94,7 +96,7 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 
 | Scenario ID | Scenario | UIA path: window → parent → locator | Optional headless drive | Observe |
 |---|---|---|---|---|
-| L309 | Hide disabled command | Settings Image Resizer page > `ToggleSwitch` off via the enablement helper; use `Get-PtContextMenuItems` on the selected-image menu HWND | None for rendering | Command absent and sibling entries still present; observe modern and classic separately |
+| L309 | Hide disabled command | Settings Image Resizer page > `ToggleSwitch` off via the enablement helper. On Win11, open the selected-image modern menu and read it with `Get-PtContextMenuItems`. Then open **Show more options** with `Open-PtShowMoreOptionsMenu -MenuHwnd <modernHwnd>` and read the returned classic HWND separately. On Win10, inspect the classic file menu directly | None for rendering | On each opened surface, the Image Resizer command is absent and sibling entries still present |
 | L310 | Launch enabled command | Same `ToggleSwitch` on; invoke **Resize with Image Resizer** on the selected-image menu HWND with `Invoke-PtContextMenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
 | L311 | Remove and add presets | **Settings window → Image Resizer page:** In the preset list, open the named `SettingsCard` → **More options** → **Delete**; confirm **Yes**. Invoke `AutomationId=AddSizeButton` (`ControlType=Button`); in the opened dialog, set `ControlType=Edit`, `Name="Name"`, then invoke `ControlType=Button`, `Name="Save"`. **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
 | L312 | Resize a single image | Select one image; **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` (`ControlType=ComboBox`), select `ControlType=ListItem`, `Name="Small"`, then invoke `ControlType=Button`, `Name="Resize"` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
@@ -103,10 +105,10 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 | L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
 | L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
 | L318 | Stretch | Custom editor > fit `ComboBox` > **Stretch**; set both dimension fields | CLI `--width --height --fit Stretch` | Exact target pixels from independent axis scaling |
-| L320 | Centimeters | Custom editor > unit `ComboBox` > centimeters option | CLI `--unit Centimeter` | Decoded dimensions use the actual fixture DPI |
-| L321 | Inches | Custom editor > unit `ComboBox` > inches option | CLI `--unit Inch` | Decoded dimensions use the actual fixture DPI |
-| L322 | Percent | Custom editor > unit `ComboBox` > percent option; recheck whether height is shown | CLI `--unit Percent` | Dimensions scale from original pixels, regardless of DPI |
-| L323 | Pixels | Custom editor > unit `ComboBox` > pixels option | CLI `--unit Pixel` | Decoded dimensions use the literal target for Stretch |
+| L320 | Centimeters | Custom editor > unit `ComboBox` > centimeters option | CLI `--width 10 --height 5 --unit Centimeter --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the actual fixture DPI |
+| L321 | Inches | Custom editor > unit `ComboBox` > inches option | CLI `--width 4 --height 3 --unit Inch --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the actual fixture DPI |
+| L322 | Percent | Custom editor > unit `ComboBox` > percent option; recheck whether height is shown | CLI `--width 50 --unit Percent --fit Fit` | Dimensions scale from original pixels, regardless of DPI |
+| L323 | Pixels | Custom editor > unit `ComboBox` > pixels option | CLI `--width 500 --height 300 --unit Pixel --fit Stretch --ignore-orientation=false --shrink-only=false` | Decoded dimensions use the literal target |
 | L325 | Filename tokens | Settings Image Resizer page > **Filename format** card > `Edit`; set text, leave the field and verify the persisted value before resizing | CLI `--filename` | Actual file name contains all six expected substitutions |
 | L326 | Preserve modified time | Settings Image Resizer page > file modified date card > `ComboBox`; select **Use original date modified** or its control option | CLI `--keep-date-modified` versus `--keep-date-modified=false` | Compare the output timestamp to the source and control. For an in-place resize, use L328 and compare the timestamp at the original path before and after Resize |
 | L327 | Shrink only | Input page > `CheckBox` named **Make pictures smaller but not larger**; check and read back its toggle state | CLI `--shrink-only` | Small source does not grow; larger control still shrinks |

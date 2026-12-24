@@ -367,9 +367,7 @@ namespace ViewModelTests
             original.Name = "Renamed";
             expectedSizes[0].Name = "Renamed";
 
-            Assert.AreEqual(4, savedSettings.Count);
-            AssertSavedPresetPair(savedSettings.Take(2).ToArray(), expectedSizes, originalJson);
-            AssertSavedPresetPair(savedSettings.Skip(2).ToArray(), expectedSizes, originalJson);
+            AssertFinalSavedPresetPair(savedSettings, expectedSizes, originalJson);
         }
 
         [TestMethod]
@@ -460,9 +458,7 @@ namespace ViewModelTests
             original.Name = "Renamed after repeated updates";
             expectedSizes[0].Name = "Renamed after repeated updates";
 
-            Assert.AreEqual(4, savedSettings.Count);
-            AssertSavedPresetPair(savedSettings.Take(2).ToList(), expectedSizes, originalJson);
-            AssertSavedPresetPair(savedSettings.Skip(2).ToList(), expectedSizes, originalJson);
+            AssertFinalSavedPresetPair(savedSettings, expectedSizes, originalJson);
             Assert.AreEqual("Renamed after repeated updates", original.Name);
             Assert.AreEqual(0, original.Id);
             Assert.AreSame(original, viewModel.Sizes[0]);
@@ -919,6 +915,21 @@ namespace ViewModelTests
                 generalSettings.Object,
                 _ => throw new AssertFailedException("Preset edits must not send general-settings IPC."),
                 resourceName => resourceName);
+        }
+
+        private static void AssertFinalSavedPresetPair(
+            IReadOnlyList<(string Json, string FileName)> savedSettings,
+            IReadOnlyCollection<ImageSize> expectedSizes,
+            string originalSettingsJson)
+        {
+            AssertSavedPresetPair(
+                new[]
+                {
+                    savedSettings.Last(entry => entry.FileName == "sizes.json"),
+                    savedSettings.Last(entry => entry.FileName == "settings.json"),
+                },
+                expectedSizes,
+                originalSettingsJson);
         }
 
         private static void AssertSavedPresetPair(

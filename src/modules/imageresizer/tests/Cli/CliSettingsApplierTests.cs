@@ -251,6 +251,7 @@ namespace ImageResizer.Tests.Cli
         {
             var options = new CliOptions { Width = width, Height = height, Fit = ResizeFit.Fill };
             var settings = CreateDefaultSettings();
+            int presetCount = settings.Sizes.Count;
             settings.CustomSize.Unit = ResizeUnit.Inch;
             settings.CustomSize.Fit = ResizeFit.Stretch;
             settings.CustomSize.Width = 321.5;
@@ -263,7 +264,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(ResizeFit.Fill, settings.CustomSize.Fit);
             Assert.AreEqual(expectedWidth, settings.CustomSize.Width);
             Assert.AreEqual(expectedHeight, settings.CustomSize.Height);
-            Assert.AreEqual(7, settings.SelectedSizeIndex);
+            Assert.AreEqual(presetCount, settings.SelectedSizeIndex);
         }
 
         [TestMethod]
@@ -275,6 +276,7 @@ namespace ImageResizer.Tests.Cli
         {
             var options = new CliOptions { Width = width, Height = height, Unit = ResizeUnit.Pixel };
             var settings = CreateDefaultSettings();
+            int presetCount = settings.Sizes.Count;
             settings.CustomSize.Unit = ResizeUnit.Inch;
             settings.CustomSize.Fit = ResizeFit.Stretch;
             settings.CustomSize.Width = 321.5;
@@ -287,7 +289,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(ResizeFit.Stretch, settings.CustomSize.Fit);
             Assert.AreEqual(expectedWidth, settings.CustomSize.Width);
             Assert.AreEqual(expectedHeight, settings.CustomSize.Height);
-            Assert.AreEqual(7, settings.SelectedSizeIndex);
+            Assert.AreEqual(presetCount, settings.SelectedSizeIndex);
         }
 
         [TestMethod]
