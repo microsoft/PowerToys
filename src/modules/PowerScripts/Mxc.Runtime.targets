@@ -24,6 +24,9 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <Target Name="AcquirePowerScriptsMxc" BeforeTargets="_GenerateRestoreGraphProjectEntry" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Restore-Mxc.ps1&quot; -Architecture &quot;$(MxcArchitecture)&quot; -CacheDirectory &quot;$(MxcCacheDirectory)&quot; -AcquireOnly" />
+  </Target>
   <Target Name="RestorePowerScriptsMxc" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64' and '$(RuntimeIdentifier)' != 'win-arm64'"
            Text="PowerScripts MXC supports only win-x64 and win-arm64." />
@@ -31,6 +34,6 @@
            Text="PowerScripts MXC supports only x64 and ARM64 platforms." />
     <Error Condition="('$(Platform)' == 'ARM64' and '$(RuntimeIdentifier)' == 'win-x64') or ('$(Platform)' == 'x64' and '$(RuntimeIdentifier)' == 'win-arm64')"
            Text="The PowerScripts platform and runtime identifier must use the same architecture." />
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Restore-Mxc.ps1&quot; -Architecture &quot;$(MxcArchitecture)&quot; -CacheDirectory &quot;$(MxcCacheDirectory)&quot;" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Restore-Mxc.ps1&quot; -Architecture &quot;$(MxcArchitecture)&quot; -CacheDirectory &quot;$(MxcCacheDirectory)&quot; -Offline" />
   </Target>
 </Project>

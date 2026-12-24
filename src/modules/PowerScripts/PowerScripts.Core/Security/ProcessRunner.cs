@@ -116,6 +116,11 @@ public static class ProcessRunner
 
         private static ProcessRunResult RunDirect(ProcessStartInfo startInfo, string? standardInput, int timeoutMs)
         {
+            if (OperatingSystem.IsWindows())
+            {
+                return ShellTokenProcessLauncher.RunAsCurrentUser(startInfo, standardInput, timeoutMs);
+            }
+
             using var process = new Process { StartInfo = startInfo };
             process.Start();
             return ProcessPipeCapture.Collect(process, standardInput, timeoutMs);

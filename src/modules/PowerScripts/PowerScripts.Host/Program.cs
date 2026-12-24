@@ -763,7 +763,7 @@ internal static class Program
             pair => pair.Value ?? string.Empty,
             StringComparer.OrdinalIgnoreCase);
 
-        if (manifest.Execute is null && manifest.Runtime == ScriptRuntime.Python)
+        if (manifest.Runtime == ScriptRuntime.Python)
         {
             var result = new PythonRuntime().Run(manifest, input);
             if (!string.IsNullOrEmpty(result.StdErr))

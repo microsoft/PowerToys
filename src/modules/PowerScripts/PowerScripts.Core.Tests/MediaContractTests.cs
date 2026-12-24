@@ -136,9 +136,9 @@ public class MediaContractTests
         Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
         descriptor = Descriptor();
         descriptor["x-execute"] = JsonNode.Parse("""{"command":["python","script.py"]}""");
-        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor));
+        Assert.ThrowsExactly<InvalidDataException>(() => TestTool.Parse(descriptor, "script.py"));
         descriptor["x-execute"]!["stdin"] = "json";
-        Assert.IsNotNull(TestTool.Parse(descriptor));
+        Assert.IsNotNull(TestTool.Parse(descriptor, "script.py"));
     }
 
     [TestMethod]

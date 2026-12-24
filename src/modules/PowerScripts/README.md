@@ -294,8 +294,9 @@ alternate entry files are not supported. With `stdin: "json"`, the whole schema-
 request goes to stdin. Inline media requires this JSON transport.
 Otherwise, named options use `argMap` or `--name`,
 primary text uses the mapped `text` flag or `--text`, and files are positional.
-`exitCodes` supplies nonzero-exit descriptions. Explicit recipes bypass built-in
-Python environment selection, not shared trust or isolation.
+`exitCodes` supplies nonzero-exit descriptions. The interpreter must match the
+entry's extension. Python recipes use the selected Windows or Linux environment
+and cannot run while Python is disabled.
 
 ## Settings and templates
 
@@ -510,10 +511,18 @@ Updating it requires execution checks, not just a probe. No administrator
 host-preparation tool or host-DACL mutation is enabled.
 `mxc-support --json` reports availability; missing payloads require repair.
 
+For developers, solution restore acquires the two SHA-256-pinned MXC/WSLC
+archives. Build and publish only extract verified local archives; they never
+download them. For a network-isolated restore, set `PowerScriptsMxcArchiveDirectory`
+to a directory containing `0.8.0.zip` and `wslc-3.0.3.nupkg` (the unmodified
+archives pinned in `Mxc.Runtime.targets`). A missing or incorrect archive fails
+the restore rather than falling back to the network.
+
 ### Python environments
 
 Global Python mode selects Disabled, Windows, or Linux (WSL).
-It never affects PowerShell or explicit recipes and does not approve scripts.
+It applies to Python entries, including explicit recipes, and does not affect
+PowerShell or approve scripts.
 Disabled Python is hidden from normal discovery and Settings counts; management
 can use `--include-disabled`. Re-enabling preserves identities and filters.
 

@@ -20,8 +20,8 @@ namespace PowerScripts.Core.Security;
 /// anonymous pipes so the caller keeps the same capture behavior it has for a normal launch.
 ///
 /// Every failure path returns <c>null</c>: the caller must then <em>refuse to run</em> (fail closed)
-/// rather than fall back to an elevated launch. This class is only ever taken when the host is
-/// elevated; a non-elevated host launches scripts directly.
+/// rather than fall back to an elevated launch. Ordinary launches reuse the suspended launch and
+/// job ownership below without opening a shell token.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class ShellTokenProcessLauncher
@@ -31,7 +31,13 @@ internal static class ShellTokenProcessLauncher
     /// captured streams, or <c>null</c> when the process could not be de-elevated and launched (in
     /// which case the caller must not run the script at all).
     /// </summary>
-    public static ProcessRunResult? TryRun(ProcessStartInfo startInfo, string? standardInput, int timeoutMs)
+    public static ProcessRunResult? TryRun(ProcessStartInfo startInfo, string? standardInput, int timeoutMs) =>
+        Run(startInfo, standardInput, timeoutMs, useShellToken: true);
+
+    internal static ProcessRunResult RunAsCurrentUser(ProcessStartInfo startInfo, string? standardInput, int timeoutMs) =>
+        Run(startInfo, standardInput, timeoutMs, useShellToken: false) ?? throw new Win32Exception();
+
+    private static ProcessRunResult? Run(ProcessStartInfo startInfo, string? standardInput, int timeoutMs, bool useShellToken)
     {
         IntPtr shellToken = IntPtr.Zero;
         IntPtr primaryToken = IntPtr.Zero;
@@ -41,16 +47,19 @@ internal static class ShellTokenProcessLauncher
 
         try
         {
-            shellToken = OpenShellToken();
-            if (shellToken == IntPtr.Zero)
+            if (useShellToken)
             {
-                return null;
-            }
+                shellToken = OpenShellToken();
+                if (shellToken == IntPtr.Zero)
+                {
+                    return null;
+                }
 
-            if (!DuplicateTokenEx(shellToken, TOKENQUERY | TOKENDUPLICATE | TOKENASSIGNPRIMARY, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primaryToken) ||
-                !IsExpectedShellToken(primaryToken))
-            {
-                return null;
+                if (!DuplicateTokenEx(shellToken, TOKENQUERY | TOKENDUPLICATE | TOKENASSIGNPRIMARY, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primaryToken) ||
+                    !IsExpectedShellToken(primaryToken))
+                {
+                    return null;
+                }
             }
 
             outPipe = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
@@ -78,20 +87,21 @@ internal static class ShellTokenProcessLauncher
             {
                 environmentPtr = Marshal.StringToHGlobalUni(environment);
 
-                var created = CreateProcessWithTokenW(
+                const uint flags = CREATEUNICODEENVIRONMENT | CREATENOWINDOW | CREATESUSPENDED;
+                var created = useShellToken ? CreateProcessWithTokenW(
                     primaryToken,
                     0,
                     null,
                     commandLine,
-                    CREATEUNICODEENVIRONMENT | CREATENOWINDOW | CREATESUSPENDED,
+                    flags,
                     environmentPtr,
                     workingDirectory,
                     ref si,
-                    out var pi);
+                    out var pi) : CreateWithRedirectedHandles(commandLine, flags, environmentPtr, workingDirectory, si, out pi);
 
                 if (!created)
                 {
-                    return null;
+                    throw new Win32Exception();
                 }
 
                 try
@@ -99,8 +109,9 @@ internal static class ShellTokenProcessLauncher
                     // Attach before any script code runs, including code that starts a child and exits.
                     if (!job.TryAttach(pi.HProcess) || ResumeThread(pi.HThread) == uint.MaxValue)
                     {
+                        var failure = new Win32Exception();
                         TerminateProcess(pi.HProcess, 124);
-                        return null;
+                        throw failure;
                     }
 
                     // Release our inheritable copies of the child ends so the pipes can report EOF.
@@ -108,9 +119,9 @@ internal static class ShellTokenProcessLauncher
                     errPipe.DisposeLocalCopyOfClientHandle();
                     inPipe.DisposeLocalCopyOfClientHandle();
 
-                    using var output = new StreamReader(outPipe, Encoding.UTF8);
-                    using var error = new StreamReader(errPipe, Encoding.UTF8);
-                    var input = new StreamWriter(inPipe, new UTF8Encoding(false));
+                    using var output = new StreamReader(outPipe, startInfo.StandardOutputEncoding ?? Encoding.UTF8);
+                    using var error = new StreamReader(errPipe, startInfo.StandardErrorEncoding ?? Encoding.UTF8);
+                    var input = new StreamWriter(inPipe, startInfo.StandardInputEncoding ?? new UTF8Encoding(false));
                     return ProcessPipeCapture.Collect(
                         output,
                         error,
@@ -135,7 +146,7 @@ internal static class ShellTokenProcessLauncher
                 }
             }
         }
-        catch (Exception)
+        catch (Exception) when (useShellToken)
         {
             return null;
         }
@@ -153,6 +164,51 @@ internal static class ShellTokenProcessLauncher
             {
                 CloseHandle(shellToken);
             }
+        }
+    }
+
+    private static bool CreateWithRedirectedHandles(StringBuilder command, uint flags, IntPtr environment, string? directory, STARTUPINFO info, out PROCESS_INFORMATION process)
+    {
+        // bInheritHandles is required for redirection; do not inherit unrelated handles from this Host.
+        nuint size = 0;
+        InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+        var attributes = Marshal.AllocHGlobal(checked((int)size));
+        try
+        {
+            if (!InitializeProcThreadAttributeList(attributes, 1, 0, ref size))
+            {
+                throw new Win32Exception();
+            }
+
+            var handles = Marshal.AllocHGlobal(3 * IntPtr.Size);
+            try
+            {
+                Marshal.Copy(new[] { info.HStdInput, info.HStdOutput, info.HStdError }, 0, handles, 3);
+                const int handleList = 0x20002;
+                if (!UpdateProcThreadAttribute(attributes, 0, handleList, handles, (nuint)(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero))
+                {
+                    throw new Win32Exception();
+                }
+
+                info.Cb = Marshal.SizeOf<STARTUPINFOEX>();
+                var startup = new STARTUPINFOEX { StartupInfo = info, Attributes = attributes };
+                const uint extendedStartupInfoPresent = 0x00080000;
+                if (!CreateProcessW(null, command, IntPtr.Zero, IntPtr.Zero, true, flags | extendedStartupInfoPresent, environment, directory, ref startup, out process))
+                {
+                    throw new Win32Exception();
+                }
+
+                return true;
+            }
+            finally
+            {
+                DeleteProcThreadAttributeList(attributes);
+                Marshal.FreeHGlobal(handles);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(attributes);
         }
     }
 
@@ -284,7 +340,7 @@ internal static class ShellTokenProcessLauncher
     private static string BuildEnvironmentBlock(ProcessStartInfo startInfo)
     {
         var builder = new StringBuilder();
-        foreach (var entry in startInfo.Environment)
+        foreach (var entry in startInfo.Environment.OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase))
         {
             builder.Append(entry.Key).Append('=').Append(entry.Value).Append('\0');
         }
@@ -362,6 +418,25 @@ internal static class ShellTokenProcessLauncher
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetShellWindow();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STARTUPINFOEX
+    {
+        public STARTUPINFO StartupInfo;
+        public IntPtr Attributes;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref nuint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, nuint attribute, IntPtr value, nuint size, IntPtr previous, IntPtr returned);
+
+    [DllImport("kernel32.dll")]
+    private static extern void DeleteProcThreadAttributeList(IntPtr list);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessW(string? application, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string? directory, ref STARTUPINFOEX startup, out PROCESS_INFORMATION process);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);

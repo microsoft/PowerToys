@@ -4,7 +4,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('x64', 'ARM64')][string]$Architecture,
-    [Parameter(Mandatory)][string]$CacheDirectory
+    [Parameter(Mandatory)][string]$CacheDirectory,
+    [string]$ArchiveDirectory = $env:PowerScriptsMxcArchiveDirectory,
+    [switch]$AcquireOnly,
+    [switch]$Offline
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,13 +15,17 @@ $ProgressPreference = 'SilentlyContinue'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $dependency = ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Mxc.Runtime.targets') -Raw)).Project.PropertyGroup
 $cache = [IO.Path]::GetFullPath($CacheDirectory)
-$archivePath = Join-Path $cache ($dependency.MxcVersion + '.zip')
+$archiveRoot = if ($ArchiveDirectory) { [IO.Path]::GetFullPath($ArchiveDirectory) } else { $cache }
+$archivePath = Join-Path $archiveRoot ($dependency.MxcVersion + '.zip')
 $destination = Join-Path $cache ($dependency.MxcVersion + '\' + $Architecture.ToLowerInvariant())
 $mutex = [Threading.Mutex]::new($false, ('Local\PowerToys.PowerScripts.Mxc.' + $dependency.MxcArchiveSha256))
 $locked = $false
 
 function Restore-VerifiedArchive([string]$Path, [string]$Url, [string]$Sha256) {
     if (-not (Test-Path -LiteralPath $Path)) {
+        if ($Offline -or $ArchiveDirectory) {
+            throw "Missing pinned archive '$Path'. Run the PowerScripts MXC dependency restore or supply a pre-provisioned PowerScriptsMxcArchiveDirectory."
+        }
         $download = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.download'
         try {
             Write-Host "Restoring MXC dependency from $Url"
@@ -61,9 +68,13 @@ try {
     }
     if (-not $locked) { throw 'Timed out waiting for the MXC dependency restore.' }
 
-    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
     Restore-VerifiedArchive $archivePath $dependency.MxcArchiveUrl $dependency.MxcArchiveSha256
+    $sdkPath = Join-Path $archiveRoot ('wslc-' + $dependency.MxcWslcSdkVersion + '.nupkg')
+    Restore-VerifiedArchive $sdkPath $dependency.MxcWslcSdkUrl $dependency.MxcWslcSdkSha256
+    if ($AcquireOnly) { return }
 
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($archivePath)
     try {
@@ -82,8 +93,6 @@ try {
     }
 
     # The WSLC SDK is loaded only by the Linux backend; the Windows executor remains pinned.
-    $sdkPath = Join-Path $cache ('wslc-' + $dependency.MxcWslcSdkVersion + '.nupkg')
-    Restore-VerifiedArchive $sdkPath $dependency.MxcWslcSdkUrl $dependency.MxcWslcSdkSha256
     $sdk = [IO.Compression.ZipFile]::OpenRead($sdkPath)
     try {
         Restore-Entry $sdk ('runtimes/win-' + $Architecture.ToLowerInvariant() + '/native/wslcsdk.dll') (Join-Path $destination 'wslcsdk.dll')

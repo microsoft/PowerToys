@@ -66,16 +66,14 @@ public sealed class ScriptExecutor
             return ValidateOutput(manifest, CliActionProvider.Run(manifest, files, parameters, _mxcSettings));
         }
 
-        // A descriptor-authored script (explicit .tool.json) carries its own launch recipe and is run
-        // through the language-agnostic descriptor executor, regardless of runtime.
-        if (manifest.Execute is not null)
-        {
-            return ValidateOutput(manifest, DescriptorExecutor.Run(manifest, files, parameters, mxcSettings: _mxcSettings, text: text, image: image, audio: audio));
-        }
-
         if (manifest.Runtime == ScriptRuntime.Python)
         {
             return ExecutePython(manifest, input);
+        }
+
+        if (manifest.Execute is not null)
+        {
+            return ValidateOutput(manifest, DescriptorExecutor.Run(manifest, files, parameters, mxcSettings: _mxcSettings, text: text, image: image, audio: audio));
         }
 
         if (manifest.Runtime != ScriptRuntime.PowerShell)

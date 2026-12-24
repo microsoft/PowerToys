@@ -52,7 +52,8 @@ public static class MxcLinuxProcessRunner
         string image,
         int timeoutMs,
         IProcessLauncher? launcher = null,
-        string? sessionDirectory = null)
+        string? sessionDirectory = null,
+        ScriptExecute? recipe = null)
     {
         var policyError = GetPolicyError(policy);
         if (policyError is not null)
@@ -89,7 +90,12 @@ public static class MxcLinuxProcessRunner
             MxcProcessRunner.EnsureWorkspaceOutsideScripts(context, workspace);
             Directory.CreateDirectory(workspace);
             var inputPath = Path.Combine(requestDirectory, "input.json");
-            File.WriteAllText(inputPath, StageInputs(payload, context, requestDirectory), new UTF8Encoding(false));
+            var request = StageInputs(payload, context, requestDirectory);
+            var useStdin = recipe is not { UsesJsonStdin: false };
+            if (useStdin)
+            {
+                File.WriteAllText(inputPath, request.ToJsonString(), new UTF8Encoding(false));
+            }
 
             var ready = session.EnsureStarted(image, context, policy.IsEnabled(MxcPolicies.Network));
             if (ready.ExitCode != 0)
@@ -98,11 +104,12 @@ public static class MxcLinuxProcessRunner
             }
 
             // The pinned WSLC executor ignores process.cwd, so set it explicitly in the shell.
+            var tokens = PythonRuntime.RecipeFlags(recipe).Append(ToContainerPath(scriptPath)).Concat(PythonRuntime.RecipeArguments(recipe, request));
             var command = $"cd {Quote(ToContainerPath(workspace))} && " +
                 $"env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1 " +
                 $"TMPDIR={Quote(ToContainerPath(workspace))} " +
                 $"{MxcProcessRunner.WorkspaceEnvironmentVariable}={Quote(ToContainerPath(workspace))} " +
-                $"python3 -X utf8 {Quote(ToContainerPath(scriptPath))} < {Quote(ToContainerPath(inputPath))}";
+                $"python3 -X utf8 {string.Join(' ', tokens.Select(Quote))} < {(useStdin ? Quote(ToContainerPath(inputPath)) : "/dev/null")}";
             var result = session.Execute(command, timeoutMs);
             if (result.ExitCode != 0 || outputFormat != PowerScriptDataFormat.Files)
             {
@@ -346,7 +353,7 @@ public static class MxcLinuxProcessRunner
         return fullPath;
     }
 
-    private static string StageInputs(string payload, ProcessExecutionContext context, string directory)
+    private static JsonObject StageInputs(string payload, ProcessExecutionContext context, string directory)
     {
         var mappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in context.InputPaths.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -393,7 +400,7 @@ public static class MxcLinuxProcessRunner
             }
         }
 
-        return request.ToJsonString();
+        return request;
     }
 
     private static ProcessRunResult Execute(

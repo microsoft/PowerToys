@@ -36,7 +36,7 @@ public static class DescriptorExecutor
         var execute = manifest.Execute
             ?? throw new InvalidOperationException($"Script '{manifest.Id}' has no x-execute recipe.");
 
-        if (execute.Command is not { Count: > 0 } command || !ManifestValidator.IsEntryRecipe(command, manifest.Entry))
+        if (manifest.Runtime != ScriptRuntime.PowerShell || execute.Command is not { Count: > 0 } command || !ManifestValidator.IsEntryRecipe(command, manifest.Entry))
         {
             return new ScriptExecutionResult { ExitCode = 2, StdErr = $"Script '{manifest.Id}' must launch its approved entry." };
         }
@@ -127,7 +127,7 @@ public static class DescriptorExecutor
     }
 
     /// <summary>Maps a param name to its command-line flag: the declared argMap entry, else <c>--name</c>.</summary>
-    private static string FlagFor(ScriptExecute execute, string name) =>
+    internal static string FlagFor(ScriptExecute execute, string name) =>
         execute.ArgMap is not null && execute.ArgMap.TryGetValue(name, out var flag) && !string.IsNullOrWhiteSpace(flag)
             ? flag
             : "--" + name;
@@ -139,9 +139,6 @@ public static class DescriptorExecutor
     {
         switch (command.ToLowerInvariant())
         {
-            case "python":
-            case "python3":
-                return FirstOnPath("python.exe", "python3.exe", "py.exe") ?? throw new FileNotFoundException("Python interpreter not found.");
             case "pwsh":
             case "powershell":
                 return FirstOnPath("pwsh.exe", "powershell.exe") ?? throw new FileNotFoundException("PowerShell interpreter not found.");
@@ -177,7 +174,7 @@ public static class DescriptorExecutor
     }
 
     /// <summary>Appends the declared human meaning of a non-zero exit code to stderr, when present.</summary>
-    private static string DecorateExitMeaning(ProcessRunResult result, ScriptExecute execute)
+    internal static string DecorateExitMeaning(ProcessRunResult result, ScriptExecute execute)
     {
         if (result.ExitCode == 0 || execute.ExitCodes is null)
         {

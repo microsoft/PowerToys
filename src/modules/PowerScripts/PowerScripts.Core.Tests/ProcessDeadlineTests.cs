@@ -49,6 +49,33 @@ public sealed class ProcessDeadlineTests
     }
 
     [TestMethod]
+    public void OrdinaryLauncherStopsChildHoldingOutputAfterParentExit()
+    {
+        var start = EchoHelper("job-parent");
+        var path = Path.GetTempFileName();
+        try
+        {
+            start.ArgumentList.Add(path);
+            var result = ProcessRunner.SecureLauncher.Run(start, "start\n", 3000);
+            Assert.AreEqual(124, result.ExitCode, result.StdErr);
+            var id = int.Parse(File.ReadAllText(path), System.Globalization.CultureInfo.InvariantCulture);
+            try
+            {
+                using var child = Process.GetProcessById(id);
+                Assert.IsTrue(child.WaitForExit(2000), "The child survived the launcher's deadline.");
+            }
+            catch (ArgumentException)
+            {
+                // Windows has already released the child's process ID.
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
     public void TimeoutIncludesWritingInputToAnOrdinarySlowReader()
     {
         var start = EchoHelper("slow-echo-stdin");

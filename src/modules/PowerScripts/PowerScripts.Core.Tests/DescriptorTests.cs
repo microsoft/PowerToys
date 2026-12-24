@@ -10,6 +10,7 @@ using PowerScripts.Core.Execution;
 using PowerScripts.Core.Manifest;
 using PowerScripts.Core.Registry;
 using PowerScripts.Core.Security;
+using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Tests;
 
@@ -289,6 +290,47 @@ public class DescriptorTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void ExplicitPythonRecipeCannotRunWhenPythonIsDisabled()
+    {
+        var previous = SettingsStore.Current;
+        try
+        {
+            SettingsStore.Current = new MemoryStore();
+            var descriptor = TestTool.Descriptor();
+            descriptor["x-execute"] = JsonNode.Parse("""{"command":["python","script.py"]}""");
+            var manifest = TestTool.Parse(descriptor, "script.py");
+            var result = new ScriptExecutor().Execute(manifest);
+            Assert.AreEqual(2, result.ExitCode);
+            StringAssert.Contains(result.StdErr, "Python PowerScripts are disabled");
+        }
+        finally
+        {
+            SettingsStore.Current = previous;
+        }
+    }
+
+    [TestMethod]
+    [DataRow("python", "script.ps1")]
+    [DataRow("pwsh", "script.py")]
+    public void DiscoveryRejectsRecipeForAnotherLanguage(string interpreter, string entry)
+    {
+        var descriptor = TestTool.Descriptor();
+        descriptor["x-execute"] = new JsonObject { ["command"] = new JsonArray(interpreter, entry) };
+        var manifest = TestTool.Parse(descriptor, entry);
+        Assert.IsTrue(ManifestValidator.Validate(manifest, string.Empty).Any(error => error.Contains("x-execute.command", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void PythonRecipePreservesFlagsAndMappedArgumentsInSelectedWsl()
+    {
+        var recipe = new ScriptExecute { Command = ["python", "-I", "script.py"], ArgMap = new() { ["text"] = "--message" } };
+        var request = new JsonObject { ["text"] = "a'b", ["files"] = new JsonArray("/mnt/d/a b") };
+        var command = PythonRuntime.BuildWslCommand(@"C:\scripts\script.py", ["/mnt/d/a b"], null, recipe, request);
+        StringAssert.EndsWith(command, """exec python3 -X utf8 '-I' '/mnt/c/scripts/script.py' '--message' 'a'\''b' '/mnt/d/a b'""");
     }
 
     [TestMethod]

@@ -56,6 +56,11 @@ public sealed class PythonRuntime
             return new PythonTransformResult { ExitCode = 2, StdErr = "Python PowerScripts are disabled. Select Windows or Linux (WSL) in PowerScripts settings." };
         }
 
+        if (manifest.Execute is { } recipe && (recipe.Command is null || !ManifestValidator.IsEntryRecipe(recipe.Command, manifest.Entry)))
+        {
+            return new PythonTransformResult { ExitCode = 2, StdErr = "A Python recipe must launch its own Python entry." };
+        }
+
         var inputFormat = ScriptIo.Resolve(manifest).Input;
         if (!ScriptIo.IsSupported(inputFormat))
         {
@@ -120,7 +125,8 @@ public sealed class PythonRuntime
                         policy,
                         settings,
                         _settings.Wsl.ContainerImage,
-                        timeout);
+                        timeout,
+                        recipe: manifest.Execute);
                 },
                 translateResultPaths: false,
                 managedLinux: true);
@@ -163,6 +169,11 @@ public sealed class PythonRuntime
 
         psi.ArgumentList.Add("-X");
         psi.ArgumentList.Add("utf8");
+        foreach (var flag in RecipeFlags(manifest.Execute))
+        {
+            psi.ArgumentList.Add(flag);
+        }
+
         if (manifest.HostActions is not null)
         {
             psi.ArgumentList.Add("-c");
@@ -170,12 +181,26 @@ public sealed class PythonRuntime
         }
 
         psi.ArgumentList.Add(scriptPath);
+        var request = input.CreateRequest(manifest);
+        foreach (var argument in RecipeArguments(manifest.Execute, request))
+        {
+            psi.ArgumentList.Add(argument);
+        }
+
+        if (manifest.Execute is not null)
+        {
+            psi.WorkingDirectory = manifest.FolderPath;
+            if (input.FilePaths is { Count: > 0 } files)
+            {
+                psi.Environment[ScriptExecutor.FilesEnvironmentVariable] = string.Join('\n', files);
+            }
+        }
 
         return RunProcess(
             psi,
             manifest,
             input,
-            input.CreateRequest(manifest).ToJsonString(),
+            manifest.Execute is { UsesJsonStdin: false } ? null : request.ToJsonString(),
             settings,
             translateResultPaths: false);
     }
@@ -224,7 +249,7 @@ public sealed class PythonRuntime
             psi.ArgumentList.Add("bash");
             psi.ArgumentList.Add("-l");
             psi.ArgumentList.Add("-c");
-            var payload = wslInput.CreateRequest(manifest, validate: false).ToJsonString();
+            var request = wslInput.CreateRequest(manifest, validate: false);
             workspace = manifest.OutputFormat == PowerScriptDataFormat.Files
                 ? MxcProcessRunner.CreateRunDirectory(ProcessExecutionContext.FromManifest(manifest)) : null;
             var parameterPaths = (wslParameters ?? new()).Where(pair =>
@@ -233,13 +258,15 @@ public sealed class PythonRuntime
             psi.ArgumentList.Add(BuildWslCommand(
                 scriptPath,
                 (wslInput.FilePaths ?? Enumerable.Empty<string>()).Concat(parameterPaths),
-                workspace));
+                workspace,
+                manifest.Execute,
+                request));
 
             result = RunProcess(
                 psi,
                 manifest,
                 input,
-                payload,
+                manifest.Execute is { UsesJsonStdin: false } ? null : request.ToJsonString(),
                 settings,
                 translateResultPaths: true);
         }
@@ -263,7 +290,40 @@ public sealed class PythonRuntime
         return result;
     }
 
-    internal static string BuildWslCommand(string scriptPath, IEnumerable<string> translatedInputPaths, string? workspace)
+    internal static IEnumerable<string> RecipeFlags(ScriptExecute? recipe) => recipe?.Command?.Skip(1).SkipLast(1) ?? [];
+
+    internal static IEnumerable<string> RecipeArguments(ScriptExecute? recipe, JsonObject request)
+    {
+        if (recipe is not { UsesJsonStdin: false })
+        {
+            yield break;
+        }
+
+        if (request["text"] is JsonValue text)
+        {
+            yield return DescriptorExecutor.FlagFor(recipe, "text");
+            yield return text.GetValue<string>();
+        }
+
+        if (request["parameters"] is JsonObject parameters)
+        {
+            foreach (var (name, value) in parameters)
+            {
+                yield return DescriptorExecutor.FlagFor(recipe, name);
+                yield return value?.ToString() ?? string.Empty;
+            }
+        }
+
+        if (request["files"] is JsonArray files)
+        {
+            foreach (var file in files)
+            {
+                yield return file!.GetValue<string>();
+            }
+        }
+    }
+
+    internal static string BuildWslCommand(string scriptPath, IEnumerable<string> translatedInputPaths, string? workspace, ScriptExecute? recipe = null, JsonObject? request = null)
     {
         var entry = ToWslPath(scriptPath)!;
         var temporaryDirectory = ToWslPath(workspace);
@@ -296,7 +356,8 @@ public sealed class PythonRuntime
             command.Append(workspaceCheck);
         }
 
-        command.Append(CultureInfo.InvariantCulture, $"exec python3 -X utf8 {ShellQuote(entry)}");
+        var tokens = RecipeFlags(recipe).Append(entry).Concat(RecipeArguments(recipe, request ?? new JsonObject()));
+        command.Append("exec python3 -X utf8 ").AppendJoin(' ', tokens.Select(ShellQuote));
         return command.ToString();
     }
 
@@ -304,7 +365,7 @@ public sealed class PythonRuntime
         ProcessStartInfo psi,
         PowerScriptManifest manifest,
         PythonTransformInput input,
-        string payload,
+        string? payload,
         MxcSettings settings,
         bool translateResultPaths) =>
         RunAndParse(
@@ -351,6 +412,11 @@ public sealed class PythonRuntime
 
             if (run.ExitCode != 0)
             {
+                if (manifest.Execute is { } recipe)
+                {
+                    run = run with { StdErr = DescriptorExecutor.DecorateExitMeaning(run, recipe) };
+                }
+
                 return new PythonTransformResult
                 {
                     ExitCode = run.ExitCode,

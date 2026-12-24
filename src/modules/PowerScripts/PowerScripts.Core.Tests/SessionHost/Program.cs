@@ -16,12 +16,17 @@ if (args is ["job-child"])
     return 0;
 }
 
-if (args is ["job-parent"])
+if (args is ["job-parent"] or ["job-parent", _])
 {
     if (Console.ReadLine() == "start")
     {
         using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { ArgumentList = { "job-child" }, UseShellExecute = false })!;
         Console.WriteLine(child.Id.ToString(CultureInfo.InvariantCulture));
+        if (args.Length == 2)
+        {
+            File.WriteAllText(args[1], child.Id.ToString(CultureInfo.InvariantCulture));
+        }
+
         Console.ReadLine();
     }
 

@@ -129,9 +129,14 @@ public static class ManifestValidator
         {
             case "python":
             case "python3":
-                return args.All(arg => arg is "-I" or "-B" or "-u");
+                return Path.GetExtension(entry).Equals(".py", StringComparison.OrdinalIgnoreCase) && args.All(arg => arg is "-I" or "-B" or "-u");
             case "powershell":
             case "pwsh":
+                if (!Path.GetExtension(entry).Equals(".ps1", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
                 for (var i = 0; i < args.Length; i++)
                 {
                     switch (args[i].ToLowerInvariant())

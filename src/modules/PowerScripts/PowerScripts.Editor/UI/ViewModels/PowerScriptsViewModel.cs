@@ -214,8 +214,8 @@ namespace PowerScripts.UI.ViewModels
 
                     if (_sendConfigMsg != null)
                     {
-                        var outgoing = new OutGoingGeneralSettings(generalSettings);
-                        _sendConfigMsg(outgoing.ToString());
+                        // An upgraded user's effective state can differ from the deserialized default.
+                        _sendConfigMsg(new JsonObject { ["module_status"] = new JsonObject { ["PowerScripts"] = value } }.ToJsonString());
                     }
 
                     OnPropertyChanged();
