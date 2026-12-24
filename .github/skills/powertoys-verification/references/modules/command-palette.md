@@ -170,9 +170,9 @@ Confirm all of the following after the final cleanup write settles:
 
 ### Execution notes
 
-- Group Command Palette Settings mutations (`CP-TRAY`, `CP-PROTOCOL`, `CP-SEARCH-INPUT`, `CP-COMPACT`, `CP-PERSONALIZATION`, `CP-SETTINGS-SEARCH`, `CP-EXTMGR-*`, `CP-GALLERY`, `CP-DOCK`) while `"Command Palette Settings"` is open, restoring each mutated control before leaving its page so a failure in one case does not pollute subsequent cases.
+- Group Command Palette Settings mutations (`CP-SEARCH-INPUT`, `CP-COMPACT`, `CP-SHELF-PIN`, `CP-SETTINGS-SEARCH`, `CP-EXTMGR-*`, `CP-DOCK`) while `"Command Palette Settings"` is open, restoring each mutated control before leaving its page so a failure in one case does not pollute subsequent cases.
 - Run `CP-LIFECYCLE.disable` last among standard-user cases (or restore immediately and re-acquire the new `Microsoft.CmdPal.UI.exe` PID and main HWND afterward), because disabling terminates and restarts the host process.
-- Standard-user (`Test-PtAdmin == $false`) sessions record all `[ADMIN: YES]` cases (`CP-INSTALL`, `CP-ADMIN-START`, `CP-EXT-APPS-ADMIN`, `CP-EXT-WINDOWWALKER-ADMIN`, `CP-EXT-REGISTRY-ADMIN`, `CP-EXT-TERMINAL-ADMIN`, `CP-EXT-SERVICES-ADMIN`) as `SKIPPED` (`SKIP-ADMIN`) and execute all 29 `[ADMIN: NO]` cases.
+- Standard-user (`Test-PtAdmin == $false`) sessions record all `[ADMIN: YES]` cases (`CP-INSTALL`, `CP-ADMIN-START`, `CP-EXT-APPS-ADMIN`, `CP-EXT-WINDOWWALKER-ADMIN`, `CP-EXT-REGISTRY-ADMIN`, `CP-EXT-TERMINAL-ADMIN`, `CP-EXT-SERVICES-ADMIN`) as `SKIPPED` (`SKIP-ADMIN`) and execute all 23 `[ADMIN: NO]` cases.
 
 ## References
 

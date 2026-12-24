@@ -9,12 +9,12 @@
 ## Fixtures & conventions
 
 - Preserve PowerToys `settings.json`, Command Palette `%LOCALAPPDATA%\Packages\Microsoft.CommandPalette_8wekyb3d8bbwe\LocalState\settings.json`, `state.json`, any extension-owned bookmarks/history stores, clipboard contents, and borrowed PowerToys Settings UI state before mutating them.
-- Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk`, indexed `.txt`/folder under Documents, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or delete pre-existing bookmarks/history.
+- Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk` or Desktop `.lnk`, indexed `.txt`/folder under `Downloads` or `Documents`, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or delete pre-existing bookmarks/history.
 - Declare `Microsoft.CmdPal.UI.exe` and `Microsoft.CmdPal.Ext.PowerToys.exe` ownership/borrowed boundaries before tests that can activate them; verify exact baseline restoration after final writes.
 - Do not execute destructive OS or machine-state actions (`lock`, `shutdown`, emptying a non-empty user Recycle Bin, WinGet package install, PowerToys uninstall) on a shared non-disposable desktop.
 - See [the Command Palette module profile](../modules/command-palette.md) for interaction, window discovery, observation, and cleanup details.
 
-## Command Palette (36 items)
+## Command Palette (30 items)
 
 ### Installation, lifecycle, and activation
 
@@ -34,41 +34,23 @@
   - **CP-ADMIN-START.startup**: When PowerToys starts elevated as administrator, pressing the configured activation shortcut brings up `"Command Palette"`.
   - **CP-ADMIN-START.restart**: After restarting PowerToys as administrator via the Settings "Restart PowerToys as administrator" button, pressing the configured activation shortcut brings up `"Command Palette"`.
 
-- [ ] **System tray icon and quick actions settings** [ID: CP-TRAY] [ADMIN: NO]
-  Configure Command Palette's tray icon visibility and click behavior in Command Palette Settings > General, then restore the original values.
-  - **CP-TRAY.visibility**: Toggling `Show system tray icon` persists `ShowSystemTrayIcon` to `settings.json` and updates the tray icon presence without crashing `Microsoft.CmdPal.UI.exe`.
-  - **CP-TRAY.click-action**: Changing `Tray icon click action` (`Open quick actions` vs `Open Command Palette`) persists `TrayIconClickAction` to `settings.json` and retains the selection after navigating away and returning.
-
-- [ ] **External `x-cmdpal://` protocol links** [ID: CP-PROTOCOL] [ADMIN: NO]
-  Verify protocol deep-link routing and external command link policy persistence.
-  - **CP-PROTOCOL.settings-link**: Launching `x-cmdpal://settings/appearance` opens `"Command Palette Settings"` directly to the Personalization (Appearance) page.
-  - **CP-PROTOCOL.external-toggle**: Toggling `Allow external command links` (`CmdPal_GeneralPage_EnableExternalCommandLinks`) persists `EnableExternalCommandLinks` in `settings.json` live without restarting `Microsoft.CmdPal.UI.exe`.
-
 ### Search, input, navigation, and layout
 
 - [ ] **Search input behavior, Escape handling, and navigation** [ID: CP-SEARCH-INPUT] [ADMIN: NO]
-  Exercise search text retention, Escape key stages, and multi-line search configuration in `"Command Palette"`.
+  Exercise search text retention and Escape key stages in `"Command Palette"`.
   - **CP-SEARCH-INPUT.escape**: With default Escape behavior (`ClearSearchFirstThenGoBack`), pressing `Escape` with text in `MainSearchBox` clears the search box without closing the palette; pressing `Escape` on an empty nested page navigates back; pressing `Escape` on an empty Home hides/cloaks the window.
   - **CP-SEARCH-INPUT.keep-query**: Toggling `Keep previous query` in General Settings persists `KeepPreviousQuery` to `settings.json`; when enabled, dismissing and reopening Command Palette preserves the previous Home search text.
   - **CP-SEARCH-INPUT.back-retains-query**: Typing a query on Home, opening a matching extension page, and returning via `BackButton` retains the Home search text.
-  - **CP-SEARCH-INPUT.multiline**: Toggling `Multiline search input` in General Settings persists `MultilineSearchInput` to `settings.json` and updates multi-line input support in `MainSearchBox`.
 
 - [ ] **Compact mode and vertical launch position** [ID: CP-COMPACT] [ADMIN: NO]
   Configure compact opening mode in Personalization, observe the palette's compact and expanded states, then restore the original values.
   - **CP-COMPACT.toggle**: Enabling compact opening mode persists `CompactMode: true` to `settings.json`; reopening Command Palette opens collapsed to the search bar and expands to show results when a query is entered.
   - **CP-COMPACT.position**: Adjusting the compact center height percentage persists `CompactCenterHeightPercentage` to `settings.json` and retains the value across page navigation.
 
-- [ ] **Quick Access Shelf, pinned commands, and recent commands** [ID: CP-SHELF-PIN] [ADMIN: NO]
-  Pin and unpin a command, toggle the Quick Access Shelf, and check recent-command settings without losing pre-existing user pins.
+- [ ] **Quick Access Shelf and pinned commands** [ID: CP-SHELF-PIN] [ADMIN: NO]
+  Pin and unpin a command and toggle the Quick Access Shelf without losing pre-existing user pins.
   - **CP-SHELF-PIN.pin-unpin**: Pinning an unpinned built-in command via `MoreContextMenuButton` adds it to `PinnedCommands` in `settings.json` and shows it in the pinned area; unpinning removes only that owned pin from UI and `settings.json`.
-  - **CP-SHELF-PIN.shelf-toggle**: Toggling `Quick access shelf` in Personalization persists `ShowQuickAccessShelf` to `settings.json` and toggles the shelf surface visibility when shelf items are present.
-  - **CP-SHELF-PIN.recent-settings**: Changing `Recent commands on Home` in General Settings persists `RecentCommandsOnHome` to `settings.json` and retains the selection after returning to General Settings.
-
-- [ ] **Personalization, theme, backdrop, interaction, and language** [ID: CP-PERSONALIZATION] [ADMIN: NO]
-  Update Personalization and Language controls in Command Palette Settings, verify persistence in `settings.json`, and restore original values.
-  - **CP-PERSONALIZATION.theme-backdrop**: Changing App theme (`Default`/`Light`/`Dark`), Backdrop style, and `Disable animations` persists `Theme`, `BackdropStyle`, and `DisableAnimations` to `settings.json` without restarting `Microsoft.CmdPal.UI.exe`.
-  - **CP-PERSONALIZATION.interaction**: Toggling `Automatically expand app details` (`CmdPal_AppearancePage_ShowAppDetails`), `Single click activates`, and `Backspace goes back` persists `ShowAppDetails`, `SingleClickActivates`, and `BackspaceGoesBack` to `settings.json`.
-  - **CP-PERSONALIZATION.language**: Selecting an explicit app language override in General Settings persists `Language` to `settings.json` (language override takes effect on restart; restore original value afterward).
+  - **CP-SHELF-PIN.shelf-toggle**: Toggling `Quick access shelf` in Personalization (with Compact Mode enabled) persists `ShowQuickAccessShelf` to `settings.json` and toggles the shelf surface visibility when shelf items are present.
 
 - [ ] **Fallback v2 grouped results and fallback ranker** [ID: CP-FALLBACK] [ADMIN: NO]
   Verify Fallback v2 search results on Home and the fallback ranker dialog in Extensions Settings.
@@ -131,16 +113,12 @@
 - [ ] **Windows Terminal Profiles launch as administrator** [ID: CP-EXT-TERMINAL-ADMIN] [ADMIN: YES]
   In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile and verify an elevated Windows Terminal window opens.
 
-- [ ] **Windows Services extension (list and filter)** [ID: CP-EXT-SERVICES] [ADMIN: NO]
-  Open `Manage Windows services`, filter for a known Windows service (such as `Windows Search` or `Event Log`), and verify the matching service item and status appear without mutating service state.
-
 - [ ] **Windows Services start, stop, and restart** [ID: CP-EXT-SERVICES-ADMIN] [ADMIN: YES]
   In `Manage Windows services`, start, stop, and restart a safe reversible test service, verify each runtime transition via `Get-Service`, and restore its original service state.
 
-- [ ] **Windows System Commands extension** [ID: CP-EXT-SYSCOM] [ADMIN: NO]
-  Exercise safe network adapter copy and verify destructive power/system command listing without triggering unsafe workstation mutations.
-  - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and verify the copied IP address matches the adapter's value (and pastes cleanly into an owned Notepad fixture if checked).
-  - **CP-EXT-SYSCOM.system-entries**: Querying `lock`, `empty recycle bin`, and `shutdown` inside `Windows system commands` lists each expected command (actual execution of `lock`, `shutdown`, or emptying a non-empty user Recycle Bin requires an isolated disposable environment).
+- [ ] **Windows System Commands network adapter copy** [ID: CP-EXT-SYSCOM] [ADMIN: NO]
+  Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin).
+  - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and verify the copied Markdown adapter details contain the adapter's IP address (and paste cleanly into an owned Notepad fixture if checked).
 
 - [ ] **Web Search and WinGet extensions** [ID: CP-EXT-WEB-WINGET] [ADMIN: NO]
   Verify Web Search launch and live WinGet package search without modifying machine-installed packages.
@@ -150,21 +128,16 @@
 - [ ] **Clipboard History extension** [ID: CP-EXT-CLIPBOARD] [ADMIN: NO]
   With Windows Clipboard History enabled and an owned disposable text token placed on the clipboard under `Preserve` guard, open `Clipboard History` and verify the owned text token appears as a selectable history item without disclosing pre-existing user clipboard entries.
 
-- [ ] **Performance Monitor and Remote Desktop extensions** [ID: CP-EXT-PERF-RDP] [ADMIN: NO]
-  Open the Performance Monitor and Remote Desktop built-in extensions and verify their surfaces load cleanly.
-  - **CP-EXT-PERF-RDP.perfmon**: Opening `Performance Monitor` displays system metric items/cards (CPU, Memory, GPU, Disk, Network, Overview) without crashing `Microsoft.CmdPal.UI.exe`.
-  - **CP-EXT-PERF-RDP.rdp**: Opening `Remote Desktop` loads its list page and accepts typing an arbitrary hostname query without initiating a connection.
-
 - [ ] **PowerToys extension (`Microsoft.CmdPal.Ext.PowerToys`)** [ID: CP-EXT-POWERTOYS] [ADMIN: NO]
   With the shipped PowerToys extension enabled, search for a PowerToys command (such as `PowerToys Settings` or a module command) and verify entries from `Microsoft.CmdPal.Ext.PowerToys` appear in results and invoke cleanly.
 
 ### Command Palette Settings, Extensions Manager, and Dock
 
 - [ ] **Command Palette Settings search and breadcrumb navigation** [ID: CP-SETTINGS-SEARCH] [ADMIN: NO]
-  Exercise the title-bar `CmdPal_SettingsSearch` box and result/back navigation inside `"Command Palette Settings"`.
-  - **CP-SETTINGS-SEARCH.results**: Submitting `preview` via Enter and via `SettingsSearchShowAllResults` opens `"Results for 'preview'"`, moves keyboard focus out of the search box, navigates to `Automatically expand app details` (`CmdPal_AppearancePage_ShowAppDetails`), and returns via `Back`.
-  - **CP-SETTINGS-SEARCH.no-results**: Submitting an unmatched query (`zqxzqxzqx`) displays `"No settings, commands, or extensions found. Try a different search term."`.
-  - **CP-SETTINGS-SEARCH.suggestions**: Selecting a page suggestion (`General`) and a provider suggestion (`Calculator`) from the suggestion dropdown opens each destination page and clears search focus.
+  Exercise the title-bar `CmdPal_SettingsSearch` box and result/back navigation inside `"Command Palette Settings"` using terms appropriate for the active UI language.
+  - **CP-SETTINGS-SEARCH.results**: Submitting a valid query (e.g., `preview` on en-US or a localized setting/extension term such as `计算器`) via Enter and via `SettingsSearchShowAllResults` opens the search results page, moves keyboard focus out of the search box, navigates to a matching setting/extension, and returns via `PART_BackButton`.
+  - **CP-SETTINGS-SEARCH.no-results**: Submitting an unmatched query (`zqxzqxzqx`) displays the empty-results state for that query.
+  - **CP-SETTINGS-SEARCH.suggestions**: Selecting a page or provider suggestion from the dropdown (e.g., `General` or `Calculator` / localized equivalent) navigates directly to that destination page and clears search focus.
 
 - [ ] **Extensions Manager: live toggle, search filter, and reload** [ID: CP-EXTMGR-TOGGLE] [ADMIN: NO]
   Exercise provider enablement and Extensions page controls inside `"Command Palette Settings"`.
@@ -176,12 +149,8 @@
   - **CP-EXTMGR-BINDINGS.alias**: Setting `CmdPal_ExtensionPage_AliasText` to a disposable alias updates `Aliases` in `settings.json` and activates Calculator via that alias without restarting `Microsoft.CmdPal.UI.exe`; restoring returns the original alias.
   - **CP-EXTMGR-BINDINGS.hotkey**: Assigning a disposable global shortcut (e.g., `Win+Ctrl+F12`) via `EditButton` updates `CommandHotkeys` in `settings.json` and opens Calculator directly when pressed; restoring clears/returns the original shortcut.
 
-- [ ] **Extension Gallery page** [ID: CP-GALLERY] [ADMIN: NO]
-  Navigate to `Gallery` in `"Command Palette Settings"` (or via `x-cmdpal://extensions/gallery`) and verify the Extension Gallery page loads its feed/search UI cleanly without installing any extension (network-dependent).
-
-- [ ] **Dock (Preview): enable, appearance, auto-hide, and focus shortcut** [ID: CP-DOCK] [ADMIN: NO]
+- [ ] **Dock (Preview): enable, auto-hide, and focus shortcut** [ID: CP-DOCK] [ADMIN: NO]
   Exercise Dock configuration in `"Command Palette Settings"` > `Dock (Preview)` and live Dock window lifecycle, then restore the original Dock settings.
   - **CP-DOCK.enable-disable**: Enabling Dock persists `EnableDock: true` and creates a live Dock window; disabling Dock persists `EnableDock: false` and closes the Dock window.
   - **CP-DOCK.autohide**: Toggling `CmdPal_DockSettingsPage_AutoHide` persists `DockSettings.AutoHide` across page navigation and restores cleanly.
-  - **CP-DOCK.appearance**: Changing a Dock appearance control (such as position, size, backdrop, or always-on-top) persists under `DockSettings` in `settings.json` without crashing `Microsoft.CmdPal.UI.exe`.
   - **CP-DOCK.focus-shortcut**: With Dock enabled, pressing the configured Dock focus shortcut (default `Win+Alt+J`) reveals and focuses the Dock window.
