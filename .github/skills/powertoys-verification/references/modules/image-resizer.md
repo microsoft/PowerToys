@@ -156,10 +156,16 @@ For a resize output or calculation, prefer a non-desktop test. Use the UI
 paths below when the question is whether the control, binding or entry point
 works, not to repeat the engine's combinations.
 
-In the UIA path, **ID** means a stable `AutomationId`. If no ID is listed,
-use the scoped control type and localized Name from the current UIA tree.
+Read each UIA path as **window → parent → element**. The window and parent
+limit the search; they are not properties of the element.
 
-**Custom editor:** In the Image Resizer window, expand **ID:** `SizeComboBox` and
+| Locator keyword | Meaning |
+|---|---|
+| `AutomationId` | Stable UIA identifier, for example `AutomationId=AddSizeButton`. Match it inside the target window. |
+| `ControlType` | UIA role, for example `ControlType=Button` or `ControlType=ComboBox`. |
+| `Name` | UIA label in the current language, for example `Name="Resize"`. If no stable `AutomationId` is listed, match both `ControlType` and `Name` under the stated parent. |
+
+**Custom editor:** In the Image Resizer window, expand `AutomationId=SizeComboBox` and
 select the custom-size `ListItem`. In the newly visible input subtree,
 locate `WidthNumberBox` and `HeightNumberBox` by source anchor, and the two
 localized fit and unit `ComboBox` controls. Select dropdown options by their
@@ -167,13 +173,13 @@ current popup `ListItem` names, then re-read the selected value and the
 visible numeric fields before invoking the Input page **Resize** button.
 Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 
-| Scenario ID | Scenario | UIA path: ID or scoped type and Name | Optional headless drive | Observe |
+| Scenario ID | Scenario | UIA path: window → parent → locator | Optional headless drive | Observe |
 |---|---|---|---|---|
 | L309 | Hide disabled command | Settings Image Resizer page > enable card > `ToggleSwitch` off; inspect the selected-image menu HWND | None for rendering | Command absent and sibling entries still present; observe modern and classic separately |
 | L310 | Launch enabled command | Same `ToggleSwitch` on; selected-image Explorer menu HWND > **Resize with Image Resizer** `MenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
-| L311 | Remove and add presets | Settings list > named `SettingsCard` > **More options** > **Delete**; confirm **Yes**. **ID:** `AddSizeButton` > current dialog > **Name** `Edit` > **Save** `Button`. Reopen Image Resizer and expand **ID:** `SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
-| L312 | Resize a single image | Select one image; **ID:** `SizeComboBox` → **Small** `ListItem`; Input page > **Resize** `Button` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
-| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; **ID:** `SizeComboBox` → **Small** `ListItem`; Input page > **Resize** `Button` | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
+| L311 | Remove and add presets | **Settings window → Image Resizer page:** In the preset list, open the named `SettingsCard` → **More options** → **Delete**; confirm **Yes**. Invoke `AutomationId=AddSizeButton` (`ControlType=Button`); in the opened dialog, set `ControlType=Edit`, `Name="Name"`, then invoke `ControlType=Button`, `Name="Save"`. **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
+| L312 | Resize a single image | Select one image; **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` (`ControlType=ComboBox`), select `ControlType=ListItem`, `Name="Small"`, then invoke `ControlType=Button`, `Name="Resize"` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
+| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; use the L312 locator path in the Image Resizer window | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
 | L314 | Warn on GIF input | Input page of a window opened on a `.gif` > visible `InfoBar` or child `Text` with the warning message | None for the visible warning | Actual warning is visible and text matches; it is not an invokable control |
 | L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
 | L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
