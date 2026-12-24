@@ -1459,10 +1459,11 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
-        [DataRow(ResizeFit.Fill, 400, 200)]
-        [DataRow(ResizeFit.Stretch, 400, 200)]
-        [DataRow(ResizeFit.Fit, 267, 133)]
-        public async Task ExecutePreservesLiteralBandContent(ResizeFit fit, int expectedHeight, int sampleY)
+        [DataRow(ResizeFit.Fill, 400, 200, false)]
+        [DataRow(ResizeFit.Fill, 400, 200, true)]
+        [DataRow(ResizeFit.Stretch, 400, 200, false)]
+        [DataRow(ResizeFit.Fit, 267, 133, false)]
+        public async Task ExecutePreservesLiteralBandContent(ResizeFit fit, int expectedHeight, int sampleY, bool useDefaultPngOptions)
         {
             using var sourceDirectory = new TestDirectory();
             var source = Path.Combine(sourceDirectory, "bands.png");
@@ -1484,6 +1485,11 @@ namespace ImageResizer.Models
             var sourceBytes = File.ReadAllBytes(source);
             var sourceTime = File.GetLastWriteTimeUtc(source);
             var settings = CreateCoordinateSettings(fit, 400, 400);
+            if (useDefaultPngOptions)
+            {
+                settings.RemoveMetadata = false;
+                settings.PngInterlaceOption = PngInterlaceOption.Default;
+            }
 
             await new ResizeOperation(source, _directory, settings).ExecuteAsync();
 

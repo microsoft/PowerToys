@@ -145,6 +145,13 @@ the selection or menu is wrong, stop rather than exercising a single file.
 
 #### Check disabled Explorer menus
 
+Before disabling Image Resizer, establish a positive control with the same
+image and each menu route you will inspect: verify the command is present in
+the modern file menu and in **Show more options** on Win11, or the classic
+file menu on Win10. If it is already missing on a surface, absence there
+cannot prove disablement. Then disable Image Resizer in Settings and open
+fresh menus for the comparisons below. Restore the original enablement when done.
+
 On Win11, open the modern selected-file menu and use `Get-PtContextMenuItems`
 on its HWND. Built-in verbs alone do not establish readiness. Poll the same
 menu until a known enabled packaged sibling command is visible. Re-read the

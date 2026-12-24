@@ -544,19 +544,19 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        [DataRow(ResizeFit.Fill, ResizeUnit.Centimeter)]
-        [DataRow(ResizeFit.Fill, ResizeUnit.Inch)]
-        [DataRow(ResizeFit.Fill, ResizeUnit.Percent)]
-        [DataRow(ResizeFit.Fill, ResizeUnit.Pixel)]
-        [DataRow(ResizeFit.Fit, ResizeUnit.Centimeter)]
-        [DataRow(ResizeFit.Fit, ResizeUnit.Inch)]
-        [DataRow(ResizeFit.Fit, ResizeUnit.Percent)]
-        [DataRow(ResizeFit.Fit, ResizeUnit.Pixel)]
-        [DataRow(ResizeFit.Stretch, ResizeUnit.Centimeter)]
-        [DataRow(ResizeFit.Stretch, ResizeUnit.Inch)]
-        [DataRow(ResizeFit.Stretch, ResizeUnit.Percent)]
-        [DataRow(ResizeFit.Stretch, ResizeUnit.Pixel)]
-        public void PresetCommitShouldPreserveFitUnitAndUnicodeName(ResizeFit fit, ResizeUnit unit)
+        [DataRow(ResizeFit.Fill, ResizeUnit.Centimeter, 0, 0)]
+        [DataRow(ResizeFit.Fill, ResizeUnit.Inch, 0, 1)]
+        [DataRow(ResizeFit.Fill, ResizeUnit.Percent, 0, 2)]
+        [DataRow(ResizeFit.Fill, ResizeUnit.Pixel, 0, 3)]
+        [DataRow(ResizeFit.Fit, ResizeUnit.Centimeter, 1, 0)]
+        [DataRow(ResizeFit.Fit, ResizeUnit.Inch, 1, 1)]
+        [DataRow(ResizeFit.Fit, ResizeUnit.Percent, 1, 2)]
+        [DataRow(ResizeFit.Fit, ResizeUnit.Pixel, 1, 3)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Centimeter, 2, 0)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Inch, 2, 1)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Percent, 2, 2)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Pixel, 2, 3)]
+        public void PresetCommitShouldPreserveFitUnitAndUnicodeName(ResizeFit fit, ResizeUnit unit, int expectedFit, int expectedUnit)
         {
             ImageResizerSettings settings = CreatePresetPersistenceSettings();
             string originalJson = settings.ToJsonString();
@@ -577,6 +577,14 @@ namespace ViewModelTests
             expectedSizes.Add(new ImageSize(4, "Web \u6E2C\u8A66", fit, 2.54, 1.25, unit));
 
             AssertSavedPresetPair(savedSettings, expectedSizes, originalJson);
+            JsonNode sidecarPreset = JsonNode.Parse(savedSettings[0].Json)["value"].AsArray().Last();
+            JsonNode settingsPreset = JsonNode.Parse(savedSettings[1].Json)["properties"]["imageresizer_sizes"]["value"].AsArray().Last();
+            foreach (JsonNode preset in new[] { sidecarPreset, settingsPreset })
+            {
+                Assert.AreEqual(expectedFit, preset["fit"].GetValue<int>());
+                Assert.AreEqual(expectedUnit, preset["unit"].GetValue<int>());
+            }
+
             TestContext.WriteLine(
                 "ImageResizerProducerMatrixPayloads: {0}",
                 JsonSerializer.Serialize(new { SizesJson = savedSettings[0].Json, SettingsJson = savedSettings[1].Json }));
