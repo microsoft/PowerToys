@@ -558,8 +558,6 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
         rawTokens.reserve(m_parsedTokens.size());
         expandedValues.reserve(m_parsedTokens.size());
 
-        bool localeInitialized = false;
-        wchar_t localeName[LOCALE_NAME_MAX_LENGTH] = {};
         std::array<wchar_t, MAX_PATH> buffer{};
 
         for (const auto& parsed : m_parsedTokens)
@@ -572,29 +570,9 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
                 value = parsed.token.value;
                 break;
             case PowerRenameLib::ReplacementTokenKind::Date:
-                if (m_useFileTime)
-                {
-                    if (!localeInitialized)
-                    {
-                        try
-                        {
-                            std::locale::global(std::locale(""));
-                        }
-                        catch (const std::runtime_error&)
-                        {
-                        }
-                        if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
-                        {
-                            StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en-US");
-                        }
-                        localeInitialized = true;
-                    }
-                    value = PowerRenameLib::FormatDateToken(parsed.token.value, m_fileTime, localeName);
-                }
-                else
-                {
-                    value = parsed.token.raw;
-                }
+                value = m_useFileTime
+                    ? PowerRenameLib::FormatDateToken(parsed.token.value, m_fileTime, LOCALE_NAME_USER_DEFAULT)
+                    : parsed.token.raw;
                 break;
             case PowerRenameLib::ReplacementTokenKind::Metadata:
                 if (m_useMetadata)

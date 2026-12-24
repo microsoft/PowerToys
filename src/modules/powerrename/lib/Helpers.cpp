@@ -790,17 +790,31 @@ namespace PowerRenameLib
         }
         else if (token == L"MMMM" || token == L"MMM" || token == L"DDDD" || token == L"DDD")
         {
-            std::wstring format(token);
-            if (token == L"DDDD")
+            PCWSTR format = (token == L"DDDD") ? L"dddd" : (token == L"DDD") ? L"ddd" : (token == L"MMMM") ? L"MMMM" : L"MMM";
+            PCWSTR effectiveLocale = (localeName && *localeName) ? localeName : LOCALE_NAME_USER_DEFAULT;
+            const int len = GetDateFormatEx(effectiveLocale, NULL, &fileTime, format, buffer, ARRAYSIZE(buffer), NULL);
+            if (len > 1 && buffer[0] != L'\0')
             {
-                format = L"dddd";
+                const int firstLen = (len > 2 && IS_SURROGATE_PAIR(buffer[0], buffer[1])) ? 2 : 1;
+                wchar_t upper[4]{};
+                // LCMapStringEx requires distinct source and destination buffers.
+                const int mapped = LCMapStringEx(
+                    effectiveLocale,
+                    LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING,
+                    buffer,
+                    firstLen,
+                    upper,
+                    ARRAYSIZE(upper),
+                    nullptr,
+                    nullptr,
+                    0);
+                if (mapped > 0)
+                {
+                    std::wstring result(upper, static_cast<size_t>(mapped));
+                    result.append(buffer + firstLen);
+                    return result;
+                }
             }
-            else if (token == L"DDD")
-            {
-                format = L"ddd";
-            }
-            GetDateFormatEx(localeName, NULL, &fileTime, format.c_str(), buffer, ARRAYSIZE(buffer), NULL);
-            buffer[0] = towupper(buffer[0]);
         }
         else if (token == L"MM")
         {
@@ -962,13 +976,6 @@ HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SY
         return E_INVALIDARG;
     }
 
-    std::locale::global(std::locale(""));
-    wchar_t localeName[LOCALE_NAME_MAX_LENGTH];
-    if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
-    {
-        StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en-US");
-    }
-
     const auto& tables = GetPatternTables();
     const std::wstring input(source);
     std::wstring output;
@@ -1013,7 +1020,7 @@ HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SY
         else if (!dateMatch.empty())
         {
             output.append(dollarCount - 1, L'$');
-            output.append(PowerRenameLib::FormatDateToken(dateMatch, fileTime, localeName));
+            output.append(PowerRenameLib::FormatDateToken(dateMatch, fileTime, LOCALE_NAME_USER_DEFAULT));
             pos = next + dateMatch.length();
         }
         else
