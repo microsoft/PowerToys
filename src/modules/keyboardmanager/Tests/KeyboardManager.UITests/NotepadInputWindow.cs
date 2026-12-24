@@ -403,5 +403,7 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
 
 internal interface IKeyboardInputWindow
 {
+    IntPtr Handle { get; }
+
     bool FocusInput(int timeoutMS = 10_000);
 }

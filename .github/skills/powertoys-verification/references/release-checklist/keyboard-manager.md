@@ -20,10 +20,11 @@
 ### Editor commit to real input
 
 - [ ] **Save/reopen in WinUI 3 and reach the real hook** [ID: KM-BOUNDARY-EDITOR] [ADMIN: NO]
-  Through Settings, open the owned configured WinUI 3 editor. Record A to Left Ctrl+V in the real dialog and Save. Observe the owned row and both stores, close/reopen and compare the saved profile and metadata identity. Close the editor before input, then use an owned compatible-integrity text fixture and guarded synthetic clipboard text to observe real paste and ordinary input after release. Restore both stores/runtime and owned resources.
+  Through Settings, open the owned configured WinUI 3 editor. Record source A; construct target Left Ctrl+V through actual mouse and keyboard picker paths, then Save. Observe the owned row and both stores, close/reopen and compare saved identity. Close the editor; disable/re-enable the module through real Settings IPC with actual engine exit/start and ordinary source input while disabled. After enable, observe the same saved remap's real paste in an owned compatible-integrity text fixture and ordinary input after release. Restore both stores/runtime and owned resources.
   - **KM-BOUNDARY-EDITOR.entry**: The real Settings route opens the owned usable WinUI 3 editor.
-  - **KM-BOUNDARY-EDITOR.commit**: Recording and Save commit the exact A to Left Ctrl+V mapping to the list and both stores.
+  - **KM-BOUNDARY-EDITOR.commit**: Source recording, mouse Left Ctrl selection, keyboard V/Enter selection and Save commit the exact mapping to the list and both stores.
   - **KM-BOUNDARY-EDITOR.reopen**: Normal close/reopen retains the profile, mapping UUID and metadata; close editor capture before testing engine input.
+  - **KM-BOUNDARY-EDITOR.lifecycle**: Real Settings disable stops the engine and permits ordinary A; enable starts the engine and restores the unchanged saved remap without a file/restart fallback.
   - **KM-BOUNDARY-EDITOR.delivery**: With real engine/foreground token compatibility observed, A produces the complete released Ctrl+V chord and pastes only the guarded synthetic text through the installed hook.
   - **KM-BOUNDARY-EDITOR.release**: Ordinary C produces unmodified text afterward; cleanup releases owned input and restores attributable state.
 
@@ -31,8 +32,8 @@
 
 - [ ] **Keep app scope across real task switching and closure** [ID: KM-BOUNDARY-SCOPE] [ADMIN: NO]
   Use owned Notepad and Calculator fixtures. Observe actual foreground process identity and engine/target token compatibility. Configure global Ctrl+U to F12, matching-app Ctrl+U to B, and matching-app Ctrl+Q to Alt+Tab / Ctrl+W to Alt+F4. Wait for actual engine adoption before asserting routing. Establish the two-owned-window foreground pair, then observe switching, closure and subsequent fallback without stranded modifiers. Never close an unrelated window.
-  - **KM-BOUNDARY-SCOPE.identity**: The scope uses the real foreground process name and observed compatible tokens, not a synthetic application name or elevation flag.
+  - **KM-BOUNDARY-SCOPE.identity**: Each owned target has a captured HWND/PID/start/image identity and actual compatible engine/driver/foreground tokens; Notepad tokens never stand for Calculator, its foreground host or elevated Terminal.
   - **KM-BOUNDARY-SCOPE.match**: The matching owned foreground receives B for Ctrl+U, suppressing the source action.
   - **KM-BOUNDARY-SCOPE.fallback**: With the unrelated owned foreground active, the installed hook emits the global F12 target rather than the scoped B; event emission alone is not Calculator action receipt.
-  - **KM-BOUNDARY-SCOPE.switch**: The scoped Alt+Tab changes to the other owned foreground, with complete target release.
+  - **KM-BOUNDARY-SCOPE.switch**: The scoped Alt+Tab changes to the other owned foreground with complete target release; probe global F12/no scoped B immediately there without refocusing.
   - **KM-BOUNDARY-SCOPE.close**: The scoped Alt+F4 closes the exact owned document; subsequent unrelated-foreground input follows global routing and neither source Ctrl nor target Alt remains down.

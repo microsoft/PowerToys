@@ -886,17 +886,19 @@ namespace KeyboardManagerEditorUI.Controls
             return CaptureDraft().IsInputComplete;
         }
 
+        private MappingAction CurrentMappingAction => CurrentActionType switch
+        {
+            ActionType.Text => MappingAction.Text,
+            ActionType.OpenUrl => MappingAction.OpenUrl,
+            ActionType.OpenApp => MappingAction.OpenApp,
+            ActionType.Disable => MappingAction.Disable,
+            ActionType.MouseClick => MappingAction.MouseClick,
+            _ => MappingAction.KeyOrShortcut,
+        };
+
         internal MappingDraft CaptureDraft() => new(GetTriggerKeys(), GetActionKeys())
         {
-            Action = CurrentActionType switch
-            {
-                ActionType.Text => MappingAction.Text,
-                ActionType.OpenUrl => MappingAction.OpenUrl,
-                ActionType.OpenApp => MappingAction.OpenApp,
-                ActionType.Disable => MappingAction.Disable,
-                ActionType.MouseClick => MappingAction.MouseClick,
-                _ => MappingAction.KeyOrShortcut,
-            },
+            Action = CurrentMappingAction,
             IsAppSpecific = GetIsAppSpecific(),
             AppName = GetAppName(),
             Text = GetTextContent(),
@@ -1170,10 +1172,10 @@ namespace KeyboardManagerEditorUI.Controls
                 return;
             }
 
-            int nonEmptyTriggerKeys = _triggerKeys.Count(k => !string.IsNullOrEmpty(k));
-            bool isSingleKeyRemap = CurrentTriggerType == TriggerType.KeyOrShortcut
-                && nonEmptyTriggerKeys == 1
-                && (CurrentActionType == ActionType.KeyOrShortcut || CurrentActionType == ActionType.Disable);
+            bool isSingleKeyRemap = MappingEditorPolicy.IsConditionEligible(
+                CurrentTriggerType == TriggerType.KeyOrShortcut,
+                _triggerKeys,
+                CurrentMappingAction);
 
             ConditionComboBox.Visibility = isSingleKeyRemap
                 ? Visibility.Visible
@@ -1192,35 +1194,15 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         private void UpdateInlineValidation()
         {
-            // Only validate the active action type's output field
-            switch (CurrentActionType)
+            ValidationErrorType error = MappingEditorPolicy.InlineError(
+                CurrentMappingAction,
+                new InlineFieldState(TextContentBox is not null, _textContentDirty, TextContentBox?.Text),
+                new InlineFieldState(UrlPathInput is not null, _urlPathDirty, UrlPathInput?.Text),
+                new InlineFieldState(ProgramPathInput is not null, _programPathDirty, ProgramPathInput?.Text));
+            if (error != ValidationErrorType.NoError)
             {
-                case ActionType.Text:
-                    if (TextContentBox != null && _textContentDirty && string.IsNullOrWhiteSpace(TextContentBox.Text))
-                    {
-                        ShowValidationErrorFromType(ValidationErrorType.EmptyTargetText);
-                        return;
-                    }
-
-                    break;
-
-                case ActionType.OpenUrl:
-                    if (UrlPathInput != null && _urlPathDirty && string.IsNullOrWhiteSpace(UrlPathInput.Text))
-                    {
-                        ShowValidationErrorFromType(ValidationErrorType.EmptyUrl);
-                        return;
-                    }
-
-                    break;
-
-                case ActionType.OpenApp:
-                    if (ProgramPathInput != null && _programPathDirty && string.IsNullOrWhiteSpace(ProgramPathInput.Text))
-                    {
-                        ShowValidationErrorFromType(ValidationErrorType.EmptyProgramPath);
-                        return;
-                    }
-
-                    break;
+                ShowValidationErrorFromType(error);
+                return;
             }
 
             HideValidationMessage();

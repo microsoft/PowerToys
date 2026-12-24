@@ -101,6 +101,17 @@ namespace RemappingLogicTests
             Assert::AreEqual(expected, count);
         }
 
+        void ExactSequence(const std::vector<KeyEvent>& expected)
+        {
+            Assert::AreEqual(expected.size(), generated.size());
+            for (size_t index = 0; index < expected.size(); ++index)
+            {
+                const auto message = L"Unexpected generated event at index " + std::to_wstring(index);
+                Assert::AreEqual(expected[index].key, generated[index].key, message.c_str());
+                Assert::AreEqual(expected[index].down, generated[index].down, message.c_str());
+            }
+        }
+
         void Release(WORD modifier, WORD action, bool modifierFirst)
         {
             Send(modifierFirst ? modifier : action, false);
@@ -238,18 +249,38 @@ namespace RemappingLogicTests
             };
             for (const auto& row : rows)
             {
-                Row(L"Key to shortcut " + std::to_wstring(row[0]));
-                Reset();
-                state.AddSingleKeyRemap(row[0], Chord(row[1], row[2]));
-                Send(row[0]);
-                KeyState(row[0], false);
-                KeyState(row[1], true);
-                KeyState(row[2], true);
-                Send(row[0], false);
-                Sequence({ { row[1], true }, { row[2], true }, { row[2], false }, { row[1], false } });
-                EventCount(row[2], true, 1);
-                EventCount(row[2], false, 1);
-                AllReleased();
+                for (const bool repeat : { false, true })
+                {
+                    Row(L"Key to shortcut " + std::to_wstring(row[0]) + L", repeat " + std::to_wstring(repeat));
+                    Reset();
+                    state.AddSingleKeyRemap(row[0], Chord(row[1], row[2]));
+                    const int downCount = repeat ? 3 : 1;
+                    std::vector<KeyEvent> expected;
+                    for (int down = 0; down < downCount; ++down)
+                    {
+                        Send(row[0]);
+                        KeyState(row[0], false);
+                        KeyState(row[1], true);
+                        KeyState(row[2], true);
+                        expected.push_back({ row[1], true });
+                        expected.push_back({ row[2], true });
+                        EventCount(row[1], true, down + 1);
+                        EventCount(row[2], true, down + 1);
+                        EventCount(row[1], false, 0);
+                        EventCount(row[2], false, 0);
+                    }
+                    Send(row[0], false);
+                    expected.push_back({ row[2], false });
+                    expected.push_back({ row[1], false });
+                    ExactSequence(expected);
+                    EventCount(row[0], true, 0);
+                    EventCount(row[0], false, 0);
+                    EventCount(row[1], true, downCount);
+                    EventCount(row[2], true, downCount);
+                    EventCount(row[2], false, 1);
+                    EventCount(row[1], false, 1);
+                    AllReleased();
+                }
             }
         }
 

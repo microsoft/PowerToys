@@ -429,6 +429,7 @@ jobs:
         'GrabAndMove.UITests',
         'Hosts.UITests',
         'ImageResizer.UITests',
+        'KeyboardManager.UITests',
         'LightSwitch.UITests',
         'Microsoft.CmdPal.UITests',
         'MouseWithoutBorders.UITests',

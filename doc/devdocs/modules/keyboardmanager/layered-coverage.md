@@ -45,10 +45,10 @@ All source paths in the owner column are relative to `src/modules/keyboardmanage
 | `KM-EDITOR-MODES` | `preference` | 1 | Existing settings serialization | Settings preference UI and actual chosen editor process |
 | `KM-DRAFT` | `new-save`, `new-reopen`, `new-cancel`, `new-invalid` | 4 | `EditorDraftSessionTests`, `MappingTransactionTests`, `EditorSettingsStoreTests`, native configuration file tests | Actual dialog wiring; canonical save/reopen is a retained boundary witness |
 | `KM-RECORDING` | `new-fields`, `order`, `foreground`, `tab`, `shift-tab`, `empty-stop` | 6 | Existing modifier sorting; shared capture/stop decisions | Real recording callback, foreign foreground exclusion, Tab/Shift+Tab focus movement |
-| `KM-DROPDOWNS` | `key-key`, `key-shortcut`, `shortcut-key`, `shortcut-shortcut`, `empty-slots`, `search`, `revert` | 7 | Draft completeness/validation/build and picker decisions | Popup realization, mouse/keyboard selection, focus and UI updates |
+| `KM-DROPDOWNS` | `key-key`, `key-shortcut`, `shortcut-key`, `shortcut-shortcut`, `empty-slots`, `search`, `revert` | 7 | Draft completeness/build; `KeyInputPolicyTests`; `KeyPickerListPolicyTests` cover native zero-key exclusion, trimmed case-insensitive filtering and authoritative submitted-query first-match selection | Popup realization, mouse/keyboard selection, focus and UI updates; the retained save workflow constructs its target through both picker paths |
 | `KM-VALIDATION` | `add-duplicate`, `edit-conflict`, `conditions`, `modifier-sides`, `disable`, `win-l` | 6 | Existing `RemappingHelperTests`; shared draft validation and native key/chord rules | Error/disabled-Save presentation and dropdown adapter wiring; never physically send lock chords |
 | `KM-KEY-KEY` | `a-b-tap`, `a-b-hold`, `ctrl-a-tap`, `ctrl-a-hold`, `a-ctrl-tap`, `a-ctrl-hold`, `win-b-tap`, `win-b-hold`, `b-win-tap`, `b-win-hold`, `a-disable-tap`, `a-disable-hold`, `win-disable-tap`, `win-disable-hold` | 14 | `SingleKeyRemappingTests`, `RemappingSequenceTests`, shared-dispatch tests | Actual input delivery and Windows-key/Start effects |
-| `KM-KEY-SHORTCUT` | `a-paste-tap`, `a-paste-hold`, `b-win-a-tap`, `b-win-a-hold` | 4 | Exact native chord/repeat/release sequences | Real paste boundary; actual Quick Settings activation and source suppression |
+| `KM-KEY-SHORTCUT` | `a-paste-tap`, `a-paste-hold`, `b-win-a-tap`, `b-win-a-hold` | 4 | Exact native tap/repeated-down streams for both targets; each repeated down emits a complete modifier/action pair, followed by exactly one final release pair and all-key-state cleanup | Real paste boundary; actual Quick Settings activation and source suppression |
 | `KM-SHORTCUT-SHORTCUT` | `ctrl-a-paste-tap`, `ctrl-a-paste-hold`, `win-a-paste-tap`, `win-a-paste-hold`, `ctrl-v-win-a-tap`, `ctrl-v-win-a-hold`, `win-a-win-f-tap`, `win-a-win-f-hold` | 8 | Native exact chord and release-order sequences | Real paste/Shell/Feedback Hub; Win+F12 is not Feedback Hub proof |
 | `KM-SHORTCUT-KEY` | `ctrl-a-b-tap`, `ctrl-a-b-hold`, `ctrl-a-win-tap`, `ctrl-a-win-hold`, `win-a-b-tap`, `win-a-b-hold` | 6 | Native exact target/state/release sequences | Actual target-Win behavior and source Shell suppression |
 | `KM-APP-SCOPE` | `edge`, `terminal-user`, `terminal-admin`, `alt-tab`, `alt-f4` | 5 | Native matching, active-app state, priority/fallback and release sequences | Real executable/host lookup, all seven actions per named app, integrity/UIPI, foreground and closure |
@@ -56,8 +56,8 @@ All source paths in the owner column are relative to `src/modules/keyboardmanage
 | `KM-ENABLEMENT` | `module`, `remap`, `text`, `program`, `url`, `delete-key` | 6 | Real-file per-category active/inactive/edit/delete; native persistence/reload; shared transactions | Real Settings IPC and immediate running-engine changes, including actual action stop/resume |
 | `KM-TEXT` | `key`, `shortcut`, `multiline`, `whitespace`, `consecutive`, `alt`, `win`, `ctrl`, `shift` | 9 | Emitted Unicode/newline/modifier sequences and exact persisted action payloads | Real text/chat receipt, no submission, no menu/Start effects |
 | `KM-PROGRAM` | `normal`, `shell-targets`, `directories`, `hidden`, `normal-from-admin`, `browse-admin`, `elevated`, `different-user` | 8 | Existing `ProgramLauncherTests` dispatch/path policy; draft fields and real-file round trips | Actual handlers, process receipt/lifetime/visibility, picker behavior and separately authorized tokens/accounts |
-| `KM-URI` | `launch`, `invalid` | 2 | Shared URL draft validation/build and real-file payload preservation | Actual configured URL handler/tab receipt |
-| `KM-ALONE` | `persistence`, `solo`, `keyboard`, `mouse-button`, `wheel`, `mouse-move`, `gating` | 7 | Existing native Alone state machine; mouse classification; condition fields and control-availability decisions | Actual mouse-hook/keyboard delivery and WinUI condition/badge wiring |
+| `KM-URI` | `launch`, `invalid` | 2 | Shared blank-URL draft/inline guards, build and real-file payload preservation | Actual configured URL handler/tab receipt; rejection of nonempty syntactically invalid URLs is not established by the current nonempty guard |
+| `KM-ALONE` | `persistence`, `solo`, `keyboard`, `mouse-button`, `wheel`, `mouse-move`, `gating` | 7 | Existing native Alone state machine and mouse classification; `MappingEditorPolicyTests` cover trigger/action/slot eligibility without clearing hidden Alone selection, plus dirty action-specific inline errors | Actual mouse-hook/keyboard delivery and WinUI condition/badge wiring |
 | `KM-FILTER` | `text`, `modifiers`, `apps`, `combined`, `empty-clear`, `nonpersistent` | 6 | `MappingSearchTests`: shared category projection and query over source rows | XAML search/filter binding and visible no-match affordance |
 | `KM-BULK` | `selection-cancel`, `confirmation-cancel`, `delete`, `reopen` | 4 | Shared selected-ID plan; transaction and real-file UUID/index/survivor invariants | WinUI selection collection and confirmation-button wiring |
 | `KM-MODIFIER-OUTPUT` | `tap`, `hold` | 2 | Native modifier-reset/generated-input sequence | Real normal-key versus system-key messages and visible deletion/menu effects |
@@ -100,13 +100,19 @@ OS/view observations are not silently retired or assigned PASS by that deletion.
 
 `KeyboardManagerBoundaryTests` contains two nonparameterized integration cases:
 
-1. `EditorSaveReloadReachesRealHook`: Settings launch, real dialog recording and Save,
-   both-store readback, editor close/reopen, then actual paste in the owned foreground
-   fixture through the installed engine hook and ordinary input after release.
+1. `EditorSaveReloadReachesRealHook`: Settings launch, real source recording and mouse/
+   keyboard target picker construction, Save, both-store readback and editor close/reopen.
+   Real Settings disable must stop the engine and allow ordinary source input; enable
+   must start the engine and restore the same saved remap. Actual paste and ordinary
+   input after release then cross the installed hook. Release CI uses the existing
+   authenticated Settings IPC companion-signing path, not a settings-file fallback.
 2. `ScopedShortcutSurvivesActualForegroundChangeAndClosure`: real matching versus unrelated
    foreground processes, global fallback, release after a remapped task switch, and release/
-   subsequent routing after the owned target closes. Real token integrity and UIAccess
-   are observed; separately authorized elevated contexts are not inferred.
+   subsequent routing after the owned target closes. Global fallback is probed immediately
+   after actual Alt+Tab, without refocusing the destination. Each owned fixture's actual
+   HWND/PID/start/image identity and foreground token are checked, including the Calculator
+   foreground host. Engine and source-driver integrity/UIAccess are checked separately;
+   this is not Calculator action receipt or an elevated Terminal matrix.
 
 These are not a container for the old matrices. They do not cycle every modifier,
 validation input, query, action category or release order.
@@ -118,8 +124,11 @@ retaining two routine boundaries does not certify theme pixels, Feedback Hub, Ed
 hosting, different-user/elevated program launches, installed URL handlers or every new
 WinUI binding. An unexecuted qualification is unproved; moving it out of the routine
 checklist does not make it pass. The [qualification inventory](desktop-qualifications.md)
-counts **20 additional OS/view boundaries**, not another execution of the retired
-headless matrices. Report their unexecuted status alongside the two routine witnesses.
+counts **20 mixed outstanding qualification groups**. Several retain original routine UI
+assertions and newly refactored adapter wiring; they are not20 inherently irreducible OS
+boundaries. Moving them out of the routine inventory is not accepted equivalent coverage.
+Report their unexecuted status alongside the two routine witnesses and the historical
+audit in that document. Parser completeness proves ID accounting, not same-or-more coverage.
 Keep exact fixture ownership and applicable authorization.
 
 See the module [verification profile](../../../../.github/skills/powertoys-verification/references/modules/keyboard-manager.md)
