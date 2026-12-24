@@ -33,6 +33,77 @@ public class RunShellTests : CommandPaletteUnitTestBase
     private static readonly string ExampleExe = Path.Combine(Environment.SystemDirectory, "cmd.exe");
 
     [TestMethod]
+    [DataRow("Microsoft.IntelligentTerminal_8wekyb3d8bbwe", "wtai.exe", "IntelligentTerminal")]
+    [DataRow("Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe", "wt.exe", "TerminalPreview")]
+    [DataRow("Example.Host_123", "wezterm.exe", "package:Example.Host_123")]
+    public void SystemDefault_RequiresBothWindowsRegistrationsAndAnInstalledLauncher(string family, string file, string expected)
+    {
+        var console = new TerminalRegistration("Host_1", family, "Host") { ClassId = Guid.NewGuid() };
+        var terminal = console with { ClassId = Guid.NewGuid() };
+        var pair = TerminalRegistration.Pair([console], [terminal]);
+        var alias = Path.Combine(@"C:\local\Microsoft\WindowsApps", family, file);
+        var local = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == alias);
+        var registered = RunShellCatalog.FromRegistrations(pair, @"C:\local", path => path == alias);
+        var catalog = local.Merge(registered.RegisteredChoices());
+
+        var selected = catalog.FindSystemHost(console.ClassId, terminal.ClassId);
+        Assert.AreEqual(expected, selected.Id);
+        Assert.AreEqual(alias, selected.Executable);
+        Assert.AreEqual(TerminalHost.System, catalog.FindSystemHost(Guid.NewGuid(), terminal.ClassId).Kind);
+        Assert.AreEqual(TerminalHost.System, catalog.FindSystemHost(console.ClassId, Guid.NewGuid()).Kind);
+        Assert.AreEqual(TerminalHost.System, catalog.FindSystemHost(Guid.Empty, Guid.Empty).Kind);
+        Assert.AreEqual(TerminalHost.System, local.FindSystemHost(console.ClassId, terminal.ClassId).Kind);
+
+        var missing = RunShellCatalog.FromRegistrations(pair, @"C:\local", _ => false);
+        Assert.AreEqual(TerminalHost.System, missing.FindSystemHost(console.ClassId, terminal.ClassId).Kind);
+    }
+
+    [TestMethod]
+    public void SystemDefault_ResolvesAtLaunchAndLeavesDirectAndRunAsActionsAlone()
+    {
+        var current = new RunTerminal(TerminalHost.IntelligentTerminal, "wtai.exe");
+        var lookups = 0;
+        var settings = new RunSettings(RunShell.WindowsPowerShell, true, false, ResolveSystemHost: () =>
+        {
+            lookups++;
+            return current;
+        });
+        var launches = new List<ProcessStartInfo>();
+        var item = new RunCommandLineItem(TestCommand, new ParseCommandlineResult { FilePath = "tool.exe" }, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
+        {
+            Launch = launches.Add,
+        };
+
+        Assert.AreEqual(0, lookups);
+        Invoke(item.Command);
+        Assert.AreEqual("wtai.exe", launches.Single().FileName);
+        StringAssert.Contains(launches.Single().Arguments, "-EncodedCommand");
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Invoke(actions.First().Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+        Assert.AreEqual(1, lookups);
+        Assert.AreEqual("tool.exe", launches[1].FileName);
+        Assert.AreEqual("powershell.exe", launches[2].FileName);
+        Assert.AreEqual("RunAs", launches[2].Verb);
+        Assert.AreEqual("powershell.exe", launches[3].FileName);
+        Assert.AreEqual("RunAsUser", launches[3].Verb);
+
+        current = new RunTerminal(TerminalHost.TerminalPreview, "preview.exe");
+        Invoke(actions.Single(action => action.Title == Resources.run_with).Command);
+        Assert.AreEqual("preview.exe", launches.Last().FileName);
+        current = default;
+        Invoke(item.Command);
+        Assert.AreEqual("powershell.exe", launches.Last().FileName);
+        Assert.AreEqual(3, lookups);
+
+        item.UpdateSettings(settings with { Host = new RunTerminal(TerminalHost.ConsoleHost, "conhost.exe") });
+        Invoke(item.Command);
+        Assert.AreEqual("conhost.exe", launches.Last().FileName);
+        Assert.AreEqual(3, lookups);
+    }
+
+    [TestMethod]
     public void Discovery_UsesInstalledToolsAndNeverProbesRelativeOrUncDirectories()
     {
         var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

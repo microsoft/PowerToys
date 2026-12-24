@@ -34,6 +34,8 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
     internal IReadOnlyDictionary<string, string> NeedsTemplate { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    private IReadOnlyList<TerminalRegistration> Registrations { get; init; } = [];
+
     internal bool IsPartial { get; init; }
 
     internal static async Task<RunShellCatalog> DetectRegisteredAsync(CancellationToken cancellationToken)
@@ -235,7 +237,8 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         var windowsApps = Path.Combine(local, "Microsoft", "WindowsApps");
         var hosts = new List<RunTerminal> { default };
         var needsTemplate = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var registration in registered)
+        var registrations = registered.ToArray();
+        foreach (var registration in registrations)
         {
             var family = registration.FamilyName;
             var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase));
@@ -261,7 +264,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             }
         }
 
-        return new RunShellCatalog(Inbox, hosts) { NeedsTemplate = needsTemplate };
+        return new RunShellCatalog(Inbox, hosts) { NeedsTemplate = needsTemplate, Registrations = registrations };
     }
 
     internal RunShellCatalog LocalChoices()
@@ -271,7 +274,11 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
     internal RunShellCatalog RegisteredChoices()
     {
-        return new RunShellCatalog(Inbox, Hosts.Where(host => host.PackageFamily is not null).ToArray()) { NeedsTemplate = NeedsTemplate };
+        return new RunShellCatalog(Inbox, Hosts.Where(host => host.PackageFamily is not null).ToArray())
+        {
+            NeedsTemplate = NeedsTemplate,
+            Registrations = Registrations,
+        };
     }
 
     private bool CoversHost(string id)
@@ -290,8 +297,45 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         {
             NeedsTemplate = NeedsTemplate.Concat(other.NeedsTemplate.Where(entry => !CoversHost(entry.Key)))
                 .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase),
+            Registrations = Registrations.Concat(other.Registrations)
+                .DistinctBy(item => item.FamilyName, StringComparer.OrdinalIgnoreCase)
+                .ToArray(),
             IsPartial = IsPartial || other.IsPartial,
         };
+    }
+
+    internal RunTerminal ResolveSystemHost()
+    {
+        // Read the preference on invocation so a change in Windows Settings takes effect
+        // without restarting CmdPal. The executable must come from registered discovery.
+        const string startup = @"HKEY_CURRENT_USER\Console\%%Startup";
+        if (Registrations.Count == 0 ||
+            !Guid.TryParse(ReadRegistry(startup, "DelegationConsole"), out var console) ||
+            !Guid.TryParse(ReadRegistry(startup, "DelegationTerminal"), out var terminal))
+        {
+            return default;
+        }
+
+        var host = FindSystemHost(console, terminal);
+        return File.Exists(host.Executable) ? host : default;
+    }
+
+    internal RunTerminal FindSystemHost(Guid console, Guid terminal)
+    {
+        if (console == Guid.Empty || terminal == Guid.Empty)
+        {
+            return default;
+        }
+
+        var registration = Registrations.FirstOrDefault(item => item.ConsoleClassId == console && item.ClassId == terminal);
+        if (registration is null)
+        {
+            return default;
+        }
+
+        var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, registration.FamilyName, StringComparison.OrdinalIgnoreCase));
+        var id = legacy.Family is null ? RunTerminal.PackagePrefix + registration.FamilyName : legacy.Kind.ToString();
+        return Hosts.FirstOrDefault(host => string.Equals(host.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
     internal IEnumerable<RunTerminal> VisibleHosts(string? selectedId)

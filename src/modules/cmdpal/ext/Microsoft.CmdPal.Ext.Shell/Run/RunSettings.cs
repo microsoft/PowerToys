@@ -14,7 +14,8 @@ internal readonly record struct RunSettings(
     bool UseShellByDefault,
     bool LeaveShellOpen,
     RunTerminal Host = default,
-    IReadOnlyList<RunShell>? AvailableShells = null)
+    IReadOnlyList<RunShell>? AvailableShells = null,
+    Func<RunTerminal>? ResolveSystemHost = null)
 {
     internal RunShell Shell => SelectedShell ?? RunShell.CommandPrompt;
 

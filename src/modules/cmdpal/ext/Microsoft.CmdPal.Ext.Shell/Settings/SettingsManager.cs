@@ -215,7 +215,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         var shell = _shells.FirstOrDefault(item => item.Id == ShellCommandExecution);
         var host = _hosts.FirstOrDefault(item => item.Id == _terminalHost.Value);
         var choices = shell?.Executable.Length == 0 ? _shells.Where(item => item != shell).ToArray() : _shells;
-        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices);
+        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices, Installed.ResolveSystemHost);
     }
 
     internal void UpdateCatalog(RunShellCatalog catalog)

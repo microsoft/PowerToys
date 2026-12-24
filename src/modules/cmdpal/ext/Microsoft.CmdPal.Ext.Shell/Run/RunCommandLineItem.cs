@@ -180,7 +180,14 @@ internal sealed partial class RunCommandLineItem : FileItem
             else
             {
                 // A shell needs the original text to interpret built-ins, aliases and quoting.
-                var launch = RunShellLauncher.CreateStartInfo(shell, _settings.Host, _commandLine, _settings.LeaveShellOpen);
+                var settings = _settings;
+                var host = settings.Host;
+                if (host.Kind == TerminalHost.System && runAs == ShellRunAsType.None && settings.ResolveSystemHost is { } resolve)
+                {
+                    host = resolve();
+                }
+
+                var launch = RunShellLauncher.CreateStartInfo(shell, host, _commandLine, settings.LeaveShellOpen);
                 if (launch is null)
                 {
                     _telemetryService?.LogRunCommand(_source, runAs, false);

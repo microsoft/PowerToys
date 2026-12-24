@@ -9,6 +9,10 @@ namespace Microsoft.CmdPal.Ext.Run;
 
 internal sealed record TerminalRegistration(string FullName, string FamilyName, string DisplayName)
 {
+    internal Guid ClassId { get; init; }
+
+    internal Guid ConsoleClassId { get; init; }
+
     internal static async Task<(TerminalRegistration[] Registrations, bool IsPartial)> FindAsync(CancellationToken cancellationToken)
     {
         var consoles = ReadAsync("com.microsoft.windows.console.host", cancellationToken);
@@ -23,8 +27,12 @@ internal sealed record TerminalRegistration(string FullName, string FamilyName, 
     internal static TerminalRegistration[] Pair(IEnumerable<TerminalRegistration> consoles, IEnumerable<TerminalRegistration> terminals)
     {
         // Both halves of the Windows handoff contract must belong to the same installed package.
-        var packages = consoles.Select(item => item.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return terminals.Where(item => packages.Contains(item.FullName))
+        return terminals.Join(
+                consoles,
+                terminal => terminal.FullName,
+                console => console.FullName,
+                (terminal, console) => terminal with { ConsoleClassId = console.ClassId },
+                StringComparer.OrdinalIgnoreCase)
             .DistinctBy(item => item.FamilyName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
@@ -70,7 +78,7 @@ internal sealed record TerminalRegistration(string FullName, string FamilyName, 
         {
             var package = extension.Package;
             var identity = package.Id;
-            return new TerminalRegistration(identity.FullName, identity.FamilyName, package.DisplayName);
+            return new TerminalRegistration(identity.FullName, identity.FamilyName, package.DisplayName) { ClassId = id };
         }
 
         return null;
