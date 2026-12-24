@@ -5,6 +5,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
@@ -38,6 +39,120 @@ public sealed class WorkspaceEditorStorageTests
     {
         StrongReferenceMessenger.Default.UnregisterAll(this);
         _folder.Delete(recursive: true);
+    }
+
+    [TestMethod]
+    [DataRow(false, WindowPositionKind.Custom)]
+    [DataRow(true, WindowPositionKind.Custom)]
+    [DataRow(false, WindowPositionKind.Maximized)]
+    [DataRow(true, WindowPositionKind.Maximized)]
+    [DataRow(false, WindowPositionKind.Minimized)]
+    [DataRow(true, WindowPositionKind.Minimized)]
+    public void SaveOrBackThenReopenUsesOnlyCommittedDraftProperties(bool save, WindowPositionKind state)
+    {
+        var first = TestHelpers.CreateProject("Original", 123, 456, "Editor", "Other app", "Removed app");
+        var peer = TestHelpers.CreateProject("Untouched", 789, 0, "Peer app");
+        _io.SerializeWorkspaces([first, peer]);
+        byte[] before = File.ReadAllBytes(_path);
+        JsonNode peerBefore = JsonNode.Parse(before)["workspaces"][1].DeepClone();
+        using (var vm = CreateViewModel())
+        {
+            Project draft = null;
+            StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
+            vm.ReloadWorkspacesCommand.Execute(null);
+            vm.EditProject(vm.Workspaces.Single(project => project.Id == first.Id));
+            Assert.IsNotNull(draft);
+            draft.Name = "Renamed";
+            draft.MoveExistingWindows = true;
+            var app = draft.Applications[0];
+            app.CommandLineArguments = "--file \"owned fixture.txt\"";
+            app.IsElevated = true;
+            app.UpdatePositionX("177");
+            app.UpdatePositionY("-83");
+            app.UpdatePositionWidth("810");
+            app.UpdatePositionHeight("510");
+            app.PositionComboboxIndex = (int)state;
+            draft.Applications[1].PositionComboboxIndex = state switch
+            {
+                WindowPositionKind.Maximized => (int)WindowPositionKind.Minimized,
+                WindowPositionKind.Minimized => (int)WindowPositionKind.Maximized,
+                _ => (int)WindowPositionKind.Custom,
+            };
+            draft.Applications[2].IsIncluded = false;
+            Assert.IsTrue(vm.CanSaveDraft);
+
+            if (save)
+            {
+                vm.SaveOrAddProject(draft);
+            }
+            else
+            {
+                vm.SwitchToMainView();
+                CollectionAssert.AreEqual(before, File.ReadAllBytes(_path), "Back must not write unsaved properties.");
+            }
+
+            Assert.IsFalse(vm.CanSaveDraft, "Both actions must end the editing session.");
+            Assert.IsFalse(vm.SaveFailed);
+            Assert.IsFalse(vm.WorkspaceSaveConflict);
+            StrongReferenceMessenger.Default.UnregisterAll(this);
+        }
+
+        using var reopened = CreateViewModel();
+        reopened.ReloadWorkspacesCommand.Execute(null);
+        var project = reopened.Workspaces.Single(project => project.Id == first.Id);
+        Assert.AreEqual(save ? "Renamed" : "Original", project.Name);
+        Assert.AreEqual(123L, project.CreationTime);
+        Assert.AreEqual(456L, project.LastLaunchedTime);
+        Assert.AreEqual(save, project.MoveExistingWindows);
+        Assert.HasCount(save ? 2 : 3, project.Applications);
+        var persisted = project.Applications[0];
+        Assert.AreEqual(save ? "--file \"owned fixture.txt\"" : string.Empty, persisted.CommandLineArguments);
+        Assert.AreEqual(save, persisted.IsElevated);
+        Assert.AreEqual(save ? 177 : 0, persisted.Position.X);
+        Assert.AreEqual(save ? -83 : 0, persisted.Position.Y);
+        Assert.AreEqual(save ? 810 : 640, persisted.Position.Width);
+        Assert.AreEqual(save ? 510 : 480, persisted.Position.Height);
+        Assert.AreEqual(save ? (int)state : (int)WindowPositionKind.Custom, persisted.PositionComboboxIndex);
+        Assert.AreEqual(save && state == WindowPositionKind.Minimized, persisted.Minimized);
+        Assert.AreEqual(save && state == WindowPositionKind.Maximized, persisted.Maximized);
+        Assert.AreEqual(!save || state == WindowPositionKind.Custom, persisted.EditPositionEnabled);
+        Assert.IsTrue(project.CanBeSaved);
+        Assert.AreSame(project, persisted.Parent);
+        Assert.AreEqual(save && state == WindowPositionKind.Maximized, project.Applications[1].Minimized);
+        Assert.AreEqual(save && state == WindowPositionKind.Minimized, project.Applications[1].Maximized);
+        Assert.AreEqual(640, project.Applications[1].Position.Width);
+        Assert.AreEqual(480, project.Applications[1].Position.Height);
+        Assert.IsTrue(JsonNode.DeepEquals(peerBefore, JsonNode.Parse(File.ReadAllBytes(_path))["workspaces"][1]));
+    }
+
+    [TestMethod]
+    [DataRow(0, "Recent|Created|Alphabetical")]
+    [DataRow(1, "Created|Alphabetical|Recent")]
+    [DataRow(2, "Alphabetical|Created|Recent")]
+    public void SortSelectionRoundTripsThroughSettingsAndANewViewModel(int index, string expectedNames)
+    {
+        _io.SerializeWorkspaces(
+        [
+            TestHelpers.CreateProject("Created", 30, 20, "App"),
+            TestHelpers.CreateProject("Recent", 10, 30, "App"),
+            TestHelpers.CreateProject("Alphabetical", 20, 10, "App"),
+        ]);
+        string settingsPath = Path.Combine(_folder.FullName, "settings.json");
+        var settings = new WorkspacesSettings();
+        settings.Properties.SortBy = (WorkspacesProperties.SortByProperty)((index + 1) % 3);
+        using (var vm = new MainViewModel(_io, settings, value => File.WriteAllText(settingsPath, value.ToJsonString()), new NoShortcuts(), null, _ => { }, _ => { }))
+        {
+            vm.ReloadWorkspacesCommand.Execute(null);
+            vm.OrderByIndex = index;
+            Assert.AreEqual(expectedNames, string.Join("|", vm.WorkspacesView.Select(project => project.Name)));
+        }
+
+        Assert.AreEqual(index, JsonNode.Parse(File.ReadAllText(settingsPath))["properties"]["sortby"].GetValue<int>());
+        var reloaded = JsonSerializer.Deserialize<WorkspacesSettings>(File.ReadAllText(settingsPath));
+        using var reopened = new MainViewModel(_io, reloaded, _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
+        reopened.ReloadWorkspacesCommand.Execute(null);
+        Assert.AreEqual(index, reopened.OrderByIndex);
+        Assert.AreEqual(expectedNames, string.Join("|", reopened.WorkspacesView.Select(project => project.Name)));
     }
 
     [TestMethod]
@@ -105,9 +220,11 @@ public sealed class WorkspaceEditorStorageTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion(bool deleting)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion(bool deleting, bool lockDuringDiscard)
     {
         var first = TestHelpers.CreateProject("First", 0, 0, "App");
         _io.SerializeWorkspaces([first]);
@@ -121,6 +238,7 @@ public sealed class WorkspaceEditorStorageTests
         var external = JsonNode.Parse(File.ReadAllText(_path));
         external["workspaces"][0]["name"] = "External change";
         File.WriteAllText(_path, external.ToJsonString());
+        byte[] externalBytes = File.ReadAllBytes(_path);
         if (deleting)
         {
             vm.DeleteProjectById(draft.Id);
@@ -131,15 +249,36 @@ public sealed class WorkspaceEditorStorageTests
         }
 
         Assert.IsTrue(vm.WorkspaceSaveConflict);
+        Assert.IsFalse(vm.CanSaveDraft);
+        Assert.IsFalse(vm.CanDeleteDraft);
         Assert.IsFalse(vm.SaveFailed);
         Assert.AreSame(originalDraft, draft);
-        File.WriteAllText(_path, "{");
-        vm.DiscardAndReloadWorkspaceCommand.Execute(null);
+        CollectionAssert.AreEqual(externalBytes, File.ReadAllBytes(_path));
+        if (!lockDuringDiscard)
+        {
+            File.WriteAllText(_path, "{");
+        }
+
+        using (var locked = lockDuringDiscard ? File.Open(_path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            vm.DiscardAndReloadWorkspaceCommand.Execute(null);
+        }
+
         Assert.IsTrue(vm.WorkspaceReadFailed);
         Assert.IsTrue(vm.WorkspaceSaveConflict);
         Assert.AreSame(originalDraft, draft);
         Assert.AreEqual("Local draft", draft.Name);
         Assert.AreEqual("First", vm.Workspaces.Single().Name);
+        Assert.IsFalse(vm.CanSaveDraft);
+        Assert.IsFalse(vm.CanDeleteDraft);
+        if (lockDuringDiscard)
+        {
+            CollectionAssert.AreEqual(externalBytes, File.ReadAllBytes(_path));
+        }
+        else
+        {
+            Assert.AreEqual("{", File.ReadAllText(_path));
+        }
 
         File.WriteAllText(_path, external.ToJsonString());
         vm.ReloadWorkspacesCommand.Execute(null);
@@ -147,10 +286,16 @@ public sealed class WorkspaceEditorStorageTests
         Assert.IsTrue(vm.WorkspaceSaveConflict);
         Assert.AreSame(originalDraft, draft);
         Assert.AreEqual("First", vm.Workspaces.Single().Name);
+        Assert.IsFalse(vm.CanSaveDraft);
+        Assert.IsFalse(vm.CanDeleteDraft);
+        CollectionAssert.AreEqual(externalBytes, File.ReadAllBytes(_path));
         vm.DiscardAndReloadWorkspaceCommand.Execute(null);
         Assert.IsFalse(vm.WorkspaceSaveConflict);
         Assert.AreNotSame(originalDraft, draft);
         Assert.AreEqual("External change", draft.Name);
+        Assert.IsTrue(vm.CanSaveDraft);
+        Assert.IsTrue(vm.CanDeleteDraft);
+        CollectionAssert.AreEqual(externalBytes, File.ReadAllBytes(_path));
         draft.Name = "Saved after reload";
         vm.SaveOrAddProject(draft);
         Assert.IsFalse(vm.SaveFailed);

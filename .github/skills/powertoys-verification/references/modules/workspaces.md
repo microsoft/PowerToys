@@ -13,6 +13,7 @@
 | CLI | `PowerToys.WorkspacesCLI.exe` (`list`, `launch`) |
 | Default hotkey | <kbd>Win</kbd> + <kbd>Ctrl</kbd> + <kbd>Backtick (&#96;)</kbd> · `properties.hotkey.value` |
 | Named Events | `Workspaces.LaunchEditor` · `Workspaces.Hotkey` |
+| Lifecycle | `OnDemand` editor/capture/launcher processes, activated by the runner |
 | Last verified | `0.103.3431.0` · 2026-12-11 |
 
 **Assertion inventory**: loaded directly from this module's [release checklist](../release-checklist/workspaces.md) via `Import-PtAssertionInventory`; do not regroup assertions per run.
@@ -160,6 +161,77 @@ Editor and Launcher HWNDs.
 
 ## How to observe the results
 
+### Layered coverage and assertion migration
+
+Use the smallest trustworthy layer, then observe the remaining desktop boundary.
+`E` below means `WorkspacesEditor.UnitTests`, `L` means `WorkspacesLauncherUI.UnitTests`,
+`N` means `WorkspacesLib.UnitTests`, and `C` means `WorkspacesCsharpLibrary.UnitTests`,
+all under `src/modules/Workspaces/`. Test names are exact methods, not claims that a
+test has run. The checklist's four migrated persistence assertions remain lower-layer
+obligations; the other 61 assertions remain live obligations.
+
+| Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
+|---|---|---|---|---|
+| WS01.settings-entry; WS02.quick-access | Editor entry | Settings > Workspaces > `WorkspacesLaunchEditorButtonControl`; runner Quick Access HWND > actual Workspaces button > Editor HWND | — | Exactly one editor and the same existing editor respectively. Named Events bypass these entry routes. |
+| WS03.default-binding; WS04.new-binding; WS04.old-binding | Physical shortcut registration | Settings > activation shortcut; actual chord > editor HWND | — | Default/new chord opens; replaced chord does not. A signaled event is not binding proof. |
+| WS05.disabled-settings; WS05.disabled-chord; WS05.disabled-quick-access; WS05.reenabled | Enable/disable lifecycle | Settings > Workspaces switch/launch action; Quick Access; real chord | — | All three paths gate and recover; requires runner/Settings IPC and real desktop input. |
+| WS07.capture-time; WS07.geometry; WS07.states; WS07.saved-card | Capture/save smoke, first half | Snapshot Creator > `SnapshotButton`; Editor > `CapturedAppList`, row-local geometry/state, `WorkspacePreviewImage`, `SaveButton`; list > `WorkspaceItem` | E: `WorkspaceEditSessionTests.LaunchAndEditUsesCurrentApplicationIdsAndArguments` covers draft/capture identity handoff only | Native enumeration includes the late fixture once, geometry/states match actual owned windows, preview/icons render, Save returns to one correct card. A fake capture is not enumeration proof. |
+| WS08.nonelevated-capture; WS08.elevated-capture | Elevated capture visibility | Actual fixture token integrity and capture app list | — | Run both authorized integrity levels; a stored elevated flag alone is insufficient. |
+| WS09.cancel-capture | Capture cancellation | Snapshot Creator > `CancelButton` > list; exact file bytes | E: `WorkspaceEditSessionTests.CancelSnapshot_ClosesSnapshotWindowBeforeRestoringMainWindowAndAllowsReentry`; `CancelledOrFailedNewCaptureRefreshesDeferredOverview` | Headless tests cover ordering/state cleanup. Real capture surfaces must close and storage remain unchanged. |
+| WS10.mixed-dpi-overlays | Capture border scaling | Each actual monitor's physical bounds versus overlay HWND bounds/pixels | — | Two displays with different DPI; a synthetic monitor model cannot prove overlay alignment. |
+| WS11.name-search; WS11.app-search; WS11.clear-search | Search suggestions, not in-place card filtering | Editor > `AppTitleBar` > `SearchBox` > `TextBox`; PopupHost > `SuggestionsPopup` > `SuggestionsList`; submit > editing page | E: `EditorViewModelSearchAndFilterTests.SearchWorkspaces_SuggestionsMatchOnceInNameOrderWithoutChangingCards`; `SearchWorkspaces_EmptyOrWhitespaceQuery_ReturnsEmpty`; `SearchWorkspaces_NullAppNameOrNullApplications_DoesNotThrowAndMatchesByOtherFields` | Tests prove case-insensitive name/app substring matching, unique alphabetical suggestions, no-match/empty and no card mutation. Live still proves popup population, submit-to-edit and dismissal; old `SearchTerm` card-filter tests alone are not replacements. |
+| WS12.sort-launch; WS12.sort-created; WS12.sort-name; WS12.sort-reopen | Sorting and selected-mode persistence | Editor > `WorkspaceSortComboBox` > menu choices; list cards; module JSON `properties.sortby` | E: `EditorViewModelSortTests.Sort_ByLastViewed_ReturnsMostRecentFirst`, `Sort_ByCreated_ReturnsNewestFirst`, `Sort_ByName_ReturnsAlphabeticalOrder`; `WorkspaceEditorStorageTests.SortSelectionRoundTripsThroughSettingsAndANewViewModel` (all three rows) | Algorithms and serialized choice/new-view-model order are headless. Keep the actual menu selection and process-reopen binding check live; the test's settings callback is an isolated file sink, not the production settings path or a real editor restart. |
+| WS13.remove-ui; WS13.remove-data | Delete only the selected workspace | Editor > `DeleteWorkspaceButton` > Are you sure? > `PrimaryButton`; saved record IDs | C: `WorkspaceWriteTests.StaleUpdatesAndDeletesNeverOverwriteAnotherEditorsChanges` | Real confirmation/navigation and exact record removal remain required; conflict protection does not by itself prove the dialog. |
+| WS15.card-edit (scenario WS14) | Card navigation | Editor > `WorkspacesItemsControl` > target `WorkspaceItem` body, not Launch | — | Correct workspace name and apps on the editing page; retain the historical assertion ID. |
+| WS16.resizing; WS16.scrolling | List layout | Editor bounds > cards, Launch actions and scroll viewport | — | Observe wide/narrow rendered layouts with enough cards to scroll. XAML shape alone is not clipping proof. |
+| WS17.remove-app; WS18.add-back | Inclusion/restore | Editor > target app > `ToggleApplicationInclusionButton`; monitor group and preview | E: `ApplicationModelTests.SwitchDeletion_DoubleToggle_ReturnsToOriginal`; `WorkspaceDraftModelRegressionTests.Recapture_AlreadyExcludedWindowStaysOutOfTheSavedWorkspace` | Model inclusion is headless; visible preview, original grouping/property restoration and unchanged peer still require live observation. |
+| WS19.minimized; WS19.maximized; WS19.reopen (migrated) | Window state and hidden dimensions | Editor > target row > `WindowPositionComboBox`, position fields, preview; stored flags | E: `WorkspaceDraftModelRegressionTests.CanBeSaved_AllowsHiddenNonPositiveDimensionsWhenMaximizedOrMinimized`, `CanBeSaved_StorageLoadedMaximizedAndMinimizedZeroPositionAppsAreValidUnlessMonitorMissing`, `MainViewModel_CanSaveDraftAndCanLaunchAndEditTrackHiddenZeroPositionToggle`; `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties` | Existing tests already cover Custom invalid dimensions versus hidden max/min dimensions and validity notifications; do not duplicate them. Six file-roundtrip rows cover Save/Back and all three states, including simultaneous min/max apps. Live retains actual fields and rendered preview. |
+| WS20.admin-on; WS20.admin-off | Real elevation/arrangement | Editor > `LaunchAsAdminCheckBox`; actual process token and HWND placement | — | UAC-approved elevated launch and later non-elevated launch both require an authorized desktop; JSON booleans are not token evidence. |
+| WS21.arguments-saved (migrated); WS21.arguments-applied | Win32 arguments | Editor > row > `CommandLineTextBox` > Save; actual process and unique owned target file/folder | E: `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties` | Quoted-argument persistence/discard is headless. The real application must receive/apply the target argument live. CLI parser success is not application activation. |
+| WS22.preview; WS22.reopen (migrated); WS22.launch-rectangle | Custom geometry, capture/save smoke second half | Editor > row-local Left/Top/Width/Height > preview > Save > card Launch; saved DIP values versus observed HWND rectangle/DPI | E: `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties` | File test proves non-zero/negative coordinate roundtrip, not pixels or real placement. Continue WS07's same saved capture through launch, record frame tolerance and monitor identity, and measure actual windows. |
+| WS23.save (migrated); WS24.cancel-edit | Commit versus discard | Editor > `SaveButton` or `AppTitleBar` > `PART_BackButton`; reloaded file | E: `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties`; `ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion` | Save persists rename/properties/history and preserves peer; Back writes no bytes, for all states. WS07 retains Save-to-list; WS24 retains actual Back-to-list/reopen wiring. Conflict read retry must not silently discard a draft. |
+| Draft/conflict desktop methods (no original checklist ID) | Failed load/save and explicit reload | Editor > `ReloadWorkspacesAction`, `DiscardAndReloadWorkspaceAction`, Save/Delete affordances | E: `WorkspaceEditorStorageTests.FailedInitialAndSubsequentLoadsCanBeRetriedWithoutAnEmptyWorkspaceMessage`, `ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion` (save/delete × malformed/exclusively locked file), `DiscardAfterExternalDeletionReturnsToTheUpdatedOverview`, `DiscardAfterAnAddCollisionLoadsTheExistingWorkspace`; `WorkspaceEditSessionTests.FailedSaveAddAndDeleteRetainTheDraftAndCanBeRetried` | Reuse the full conflict/retry chain, including bytes, retained draft and disabled Save/Delete. Keep enabled `StartupReadFailureCanBeRetriedWithoutChangingTheWorkspaceFile` and `ConflictingSaveKeepsTheDraftUntilAnExplicitReloadSucceeds` desktop tests for actual recovery controls. |
+| WS26.create-shortcut; WS23.rename-shortcut; WS26.invoke-shortcut; WS26.delete-shortcut | Shell shortcut lifecycle | Editor > `CreateShortcutCheckBox`, `EditNameTextBox` > Save; actual `.lnk`, card, Shell activation | E: `WorkspaceShortcutRegressionTests.Rename_PreservesShortcutOwnedBySameNameWorkspace` protects ownership, not the whole lifecycle | Create, rename/remove obsolete name, Shell launch/placement and external-delete checkbox readback remain live together under WS26. |
+| WS27.recapture; WS27.edit-layout | Launch/edit/recapture | Editor > `LaunchEditButton` > actual launcher completion > Snapshot Creator > Capture > draft/Revert; scroll viewport | E: `WorkspaceEditSessionTests.LaunchAndEditUsesCurrentApplicationIdsAndArguments`, `EditsDuringCaptureSurviveAcceptanceAndRevert`, `UnsuccessfulLaunchDoesNotEnterCaptureMode` | Headless identity/retained-edit/outcome tests do not prove real launch/capture enumeration or rendered layout. |
+| WS28.reuse-on; WS28.reuse-off | Existing-window smoke | Editor > `MoveExistingWindowsCheckBox` > Save > Launch; exact fixture PID/HWND set and before/after bounds | N: `CliContractTests.FinalArrangerResultRetainsLaunchedAndExistingOutcomes` proves result decoding only | Start at measured wrong coordinates. Enabled: exact original PID/HWND moves, no replacement. Disabled: original stays; distinguish newly launched instances. Keep `MoveExistingWindowsReusesTheOriginalProcessAndWindow` and enabled `LauncherMovesOwnedExistingWindowsWithoutCreatingProcessesOrWindows`; neither a count-only check nor a result enum proves reuse. |
+| WS29.unpacked; WS29.packaged | Actual app identities and placement | Same saved WS07 capture > card Launch; actual executable/package identity, PID/HWND count, state and monitor | — | Close only owned captured fixtures, launch that saved capture, verify each identity once and actual placement. Seeded JSON launch tests alone do not link capture to relaunch. |
+| WS30.launcher-rows; WS30.launcher-states | Per-app outcomes | Launcher StatusWindow > app group > `LaunchProgress_<App>` / `LaunchState_<App>` | L: `UserWorkflowIntegrationTests.UserLaunchesWorkspace_ThreeApps_AllProgressFromWaitingToSuccess`, `UserLaunchesWorkspace_OneAppMissing_FailedShowsRedOthersShowGreen`, `UserCancelsLaunch_MidProgress_PartialAppsShowCanceledState`; N: `CliContractTests.AggregateResultDistinguishesLaunchProgressFromNoProgress`, `TerminalFailureIsNotSuccessfulArrangement`, `RecaptureRequiresAConfirmedLaunchOrPlacement` | IPC/model mapping and aggregate status/exit codes are headless. Live proves native outcomes reach every rendered row; terminal failure/closed status window does not mean placement succeeded. |
+| WS31.cancel-launch; WS32.dismiss-launch | Cancel versus dismiss | Launcher > `CancelButton` / `DismissButton`; exact owned process starts after action | — | Cancel stops pending work but preserves started apps; Dismiss only closes UI and work continues. Mock IPC/status tests cannot replace the process boundary. |
+| WS33.pwa-profile | Non-default browser profile | Actual PWA executable/identity/profile after capture/relaunch | N: `PwaHelperTests.ChromeQualifiedAndDefaultWindowsResolveTheirOwnInstallations` covers fixture path resolution only | Keep actual non-default-profile PWA activation live; a preserved ID or resolved path is not a launched profile. |
+| WS34.packaged-admin; WS35.packaged-arguments | Packaged activation variants | Actual package identity/token and observable argument result | — | Targeted elevation-capable and argument-capable packages; require trusted fixture deployment and real OS activation. |
+| WS36.monitor-added; WS37.monitor-removed | Display topology changes | Actual physical display topology and measured window rectangles | — | Two displays/hotplug; monitor-model serialization and missing-monitor validation do not prove on-screen recovery. |
+| WS40.light; WS40.dark; WS40.high-contrast | Theme/rendering | Editor and Launcher HWNDs under each Windows theme | — | Pixels/readability/backdrop require real rendered surfaces; model/XAML tests are not visual sign-off. |
+
+Build each project first with `tools\build\build.ps1 -Platform x64 -Configuration Debug -Path
+src\modules\Workspaces\<project>` (restore missing assets with the same script plus
+`/t:Restore /p:RestorePackagesConfig=true`). Run the actual produced runners:
+
+```powershell
+# From the repository root, after successful builds; each command runs the full indicated suite.
+& .\x64\Debug\tests\WorkspacesEditor.Tests\PowerToys.WorkspacesEditor.Tests.exe --report-trx --results-directory <owned-results>
+& .\x64\Debug\tests\WorkspacesLauncherUI.Tests\PowerToys.WorkspacesLauncherUI.Tests.exe --report-trx --results-directory <owned-results>
+& .\x64\Debug\tests\WorkspacesCsharpLibrary.UnitTests\WorkspacesCsharpLibrary.UnitTests.exe --report-trx --results-directory <owned-results>
+& '<VS>\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe' .\x64\Debug\tests\Workspaces\Workspaces.Lib.UnitTests.dll /Platform:x64 /Logger:trx /ResultsDirectory:<owned-results>
+```
+
+The managed projects are Microsoft.Testing.Platform executables; the native project is a
+VSTest DLL. Do not substitute `dotnet test`. Leave `WorkspacesCliLiveTests` off for the native
+headless run: its opt-in runtime/worker/handoff cases include real desktop operations.
+The default native result/argument tests above do not open and arrange Windows applications.
+
+**Desktop execution policy.** Keep two connected smoke workflows: capture/save/relaunch
+(WS07 → WS22 → WS29) and exact PID/HWND reuse (WS28). This is not a two-test replacement
+for all release coverage. Settings/Quick Access/hotkeys, focus, recovery UI, preview,
+Shell activation, cancel/dismiss, packaged/PWA, UAC, theme and topology checks remain
+enabled until their whole claims have an executed equivalent. In the existing UI suite,
+`CaptureIncludesPackagedUnpackagedAndMinimizedWindows` saves a real capture but does not
+relaunch it; `LaunchFromEditorRestoresWindowPlacement` launches seeded data. Neither alone
+proves the connected capture/save/relaunch workflow. Several legacy editing/capture methods
+are ignored pending WinUI migration; they are not passing coverage or a newly achieved
+suite reduction. Do not add ignores or change CI selection when a desktop is unavailable.
+Run live witnesses only in an owned isolated VM or an explicitly approved isolated session;
+report blocked matrix/hardware prerequisites without using the shared user's desktop.
+
 - Reading a changed input confirms the current draft, not persistence or launch behavior.
   Use Save and reopen for persistence checks; launch and observe the application when the
   checklist requires a startup effect.
@@ -169,7 +241,7 @@ Editor and Launcher HWNDs.
   and an immediate reopen can race the single-instance check.
 - `SearchBox` (`AutoSuggestBox`) matches workspace names or contained application names into
   `PopupHost` > `AutomationId=SuggestionsList` when driven via `winapp ui set-value TextBox`.
-  Sorting is saved separately in Workspaces settings (`properties.sort-by`); restore the
+  Sorting is saved separately in Workspaces settings (`properties.sortby`); restore the
   original sort choice as well as edited workspace data.
 - Persisted values are read from `workspaces.json` (key names: `application`, `minimized`,
   `maximized`, `monitor`, DIP `position`); always restore the original file or delete only

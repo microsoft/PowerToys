@@ -30,7 +30,30 @@ Each item is annotated with an admin-requirement tag:
 
 - See the [module profile](../modules/workspaces.md) for operating guidance.
 
-## Workspaces (34 items)
+### Lower-layer witnesses
+
+Run the existing Workspaces editor, launcher UI, native library and C# library test projects
+before the desktop checklist. The profile's coverage table names their exact tests and runner
+commands. The following stable assertion IDs move out of the manual inventory; their data
+claims are covered by `WorkspaceEditorStorageTests.SaveOrBackThenReopenUsesOnlyCommittedDraftProperties`
+in `WorkspacesEditor.UnitTests`, using real disposable files and a fresh view model:
+
+| Migrated assertion ID | Required lower-layer proof | Retained desktop boundary |
+|---|---|---|
+| `WS19.reopen` | Save/reload preserves minimized and maximized flags together; Back preserves both original states. | `WS19.minimized`, `WS19.maximized`: actual field visibility and rendered preview. |
+| `WS21.arguments-saved` | Quoted arguments survive Save/reload; Back leaves original bytes unchanged. | `WS21.arguments-applied`: the real process receives the arguments and opens the target. |
+| `WS22.reopen` | Non-zero Left/Top/Width/Height (including negative Top) survive Save/reload for Custom, Maximized and Minimized. | `WS22.preview`, `WS22.launch-rectangle`: rendered preview and measured HWND bounds. |
+| `WS23.save` | Rename and app-property changes commit together; history, parent links and the other workspace are preserved; Back does not write. | `WS07.saved-card`: Save returns to the list; `WS23.rename-shortcut` under WS26: renamed card/shortcut and obsolete-name removal. |
+
+These are test obligations, not a record of execution. A passing model/file test is not a
+desktop PASS. Keep every remaining live assertion enabled when the desktop is unavailable.
+Use two connected smoke workflows without treating them as full release sign-off:
+**capture/save/relaunch** (WS07 → WS22 → WS29 using the same owned capture) and
+**existing-window reuse** (WS28). The other scenarios below remain required for their distinct
+entry, UI, Shell, package, elevation and display boundaries; they are not unexecuted
+“on-demand coverage.”
+
+## Workspaces (33 items)
 
 ### Settings and entry points
 
@@ -66,6 +89,12 @@ Each item is annotated with an admin-requirement tag:
   - **WS07.geometry**: Both restored apps expose matching recorded non-zero Left, Top, Width and Height.
   - **WS07.states**: The packaged maximized app, minimized app and preview reflect their captured states.
   - **WS07.saved-card**: Save a unique name: exactly one matching card appears with the correct app count and all icons/previews.
+
+  Retain this same saved workspace for WS22 and WS29. Before launching, exclude every
+  non-fixture entry through the editor, using independently tracked owned PID/HWND/title
+  identities; do not identify an instance by executable path alone. Close only the tracked
+  fixtures, then relaunch the saved capture and measure the resulting windows. Stored
+  rectangles alone do not prove placement.
 
 - [ ] **Elevated application capture** [ID: WS08] [ADMIN: YES]
   With an elevated fixture app open, capture once with PowerToys non-elevated and once with PowerToys elevated. Confirm the elevated app is omitted from the non-elevated capture, but appears in the elevated capture with **Launch as administrator** checked.
@@ -113,10 +142,9 @@ Each item is annotated with an admin-requirement tag:
   - **WS18.add-back**: Add back restores the removed app's original monitor group, preview position and saved launch properties.
 
 - [ ] **Minimized and maximized state** [ID: WS19] [ADMIN: NO]
-  Set one restored app to **Minimized** and another to **Maximized**. Confirm their position fields and preview states update appropriately; save, reopen, and confirm both values persist.
+  Set one restored app to **Minimized** and another to **Maximized**. Confirm their position fields and rendered preview states update appropriately. Save/reload of the flags is covered by the lower-layer witness.
   - **WS19.minimized**: Set a restored app to Minimized: position fields and preview update appropriately.
   - **WS19.maximized**: Set another restored app to Maximized: position fields and preview update appropriately.
-  - **WS19.reopen**: Save and reopen: both states persist.
 
 - [ ] **Launch as administrator** [ID: WS20] [ADMIN: YES]
   For an admin-capable Win32 app, toggle **Launch as administrator**, save, launch the workspace, approve UAC, and confirm the process is elevated and arranged. Turn the option off, relaunch, and confirm the process is non-elevated and arranged.
@@ -124,28 +152,22 @@ Each item is annotated with an admin-requirement tag:
   - **WS20.admin-off**: Turn it off, save and relaunch: process is non-elevated and arranged.
 
 - [ ] **Win32 command-line arguments** [ID: WS21] [ADMIN: NO]
-  Configure a Win32 app with command-line arguments that open a unique temp file or folder. Save and reopen the workspace to confirm the arguments persist, then launch and confirm the correct process receives them and opens the requested target.
-  - **WS21.arguments-saved**: Win32 command-line arguments targeting a unique file/folder persist after saving and reopening.
+  Configure a Win32 app with command-line arguments that open a unique owned temp file or folder. Save, then launch and confirm the correct process receives them and opens the requested target. Argument persistence is covered by the lower-layer witness.
   - **WS21.arguments-applied**: Workspace launch passes those arguments to the correct process and opens that target.
 
 - [ ] **Custom geometry and launch** [ID: WS22] [ADMIN: NO]
-  Set an app to **Custom** with known non-zero **Left**, **Top**, **Width**, and **Height** values. Confirm the preview updates immediately; save, close and reopen the editor, and confirm the values did not deserialize as `0,0`. Launch and confirm the real window rectangle matches within normal frame tolerance.
+  Using an owned app from WS07's saved capture, set **Custom** with known non-zero **Left**, **Top**, **Width**, and **Height** values. Confirm the preview updates immediately; save and launch that workspace, and confirm the real window rectangle matches within recorded normal frame tolerance. Geometry deserialization is covered by the lower-layer witness.
   - **WS22.preview**: Known non-zero Custom Left, Top, Width and Height update the preview immediately.
-  - **WS22.reopen**: Save, close and reopen: the custom values persist, not 0,0.
   - **WS22.launch-rectangle**: The launched real window matches the saved rectangle within recorded normal frame tolerance.
-
-- [ ] **Save renamed workspace and properties** [ID: WS23] [ADMIN: NO]
-  Rename a workspace to a unique name and change an app property, then click **Save**. Confirm the editor returns to the list, reopening shows both saved values, the card and existing desktop shortcut use the new name, and the obsolete shortcut name is removed.
-  - **WS23.save**: Save a unique rename and app-property change: return to the list, then reopen and verify both values.
-  - **WS23.rename-shortcut**: The card and existing desktop shortcut use the new name; the obsolete shortcut name is removed.
 
 - [ ] **Discard edits via Back button** [ID: WS24] [ADMIN: NO]
   Change the name or an app property and click the title-bar **Back** button. Confirm the editor returns to the workspace list and reopening the workspace shows the original value.
   - **WS24.cancel-edit**: Change a name/app property and click the title-bar Back button: return to the list and reopen with the original value.
 
 - [ ] **Desktop shortcut lifecycle** [ID: WS26] [ADMIN: NO]
-  Check **Create desktop shortcut**, save, and confirm `<workspace name>.lnk` appears and the checkbox is checked after reopening. Close the fixture apps, invoke the shortcut, and confirm it launches the same app set and placement as the editor's **Launch** button. Delete the shortcut, reopen again, and confirm the checkbox is unchecked.
+  Check **Create desktop shortcut**, save, and confirm `<workspace name>.lnk` appears and the checkbox is checked after reopening. Rename the workspace to a unique name, save, and confirm the card and existing shortcut use the new name while the obsolete shortcut name is removed. Close the fixture apps, invoke the renamed shortcut, and confirm it launches the same app set and placement as the editor's **Launch** button. Delete the shortcut, reopen again, and confirm the checkbox is unchecked.
   - **WS26.create-shortcut**: Check Create desktop shortcut and save: the named .lnk appears and the reopened checkbox is checked.
+  - **WS23.rename-shortcut**: The card and existing desktop shortcut use the new name; the obsolete shortcut name is removed.
   - **WS26.invoke-shortcut**: With fixture apps closed, invoking .lnk launches the same app set and placement as editor Launch.
   - **WS26.delete-shortcut**: Delete the test shortcut and reopen: the checkbox is unchecked.
 
@@ -155,7 +177,7 @@ Each item is annotated with an admin-requirement tag:
   - **WS27.edit-layout**: Wide/narrow editing views keep Save, title-bar Back, preview, project properties and expanded app controls reachable without horizontal clipping.
 
 - [ ] **Move existing windows** [ID: WS28] [ADMIN: NO]
-  Toggle **Move existing windows**, save, leave a matching app open at the wrong coordinates, and launch. Confirm the existing window moves to the saved rectangle when enabled and remains in place when disabled.
+  Record the matching fixture's exact PID and HWND and measured starting rectangle, distinct from the target. Toggle **Move existing windows**, save, leave that fixture open at the wrong coordinates, and launch. When enabled, verify that exact PID/HWND moves to the saved rectangle and no replacement process/window is created. When disabled, verify that same original PID/HWND remains at its starting rectangle; track and clean up any separately launched instance independently.
   - **WS28.reuse-on**: Save Move existing windows enabled, leave a matching app at wrong coordinates, launch: that exact window moves to the saved rectangle.
   - **WS28.reuse-off**: Save Move existing windows disabled, leave a matching app at wrong coordinates, launch: that exact window remains in place.
 
