@@ -994,8 +994,8 @@ public class LightSwitch
     [DataRow("Off", 420, 420, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime)]
     [DataRow("Off", -61, 1185, LightSwitchProperties.DefaultLightTime, 1185)]
     [DataRow("FollowNightLight", 450, 1440, 450, LightSwitchProperties.DefaultDarkTime)]
-    [DataRow("Off", -61, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime)]
-    [DataRow("Off", LightSwitchProperties.DefaultDarkTime, 1440, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime)]
+    [DataRow("Off", -61, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    [DataRow("Off", LightSwitchProperties.DefaultDarkTime, 1440, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
     [DataRow("Off", 360, 1080, 360, 1080)]
     public void EnteringFixedHoursFromNonSolarModeResolvesLegacyTimesSafely(
         string initialMode,
@@ -1029,6 +1029,41 @@ public class LightSwitch
         Assert.AreEqual(TimeSpan.FromMinutes(expectedDarkMinutes), viewModel.DarkTimeTimeSpan);
         Assert.IsNull(viewModel.SunriseTimeSpan);
         Assert.IsNull(viewModel.SunsetTimeSpan);
+        AssertCompleteSavedSettings(viewModel, messages);
+    }
+
+    [TestMethod]
+    [DataRow(-1, 1185, LightSwitchProperties.DefaultLightTime, 1185)]
+    [DataRow(450, 1440, 450, LightSwitchProperties.DefaultDarkTime)]
+    [DataRow(-1, LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    [DataRow(LightSwitchProperties.DefaultDarkTime, 1440, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    public void EnteringFixedHoursWithOutOfRangeStoredFixedTimeFallsBackWithoutAdoptingSolarCache(
+        int storedFixedLight,
+        int storedFixedDark,
+        int expectedLightMinutes,
+        int expectedDarkMinutes)
+    {
+        var settings = new LightSwitchSettings();
+        settings.Properties.ScheduleMode.Value = "Off";
+        settings.Properties.LightTime.Value = 367;
+        settings.Properties.DarkTime.Value = 1105;
+        settings.Properties.FixedLightTime = new IntProperty(storedFixedLight);
+        settings.Properties.FixedDarkTime = new IntProperty(storedFixedDark);
+        var messages = new List<string>();
+        using var viewModel = CreateViewModel(settings, message =>
+        {
+            messages.Add(message);
+            return 0;
+        });
+        viewModel.RefreshModuleSettings();
+
+        viewModel.ScheduleMode = "FixedHours";
+
+        Assert.AreEqual("FixedHours", viewModel.ScheduleMode);
+        Assert.AreEqual(expectedLightMinutes, viewModel.LightTime);
+        Assert.AreEqual(expectedDarkMinutes, viewModel.DarkTime);
+        Assert.AreEqual(expectedLightMinutes, settings.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(expectedDarkMinutes, settings.Properties.FixedDarkTime?.Value);
         AssertCompleteSavedSettings(viewModel, messages);
     }
 

@@ -42,7 +42,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 resolvedLight = storedFixedLight!.Value;
             }
-            else if (allowLegacyFallback && IsValidScheduleMinutes(currentLight))
+            else if (!storedFixedLight.HasValue && allowLegacyFallback && IsValidScheduleMinutes(currentLight))
             {
                 resolvedLight = currentLight;
             }
@@ -58,7 +58,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 resolvedDark = storedFixedDark!.Value;
             }
-            else if (allowLegacyFallback && IsValidScheduleMinutes(currentDark))
+            else if (!storedFixedDark.HasValue && allowLegacyFallback && IsValidScheduleMinutes(currentDark))
             {
                 resolvedDark = currentDark;
             }
@@ -68,9 +68,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 darkUsedDefault = true;
             }
 
-            if ((lightUsedDefault || darkUsedDefault) && resolvedLight == resolvedDark)
+            if (lightUsedDefault && resolvedLight == resolvedDark)
             {
-                return (LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime);
+                resolvedLight = LightSwitchProperties.DefaultDarkTime;
+            }
+            else if (darkUsedDefault && resolvedLight == resolvedDark)
+            {
+                resolvedDark = LightSwitchProperties.DefaultLightTime;
             }
 
             return (resolvedLight, resolvedDark);
@@ -135,6 +139,20 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     properties.FixedLightTime?.Value,
                     properties.FixedDarkTime?.Value);
                 SetFixedTimes(properties, fixedLight, fixedDark);
+            }
+        }
+
+        public static void ValidateCommandLineSetting(string propertyName, object? propertyValue)
+        {
+            if (propertyName is nameof(LightSwitchProperties.FixedLightTime) or nameof(LightSwitchProperties.FixedDarkTime))
+            {
+                if (propertyValue is not IntProperty intProperty || !IsValidScheduleMinutes(intProperty.Value))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        propertyName,
+                        propertyValue is IntProperty invalidInt ? invalidInt.Value : propertyValue,
+                        $"Property '{propertyName}' must be between 0 and 1439 minutes.");
+                }
             }
         }
 

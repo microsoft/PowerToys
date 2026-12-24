@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.Globalization;
 using System.IO.Abstractions.TestingHelpers;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -169,6 +171,62 @@ public class LightSwitchSettingsCommandLineTests
         var defaulted = ReadSaved();
         Assert.AreEqual(LightSwitchProperties.DefaultLightTime, defaulted.Properties.LightTime.Value);
         Assert.AreEqual(LightSwitchProperties.DefaultDarkTime, defaulted.Properties.DarkTime.Value);
+    }
+
+    [TestMethod]
+    [DataRow("LightSwitch.DarkTime", LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    [DataRow("LightSwitch.LightTime", LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    public void LegacySolarConfigPreservesExplicitManualBoundaryWhenMissingBoundaryFallbackCollides(
+        string settingName,
+        int explicitMinutes,
+        int expectedLightMinutes,
+        int expectedDarkMinutes)
+    {
+        var legacySun = new LightSwitchSettings();
+        legacySun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        legacySun.Properties.LightTime.Value = 367;
+        legacySun.Properties.DarkTime.Value = 1105;
+        Seed(legacySun);
+
+        SetSettingCommandLineCommand.Execute(settingName, explicitMinutes.ToString(CultureInfo.InvariantCulture), _settingsUtils);
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+
+        var enabled = ReadSaved();
+        Assert.AreEqual("FixedHours", enabled.Properties.ScheduleMode.Value);
+        Assert.AreEqual(expectedLightMinutes, enabled.Properties.LightTime.Value);
+        Assert.AreEqual(expectedDarkMinutes, enabled.Properties.DarkTime.Value);
+        Assert.AreEqual(expectedLightMinutes, enabled.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(expectedDarkMinutes, enabled.Properties.FixedDarkTime?.Value);
+    }
+
+    [TestMethod]
+    [DataRow("LightSwitch.FixedLightTime", "-1")]
+    [DataRow("LightSwitch.FixedLightTime", "1440")]
+    [DataRow("LightSwitch.FixedDarkTime", "-1")]
+    [DataRow("LightSwitch.FixedDarkTime", "1440")]
+    public void SetOutOfRangeFixedTimeRejectsWriteWithoutSavingOrAdoptingSolarCache(string settingName, string invalidValue)
+    {
+        // Leave solar mode for Off so lightTime/darkTime still hold the solar cache.
+        var initial = new LightSwitchSettings();
+        initial.Properties.ScheduleMode.Value = "Off";
+        initial.Properties.LightTime.Value = 367;
+        initial.Properties.DarkTime.Value = 1105;
+        initial.Properties.FixedLightTime = new IntProperty(450);
+        initial.Properties.FixedDarkTime = new IntProperty(1185);
+        Seed(initial);
+        string beforeJson = ReadSaved().ToJsonString();
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            SetSettingCommandLineCommand.Execute(settingName, invalidValue, _settingsUtils));
+
+        Assert.AreEqual(beforeJson, ReadSaved().ToJsonString());
+        Assert.AreEqual(450, SettingsRepository<LightSwitchSettings>.GetInstance(_settingsUtils).SettingsConfig.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(1185, SettingsRepository<LightSwitchSettings>.GetInstance(_settingsUtils).SettingsConfig.Properties.FixedDarkTime?.Value);
+
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+        var enabled = ReadSaved();
+        Assert.AreEqual(450, enabled.Properties.LightTime.Value);
+        Assert.AreEqual(1185, enabled.Properties.DarkTime.Value);
     }
 
     private void Seed(LightSwitchSettings settings)

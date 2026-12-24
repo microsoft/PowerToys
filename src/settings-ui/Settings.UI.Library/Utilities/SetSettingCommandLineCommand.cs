@@ -57,6 +57,11 @@ public sealed class SetSettingCommandLineCommand
         // Execute settingsConfig.Properties.<propertyName> = settingValue
         var propertyValue = ICmdLineRepresentable.ParseFor(propertyInfo.PropertyType, settingValue);
         var (settingInfo, properties) = CommandLineUtils.LocateSetting(propertyName, settingsConfig);
+        if (settingsConfig is LightSwitchSettings)
+        {
+            LightSwitchScheduleHelper.ValidateCommandLineSetting(settingInfo.Name, propertyValue);
+        }
+
         string previousLightSwitchMode = settingsConfig is LightSwitchSettings previousLightSwitch
             ? previousLightSwitch.Properties?.ScheduleMode?.Value
             : null;

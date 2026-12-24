@@ -44,7 +44,7 @@ namespace
         {
             resolvedLight = *current.fixedLightTime;
         }
-        else if (allowLegacyFallback && IsValidScheduleMinutes(current.lightTime))
+        else if (!current.fixedLightTime.has_value() && allowLegacyFallback && IsValidScheduleMinutes(current.lightTime))
         {
             resolvedLight = current.lightTime;
         }
@@ -59,7 +59,7 @@ namespace
         {
             resolvedDark = *current.fixedDarkTime;
         }
-        else if (allowLegacyFallback && IsValidScheduleMinutes(current.darkTime))
+        else if (!current.fixedDarkTime.has_value() && allowLegacyFallback && IsValidScheduleMinutes(current.darkTime))
         {
             resolvedDark = current.darkTime;
         }
@@ -68,9 +68,13 @@ namespace
             darkUsedDefault = true;
         }
 
-        if ((lightUsedDefault || darkUsedDefault) && resolvedLight == resolvedDark)
+        if (lightUsedDefault && resolvedLight == resolvedDark)
         {
-            return { DefaultFixedLightTime, DefaultFixedDarkTime };
+            resolvedLight = DefaultFixedDarkTime;
+        }
+        else if (darkUsedDefault && resolvedLight == resolvedDark)
+        {
+            resolvedDark = DefaultFixedLightTime;
         }
 
         return { resolvedLight, resolvedDark };

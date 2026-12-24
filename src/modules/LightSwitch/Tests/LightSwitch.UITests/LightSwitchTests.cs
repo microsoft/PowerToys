@@ -140,14 +140,12 @@ public sealed class LightSwitchTests : UITestBase
         page.WaitForSetting("fixedLightTime", lightAfter);
         page.WaitForSetting("fixedDarkTime", darkAfter);
 
-        page.SelectMode("SunsetToSunrise", "SunCBItem_LightSwitch", "Sunset to sunrise");
-        var solar = page.WaitForPersistedTimeline();
+        // Switch through the Light Switch CLI so the native service itself replaces
+        // lightTime/darkTime with its solar cache before Settings reloads and switches back.
+        var solar = page.EnableSolarModeViaCliAndWaitForServiceCache(lightAfter, darkAfter);
         Assert.IsTrue(
             solar.Start != lightAfter || solar.End != darkAfter,
-            $"Sunset to sunrise must persist calculated solar times distinct from the edited fixed times ({lightAfter}/{darkAfter}), observed {solar.Start}/{solar.End}.");
-        page.WaitForScheduledTheme();
-        page.WaitForSetting("fixedLightTime", lightAfter);
-        page.WaitForSetting("fixedDarkTime", darkAfter);
+            $"Sunset to sunrise must display service-cached solar times distinct from the edited fixed times ({lightAfter}/{darkAfter}), observed {solar.Start}/{solar.End}.");
 
         page.SelectMode("FixedHours", "ManualCBItem_LightSwitch", "Fixed hours");
         page.WaitForSetting("lightTime", lightAfter);
