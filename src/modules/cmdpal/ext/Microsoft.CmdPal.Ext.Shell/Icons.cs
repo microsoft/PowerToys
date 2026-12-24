@@ -26,16 +26,8 @@ internal sealed class Icons
 
     internal static IconInfo ForShell(RunShell shell)
     {
-        // Inbox shells launch by name. Give the icon loader an absolute path without searching PATH.
-        var path = shell.Kind switch
-        {
-            ExecutionShell.Cmd => Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-            ExecutionShell.Powershell => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-
-            // The native thumbnail loader needs Windows separators, including for custom templates.
-            _ => shell.Executable.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar),
-        };
-
+        // The native thumbnail loader needs Windows separators, including for custom templates.
+        var path = shell.Executable.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
         if (!Path.IsPathFullyQualified(path))
         {
             return ShellIcon;

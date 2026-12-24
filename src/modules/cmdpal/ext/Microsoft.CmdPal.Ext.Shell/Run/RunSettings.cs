@@ -34,8 +34,8 @@ internal sealed record RunShell(ExecutionShell Kind, string Executable, string? 
 
     private static readonly CompositeFormat NamedShellFormat = CompositeFormat.Parse(Resources.run_in_named_shell);
 
-    internal static readonly RunShell CommandPrompt = new(ExecutionShell.Cmd, "cmd.exe");
-    internal static readonly RunShell WindowsPowerShell = new(ExecutionShell.Powershell, "powershell.exe");
+    internal static readonly RunShell CommandPrompt = new(ExecutionShell.Cmd, Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+    internal static readonly RunShell WindowsPowerShell = new(ExecutionShell.Powershell, Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
 
     internal string Id => CustomName is null ? Kind.ToString("D") : CustomPrefix + CustomName;
 

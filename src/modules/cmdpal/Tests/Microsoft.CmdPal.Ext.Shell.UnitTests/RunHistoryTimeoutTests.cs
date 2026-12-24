@@ -178,7 +178,7 @@ public class RunHistoryTimeoutTests : CommandPaletteUnitTestBase
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         history.Verify(service => service.RunCommand(CommandLine, profile, false, 0), Times.Once);
         history.Verify(service => service.ParseCommandline(CommandLine, string.Empty), Times.Once);
-        Assert.AreEqual("cmd.exe", launches.Single().File);
+        Assert.IsTrue(RunShell.CommandPrompt.Executable.Equals(launches.Single().File, StringComparison.OrdinalIgnoreCase));
         StringAssert.Contains(launches.Single().Args, CommandLine);
 
         Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);

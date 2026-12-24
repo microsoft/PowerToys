@@ -44,3 +44,10 @@ SEE_MASK_FLAG_LOG_USAGE
 SHEvaluateSystemCommandTemplate
 SearchPath
 CoTaskMemFree
+
+CreateFile
+GetFinalPathNameByHandle
+GetFileInformationByHandle
+DeviceIoControl
+FSCTL_GET_REPARSE_POINT
+IO_REPARSE_TAG_APPEXECLINK
