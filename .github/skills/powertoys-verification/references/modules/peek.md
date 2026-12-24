@@ -194,7 +194,7 @@ replaced by routing alone. All 18 required assertions remain in 16 manual scenar
 `PEEK-CONCURRENT`. Omit the otherwise separate image-only and preliminary CLI launches, not either
 observation or any later pin/concurrency step.
 
-The default desktop suite has 14 methods/cases, down from 16, with every individual format
+The default desktop suite has 13 methods/cases, down from 16, with every individual format
 visual baseline retained. The noninteractive suites contain 120 methods / 164 rows
 (Common 49/49, session/query/placement 19/24, previewers 52/91), up from 92/114.
 `TestSwitchFilesWithArrowKeys` visits all six actual Shell items forward and retains the original
@@ -241,6 +241,7 @@ other real Explorer activation and individual format cases.
 |---|---|
 | `TestPinWindowAndReopen` | Resident witness: original PNG at the original +150/+75 offset, actual pin, Escape/same-file reopen, unchanged native bounds and same PID/start/HWND. The original pinned different-file window-close/reopen remains before it; both window close and Escape reach shipped `Uninitialize`. |
 | `TestUnpinWindowAndSwitchFiles` | Cold combined witness's second phase: original PNG/JPEG, +200/+100 move, real Pin/Unpin, actual process replacement, and both original size/center assertions. Its first phase retains the original same-file cold reopen assertion at +250/+125. |
+| `TestOpenWithDefaultProgramByEnter` (button case renamed) | `TestOpenWithDefaultProgramByButtonAndEnter`: actual button Invoke then button Focus/physical Enter, two distinct byte-identical ZIP fixtures, independent exact associated-document title and Shell-path observations, a fresh Peek process for Enter, and the same original Runner/source Explorer HWND throughout. |
 
 These replacements were exercised as opt-in candidates against the still-enabled legacy
 methods before default retirement. Pin/unpin preview activations decrease from 8 to 7:
@@ -252,12 +253,17 @@ in the desktop suite. Real shortcut editing and concurrent CLI launches remain r
 manual/live witnesses. The manual three-image pin-switch observation remains required; the
 two-image resident witness does not replace it or the remaining manual assertions.
 
-An additional **non-routine opt-in candidate** in `Peek.UITests/PeekOpenWithWitness.cs` reuses
-one Runner and one source Explorer for button Invoke and physical Enter, with distinct
-byte-identical ZIP fixtures, exact Shell destination paths, and a fresh Peek for Enter.
-`POWERTOYS_PEEK_OPEN_WITH_SESSION_WITNESS=1` enables it inside the button case only.
-It is not replacement evidence until its full journey passes on an approved interactive
-desktop. Keep both original default Open-with methods enabled; the default count remains14.
+`TestOpenWithDefaultProgramByButtonAndEnter`, in `Peek.UITests/PeekOpenWithWitness.cs`, reuses
+one Runner and one source Explorer for button Invoke and physical Enter. It holds their native
+process identities and exact source HWND/folder, and uses distinct byte-identical ZIP fixtures
+so the first destination cannot satisfy the second input's assertion. Each destination requires
+the original title match plus its exact Shell archive path for four stable HWND/PID samples.
+Close/stop only the first owned Peek and require its exit before opening a fresh Peek for Enter;
+preserve the actual button Focus and physical Enter after asserting exact foreground ownership.
+The exact second archive must not already be open before its input. This removes one real
+Runner/Settings startup and one source Explorer launch, not either input route, either
+associated-document observation, or either fresh Peek activation. Both original routes and the
+consolidated journey require approved-live-desktop proof before retirement; no speedup is implied.
 
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|

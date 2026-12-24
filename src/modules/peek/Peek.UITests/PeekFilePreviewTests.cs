@@ -289,39 +289,11 @@ public partial class PeekFilePreviewTests : UITestBase
         RunColdUnpinSwitchFromFreshPng(reopenedWindow, Path.GetFullPath(@".\TestAssets\2.jpg"));
     }
 
-    [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ClickButton")]
+    [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ButtonAndEnter")]
     [TestCategory("Open with default program")]
-    public void TestOpenWithDefaultProgramByButton()
+    public void TestOpenWithDefaultProgramByButtonAndEnter()
     {
-        if (Environment.GetEnvironmentVariable("POWERTOYS_PEEK_OPEN_WITH_SESSION_WITNESS") == "1")
-        {
-            RunOpenWithRoutesWitness();
-            return;
-        }
-
-        var zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
-        var peekWindow = OpenPeekWindow(zipPath);
-
-        peekWindow.Find<Button>(By.AccessibilityId("LaunchAppButton"), 5_000).Invoke();
-
-        Assert.IsTrue(
-            WaitForExplorerTitle(Path.GetFileNameWithoutExtension(zipPath), 10_000),
-            "The default program did not open the ZIP archive after clicking the launch button.");
-    }
-
-    [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.PressEnter")]
-    [TestCategory("Open with default program")]
-    public void TestOpenWithDefaultProgramByEnter()
-    {
-        var zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
-        var peekWindow = OpenPeekWindow(zipPath);
-
-        peekWindow.Find<Button>(By.AccessibilityId("LaunchAppButton"), 5_000).Focus();
-        KeyboardHelper.SendKeys(Key.Enter);
-
-        Assert.IsTrue(
-            WaitForExplorerTitle(Path.GetFileNameWithoutExtension(zipPath), 10_000),
-            "The default program did not open the ZIP archive after pressing Enter.");
+        RunOpenWithRoutesWitness();
     }
 
     [TestMethod(DisplayName = "Peek.FileNavigation.SwitchFilesWithArrowKeys")]
@@ -906,22 +878,6 @@ public partial class PeekFilePreviewTests : UITestBase
         var match = expectedNames.FirstOrDefault(name => TitleMatchesName(title, name));
         Assert.IsFalse(string.IsNullOrEmpty(match), $"Unexpected Peek window title '{title}'.");
         return match!;
-    }
-
-    private static bool WaitForExplorerTitle(string title, int timeoutMS)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (WindowsFinder.ListByApp("explorer").Any(window => TitleMatchesName(window.Title, title)))
-            {
-                return true;
-            }
-
-            Thread.Sleep(250);
-        }
-
-        return false;
     }
 
     private void TestSingleFilePreview(string filePath, string expectedFileName)
