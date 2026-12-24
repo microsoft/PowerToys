@@ -262,6 +262,93 @@ namespace ImageResizer.Utilities
             Assert.AreEqual(0, Directory.GetFiles(outputDir).Length);
         }
 
+        [TestMethod]
+        public void Decode32BitWithoutAlphaBitsTreatsPixelsAsOpaque()
+        {
+            var header = new byte[18];
+            header[2] = 2; // uncompressed true-color
+            header[12] = 1; // width = 1
+            header[14] = 1; // height = 1
+            header[16] = 32;
+            header[17] = 0x20; // top-left, 0 alpha bits
+
+            byte[] pixels = [10, 20, 30, 0];
+            using var stream = new MemoryStream();
+            stream.Write(header);
+            stream.Write(pixels);
+            stream.Position = 0;
+
+            var decoded = TgaCodec.Decode(stream);
+            Assert.IsFalse(decoded.HasAlpha);
+            AssertPixel(decoded.BgraPixels, 0, 10, 20, 30, 255);
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationRejectsTgaExceedingPixelBudgetBeforeCreatingOutputFile()
+        {
+            using var inputDir = new TestDirectory();
+            using var outputDir = new TestDirectory();
+
+            var inputPath = Path.Combine(inputDir, "sample.tga");
+            var pixels = new byte[4 * 4 * 4];
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+            }
+
+            var settings = new Settings { SelectedSizeIndex = 0 };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize
+            {
+                Name = "TooManyPixels",
+                Width = 10000,
+                Height = 10000,
+                Fit = ResizeFit.Stretch,
+            });
+
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
+                new ResizeOperation(inputPath, outputDir, settings).ExecuteAsync());
+            Assert.AreEqual(0, Directory.GetFiles(outputDir).Length);
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationPreservesOrRemovesImageIdBasedOnRemoveMetadata()
+        {
+            using var inputDir = new TestDirectory();
+            using var keptDir = new TestDirectory();
+            using var strippedDir = new TestDirectory();
+
+            byte[] imageId = [0x50, 0x54, 0x49, 0x44]; // "PTID"
+            var inputPath = Path.Combine(inputDir, "with_id.tga");
+            var pixels = new byte[4 * 4 * 4];
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true, imageId);
+            }
+
+            var keepSettings = new Settings { SelectedSizeIndex = 0, RemoveMetadata = false };
+            keepSettings.Sizes.Clear();
+            keepSettings.Sizes.Add(new ResizeSize { Name = "Half", Width = 2, Height = 2, Fit = ResizeFit.Stretch });
+            await new ResizeOperation(inputPath, keptDir, keepSettings).ExecuteAsync();
+
+            using (var outStream = File.OpenRead(keptDir.File()))
+            {
+                var decoded = TgaCodec.Decode(outStream);
+                CollectionAssert.AreEqual(imageId, decoded.ImageId);
+            }
+
+            var stripSettings = new Settings { SelectedSizeIndex = 0, RemoveMetadata = true };
+            stripSettings.Sizes.Clear();
+            stripSettings.Sizes.Add(new ResizeSize { Name = "Half", Width = 2, Height = 2, Fit = ResizeFit.Stretch });
+            await new ResizeOperation(inputPath, strippedDir, stripSettings).ExecuteAsync();
+
+            using (var outStream = File.OpenRead(strippedDir.File()))
+            {
+                var decoded = TgaCodec.Decode(outStream);
+                Assert.IsNull(decoded.ImageId);
+            }
+        }
+
         private static byte[] BuildUncompressedTga(int width, int height, byte bitsPerPixel, bool topOrigin, byte[] pixels)
         {
             var header = new byte[18];

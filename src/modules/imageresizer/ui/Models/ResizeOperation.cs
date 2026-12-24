@@ -145,7 +145,13 @@ namespace ImageResizer.Models
                                 ExifOrientationMode.IgnoreExifOrientation,
                                 ColorManagementMode.DoNotColorManage);
 
-                            TgaCodec.Encode(outputStream, outputWidth, outputHeight, pixelData.DetachPixelData(), tgaImage.HasAlpha);
+                            TgaCodec.Encode(
+                                outputStream,
+                                outputWidth,
+                                outputHeight,
+                                pixelData.DetachPixelData(),
+                                tgaImage.HasAlpha,
+                                _settings.RemoveMetadata ? null : tgaImage.ImageId);
                         }
                         else
                         {

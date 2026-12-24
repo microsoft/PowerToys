@@ -66,10 +66,11 @@ namespace ImageResizer.Utilities
                 throw new NotSupportedException($"Unsupported true-color TGA bit depth: {bitsPerPixel}.");
             }
 
+            byte[] imageId = null;
             if (idLength > 0)
             {
-                var idBuffer = new byte[idLength];
-                ReadExactlyOrThrow(stream, idBuffer, 0, idLength);
+                imageId = new byte[idLength];
+                ReadExactlyOrThrow(stream, imageId, 0, idLength);
             }
 
             int bytesPerPixel = bitsPerPixel / 8;
@@ -98,7 +99,7 @@ namespace ImageResizer.Utilities
             int alphaBits = descriptor & 0x0F;
             bool topOrigin = (descriptor & 0x20) != 0;
             bool rightOrigin = (descriptor & 0x10) != 0;
-            bool hasAlpha = bitsPerPixel == 32 || (bitsPerPixel == 16 && alphaBits > 0);
+            bool hasAlpha = (bitsPerPixel == 32 || bitsPerPixel == 16) && alphaBits > 0;
 
             var rawPixels = new byte[(int)rawByteCount];
             if (isRle)
@@ -124,7 +125,7 @@ namespace ImageResizer.Utilities
                 }
             }
 
-            return new TgaImage(width, height, bgra, hasAlpha);
+            return new TgaImage(width, height, bgra, hasAlpha, imageId);
         }
 
         public static void ValidateDimensions(int width, int height)
@@ -133,14 +134,24 @@ namespace ImageResizer.Utilities
             {
                 throw new ArgumentOutOfRangeException(nameof(width), "TGA dimensions must be between 1 and 65535.");
             }
+
+            if ((long)width * height > MaxDecodedBytes / 4)
+            {
+                throw new ArgumentOutOfRangeException(nameof(width), "TGA image dimensions exceed supported maximum size.");
+            }
         }
 
-        public static void Encode(Stream stream, int width, int height, byte[] bgraPixels, bool includeAlpha)
+        public static void Encode(Stream stream, int width, int height, byte[] bgraPixels, bool includeAlpha, byte[] imageId = null)
         {
             ArgumentNullException.ThrowIfNull(stream);
             ArgumentNullException.ThrowIfNull(bgraPixels);
 
             ValidateDimensions(width, height);
+
+            if (imageId is { Length: > byte.MaxValue })
+            {
+                throw new ArgumentOutOfRangeException(nameof(imageId), "TGA Image ID length must not exceed 255 bytes.");
+            }
 
             int expectedLength = checked(width * height * 4);
             if (bgraPixels.Length < expectedLength)
@@ -149,6 +160,7 @@ namespace ImageResizer.Utilities
             }
 
             var header = new byte[HeaderSize];
+            header[0] = (byte)(imageId?.Length ?? 0);
             header[2] = ImageTypeUncompressedTrueColor;
             header[12] = (byte)(width & 0xFF);
             header[13] = (byte)((width >> 8) & 0xFF);
@@ -157,6 +169,10 @@ namespace ImageResizer.Utilities
             header[16] = includeAlpha ? (byte)32 : (byte)24;
             header[17] = includeAlpha ? (byte)0x28 : (byte)0x20; // Top-left origin (+ 8 alpha bits for 32-bit)
             stream.Write(header, 0, HeaderSize);
+            if (imageId is { Length: > 0 })
+            {
+                stream.Write(imageId, 0, imageId.Length);
+            }
 
             if (includeAlpha)
             {
@@ -277,7 +293,7 @@ namespace ImageResizer.Utilities
                     dst[dstOffset] = src[srcOffset];
                     dst[dstOffset + 1] = src[srcOffset + 1];
                     dst[dstOffset + 2] = src[srcOffset + 2];
-                    dst[dstOffset + 3] = src[srcOffset + 3];
+                    dst[dstOffset + 3] = hasAlpha ? src[srcOffset + 3] : (byte)255;
                     break;
             }
         }
