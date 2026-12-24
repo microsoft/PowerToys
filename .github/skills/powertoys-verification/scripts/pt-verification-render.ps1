@@ -559,8 +559,12 @@ dt { color:var(--muted); font-weight:600; } dd { margin:0; white-space:pre-wrap;
 .pr-meta { display:grid; grid-template-columns:150px minmax(0,1fr); gap:6px 14px; font-size:14px; line-height:1.45; margin:0; }
 .video-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:18px; margin:0 0 20px; }
 .video-card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+.video-card.video-featured { border:2px solid var(--blue); margin:0 0 22px; max-width:980px; }
 .video-card h3 { margin:0 0 10px; font-size:16px; overflow-wrap:anywhere; }
+.video-card.video-featured h3 { font-size:18px; display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .video-card video { width:100%; max-height:460px; border-radius:8px; background:#111; display:block; }
+.video-card.video-featured video { max-height:540px; }
+.raw-videos-heading { margin:18px 0 12px; font-size:16px; color:var(--muted); }
 .cue-list { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
 .cue-chip { display:inline-block; padding:4px 10px; border-radius:999px; border:1px solid #aebfd3; background:#eef4fc; color:var(--blue); font-size:12px; font-weight:600; text-decoration:none; }
 .cue-chip:hover { background:#ddeafd; }
@@ -688,6 +692,24 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
             $player.Cues.Add([pscustomobject]@{ Key=$key; Label=$lbl; Start=$start; End=$end })
         }
     }
+    $presObj = Get-Field $State 'PresentationVideo'
+    $featuredNorm = ''
+    if ($null -ne $presObj -and $presObj.Video -and $presObj.Video.Path) {
+        $presTitle = if ($presObj.PSObject.Properties['Title'] -and -not [string]::IsNullOrWhiteSpace([string]$presObj.Title)) {
+            [string]$presObj.Title
+        } elseif ($presObj.Video.PSObject.Properties['Description'] -and -not [string]::IsNullOrWhiteSpace([string]$presObj.Video.Description)) {
+            [string]$presObj.Video.Description
+        } elseif ($prContext -and (Get-Field $prContext 'ComparisonMode') -eq 'BeforeAfter') {
+            'Captioned BEFORE -> AFTER comparison video'
+        } else {
+            'Captioned presentation video'
+        }
+        $fp = & $registerVideo ([string]$presObj.Video.Path) $presTitle
+        if ($null -ne $fp) {
+            $featuredNorm = $fp.Path
+            foreach ($r in @(Get-Field $presObj 'MediaRanges')) { & $addCue $r '' }
+        }
+    }
     $vcObj = Get-Field $State 'VideoCoverage'
     if ($null -ne $vcObj) {
         foreach ($flow in @($vcObj.Flows)) {
@@ -728,22 +750,37 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
     $html.Add('</tbody></table></div></section>')
     if ($hasVisualSection) {
         $html.Add('<section id="video-coverage"><h2>Visual evidence &amp; video</h2>')
-        if ($videoOrder.Count) {
-            $html.Add('<div class="video-grid">')
-            foreach ($vKey in $videoOrder) {
-                $vp = $videoPlayers[$vKey]
-                $html.Add("<div class=`"video-card`"><h3>$(Encode-Html $vp.Title)</h3><video id=`"$($vp.Id)`" controls preload=`"metadata`" src=`"$($vp.Url)`">Your browser cannot play inline MP4; <a href=`"$($vp.Url)`">open video</a>.</video>")
-                if ($vp.Cues.Count) {
-                    $html.Add('<div class="cue-list">')
-                    foreach ($cue in $vp.Cues) {
-                        $sTxt = $cue.Start.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
-                        $eTxt = $cue.End.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
-                        $html.Add("<a class=`"cue-chip`" href=`"$($vp.Url)#t=$sTxt,$eTxt`" data-video-player=`"$($vp.Id)`" data-start=`"$sTxt`" data-end=`"$eTxt`">&#9654; $(Encode-Html $cue.Label) (${sTxt}-${eTxt}s)</a>")
-                    }
-                    $html.Add('</div>')
+        $renderVideoCard = {
+            param($vp, [switch]$Featured)
+            $cls = if ($Featured) { 'video-card video-featured' } else { 'video-card' }
+            $badgeHtml = if ($Featured) {
+                $cmpMode = if ($prContext) { [string](Get-Field $prContext 'ComparisonMode') } else { '' }
+                $badgeText = if ($cmpMode -eq 'BeforeAfter') { 'Primary Before + After' } else { 'Primary presentation' }
+                "<span class=`"badge pass`">$(Encode-Html $badgeText)</span>"
+            } else { '' }
+            $html.Add("<div class=`"$cls`"><h3>$(Encode-Html $vp.Title)$badgeHtml</h3><video id=`"$($vp.Id)`" controls preload=`"metadata`" src=`"$($vp.Url)`">Your browser cannot play inline MP4; <a href=`"$($vp.Url)`">open video</a>.</video>")
+            if ($vp.Cues.Count) {
+                $html.Add('<div class="cue-list">')
+                foreach ($cue in $vp.Cues) {
+                    $sTxt = $cue.Start.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                    $eTxt = $cue.End.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                    $html.Add("<a class=`"cue-chip`" href=`"$($vp.Url)#t=$sTxt,$eTxt`" data-video-player=`"$($vp.Id)`" data-start=`"$sTxt`" data-end=`"$eTxt`">&#9654; $(Encode-Html $cue.Label) (${sTxt}-${eTxt}s)</a>")
                 }
-                $html.Add("<p class=`"origin`"><a href=`"$($vp.Url)`">Open $(Encode-Html (Split-Path -Leaf $vp.Path))</a> &middot; <code>$(Encode-Html $vp.Path)</code></p></div>")
+                $html.Add('</div>')
             }
+            $html.Add("<p class=`"origin`"><a href=`"$($vp.Url)`">Open $(Encode-Html (Split-Path -Leaf $vp.Path))</a> &middot; <code>$(Encode-Html $vp.Path)</code></p></div>")
+        }
+        if ($featuredNorm -and $videoPlayers.ContainsKey($featuredNorm)) {
+            & $renderVideoCard $videoPlayers[$featuredNorm] -Featured
+            $rawKeys = @($videoOrder | Where-Object { $_ -ine $featuredNorm })
+            if ($rawKeys.Count) {
+                $html.Add('<h3 class="raw-videos-heading">Raw source captures (side materials)</h3><div class="video-grid">')
+                foreach ($vKey in $rawKeys) { & $renderVideoCard $videoPlayers[$vKey] }
+                $html.Add('</div>')
+            }
+        } elseif ($videoOrder.Count) {
+            $html.Add('<div class="video-grid">')
+            foreach ($vKey in $videoOrder) { & $renderVideoCard $videoPlayers[$vKey] }
             $html.Add('</div>')
         }
         if ($suppScreens.Count) {
@@ -1030,7 +1067,9 @@ footer { margin-top:28px; padding-top:16px; border-top:1px solid var(--line); co
         elseif ($cmp -eq 'AfterOnly') { $videoCell += ' <span class="badge skipped">After-Only</span>' }
         if ($row.PrimaryVideoPath) {
             $vUrl = SafeRel $row.PrimaryVideoPath
-            $videoCell += "<span class=`"sub`"><a href=`"$vUrl`">Watch MP4</a></span>"
+            $isPres = ($row.PSObject.Properties['IsPresentationVideo'] -and [bool]$row.IsPresentationVideo)
+            $vLabel = if ($isPres) { 'Watch captioned MP4' } else { 'Watch MP4' }
+            $videoCell += "<span class=`"sub`"><a href=`"$vUrl`">$vLabel</a></span>"
         }
         $findingCell = Enc $row.KeyFinding
         $extraLinks = @()

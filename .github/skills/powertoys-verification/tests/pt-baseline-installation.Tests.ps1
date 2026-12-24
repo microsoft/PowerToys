@@ -675,3 +675,62 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
         }
     }
 }
+
+Describe 'Get-PtBaselineInstallation and Test-PtBaselinePendingFileRenames' {
+    BeforeAll {
+        . $scriptPath
+    }
+
+    It 'matches a PerUser Burn bundle with empty InstallLocation against its HKLM payload MSI in LOCALAPPDATA' {
+        $defaultUserDir = Join-Path $env:LOCALAPPDATA 'PowerToys'
+        $defaultUserExe = Join-Path $defaultUserDir 'PowerToys.exe'
+        Mock Get-PtBaselineRegistrations {
+            @(
+                [pscustomobject]@{ Scope = 'PerUser'; RegistrationId = '{BUNDLE-1}'; Key = 'CurrentUser\Registry64\{BUNDLE-1}'; Version = '0.104.3561.0'; Location = ''; Kind = 'Bundle' }
+                [pscustomobject]@{ Scope = 'PerMachine'; RegistrationId = '{MSI-1}'; Key = 'LocalMachine\Registry64\{MSI-1}'; Version = '0.104.3561.0'; Location = "$defaultUserDir\"; Kind = 'Msi' }
+            )
+        }
+        Mock Get-PtBaselineBinaryIdentity {
+            param($Path)
+            [pscustomobject]@{ Path = $Path; Architecture = 'x64'; Version = '0.104.3561.0'; Sha256 = ('B' * 64) }
+        }
+        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -and $LiteralPath -ne $defaultUserExe }
+
+        $actual = Get-PtBaselineInstallation
+        $actual.Installed | Should Be $true
+        $actual.Version | Should Be '0.104.3561.0'
+        $actual.Scope | Should Be 'PerUser'
+        $actual.Path | Should Be $defaultUserExe
+    }
+
+    It 'still rejects an orphaned HKLM MSI whose InstallLocation disagrees with the PerUser Burn bundle default path' {
+        Mock Get-PtBaselineRegistrations {
+            @(
+                [pscustomobject]@{ Scope = 'PerUser'; RegistrationId = '{BUNDLE-1}'; Key = 'CurrentUser\Registry64\{BUNDLE-1}'; Version = '0.104.3561.0'; Location = ''; Kind = 'Bundle' }
+                [pscustomobject]@{ Scope = 'PerMachine'; RegistrationId = '{MSI-1}'; Key = 'LocalMachine\Registry64\{MSI-1}'; Version = '0.104.3561.0'; Location = 'C:\Program Files\PowerToys\'; Kind = 'Msi' }
+            )
+        }
+
+        $caught = $null
+        try { Get-PtBaselineInstallation | Out-Null } catch { $caught = $_ }
+        ($null -ne $caught) | Should Be $true
+        $caught.Exception.Message | Should Match 'Standalone or orphaned PowerToys MSI registration'
+    }
+
+    It 'ignores unrelated PendingFileRenameOperations entries and flags PowerToys or CmdPal entries' {
+        $unrelated = @(
+            '*1\??\C:\Program Files (x86)\Microsoft\Copilot\Temp\old_copilotapp.exe', '',
+            '*1\??\C:\Program Files (x86)\Microsoft\Edge\Temp\old_msedge.exe', '',
+            '*1\??\C:\Config.Msi\15c10eef.rbf', ''
+        )
+        Test-PtBaselinePendingFileRenames -Entries $unrelated | Should Be $false
+        Test-PtBaselinePendingFileRenames -Entries @() | Should Be $false
+
+        $withPt = $unrelated + @('\??\C:\Users\tester\AppData\Local\PowerToys\PowerToys.exe', '')
+        Test-PtBaselinePendingFileRenames -Entries $withPt | Should Be $true
+
+        $withCmdPal = @('\??\C:\Program Files\WindowsApps\Microsoft.CommandPalette\Microsoft.CmdPal.UI.exe', '')
+        Test-PtBaselinePendingFileRenames -Entries $withCmdPal | Should Be $true
+    }
+}
+

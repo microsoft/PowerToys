@@ -32,8 +32,14 @@ Get-PtBaselineBootState
 Use the actual requested/host architecture, not `x64` unconditionally. Discovery
 cross-checks the bundle registration, installed Runner file version, PE architecture
 and hash. Shared HKCU registry views are deduplicated only for the same registration
-and values; conflicting registrations, orphaned files and cross-scope switches
-refuse automatic replacement. A matching install is reused, not reinstalled.
+and values; per-user WiX Burn bundles whose `HKCU` entry omits `InstallLocation` match
+their `HKLM` payload MSI against the default `%LOCALAPPDATA%\PowerToys` directory
+(`%ProgramFiles%\PowerToys` for per-machine). Conflicting registrations, orphaned files
+and cross-scope switches still refuse automatic replacement. A matching install is reused,
+not reinstalled. `Get-PtBaselineBootState` keeps `CBS\RebootPending` and
+`WindowsUpdate\Auto Update\RebootRequired` strict while scoping
+`PendingFileRenameOperations` to PowerToys/CmdPal paths so unrelated temp-delete cleanups
+do not false-block; installer exit codes `3010`/`1641` remain strictly blocking.
 
 ## State adapters are a prerequisite, not a restore promise
 

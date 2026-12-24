@@ -208,9 +208,12 @@ function Get-PtBaselineInstallation {
     $bundles = @($entries | Where-Object Kind -EQ Bundle)
     foreach ($msi in @($entries | Where-Object Kind -NE Bundle)) {
         if (@($bundles | Where-Object {
-            # A per-user bundle can have its payload's MSI registration in HKLM.
-            $sameLocation = if ($_.Location -and $msi.Location) {
-                [IO.Path]::GetFullPath($_.Location).TrimEnd('\') -eq [IO.Path]::GetFullPath($msi.Location).TrimEnd('\')
+            # A per-user Burn bundle omits InstallLocation in HKCU while its payload MSI records InstallLocation in HKLM.
+            $bundleLocation = if ($_.Location) { $_.Location }
+                elseif ($_.Scope -eq 'PerUser') { Join-Path $env:LOCALAPPDATA 'PowerToys' }
+                else { Join-Path $env:ProgramFiles 'PowerToys' }
+            $sameLocation = if ($bundleLocation -and $msi.Location) {
+                [IO.Path]::GetFullPath($bundleLocation).TrimEnd('\') -eq [IO.Path]::GetFullPath($msi.Location).TrimEnd('\')
             } else { $_.Scope -eq $msi.Scope }
             $sameLocation -and (ConvertTo-PtBaselineVersion $_.Version) -eq (ConvertTo-PtBaselineVersion $msi.Version)
         }).Count -ne 1) { throw 'Standalone or orphaned PowerToys MSI registration; no automatic switching.' }
@@ -324,16 +327,23 @@ function Save-PtBaselineInstaller {
     $artifact
 }
 
+function Test-PtBaselinePendingFileRenames {
+    param([object[]]$Entries)
+    # Only PowerToys/CmdPal pending file renames block installation; unrelated Edge/Copilot temp-delete pairs do not.
+    $matches = @($Entries | Where-Object { $_ -and ([string]$_) -match 'PowerToys|CmdPal' })
+    return ($matches.Count -gt 0)
+}
+
 function Get-PtBaselineBootState {
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager')
     if ($null -eq $key) { throw 'Cannot read pending file-replacement state.' }
-    try { $pendingFiles = $key.GetValue('PendingFileRenameOperations') } finally { $key.Dispose() }
+    try { $pendingFiles = @($key.GetValue('PendingFileRenameOperations')) } finally { $key.Dispose() }
     [pscustomobject]@{
         Boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToUniversalTime().ToString('o')
         RebootPending = [bool](
             (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction Stop) -or
             (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop) -or
-            $pendingFiles
+            (Test-PtBaselinePendingFileRenames -Entries $pendingFiles)
         )
     }
 }
