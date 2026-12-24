@@ -108,6 +108,7 @@ public abstract class KeyboardManagerTestBase : UITestBase
             editor!.WaitForElement(By.AccessibilityId("NewRemappingBtn"), timeoutMS: 15_000),
             "The Keyboard Manager editor did not expose its Add new remapping button.");
 
+        WindowHelper.MaximizeWindow(new IntPtr(editor.WindowHandle));
         editor.EnsureForeground();
         Assert.IsTrue(
             WindowControl.WaitForForeground(new IntPtr(editor.WindowHandle), timeoutMS: 10_000, requiredConsecutiveMatches: 2),

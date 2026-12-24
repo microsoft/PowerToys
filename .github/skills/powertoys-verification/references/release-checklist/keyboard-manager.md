@@ -11,8 +11,9 @@
 - Use collision-checked, disposable mappings and owned text/application fixtures. Preserve original enablement, editor choice, shortcuts, active profile, engine mappings and editor-side enabled/disabled entries; do not capture private mapping text or application paths.
 - Snapshot before opening an editor: startup can reconcile its store with the engine profile. Restore through the UI first, then verify both stores, owned process/window closure and original Settings/desktop state. Use [shared ownership](../guides/session-safety.md), [file preservation](../guides/helper-workflow.md) and [owned fixtures](../guides/owned-fixtures.md); byte rollback is cleanup, never a way to create a passing mapping.
 - For paste cases, use a [guarded clipboard session](../guides/clipboard-guard.md) and synthetic text. Never send Close, task switching, shell shortcuts or modifier holds into user windows. Keep input serial and release every owned key in `finally`.
-- The classic editor and WinUI editor have different commit/recording controls. Test classic-only behavior in classic mode; do not mistake new-editor validation for the old warning dialog. Restore the original mode. New-editor features below require a build containing them; recording/dropdown refinements require the changes shipped in preview 0.102.3001.
+- Editor coverage here is WinUI 3 only; legacy WPF editor behavior is outside this checklist's scope. All native engine, service, persistence, hook, foreground and integrity requirements remain in scope. Preserve the original editor preference without opening a legacy editor. Recording/dropdown refinements require the changes shipped in preview 0.102.3001.
 - For every remapping matrix row below, observe a press/release and a held/repeated press separately. Where modifiers participate, exercise modifier-first and action-first release orders, then verify ordinary typing is not left modified. A tap does not cover a hold. Use an input observer when visible text cannot distinguish the events.
+- Consult the [layer ownership and replacement map](../modules/keyboard-manager.md#layer-ownership-and-replacement-map) before claiming a lower-layer replacement. Native mocked-input tests prove dispatch and key state, not the real hook, application identity resolution, UIPI, shell actions or visible output. Keep the desktop matrices enabled until replacement tests and retained live witnesses are verified; moving a recipe to on-demand does not establish routine coverage.
 
 ## Keyboard Manager (24 items)
 
@@ -24,32 +25,24 @@
   - **KM-ENTRY.shortcut**: With new editor selected and module enabled, the configured editor shortcut opens it through actual keyboard input.
   - **KM-ENTRY.dashboard**: With new editor selected and module enabled, Dashboard lists its configured editor shortcut.
   - **KM-ENTRY.clear-restore**: Clearing the editor shortcut stops its old binding from opening the editor; restoring it restores activation. The removed separate service-toggle shortcut is not required.
+  - **KM-ENTRY.instance**: Repeated Settings and physical editor-shortcut launches activate the same owned WinUI 3 editor instance without losing the saved mapping or creating a second editor process.
+  - **KM-ENTRY.service-down**: When the owned engine is unavailable, the WinUI 3 editor shows its service-down banner and disables list mutations and search. An already-open draft cannot save, but can still be canceled; neither store changes. Restore service through the real Settings lifecycle and verify editing recovers.
 
-- [ ] **Choose the editor experience** [ID: KM-EDITOR-MODES] [ADMIN: NO]
-  Switch between the new experience and classic Remap keys/Remap shortcuts through Settings and open each destination. Preserve existing mappings and the explicit preference across reopening.
-  - **KM-EDITOR-MODES.switch**: Settings switches between new editor and both classic remap windows without losing mappings.
-  - **KM-EDITOR-MODES.preference**: Reopening retains the explicitly selected editor preference and original preference is restored.
+- [ ] **Retain the WinUI 3 editor preference** [ID: KM-EDITOR-MODES] [ADMIN: NO]
+  Select the WinUI 3 experience through Settings, reopen Settings and the owned editor, and preserve mappings and the explicit preference. Restore the original preference without launching an out-of-scope editor.
+  - **KM-EDITOR-MODES.preference**: Reopening retains the explicitly selected WinUI 3 preference without changing saved mappings; restore the original preference.
 
 ### Mapping creation and validation
 
 - [ ] **Create, cancel, save and reopen mappings** [ID: KM-DRAFT] [ADMIN: NO]
-  In classic Remap keys, add and remove rows; OK with blank rows warns about invalid mappings. Save valid mappings with OK and reopen both classic windows to check their persisted entries. In the new editor, create a valid owned key mapping, save it and observe the list plus persisted engine/editor entries; reopen the editor and verify the entry is retained. Cancel an unsaved add/edit and confirm the original stored mapping is unchanged. Empty new-editor drafts must not commit an invalid mapping.
-  - **KM-DRAFT.classic-rows**: Classic Remap keys adds and removes rows through its corresponding buttons.
-  - **KM-DRAFT.classic-invalid**: Classic OK with blank rows shows the invalid-mappings warning.
-  - **KM-DRAFT.classic-keys-save**: Classic Remap keys OK saves valid owned mappings and reopening loads them.
-  - **KM-DRAFT.classic-shortcuts-save**: Classic Remap shortcuts OK saves valid owned mappings and reopening loads them.
+  In the WinUI 3 editor, create a valid owned key mapping, save it and observe the list plus persisted engine/editor entries; reopen the editor and verify the entry is retained. Cancel an unsaved add/edit and confirm the original stored mapping is unchanged. Empty drafts must not commit an invalid mapping.
   - **KM-DRAFT.new-save**: Saving a valid owned key mapping in the new editor shows the list entry and corresponding persisted engine and editor entries.
   - **KM-DRAFT.new-reopen**: Closing and reopening the owned new editor retains the saved owned mapping in the list and both stores.
   - **KM-DRAFT.new-cancel**: Canceling an unsaved add and an unsaved edit leaves the original stored mappings unchanged.
   - **KM-DRAFT.new-invalid**: An empty new-editor mapping draft cannot commit an invalid mapping.
 
 - [ ] **Record keys and shortcuts** [ID: KM-RECORDING] [ADMIN: NO]
-  In both classic windows use only Type controls: the Remap keys source accepts keys, the Remap shortcuts source accepts shortcuts, and both targets accept keys and shortcuts. Verify hold-Enter acceptance and hold-Esc cancellation. In the new editor record trigger and action fields, including modifiers pressed out of order; display order is Win, Ctrl, Alt, Shift, action. While recording, type only owned text in a different foreground fixture and confirm it is not captured. Tab and Shift+Tab with no other keys held end recording and move focus forward/backward, retain captured keys and uncheck recording; stopping without a capture restores previous keys. Select lone Tab from the dropdown rather than recording it.
-  - **KM-RECORDING.classic-key-source**: Using Type only, classic Remap keys source accepts keys rather than shortcuts.
-  - **KM-RECORDING.classic-shortcut-source**: Using Type only, classic Remap shortcuts source accepts shortcuts rather than standalone keys.
-  - **KM-RECORDING.classic-targets**: Using Type only in each classic window, its target accepts both keys and shortcuts.
-  - **KM-RECORDING.hold-enter**: In each classic Type dialog, holding Enter accepts the recorded input.
-  - **KM-RECORDING.hold-escape**: In each classic Type dialog, holding Escape cancels without committing the draft.
+  In the WinUI 3 editor record trigger and action fields, including modifiers pressed out of order; display order is Win, Ctrl, Alt, Shift, action. While recording, type only owned text in a different foreground fixture and confirm it is not captured. Tab and Shift+Tab with no other keys held end recording and move focus forward/backward, retain captured keys and uncheck recording; stopping without a capture restores previous keys. Select lone Tab from the dropdown rather than recording it.
   - **KM-RECORDING.new-fields**: New editor trigger and action fields record their requested keys/shortcuts.
   - **KM-RECORDING.order**: New-editor recorded modifiers display Win, Ctrl, Alt, Shift, action regardless of press order.
   - **KM-RECORDING.foreground**: On builds with editor-scoped recording, owned text typed in another foreground process is not recorded.

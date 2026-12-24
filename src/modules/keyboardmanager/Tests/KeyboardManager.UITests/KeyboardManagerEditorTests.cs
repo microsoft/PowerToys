@@ -468,6 +468,129 @@ public sealed class KeyboardManagerEditorTests : KeyboardManagerTestBase
             $"The reopened editor did not preserve canonical action mappings. Profile: {KeyboardManagerSettings.ReadProfile().ToJsonString()}; editor settings: {KeyboardManagerSettings.ReadEditorSettings().ToJsonString()}");
     }
 
+    [TestMethod(DisplayName = "KeyboardManager.Editor.RejectedAndCancelledDrafts")]
+    [TestCategory("Keyboard Manager")]
+    public void RejectedAndCancelledDraftsPreserveBothStores()
+    {
+        var editor = OpenEditor();
+        var editorProcess = Session.FromProcess(KeyboardManagerTestConstants.EditorProcessName);
+        var originalProfile = KeyboardManagerSettings.ReadProfile();
+        var originalMetadata = KeyboardManagerSettings.ReadEditorSettings();
+
+        Step("Cancelling an empty draft without creating either mapping store");
+        OpenDraft(editorProcess);
+        Assert.IsFalse(editorProcess.Find<Button>(By.AccessibilityId("PrimaryButton")).IsEnabled, "An empty draft enabled Save.");
+        CancelDraft(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+
+        Step("Saving the original A to B mapping through the real WinUI3 dialog");
+        OpenDraft(editorProcess);
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", A);
+        RecordKeys(editorProcess, "ActionKeyToggleBtn", B);
+        SaveDraft(editorProcess);
+        Assert.IsTrue(
+            editor.WaitFor(
+                () => SingleKeyMappings().Count == 1 && ProfileContainsSingleKeyMapping(A, B) && EditorSettingsContainsMappings((A, B)),
+                timeoutMS: 10_000,
+                pollIntervalMS: 250),
+            "The original A to B mapping was not saved to both stores.");
+        originalProfile = KeyboardManagerSettings.ReadProfile();
+        originalMetadata = KeyboardManagerSettings.ReadEditorSettings();
+
+        Step("Rejecting a duplicate add without changing the saved mapping");
+        OpenDraft(editorProcess);
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", A);
+        RecordKeys(editorProcess, "ActionKeyToggleBtn", C);
+        AssertDraftRejected(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+        CancelDraft(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+
+        Step("Cancelling a valid unsaved add");
+        OpenDraft(editorProcess);
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", D);
+        RecordKeys(editorProcess, "ActionKeyToggleBtn", E);
+        Assert.IsTrue(editorProcess.Find<Button>(By.AccessibilityId("PrimaryButton")).IsEnabled, "The valid unsaved add was not saveable.");
+        CancelDraft(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+
+        Step("Saving an unrelated D to E mapping before attempting a conflicting edit");
+        OpenDraft(editorProcess);
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", D);
+        RecordKeys(editorProcess, "ActionKeyToggleBtn", E);
+        SaveDraft(editorProcess);
+        Assert.IsTrue(
+            editor.WaitFor(
+                () => SingleKeyMappings().Count == 2 && ProfileContainsSingleKeyMapping(A, B) &&
+                    ProfileContainsSingleKeyMapping(D, E) && EditorSettingsContainsMappings((A, B), (D, E)),
+                timeoutMS: 10_000,
+                pollIntervalMS: 250),
+            "The original and unrelated mappings were not saved to both stores.");
+        originalProfile = KeyboardManagerSettings.ReadProfile();
+        originalMetadata = KeyboardManagerSettings.ReadEditorSettings();
+
+        var source = FindExact<Element>(editorProcess, "D", timeoutMS: 5_000);
+        Assert.IsNotNull(source, "The D to E mapping could not be addressed for editing.");
+        source!.MouseClick(msPostAction: 0);
+        Assert.IsTrue(editorProcess.WaitForElement(By.AccessibilityId("TriggerKeyToggleBtn"), timeoutMS: 5_000), "The edit dialog did not open.");
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", A);
+        AssertDraftRejected(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+
+        Step("Cancelling a valid edit after recovering from validation");
+        RecordKeys(editorProcess, "TriggerKeyToggleBtn", D);
+        RecordKeys(editorProcess, "ActionKeyToggleBtn", C);
+        Assert.IsTrue(
+            editorProcess.WaitFor(() => editorProcess.Find<Button>(By.AccessibilityId("PrimaryButton")).IsEnabled, timeoutMS: 5_000),
+            "Correcting the conflicting draft did not re-enable Save.");
+        CancelDraft(editorProcess);
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+
+        CloseEditor();
+        editor = OpenEditor();
+        Assert.AreEqual(2, editor.FindAll<Button>(By.AccessibilityId("MappingMenuButton")).Count(button => button.Displayed), "Reopening changed the two saved rows.");
+        AssertStoresUnchanged(originalProfile, originalMetadata);
+    }
+
+    private static void OpenDraft(Session editor)
+    {
+        editor.Find<Button>(By.AccessibilityId("NewRemappingBtn")).Invoke(msPostAction: 0);
+        Assert.IsTrue(editor.WaitForElement(By.AccessibilityId("TriggerKeyToggleBtn"), timeoutMS: 10_000), "The new remapping draft did not open.");
+    }
+
+    private static void SaveDraft(Session editor)
+    {
+        editor.Find<Button>(By.AccessibilityId("PrimaryButton")).Invoke(msPostAction: 0);
+        Assert.IsTrue(
+            editor.WaitFor(() => !editor.Has(By.AccessibilityId("TriggerKeyToggleBtn"), timeoutMS: 200), timeoutMS: 10_000),
+            "Saving did not dismiss the mapping draft.");
+    }
+
+    private static void CancelDraft(Session editor)
+    {
+        KeyboardHelper.SendKey(Key.Esc);
+        Assert.IsTrue(
+            editor.WaitFor(() => !editor.Has(By.AccessibilityId("TriggerKeyToggleBtn"), timeoutMS: 200), timeoutMS: 5_000),
+            "Escape did not cancel the mapping draft.");
+    }
+
+    private static void AssertDraftRejected(Session editor)
+    {
+        Assert.IsTrue(
+            editor.WaitFor(
+                () => !editor.Find<Button>(By.AccessibilityId("PrimaryButton")).IsEnabled &&
+                    editor.FindAll<Element>(By.AccessibilityId("ValidationInfoBar"), timeoutMS: 200).Any(error => error.Displayed),
+                timeoutMS: 5_000),
+            "The conflicting draft did not disable Save and show its validation error.");
+        Assert.IsTrue(editor.Has(By.AccessibilityId("TriggerKeyToggleBtn")), "Validation dismissed the rejected draft.");
+    }
+
+    private static void AssertStoresUnchanged(JsonObject profile, JsonObject metadata)
+    {
+        Assert.IsTrue(JsonNode.DeepEquals(profile, KeyboardManagerSettings.ReadProfile()), "An unsaved or rejected draft changed the native profile.");
+        Assert.IsTrue(JsonNode.DeepEquals(metadata, KeyboardManagerSettings.ReadEditorSettings()), "An unsaved or rejected draft changed editor metadata.");
+    }
+
     private static void SelectActionType(Session editor, string actionName, string expectedInputId)
     {
         editor.Find<ComboBox>(By.AccessibilityId("ActionTypeComboBox"), timeoutMS: 5_000).Click(msPostAction: 300);

@@ -6,11 +6,11 @@
 |---|---|
 | Module | `Keyboard Manager`; source: `src\modules\keyboardmanager`. |
 | Processes | Resident `KeyboardManagerEngine\PowerToys.KeyboardManagerEngine.exe`; on-demand `WinUI3Apps\PowerToys.KeyboardManagerEditorUI.exe`. Resolve paths from the installed Runner. |
-| UI | New editor: WinUI 3, class `WinUIDesktopWin32WindowClass`, unified list/dialog. Classic editor: separate Remap keys and Remap shortcuts windows. |
+| UI | WinUI 3, class `WinUIDesktopWin32WindowClass`, unified list/dialog. Only legacy WPF editor coverage is excluded; all other Keyboard Manager layers remain in scope. |
 | State root | `%LOCALAPPDATA%\Microsoft\PowerToys\Keyboard Manager`; module `settings.json`, active profile JSON, `editorSettings.json`, `editorTransaction.lock`. Startup can reconcile stores. |
-| Applicability | Type/hold-Enter/hold-Esc are classic-specific. Empty-field dropdowns and recording focus exit need a supporting build; current builds have no service-toggle shortcut. |
+| Applicability | Empty-field dropdowns and recording focus exit need a supporting build; current builds have no service-toggle shortcut. |
 
-Use the [checklist](../release-checklist/keyboard-manager.md) for expectations for expectations and inline child assertions.
+Use the [checklist](../release-checklist/keyboard-manager.md) for expectations and inline child assertions.
 Rediscover HWNDs, PIDs, row UUIDs and runtime selectors after recreation.
 
 ## Entry paths
@@ -23,7 +23,6 @@ Establish ownership and input readiness using [Fixtures and restoration](#fixtur
 | Settings | Snapshot main HWND; select `KeyboardManagerNavItem`, then new-mode `KeyboardManagerLaunchEditorButton` -> **List**. |
 | Physical binding | Read `properties.EditorShortcut`; inject against a compatible owned foreground fixture -> **List**. No event substitution. |
 | Downstream activation | `Invoke-PtSharedEvent -Name 'NewKeyboardManager.Open'` -> observe **List**. Not proof of a binding/navigation route. |
-| Classic | Settings' Remap keys/Remap shortcuts -> **Classic draft**. Restore mode; switching cannot rescue a new-editor verdict. |
 | Dashboard | Exercise actual Settings Dashboard listing and launch action. Dashboard **Shortcuts** is an alphabetically virtualized list in the **left column** below Quick Launch — scroll the left pane downward directly (not the right-hand Utilities pane) to realize **Open Keyboard Manager**. |
 
 ## UI state-transition map
@@ -47,9 +46,8 @@ Observe structural arrival; a successful Invoke is not evidence that the next su
 | Delete confirmation | Confirm | List | Confirmation gone; list surface available |
 | Delete confirmation | Cancel | List | Confirmation gone; list surface available |
 | List | Normal owned close | Closed | Owned editor HWND/process exit |
-| Classic draft | OK with invalid rows | Classic warning | Classic invalid-mapping dialog |
-| Classic warning | Return to editing | Classic draft | Classic rows and Type/dropdown controls |
-| Classic draft | Accept valid changes | Closed | Classic editor closes; persistence read separately |
+| List or draft | Owned engine becomes unavailable | Read-only list or unsaveable draft | ServiceDownBanner; disabled list/search; draft Cancel remains available |
+| Read-only list | Restore engine through Settings | List | Banner gone; NewRemappingBtn and search enabled |
 
 ## Control locator and interaction index
 
@@ -67,7 +65,6 @@ first if collapsed) in new-editor mode with the module enabled.
 |---|---|---|
 | Launch Keyboard Manager editor | Settings module page (new mode, enabled) > `Button` `AutomationId=KeyboardManagerLaunchEditorButton`. | Invoke and independently resolve the resulting editor process and window. |
 | Clear / edit editor shortcut | Settings module page (new mode) > `KBMEditorOpenShortcut` > `Button` `AutomationId=EditButton`. | `AllowDisable="True"` clears on **right-click** inside the shortcut dialog (`RightTapped` -> `ShortcutDialog_Disable`), not Backspace/Delete. Restore by recording the chord and invoking `PrimaryButton`. |
-| Classic editor mode & cards | Settings module page > `Hyperlink` **Switch back to the classic editor**; classic `SettingsCard`s `KeyboardManagerRemapKeyboardButton` / `KeyboardManagerRemapShortcutsButton`. | Classic `SettingsCard`s expose no `InvokePattern` and can be occluded by the update-available flyout: use `focus` + `Enter` (with Settings' `WorkingDirectory` set to the PowerToys install dir so `KeyboardManagerEditor\PowerToys.KeyboardManagerEditor.exe` resolves). |
 
 **Keyboard Manager editor — list view.** Resolve controls within the owned editor HWND while
 no modal draft or confirmation dialog is open.
@@ -113,6 +110,49 @@ owned text targets, and close only creation-proven windows.
 | Close / reopen editor | Owned main window and registered siblings > exact PID/start/path creation identity. | Normal tracked close, observe exit, then use a declared entry path. Never adopt borrowed windows. |
 
 ## How to observe the results
+
+### Layer ownership and replacement map
+
+The editor in this map is **WinUI 3 only**. Native tests use `MockedInput`, not injected host
+input. Count test methods separately from parameter rows and loop permutations; a permutation
+inside one native method is not another discovered test. Existing unit tests are reusable only
+where their inputs and observable assertions match the claim. An editor helper unit test does
+not prove its dialog, and a synthetic foreground process name does not prove foreground lookup.
+
+| Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
+|---|---|---|---|---|
+| KM-ENTRY.settings, .shortcut, .dashboard, .clear-restore | Settings, binding and Dashboard entry | Settings > KeyboardManagerNavItem > KeyboardManagerLaunchEditorButton; editor > NewRemappingBtn; actual editor HWND/process | Settings `KeyboardManager` ViewModel tests cover event signaling only | Each real route must open the owned editor; Named Events cannot replace a physical binding. |
+| KM-ENTRY.instance | Single editor across entry routes | Same editor PID/start identity and HWND after Settings and physical shortcut launches | `SingleInstanceHelperTests.TryAcquire_WhenAlreadyRunning_ReturnsNullAndSignalsExistingActivationCallback` | Kernel guard is covered below desktop; cross-route activation and saved-state survival still require live proof. |
+| KM-ENTRY.service-down | No editing while engine is down | Editor > ServiceDownBanner; MainContentControl > NewRemappingBtn; title bar > SearchBox; open draft > PrimaryButton / CloseButton | `ModalDialogCoordinatorTests` covers modal gate cleanup, not service-down UI | Banner appears, list/search disabled, draft cannot save but Cancel works, stores unchanged; restore through Settings and observe recovery. |
+| KM-EDITOR-MODES.preference | WinUI 3 preference | Settings > KeyboardManagerNavItem; `properties.useNewEditor`; reopened editor process | No helper test substitutes for the Settings route | Preserve mappings/preference; restore original preference without opening a legacy editor. |
+| KM-DRAFT.new-save, .new-reopen, .new-cancel, .new-invalid | Draft commit/cancel and two-store persistence | Editor > NewRemappingBtn > TriggerKeyToggleBtn / ActionKeyToggleBtn > PrimaryButton; both saved stores | `KeyboardManagerEditorTests.CreatesEditsPersistsAndDeletesRemapping`; `.RejectedAndCancelledDraftsPreserveBothStores` (desktop) | Cancel valid add and edit, reject empty draft, compare both stores, close/reopen and inspect exact mappings and UUIDs. Disk-only equality is not a runtime-hook claim. |
+| KM-RECORDING.* | Recording, modifier display order, foreign foreground, focus exit | Editor > draft > TriggerKeyToggleBtn / ActionKeyToggleBtn; focused control and toggle state | `RemappingHelperTests.SortModifierKeys_ShouldSortInCanonicalOrder_WhenPressedInReverseOrder` | Sorting helper does not prove recording/focus exclusion; retain physical recording and owned foreign-foreground checks. |
+| KM-DROPDOWNS.* | Key picker and keyboard selection | Editor > draft > field-scoped KeyButton > KeyListView / KeySearchBox | `KeyboardManagerEditorTests.DialogSupportsRecordingDropdownsKeyboardAndValidation` (desktop) | Re-resolve each popup, inspect actual selection, save/reopen; never inject forbidden workstation chords. |
+| KM-VALIDATION.add-duplicate, .edit-conflict | Add/edit conflicts preserve originals | Editor > draft > ValidationInfoBar; disabled PrimaryButton; unchanged engine/editor stores | `RemappingHelperTests.DuplicateMapping_ShouldRejectMovingEditedMappingIntoOccupiedScope`; desktop `RejectedAndCancelledDraftsPreserveBothStores` | Rejected add/edit keeps dialog open and both stores unchanged. Helper logic alone does not establish real dialog behavior. |
+| KM-VALIDATION.conditions, .modifier-sides, .disable, .win-l | Identity and forbidden combinations | Editor > draft > ConditionComboBox / field KeyButton > validation | `RemappingHelperTests.DuplicateMapping_ShouldKeepAlwaysAndAloneConditionsDistinct` | Keep live dropdown validation for generic/specific modifier conflicts, Disable and forbidden source/target chords until exact replacements are proved. |
+| KM-KEY-KEY.* | Key dispatch, repeats, disabled keys | MockedInput event stream, suppression result and key-down state; real fixture text and Start state for OS effects | `SingleKeyRemappingTests.RemappedKey_ShouldSetTargetKeyState_OnKeyEvent` (A to B); `RemappingSequenceTests.SingleKey_ModifierAndWindowsMappings_PreserveRepeatsAndRelease`; `.DisabledKeys_SuppressDownRepeatAndUp` | Native state cannot prove Start suppression, actual message delivery or absence of shell side effects; retain live witness. |
+| KM-KEY-SHORTCUT.*, KM-SHORTCUT-SHORTCUT.*, KM-SHORTCUT-KEY.* | Complete target chords and release order | MockedInput generated events and key state after every release order; owned app text/shell observer | `RemappingSequenceTests.KeyToShortcut_EmitsModifierBeforeActionAndReleasesInReverse`; `.ShortcutToShortcut_EmitsCompleteChord_ForBothReleaseOrders`; `.ShortcutToKey_ReleasesTarget_ForBothReleaseOrders` | Dispatch equivalence is narrower than actual paste, Quick Settings and Feedback Hub behavior. Native Win+F12 is the desktop suite's benign chord, not checklist Win+F/Feedback Hub proof. |
+| KM-APP-SCOPE.edge, .terminal-user | Matching/unrelated app routing | Mocked process-name input vs real foreground HWND/PID/host resolution; owned Edge page / Terminal command receipt | `RemappingSequenceTests.ScopedShortcuts_MatchPassThroughOrFallBack_ForBothReleaseOrders` | Exact desktop Ctrl+U to B routing, global/app priority and disabled-target variations do not prove the checklist's seven real Edge/Terminal actions or UIPI. Retain the full live matrix until separately proved. |
+| KM-APP-SCOPE.terminal-admin, KM-APP-SCOPE-ADMIN | Integrity scope | Actual foreground/engine token integrity plus owned elevated Terminal | No mock proves UIPI or authorized elevated input | Separate authorized elevated proof required; standard-user or synthetic app results cannot establish it. |
+| KM-APP-SCOPE.alt-tab, .alt-f4 | Focus loss and owned-window closure | Actual foreground HWND changes / exact owned process exits; subsequent remap in the new foreground | `KeyboardManagerRemappingTests` retained Alt+Tab/Alt+F4 desktop witnesses | Do not remove these with engine permutation tests: they establish OS focus/closure boundaries. |
+| KM-MODIFIER-CHAIN.* | Hold modifier across successive remaps | Native key state and ordered target events; owned text action | `RemappingSequenceTests.HeldModifier_SwitchesMappingsAndRepeatsWithoutReleasingTargetModifier` | Both exact desktop Ctrl and Win chains preserve native target sequence and release state; actual select/paste and live hook witness remain necessary. |
+| KM-ENABLEMENT.* | Module and per-category lifecycle | Settings toggle > immediate runtime effect; editor row > MappingEnabledToggle / MappingMenuButton; both stores | `RemappingHelperTests.TryApplyShortcutKeyMappingActiveState_ShouldRejectForeignProfileAndClaimLegacyMetadata`; desktop `CreatesEditsPersistsAndDeletesRemapping` covers key-row storage | Metadata tests do not prove Settings IPC, runtime disable/re-enable, category actions or immediate ordinary typing after deletion. |
+| KM-TEXT.* | Exact text and held modifiers | Owned text/chat fixture TextPattern/ValuePattern or message receipt; persisted Unicode text | Native engine tests may prove generated input, not chat submission | Keep multiline, whitespace, repeats, held modifiers and no-submit observations live until exact lower-layer replacements plus integration witnesses are verified. |
+| KM-PROGRAM.*, KM-PROGRAM-ADMIN | Launch and actual process context | Owned process receipt: executable, arguments, working directory, token, visibility and lifetime; program/folder dialogs | Native `ProgramLauncherTests` / `CloseAndEndTaskTests` cover only their asserted dispatch policy | Real Shell handlers, alias/.lnk, hidden lifetime, de-elevation, elevation and different-user tokens require their own authorized witnesses. |
+| KM-URI.launch, .invalid | URL persistence, validation and handler | Editor > draft > UrlPathInput; both stores; owned exact handler URL | `KeyboardManagerEditorTests.PersistsAndReloadsSpecialActions` covers storage, not activation | Persisted URL is not proof of actual handler navigation; retain owned handler evidence. |
+| KM-ALONE.* | Tap condition, keyboard and mouse cancellation | Editor > draft > ConditionComboBox; saved condition/badge; real key/mouse observer | Native tests only replace explicitly matching transition assertions | Preserve physical mouse button/wheel/movement and recording/control-gating proof; a tap and hold are not interchangeable. |
+| KM-FILTER.* | Search/filter logic and nonpersistent UI state | Editor > SearchBox / FilterButton > modifier toggles / AppFilterCombo / ClearFiltersBtn; visible row identities; both stores | `KeyboardManagerSearchFilterTests.SearchesFiltersAndRecoversFromNoResults` (desktop) | Cover all search fields, Win/Ctrl/Alt/Shift OR and cross-category AND; filtering must not mutate stores or survive reopening. |
+| KM-BULK.* | Cancel selection, cancel confirmation, delete only selected visible rows | Filtered list > SelectionModeButton > owned rows in RemappingsListView and TextListView > DeleteSelectedBtn > confirmation | `KeyboardManagerSearchFilterTests.BulkDeletesTheSelectedRemappings` (desktop) | Three selected key/shortcut/text rows across sections removed from both stores; preserve hidden and visible-unselected UUIDs/contents, cancel paths and reopened survivors. |
+| KM-MODIFIER-OUTPUT.* | Alt emits normal Backspace, not system-key behavior | Owned message/text observer plus no residual Alt/menu state | Native event flags/state characterize only their mocked boundary | Retain actual Windows message delivery and repeated deletion proof. |
+| KM-APPEARANCE.theme | Client theme and caption glyphs | Windows Settings > Personalization > Colors; same active editor HWND composed capture | None | Real visible pixels required; never substitute title-bar brightness for glyph contrast. |
+| KM-DSC.read | Installed resource identity/schema/read/test | Installed PowerToys.DSC.exe profile resource and unchanged stores | Installed CLI get/export/schema/manifest/test, not the editor unit suite | Read-only CLI witness; preserve private entries and distinguish friendly-key round trips. |
+
+**Retirement gate.** Prefer two coherent routine desktop witnesses once all exact lower-layer
+replacements are green and mutation-sensitive: (1) save/reopen in WinUI 3, observe both stores,
+then exercise the real hook in an owned compatible-integrity input fixture; (2) real foreground
+switching/owned closure and app/integrity scope. Other independent OS boundaries above cannot
+be dropped merely to hit that count. Retain every unproved assertion and desktop row; fewer
+scenarios achieved only by excluding legacy editor scope are not a coverage conversion.
 
 - General enablement is `enabled["Keyboard Manager"]`. Module `properties.useNewEditor`
   is a raw Boolean, not `.value`; `EditorShortcut` is a hotkey object.
@@ -168,7 +208,7 @@ The friendly-key round trip remains a separate requirement.
 
 | Symptom / condition | Diagnose / recover | Interpretation boundary |
 |---|---|---|
-| New route absent | Check raw mode, module enablement and current Settings page; distinguish classic controls. | Different configuration is not missing installed functionality. |
+| WinUI 3 route absent | Check raw mode, module enablement and current Settings page; preserve the original preference. | Different configuration is not missing installed functionality; do not substitute a legacy editor verdict. |
 | Saved row but no runtime effect | Verify validation/service availability, `KeyboardManager.ReloadSettings` event signal, side-specific modifier VKs in `remapKeys.inProcess` (`162`/`91`, not generic `17`/`260`), and `operationType: 1` for Run Program entries. | Generic `17`/`260` in `remapKeys`, missing `operationType: 1`, or UI persistence without reload do not prove engine failure. |
 | Neither mapped nor ordinary key yields text (or first char corrupted) | Establish ordinary delivery first in an owned foreground `Multiline=$true` observer (`Force-PtForeground`, explicit installed layout, non-printable shortcut trigger such as `Ctrl+F14`). For Windows Terminal (`WindowsTerminal`), verify remapped output via command/marker file rather than UIA ValuePattern. | Do not alter user IME state. Missing terminal ValuePattern or chord/focus races are observer limits, not missing remap support. |
 | Fixture cleanup targets closed editor | Remove the fixture while its captured foreground owner lives, or create fixture before editor activation. | Original-run desktop restoration does not erase the failed fixture receipt. |
@@ -231,6 +271,12 @@ equality. Disk equality cannot replace runtime undo. Retain conflicts and privat
 
 ## References
 
+- [WinUI 3 dialog witnesses](../../../../../src/modules/keyboardmanager/Tests/KeyboardManager.UITests/KeyboardManagerEditorTests.cs): `RejectedAndCancelledDraftsPreserveBothStores`, `CreatesEditsPersistsAndDeletesRemapping`, `PersistsAndReloadsSpecialActions`.
+- [WinUI 3 search/bulk witnesses](../../../../../src/modules/keyboardmanager/Tests/KeyboardManager.UITests/KeyboardManagerSearchFilterTests.cs): `SearchesFiltersAndRecoversFromNoResults`, `BulkDeletesTheSelectedRemappings`.
+- [Real hook and foreground witnesses](../../../../../src/modules/keyboardmanager/Tests/KeyboardManager.UITests/KeyboardManagerRemappingTests.cs): retain the existing desktop cases until exact lower-layer replacements and live proof are verified.
+- [Native remapping sequences](../../../../../src/modules/keyboardmanager/KeyboardManagerEngineTest/RemappingSequenceTests.cpp): `RemappingLogicTests::RemappingSequenceTests`, seven discovered methods with 52 internal iterations, not 52 discovered test rows.
+- [Editor settings reconciliation tests](../../../../../src/modules/keyboardmanager/KeyboardManagerEditorUI.UnitTests/EditorSettingsReloadTests.cs): `DiffersFromLoadedSettings_ShouldIgnoreTheEditorsOwnEdit`; this is not a real dialog/persistence round trip.
+- [Module hook and UIPI design](../../../../../doc/devdocs/modules/keyboardmanager/keyboardmanager.md).
 - [Recorder and immutable evidence](../guides/recording-workflow.md)
 - [Ownership, Settings and cleanup](../guides/session-safety.md)
 - [Input, UIA, files and lifecycle](../guides/helper-workflow.md)

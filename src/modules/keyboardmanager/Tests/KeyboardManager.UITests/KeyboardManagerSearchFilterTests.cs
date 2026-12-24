@@ -24,6 +24,7 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
     private const int F15 = 0x7E;
     private const int F16 = 0x7F;
     private const int F17 = 0x80;
+    private const int F18 = 0x81;
     private const int LeftControl = 0xA2;
     private const int LeftAlt = 0xA4;
     private const int LeftShift = 0xA0;
@@ -128,9 +129,15 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
     [TestCategory("Keyboard Manager")]
     public void BulkDeletesTheSelectedRemappings()
     {
-        var editor = OpenSeededEditor();
+        var editor = OpenSeededEditor(includeBulkText: true);
         var editorProcess = Session.FromProcess(KeyboardManagerTestConstants.EditorProcessName);
-        AssertRowCount(editor, editorProcess, 4, "The seeded profile did not load all four mappings.");
+        AssertRowCount(editor, editorProcess, 5, "The seeded profile did not load all five mappings.");
+        var originalProfile = KeyboardManagerSettings.ReadProfile();
+        var originalMetadata = KeyboardManagerSettings.ReadEditorSettings();
+
+        Step("Filtering to global rows, leaving the app-specific row hidden and Alt+F16 visible but unselected");
+        SelectAppFilter(editorProcess, GlobalOnlyOption);
+        AssertRowCount(editor, editorProcess, 4, "Global only did not retain the key, shortcut and replacement-text rows.");
 
         Step("Entering selection mode");
         var selectionModeButton = editorProcess.Find<Button>(By.AccessibilityId("SelectionModeButton"), timeoutMS: 5_000);
@@ -143,20 +150,43 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
                 pollIntervalMS: 200),
             "The selection-mode button did not turn into the Cancel affordance that leaves selection mode.");
 
-        Step("Selecting the F13 and Ctrl+F15 rows");
+        Step("Selecting F13 and the text action in a different section");
         SelectRow(editorProcess, "F13");
         SelectRow(editorProcess, "F15");
+        SelectRow(editorProcess, "F18");
 
         var deleteSelected = editorProcess.Find<Button>(By.AccessibilityId("DeleteSelectedBtn"), timeoutMS: 5_000);
         Assert.IsTrue(
             editor.WaitFor(
-                () => editorProcess.Find<Button>(By.AccessibilityId("DeleteSelectedBtn"), timeoutMS: 1_000).Name == "Delete selected (2)",
+                () => editorProcess.Find<Button>(By.AccessibilityId("DeleteSelectedBtn"), timeoutMS: 1_000).Name == "Delete selected (3)",
                 timeoutMS: 5_000,
                 pollIntervalMS: 200),
-            $"The bulk-delete button did not report two selected rows. Current label: {deleteSelected.Name}.");
-        Assert.IsTrue(deleteSelected.IsEnabled, "The bulk-delete button stayed disabled with two rows selected.");
+            $"The bulk-delete button did not report three selected rows. Current label: {deleteSelected.Name}.");
+        Assert.IsTrue(deleteSelected.IsEnabled, "The bulk-delete button stayed disabled with three rows selected.");
+
+        Step("Cancelling selection without mutating either store");
+        editorProcess.Find<Button>(By.AccessibilityId("SelectionModeButton")).Invoke(msPostAction: 0);
+        AssertRowCount(editor, editorProcess, 4, "Cancelling selection changed the filtered rows.");
+        AssertStoredStateUnchanged(originalProfile, originalMetadata);
+        editorProcess.Find<Button>(By.AccessibilityId("SelectionModeButton")).Invoke(msPostAction: 0);
+        SelectRow(editorProcess, "F13");
+        SelectRow(editorProcess, "F15");
+        SelectRow(editorProcess, "F18");
+        deleteSelected = editorProcess.Find<Button>(By.AccessibilityId("DeleteSelectedBtn"));
+        Assert.AreEqual("Delete selected (3)", deleteSelected.Name, "Selection cancellation leaked the previous selected count.");
+
+        Step("Cancelling the delete confirmation independently of cancelling selection");
+        deleteSelected.Invoke(msPostAction: 0);
+        Assert.IsNotNull(FindExact<Element>(editorProcess, "Delete selected remappings?", timeoutMS: 5_000), "The bulk-delete confirmation did not open.");
+        KeyboardHelper.SendKey(Key.Esc);
+        Assert.IsTrue(
+            editor.WaitFor(() => FindExact<Element>(editorProcess, "Delete selected remappings?", timeoutMS: 200) is null, timeoutMS: 5_000),
+            "Escape did not dismiss the delete confirmation.");
+        AssertStoredStateUnchanged(originalProfile, originalMetadata);
+        AssertRowCount(editor, editorProcess, 4, "Cancelling confirmation changed the filtered rows.");
 
         Step("Confirming the bulk delete");
+        deleteSelected = editorProcess.Find<Button>(By.AccessibilityId("DeleteSelectedBtn"));
         deleteSelected.Click(msPostAction: 300);
         Assert.IsNotNull(
             FindExact<Element>(editorProcess, "Delete selected remappings?", timeoutMS: 5_000),
@@ -169,14 +199,16 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
         Assert.IsTrue(
             editor.WaitFor(
                 () => SingleKeyMappings().Count == 0 &&
+                    (KeyboardManagerSettings.ReadProfile()["remapKeysToText"]?["inProcess"] as JsonArray)?.Count == 0 &&
                     GlobalShortcutMappings().Count == 1 &&
                     ProfileContainsShortcut(GlobalShortcutMappings(), $"{LeftAlt};{F16}") &&
                     AppSpecificShortcutMappings().Count == 1 &&
-                    ProfileContainsShortcut(AppSpecificShortcutMappings(), $"{LeftShift};{F17}"),
+                    ProfileContainsShortcut(AppSpecificShortcutMappings(), $"{LeftShift};{F17}") &&
+                    EditorMetadataPreservesOnlyUnselected(originalMetadata),
                 timeoutMS: 10_000,
                 pollIntervalMS: 250),
-            $"The bulk delete did not remove exactly the two selected mappings. Profile: {KeyboardManagerSettings.ReadProfile().ToJsonString()}");
-        AssertRowCount(editor, editorProcess, 2, "The list did not settle on the two surviving mappings after the bulk delete.");
+            $"The bulk delete did not remove exactly the three selected mappings. Profile: {KeyboardManagerSettings.ReadProfile().ToJsonString()}");
+        AssertRowCount(editor, editorProcess, 1, "The filtered list did not retain only the unselected Alt+F16 mapping.");
 
         Step("Verifying that the editor left selection mode after deleting");
         Assert.IsTrue(
@@ -190,8 +222,41 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
         CloseEditor();
         editor = OpenEditor();
         editorProcess = Session.FromProcess(KeyboardManagerTestConstants.EditorProcessName);
-        AssertRowCount(editor, editorProcess, 2, "The reopened editor did not persist the bulk delete.");
+        AssertRowCount(editor, editorProcess, 2, "The reopened editor did not restore the hidden surviving mappings with filters cleared.");
         Assert.IsNull(FindExact<Element>(editorProcess, "F13", timeoutMS: 1_000), "The reopened editor restored a bulk-deleted mapping.");
+        Assert.IsNull(FindExact<Element>(editorProcess, "F15", timeoutMS: 1_000), "The reopened editor restored the bulk-deleted shortcut.");
+        Assert.IsNull(FindExact<Element>(editorProcess, "F18", timeoutMS: 1_000), "The reopened editor restored the bulk-deleted text action.");
+        Assert.IsTrue(EditorMetadataPreservesOnlyUnselected(originalMetadata), "Reopening lost or changed unselected editor metadata.");
+    }
+
+    private static void AssertStoredStateUnchanged(JsonObject profile, JsonObject metadata)
+    {
+        Assert.IsTrue(JsonNode.DeepEquals(profile, KeyboardManagerSettings.ReadProfile()), "Cancellation changed the native profile.");
+        Assert.IsTrue(JsonNode.DeepEquals(metadata, KeyboardManagerSettings.ReadEditorSettings()), "Cancellation changed editor metadata.");
+    }
+
+    private static bool EditorMetadataPreservesOnlyUnselected(JsonObject originalMetadata)
+    {
+        var original = originalMetadata["ShortcutSettingsDictionary"] as JsonObject;
+        var current = KeyboardManagerSettings.ReadEditorSettings()["ShortcutSettingsDictionary"] as JsonObject;
+        if (original is null || current is null || original.Count != 5 || current.Count != 2)
+        {
+            return false;
+        }
+
+        foreach (var (id, settings) in original)
+        {
+            string? source = settings?["Shortcut"]?["OriginalKeys"]?.GetValue<string>();
+            bool selected = source == F13.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
+                source == $"{LeftControl};{F15}" ||
+                source == F18.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (selected ? current.ContainsKey(id) : !JsonNode.DeepEquals(settings, current[id]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ProfileContainsShortcut(JsonArray mappings, string originalKeys) =>
@@ -223,10 +288,9 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
     /// two global shortcuts on different modifiers, and one app-specific shortcut give every filter
     /// dimension (text, modifier, application) something distinct to match.
     /// </summary>
-    private Session OpenSeededEditor()
+    private Session OpenSeededEditor(bool includeBulkText = false)
     {
-        KeyboardManagerSettings.ApplyProfile(
-            KeyboardManagerSettings.BuildProfile(
+        var profile = KeyboardManagerSettings.BuildProfile(
                 singleKeyRemaps: new[] { KeyboardManagerSettings.SingleKeyRemap(F13, F14) },
                 shortcutRemaps: new[]
                 {
@@ -234,7 +298,17 @@ public sealed class KeyboardManagerSearchFilterTests : KeyboardManagerTestBase
                     new ShortcutRemap(new[] { LeftAlt, F16 }, new[] { W }),
                     new ShortcutRemap(new[] { LeftShift, F17 }, new[] { Q }, TargetApp),
                 },
-                includeLoadProbe: false));
+                includeLoadProbe: false);
+        if (includeBulkText)
+        {
+            (profile["remapKeysToText"]!["inProcess"] as JsonArray)!.Add(new JsonObject
+            {
+                ["originalKeys"] = F18.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["unicodeText"] = "F13 bulk fixture",
+            });
+        }
+
+        KeyboardManagerSettings.ApplyProfile(profile);
 
         return OpenEditor();
     }
