@@ -65,7 +65,7 @@
   - **CP-EXT-APPS.packaged**: In `Search apps`, searching for a packaged app (`Calculator` or `Settings`, matching OS display language; if targeting `Settings`, require no pre-existing borrowed Windows Settings window or use a disposable profile so an existing Settings window is not navigated) and pressing Enter opens the packaged app window.
 
 - [ ] **Installed Apps launch Win32 application as administrator** [ID: CP-EXT-APPS-ADMIN] [ADMIN: YES]
-  In `Search apps`, select a Win32 application and invoke `Run as administrator` from its context menu; verify the target process launches elevated.
+  In `Search apps`, select an owned safe Win32 target (such as `Character Map` / `charmap.exe`, or a disposable `winver.exe` shortcut staged before host startup), invoke `Run as administrator` from its context menu, record the exact launched elevated PID/identity, verify the target process launches elevated, and close and verify exit of only that owned elevated process during cleanup.
 
 - [ ] **Calculator extension and persistent history** [ID: CP-EXT-CALC] [ADMIN: NO]
   Capture Calculator's `PrimaryAction` preference, set `PrimaryAction` to `Copy` through Calculator extension settings before pressing Enter (preventing `CalculatorPasteCommand` from sending `Ctrl+V` to a previously active user window), preserve `calculator_history.json` and `state.json` baselines (or run on an isolated disposable profile), evaluate expressions via `Calculator` (or `=` alias) with clipboard preservation enabled, and restore `PrimaryAction` and history baselines afterward.
@@ -73,8 +73,8 @@
   - **CP-EXT-CALC.history**: Reopening `Calculator` with an empty query shows the previously evaluated calculation in Calculator history.
 
 - [ ] **File Search (Indexer) extension** [ID: CP-EXT-FILES] [ADMIN: NO]
-  Using an owned indexed `.txt` file and owned indexed folder under an indexed user directory (such as `Downloads` or `Documents`; requires Windows Search indexing), exercise file open, copy path, show in folder, and browse folder. Because shell-opening `.txt` in Windows 11 tabbed Notepad can attach a tab to a pre-existing borrowed Notepad window, capture and restore Notepad tab identity/selection around launch (or require no pre-existing Notepad window / disposable-profile isolation).
-  - **CP-EXT-FILES.open**: In `Search files`, searching for the owned indexed `.txt` file and invoking `PrimaryCommandButton` (or Enter) opens the file in its default text editor, and cleanup closes only the owned editor window/tab without leaving a test tab in a borrowed window.
+  Using an owned indexed `.txt` file and owned indexed folder under an indexed user directory (such as `Downloads` or `Documents`; requires Windows Search indexing), exercise file open, copy path, show in folder, and browse folder. Because `OpenFileCommand` invokes the user's configured `.txt` shell association (which may be Windows 11 tabbed Notepad or another tabbed editor), resolve and preserve the actual `.txt` handler's window and tab state around launch (or require disposable-profile isolation when the handler's tab state cannot be preserved).
+  - **CP-EXT-FILES.open**: In `Search files`, searching for the owned indexed `.txt` file and invoking `PrimaryCommandButton` (or Enter) opens the file in its configured `.txt` handler, and cleanup closes only the owned handler window/tab without leaving a test tab in a borrowed window.
   - **CP-EXT-FILES.copy-path**: Selecting the owned indexed file and invoking `Copy path` via `MoreContextMenuButton` copies the exact file path to the clipboard.
   - **CP-EXT-FILES.show-folder**: Invoking `Show in folder` opens File Explorer to the containing folder with the owned file selected.
   - **CP-EXT-FILES.browse-folder**: Selecting the owned indexed folder and invoking `SecondaryCommandButton` (`Browse`) lists its owned child file inside Command Palette.
@@ -129,7 +129,7 @@
   Requires an isolated **disposable Windows user profile** with Windows Clipboard History enabled (`Preserve` restores only the current clipboard, so placing a test token into a shared user's Clipboard History can leave entries behind or permanently evict existing items when full). Place an owned disposable text token on the clipboard, open `Clipboard History`, and verify the owned text token appears as a selectable history item without disclosing pre-existing entries.
 
 - [ ] **PowerToys extension (`Microsoft.CmdPal.Ext.PowerToys`)** [ID: CP-EXT-POWERTOYS] [ADMIN: NO]
-  With the shipped PowerToys extension enabled, search for a PowerToys command (such as `PowerToys Settings` or a module command) and verify entries from `Microsoft.CmdPal.Ext.PowerToys` appear in results and invoke cleanly.
+  With the shipped PowerToys extension enabled, search for a safe Settings-opening PowerToys command (such as `PowerToys Settings`, preserving PowerToys Settings UI state) — or another module command only when paired with that module's explicit state-restoration plan (avoiding unguarded state-mutating commands such as theme toggles or clipboard writes) — and verify entries from `Microsoft.CmdPal.Ext.PowerToys` appear in results and invoke cleanly.
 
 ### Command Palette Settings, Extensions Manager, and Dock
 
@@ -150,7 +150,7 @@
   - **CP-EXTMGR-BINDINGS.hotkey**: Assigning a disposable global shortcut (e.g., `Win+Ctrl+F12`) via `EditButton` updates `CommandHotkeys` in `settings.json` and opens Calculator directly when pressed; restoring clears/returns the original shortcut.
 
 - [ ] **Dock (Preview): enable, auto-hide, and focus shortcut** [ID: CP-DOCK] [ADMIN: NO]
-  Exercise Dock configuration in `"Command Palette Settings"` > `Dock (Preview)` and live Dock window lifecycle, then restore the original Dock settings.
-  - **CP-DOCK.enable-disable**: Enabling Dock persists `EnableDock: true` and creates a live Dock window; disabling Dock persists `EnableDock: false` and closes the Dock window.
+  Capture `EnableDock`, `DockSettings.AutoHide`, and `DockSettings.MonitorConfigs`, ensure at least one connected monitor is enabled for Dock (otherwise enabling Dock creates no window), exercise Dock configuration in `"Command Palette Settings"` > `Dock (Preview)` and live Dock window lifecycle, then restore all original Dock settings including `DockSettings.MonitorConfigs`.
+  - **CP-DOCK.enable-disable**: With at least one connected monitor enabled in `DockSettings.MonitorConfigs`, enabling Dock persists `EnableDock: true` and creates a live Dock window; disabling Dock persists `EnableDock: false` and closes the Dock window.
   - **CP-DOCK.autohide**: Toggling `CmdPal_DockSettingsPage_AutoHide` persists `DockSettings.AutoHide` across page navigation and restores cleanly.
   - **CP-DOCK.focus-shortcut**: With Dock enabled, pressing the configured Dock focus shortcut (default `Win+Alt+J`) reveals and focuses the Dock window.
