@@ -248,6 +248,90 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    public void RunWith_OptionalRunAsActionsStayNextToEachShellAndUseItsArguments()
+    {
+        var custom = new RunShell(ExecutionShell.Custom, Path.Combine(Environment.SystemDirectory, "cmd.exe"), "Dev", ["/k"]);
+        var settings = new RunSettings(PowerShellSeven, false, false, Terminal, [.. Catalog.Shells, custom], ShowRunAsInRunWith: true);
+        var launches = new List<(string File, string Arguments, string Verb)>();
+        var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
+        {
+            Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
+        };
+
+        var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
+        var menu = actions.Single(action => action.Title == Resources.run_with);
+        var children = menu.MoreCommands.OfType<CommandContextItem>().ToArray();
+        Assert.IsTrue(children.All(child => child.MoreCommands.Length == 0 && child.RequestedShortcut == default));
+        var commands = children.Select(child => child.Command).Prepend(menu.Command).ToArray();
+        Assert.HasCount(settings.Choices.Count * 3, commands);
+        var adminFormat = CompositeFormat.Parse(Resources.shell_choice_as_admin);
+        var userFormat = CompositeFormat.Parse(Resources.shell_choice_as_user);
+
+        for (var i = 0; i < settings.Choices.Count; i++)
+        {
+            var shell = settings.Choices[i];
+            var normal = commands[i * 3];
+            var admin = commands[(i * 3) + 1];
+            var otherUser = commands[(i * 3) + 2];
+            Assert.AreEqual(shell.Name, normal?.Name);
+            Assert.AreEqual(string.Format(System.Globalization.CultureInfo.CurrentCulture, adminFormat, shell.Name), admin?.Name);
+            Assert.AreEqual(string.Format(System.Globalization.CultureInfo.CurrentCulture, userFormat, shell.Name), otherUser?.Name);
+            Assert.AreSame(Icons.AdminIcon, admin?.Icon);
+            Assert.AreSame(Icons.UserIcon, otherUser?.Icon);
+
+            launches.Clear();
+            Invoke(normal);
+            Invoke(admin);
+            Invoke(otherUser);
+            var expected = RunShellLauncher.CreateStartInfo(shell, Terminal, ShellQuery, false);
+            Assert.IsNotNull(expected);
+            Assert.HasCount(3, launches);
+            Assert.AreEqual((expected.FileName, expected.Arguments, string.Empty), launches[0]);
+            Assert.AreEqual((expected.FileName, expected.Arguments, "RunAs"), launches[1]);
+            Assert.AreEqual((expected.FileName, expected.Arguments, "RunAsUser"), launches[2]);
+        }
+
+        // Parent shortcuts still use the configured default, independent of the one-off choices.
+        launches.Clear();
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+        Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, "RunAs"), launches[0]);
+        Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, "RunAsUser"), launches[1]);
+    }
+
+    [TestMethod]
+    public void SettingsForm_RunAsChoicesAreOptInAndUpdateExistingItems()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        var manager = new SettingsManager(path, Catalog);
+        var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
+        using var card = JsonDocument.Parse(form.TemplateJson);
+        var toggle = card.RootElement.GetProperty("body")[4].GetProperty("columns")[0].GetProperty("items")[0];
+        Assert.AreEqual("Input.Toggle", toggle.GetProperty("type").GetString());
+        Assert.AreEqual("shell.ShowRunAsInRunWith", toggle.GetProperty("id").GetString());
+        Assert.AreEqual("false", toggle.GetProperty("value").GetString());
+
+        var item = new RunCommandLineItem(ShellQuery, Parsed, manager.GetRunSettings(), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback);
+        Assert.HasCount(Catalog.Shells.Count - 1, GetChildren());
+        form.SubmitForm("""{"shell.ShowRunAsInRunWith":"true"}""", string.Empty);
+        var reopened = new SettingsManager(path, Catalog);
+        Assert.IsTrue(reopened.GetRunSettings().ShowRunAsInRunWith);
+        item.UpdateSettings(reopened.GetRunSettings());
+        Assert.HasCount((Catalog.Shells.Count * 3) - 1, GetChildren());
+
+        var updated = Assert.IsInstanceOfType<SettingsForm>(reopened.Settings.ToContent().Single());
+        updated.SubmitForm("""{"shell.ShowRunAsInRunWith":"false"}""", string.Empty);
+        item.UpdateSettings(new SettingsManager(path, Catalog).GetRunSettings());
+        Assert.HasCount(Catalog.Shells.Count - 1, GetChildren());
+
+        IContextItem[] GetChildren()
+        {
+            return item.MoreCommands.OfType<CommandContextItem>().Single(action => action.Title == Resources.run_with).MoreCommands;
+        }
+    }
+
+    [TestMethod]
     public void RunWith_SubmenuKeepsBothRunAsActionsOnTheParent()
     {
         var settings = new RunSettings(RunShell.CommandPrompt, true, true, AvailableShells: Catalog.Shells);

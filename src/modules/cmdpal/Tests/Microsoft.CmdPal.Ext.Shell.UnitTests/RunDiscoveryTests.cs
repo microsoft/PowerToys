@@ -88,7 +88,8 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
         var manager = new SettingsManager(path, catalog);
         var form = Assert.IsInstanceOfType<SettingsForm>(manager.Settings.ToContent().Single());
         using var card = JsonDocument.Parse(form.TemplateJson);
-        var list = card.RootElement.GetProperty("body")[5];
+        var list = card.RootElement.GetProperty("body").EnumerateArray()
+            .Single(field => field.TryGetProperty("id", out var id) && id.GetString() == "shell.CustomTerminalHosts");
         StringAssert.Contains(list.GetProperty("description").GetString(), Example.DisplayName);
         Assert.IsFalse(File.Exists(path));
     }

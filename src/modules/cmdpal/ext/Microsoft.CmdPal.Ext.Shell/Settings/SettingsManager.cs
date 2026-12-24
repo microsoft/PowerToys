@@ -45,6 +45,12 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Resources.leave_shell_open,
         false);
 
+    private readonly ToggleSetting _showRunAsInRunWith = new(
+        Namespaced(nameof(RunSettings.ShowRunAsInRunWith)),
+        Resources.show_run_as_in_run_with,
+        Resources.show_run_as_in_run_with_description,
+        false);
+
     private readonly KeyValueListSetting _customShells = CustomList(
         "CustomShells",
         Resources.custom_shells,
@@ -103,6 +109,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         Settings.Add(_shellCommandExecution);
         Settings.Add(_terminalHost);
         Settings.Add(_leaveShellOpen);
+        Settings.Add(_showRunAsInRunWith);
         Settings.Add(_customShells);
         Settings.Add(_customHosts);
 
@@ -215,7 +222,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         var shell = _shells.FirstOrDefault(item => item.Id == ShellCommandExecution);
         var host = _hosts.FirstOrDefault(item => item.Id == _terminalHost.Value);
         var choices = shell?.Executable.Length == 0 ? _shells.Where(item => item != shell).ToArray() : _shells;
-        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices, Installed.ResolveSystemHost);
+        return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices, Installed.ResolveSystemHost, _showRunAsInRunWith.Value);
     }
 
     internal void UpdateCatalog(RunShellCatalog catalog)

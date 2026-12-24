@@ -153,6 +153,20 @@
   <data name="run_command_in_powershell" xml:space="preserve">
     <value>Run in Windows PowerShell</value>
   </data>
+  <data name="show_run_as_in_run_with" xml:space="preserve">
+    <value>Show “Run as” options in “Run with…”</value>
+  </data>
+  <data name="show_run_as_in_run_with_description" xml:space="preserve">
+    <value>Add options to run each shell as administrator or as a different user.</value>
+  </data>
+  <data name="shell_choice_as_admin" xml:space="preserve">
+    <value>{0} (as admin)</value>
+    <comment>{0} is the shell name, for example PowerShell 7.</comment>
+  </data>
+  <data name="shell_choice_as_user" xml:space="preserve">
+    <value>{0} (as different user)</value>
+    <comment>{0} is the shell name, for example PowerShell 7.</comment>
+  </data>
   <data name="run_with" xml:space="preserve">
     <value>Run with…</value>
   </data>

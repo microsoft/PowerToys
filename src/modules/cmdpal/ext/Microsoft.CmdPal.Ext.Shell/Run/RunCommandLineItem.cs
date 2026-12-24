@@ -101,7 +101,7 @@ internal sealed partial class RunCommandLineItem : FileItem
         return
         [
             new CommandContextItem(CreateCommand(IsStandaloneFolderOrUri ? settings.Shell : settings.Secondary, ShellRunAsType.None)),
-            CreateRunWithMenu(settings.Choices),
+            CreateRunWithMenu(settings),
             .. RunExeItem.BuildContextMenu(
                 FullPath,
                 CreateCommand(settings.Primary, ShellRunAsType.Administrator),
@@ -110,19 +110,36 @@ internal sealed partial class RunCommandLineItem : FileItem
         ];
     }
 
-    private CommandContextItem CreateRunWithMenu(IReadOnlyList<RunShell> choices)
+    private CommandContextItem CreateRunWithMenu(RunSettings settings)
     {
-        // CmdPal shows the parent command as the first entry inside its submenu.
+        // CmdPal presents the parent command as the first shell in the submenu.
+        var choices = settings.Choices;
+        var items = new List<IContextItem>();
+        for (var i = 0; i < choices.Count; i++)
+        {
+            var shell = choices[i];
+            if (i > 0)
+            {
+                items.Add(new CommandContextItem(CreateChoice(shell)));
+            }
+
+            if (settings.ShowRunAsInRunWith)
+            {
+                items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.Administrator)));
+                items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.OtherUser)));
+            }
+        }
+
         return new CommandContextItem(CreateChoice(choices[0]))
         {
             Title = Resources.run_with,
             Icon = Icons.ShellIcon,
-            MoreCommands = choices.Skip(1).Select(choice => new CommandContextItem(CreateChoice(choice))).ToArray(),
+            MoreCommands = items.ToArray(),
         };
 
-        RunCommand CreateChoice(RunShell choice)
+        RunCommand CreateChoice(RunShell shell, ShellRunAsType runAs = ShellRunAsType.None)
         {
-            return new RunCommand(this, choice, ShellRunAsType.None) { Name = choice.Name };
+            return new RunCommand(this, shell, runAs, isShellChoice: true);
         }
     }
 
@@ -231,15 +248,37 @@ internal sealed partial class RunCommandLineItem : FileItem
         private static readonly CompositeFormat AsAdminFormat = CompositeFormat.Parse(Resources.run_in_shell_as_admin);
         private static readonly CompositeFormat AsUserFormat = CompositeFormat.Parse(Resources.run_in_shell_as_user);
 
+        private static readonly CompositeFormat ShellAsAdminFormat = CompositeFormat.Parse(Resources.shell_choice_as_admin);
+        private static readonly CompositeFormat ShellAsUserFormat = CompositeFormat.Parse(Resources.shell_choice_as_user);
+
         private readonly RunCommandLineItem _item;
         private readonly RunShell? _shell;
         private readonly ShellRunAsType _runAs;
 
-        internal RunCommand(RunCommandLineItem item, RunShell? shell, ShellRunAsType runAs)
+        internal RunCommand(RunCommandLineItem item, RunShell? shell, ShellRunAsType runAs, bool isShellChoice = false)
         {
             _item = item;
             _shell = shell;
             _runAs = runAs;
+
+            Icon = runAs switch
+            {
+                ShellRunAsType.Administrator => Icons.AdminIcon,
+                ShellRunAsType.OtherUser => Icons.UserIcon,
+                _ => shell is null ? Icons.RunV2Icon : Icons.ForShell(shell),
+            };
+
+            if (isShellChoice && shell is not null)
+            {
+                Name = runAs switch
+                {
+                    ShellRunAsType.Administrator => string.Format(CultureInfo.CurrentCulture, ShellAsAdminFormat, shell.Name),
+                    ShellRunAsType.OtherUser => string.Format(CultureInfo.CurrentCulture, ShellAsUserFormat, shell.Name),
+                    _ => shell.Name,
+                };
+
+                return;
+            }
 
             var action = shell?.ActionName ?? Resources.run_directly;
 
@@ -250,12 +289,6 @@ internal sealed partial class RunCommandLineItem : FileItem
                 ShellRunAsType.Administrator => string.Format(CultureInfo.CurrentCulture, AsAdminFormat, action),
                 ShellRunAsType.OtherUser => string.Format(CultureInfo.CurrentCulture, AsUserFormat, action),
                 _ => action,
-            };
-            Icon = runAs switch
-            {
-                ShellRunAsType.Administrator => Icons.AdminIcon,
-                ShellRunAsType.OtherUser => Icons.UserIcon,
-                _ => shell is null ? Icons.RunV2Icon : Icons.ForShell(shell),
             };
         }
 

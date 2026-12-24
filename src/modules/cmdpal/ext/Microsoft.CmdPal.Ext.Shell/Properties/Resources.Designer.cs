@@ -142,6 +142,42 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Show “Run as” options in “Run with…”.
+        /// </summary>
+        public static string show_run_as_in_run_with {
+            get {
+                return ResourceManager.GetString("show_run_as_in_run_with", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Add options to run each shell as administrator or as a different user.
+        /// </summary>
+        public static string show_run_as_in_run_with_description {
+            get {
+                return ResourceManager.GetString("show_run_as_in_run_with_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (as admin).
+        /// </summary>
+        public static string shell_choice_as_admin {
+            get {
+                return ResourceManager.GetString("shell_choice_as_admin", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (as different user).
+        /// </summary>
+        public static string shell_choice_as_user {
+            get {
+                return ResourceManager.GetString("shell_choice_as_user", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Run with….
         /// </summary>
         public static string run_with {
