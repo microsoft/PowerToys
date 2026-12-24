@@ -853,6 +853,8 @@ namespace ImageResizer.Models
         [DataRow(ResizeFit.Stretch, ResizeUnit.Pixel, 500, 300, false, 500, 300)]
         [DataRow(ResizeFit.Fit, ResizeUnit.Pixel, 100, 200, false, 100, 67)]
         [DataRow(ResizeFit.Fit, ResizeUnit.Pixel, 100, 200, true, 150, 100)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Pixel, 100, 200, false, 100, 200)]
+        [DataRow(ResizeFit.Stretch, ResizeUnit.Pixel, 100, 200, true, 200, 100)]
         public async Task ExecuteCustomCopiesLiteralPixelGeometry(
             ResizeFit fit, ResizeUnit unit, int width, int height, bool ignoreOrientation, int expectedWidth, int expectedHeight)
         {
