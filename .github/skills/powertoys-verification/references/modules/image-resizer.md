@@ -150,9 +150,8 @@ run artifacts instead of changing this profile during verification.
 
 ## Recipes
 
-These are interaction recipes, not routine runs. Use the
-[targeted checks](image-resizer-targeted-checks.md) for the original criteria.
-The [release checklist](../release-checklist/image-resizer.md) has one smoke.
+Use these recipes to investigate an affected scenario. The
+[release checklist](../release-checklist/image-resizer.md) defines the routine smoke.
 For a resize output or calculation, prefer a non-desktop test. Use the UI
 paths below when the question is whether the control, binding or entry point
 works, not to repeat the engine's combinations.
@@ -171,7 +170,7 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 | L310 | Launch enabled command | Same `ToggleSwitch` on; selected-image Explorer menu HWND > **Resize with Image Resizer** `MenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
 | L311 | Remove and add presets | `ImagesSizesListView` > named `SettingsCard` > **More options** > **Delete**; confirm **Yes**. `AddSizeButton` > `EditSizeDialog` > **Name** > **Save**. Reopen Image Resizer and expand `SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
 | L312 | Resize a single image | Select one image; `SizeComboBox` → **Small**; **Resize** | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
-| L313 | Resize a batch | Multi-select in Explorer; `SizeComboBox` → **Small**; **Resize** | CLI `--size` with all files | One output per input, correct decoded dimensions |
+| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; `SizeComboBox` → **Small**; **Resize** | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
 | L314 | Warn on GIF input | Input page of a window opened on a `.gif` > visible `InfoBar` or child `Text` with the warning message | None for the visible warning | Actual warning is visible and text matches; it is not an invokable control |
 | L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
 | L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
@@ -181,31 +180,15 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 | L322 | Percent | Custom editor > unit `ComboBox` > percent option; recheck whether height is shown | CLI `--unit Percent` | Dimensions scale from original pixels, regardless of DPI |
 | L323 | Pixels | Custom editor > unit `ComboBox` > pixels option | CLI `--unit Pixel` | Decoded dimensions use the literal target for Stretch |
 | L325 | Filename tokens | Settings Image Resizer page > **Filename format** card > `Edit`; set text, leave the field and verify the persisted value before resizing | CLI `--filename` | Actual file name contains all six expected substitutions |
-| L326 | Preserve modified time | Settings Image Resizer page > file modified date card > `ComboBox`; select **Use original date modified** or its control option | CLI `--keep-date-modified` versus `--keep-date-modified=false` | Compare the output timestamp to the source and unchecked control |
+| L326 | Preserve modified time | Settings Image Resizer page > file modified date card > `ComboBox`; select **Use original date modified** or its control option | CLI `--keep-date-modified` versus `--keep-date-modified=false` | Compare the output timestamp to the source and control. For an in-place resize, use L328 and compare the timestamp at the original path before and after Resize |
 | L327 | Shrink only | Input page > `CheckBox` named **Make pictures smaller but not larger**; check and read back its toggle state | CLI `--shrink-only` | Small source does not grow; larger control still shrinks |
 | L328 | Replace original | Input page > `CheckBox` named **Overwrite files**; check and read back its toggle state | CLI `--replace` | Original path has resized bytes and no copy remains |
-| L329 | Match target orientation | Input page > `CheckBox` named **Ignore the orientation of pictures**; read back both states on separate runs | CLI `--ignore-orientation=false` versus `--ignore-orientation` | Portrait target is unswapped when unchecked and swapped when checked |
-
-### Targeted routes for retired desktop cases
-
-The recipe IDs cover both the original manual checks and the retired desktop
-cases. For the menu, preset, and GIF cases, use L309–L311 and L314 directly.
-Use these additional observations only when investigating UI wiring, rather
-than repeating the resize permutations on the desktop:
-
-| Retired desktop case | Recipe IDs | Targeted UI observation |
-|---|---|---|
-| Single and multiple images | L312–L313 | Drive **Resize** once with one image and once with a mixed landscape/portrait selection. Check the named output and decoded dimensions for each source rather than only the result count. |
-| Fit modes and dimension units | L316–L323 | Re-identify the preset/mode/unit after reopening the window for each variant. Fill needs image-content evidence, not just output dimensions shared by Stretch. |
-| Filename format | L325 | Confirm the saved format took effect in the actual output name; neither the text-box value nor a filename preview proves the file was named correctly. |
-| Keep modified date while replacing; replace original | L326, L328 | Require **Overwrite files** checked before Resize. Use an owned copy, then inspect the original path and absence of an extra output. For the keep-date variant, compare the original path's timestamp to its pre-run value. |
-| Shrink only | L327 | Require **Make pictures smaller but not larger** checked before Resize. Use a larger target and verify the smaller source's output did not grow. |
-| Orientation | L329 | Require **Ignore the orientation of pictures** unchecked in the disabled variant. Exercise both settings with a landscape source and portrait Stretch target; observe swapped versus unswapped dimensions. This desktop variant uses Stretch, unlike the manual Fit example. |
+| L329 | Match target orientation | Input page > `CheckBox` named **Ignore the orientation of pictures**; read back both states on separate runs with a landscape source and portrait target | CLI `--ignore-orientation=false` versus `--ignore-orientation` | Keep the mode fixed during comparison. The target is unswapped when unchecked and swapped when checked; Stretch exposes the target dimensions directly |
 
 ## Troubleshooting
 - **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI drives the shared engine; retain the Explorer-menu route for menu-to-launch wiring.
 - **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast Ids to `[int]` in authorized configuration fixtures. The Settings preset controls avoid bypassing the add/remove UI.
-- **cm/inch outputs depend on the fixture's DPI, not 96.** System.Drawing saves at the session display DPI (here 120). Compute expectations from the actual DPI.
+- **cm/inch outputs depend on the fixture's DPI.** Read the saved image DPI before calculating the expected dimensions.
 - **Idle auto-lock = BLK-ENV for menu-presence items** (synthetic right-click needs foreground). See `references/guides/environment-setup.md` for session prerequisites.
 - Don't expect `Shell.Application.Verbs()` to list the entry — Win11 packaged command (`CoCreate` → `REGDB_E_CLASSNOTREGISTERED`). Restore the original enablement through the Settings toggle, not an assumed **on** value; restore `settings.json`/`sizes.json` and preset changes, then close only owned windows.
 
