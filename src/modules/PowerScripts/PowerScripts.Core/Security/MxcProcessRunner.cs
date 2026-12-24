@@ -247,16 +247,7 @@ public static class MxcProcessRunner
         var restrictFilesystem = policy.IsEnabled(MxcPolicies.Filesystem);
         config["filesystem"] = new Dictionary<string, object?>
         {
-            ["readonlyPaths"] = restrictFilesystem
-                ? BuildReadonlyPaths(
-                    target,
-                    resolvedTargetPath,
-                    context,
-                    policy)
-                : BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications)
-                    .Concat(policy.Access.Filesystem.ReadOnlyPaths)
-                    .Concat(policy.Access.Filesystem.WriteBlockedPaths)
-                    .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            ["readonlyPaths"] = BuildReadonlyPaths(target, resolvedTargetPath, context, policy, workspace),
             ["readwritePaths"] = restrictFilesystem
                 ? new[] { Path.GetFullPath(workspace) }.Concat(policy.Access.Filesystem.ReadWritePaths).ToArray()
                 : BuildHostFilesystemReadwritePaths(workspace).Concat(policy.Access.Filesystem.ReadWritePaths).ToArray(),
@@ -411,27 +402,51 @@ public static class MxcProcessRunner
         ProcessStartInfo target,
         string resolvedTargetPath,
         ProcessExecutionContext context,
-        MxcEffectivePolicy policy)
+        MxcEffectivePolicy policy,
+        string workspace)
     {
+        var filesystem = policy.Access.Filesystem;
         var paths = new HashSet<string>(BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications), StringComparer.OrdinalIgnoreCase);
-        foreach (var path in policy.Access.Filesystem.ReadOnlyPaths.Concat(policy.Access.Filesystem.WriteBlockedPaths))
+        foreach (var path in filesystem.ReadOnlyPaths)
         {
             AddExistingPath(paths, path);
         }
 
-        foreach (var inputPath in context.InputPaths)
+        var restrictFilesystem = policy.IsEnabled(MxcPolicies.Filesystem);
+        if (restrictFilesystem)
         {
-            if (!SandboxAccessPolicy.MatchesPath(inputPath, policy.Access.Filesystem.ReadWritePaths))
+            foreach (var inputPath in context.InputPaths)
             {
-                AddExistingPath(paths, inputPath);
+                if (!SandboxAccessPolicy.MatchesPath(inputPath, filesystem.ReadWritePaths))
+                {
+                    AddExistingPath(paths, inputPath);
+                }
             }
         }
 
-        // BaseContainer requires explicit volume-root traversal grants. Subdirectory scopes remain
-        // explicit; reserved script/runtime read-only grants must not be replaced by writable rules.
-        foreach (var path in paths.ToArray().Concat(policy.Access.Filesystem.ReadWritePaths))
+        if (filesystem.WriteBlockedPaths.Count > 0)
         {
-            AddExistingPath(paths, Path.GetPathRoot(path));
+            // MXC implements a write block as a read grant. Only narrow an independent grant;
+            // volume roots permit traversal, not recursive access to everything on the drive.
+            var readableScopes = paths.Concat(filesystem.ReadWritePaths).Append(workspace).Select(Path.GetFullPath)
+                .Where(path => Path.GetDirectoryName(path) is not null).ToArray();
+            foreach (var blocked in filesystem.WriteBlockedPaths)
+            {
+                if (!SandboxAccessPolicy.MatchesPath(blocked, readableScopes))
+                {
+                    throw new InvalidDataException($"Block Write requires an independently readable path: {blocked}. To deny both reads and writes, use Block Read.");
+                }
+
+                AddExistingPath(paths, blocked);
+            }
+        }
+
+        if (restrictFilesystem)
+        {
+            foreach (var path in paths.ToArray().Concat(filesystem.ReadWritePaths))
+            {
+                AddExistingPath(paths, Path.GetPathRoot(path));
+            }
         }
 
         return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();

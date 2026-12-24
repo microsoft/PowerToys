@@ -139,6 +139,27 @@ public class SandboxAccessTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WriteBlockCannotCreateAReadGrant(bool filesystemOff)
+    {
+        var access = new SandboxAccessSettings();
+        var data = Path.Combine(_root, "data");
+        access.Filesystem.WriteBlockedPaths.Add(data);
+        access.Filesystem.ReadOnlyPaths.Add(Directory.CreateDirectory(data + "-public").FullName);
+        Assert.ThrowsExactly<InvalidDataException>(() => Configuration(access, filesystemOff: filesystemOff));
+    }
+
+    [TestMethod]
+    public void StrippedWriteGrantCannotAuthorizeARetainedWriteBlock()
+    {
+        var access = new SandboxAccessSettings();
+        access.Filesystem.ReadWritePaths.Add(_root);
+        access.Filesystem.WriteBlockedPaths.Add(Path.Combine(_root, "data"));
+        Assert.ThrowsExactly<InvalidDataException>(() => Configuration(access, riskAccepted: false));
+    }
+
+    [TestMethod]
     [DataRow(@"..\data")]
     [DataRow(@"\\server\share")]
     [DataRow(@"C:\data\file.txt:stream")]
@@ -323,9 +344,9 @@ public class SandboxAccessTests
         HostActions = new List<string> { "notify" },
     };
 
-    private JsonDocument Configuration(SandboxAccessSettings access, bool filesystemOff = false, bool networkOff = false, string? input = null)
+    private JsonDocument Configuration(SandboxAccessSettings access, bool filesystemOff = false, bool networkOff = false, string? input = null, bool riskAccepted = true)
     {
-        var settings = new MxcSettings { RiskAccepted = true, Access = access };
+        var settings = new MxcSettings { RiskAccepted = riskAccepted, Access = access };
         if (filesystemOff)
         {
             settings.DisabledPolicies.Add(MxcPolicies.Filesystem);

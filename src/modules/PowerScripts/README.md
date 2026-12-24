@@ -403,6 +403,9 @@ Unaccepted grants are removed without discarding blocklists.
   Save rejects conflicts with known script/settings/Host paths and write-blocked
   scopes. Execution checks again with the selected interpreter, CLI, input files
   and temporary workspace, which are not all known when saving global rules.
+  **Block Write** can narrow an existing grant, not make a path readable. If the
+  path is not otherwise readable for that run, the Host refuses the run instead
+  of granting access. Use **Block Read** to deny both reads and writes.
 - Network protection blocks outgoing connections, or explicitly permits default
   internet egress when switched off; inbound and host-loopback access remain blocked.
   Selective endpoint filtering is not offered because the bundled backend cannot
