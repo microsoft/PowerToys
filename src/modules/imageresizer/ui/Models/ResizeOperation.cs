@@ -66,6 +66,7 @@ namespace ImageResizer.Models
                 ? _fileSystem.File.GetLastWriteTimeUtc(_file)
                 : (DateTime?)null;
             string path;
+            bool canReplaceOriginal;
 
             using (var inputStream = _fileSystem.File.OpenRead(_file))
             {
@@ -73,13 +74,17 @@ namespace ImageResizer.Models
                 var decoder = await BitmapDecoder.CreateAsync(winrtInputStream);
 
                 // Determine encoder ID from decoder
-                var encoderId = CodecHelper.GetEncoderIdForDecoder(decoder);
-                if (encoderId == null || !CodecHelper.CanEncode(encoderId.Value))
-                {
-                    encoderId = CodecHelper.GetEncoderIdFromLegacyGuid(_settings.FallbackEncoder);
-                }
+                var sourceEncoderId = CodecHelper.GetEncoderIdForDecoder(decoder);
+                bool usesFallbackEncoder = sourceEncoderId == null || !CodecHelper.CanEncode(sourceEncoderId.Value);
+                var encoderGuid = usesFallbackEncoder
+                    ? CodecHelper.GetEncoderIdFromLegacyGuid(_settings.FallbackEncoder)
+                    : sourceEncoderId.Value;
 
-                var encoderGuid = encoderId.Value;
+                // Avoid replacing the original file in place when fallback encoding or an extension
+                // mismatch changes the container format (e.g. writing JPEG/PNG bytes into a .ico or .webp path).
+                var sourceExtension = _fileSystem.Path.GetExtension(_file);
+                canReplaceOriginal = !usesFallbackEncoder
+                    && CodecHelper.GetSupportedExtensions(encoderGuid).Contains(sourceExtension, StringComparer.OrdinalIgnoreCase);
 
                 // ICO containers store resolution variants of a single icon rather than animation
                 // frames. Pick the highest-resolution frame up front so dimension calculations,
@@ -162,7 +167,7 @@ namespace ImageResizer.Models
             }
 
             string backup = null;
-            if (_settings.Replace)
+            if (_settings.Replace && canReplaceOriginal)
             {
                 backup = GetBackupPath();
                 _fileSystem.File.Replace(path, _file, backup, ignoreMetadataErrors: true);

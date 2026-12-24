@@ -10,6 +10,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Threading;
 using global::PowerToys.GPOWrapper;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -233,7 +235,7 @@ public partial class ImageResizerViewModel : Observable
             if (!_isInitializing)
             {
                 updateSettingsAction(value);
-                _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+                SaveSettings();
             }
 
             OnPropertyChanged(propertyName);
@@ -392,7 +394,84 @@ public partial class ImageResizerViewModel : Observable
     {
         Settings.Properties.ImageresizerSizes = new ImageResizerSizes(Sizes);
         _settingsUtils.SaveSettings(Settings.Properties.ImageresizerSizes.ToJsonString(), ModuleName, "sizes.json");
+        SaveSettings();
+    }
+
+    private void SaveSettings()
+    {
+        PreserveDialogOwnedSettings();
         _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+    }
+
+    /// <summary>
+    /// Re-reads settings owned by the Image Resizer dialog from disk before saving so that
+    /// changing an unrelated setting in an already-open Settings page does not overwrite
+    /// values recently updated in the resize dialog.
+    /// </summary>
+    private void PreserveDialogOwnedSettings()
+    {
+        const int maxAttempts = 3;
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            try
+            {
+                var latestProperties = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName)?.Properties;
+                if (latestProperties == null)
+                {
+                    return;
+                }
+
+                if (latestProperties.ImageresizerSelectedSizeIndex != null)
+                {
+                    Settings.Properties.ImageresizerSelectedSizeIndex = latestProperties.ImageresizerSelectedSizeIndex;
+                }
+
+                if (latestProperties.ImageresizerShrinkOnly != null)
+                {
+                    Settings.Properties.ImageresizerShrinkOnly = latestProperties.ImageresizerShrinkOnly;
+                }
+
+                if (latestProperties.ImageresizerReplace != null)
+                {
+                    Settings.Properties.ImageresizerReplace = latestProperties.ImageresizerReplace;
+                }
+
+                if (latestProperties.ImageresizerIgnoreOrientation != null)
+                {
+                    Settings.Properties.ImageresizerIgnoreOrientation = latestProperties.ImageresizerIgnoreOrientation;
+                }
+
+                if (latestProperties.ImageresizerRemoveMetadata != null)
+                {
+                    Settings.Properties.ImageresizerRemoveMetadata = latestProperties.ImageresizerRemoveMetadata;
+                }
+
+                if (latestProperties.ImageresizerCustomSize != null)
+                {
+                    Settings.Properties.ImageresizerCustomSize = latestProperties.ImageresizerCustomSize;
+                }
+
+                if (latestProperties.ImageresizerAiSize != null)
+                {
+                    Settings.Properties.ImageresizerAiSize = latestProperties.ImageresizerAiSize;
+                }
+
+                return;
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or JsonException) && attempt < maxAttempts - 1)
+            {
+                Thread.Sleep(25);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Exception encountered while refreshing dialog-owned {ModuleName} settings before save.", ex);
+                return;
+            }
+        }
     }
 
     public void SizePropertyChanged(object sender, PropertyChangedEventArgs e)

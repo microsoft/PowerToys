@@ -557,5 +557,92 @@ namespace ViewModelTests
             Assert.AreEqual(ResizeFit.Fit, settings.Properties.ImageresizerAiSize.Value.Fit);
             Assert.AreEqual(ResizeUnit.Pixel, settings.Properties.ImageresizerAiSize.Value.Unit);
         }
+
+        [TestMethod]
+        public void SavingUnrelatedSettingPreservesLatestOnDiskDialogOwnedValues()
+        {
+            // Arrange - Settings page loads with metadata removal enabled and dialog-owned fields populated.
+            var fileSystemMock = new MockFileSystem();
+            var settingsUtils = new SettingsUtils(fileSystemMock);
+            var settingsPath = settingsUtils.GetSettingsFilePath(ImageResizerSettings.ModuleName);
+            const string initialJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_selectedSizeIndex": { "value": 1 },
+                    "imageresizer_shrinkOnly": { "value": true },
+                    "imageresizer_replace": { "value": true },
+                    "imageresizer_ignoreOrientation": { "value": false },
+                    "imageresizer_removeMetadata": { "value": true },
+                    "imageresizer_jpegQualityLevel": { "value": 90 },
+                    "imageresizer_pngInterlaceOption": { "value": 0 },
+                    "imageresizer_tiffCompressOption": { "value": 0 },
+                    "imageresizer_fileName": { "value": "%1 (%2)" },
+                    "imageresizer_sizes": {
+                      "value": [
+                        { "Id": 0, "name": "Small", "fit": 1, "width": 854, "height": 480, "unit": 3 }
+                      ]
+                    },
+                    "imageresizer_keepDateModified": { "value": false },
+                    "imageresizer_fallbackEncoder": { "value": "19e4a5aa-5662-4fc5-a0c0-1758028e1057" },
+                    "imageresizer_customSize": {
+                      "value": { "Id": 4, "name": "custom", "fit": 1, "width": 800, "height": 600, "unit": 3 }
+                    },
+                    "imageresizer_aiSize": {
+                      "value": { "scale": 4, "name": "AI Super Resolution", "Id": 0, "fit": 1, "width": 0, "height": 0, "unit": 3 }
+                    }
+                  }
+                }
+                """;
+            fileSystemMock.AddFile(settingsPath, new MockFileData(initialJson));
+            Func<string, int> sendMockIPCConfigMSG = msg => 0;
+            var viewModel = new ImageResizerViewModel(
+                settingsUtils,
+                SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object),
+                sendMockIPCConfigMSG,
+                name => name);
+
+            // Simulate the user clearing metadata removal and updating other dialog-owned fields in the resize dialog.
+            var dialogUpdated = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            dialogUpdated.Properties.ImageresizerRemoveMetadata.Value = false;
+            dialogUpdated.Properties.ImageresizerReplace.Value = false;
+            dialogUpdated.Properties.ImageresizerShrinkOnly.Value = false;
+            dialogUpdated.Properties.ImageresizerIgnoreOrientation.Value = true;
+            dialogUpdated.Properties.ImageresizerSelectedSizeIndex.Value = 0;
+            dialogUpdated.Properties.ImageresizerCustomSize.Value = new ImageSize(4, "custom", ResizeFit.Stretch, 1280, 720, ResizeUnit.Pixel);
+            dialogUpdated.Properties.ImageresizerAiSize.Value.Scale = 2;
+            settingsUtils.SaveSettings(dialogUpdated.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            // Act 1 - change an unrelated setting on the already-open Settings page.
+            viewModel.PngInterlaceOption = 1;
+
+            // Assert 1 - the latest on-disk dialog-owned values are preserved instead of reverted.
+            var afterPropertySave = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(1, afterPropertySave.Properties.ImageresizerPngInterlaceOption.Value);
+            Assert.IsFalse(afterPropertySave.Properties.ImageresizerRemoveMetadata.Value);
+            Assert.IsFalse(afterPropertySave.Properties.ImageresizerReplace.Value);
+            Assert.IsFalse(afterPropertySave.Properties.ImageresizerShrinkOnly.Value);
+            Assert.IsTrue(afterPropertySave.Properties.ImageresizerIgnoreOrientation.Value);
+            Assert.AreEqual(0, afterPropertySave.Properties.ImageresizerSelectedSizeIndex.Value);
+            Assert.AreEqual(1280, afterPropertySave.Properties.ImageresizerCustomSize.Value.Width);
+            Assert.AreEqual(720, afterPropertySave.Properties.ImageresizerCustomSize.Value.Height);
+            Assert.AreEqual(ResizeFit.Stretch, afterPropertySave.Properties.ImageresizerCustomSize.Value.Fit);
+            Assert.AreEqual(2, afterPropertySave.Properties.ImageresizerAiSize.Value.Scale);
+
+            // Simulate another dialog-side update before saving preset changes.
+            afterPropertySave.Properties.ImageresizerRemoveMetadata.Value = true;
+            afterPropertySave.Properties.ImageresizerAiSize.Value.Scale = 3;
+            settingsUtils.SaveSettings(afterPropertySave.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            // Act 2 - save presets via SaveImageSizes on the already-open Settings page.
+            viewModel.AddImageSize("Live Preset");
+
+            // Assert 2 - preset save also preserves the latest on-disk dialog-owned values.
+            var afterPresetSave = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(2, afterPresetSave.Properties.ImageresizerSizes.Value.Count);
+            Assert.IsTrue(afterPresetSave.Properties.ImageresizerRemoveMetadata.Value);
+            Assert.AreEqual(3, afterPresetSave.Properties.ImageresizerAiSize.Value.Scale);
+        }
     }
 }

@@ -354,6 +354,133 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
+        [DataRow("jpeg")]
+        [DataRow("png")]
+        public async Task ExecuteWithReplaceAndFallbackEncoderPreservesIcoOriginalAndWritesCopy(string format)
+        {
+            var (fallbackGuid, expectedExtension, expectedDecoderId) = GetFallbackFormatInfo(format);
+            var source = Path.Combine(_directory, "multi.ico");
+            WriteMultiFrameIco(source);
+            var originalBytes = File.ReadAllBytes(source);
+            var expectedDateModified = new DateTime(2005, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(source, expectedDateModified);
+
+            var operation = new ResizeOperation(
+                source,
+                null,
+                Settings(
+                    s =>
+                    {
+                        s.Replace = true;
+                        s.KeepDateModified = true;
+                        s.FallbackEncoder = fallbackGuid;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 64;
+                        s.SelectedSize.Height = 64;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            var fileNames = _directory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            var expectedCopyName = "multi (Test)" + expectedExtension;
+            CollectionAssert.AreEqual(new[] { expectedCopyName, "multi.ico" }, fileNames);
+
+            // Original ICO remains untouched.
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(source));
+            Assert.AreEqual(expectedDateModified, File.GetLastWriteTimeUtc(source));
+
+            // Resized fallback copy uses the fallback format's extension and bytes.
+            var copyPath = Path.Combine(_directory, expectedCopyName);
+            Assert.AreEqual(expectedDateModified, File.GetLastWriteTimeUtc(copyPath));
+            await AssertEx.ImageAsync(
+                copyPath,
+                async decoder =>
+                {
+                    Assert.AreEqual(expectedDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(1u, decoder.FrameCount);
+                    Assert.AreEqual(64u, decoder.PixelWidth);
+                    Assert.AreEqual(64u, decoder.PixelHeight);
+
+                    var pixel = await decoder.GetFirstPixelAsync();
+                    Assert.IsTrue(
+                        pixel.R > 200 && pixel.G < 50 && pixel.B < 50,
+                        $"Expected red pixel from largest ICO frame, got RGB=({pixel.R}, {pixel.G}, {pixel.B}).");
+                });
+        }
+
+        [TestMethod]
+        [DataRow("jpeg")]
+        [DataRow("png")]
+        public async Task ExecuteWithReplaceAndFallbackEncoderPreservesWebpOriginalAndWritesCopy(string format)
+        {
+            bool hasWebpDecoder = BitmapDecoder.GetDecoderInformationEnumerator()
+                .Any(codec => codec.FileExtensions.Contains(".webp", StringComparer.OrdinalIgnoreCase));
+            if (!hasWebpDecoder)
+            {
+                Assert.Inconclusive("WIC WebP decoder is not installed on this machine.");
+            }
+
+            var (fallbackGuid, expectedExtension, expectedDecoderId) = GetFallbackFormatInfo(format);
+            var source = Path.Combine(_directory, "sample.webp");
+            File.WriteAllBytes(source, MinimalRedWebpBytes);
+
+            var operation = new ResizeOperation(
+                source,
+                null,
+                Settings(
+                    s =>
+                    {
+                        s.Replace = true;
+                        s.FallbackEncoder = fallbackGuid;
+                        s.SelectedSize.Fit = ResizeFit.Stretch;
+                        s.SelectedSize.Width = 16;
+                        s.SelectedSize.Height = 16;
+                    }));
+
+            await operation.ExecuteAsync();
+
+            var fileNames = _directory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            var expectedCopyName = "sample (Test)" + expectedExtension;
+            CollectionAssert.AreEqual(new[] { expectedCopyName, "sample.webp" }, fileNames);
+            CollectionAssert.AreEqual(MinimalRedWebpBytes, File.ReadAllBytes(source));
+
+            await AssertEx.ImageAsync(
+                Path.Combine(_directory, expectedCopyName),
+                decoder =>
+                {
+                    Assert.AreEqual(expectedDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(1u, decoder.FrameCount);
+                    Assert.AreEqual(16u, decoder.PixelWidth);
+                    Assert.AreEqual(16u, decoder.PixelHeight);
+                });
+        }
+
+        [TestMethod]
+        public async Task ExecuteWithReplacePreservesOriginalWhenSourceExtensionDoesNotMatchEncoder()
+        {
+            var source = Path.Combine(_directory, "mislabeled.ico");
+            File.Copy("Test.png", source);
+            var originalBytes = File.ReadAllBytes(source);
+
+            var operation = new ResizeOperation(source, null, Settings(s => s.Replace = true));
+
+            await operation.ExecuteAsync();
+
+            var fileNames = _directory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.AreEqual(2, fileNames.Count);
+            Assert.AreEqual("mislabeled (Test).png", fileNames[0]);
+            Assert.AreEqual("mislabeled.ico", fileNames[1]);
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(source));
+            await AssertEx.ImageAsync(
+                Path.Combine(_directory, "mislabeled (Test).png"),
+                decoder =>
+                {
+                    Assert.AreEqual(BitmapDecoder.PngDecoderId, decoder.DecoderInformation.CodecId);
+                    Assert.AreEqual(96u, decoder.PixelWidth);
+                });
+        }
+
+        [TestMethod]
         public async Task TransformIgnoresOrientationWhenLandscapeToPortrait()
         {
             var operation = new ResizeOperation(
