@@ -213,18 +213,20 @@ do not prove them.
 
 An opt-in extension of `TestPinWindowAndSwitchImages` is implemented in
 `Peek.UITests/PeekPinSessionWitness.cs`. Set `POWERTOYS_PEEK_PIN_SESSION_WITNESS=1` **only in an
-owned guest test process** to execute it; otherwise the original method's actions are unchanged.
+owned, explicitly approved live desktop test process** to execute it; otherwise the original method's actions are unchanged.
 It preserves the original two-image move/pin/close/different-file-reopen assertion, then observes
 same-HWND/PID pin/switch, pinned normal close/reopen, real Unpin, resize around the current center
 (work-area clamping allowed), and unpinned normal close/reset/reopen. It copies the original PNG
 and JPEG into an owned two-file folder, verifies identical bytes and different source dimensions,
 and observes actual Shell selection/focus without repairing it after arrows or close.
-Pin state requires the shipped en-US `PinButton` HelpText: `Unpin the window` means pinned,
-`Pin the window to the current size` means unpinned. Missing/localized state is not a pass.
+Pin state requires the shipped en-US tooltip physically revealed by hovering `PinButton`:
+`Unpin the window` means pinned, and `Pin the window to the current size` means unpinned.
+The tooltip must belong to the original Peek process; the button's absent `HelpText` is not
+state evidence. Missing/localized state is not a pass.
 Require the exact resident native window hidden after Escape and visible/uncloaked after reopening,
 four stable samples of each expected state/bounds, and a deliberately off-center position before
 the placement-reset check. Process replacement or HWND replacement fails the candidate.
-This adds no test method and retires no default check. Until candidate-bound owned-guest evidence
+This adds no test method and retires no default check. Until candidate-bound owned-desktop evidence
 exists, it is not routine replacement evidence; keep all existing pin/unpin cases and every
 required assertion enabled. The manual three-image pin-switch observation remains required.
 

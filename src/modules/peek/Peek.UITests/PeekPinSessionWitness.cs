@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -11,8 +12,8 @@ namespace Peek.UITests;
 
 public partial class PeekFilePreviewTests
 {
-    // Not routine coverage until the candidate passes on owned Win10/Win11 guests.
-    // Set only in the isolated guest test process; default suite behavior is unchanged.
+    // Not routine coverage until the candidate passes on an approved live desktop.
+    // Set only in the explicitly scoped test process; default suite behavior is unchanged.
     private const string PinSessionWitnessEnvironmentVariable = "POWERTOYS_PEEK_PIN_SESSION_WITNESS";
     private const int PinSessionStableSamples = 4;
     private string? pinSessionWitnessDirectory;
@@ -169,7 +170,7 @@ public partial class PeekFilePreviewTests
 
     private void SetPinSessionState(Session original, Session current, string path, bool pinned)
     {
-        // A button is not a TogglePattern. Its shipped en-US tooltip describes
+        // A button is not a TogglePattern. Its visible en-US tooltip describes
         // the next action: Unpin means currently pinned, Pin means unpinned.
         ObservePinSession(original, current, path, !pinned, "before explicit pin action");
         EnsurePeekWindowForeground(current);
@@ -189,32 +190,74 @@ public partial class PeekFilePreviewTests
         Assert.AreEqual(original.WindowHandle, current.WindowHandle, $"Resident HWND changed: {stage}.");
         EnsurePeekReady(current);
         var expectedHelp = pinned ? "Unpin the window" : "Pin the window to the current size";
-        var stable = WaitHelper.WaitForStable(
-            () =>
+        EnsurePeekWindowForeground(current);
+        var pin = current.Find<Button>(By.AccessibilityId("PinButton"), 5_000);
+        var pointer = MouseHelper.GetMousePosition();
+        var tooltipScope = Session.FromProcess(current.ProcessId.ToString(CultureInfo.InvariantCulture));
+        WaitHelper.StableWaitResult<PinSessionObservation> stable;
+        try
+        {
+            // WinUI's Button does not expose ToolTipService.ToolTip as HelpText.
+            // Dismiss any prior tooltip, then physically hover the actual button.
+            // Read only the original process's visible ToolTip, never infer state
+            // from having clicked Pin or from unchanged placement.
+            var beforeHover = GetWindowBounds(current);
+            WinappCli.InvokeAssertSuccess("ui", "hover", "--at", $"{beforeHover.Left + 32},{beforeHover.Top + 80}", "-w", current.WindowHandleArg, "--dwell-time", "100", "--json");
+            var dismissed = WaitHelper.WaitForStable(
+                () => tooltipScope.FindAll<Element>(By.Name("pin the window"), 0).Count(element => element.ControlType == "ToolTip"),
+                count => count == 0,
+                5_000,
+                2);
+            Assert.IsTrue(dismissed.Succeeded, "A stale tooltip must disappear before observing Pin state.");
+            var hoverX = pin.X + (pin.Width / 2);
+            var hoverY = pin.Y + (pin.Height / 2);
+            Assert.IsTrue(
+                hoverX > beforeHover.Left && hoverX < beforeHover.Left + beforeHover.Width &&
+                hoverY > beforeHover.Top && hoverY < beforeHover.Top + beforeHover.Height,
+                "The actual Pin button must be inside the resident native window before hover.");
+            TestContext.WriteLine($"Pin hover {stage}: button=({pin.X},{pin.Y},{pin.Width},{pin.Height}), native={beforeHover}.");
+
+            // Use the same real pointer driver that reveals the shipped tooltip
+            // in the independent CLI observation, including its hover dwell.
+            WinappCli.InvokeAssertSuccess("ui", "hover", "PinButton", "-w", current.WindowHandleArg, "--dwell-time", "1000", "--json");
+            stable = WaitHelper.WaitForStable(
+                () =>
+                {
+                    var native = WindowControl.EnumerateProcessWindows([original.ProcessId])
+                        .SingleOrDefault(w => w.Hwnd.ToInt64() == original.WindowHandle);
+                    var tooltips = tooltipScope.FindAll<Element>(By.Name("pin the window"), 0)
+                        .Where(element => element.ControlType == "ToolTip").ToList();
+                    var help = tooltips.Count == 1 ? tooltips[0].Name : null;
+                    var bounds = GetWindowBounds(current);
+                    return new PinSessionObservation(
+                        native,
+                        bounds,
+                        help,
+                        WindowControl.GetForegroundWindowHandle().ToInt64(),
+                        WindowHelper.IsWindowCloaked(new IntPtr(current.WindowHandle)));
+                },
+                observation => observation is not null &&
+                    observation.Window.IsVisible && !observation.Cloaked &&
+                    observation.Window.ProcessId == original.ProcessId &&
+                    WindowTitleMatches(observation.Window.Title, expectedPath) &&
+                    string.Equals(observation.PinTooltip, expectedHelp, StringComparison.Ordinal) &&
+                    observation.Foreground == original.WindowHandle &&
+                    (expectedBounds?.Invoke(observation.Bounds) ?? true),
+                PeekWindowTimeoutMS,
+                PinSessionStableSamples);
+            if (!stable.Succeeded)
             {
-                var native = WindowControl.EnumerateProcessWindows([original.ProcessId])
-                    .SingleOrDefault(w => w.Hwnd.ToInt64() == original.WindowHandle);
-                var help = current.Find<Button>(By.AccessibilityId("PinButton"), 5_000).HelpText;
-                var bounds = GetWindowBounds(current);
-                return new PinSessionObservation(
-                    native,
-                    bounds,
-                    help,
-                    WindowControl.GetForegroundWindowHandle().ToInt64(),
-                    WindowHelper.IsWindowCloaked(new IntPtr(current.WindowHandle)));
-            },
-            observation => observation is not null &&
-                observation.Window.IsVisible && !observation.Cloaked &&
-                observation.Window.ProcessId == original.ProcessId &&
-                WindowTitleMatches(observation.Window.Title, expectedPath) &&
-                string.Equals(observation.PinHelp, expectedHelp, StringComparison.Ordinal) &&
-                observation.Foreground == original.WindowHandle &&
-                (expectedBounds?.Invoke(observation.Bounds) ?? true),
-            PeekWindowTimeoutMS,
-            PinSessionStableSamples);
+                TestContext.WriteLine($"Pin hover failure before restoring pointer: cursor={MouseHelper.GetMousePosition()}, process UIA={tooltipScope.Inspect(depth: 12)}");
+            }
+        }
+        finally
+        {
+            MouseHelper.MoveTo(pointer.X, pointer.Y);
+        }
+
         TestContext.WriteLine($"Pin-session {stage}: expected={expectedPath}, pinned={pinned}, last={stable.LastObservation}.");
-        var failureMessage = $"Pin-session state did not stabilize: {stage}; expected HelpText='{expectedHelp}', last={stable.LastObservation}. " +
-            "Missing/localized tooltip is not accepted as pin-state evidence; use the documented en-US guest.";
+        var failureMessage = $"Pin-session state did not stabilize: {stage}; expected visible ToolTip='{expectedHelp}', last={stable.LastObservation}. " +
+            "Missing/localized tooltip is not accepted as pin-state evidence; use the documented en-US desktop.";
         Assert.IsTrue(stable.Succeeded, failureMessage);
     }
 
@@ -253,7 +296,7 @@ public partial class PeekFilePreviewTests
     private sealed record PinSessionObservation(
         WindowControl.ProcessWindow Window,
         WindowBounds Bounds,
-        string PinHelp,
+        string? PinTooltip,
         long Foreground,
         bool Cloaked);
 }

@@ -317,6 +317,17 @@ public partial class PeekFilePreviewTests : UITestBase
     {
         var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var initialWindow = OpenPeekWindow(imagePath);
+        var runColdWitness = string.Equals(
+            Environment.GetEnvironmentVariable(ColdUnpinWitnessEnvironmentVariable),
+            "1",
+            StringComparison.Ordinal);
+        using var coldOriginal = runColdWitness ? Process.GetProcessById(initialWindow.ProcessId) : null;
+        var coldOriginalStart = runColdWitness ? coldOriginal!.StartTime : default;
+        if (runColdWitness)
+        {
+            _ = coldOriginal!.SafeHandle;
+        }
+
         var movedBounds = MoveWindowBy(initialWindow, 250, 125);
 
         ClickPinButton(initialWindow);
@@ -329,6 +340,12 @@ public partial class PeekFilePreviewTests : UITestBase
                               Math.Abs(movedBounds.Top - reopenedBounds.Top) > 50;
 
         Assert.IsTrue(openedAtDefault, "Unpinned window should open at its default position.");
+        if (runColdWitness)
+        {
+            AssertColdPeekReplacement(initialWindow, coldOriginal!, coldOriginalStart, reopenedWindow, "PNG to PNG");
+            TestContext.WriteLine($"Cold same-file bounds: moved={movedBounds}; fresh PNG={reopenedBounds}.");
+            RunColdUnpinSwitchFromFreshPng(reopenedWindow, Path.GetFullPath(@".\TestAssets\2.jpg"));
+        }
     }
 
     [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ClickButton")]
