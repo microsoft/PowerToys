@@ -31,7 +31,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
    for statistics, retrospective and final review. Do not recreate the exporter by hand.
 
 **On-demand references (load only when relevant):**
-- [References layout & profile catalog](references/README.md) — directory layout and 22-module profile catalog (see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../instructions/powertoys-verification-authoring.instructions.md) for profile/checklist authoring schemas).
+- [References layout & profile catalog](references/README.md) — directory layout and module profile catalog (see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../instructions/powertoys-verification-authoring.instructions.md) for profile/checklist authoring schemas).
 - [Recorder reference](references/guides/recorder-reference.md) — exact API signatures, corrections, recovery and archive internals.
 - **`references/guides/winapp-ui-testing.md`** — PowerToys-specific `winapp ui` gotchas (scoped queries, DataTemplate ListItem, PostMessage/SendInput, sparse UIA trees).
 - **`references/guides/explorer-context-menu-flow.md`** — when the module registers an Explorer right-click entry (PowerRename, File Locksmith, Image Resizer, New+, Preview Pane, Registry Preview).
@@ -60,6 +60,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-quick-accent.ps1` | Quick Accent held-letter gestures, owned character dialogs and [input fixtures](references/modules/quick-accent.md#owned-input-and-copying). |
 | `scripts/pt-shortcut-recorder.ps1` | Common WinUI shortcut snapshot, safe readiness handshake, Save/Cancel and original-value restoration. Caller supplies the page/control/settings path; no module activation, Reset shortcut or JSON bypass. See [shortcut recorder](references/guides/shortcut-recorder.md). |
 | `scripts/pt-owned-fixtures.ps1` | `New/Remove-PtNotepadFixture` and `New/Remove-PtExplorerFixture`: persisted ownership receipts, explicit localized Notepad discard labels, asynchronous closure, isolated Explorer windows, unsaved-edit consent and partial-cleanup retry. See [owned fixtures](references/guides/owned-fixtures.md). |
+| `scripts/fixtures/Show-PtScreenRulerFixture.ps1` | Launch explicitly for [Screen Ruler measurements](references/modules/screen-ruler.md#execution-notes) against known physical edges and a changing width. |
 | `scripts/pt-state-snapshot.ps1` | Paired file/selected-HKCU-value/window/desktop snapshots; optional expected-state guarded existing-file rollback. Does not infer ownership or restart apps. |
 | `scripts/pt-input-layout.ps1` | Identity-checked foreground-thread layout snapshots and guarded original-layout restoration after final Settings/desktop operations; no installation or IME-composition claim. |
 | `scripts/pt-session-safety.ps1`, `pt-settings-session.ps1` | Borrowed/owned resources, pre-navigation Settings snapshots, release dependencies, and verified `Invoke-PtCleanupPlan` stages. Enabled by the thin template; see [session safety](references/guides/session-safety.md) and [API index](references/guides/recorder-reference.md#companion-session-safety--statistics-apis). |
@@ -313,7 +314,7 @@ unavailable measurements explicitly, never as zero.
 
 **Look for `references/modules/<module>.md` FIRST.** Each per-module profile contains paths, entry-paths, item-by-item recipes, common BLOCKED traps, fixture lists, and source citations specific to that module.
 
-Catalog: see [`references/README.md`](references/README.md#module-profile-catalog) (22 module profiles authored, matching `references/release-checklist/index.md`).
+Catalog: see [`references/README.md`](references/README.md#module-profile-catalog) (matching `references/release-checklist/index.md`).
 
 If your module has NO profile yet:
 1. Fall back to the generic drive-stack in §2 above.

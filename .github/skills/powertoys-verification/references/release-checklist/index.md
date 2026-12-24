@@ -25,6 +25,7 @@ One file per module; a verification run loads only its module's file.
 | PowerToys Settings | 25 / 50 | `settings.md` |
 | Quick Accent | 18 / 56 | `quick-accent.md` |
 | Registry Preview | 13 / 27 | `registry-preview.md` |
+| Screen Ruler | 13 / 41 | `screen-ruler.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
 | Workspaces | 34 / 65 | `workspaces.md` |

@@ -13,9 +13,9 @@ Directory layout and module profile catalog for the `powertoys-verification` ski
 | Folder | Contents | When to read |
 |---|---|---|
 | [`scenarios/`](scenarios/index.md) | Scenario router (`index.md`) and Scenario B PR validation workflow (`pr-validation.md`) | Step 0 of every run |
-| [`guides/`](guides/pre-flight.md) | 18 shared operational guides (pre-flight, winapp toolchain/UIA, recording, reporting, session safety, visual evidence, fixtures, clipboard, shortcuts, lifecycle, etc.) | Before execution and on demand per capability |
-| [`modules/`](#module-profile-catalog) | 22 per-module verification profiles (`<module>.md`) | Only the profile matching the module under test |
-| [`release-checklist/`](release-checklist/index.md) | 22 Scenario A release checklists (`<module>.md`) + index (`index.md`) | Scenario A runs only (parsed directly by `Import-PtAssertionInventory`) |
+| [`guides/`](guides/pre-flight.md) | Shared operational guides (pre-flight, winapp toolchain/UIA, recording, reporting, session safety, visual evidence, fixtures, clipboard, shortcuts, lifecycle, etc.) | Before execution and on demand per capability |
+| [`modules/`](#module-profile-catalog) | Per-module verification profiles (`<module>.md`) | Only the profile matching the module under test |
+| [`release-checklist/`](release-checklist/index.md) | Scenario A release checklists (`<module>.md`) + index (`index.md`) | Scenario A runs only (parsed directly by `Import-PtAssertionInventory`) |
 
 ## Module profile catalog
 
@@ -48,6 +48,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | PowerToys Settings | [settings.md](modules/settings.md) | Main and secondary windows, Quick Access and hide versus exit |
 | Quick Accent | [quick-accent.md](modules/quick-accent.md) | Held input, character drafts, guide and usage history |
 | Registry Preview | [registry-preview.md](modules/registry-preview.md) | Editor, Regedit, external documents and Welcome |
+| Screen Ruler | [screen-ruler.md](modules/screen-ruler.md) | On-demand toolbar, physical measurements and clipboard verification |
 | Shortcut Guide | [shortcut-guide.md](modules/shortcut-guide.md) | Quick Access, activation, taskbar routing and app manifests |
 | Text Extractor | [text-extractor.md](modules/text-extractor.md) | OCR fixtures, preferences and cache restoration |
 | Workspaces | [workspaces.md](modules/workspaces.md) | Application fixtures, capture, editing and launch |
