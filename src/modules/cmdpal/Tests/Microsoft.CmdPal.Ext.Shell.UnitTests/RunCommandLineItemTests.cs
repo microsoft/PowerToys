@@ -32,6 +32,8 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
 {
     private const string ShellQuery = "my-alias \"two words\"; Write-Output 'ěšč'";
 
+    private static readonly string UserProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     private static readonly string[] TerminalCmdArguments = ["cmd.exe", "/s", "/c", "echo \"a b\\;c\" && dir"];
 
     private static readonly ParseCommandlineResult Parsed = new()
@@ -63,7 +65,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
                 Assert.AreEqual(arguments, info.Arguments);
                 Assert.IsTrue(info.UseShellExecute);
                 Assert.AreEqual(string.Empty, info.Verb);
-                Assert.AreEqual(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), info.WorkingDirectory);
+                Assert.AreEqual(UserProfile, info.WorkingDirectory);
             },
         };
 
@@ -139,6 +141,30 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
+    [DataRow(RunCommandSource.History)]
+    [DataRow(RunCommandSource.Fallback)]
+    public void DirectLaunch_UsesUserProfileExceptForDifferentUser(RunCommandSource source)
+    {
+        const string query = "cmd /K ping";
+        var parsed = RunHistory.ParseCommandline(query, string.Empty);
+        var launches = new List<(string Verb, string Directory)>();
+        var item = new RunCommandLineItem(query, parsed, default, Mock.Of<IRunHistoryService>(), null, source)
+        {
+            Launch = info => launches.Add((info.Verb, info.WorkingDirectory)),
+        };
+
+        Invoke(item.Command);
+        var actions = item.MoreCommands.OfType<CommandContextItem>();
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
+        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+
+        Assert.HasCount(3, launches);
+        Assert.AreEqual((string.Empty, UserProfile), launches[0]);
+        Assert.AreEqual(("RunAs", UserProfile), launches[1]);
+        Assert.AreEqual(("RunAsUser", string.Empty), launches[2]);
+    }
+
+    [TestMethod]
     public void TypedDirectAction_UsesRunDialogExceptForDifferentUser()
     {
         var history = new Mock<IRunHistoryService>();
@@ -158,8 +184,8 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
         Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
 
-        history.Verify(service => service.RunCommand(ShellQuery, string.Empty, false, 0), Times.Once);
-        history.Verify(service => service.RunCommand(ShellQuery, string.Empty, true, 0), Times.Once);
+        history.Verify(service => service.RunCommand(ShellQuery, UserProfile, false, 0), Times.Once);
+        history.Verify(service => service.RunCommand(ShellQuery, UserProfile, true, 0), Times.Once);
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.None, true), Times.Once);
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.Administrator, true), Times.Once);
         telemetry.Verify(service => service.LogRunCommand(RunCommandSource.RunPage, ShellRunAsType.OtherUser, true), Times.Once);
@@ -218,7 +244,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
 
         Assert.AreEqual(Resources.run_directly, item.Command?.Name);
         Invoke(item.Command);
-        history.Verify(service => service.RunCommand(target, string.Empty, false, 0), Times.Once);
+        history.Verify(service => service.RunCommand(target, UserProfile, false, 0), Times.Once);
         Assert.IsEmpty(shells);
 
         item.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));

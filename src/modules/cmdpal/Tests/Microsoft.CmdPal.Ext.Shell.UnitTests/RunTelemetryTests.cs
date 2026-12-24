@@ -142,7 +142,7 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
         var history = RunPageTests.CreateMockHistoryService();
         history.Setup(service => service.ParseCommandline(query, string.Empty))
             .Returns(new ParseCommandlineResult { FilePath = "example.exe", Arguments = "--private" });
-        history.Setup(service => service.RunCommand(query, string.Empty, It.IsAny<bool>(), 0)).Returns(error);
+        history.Setup(service => service.RunCommand(query, It.IsAny<string>(), It.IsAny<bool>(), 0)).Returns(error);
         var telemetry = new Mock<ITelemetryService>();
         using var page = new RunListPage(history.Object, telemetry.Object);
         page.SearchText = query;

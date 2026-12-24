@@ -48,7 +48,7 @@ public class RunHistoryTests : CommandPaletteUnitTestBase
     {
         const string command = "notepad.exe";
         var history = CreateHistory("calc.exe");
-        history.Setup(service => service.RunCommand(command, string.Empty, asAdmin, 0)).Returns(success ? 0 : -1);
+        history.Setup(service => service.RunCommand(command, It.IsAny<string>(), asAdmin, 0)).Returns(success ? 0 : -1);
         using var page = new RunListPage(history.Object, null);
         var original = page.GetItems().Single();
 

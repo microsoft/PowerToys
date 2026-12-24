@@ -155,12 +155,17 @@ internal sealed partial class RunCommandLineItem : FileItem
 
     private ICommandResult Execute(ExecutionShell shell, ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
     {
+        // A different account might not have access to the caller's profile.
+        var workingDirectory = shell == ExecutionShell.RunCommand && runAs == ShellRunAsType.OtherUser
+            ? string.Empty
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
         var success = false;
         var showError = false;
         if (shell == ExecutionShell.RunCommand && _source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
         {
             // Windows owns the Run dialog's error UI, including a canceled elevation prompt.
-            success = _historyService.RunCommand(_commandLine, string.Empty, runAs == ShellRunAsType.Administrator, 0) == 0;
+            success = _historyService.RunCommand(_commandLine, workingDirectory, runAs == ShellRunAsType.Administrator, 0) == 0;
         }
         else
         {
@@ -174,12 +179,10 @@ internal sealed partial class RunCommandLineItem : FileItem
             {
                 // A shell needs the original text to interpret built-ins, aliases and quoting.
                 var (file, arguments) = GetLaunchArguments(shell, _commandLine, _settings.LeaveShellOpen);
-                startInfo = new ProcessStartInfo(file, arguments)
-                {
-                    WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                };
+                startInfo = new ProcessStartInfo(file, arguments);
             }
 
+            startInfo.WorkingDirectory = workingDirectory;
             startInfo.UseShellExecute = true;
             startInfo.Verb = runAs switch
             {
