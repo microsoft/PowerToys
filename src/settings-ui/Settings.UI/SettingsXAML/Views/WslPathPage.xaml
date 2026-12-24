@@ -1,0 +1,34 @@
+<local:NavigablePage
+    x:Class="Microsoft.PowerToys.Settings.UI.Views.WslPathPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
+    xmlns:local="using:Microsoft.PowerToys.Settings.UI.Helpers"
+    xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    AutomationProperties.LandmarkType="Main">
+
+    <controls:SettingsPageControl x:Uid="WslPath" IsTabStop="False">
+        <controls:SettingsPageControl.ModuleContent>
+            <StackPanel ChildrenTransitions="{StaticResource SettingsCardsAnimations}" Orientation="Vertical">
+                <controls:GPOInfoControl ShowWarning="{x:Bind ViewModel.IsEnabledGpoConfigured, Mode=OneWay}">
+                    <tkcontrols:SettingsCard x:Uid="WslPath_Enable" HeaderIcon="{ui:FontIcon Glyph=&#xE8C8;}">
+                        <ToggleSwitch
+                            x:Uid="ToggleSwitch"
+                            AutomationProperties.AutomationId="WslPathEnableToggle"
+                            IsOn="{x:Bind ViewModel.IsEnabled, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+                </controls:GPOInfoControl>
+                <tkcontrols:SettingsCard
+                    x:Uid="WslPath_StartStoppedDistributions"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE768;}"
+                    IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                    <ToggleSwitch
+                        x:Uid="ToggleSwitch"
+                        AutomationProperties.AutomationId="WslPathStartStoppedDistributionsToggle"
+                        IsOn="{x:Bind ViewModel.StartStoppedDistributions, Mode=TwoWay}" />
+                </tkcontrols:SettingsCard>
+            </StackPanel>
+        </controls:SettingsPageControl.ModuleContent>
+    </controls:SettingsPageControl>
+</local:NavigablePage>

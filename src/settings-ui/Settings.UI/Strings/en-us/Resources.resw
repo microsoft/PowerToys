@@ -4453,6 +4453,30 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Shell integration</value>
     <comment>This refers to directly integrating in with Windows</comment>
   </data>
+  <data name="WslPath.ModuleTitle" xml:space="preserve">
+    <value>WSL Path</value>
+  </data>
+  <data name="WslPath.ModuleDescription" xml:space="preserve">
+    <value>Copy paths for Windows Subsystem for Linux (WSL) from File Explorer.</value>
+  </data>
+  <data name="Shell_WslPath.Content" xml:space="preserve">
+    <value>WSL Path</value>
+  </data>
+  <data name="WslPath_Enable.Header" xml:space="preserve">
+    <value>Enable WSL Path</value>
+  </data>
+  <data name="WslPath_Enable.Description" xml:space="preserve">
+    <value>Right-click a file, folder, or empty space in a folder, select Copy as WSL path, then choose a WSL distribution. The path uses that distribution's drive mounts.</value>
+    <comment>Copy as WSL path is the File Explorer context menu command. WSL means Windows Subsystem for Linux.</comment>
+  </data>
+  <data name="WslPath_StartStoppedDistributions.Header" xml:space="preserve">
+    <value>Start a stopped distribution to read its drive mounts</value>
+    <comment>WSL distribution, such as Ubuntu</comment>
+  </data>
+  <data name="WslPath_StartStoppedDistributions.Description" xml:space="preserve">
+    <value>When off, a stopped distribution is assumed to mount drives under /mnt. When on, copying can take several seconds while the distribution starts.</value>
+    <comment>Keep /mnt unchanged.</comment>
+  </data>
   <data name="FileLocksmith_EndTaskGroup.Header" xml:space="preserve">
     <value>End task</value>
     <comment>Header of the settings group for the End task button in the File Locksmith window. File Locksmith is the name of the utility.</comment>

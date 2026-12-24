@@ -7,10 +7,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
+using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.UnitTests.Mocks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -21,6 +24,23 @@ namespace CommonLibTest
     [TestClass]
     public class SettingsRepositoryTest
     {
+        [TestMethod]
+        public void WslPathDefaultsOffForOldSettingsAndUsesTheRunnerKeyInIpc()
+        {
+            var settings = JsonSerializer.Deserialize(
+                """{"enabled":{"File Locksmith":false}}""",
+                SettingsSerializationContext.Default.GeneralSettings);
+            Assert.IsNotNull(settings);
+            Assert.IsFalse(ModuleHelper.GetIsModuleEnabled(settings, ModuleType.WslPath));
+
+            ModuleHelper.SetIsModuleEnabled(settings, ModuleType.WslPath, true);
+            using var message = JsonDocument.Parse(new OutGoingGeneralSettings(settings).ToString());
+            var enabled = message.RootElement.GetProperty("general").GetProperty("enabled");
+
+            Assert.IsTrue(enabled.GetProperty("WslPath").GetBoolean());
+            Assert.IsFalse(enabled.GetProperty("File Locksmith").GetBoolean());
+        }
+
         private static Task<SettingsRepository<GeneralSettings>> GetSettingsRepository(SettingsUtils settingsUtils)
         {
             return Task.Run(() =>

@@ -629,6 +629,23 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
         }
 
+        private bool wslPath;
+
+        [JsonPropertyName("WslPath")]
+        public bool WslPath
+        {
+            get => wslPath;
+            set
+            {
+                if (wslPath != value)
+                {
+                    LogTelemetryEvent(value);
+                    wslPath = value;
+                    NotifyChange();
+                }
+            }
+        }
+
         private void NotifyChange()
         {
             notifyEnabledChangedAction?.Invoke();
