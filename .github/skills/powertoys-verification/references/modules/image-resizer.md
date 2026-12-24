@@ -30,9 +30,10 @@ drives the input page and resize engine without proving Explorer registration
 or selection transport. Use the control index below for dialog behavior.
 
 ### Explorer menu and Settings
-Select owned image files with `Select-PtExplorerFiles`, then open the selected-file
-menu with `Open-PtExplorerContextMenu -FileName <img>`. Use the
-[shared Explorer flow](../guides/explorer-context-menu-flow.md), not the folder-background menu.
+For one image, use `Open-PtExplorerContextMenu -ExplorerHwnd <hwnd> -FileName <img>`.
+For a batch, that helper would replace the selection with one file. Use the
+[batch selection recipe](#batch-selection-l313) instead. Both routes use the
+selected-file menu, not the folder-background menu.
 When validating a candidate build, verify the registered menu provider's
 package or DLL path and the launched executable path independently. Switching
 the Runner to Debug does not switch an existing Explorer registration.
@@ -97,7 +98,7 @@ Use scoped selectors from the current UIA inspection, not fixed popup slugs.
 | L310 | Launch enabled command | Same `ToggleSwitch` on; invoke **Resize with Image Resizer** on the selected-image menu HWND with `Invoke-PtContextMenuItem` | None for Explorer delivery | Entry and icon on the tested surface, then correct window and selection |
 | L311 | Remove and add presets | **Settings window → Image Resizer page:** In the preset list, open the named `SettingsCard` → **More options** → **Delete**; confirm **Yes**. Invoke `AutomationId=AddSizeButton` (`ControlType=Button`); in the opened dialog, set `ControlType=Edit`, `Name="Name"`, then invoke `ControlType=Button`, `Name="Save"`. **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` | Save/read module settings for data only | Match popup `ListItem` names: removed preset absent and new preset present |
 | L312 | Resize a single image | Select one image; **Image Resizer window → Input page:** expand `AutomationId=SizeComboBox` (`ControlType=ComboBox`), select `ControlType=ListItem`, `Name="Small"`, then invoke `ControlType=Button`, `Name="Resize"` | CLI `--size` | Exact copy name and decoded dimensions; source unchanged |
-| L313 | Resize a batch | Multi-select owned landscape and portrait images in Explorer; use the L312 locator path in the Image Resizer window | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
+| L313 | Resize a batch | Open the [file menu without changing the selection](#batch-selection-l313); then use the L312 locator path in the Image Resizer window | CLI `--size` with all files | Check the named output and decoded dimensions for each source, not just the output count |
 | L314 | Warn on GIF input | Input page of a window opened on a `.gif` > visible `InfoBar` or child `Text` | None for the visible warning | Read the warning: “Gif files with animations may not be correctly resized.” |
 | L316 | Fill | Custom editor > fit `ComboBox` > **Fill**; set both dimension fields | CLI `--width --height --fit Fill` | Exact target pixels with centered crop, not distortion or padding |
 | L317 | Fit | Custom editor > fit `ComboBox` > **Fit**; set both dimension fields | CLI `--width --height --fit Fit` | Full source retained, aspect ratio preserved within target |
@@ -121,12 +122,28 @@ opening its menu. Searching by the row label alone also finds its containing
 $label = "Edit the $presetName preset" # English UI; use the observed localized Name otherwise.
 $tree = Invoke-PtWinApp -Arguments @('search', $label, '-w', "$settingsHwnd", '--json') | ConvertFrom-Json
 $cards = @($tree.matches | Where-Object { $_.name -ceq $label -and $_.className -eq 'SettingsCard' })
-if ($cards.Count -ne 1 -or !$cards[0].selector) { throw 'Expected one preset SettingsCard.' }
-Invoke-PtWinApp -Arguments @('invoke', 'More options', '--root', $cards[0].selector, '--type', 'Button', '-w', "$settingsHwnd")
+if ($tree.hasMore -ne $false -or $cards.Count -ne 1 -or !$cards[0].selector) { throw 'Expected one preset SettingsCard.' }
+$menu = Invoke-PtWinApp -Arguments @('search', 'More options', '--root', $cards[0].selector, '--type', 'Button', '-w', "$settingsHwnd", '--json') | ConvertFrom-Json
+$buttons = @($menu.matches | Where-Object { $_.name -ceq 'More options' -and $_.type -ceq 'Button' })
+if ($menu.hasMore -ne $false -or $buttons.Count -ne 1 -or !$buttons[0].selector) { throw 'Expected one More options button in the preset card.' }
+Invoke-PtWinApp -Arguments @('invoke', $buttons[0].selector, '-w', "$settingsHwnd")
 ```
 
 Resolve **Delete** in the newly opened flyout, not in the original row.
 Then confirm **Yes**. Re-resolve the card's runtime selector after any list edit.
+
+#### Batch selection (L313)
+
+In the owned Explorer window, select all requested files with
+`Select-PtExplorerFiles -ExplorerWindow $window -FileNames $fileNames`.
+Compare the full paths from `$window.Document.SelectedItems()` with the exact
+fixture paths: same count and same paths, not just a nonempty selection.
+Use `Assert-PtForegroundOrAbort -Hwnd $window.HWND`, then guarded Shift+F10
+(`Send-PtChord -Mods 0x10 -Key 0x79 -Hwnd $window.HWND`). Do not click or
+reselect a row. Identify the opened file context menu using the
+[Explorer flow guide](../guides/explorer-context-menu-flow.md), verify the same
+selection again, and invoke **Resize with Image Resizer** in that menu. If
+the selection or menu is wrong, stop rather than exercising a single file.
 
 ## How to observe the results
 

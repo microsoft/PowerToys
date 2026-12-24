@@ -112,6 +112,14 @@ public sealed class ImageResizerEndToEndTests : UITestBase
             ExpectedExplorerBatchFiles,
             Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)).ToArray(),
             "The Explorer selection must produce exactly one named copy per source.");
+        AssertOutputDimensions(Path.Combine(folder, "landscape (UITest).png"), 100, 50);
+        AssertOutputDimensions(Path.Combine(folder, "portrait (UITest).png"), 50, 100);
+    }
+
+    private static void AssertOutputDimensions(string path, int width, int height)
+    {
+        using var output = Image.FromFile(path);
+        Assert.AreEqual(new Size(width, height), output.Size, $"Unexpected output dimensions for {Path.GetFileName(path)}.");
     }
 
     private void AssertMenuEnablement(string fixture)

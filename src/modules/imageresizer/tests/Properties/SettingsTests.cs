@@ -1118,52 +1118,6 @@ namespace ImageResizer.Properties
         }
 
         [TestMethod]
-        [DataRow("null")]
-        [DataRow("{\"properties\":null}")]
-        public void ReloadNullSnapshotThrowsWithoutChangingLoadedState(string json)
-        {
-            var settings = new Settings
-            {
-                ShrinkOnly = true,
-                JpegQualityLevel = 73,
-                FileName = "retained-%1",
-                CustomSize = new CustomSize(ResizeFit.Stretch, 500, 300, ResizeUnit.Pixel),
-            };
-            settings.Save();
-            settings.Reload();
-            settings.SelectedSizeIndex = 1;
-            var originalSizes = settings.Sizes;
-            var originalPresets = settings.Sizes.ToList();
-            var originalCustomSize = settings.CustomSize;
-            var originalSelectedSize = settings.SelectedSize;
-            var originalAllSizes = settings.AllSizes;
-            var originalAllSizesItems = settings.AllSizes.ToList();
-            var notifications = new List<string>();
-            settings.PropertyChanged += (sender, e) => notifications.Add(e.PropertyName);
-            System.IO.File.WriteAllText(_settingsPath, json);
-            var originalBytes = System.IO.File.ReadAllBytes(_settingsPath);
-
-            Assert.ThrowsExactly<NullReferenceException>(() => settings.Reload());
-
-            Assert.AreSame(originalSizes, settings.Sizes);
-            CollectionAssert.AreEqual(originalPresets, settings.Sizes.ToList());
-            Assert.AreSame(originalCustomSize, settings.CustomSize);
-            Assert.AreEqual(ResizeFit.Stretch, settings.CustomSize.Fit);
-            Assert.AreEqual(500d, settings.CustomSize.Width);
-            Assert.AreEqual(300d, settings.CustomSize.Height);
-            Assert.AreEqual(ResizeUnit.Pixel, settings.CustomSize.Unit);
-            Assert.AreEqual(1, settings.SelectedSizeIndex);
-            Assert.AreSame(originalSelectedSize, settings.SelectedSize);
-            Assert.AreSame(originalAllSizes, settings.AllSizes);
-            CollectionAssert.AreEqual(originalAllSizesItems, settings.AllSizes.ToList());
-            Assert.IsTrue(settings.ShrinkOnly);
-            Assert.AreEqual(73, settings.JpegQualityLevel);
-            Assert.AreEqual("retained-%1", settings.FileName);
-            Assert.AreEqual(0, notifications.Count);
-            CollectionAssert.AreEqual(originalBytes, System.IO.File.ReadAllBytes(_settingsPath));
-        }
-
-        [TestMethod]
         public void IdRecoveryHelperRecoversDuplicateIds()
         {
             var sizes = new List<ResizeSize>

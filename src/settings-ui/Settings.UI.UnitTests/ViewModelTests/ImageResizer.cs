@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Text.Json;
@@ -586,36 +587,52 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        [DataRow(1)]
-        [DataRow(2)]
-        public void ThrowingSettingsSaveShouldPropagateWithoutRollingBackPreset(int failingCall)
+        [DataRow("sizes.json")]
+        [DataRow("settings.json")]
+        public void PresetSaveWithFileWriteFailureStillAttemptsBothPayloads(string failingFileName)
         {
             ImageResizerSettings settings = CreatePresetPersistenceSettings();
-            var savedSettings = new List<(string Json, string FileName)>();
-            var saveError = new System.IO.IOException("Recording settings-save override failure.");
-            ImageResizerViewModel viewModel = CreatePresetPersistenceViewModel(settings, savedSettings, () =>
-            {
-                if (savedSettings.Count == failingCall)
+            const string module = ImageResizerSettings.ModuleName;
+            var fileSystem = new MockFileSystem();
+            var initialWriter = new SettingsUtils(fileSystem);
+            initialWriter.SaveSettings(settings.ToJsonString(), module);
+            initialWriter.SaveSettings(settings.Properties.ImageresizerSizes.ToJsonString(), module, "sizes.json");
+            string sizesPath = initialWriter.GetSettingsFilePath(module, "sizes.json");
+            string settingsPath = initialWriter.GetSettingsFilePath(module);
+            string failedPath = initialWriter.GetSettingsFilePath(module, failingFileName);
+            string originalFailedPayload = fileSystem.File.ReadAllText(failedPath);
+
+            var file = new Mock<IFile>();
+            file.Setup(f => f.Exists(It.IsAny<string>())).Returns((string path) => fileSystem.File.Exists(path));
+            file.Setup(f => f.ReadAllText(It.IsAny<string>())).Returns((string path) => fileSystem.File.ReadAllText(path));
+            file.Setup(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string>((path, payload) =>
                 {
-                    throw saveError;
-                }
-            });
+                    if (path == failedPath)
+                    {
+                        throw new System.IO.IOException("Simulated settings file write failure.");
+                    }
+
+                    fileSystem.File.WriteAllText(path, payload);
+                });
+            var settingsUtils = new SettingsUtils(file.Object, new SettingPath(fileSystem.Directory, fileSystem.Path));
+            var generalSettings = new Mock<ISettingsRepository<GeneralSettings>>();
+            generalSettings.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
+            var viewModel = new ImageResizerViewModel(settingsUtils, generalSettings.Object, _ => 0, name => name);
             ImageSize original = viewModel.Sizes[0];
             ImageSize edited = original.Clone();
             edited.Name = "Edited";
 
-            System.IO.IOException actualError = Assert.ThrowsExactly<System.IO.IOException>(() => viewModel.UpdateImageSize(original, edited));
+            viewModel.UpdateImageSize(original, edited);
 
-            Assert.AreSame(saveError, actualError);
-            Assert.AreSame(original, viewModel.Sizes[0]);
-            Assert.AreEqual(0, original.Id);
-            Assert.AreEqual("Edited", original.Name);
-            Assert.AreEqual(failingCall, savedSettings.Count);
-            Assert.AreEqual("sizes.json", savedSettings[0].FileName);
-            if (failingCall == 2)
-            {
-                Assert.AreEqual("settings.json", savedSettings[1].FileName);
-            }
+            file.Verify(f => f.WriteAllText(sizesPath, It.IsAny<string>()), Times.Once);
+            file.Verify(f => f.WriteAllText(settingsPath, It.IsAny<string>()), Times.Once);
+            Assert.AreEqual("Edited", viewModel.Sizes[0].Name);
+            Assert.AreEqual(originalFailedPayload, fileSystem.File.ReadAllText(failedPath));
+            string committedPath = failedPath == sizesPath ? settingsPath : sizesPath;
+            JsonNode committed = JsonNode.Parse(fileSystem.File.ReadAllText(committedPath));
+            JsonNode presets = committedPath == sizesPath ? committed["value"] : committed["properties"]["imageresizer_sizes"]["value"];
+            Assert.AreEqual("Edited", presets[0]["name"].GetValue<string>());
         }
 
         [TestMethod]
@@ -885,8 +902,7 @@ namespace ViewModelTests
 
         private static ImageResizerViewModel CreatePresetPersistenceViewModel(
             ImageResizerSettings settings,
-            List<(string Json, string FileName)> savedSettings,
-            Action onSave = null)
+            List<(string Json, string FileName)> savedSettings)
         {
             var settingsUtils = new Mock<SettingsUtils>(new MockFileSystem(), null);
             settingsUtils.Setup(utils => utils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName, "settings.json")).Returns(settings);
@@ -895,7 +911,6 @@ namespace ViewModelTests
                 {
                     Assert.AreEqual(ImageResizerSettings.ModuleName, module);
                     savedSettings.Add((json, fileName));
-                    onSave?.Invoke();
                 });
             var generalSettings = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettings.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
@@ -923,12 +938,26 @@ namespace ViewModelTests
 
             JsonObject originalProperties = JsonNode.Parse(originalSettingsJson)["properties"].AsObject();
             JsonObject savedProperties = JsonNode.Parse(savedSettings[1].Json)["properties"].AsObject();
+            AssertPresetFitAndUnit(JsonNode.Parse(savedSettings[0].Json)["value"].AsArray(), expectedSizes);
+            AssertPresetFitAndUnit(savedProperties["imageresizer_sizes"]["value"].AsArray(), expectedSizes);
             foreach (var property in originalProperties)
             {
                 if (property.Key != "imageresizer_sizes")
                 {
                     Assert.IsTrue(JsonNode.DeepEquals(property.Value, savedProperties[property.Key]), property.Key);
                 }
+            }
+        }
+
+        private static void AssertPresetFitAndUnit(JsonArray presets, IReadOnlyCollection<ImageSize> expectedSizes)
+        {
+            Assert.AreEqual(expectedSizes.Count, presets.Count);
+            int index = 0;
+            foreach (ImageSize expected in expectedSizes)
+            {
+                JsonNode preset = presets[index++];
+                Assert.AreEqual((int)expected.Fit, preset["fit"].GetValue<int>());
+                Assert.AreEqual((int)expected.Unit, preset["unit"].GetValue<int>());
             }
         }
     }
