@@ -24,16 +24,40 @@ namespace BugReportToolUnitTests
             const auto entry = scripts / L"example.ps1";
             Write(entry, "user script");
 
-            const auto first = ReportSanitizer::CreateStagingDirectory(temporary.path, { scripts });
-            const auto second = ReportSanitizer::CreateStagingDirectory(temporary.path, { scripts });
-            Assert::IsTrue(first != second && first.parent_path() == temporary.path && second.parent_path() == temporary.path);
+            const auto first = ReportSanitizer::CreateStagingDirectory({ temporary.path }, { scripts });
+            const auto second = ReportSanitizer::CreateStagingDirectory({ temporary.path }, { scripts });
+            Assert::IsTrue(first != second && std::filesystem::equivalent(first.parent_path(), temporary.path) && std::filesystem::equivalent(second.parent_path(), temporary.path));
             Assert::IsTrue(std::filesystem::is_empty(first) && std::filesystem::is_empty(second));
             Assert::IsTrue(std::filesystem::remove(first));
             Assert::IsTrue(std::filesystem::is_directory(second));
             AssertTextEquals("user script", Read(entry));
             Assert::ExpectException<std::runtime_error>([&] {
-                ReportSanitizer::CreateStagingDirectory(scripts, { scripts });
+                ReportSanitizer::CreateStagingDirectory({ scripts }, { scripts });
             });
+        }
+
+        TEST_METHOD (UsesResolvedSystemTempAsStagingParent)
+        {
+            const auto temp = std::filesystem::temp_directory_path();
+            const auto report = ReportSanitizer::CreateStagingDirectory({ temp }, {});
+            const bool correctParent = std::filesystem::equivalent(report.parent_path(), temp);
+            Assert::IsTrue(std::filesystem::remove(report));
+            Assert::IsTrue(correctParent);
+        }
+
+        TEST_METHOD (StagesOutsidePrivateTempAndSkipsItsInstallerLogs)
+        {
+            TemporaryDirectory temporary;
+            const auto scripts = temporary.path / L"scripts";
+            const auto temp = scripts / L"temp";
+            const auto log = L"PowerToysMSIInstaller_sample.log";
+            Write(temp / log, "private");
+            const auto report = ReportSanitizer::CreateStagingDirectory({ temp, temporary.path }, { scripts });
+            Assert::IsTrue(std::filesystem::equivalent(report.parent_path(), temporary.path));
+            ReportSanitizer::CopyInstallerLogs(temp, report, { scripts });
+            Assert::IsTrue(std::filesystem::is_empty(report));
+            ReportSanitizer::CopyInstallerLogs(temp, report, {});
+            AssertTextEquals("private", Read(report / log));
         }
 
         TEST_METHOD (CopiesOtherDiagnosticsWithoutOpeningPowerScriptsData)

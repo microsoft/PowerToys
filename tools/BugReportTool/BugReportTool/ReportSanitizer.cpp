@@ -287,14 +287,9 @@ namespace
 
     namespace fs = std::filesystem;
 
-    bool MayCollect(const fs::path& path, const std::vector<fs::path>& scriptsRoots)
+    bool OutsideRoots(const fs::path& path, const std::vector<fs::path>& roots)
     {
-        const auto attributes = GetFileAttributesW(path.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        {
-            return false;
-        }
-        for (const auto& root : scriptsRoots)
+        for (const auto& root : roots)
         {
             // equivalent() also recognises case and short-name aliases.
             for (auto ancestor = path; !ancestor.empty(); ancestor = ancestor.parent_path())
@@ -310,6 +305,23 @@ namespace
             }
         }
         return true;
+    }
+
+    fs::path ResolveAllowedDirectory(const fs::path& candidate, const std::vector<fs::path>& roots)
+    {
+        std::error_code error;
+        const auto resolved = fs::canonical(candidate, error);
+        if (error || !fs::is_directory(resolved) || !OutsideRoots(candidate, roots) || !OutsideRoots(resolved, roots))
+        {
+            return {};
+        }
+        return resolved;
+    }
+
+    bool MayCollect(const fs::path& path, const std::vector<fs::path>& scriptsRoots)
+    {
+        const auto attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) && OutsideRoots(path, scriptsRoots);
     }
 
     void CopyTree(const fs::path& source, const fs::path& destination, const std::vector<fs::path>& roots)
@@ -333,13 +345,8 @@ namespace
     }
 }
 
-fs::path ReportSanitizer::CreateStagingDirectory(const fs::path& tempDirectory, const std::vector<fs::path>& scriptsRoots)
+fs::path ReportSanitizer::CreateStagingDirectory(const std::vector<fs::path>& candidates, const std::vector<fs::path>& excludedRoots)
 {
-    if (!MayCollect(tempDirectory, scriptsRoots))
-    {
-        throw std::runtime_error("Cannot stage a bug report in the selected temporary directory");
-    }
-
     GUID id{};
     wchar_t name[39]{};
     if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, name, static_cast<int>(std::size(name))))
@@ -347,12 +354,39 @@ fs::path ReportSanitizer::CreateStagingDirectory(const fs::path& tempDirectory, 
         throw std::runtime_error("Cannot generate a bug report directory name");
     }
 
-    auto path = tempDirectory / (std::wstring(L"PowerToysReport-") + name);
-    if (!fs::create_directory(path))
+    for (const auto& candidate : candidates)
     {
-        throw std::runtime_error("Bug report staging directory already exists");
+        const auto parent = ResolveAllowedDirectory(candidate, excludedRoots);
+        if (!parent.empty())
+        {
+            const auto path = parent / (std::wstring(L"PowerToysReport-") + name);
+            std::error_code error;
+            if (fs::create_directory(path, error))
+            {
+                return path;
+            }
+        }
     }
-    return path;
+    throw std::runtime_error("No writable bug report staging directory outside excluded roots");
+}
+
+void ReportSanitizer::CopyInstallerLogs(const fs::path& tempDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    const auto source = ResolveAllowedDirectory(tempDirectory, scriptsRoots);
+    if (source.empty())
+    {
+        return;
+    }
+    for (const auto& entry : fs::directory_iterator(source))
+    {
+        const auto name = entry.path().filename().wstring();
+        if ((name.starts_with(L"powertoys-bootstrapper-msi-") || name.starts_with(L"PowerToysMSIInstaller_")) &&
+            MayCollect(entry.path(), scriptsRoots) && entry.is_regular_file())
+        {
+            std::error_code error;
+            fs::copy_file(entry.path(), reportDirectory / name, error);
+        }
+    }
 }
 
 void ReportSanitizer::CopyReportableLogs(const fs::path& logsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)

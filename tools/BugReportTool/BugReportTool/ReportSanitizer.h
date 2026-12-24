@@ -12,7 +12,8 @@ namespace ReportSanitizer
 {
     inline constexpr std::size_t MaxRegexFileSize = 1024 * 1024;
 
-    std::filesystem::path CreateStagingDirectory(const std::filesystem::path& tempDirectory, const std::vector<std::filesystem::path>& scriptsRoots);
+    std::filesystem::path CreateStagingDirectory(const std::vector<std::filesystem::path>& candidates, const std::vector<std::filesystem::path>& excludedRoots);
+    void CopyInstallerLogs(const std::filesystem::path& tempDirectory, const std::filesystem::path& reportDirectory, const std::vector<std::filesystem::path>& scriptsRoots);
     void CopyReportableSettings(const std::filesystem::path& settingsDirectory, const std::filesystem::path& reportDirectory, const std::vector<std::filesystem::path>& scriptsRoots);
     void CopyReportableLogs(const std::filesystem::path& logsDirectory, const std::filesystem::path& reportDirectory, const std::vector<std::filesystem::path>& scriptsRoots);
 

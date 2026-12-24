@@ -272,28 +272,6 @@ void ReportDotNetInstallationInfo(const filesystem::path& tmpDir)
     }
 }
 
-void ReportInstallerLogs(const filesystem::path& tmpDir, const filesystem::path& reportDir)
-{
-    const char* bootstrapperLogFilePrefix = "powertoys-bootstrapper-msi-";
-    const char* PTLogFilePrefix = "PowerToysMSIInstaller_";
-
-    for (auto& entry : directory_iterator{ tmpDir })
-    {
-        std::error_code ec;
-        if (entry.is_directory(ec) || !entry.path().has_filename())
-        {
-            continue;
-        }
-
-        const auto fileName = entry.path().filename().string();
-        if (!fileName.starts_with(bootstrapperLogFilePrefix) && !fileName.starts_with(PTLogFilePrefix))
-        {
-            continue;
-        }
-        copy(entry.path(), reportDir / fileName, ec);
-    }
-}
-
 int wmain(int argc, wchar_t* argv[], wchar_t*)
 {
     // Get path to save zip
@@ -362,7 +340,19 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
             scriptsRoots.emplace_back(absolute(path(root.data())));
         }
 
-        reportDir = ReportSanitizer::CreateStagingDirectory(tempDir, scriptsRoots);
+        vector<path> candidates{ tempDir };
+        for (const auto& folder : { FOLDERID_LocalAppData, FOLDERID_Profile })
+        {
+            wil::unique_cotaskmem_string fallback;
+            if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, nullptr, fallback.put())))
+            {
+                candidates.emplace_back(fallback.get());
+            }
+        }
+        auto excludedRoots = scriptsRoots;
+        excludedRoots.emplace_back(settingsRootPath);
+        excludedRoots.emplace_back(localLowPath);
+        reportDir = ReportSanitizer::CreateStagingDirectory(candidates, excludedRoots);
         ReportSanitizer::CopyReportableSettings(settingsRootPath, reportDir, scriptsRoots);
 
         // Remove updates folder contents
@@ -419,7 +409,14 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     // Write AppXDeployment-Server event logs to the temporary folder
     EventViewer::ReportAppXDeploymentLogs(reportDir);
 
-    ReportInstallerLogs(tempDir, reportDir);
+    try
+    {
+        ReportSanitizer::CopyInstallerLogs(tempDir, reportDir, scriptsRoots);
+    }
+    catch (const filesystem_error&)
+    {
+        printf("Failed to copy installer logs\n");
+    }
 
     ReportInstalledContextMenuPackages(reportDir);
 
