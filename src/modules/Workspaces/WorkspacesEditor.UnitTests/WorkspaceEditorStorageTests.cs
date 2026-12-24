@@ -397,6 +397,84 @@ public sealed class WorkspaceEditorStorageTests
         Assert.IsNull(_io.GetStoredWorkspaceIds());
     }
 
+    [TestMethod]
+    public void DeleteProjectRemovesOnlyTheSelectedWorkspaceAndPreservesPeers()
+    {
+        var first = TestHelpers.CreateProject("First", 10, 0, "One");
+        var middle = TestHelpers.CreateProject("Middle", 20, 0, "Two");
+        var last = TestHelpers.CreateProject("Last", 30, 0, "Three");
+        _io.SerializeWorkspaces([first, middle, last]);
+        var before = JsonNode.Parse(File.ReadAllBytes(_path))["workspaces"].AsArray();
+        var firstBefore = before[0].DeepClone();
+        var lastBefore = before[2].DeepClone();
+
+        using var vm = CreateViewModel();
+        vm.ReloadWorkspacesCommand.Execute(null);
+        vm.EditProject(vm.Workspaces.Single(project => project.Id == middle.Id));
+        vm.DeleteProjectById(middle.Id);
+
+        Assert.IsFalse(vm.SaveFailed);
+        Assert.IsFalse(vm.WorkspaceSaveConflict);
+        CollectionAssert.AreEquivalent(new[] { first.Id, last.Id }, vm.Workspaces.Select(project => project.Id).ToArray());
+        var after = JsonNode.Parse(File.ReadAllBytes(_path))["workspaces"].AsArray();
+        Assert.AreEqual(2, after.Count);
+        Assert.IsTrue(JsonNode.DeepEquals(firstBefore, after[0]));
+        Assert.IsTrue(JsonNode.DeepEquals(lastBefore, after[1]));
+    }
+
+    [TestMethod]
+    public void StartupReadFailureOnLockedFileCanBeRetriedWithoutChangingBytes()
+    {
+        var saved = TestHelpers.CreateProject("Locked", 10, 0, "App");
+        _io.SerializeWorkspaces([saved]);
+        byte[] original = File.ReadAllBytes(_path);
+
+        using var vm = CreateViewModel();
+        using (var locked = File.Open(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            vm.ReloadWorkspacesCommand.Execute(null);
+            Assert.IsTrue(vm.WorkspaceReadFailed);
+            Assert.IsFalse(vm.IsWorkspacesViewEmpty);
+            Assert.IsEmpty(vm.Workspaces);
+        }
+
+        vm.ReloadWorkspacesCommand.Execute(null);
+        Assert.IsFalse(vm.WorkspaceReadFailed);
+        Assert.AreEqual(saved.Id, vm.Workspaces.Single().Id);
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(_path));
+    }
+
+    [TestMethod]
+    public void DraftValidityTracksEmptyNameAndMissingMonitorForSaveAndLaunchAndEdit()
+    {
+        var project = TestHelpers.CreateProject("Valid", 10, 0, "App");
+        _io.SerializeWorkspaces([project]);
+        byte[] original = File.ReadAllBytes(_path);
+
+        using var vm = CreateViewModel();
+        Project draft = null;
+        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
+        vm.ReloadWorkspacesCommand.Execute(null);
+        vm.EditProject(vm.Workspaces.Single());
+        Assert.IsNotNull(draft);
+        Assert.IsTrue(vm.CanSaveDraft);
+        Assert.IsTrue(vm.CanLaunchAndEdit);
+
+        draft.Name = string.Empty;
+        Assert.IsFalse(vm.CanSaveDraft);
+        Assert.IsFalse(vm.CanLaunchAndEdit);
+
+        draft.Name = "Valid";
+        Assert.IsTrue(vm.CanSaveDraft);
+        Assert.IsTrue(vm.CanLaunchAndEdit);
+
+        draft.Applications[0].MonitorNumber = int.MaxValue;
+        Assert.IsTrue(draft.HasUnresolvedMonitors);
+        Assert.IsFalse(vm.CanSaveDraft);
+        Assert.IsFalse(vm.CanLaunchAndEdit);
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(_path));
+    }
+
     private MainViewModel CreateViewModel() => new(_io, new WorkspacesSettings(), _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
 
     private sealed class NoShortcuts : IWorkspaceShortcutService

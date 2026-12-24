@@ -27,7 +27,7 @@ One file per module; a verification run loads only its module's file.
 | Registry Preview | 13 / 27 | `registry-preview.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
-| Workspaces | 33 / 61 | `workspaces.md` |
+| Workspaces | 2 / 5 (2 desktop smokes; editor, launcher, CLI, and Settings logic in CI unit tests) | `workspaces.md` |
 | ZoomIt | 36 / 36 | `zoomit.md` |
 
 Every checklist uses **Legend -> brief Fixtures & conventions -> functional categories**.

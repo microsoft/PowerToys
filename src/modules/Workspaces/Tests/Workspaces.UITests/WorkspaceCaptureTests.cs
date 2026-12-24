@@ -75,46 +75,6 @@ namespace Microsoft.Workspaces.UITests
             }
         }
 
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
-        public void CancelCaptureLeavesWorkspaceListAndStorageUnchanged()
-        {
-            var project = SeedOneWorkspace();
-            var name = WorkspaceTestState.Text(project, "name");
-            var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
-            OpenEditor();
-            var capture = StartCapture();
-            Step("Cancelling the capture before taking a snapshot.");
-            capture.Find<Button>(By.AccessibilityId("CancelButton"), 15_000).Invoke(msPostAction: 0);
-            Assert.IsTrue(
-                WaitHelper.WaitForStable(
-                    () => WindowsFinder.ListByApp(EditorProcess).Any(window => window.Hwnd == capture.WindowHandle),
-                    visible => !visible,
-                    10_000,
-                    requiredConsecutiveMatches: 2).Succeeded,
-                "The cancelled capture window remained visible.");
-            Assert.IsTrue(Editor.Has(By.AccessibilityId("NewProjectButton"), 15_000));
-            AssertWorkspaceNames(name);
-            CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Cancelling capture changed the stored workspaces.");
-            Assert.IsFalse(File.Exists(WorkspaceTestState.TemporaryPath), "Cancelling before Capture unexpectedly created a snapshot.");
-        }
-
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
-        public void CancellingCapturedWorkspaceDiscardsIt()
-        {
-            State.Fixture.OpenUnpackaged(State.Prefix + "-capture-cancel", TestContext);
-            var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
-            OpenEditor();
-            Capture(StartCapture());
-            Step("Discarding the newly captured workspace.");
-            Editor.Find<Button>(By.AccessibilityId("CancelButton")).Invoke(msPostAction: 0);
-            Assert.IsTrue(Editor.Has(By.AccessibilityId("NewProjectButton"), 15_000));
-            AssertWorkspaceNames();
-            CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Cancelling the new workspace persisted it.");
-            Assert.IsFalse(File.Exists(WorkspaceTestState.TemporaryPath), "The discarded temporary snapshot was not removed.");
-        }
-
         private static JsonObject AppByTitle(JsonArray apps, string title)
         {
             var matches = apps.Where(app => app is not null && WorkspaceTestState.Text(app, "title") == title).ToArray();

@@ -14,27 +14,6 @@ namespace Microsoft.Workspaces.UITests
     {
         [TestMethod]
         [Ignore(WinUiMigrationIgnoreReason)]
-        [DataRow(false, false)]
-        [DataRow(true, false)]
-        [DataRow(false, true)]
-        public void LaunchFromEditorRestoresWindowPlacement(bool minimized, bool maximized)
-        {
-            var title = State.Prefix + "-placement";
-            var app = State.Application("Placement fixture", title);
-            app["minimized"] = minimized;
-            app["maximized"] = maximized;
-            var project = State.Project("launch", app);
-            State.WriteProjects(project);
-            OpenEditor();
-            LaunchWorkspace(WorkspaceTestState.Text(project, "name"));
-            var window = State.Fixture.WaitForWindow(title);
-            AssertPositioned(window, app);
-            WaitForLaunchCompletion(project);
-            Assert.AreEqual(1, State.Fixture.ProcessIds().Count, "Launching one application created unexpected fixture processes.");
-        }
-
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
         [DataRow(false)]
         [DataRow(true)]
         public void CommandLineArgumentsReachUnpackagedAndPackagedApps(bool packaged)
@@ -206,31 +185,6 @@ namespace Microsoft.Workspaces.UITests
             Assert.IsTrue(MonitorInfo.GetFromWindow(new IntPtr(window.WindowHandle)).IsPrimary, "The missing-monitor fallback did not use the remaining primary display.");
             WaitForLaunchCompletion(project);
             TestContext.WriteLine("This exercises replay of a saved disconnected monitor, not physical monitor hot-plugging or mixed-DPI hardware.");
-        }
-
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
-        public void LauncherDisplaysLaunchingLaunchedAndFailedStates()
-        {
-            using var gate = new EventWaitHandle(false, EventResetMode.ManualReset, $@"Local\{State.Prefix}-progress-gate");
-            var firstTitle = State.Prefix + "-launched";
-            var first = State.Application("Ready fixture", firstTitle);
-            var missing = State.Application("Missing fixture", "missing", path: Path.Combine(Path.GetTempPath(), State.Prefix + "-missing.exe"));
-            var applications = new List<JsonObject> { first, missing };
-            applications.AddRange(PendingApplications(10, $@"Local\{State.Prefix}-progress-gate"));
-            var project = State.Project("progress", applications.ToArray());
-            State.WriteProjects(project);
-            OpenEditor();
-            LaunchWorkspace(WorkspaceTestState.Text(project, "name"));
-            var window = State.Fixture.WaitForWindow(firstTitle);
-            AssertPositioned(window, first);
-            var progress = LauncherWindow();
-            AssertLaunchState(progress, "Ready fixture", "Launched and positioned");
-            AssertLaunchState(progress, "Missing fixture", "Failed");
-            var loading = progress.Find(By.AccessibilityId("LaunchProgress_Pending fixture 01"), 15_000);
-            Assert.IsTrue(loading.Displayed, "The not-yet-ready application did not show its launching indicator.");
-            Assert.IsNull(State.Fixture.FindWindow(State.Prefix + "-pending-01"), "The gated fixture unexpectedly created a window.");
-            progress.Find<Button>(By.AccessibilityId("CancelButton")).Invoke(msPostAction: 0);
         }
 
         [TestMethod]
@@ -445,23 +399,23 @@ namespace Microsoft.Workspaces.UITests
             return progress;
         }
 
-        private void AssertLaunchState(Session progress, string application, string expected)
+        private void SetCheck(CheckBox checkBox, bool value)
         {
-            Step($"Reading the launch state of '{application}'.");
-            var result = WaitHelper.WaitForStable(
-                () =>
-                {
-                    var state = progress.FindAll<Element>(By.AccessibilityId("LaunchState_" + application), 0).SingleOrDefault();
-                    return state is not null && state.Displayed ? state.Name : string.Empty;
-                },
-                name => name == expected,
-                15_000,
-                requiredConsecutiveMatches: 2,
-                shouldRetryException: error => error is AssertFailedException &&
-                    error.Message.Contains("stale_element", StringComparison.OrdinalIgnoreCase));
-            Assert.IsTrue(
-                result.Succeeded,
-                $"'{application}' did not show the expected launch state. Actual: '{result.LastObservation}'. Last error: {result.LastException?.Message}");
+            Step($"Setting '{checkBox.Name}' to {value}.");
+            Assert.IsTrue(checkBox.IsEnabled, $"'{checkBox.Name}' is not available.");
+            if (checkBox.IsChecked != value)
+            {
+                checkBox.Invoke(msPostAction: 0);
+            }
+
+            Assert.IsTrue(checkBox.WaitForProperty("ToggleState", value ? "On" : "Off", 10_000));
+        }
+
+        private void CancelEditing()
+        {
+            Step("Cancelling workspace edits.");
+            Editor.Find<Button>(By.AccessibilityId("CancelButton")).Invoke(msPostAction: 0);
+            Assert.IsTrue(Editor.Has(By.AccessibilityId("NewProjectButton"), 15_000), "Discard did not return to the workspace list.");
         }
 
         private IEnumerable<JsonObject> PendingApplications(int count, string gate, string? firstStarted = null)

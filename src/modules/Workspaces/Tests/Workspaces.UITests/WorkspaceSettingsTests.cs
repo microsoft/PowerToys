@@ -12,14 +12,6 @@ namespace Microsoft.Workspaces.UITests
     public sealed partial class WorkspacesTests
     {
         [TestMethod]
-        public void SettingsLaunchButtonOpensEditor()
-        {
-            Assert.IsTrue(ModuleToggle().IsOn, "Workspaces should start enabled.");
-            OpenEditor();
-            AssertWorkspaceNames();
-        }
-
-        [TestMethod]
         public void QuickAccessLaunchesEditor()
         {
             var runners = Process.GetProcessesByName("PowerToys");
@@ -49,12 +41,6 @@ namespace Microsoft.Workspaces.UITests
             Step("Invoking the Workspaces tile in Quick Access.");
             quickAccess.Find<Button>(By.Name("Workspaces"), 20_000).Invoke(msPostAction: 0);
             AttachEditor();
-        }
-
-        [TestMethod]
-        public void ActivationShortcutOpensEditor()
-        {
-            ActivateWithShortcut(ReadActivationShortcut());
         }
 
         [TestMethod]
