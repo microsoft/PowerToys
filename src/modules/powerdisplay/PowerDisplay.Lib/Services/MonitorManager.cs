@@ -39,10 +39,24 @@ namespace PowerDisplay.Common.Services
         // Controllers stored by type for O(1) lookup based on CommunicationMethod
         private DdcCiController? _ddcController;
         private WmiController? _wmiController;
-        private HashSet<string>? _lastCompleteInventoryIds;
+
+        // Active display IDs that discovery actually probed and that have remained active since.
+        // Lightweight refreshes only shrink this set (via intersection) when displays drop out;
+        // newly reactivated IDs are never marked probed until discovery has actually run on them.
+        private HashSet<string>? _probedInventoryIds;
+        private List<(string Id, int MonitorNumber)> _discoveryMigrationCandidates = new();
         private bool _disposed;
 
         public IReadOnlyList<Monitor> Monitors => _monitors.AsReadOnly();
+
+        /// <summary>
+        /// Gets the (Id, MonitorNumber) pairs captured by the most recent discovery pass before any
+        /// topology refresh reorders or removes live monitors. Kept separate from <see cref="Monitors"/>
+        /// so one-shot legacy ID migration never swaps or deletes entries for monitors that reordered
+        /// or dropped out during startup.
+        /// </summary>
+        public IReadOnlyList<(string Id, int MonitorNumber)> DiscoveryMigrationCandidates =>
+            _discoveryMigrationCandidates.AsReadOnly();
 
         public MonitorManager(IKnownGoodVcpStore knownGoodStore)
         {
@@ -124,7 +138,10 @@ namespace PowerDisplay.Common.Services
                     _monitorLookup[monitor.Id] = monitor;
                 }
 
-                _lastCompleteInventoryIds = discoveredActiveIds;
+                // Capture original discovery candidates before the startup refresh can reorder
+                // numbers or remove a monitor that temporarily dropped out.
+                _discoveryMigrationCandidates = CaptureMigrationCandidates(sortedMonitors);
+                _probedInventoryIds = discoveredActiveIds;
 
                 // Controllers leave Orientation at its default (0) during discovery; query the
                 // live rotation here so the very first read reflects the panel's real orientation
@@ -464,8 +481,7 @@ namespace PowerDisplay.Common.Services
             if (complete)
             {
                 var activeIds = ExtractActiveDisplayIds(inventory.Values);
-                hasNewActiveDisplays = HasUnseenDisplayIds(activeIds, _lastCompleteInventoryIds);
-                _lastCompleteInventoryIds = activeIds;
+                hasNewActiveDisplays = ReconcileProbedDisplayIds(_probedInventoryIds, activeIds);
             }
 
             var result = ReconcileDisplaySources(
@@ -615,6 +631,16 @@ namespace PowerDisplay.Common.Services
             return activeIds;
         }
 
+        internal static List<(string Id, int MonitorNumber)> CaptureMigrationCandidates(IEnumerable<Monitor> monitors)
+        {
+            ArgumentNullException.ThrowIfNull(monitors);
+
+            return monitors
+                .Where(m => !string.IsNullOrEmpty(m.Id) && m.GetMigrationMonitorNumber() > 0)
+                .Select(m => (m.Id, m.GetMigrationMonitorNumber()))
+                .ToList();
+        }
+
         internal static bool HasUnseenDisplayIds(
             IReadOnlyCollection<string> currentActiveIds,
             IReadOnlySet<string>? previousCompleteIds)
@@ -633,6 +659,26 @@ namespace PowerDisplay.Common.Services
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Checks whether <paramref name="currentActiveIds"/> contains any display target not yet
+        /// probed by discovery, and shrinks <paramref name="probedIds"/> to the subset still active
+        /// so dropped targets trigger a rescan if they later reactivate. Unprobed targets are
+        /// intentionally kept out of <paramref name="probedIds"/> until discovery probes them.
+        /// </summary>
+        internal static bool ReconcileProbedDisplayIds(
+            HashSet<string>? probedIds,
+            IReadOnlyCollection<string> currentActiveIds)
+        {
+            if (probedIds == null)
+            {
+                return false;
+            }
+
+            var hasUnseen = HasUnseenDisplayIds(currentActiveIds, probedIds);
+            probedIds.IntersectWith(currentActiveIds);
+            return hasUnseen;
         }
 
         private static (Dictionary<string, MonitorDisplayInfo> DisplayById, Dictionary<string, int> TargetsPerSource) BuildDisplayLookup(
@@ -895,7 +941,8 @@ namespace PowerDisplay.Common.Services
 
                 _monitors.Clear();
                 _monitorLookup.Clear();
-                _lastCompleteInventoryIds = null;
+                _discoveryMigrationCandidates.Clear();
+                _probedInventoryIds = null;
                 _disposed = true;
             }
         }

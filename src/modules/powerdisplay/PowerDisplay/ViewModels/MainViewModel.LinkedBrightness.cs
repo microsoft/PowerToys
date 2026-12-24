@@ -32,6 +32,7 @@ public partial class MainViewModel
     private bool _suppressLinkedBrightnessBroadcast;
 
     private DispatcherQueueTimer? _linkedBrightnessCommitTimer;
+    private bool _hasPendingLinkedBrightnessCommit;
 
     /// <summary>
     /// Returns true when the monitor is currently driven by linked brightness — it supports
@@ -142,7 +143,7 @@ public partial class MainViewModel
         {
             // Drop any pending master-slider write. Once the user turns linked mode off, the
             // delayed broadcast from the previous linked slider gesture should not still run.
-            _linkedBrightnessCommitTimer?.Stop();
+            CancelPendingLinkedBrightnessCommit();
         }
     }
 
@@ -235,19 +236,42 @@ public partial class MainViewModel
 
     private void ScheduleLinkedBrightnessCommit()
     {
+        _hasPendingLinkedBrightnessCommit = true;
         SliderCommitScheduler.Schedule(
             ref _linkedBrightnessCommitTimer,
             _dispatcherQueue,
-            () => BroadcastLinkedBrightnessAsync(LinkedBrightness));
+            CommitPendingLinkedBrightnessAsync);
+    }
+
+    private Task CommitPendingLinkedBrightnessAsync()
+    {
+        _hasPendingLinkedBrightnessCommit = false;
+        return BroadcastLinkedBrightnessAsync(LinkedBrightness);
     }
 
     /// <summary>
     /// Drop a queued linked-brightness hardware write. Used when the monitor topology is changing,
     /// so a delayed commit from the previous topology cannot apply to a newly discovered target set.
+    /// When <paramref name="restoreRetainedSliders"/> is true and a pending commit was cancelled,
+    /// retained linked sliders are restored to each monitor's last applied brightness so the UI
+    /// does not display an unapplied optimistic value.
     /// </summary>
-    private void CancelPendingLinkedBrightnessCommit()
+    private void CancelPendingLinkedBrightnessCommit(bool restoreRetainedSliders = false)
     {
+        var wasPending = _hasPendingLinkedBrightnessCommit || _linkedBrightnessCommitTimer?.IsRunning == true;
+        _hasPendingLinkedBrightnessCommit = false;
         _linkedBrightnessCommitTimer?.Stop();
+
+        if (wasPending && restoreRetainedSliders)
+        {
+            foreach (var vm in Monitors)
+            {
+                if (IsLinkedTarget(vm))
+                {
+                    vm.RestoreBrightnessDisplayFromModel();
+                }
+            }
+        }
     }
 
     /// <summary>

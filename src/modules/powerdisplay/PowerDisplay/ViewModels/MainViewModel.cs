@@ -395,7 +395,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // we have already cleared Monitors below (broadcast would iterate an empty list).
         try
         {
-            _linkedBrightnessCommitTimer?.Stop();
+            CancelPendingLinkedBrightnessCommit();
         }
         catch
         {

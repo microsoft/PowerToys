@@ -502,12 +502,11 @@ public partial class MainViewModel
                 (MonitorIdentity.IsLegacyId(m.Id) ? legacyEntries : retentionInput).Add(m);
             }
 
-            // Use discovery-time monitor numbers (kept separate from refreshed live labels) so
-            // a topology reorder during startup cannot swap saved preferences between identical monitors.
-            var migrationCandidates = _monitorManager.Monitors
-                .Where(m => !string.IsNullOrEmpty(m.Id))
-                .Select(m => (m.Id, m.GetMigrationMonitorNumber()))
-                .ToList();
+            // Use the original discovery candidates (kept separate from the live monitor list) so
+            // a topology reorder or monitor drop during startup refresh cannot swap or delete saved
+            // preferences during one-shot legacy ID migration.
+            var migrationCandidates = _monitorManager.DiscoveryMigrationCandidates;
+            var migratedRetainedIds = new HashSet<string>(MonitorIdComparer.Instance);
 
             foreach (var legacy in legacyEntries)
             {
@@ -532,6 +531,16 @@ public partial class MainViewModel
                 if (target != null)
                 {
                     CopyUserFlags(target, legacy);
+                }
+                else if (migratedRetainedIds.Add(newId))
+                {
+                    // The monitor was discovered during startup but dropped before SaveMonitorsToSettings
+                    // ran; migrate its preferences under the stable DevicePath Id into retentionInput so
+                    // settings.json preserves them instead of dropping the legacy entry.
+                    legacy.Id = newId;
+                    legacy.MonitorNumber = 0;
+                    legacy.LastSeenUtc = _clock.UtcNow;
+                    retentionInput.Add(legacy);
                 }
             }
 

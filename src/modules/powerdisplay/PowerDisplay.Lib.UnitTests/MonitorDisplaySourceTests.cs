@@ -339,6 +339,131 @@ public sealed class MonitorDisplaySourceTests
     }
 
     [TestMethod]
+    public void CaptureMigrationCandidates_DisplayDropsDuringStartupRefresh_PreservesProfileAndStateMigrationForDroppedDisplay()
+    {
+        const string droppedPath = @"\\?\DISPLAY#TMX1560#5&1a8f1f05&0&UID512";
+        const string survivingPath = @"\\?\DISPLAY#LEN67B8#5&bdc9863&0&UID4352";
+
+        var monitor1 = CreateMonitor(droppedPath, @"\\.\DISPLAY1");
+        monitor1.MonitorNumber = 1;
+        monitor1.DiscoveryMonitorNumber = 1;
+
+        var monitor2 = CreateMonitor(survivingPath, @"\\.\DISPLAY2");
+        monitor2.MonitorNumber = 2;
+        monitor2.DiscoveryMonitorNumber = 2;
+
+        var liveMonitors = new List<Monitor> { monitor1, monitor2 };
+        var lookup = new Dictionary<string, Monitor>(MonitorIdComparer.Instance)
+        {
+            [monitor1.Id] = monitor1,
+            [monitor2.Id] = monitor2,
+        };
+
+        // Capture discovery candidates before the startup refresh removes monitor1 from the live list.
+        var migrationCandidates = MonitorManager.CaptureMigrationCandidates(liveMonitors);
+
+        var startupRefreshSnapshot = new[]
+        {
+            CreateDisplay(survivingPath, @"\\.\DISPLAY2") with { MonitorNumber = 1 },
+        };
+
+        var refreshResult = MonitorManager.ReconcileDisplaySources(liveMonitors, lookup, startupRefreshSnapshot);
+
+        Assert.IsTrue(refreshResult.RemovedAnyMonitors);
+        Assert.AreEqual(1, liveMonitors.Count);
+        Assert.AreSame(monitor2, liveMonitors[0]);
+        Assert.AreEqual(1, monitor2.MonitorNumber);
+
+        // Using the separate discovery candidates migrates BOTH displays instead of deleting monitor1's saved entries.
+        var profile = new PowerDisplayProfile(
+            "Evening",
+            new List<ProfileMonitorSetting>
+            {
+                new("WMI_TMX1560_1", 35, null, null, null),
+                new("DDC_LEN67B8_2", 70, null, null, null),
+            });
+        var profiles = new PowerDisplayProfiles();
+        profiles.Profiles.Add(profile);
+
+        Assert.IsTrue(ProfileMigration.Migrate(profiles, migrationCandidates));
+        Assert.AreEqual(2, profile.MonitorSettings.Count);
+        Assert.AreEqual(35, profile.MonitorSettings.Single(s => s.MonitorId == droppedPath).Brightness);
+        Assert.AreEqual(70, profile.MonitorSettings.Single(s => s.MonitorId == survivingPath).Brightness);
+
+        var tempStateFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"powerdisplay-state-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var stateManager = new MonitorStateManager(tempStateFile);
+            stateManager.UpdateMonitorParameter("WMI_TMX1560_1", "Brightness", 35);
+            stateManager.UpdateMonitorParameter("DDC_LEN67B8_2", "Brightness", 70);
+
+            stateManager.MigrateLegacyKeys(migrationCandidates);
+
+            Assert.AreEqual(35, stateManager.GetMonitorParameters(droppedPath)?.Brightness);
+            Assert.AreEqual(70, stateManager.GetMonitorParameters(survivingPath)?.Brightness);
+            Assert.IsNull(stateManager.GetMonitorParameters("WMI_TMX1560_1"));
+        }
+        finally
+        {
+            if (System.IO.File.Exists(tempStateFile))
+            {
+                System.IO.File.Delete(tempStateFile);
+            }
+
+            if (System.IO.File.Exists(tempStateFile + ".tmp"))
+            {
+                System.IO.File.Delete(tempStateFile + ".tmp");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ReconcileProbedDisplayIds_TargetReactivatesDuringRescan_RemainsPendingUntilDiscoveryProbesIt()
+    {
+        // Discovery initially saw only ExternalPath + UncontrolledPath (InternalPath was still inactive).
+        var probedIds = MonitorManager.ExtractActiveDisplayIds(
+            new[]
+            {
+                CreateDisplay(ExternalPath, @"\\.\DISPLAY2") with { MonitorNumber = 1 },
+                CreateDisplay(UncontrolledPath, @"\\.\DISPLAY3") with { MonitorNumber = 2 },
+            });
+
+        // InternalPath reactivates before DiscoverMonitorsAsync runs its final RefreshDisplayModes().
+        var snapshotWithReactivated = MonitorManager.ExtractActiveDisplayIds(
+            new[]
+            {
+                CreateDisplay(InternalPath, @"\\.\DISPLAY1") with { MonitorNumber = 1 },
+                CreateDisplay(ExternalPath, @"\\.\DISPLAY2") with { MonitorNumber = 2 },
+                CreateDisplay(UncontrolledPath, @"\\.\DISPLAY3") with { MonitorNumber = 3 },
+            });
+
+        // First refresh (e.g., final refresh inside DiscoverMonitorsAsync) sees the new target,
+        // even if its return value is ignored.
+        Assert.IsTrue(MonitorManager.ReconcileProbedDisplayIds(probedIds, snapshotWithReactivated));
+
+        // Reopening the flyout runs RefreshDisplayModes again: InternalPath must STILL be pending
+        // because discovery has not probed it yet.
+        Assert.IsTrue(MonitorManager.ReconcileProbedDisplayIds(probedIds, snapshotWithReactivated));
+        Assert.IsFalse(probedIds.Contains(InternalPath));
+
+        // Once discovery actually probes all three displays, subsequent refreshes do not rescan.
+        probedIds = new HashSet<string>(snapshotWithReactivated, MonitorIdComparer.Instance);
+        Assert.IsFalse(MonitorManager.ReconcileProbedDisplayIds(probedIds, snapshotWithReactivated));
+
+        // If InternalPath later drops out, it is shrunk out of probedIds so a future reactivation triggers a rescan.
+        var snapshotWithoutInternal = MonitorManager.ExtractActiveDisplayIds(
+            new[]
+            {
+                CreateDisplay(ExternalPath, @"\\.\DISPLAY2") with { MonitorNumber = 1 },
+                CreateDisplay(UncontrolledPath, @"\\.\DISPLAY3") with { MonitorNumber = 2 },
+            });
+        Assert.IsFalse(MonitorManager.ReconcileProbedDisplayIds(probedIds, snapshotWithoutInternal));
+        Assert.IsFalse(probedIds.Contains(InternalPath));
+        Assert.IsTrue(probedIds.Contains(UncontrolledPath));
+        Assert.IsTrue(MonitorManager.ReconcileProbedDisplayIds(probedIds, snapshotWithReactivated));
+    }
+
+    [TestMethod]
     [DataRow(0)]
     [DataRow(1)]
     public void ResolveCurrentRefreshRate_DefaultReading_UsesTargetRate(int enumRate)

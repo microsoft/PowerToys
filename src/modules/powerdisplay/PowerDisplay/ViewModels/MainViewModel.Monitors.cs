@@ -73,13 +73,10 @@ public partial class MainViewModel
     {
         try
         {
-            // Keep legacy ID migration anchored to the discovery-time monitor numbers rather
-            // than live refreshed labels so a path reorder during startup cannot swap saved
-            // profiles or state between identical monitors.
-            var discovered = _monitorManager.Monitors
-                .Where(monitor => !string.IsNullOrEmpty(monitor.Id))
-                .Select(monitor => (monitor.Id, monitor.GetMigrationMonitorNumber()))
-                .ToList();
+            // Keep legacy ID migration anchored to the original discovery candidates rather
+            // than the live monitor list so a path reorder or drop during startup refresh
+            // cannot swap or delete saved profiles and state.
+            var discovered = _monitorManager.DiscoveryMigrationCandidates.ToList();
 
             await MigrateLegacySideFilesAsync(discovered, _cancellationTokenSource.Token);
 
@@ -265,7 +262,7 @@ public partial class MainViewModel
             return;
         }
 
-        CancelPendingLinkedBrightnessCommit();
+        CancelPendingLinkedBrightnessCommit(restoreRetainedSliders: true);
 
         // HasMonitors PropertyChanged also notifies surviving MonitorViewModels to recompute
         // DisplayName (number suffix visibility depends on Monitors.Count).
