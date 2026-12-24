@@ -36,18 +36,16 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
     internal bool IsPartial { get; init; }
 
-    internal static async Task<RunShellCatalog> DetectAsync(CancellationToken cancellationToken)
+    internal static async Task<RunShellCatalog> DetectRegisteredAsync(CancellationToken cancellationToken)
     {
-        TerminalRegistration[]? registered = null;
-        try
-        {
-            registered = await TerminalRegistration.FindAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            // The Windows catalogs are optional. Keep executable discovery available on failure.
-        }
+        var (registrations, isPartial) = await TerminalRegistration.FindAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return FromRegistrations(registrations, local, CreateFileProbe(cancellationToken)) with { IsPartial = isPartial };
+    }
 
+    internal static RunShellCatalog DetectLocal(CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -55,24 +53,28 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             ?? ReadRegistry(@"HKEY_LOCAL_MACHINE\Software\GitForWindows", "InstallPath");
         var distro = ReadRegistry(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss", "DefaultDistribution");
 
-        // A mapped drive on PATH can stall provider startup when its share is offline.
-        var networkDrives = DriveInfo.GetDrives()
-            .Where(drive => drive.DriveType == DriveType.Network)
-            .Select(drive => drive.Name[0])
-            .ToHashSet();
-
         return Detect(
             Environment.GetEnvironmentVariable("PATH") ?? string.Empty,
             programs,
             local,
             git,
             !string.IsNullOrWhiteSpace(distro),
-            path =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                return !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path);
-            },
-            registered) with { IsPartial = registered is null };
+            CreateFileProbe(cancellationToken));
+    }
+
+    private static Func<string, bool> CreateFileProbe(CancellationToken cancellationToken)
+    {
+        // A mapped drive on PATH can stall provider startup when its share is offline.
+        var networkDrives = DriveInfo.GetDrives()
+            .Where(drive => drive.DriveType == DriveType.Network)
+            .Select(drive => drive.Name[0])
+            .ToHashSet();
+
+        return path =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path);
+        };
     }
 
     internal static RunShellCatalog Detect(
@@ -81,8 +83,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         string local,
         string? git,
         bool hasDistribution,
-        Func<string, bool> exists,
-        IReadOnlyList<TerminalRegistration>? registered = null)
+        Func<string, bool> exists)
     {
         // Ignore relative and UNC entries. In particular, never probe the app's working directory.
         var directories = path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -120,65 +121,21 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             hosts.Add(new RunTerminal(TerminalHost.ConsoleHost, consoleHost));
         }
 
-        var needsTemplate = new List<string>();
-        var hasWt = false;
-        if (registered is null)
+        // A family-specific alias still identifies its edition if Windows returns an incomplete catalog.
+        foreach (var (family, kind, alias) in LegacyHosts)
         {
-            foreach (var (family, kind, alias) in LegacyHosts)
-            {
-                if (PackageAlias(family, alias) is { } executable)
-                {
-                    hasWt |= alias == "wt.exe";
-                    hosts.Add(new RunTerminal(kind, executable));
-                }
-            }
-        }
-        else
-        {
-            foreach (var registration in registered)
-            {
-                AddRegisteredHost(registration);
-            }
+            AddHost(kind, PackageAlias(windowsApps, family, alias, exists));
         }
 
-        // A shared wt.exe can redirect to any installed channel, so only use it as a fallback.
-        if (!hasWt)
+        // The shared wt.exe may redirect to any edition. Never use it for the saved stable Terminal ID.
+        if (!hosts.Any(IsTerminalEdition))
         {
-            AddHost(TerminalHost.Terminal, Find("wt.exe", windowsApps));
+            AddHost(TerminalHost.TerminalAlias, Find("wt.exe", windowsApps));
         }
 
         AddHost(TerminalHost.WezTerm, Find("wezterm-gui.exe", Path.Combine(programs, "WezTerm")) ?? Find("wezterm.exe", Path.Combine(programs, "WezTerm")));
         AddHost(TerminalHost.Alacritty, Find("alacritty.exe", Path.Combine(programs, "Alacritty")));
-        return new RunShellCatalog(shells, hosts) { NeedsTemplate = needsTemplate.ToArray() };
-
-        void AddRegisteredHost(TerminalRegistration registration)
-        {
-            var family = registration.FamilyName;
-            var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase));
-
-            // Registration supplies a COM handoff ID. Only use command lines for recognized aliases.
-            foreach (var (alias, kind) in Launchers)
-            {
-                if ((legacy.Family is not null && alias != legacy.Alias) || PackageAlias(family, alias) is not { } executable)
-                {
-                    continue;
-                }
-
-                hasWt |= alias == "wt.exe";
-                hosts.Add(legacy.Family is null
-                    ? new RunTerminal(kind, executable, registration.DisplayName, PackageFamily: family)
-                    : new RunTerminal(legacy.Kind, executable));
-                return;
-            }
-
-            needsTemplate.Add(registration.DisplayName);
-        }
-
-        string? PackageAlias(string family, string alias)
-        {
-            var executable = Path.Combine(windowsApps, family, alias);
-            return IsLocalPath(executable) && exists(executable) ? executable : null;
-        }
+        return new RunShellCatalog(shells, hosts);
 
         string? Find(string executable, params string[] locations)
         {
@@ -195,11 +152,71 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
         void AddHost(TerminalHost kind, string? executable)
         {
-            if (executable is not null && !hosts.Any(item => item.Kind == kind))
+            if (executable is not null)
             {
                 hosts.Add(new RunTerminal(kind, executable));
             }
         }
+    }
+
+    internal static RunShellCatalog FromRegistrations(IEnumerable<TerminalRegistration> registered, string local, Func<string, bool> exists)
+    {
+        var windowsApps = Path.Combine(local, "Microsoft", "WindowsApps");
+        var hosts = new List<RunTerminal> { default };
+        var needsTemplate = new List<string>();
+        foreach (var registration in registered)
+        {
+            var family = registration.FamilyName;
+            var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase));
+            var found = false;
+            foreach (var (alias, kind) in Launchers)
+            {
+                if ((legacy.Family is not null && alias != legacy.Alias) || PackageAlias(windowsApps, family, alias, exists) is not { } executable)
+                {
+                    continue;
+                }
+
+                hosts.Add(legacy.Family is null
+                    ? new RunTerminal(kind, executable, registration.DisplayName, PackageFamily: family)
+                    : new RunTerminal(legacy.Kind, executable));
+                found = true;
+                break;
+            }
+
+            if (!found)
+            {
+                needsTemplate.Add(registration.DisplayName);
+            }
+        }
+
+        return new RunShellCatalog(Inbox, hosts) { NeedsTemplate = needsTemplate.ToArray() };
+    }
+
+    internal RunShellCatalog Merge(RunShellCatalog other)
+    {
+        // Registered and standalone apps can share a launch protocol but have distinct saved IDs.
+        var hasEdition = Hosts.Any(IsTerminalEdition) || other.Hosts.Any(IsTerminalEdition);
+        var hosts = Hosts.Concat(other.Hosts)
+            .Where(item => !hasEdition || item.Kind != TerminalHost.TerminalAlias)
+            .DistinctBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new RunShellCatalog(Shells.Concat(other.Shells).DistinctBy(item => item.Id).ToArray(), hosts)
+        {
+            NeedsTemplate = NeedsTemplate.Union(other.NeedsTemplate, StringComparer.OrdinalIgnoreCase).ToArray(),
+            IsPartial = IsPartial || other.IsPartial,
+        };
+    }
+
+    private static bool IsTerminalEdition(RunTerminal host)
+    {
+        return host.Kind is TerminalHost.Terminal or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary;
+    }
+
+    private static string? PackageAlias(string windowsApps, string family, string alias, Func<string, bool> exists)
+    {
+        var executable = Path.Combine(windowsApps, family, alias);
+        return IsLocalPath(executable) && exists(executable) ? executable : null;
     }
 
     internal static RunShell? ParseShell(string name, string template)

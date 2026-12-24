@@ -64,7 +64,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
             new[] { ExecutionShell.Cmd, ExecutionShell.Powershell, ExecutionShell.PowerShellSeven, ExecutionShell.GitBash, ExecutionShell.Wsl, ExecutionShell.Nushell },
             catalog.Shells.Select(s => s.Kind).ToArray());
         CollectionAssert.AreEqual(
-            new[] { TerminalHost.System, TerminalHost.ConsoleHost, TerminalHost.Terminal, TerminalHost.WezTerm, TerminalHost.Alacritty },
+            new[] { TerminalHost.System, TerminalHost.ConsoleHost, TerminalHost.TerminalAlias, TerminalHost.WezTerm, TerminalHost.Alacritty },
             catalog.Hosts.Select(h => h.Kind).ToArray());
     }
 

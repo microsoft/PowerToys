@@ -232,6 +232,30 @@
   <data name="host_console" xml:space="preserve">
     <value>Windows Console Host (conhost.exe)</value>
   </data>
+  <data name="host_terminal_alias" xml:space="preserve">
+    <value>Terminal (wt.exe alias)</value>
+  </data>
+  <data name="discovery_searching" xml:space="preserve">
+    <value>Looking for shells and terminal hosts… Some saved choices may be temporarily unavailable.</value>
+  </data>
+  <data name="discovery_partial" xml:space="preserve">
+    <value>Some shells or terminal hosts couldn’t be detected. Save or reopen Run settings to see the choices found so far.</value>
+  </data>
+  <data name="discovery_timeout" xml:space="preserve">
+    <value>Discovery timed out. You can still use the available shells and terminal hosts.</value>
+  </data>
+  <data name="discovery_failed" xml:space="preserve">
+    <value>Couldn’t check for shells and terminal hosts. Your saved choices are still here.</value>
+  </data>
+  <data name="discovery_ready" xml:space="preserve">
+    <value>Discovery finished. Save or reopen Run settings to refresh the choices.</value>
+  </data>
+  <data name="discovery_current" xml:space="preserve">
+    <value>Shell and terminal choices are up to date.</value>
+  </data>
+  <data name="discovery_retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
   <data name="host_terminal" xml:space="preserve">
     <value>Terminal</value>
   </data>

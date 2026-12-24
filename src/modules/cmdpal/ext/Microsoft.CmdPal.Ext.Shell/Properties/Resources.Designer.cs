@@ -403,6 +403,78 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Shell and terminal choices are up to date.
+        /// </summary>
+        public static string discovery_current {
+            get {
+                return ResourceManager.GetString("discovery_current", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Couldn’t check for shells and terminal hosts. Your saved choices are still here.
+        /// </summary>
+        public static string discovery_failed {
+            get {
+                return ResourceManager.GetString("discovery_failed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Some shells or terminal hosts couldn’t be detected. Save or reopen Run settings to see the choices found so far.
+        /// </summary>
+        public static string discovery_partial {
+            get {
+                return ResourceManager.GetString("discovery_partial", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Discovery finished. Save or reopen Run settings to refresh the choices.
+        /// </summary>
+        public static string discovery_ready {
+            get {
+                return ResourceManager.GetString("discovery_ready", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Retry.
+        /// </summary>
+        public static string discovery_retry {
+            get {
+                return ResourceManager.GetString("discovery_retry", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Looking for shells and terminal hosts… Some saved choices may be temporarily unavailable.
+        /// </summary>
+        public static string discovery_searching {
+            get {
+                return ResourceManager.GetString("discovery_searching", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Discovery timed out. You can still use the available shells and terminal hosts.
+        /// </summary>
+        public static string discovery_timeout {
+            get {
+                return ResourceManager.GetString("discovery_timeout", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal (wt.exe alias).
+        /// </summary>
+        public static string host_terminal_alias {
+            get {
+                return ResourceManager.GetString("host_terminal_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Terminal.
         /// </summary>
         public static string host_terminal {

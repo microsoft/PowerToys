@@ -61,6 +61,7 @@ internal enum TerminalHost
     System,
     ConsoleHost,
     Terminal,
+    TerminalAlias,
     TerminalPreview,
     TerminalCanary,
     IntelligentTerminal,
@@ -81,13 +82,14 @@ internal readonly record struct RunTerminal(
     internal string Id => PackageFamily is not null ? PackagePrefix + PackageFamily :
         Kind == TerminalHost.Custom ? RunShell.CustomPrefix + DisplayName : Kind.ToString();
 
-    internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
+    internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalAlias or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
 
     internal string Name => DisplayName ?? Kind switch
     {
         TerminalHost.Custom => Resources.host_unavailable,
         TerminalHost.ConsoleHost => Resources.host_console,
         TerminalHost.Terminal => Resources.host_terminal,
+        TerminalHost.TerminalAlias => Resources.host_terminal_alias,
         TerminalHost.TerminalPreview => Resources.host_terminal_preview,
         TerminalHost.TerminalCanary => Resources.host_terminal_canary,
         TerminalHost.IntelligentTerminal => Resources.host_intelligent_terminal,

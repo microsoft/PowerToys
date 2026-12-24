@@ -23,16 +23,17 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     private readonly FallbackExecuteItem _fallbackItem;
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
-    private readonly Func<CancellationToken, Task<RunShellCatalog>> _discover;
+    private readonly RunSettingsPage _settingsPage;
+    private readonly Func<CancellationToken, RunShellCatalog> _detectLocal;
+    private readonly Func<CancellationToken, Task<RunShellCatalog>> _detectRegistered;
     private readonly TimeSpan _discoveryTimeout;
 
-    private bool _discoverySucceeded;
     private bool _disposed;
 
     internal Task Discovery { get; private set; } = Task.CompletedTask;
 
     public ShellCommandsProvider(IRunHistoryService runHistoryService, ITelemetryService telemetryService)
-        : this(runHistoryService, telemetryService, new SettingsManager(), RunShellCatalog.DetectAsync)
+        : this(runHistoryService, telemetryService, new SettingsManager(), RunShellCatalog.DetectLocal, RunShellCatalog.DetectRegisteredAsync)
     {
     }
 
@@ -40,10 +41,12 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         IRunHistoryService runHistoryService,
         ITelemetryService telemetryService,
         SettingsManager settingsManager,
-        Func<CancellationToken, Task<RunShellCatalog>> discover,
+        Func<CancellationToken, RunShellCatalog> detectLocal,
+        Func<CancellationToken, Task<RunShellCatalog>> detectRegistered,
         TimeSpan? discoveryTimeout = null)
     {
-        _discover = discover;
+        _detectLocal = detectLocal;
+        _detectRegistered = detectRegistered;
         _discoveryTimeout = discoveryTimeout ?? TimeSpan.FromSeconds(30);
         _settingsManager = settingsManager;
         _historyService = runHistoryService;
@@ -52,7 +55,8 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         Id = "com.microsoft.cmdpal.builtin.run";
         DisplayName = Resources.cmd_plugin_name;
         Icon = Icons.RunV2Icon;
-        Settings = new RunSettingsPage(settingsManager.Settings, _lifetime, EnsureDiscovery);
+        _settingsPage = new RunSettingsPage(settingsManager.Settings, _lifetime, EnsureDiscovery);
+        Settings = _settingsPage;
 
         _runListPage = new RunListPage(runHistoryService, telemetryService, true);
 
@@ -76,44 +80,101 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     {
         lock (_lifetime)
         {
-            // The task itself tracks an in-flight attempt, including faults and timeouts.
-            if (!_disposed && !_discoverySucceeded && Discovery.IsCompleted)
+            if (_disposed || _settingsPage.State is RunDiscoveryState.Searching or RunDiscoveryState.Complete)
             {
-                Discovery = DiscoverAsync(_stop.Token);
+                return;
             }
+
+            _settingsPage.SetState(RunDiscoveryState.Searching);
+            Discovery = DiscoverAsync(_stop.Token);
         }
     }
 
     private async Task DiscoverAsync(CancellationToken token)
     {
+        var state = RunDiscoveryState.Failed;
         try
         {
-            // Bound the wait even if a synchronous file probe or WinRT call ignores cancellation.
+            // Neither optional Windows registration nor a stalled file probe should block the other.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(_discoveryTimeout);
-            var discoveryToken = timeout.Token;
-            var catalog = await Task.Run(() => _discover(discoveryToken), discoveryToken).WaitAsync(discoveryToken).ConfigureAwait(false);
-
-            lock (_lifetime)
+            var local = ProbeAsync(ct => Task.FromResult(_detectLocal(ct)), timeout.Token);
+            var registered = ProbeAsync(_detectRegistered, timeout.Token);
+            var first = await Task.WhenAny(local, registered).ConfigureAwait(false);
+            var published = false;
+            if ((!local.IsCompleted || !registered.IsCompleted) && await first.ConfigureAwait(false) is { } available)
             {
-                if (_disposed || discoveryToken.IsCancellationRequested)
+                PublishCatalog(available with { IsPartial = true });
+                published = true;
+            }
+
+            var localResult = await local.ConfigureAwait(false);
+            var registeredResult = await registered.ConfigureAwait(false);
+            if (localResult is not null && registeredResult is not null)
+            {
+                var combined = localResult.Merge(registeredResult);
+                PublishCatalog(combined);
+                state = combined.IsPartial ? RunDiscoveryState.Partial : RunDiscoveryState.Complete;
+            }
+            else if ((localResult ?? registeredResult) is { } partial)
+            {
+                if (!published)
                 {
-                    return;
+                    PublishCatalog(partial with { IsPartial = true });
                 }
 
-                _settingsManager.UpdateCatalog(catalog);
-                ApplySettings();
-                _discoverySucceeded = !catalog.IsPartial;
+                state = RunDiscoveryState.Partial;
             }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // Disposed.
+
+            if (timeout.IsCancellationRequested)
+            {
+                state = RunDiscoveryState.TimedOut;
+            }
         }
         catch (Exception ex)
         {
-            // Keep the last usable choices. Opening settings will start another attempt.
             CoreLogger.LogDebug($"Run discovery failed ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            lock (_lifetime)
+            {
+                if (!_disposed)
+                {
+                    _settingsPage.SetState(state);
+                }
+            }
+        }
+    }
+
+    private static async Task<RunShellCatalog?> ProbeAsync(Func<CancellationToken, Task<RunShellCatalog>> probe, CancellationToken token)
+    {
+        try
+        {
+            // Stop waiting even when the underlying API ignores cancellation.
+            var result = await Task.Run(() => probe(token), token).WaitAsync(token).ConfigureAwait(false);
+            return token.IsCancellationRequested ? null : result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogDebug($"Run discovery probe failed ({ex.GetType().Name}).");
+            return null;
+        }
+    }
+
+    private void PublishCatalog(RunShellCatalog catalog)
+    {
+        lock (_lifetime)
+        {
+            if (!_disposed)
+            {
+                _settingsManager.UpdateCatalog(catalog);
+                ApplySettings();
+            }
         }
     }
 

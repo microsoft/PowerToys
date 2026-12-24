@@ -9,13 +9,15 @@ namespace Microsoft.CmdPal.Ext.Run;
 
 internal sealed record TerminalRegistration(string FullName, string FamilyName, string DisplayName)
 {
-    internal static async Task<TerminalRegistration[]> FindAsync(CancellationToken cancellationToken)
+    internal static async Task<(TerminalRegistration[] Registrations, bool IsPartial)> FindAsync(CancellationToken cancellationToken)
     {
         var consoles = ReadAsync("com.microsoft.windows.console.host", cancellationToken);
         var terminals = ReadAsync("com.microsoft.windows.terminal.host", cancellationToken);
         await Task.WhenAll(consoles, terminals).ConfigureAwait(false);
 
-        return Pair(await consoles.ConfigureAwait(false), await terminals.ConfigureAwait(false));
+        var consoleResult = await consoles.ConfigureAwait(false);
+        var terminalResult = await terminals.ConfigureAwait(false);
+        return (Pair(consoleResult.Registrations, terminalResult.Registrations), consoleResult.IsPartial || terminalResult.IsPartial);
     }
 
     internal static TerminalRegistration[] Pair(IEnumerable<TerminalRegistration> consoles, IEnumerable<TerminalRegistration> terminals)
@@ -27,30 +29,50 @@ internal sealed record TerminalRegistration(string FullName, string FamilyName, 
             .ToArray();
     }
 
-    private static async Task<List<TerminalRegistration>> ReadAsync(string name, CancellationToken cancellationToken)
+    private static async Task<(List<TerminalRegistration> Registrations, bool IsPartial)> ReadAsync(string name, CancellationToken cancellationToken)
     {
         var extensions = await AppExtensionCatalog.Open(name).FindAllAsync().AsTask(cancellationToken).ConfigureAwait(false);
+        return await ReadEntriesAsync(extensions, ReadPackageAsync, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<(List<TerminalRegistration> Registrations, bool IsPartial)> ReadEntriesAsync<T>(
+        IEnumerable<T> entries,
+        Func<T, CancellationToken, Task<TerminalRegistration?>> read,
+        CancellationToken cancellationToken)
+    {
         var registrations = new List<TerminalRegistration>();
-        foreach (var extension in extensions)
+        var isPartial = false;
+        foreach (var entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var properties = await extension.GetExtensionPropertiesAsync().AsTask(cancellationToken).ConfigureAwait(false);
-                if (properties.TryGetValue("Clsid", out var value) && value is IPropertySet clsid &&
-                    clsid.TryGetValue("#text", out var text) && Guid.TryParse(text as string, out var id) && id != Guid.Empty)
+                if (await read(entry, cancellationToken).ConfigureAwait(false) is { } registration)
                 {
-                    var package = extension.Package;
-                    var identity = package.Id;
-                    registrations.Add(new TerminalRegistration(identity.FullName, identity.FamilyName, package.DisplayName));
+                    registrations.Add(registration);
                 }
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                // A package can be removed or updated while its properties are being read.
+                // A package can be updated while its properties are being read. Retry on the next visit.
+                isPartial = true;
             }
         }
 
-        return registrations;
+        return (registrations, isPartial);
+    }
+
+    private static async Task<TerminalRegistration?> ReadPackageAsync(AppExtension extension, CancellationToken cancellationToken)
+    {
+        var properties = await extension.GetExtensionPropertiesAsync().AsTask(cancellationToken).ConfigureAwait(false);
+        if (properties.TryGetValue("Clsid", out var value) && value is IPropertySet clsid &&
+            clsid.TryGetValue("#text", out var text) && Guid.TryParse(text as string, out var id) && id != Guid.Empty)
+        {
+            var package = extension.Package;
+            var identity = package.Id;
+            return new TerminalRegistration(identity.FullName, identity.FamilyName, package.DisplayName);
+        }
+
+        return null;
     }
 }

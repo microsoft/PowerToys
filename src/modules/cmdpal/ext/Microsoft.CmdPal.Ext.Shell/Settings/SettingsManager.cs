@@ -158,10 +158,10 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     internal void UpdateCatalog(RunShellCatalog catalog)
     {
-        // Executable discovery can succeed while the Windows registration catalogs are unavailable.
-        if (catalog.IsPartial && _installed != RunShellCatalog.Initial)
+        // A retry can recover some hosts or shells even if one of the probes still fails.
+        if (catalog.IsPartial)
         {
-            return;
+            catalog = catalog.Merge(_installed);
         }
 
         RefreshChoices(catalog);

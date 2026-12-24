@@ -14,6 +14,9 @@ internal sealed partial class RunSettingsPage : ContentPage, IDynamicCommandSett
     private readonly Settings _settings;
     private readonly Lock _gate;
     private readonly Action _ensureDiscovery;
+    private readonly List<WeakReference<RunDiscoveryStatus>> _statuses = [];
+
+    internal RunDiscoveryState State { get; private set; }
 
     public IContentPage SettingsPage => this;
 
@@ -33,7 +36,34 @@ internal sealed partial class RunSettingsPage : ContentPage, IDynamicCommandSett
         _ensureDiscovery();
         lock (_gate)
         {
-            return [new RunSettingsForm(_settings, _gate)];
+            if (State == RunDiscoveryState.Complete)
+            {
+                return [new RunSettingsForm(this, null)];
+            }
+
+            var status = new RunDiscoveryStatus(_ensureDiscovery);
+            status.Update(State);
+            _statuses.RemoveAll(reference => !reference.TryGetTarget(out _));
+            _statuses.Add(new(status));
+            return [status, new RunSettingsForm(this, status)];
+        }
+    }
+
+    // The provider serializes state changes with form creation and submission.
+    internal void SetState(RunDiscoveryState state)
+    {
+        State = state;
+        foreach (var reference in _statuses)
+        {
+            if (reference.TryGetTarget(out var status))
+            {
+                status.Update(state);
+            }
+        }
+
+        if (state == RunDiscoveryState.Complete)
+        {
+            _statuses.Clear();
         }
     }
 
@@ -41,24 +71,29 @@ internal sealed partial class RunSettingsPage : ContentPage, IDynamicCommandSett
     // refresh the submitted form on Save, even if discovery finishes in the meantime.
     private sealed partial class RunSettingsForm : FormContent
     {
-        private readonly Settings _settings;
-        private readonly Lock _gate;
+        private readonly RunSettingsPage _page;
+        private readonly RunDiscoveryStatus? _status;
         private readonly SettingsForm _form;
 
-        internal RunSettingsForm(Settings settings, Lock gate)
+        internal RunSettingsForm(RunSettingsPage page, RunDiscoveryStatus? status)
         {
-            _settings = settings;
-            _gate = gate;
-            _form = (SettingsForm)settings.ToContent()[0];
+            _page = page;
+            _status = status;
+            _form = (SettingsForm)page._settings.ToContent()[0];
             TemplateJson = _form.TemplateJson;
         }
 
         public override ICommandResult SubmitForm(string inputs, string data)
         {
-            lock (_gate)
+            lock (_page._gate)
             {
                 var result = _form.SubmitForm(inputs, data);
-                TemplateJson = ((SettingsForm)_settings.ToContent()[0]).TemplateJson;
+                TemplateJson = ((SettingsForm)_page._settings.ToContent()[0]).TemplateJson;
+                if (_page.State == RunDiscoveryState.Complete)
+                {
+                    _status?.Update(_page.State, saved: true);
+                }
+
                 return result;
             }
         }
