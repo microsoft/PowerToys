@@ -13,10 +13,12 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Input;
 using Peek.Common.Helpers;
 using Peek.FilePreviewer.Previewers;
 using Peek.FilePreviewer.Previewers.Interfaces;
 using Peek.FilePreviewer.Previewers.SqlitePreviewer.Models;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Peek.FilePreviewer.Controls
 {
@@ -260,6 +262,16 @@ namespace Peek.FilePreviewer.Controls
                 // Defer measurement until layout has completed so ActualWidth values are valid
                 // when deciding whether to stretch the last visible column.
                 TableDataGrid.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, AdjustLastColumnWidth);
+            }
+        }
+
+        private void SchemaPaneSplitter_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            // GridSplitter resizes on Left/Right but leaves the event unhandled, which would also
+            // trigger the Peek window's Left/Right accelerators and navigate to another file.
+            if (e.Key is VirtualKey.Left or VirtualKey.Right)
+            {
+                e.Handled = true;
             }
         }
 

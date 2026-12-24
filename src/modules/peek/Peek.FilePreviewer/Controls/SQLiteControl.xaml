@@ -100,7 +100,7 @@
             VerticalAlignment="Stretch"
             Background="Transparent"
             Foreground="Transparent"
-            IsTabStop="False"
+            KeyDown="SchemaPaneSplitter_KeyDown"
             ResizeBehavior="PreviousAndNext"
             ResizeDirection="Columns" />
 
