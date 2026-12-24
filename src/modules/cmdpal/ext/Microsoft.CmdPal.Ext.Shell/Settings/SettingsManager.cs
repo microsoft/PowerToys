@@ -118,7 +118,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     public override void LoadSettings()
     {
         base.LoadSettings();
-        RefreshChoices();
+        RefreshChoices(_installed);
     }
 
     protected override void LoadAdditionalSettings(JsonObject settings)
@@ -144,7 +144,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     public override void SaveSettings()
     {
-        RefreshChoices();
+        RefreshChoices(_installed);
         base.SaveSettings();
     }
 
@@ -158,18 +158,24 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
 
     internal void UpdateCatalog(RunShellCatalog catalog)
     {
+        // Executable discovery can succeed while the Windows registration catalogs are unavailable.
+        if (catalog.IsPartial && _installed != RunShellCatalog.Initial)
+        {
+            return;
+        }
+
+        RefreshChoices(catalog);
         _installed = catalog;
-        RefreshChoices();
     }
 
-    private void RefreshChoices()
+    private void RefreshChoices(RunShellCatalog catalog)
     {
-        _customHosts.Description = _installed.NeedsTemplate.Length == 0
+        _customHosts.Description = catalog.NeedsTemplate.Length == 0
             ? Resources.custom_hosts_description
-            : Resources.custom_hosts_description + " " + string.Format(System.Globalization.CultureInfo.CurrentCulture, TemplateHintFormat, string.Join(", ", _installed.NeedsTemplate));
+            : Resources.custom_hosts_description + " " + string.Format(System.Globalization.CultureInfo.CurrentCulture, TemplateHintFormat, string.Join(", ", catalog.NeedsTemplate));
 
-        var shells = new List<RunShell>(_installed.Shells);
-        var hosts = new List<RunTerminal>(_installed.Hosts);
+        var shells = new List<RunShell>(catalog.Shells);
+        var hosts = new List<RunTerminal>(catalog.Hosts);
         foreach (var (name, value) in _customShells.Value ?? [])
         {
             if (RunShellCatalog.ParseShell(name, value) is { } shell && !shells.Any(item => item.Id == shell.Id))

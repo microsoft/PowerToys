@@ -34,14 +34,14 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
     internal string[] NeedsTemplate { get; init; } = [];
 
+    internal bool IsPartial { get; init; }
+
     internal static async Task<RunShellCatalog> DetectAsync(CancellationToken cancellationToken)
     {
         TerminalRegistration[]? registered = null;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
-            registered = await TerminalRegistration.FindAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            registered = await TerminalRegistration.FindAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -72,7 +72,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
                 cancellationToken.ThrowIfCancellationRequested();
                 return !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path);
             },
-            registered);
+            registered) with { IsPartial = registered is null };
     }
 
     internal static RunShellCatalog Detect(

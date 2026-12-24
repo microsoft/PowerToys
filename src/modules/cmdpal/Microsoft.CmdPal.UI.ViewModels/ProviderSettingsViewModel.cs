@@ -219,7 +219,9 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
                 return null;
             }
 
-            if (_provider.Settings.Initialized)
+            // Each visit has its own view model. Fetch dynamic choices once, even when
+            // the provider's page is cached, and leave the form alone during edits.
+            if (_provider.Settings.Initialized && (!LoadingSettings || !_provider.Settings.RefreshOnOpen))
             {
                 LoadingSettings = false;
                 return _provider.Settings.SettingsPage;

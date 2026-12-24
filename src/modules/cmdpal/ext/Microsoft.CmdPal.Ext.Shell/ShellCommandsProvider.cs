@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
 using Microsoft.CmdPal.Ext.Shell.Helpers;
@@ -22,10 +23,13 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
     private readonly FallbackExecuteItem _fallbackItem;
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
+    private readonly Func<CancellationToken, Task<RunShellCatalog>> _discover;
+    private readonly TimeSpan _discoveryTimeout;
 
+    private bool _discoverySucceeded;
     private bool _disposed;
 
-    internal Task Discovery { get; }
+    internal Task Discovery { get; private set; } = Task.CompletedTask;
 
     public ShellCommandsProvider(IRunHistoryService runHistoryService, ITelemetryService telemetryService)
         : this(runHistoryService, telemetryService, new SettingsManager(), RunShellCatalog.DetectAsync)
@@ -36,8 +40,11 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         IRunHistoryService runHistoryService,
         ITelemetryService telemetryService,
         SettingsManager settingsManager,
-        Func<CancellationToken, Task<RunShellCatalog>> discover)
+        Func<CancellationToken, Task<RunShellCatalog>> discover,
+        TimeSpan? discoveryTimeout = null)
     {
+        _discover = discover;
+        _discoveryTimeout = discoveryTimeout ?? TimeSpan.FromSeconds(30);
         _settingsManager = settingsManager;
         _historyService = runHistoryService;
         _telemetryService = telemetryService;
@@ -45,8 +52,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         Id = "com.microsoft.cmdpal.builtin.run";
         DisplayName = Resources.cmd_plugin_name;
         Icon = Icons.RunV2Icon;
-        var settingsPage = new RunSettingsPage(settingsManager.Settings);
-        Settings = settingsPage;
+        Settings = new RunSettingsPage(settingsManager.Settings, _lifetime, EnsureDiscovery);
 
         _runListPage = new RunListPage(runHistoryService, telemetryService, true);
 
@@ -63,42 +69,52 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
             ],
         };
 
-        Discovery = DiscoverAsync(settingsPage, discover, _stop.Token);
+        EnsureDiscovery();
     }
 
-    private async Task DiscoverAsync(RunSettingsPage page, Func<CancellationToken, Task<RunShellCatalog>> discover, CancellationToken token)
+    private void EnsureDiscovery()
     {
-        RunShellCatalog catalog;
+        lock (_lifetime)
+        {
+            // The task itself tracks an in-flight attempt, including faults and timeouts.
+            if (!_disposed && !_discoverySucceeded && Discovery.IsCompleted)
+            {
+                Discovery = DiscoverAsync(_stop.Token);
+            }
+        }
+    }
+
+    private async Task DiscoverAsync(CancellationToken token)
+    {
         try
         {
-            // Both the WinRT calls and the synchronous PATH and registry probes run off the caller's thread.
+            // Bound the wait even if a synchronous file probe or WinRT call ignores cancellation.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            timeout.CancelAfter(_discoveryTimeout);
             var discoveryToken = timeout.Token;
-            catalog = await Task.Run(() => discover(discoveryToken), discoveryToken).WaitAsync(discoveryToken).ConfigureAwait(false);
+            var catalog = await Task.Run(() => _discover(discoveryToken), discoveryToken).WaitAsync(discoveryToken).ConfigureAwait(false);
+
+            lock (_lifetime)
+            {
+                if (_disposed || discoveryToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _settingsManager.UpdateCatalog(catalog);
+                ApplySettings();
+                _discoverySucceeded = !catalog.IsPartial;
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return;
+            // Disposed.
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Even if a file probe stalls, keep the built-in choices and custom templates usable.
-            catalog = RunShellCatalog.Initial;
+            // Keep the last usable choices. Opening settings will start another attempt.
+            CoreLogger.LogDebug($"Run discovery failed ({ex.GetType().Name}).");
         }
-
-        lock (_lifetime)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _settingsManager.UpdateCatalog(catalog);
-            ApplySettings();
-        }
-
-        page.CompleteDiscovery();
     }
 
     private void OnSettingsChanged(object sender, Settings args)

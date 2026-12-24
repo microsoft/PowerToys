@@ -244,9 +244,6 @@
   <data name="host_intelligent_terminal" xml:space="preserve">
     <value>Intelligent Terminal</value>
   </data>
-  <data name="finding_terminal_hosts" xml:space="preserve">
-    <value>Finding installed shells and terminal hosts…</value>
-  </data>
   <data name="terminal_template_hint" xml:space="preserve">
     <value>Add a custom launch template to use {0}.</value>
   </data>

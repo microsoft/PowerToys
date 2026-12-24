@@ -104,7 +104,7 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
     }
 
     [TestMethod]
-    public async Task Discovery_ReturnsLoadingPageAndRestoresSelectionWithoutSavingAsync()
+    public async Task Discovery_ReturnsEditableFormAndPreservesOpenCardUntilSaveAsync()
     {
         const string saved = """{"shell.DefaultAction":"shell","shell.TerminalHost":"package:Example.Terminal_123"}""";
         var path = Path.GetTempFileName();
@@ -124,51 +124,135 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
         Assert.IsFalse(await started.Task.WaitAsync(TestTimeout));
         var page = provider.Settings!.SettingsPage;
 
-        Assert.IsTrue(page.IsLoading);
-        Assert.IsInstanceOfType<MarkdownContent>(page.GetContent().Single());
+        Assert.IsFalse(page.IsLoading);
+        var form = Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        var original = form.TemplateJson;
+        Assert.IsFalse(original.Contains(Example.DisplayName, StringComparison.Ordinal));
         Assert.IsNull(manager.GetRunSettings().Host.Executable);
         Assert.AreEqual("package:" + Family, manager.GetRunSettings().Host.Id);
         var changes = 0;
         page.ItemsChanged += (_, _) => Interlocked.Increment(ref changes);
-        var catalog = RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == Alias, [Example]);
+        var catalog = ExampleCatalog();
         release.SetResult(catalog);
         await provider.Discovery.WaitAsync(TestTimeout);
 
-        Assert.AreEqual(1, changes);
-        Assert.IsFalse(page.IsLoading);
+        Assert.AreEqual(0, changes);
+        Assert.AreEqual(original, form.TemplateJson);
         Assert.AreEqual(saved, File.ReadAllText(path));
         Assert.AreEqual(Alias, manager.GetRunSettings().Host.Executable);
-        var form = Assert.IsInstanceOfType<SettingsForm>(page.GetContent().Single());
-        using var card = JsonDocument.Parse(form.TemplateJson);
+        var reopened = Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        StringAssert.Contains(reopened.TemplateJson, Example.DisplayName);
+        using var card = JsonDocument.Parse(reopened.TemplateJson);
         Assert.AreEqual("package:" + Family, card.RootElement.GetProperty("body")[2].GetProperty("value").GetString());
+
         form.SubmitForm("""{"shell.TerminalHost":"System"}""", string.Empty);
+        StringAssert.Contains(form.TemplateJson, Example.DisplayName);
         Assert.AreEqual(TerminalHost.System, new SettingsManager(path, catalog).GetRunSettings().Host.Kind);
     }
 
     [TestMethod]
-    public void Discovery_CompletingBeforeSubscriptionRefreshesTheLoadingPage()
+    public async Task Discovery_SaveDuringDiscoveryKeepsCustomShellAndSelectionAsync()
     {
-        var page = new RunSettingsPage(new Microsoft.CommandPalette.Extensions.Toolkit.Settings());
-        Assert.IsInstanceOfType<MarkdownContent>(page.GetContent().Single());
-        page.CompleteDiscovery();
-        var changes = 0;
-        page.ItemsChanged += (_, _) => changes++;
-        Assert.AreEqual(1, changes);
-        Assert.IsInstanceOfType<SettingsForm>(page.GetContent().Single());
+        var path = Path.GetTempFileName();
+        using var cleanup = new ScopeExit(() => File.Delete(path));
+        const string saved = """
+            {
+              "shell.ShellCommandExecution":"custom:Dev",
+              "shell.CustomShells":[{"key":"Dev","value":"C:\\Tools\\MyShell.exe -c {command}"}]
+            }
+            """;
+        File.WriteAllText(path, saved);
+        var manager = new SettingsManager(path);
+        var release = new TaskCompletionSource<RunShellCatalog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var provider = CreateProvider(manager, _ => release.Task);
+        var form = Assert.IsInstanceOfType<FormContent>(provider.Settings!.SettingsPage.GetContent().Single());
+        StringAssert.Contains(form.TemplateJson, "custom:Dev");
+        form.SubmitForm("""{"shell.LeaveShellOpen":"true"}""", string.Empty);
+        var submitted = form.TemplateJson;
+        var persisted = File.ReadAllText(path);
+        release.SetResult(ExampleCatalog());
+        await provider.Discovery.WaitAsync(TestTimeout);
+
+        Assert.AreEqual(submitted, form.TemplateJson);
+        Assert.AreEqual(persisted, File.ReadAllText(path));
+        Assert.IsTrue(manager.LeaveShellOpen);
+        Assert.AreEqual(@"C:\Tools\MyShell.exe", manager.GetRunSettings().Shell.Executable);
     }
 
     [TestMethod]
-    public async Task Discovery_FailureLeavesTheFormUsableAsync()
+    public async Task Discovery_RetriesFailureOnceOnReopenAndKeepsCachedChoicesAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var manager = new SettingsManager(path, ExampleCatalog());
+        var attempts = 0;
+        var release = new TaskCompletionSource<RunShellCatalog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var provider = CreateProvider(manager, _ => Interlocked.Increment(ref attempts) switch
+        {
+            1 => throw new InvalidOperationException(),
+            2 => Task.FromResult(RunShellCatalog.Initial with { IsPartial = true }),
+            _ => release.Task,
+        });
+
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.AreEqual(1, attempts);
+        var page = provider.Settings!.SettingsPage;
+        Assert.IsFalse(page.IsLoading);
+        var form = Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        StringAssert.Contains(form.TemplateJson, Example.DisplayName);
+        await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.AreEqual(2, attempts);
+
+        var retry = Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        StringAssert.Contains(retry.TemplateJson, Example.DisplayName);
+        var pending = provider.Discovery;
+        _ = page.GetContent();
+        Assert.AreSame(pending, provider.Discovery);
+        release.SetResult(RunShellCatalog.Initial);
+        await pending.WaitAsync(TestTimeout);
+        _ = page.GetContent();
+        Assert.AreSame(pending, provider.Discovery);
+        Assert.AreEqual(3, attempts);
+        Assert.IsFalse(File.Exists(path));
+    }
+
+    [TestMethod]
+    public async Task Discovery_TimeoutAllowsRetryEvenWhenProbeIgnoresCancellationAsync()
     {
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         var manager = new SettingsManager(path);
-        using var provider = CreateProvider(manager, _ => throw new InvalidOperationException());
+        var stalled = new TaskCompletionSource<RunShellCatalog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        Task<RunShellCatalog> Discover(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                started.SetResult(token);
+                return stalled.Task;
+            }
+
+            return Task.FromResult(ExampleCatalog());
+        }
+
+        using var provider = CreateProvider(manager, Discover, TimeSpan.FromSeconds(1));
+        var token = await started.Task.WaitAsync(TestTimeout);
         await provider.Discovery.WaitAsync(TestTimeout);
+        Assert.IsTrue(token.IsCancellationRequested);
+        Assert.AreEqual(1, attempts);
         var page = provider.Settings!.SettingsPage;
         Assert.IsFalse(page.IsLoading);
-        Assert.IsInstanceOfType<SettingsForm>(page.GetContent().Single());
-        Assert.AreEqual(RunShell.CommandPrompt, manager.GetRunSettings().Shell);
+        Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        await provider.Discovery.WaitAsync(TestTimeout);
+        stalled.SetResult(RunShellCatalog.Initial);
+        var refreshed = Assert.IsInstanceOfType<FormContent>(page.GetContent().Single());
+        StringAssert.Contains(refreshed.TemplateJson, Example.DisplayName);
+        Assert.AreEqual(2, attempts);
         Assert.IsFalse(File.Exists(path));
+    }
+
+    private static RunShellCatalog ExampleCatalog()
+    {
+        return RunShellCatalog.Detect(string.Empty, @"C:\Programs", @"C:\local", null, false, path => path == Alias, [Example]);
     }
 
     [TestMethod]
@@ -194,8 +278,8 @@ public class RunDiscoveryTests : CommandPaletteUnitTestBase
         Assert.IsFalse(File.Exists(path));
     }
 
-    private static ShellCommandsProvider CreateProvider(SettingsManager manager, Func<CancellationToken, Task<RunShellCatalog>> discover)
+    private static ShellCommandsProvider CreateProvider(SettingsManager manager, Func<CancellationToken, Task<RunShellCatalog>> discover, TimeSpan? timeout = null)
     {
-        return new ShellCommandsProvider(Mock.Of<IRunHistoryService>(), Mock.Of<ITelemetryService>(), manager, discover);
+        return new ShellCommandsProvider(Mock.Of<IRunHistoryService>(), Mock.Of<ITelemetryService>(), manager, discover, timeout);
     }
 }
