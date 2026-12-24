@@ -68,6 +68,55 @@ public sealed class SessionTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(6)]
+    public void FolderCyclePreservesOrderAndDeferredSelectionInBothDirections(int count)
+    {
+        // The six names mirror the desktop fixture order. Rendering these formats
+        // remains in the visual tests; this proves navigation and queued indices.
+        string[] names = ["2.jpg", "4.qoi", "5.cpp", "6.md", "7.zip", "8.png"];
+        var items = names.Take(count)
+            .Select(name => (IFileSystemItem)new FileItem(Path.Combine(@"C:\owned", name), name))
+            .ToArray();
+        FileExplorerHelper.Selection = new IShellItemArray(items[0]);
+        FileExplorerHelper.Folder = new IShellItemArray(items);
+        FileExplorerHelper.View = new object();
+        var model = new MainWindowViewModel(new NeighboringItemsQuery());
+        model.Initialize(new SelectedItemByWindowHandle(new HWND(42)));
+        Assert.AreSame(items[0], model.CurrentItem);
+        Assert.AreEqual(count > 1, model.HasMultipleItems);
+
+        foreach (var direction in new[] { 1, -1 })
+        {
+            // Two complete cycles in each direction include both end wraps.
+            for (var step = 1; step <= count * 2; step++)
+            {
+                var expectedIndex = direction > 0 ? step % count : (count - (step % count)) % count;
+                var writesBeforePreview = FileExplorerHelper.SelectionWrites.Count;
+                if (direction > 0)
+                {
+                    model.AttemptNextNavigation();
+                }
+                else
+                {
+                    model.AttemptPreviousNavigation();
+                }
+
+                Assert.AreSame(items[expectedIndex], model.CurrentItem);
+                Assert.AreEqual(expectedIndex, model.DisplayIndex);
+                Assert.AreEqual(count, model.DisplayItemCount);
+                Assert.AreEqual(writesBeforePreview, FileExplorerHelper.SelectionWrites.Count);
+                Assert.AreEqual(1, DispatcherQueue.Pending.Count);
+                DispatcherQueue.Pending.Dequeue()();
+                Assert.AreEqual(writesBeforePreview + 1, FileExplorerHelper.SelectionWrites.Count);
+                Assert.AreSame(items[expectedIndex], FileExplorerHelper.SelectionWrites[^1]);
+                DispatcherTimer.LastCreated!.Fire();
+            }
+        }
+    }
+
+    [TestMethod]
     public void MultipleSelectionKeepsShellOrderWrapsBothWaysAndNeverWritesSelection()
     {
         FileExplorerHelper.Selection = new IShellItemArray(Files[2], Files[0], Files[1]);

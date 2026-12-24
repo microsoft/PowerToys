@@ -345,10 +345,12 @@ public class PeekFilePreviewTests : UITestBase
             peekWindow = NavigateToFileWithRetry(peekWindow, Key.Right, testFiles[index]);
         }
 
-        for (var index = testFiles.Count - 2; index >= 0; index--)
-        {
-            peekWindow = NavigateToFileWithRetry(peekWindow, Key.Left, testFiles[index]);
-        }
+        // Every real Shell item and format was visited above. Keep the first
+        // reverse transition to witness the physical Left binding and the actual
+        // Shell-to-preview path. Remaining reverse permutations and both end wraps
+        // are proved by SessionTests.FolderCyclePreservesOrderAndDeferredSelectionInBothDirections.
+        // Format rendering assertions stay in the individual visual tests.
+        NavigateToFileWithRetry(peekWindow, Key.Left, testFiles[^2]);
     }
 
     [TestMethod(DisplayName = "Peek.FileNavigation.SwitchBetweenSelectedFiles")]
