@@ -102,6 +102,54 @@ namespace ImageResizer.Properties
             "Error_DimensionOutOfRange",
             "The requested output dimensions are outside the supported range.");
 
+        public static string Error_TgaInvalidDimensions => GetStringOrDefault(
+            "Error_TgaInvalidDimensions",
+            "TGA image has invalid dimensions.");
+
+        public static string Error_TgaColorMappedNotSupported => GetStringOrDefault(
+            "Error_TgaColorMappedNotSupported",
+            "Color-mapped TGA images (colorMapType={0}) are not supported.");
+
+        public static string Error_TgaUnsupportedImageType => GetStringOrDefault(
+            "Error_TgaUnsupportedImageType",
+            "Unsupported TGA image type: {0}.");
+
+        public static string Error_TgaUnsupportedGrayscaleBitDepth => GetStringOrDefault(
+            "Error_TgaUnsupportedGrayscaleBitDepth",
+            "Unsupported grayscale TGA bit depth: {0}.");
+
+        public static string Error_TgaUnsupportedTrueColorBitDepth => GetStringOrDefault(
+            "Error_TgaUnsupportedTrueColorBitDepth",
+            "Unsupported true-color TGA bit depth: {0}.");
+
+        public static string Error_TgaDimensionsExceedMaxSize => GetStringOrDefault(
+            "Error_TgaDimensionsExceedMaxSize",
+            "TGA image dimensions exceed supported maximum size.");
+
+        public static string Error_TgaDimensionsOutOfRange => GetStringOrDefault(
+            "Error_TgaDimensionsOutOfRange",
+            "TGA dimensions must be between 1 and 65535.");
+
+        public static string Error_TgaImageIdTooLong => GetStringOrDefault(
+            "Error_TgaImageIdTooLong",
+            "TGA Image ID length must not exceed 255 bytes.");
+
+        public static string Error_TgaUnexpectedEndOfStream => GetStringOrDefault(
+            "Error_TgaUnexpectedEndOfStream",
+            "Unexpected end of TGA stream.");
+
+        public static string Error_TgaUnexpectedEndOfRleStream => GetStringOrDefault(
+            "Error_TgaUnexpectedEndOfRleStream",
+            "Unexpected end of stream while decoding RLE TGA data.");
+
+        public static string Error_TgaRlePacketExceedsPixelCount => GetStringOrDefault(
+            "Error_TgaRlePacketExceedsPixelCount",
+            "RLE packet exceeds TGA image pixel count.");
+
+        public static string Error_TgaTrailingMetadataReplaceNotSupported => GetStringOrDefault(
+            "Error_TgaTrailingMetadataReplaceNotSupported",
+            "Cannot overwrite a TGA file containing additional metadata when metadata removal is disabled.");
+
         public static string CLI_ErrorFileNotFound => GetStringOrDefault("CLI_ErrorFileNotFound", "Input file not found.");
 
         public static string CLI_ErrorUnsupportedFileType => GetStringOrDefault("CLI_ErrorUnsupportedFileType", "Unsupported image file type.");

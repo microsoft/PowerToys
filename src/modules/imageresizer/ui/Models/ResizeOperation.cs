@@ -116,6 +116,11 @@ namespace ImageResizer.Models
 
                     if (isTga)
                     {
+                        if (!_settings.RemoveMetadata && _settings.Replace && tgaImage.HasTrailingMetadata)
+                        {
+                            throw new NotSupportedException(Resources.Error_TgaTrailingMetadataReplaceNotSupported);
+                        }
+
                         TgaCodec.ValidateDimensions(outputWidth, outputHeight);
                     }
 

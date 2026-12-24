@@ -6,13 +6,14 @@ namespace ImageResizer.Utilities
 {
     internal sealed class TgaImage
     {
-        public TgaImage(int width, int height, byte[] bgraPixels, bool hasAlpha, byte[] imageId = null)
+        public TgaImage(int width, int height, byte[] bgraPixels, bool hasAlpha, byte[] imageId = null, bool hasTrailingMetadata = false)
         {
             Width = width;
             Height = height;
             BgraPixels = bgraPixels;
             HasAlpha = hasAlpha;
             ImageId = imageId;
+            HasTrailingMetadata = hasTrailingMetadata;
         }
 
         public int Width { get; }
@@ -24,5 +25,7 @@ namespace ImageResizer.Utilities
         public bool HasAlpha { get; }
 
         public byte[] ImageId { get; }
+
+        public bool HasTrailingMetadata { get; }
     }
 }

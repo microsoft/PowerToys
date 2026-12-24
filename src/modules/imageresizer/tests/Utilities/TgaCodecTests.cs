@@ -201,7 +201,8 @@ namespace ImageResizer.Utilities
                 header[17] = 0x28;
 
                 using var stream = new MemoryStream(header);
-                Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+                var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+                Assert.AreEqual(Resources.Error_TgaDimensionsExceedMaxSize, ex.Message);
             }
         }
 
@@ -265,22 +266,47 @@ namespace ImageResizer.Utilities
         [TestMethod]
         public void Decode32BitWithoutAlphaBitsTreatsPixelsAsOpaque()
         {
-            var header = new byte[18];
-            header[2] = 2; // uncompressed true-color
-            header[12] = 1; // width = 1
-            header[14] = 1; // height = 1
-            header[16] = 32;
-            header[17] = 0x20; // top-left, 0 alpha bits
+            var rawHeader = new byte[18];
+            rawHeader[2] = 2; // uncompressed true-color
+            rawHeader[12] = 1; // width = 1
+            rawHeader[14] = 1; // height = 1
+            rawHeader[16] = 32;
+            rawHeader[17] = 0x20; // top-left, 0 alpha bits
 
-            byte[] pixels = [10, 20, 30, 0];
-            using var stream = new MemoryStream();
-            stream.Write(header);
-            stream.Write(pixels);
-            stream.Position = 0;
+            byte[] rawPixels = [10, 20, 30, 0];
+            using var rawStream = new MemoryStream();
+            rawStream.Write(rawHeader);
+            rawStream.Write(rawPixels);
+            rawStream.Position = 0;
 
-            var decoded = TgaCodec.Decode(stream);
-            Assert.IsFalse(decoded.HasAlpha);
-            AssertPixel(decoded.BgraPixels, 0, 10, 20, 30, 255);
+            var decodedRaw = TgaCodec.Decode(rawStream);
+            Assert.IsFalse(decodedRaw.HasAlpha);
+            AssertPixel(decodedRaw.BgraPixels, 0, 10, 20, 30, 255);
+
+            // RLE 32-bit true-color with descriptor 0x20 (no alpha bits) and zero fourth bytes
+            var rleHeader = new byte[18];
+            rleHeader[2] = 10; // RLE true-color
+            rleHeader[12] = 3; // width = 3
+            rleHeader[14] = 1; // height = 1
+            rleHeader[16] = 32;
+            rleHeader[17] = 0x20; // top-left, 0 alpha bits
+
+            byte[] rleData =
+            [
+                0x81, 10, 20, 30, 0, // RLE packet: 2 pixels with zero fourth byte
+                0x00, 40, 50, 60, 0, // Raw packet: 1 pixel with zero fourth byte
+            ];
+
+            using var rleStream = new MemoryStream();
+            rleStream.Write(rleHeader);
+            rleStream.Write(rleData);
+            rleStream.Position = 0;
+
+            var decodedRle = TgaCodec.Decode(rleStream);
+            Assert.IsFalse(decodedRle.HasAlpha);
+            AssertPixel(decodedRle.BgraPixels, 0, 10, 20, 30, 255);
+            AssertPixel(decodedRle.BgraPixels, 1, 10, 20, 30, 255);
+            AssertPixel(decodedRle.BgraPixels, 2, 40, 50, 60, 255);
         }
 
         [TestMethod]
@@ -347,6 +373,44 @@ namespace ImageResizer.Utilities
                 var decoded = TgaCodec.Decode(outStream);
                 Assert.IsNull(decoded.ImageId);
             }
+        }
+
+        [TestMethod]
+        public async Task ResizeOperationRefusesToOverwriteTgaWithTrailingMetadataWhenKeepingMetadata()
+        {
+            using var inputDir = new TestDirectory();
+            var inputPath = Path.Combine(inputDir, "with_footer.tga");
+            var pixels = new byte[4 * 4 * 4];
+            byte[] footer = new byte[26];
+            System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
+
+            using (var fs = File.Create(inputPath))
+            {
+                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+                fs.Write(footer);
+            }
+
+            byte[] originalBytes = File.ReadAllBytes(inputPath);
+
+            var keepSettings = new Settings { SelectedSizeIndex = 0, RemoveMetadata = false, Replace = true };
+            keepSettings.Sizes.Clear();
+            keepSettings.Sizes.Add(new ResizeSize { Name = "Half", Width = 2, Height = 2, Fit = ResizeFit.Stretch });
+
+            var ex = await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+                new ResizeOperation(inputPath, inputDir, keepSettings).ExecuteAsync());
+            Assert.AreEqual(Resources.Error_TgaTrailingMetadataReplaceNotSupported, ex.Message);
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(inputPath));
+
+            var stripSettings = new Settings { SelectedSizeIndex = 0, RemoveMetadata = true, Replace = true };
+            stripSettings.Sizes.Clear();
+            stripSettings.Sizes.Add(new ResizeSize { Name = "Half", Width = 2, Height = 2, Fit = ResizeFit.Stretch });
+            await new ResizeOperation(inputPath, inputDir, stripSettings).ExecuteAsync();
+
+            using var outStream = File.OpenRead(inputPath);
+            var resized = TgaCodec.Decode(outStream);
+            Assert.AreEqual(2, resized.Width);
+            Assert.AreEqual(2, resized.Height);
+            Assert.IsFalse(resized.HasTrailingMetadata);
         }
 
         private static byte[] BuildUncompressedTga(int width, int height, byte bitsPerPixel, bool topOrigin, byte[] pixels)

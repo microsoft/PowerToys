@@ -323,6 +323,42 @@
   <data name="Error_DimensionOutOfRange" xml:space="preserve">
     <value>The requested output dimensions are outside the supported range.</value>
   </data>
+  <data name="Error_TgaInvalidDimensions" xml:space="preserve">
+    <value>TGA image has invalid dimensions.</value>
+  </data>
+  <data name="Error_TgaColorMappedNotSupported" xml:space="preserve">
+    <value>Color-mapped TGA images (colorMapType={0}) are not supported.</value>
+  </data>
+  <data name="Error_TgaUnsupportedImageType" xml:space="preserve">
+    <value>Unsupported TGA image type: {0}.</value>
+  </data>
+  <data name="Error_TgaUnsupportedGrayscaleBitDepth" xml:space="preserve">
+    <value>Unsupported grayscale TGA bit depth: {0}.</value>
+  </data>
+  <data name="Error_TgaUnsupportedTrueColorBitDepth" xml:space="preserve">
+    <value>Unsupported true-color TGA bit depth: {0}.</value>
+  </data>
+  <data name="Error_TgaDimensionsExceedMaxSize" xml:space="preserve">
+    <value>TGA image dimensions exceed supported maximum size.</value>
+  </data>
+  <data name="Error_TgaDimensionsOutOfRange" xml:space="preserve">
+    <value>TGA dimensions must be between 1 and 65535.</value>
+  </data>
+  <data name="Error_TgaImageIdTooLong" xml:space="preserve">
+    <value>TGA Image ID length must not exceed 255 bytes.</value>
+  </data>
+  <data name="Error_TgaUnexpectedEndOfStream" xml:space="preserve">
+    <value>Unexpected end of TGA stream.</value>
+  </data>
+  <data name="Error_TgaUnexpectedEndOfRleStream" xml:space="preserve">
+    <value>Unexpected end of stream while decoding RLE TGA data.</value>
+  </data>
+  <data name="Error_TgaRlePacketExceedsPixelCount" xml:space="preserve">
+    <value>RLE packet exceeds TGA image pixel count.</value>
+  </data>
+  <data name="Error_TgaTrailingMetadataReplaceNotSupported" xml:space="preserve">
+    <value>Cannot overwrite a TGA file containing additional metadata when metadata removal is disabled.</value>
+  </data>
   <data name="CLI_ErrorFileNotFound" xml:space="preserve">
     <value>Input file not found.</value>
   </data>

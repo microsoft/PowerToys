@@ -3,8 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
+using ImageResizer.Properties;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -39,12 +41,12 @@ namespace ImageResizer.Utilities
 
             if (width <= 0 || height <= 0)
             {
-                throw new InvalidDataException("TGA image has invalid dimensions.");
+                throw new InvalidDataException(Resources.Error_TgaInvalidDimensions);
             }
 
             if (colorMapType != 0)
             {
-                throw new NotSupportedException($"Color-mapped TGA images (colorMapType={colorMapType}) are not supported.");
+                throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, Resources.Error_TgaColorMappedNotSupported, colorMapType));
             }
 
             bool isRle = imageType is ImageTypeRleTrueColor or ImageTypeRleGrayscale;
@@ -53,17 +55,17 @@ namespace ImageResizer.Utilities
 
             if (!isGrayscale && !isTrueColor)
             {
-                throw new NotSupportedException($"Unsupported TGA image type: {imageType}.");
+                throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, Resources.Error_TgaUnsupportedImageType, imageType));
             }
 
             if (isGrayscale && bitsPerPixel != 8)
             {
-                throw new NotSupportedException($"Unsupported grayscale TGA bit depth: {bitsPerPixel}.");
+                throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, Resources.Error_TgaUnsupportedGrayscaleBitDepth, bitsPerPixel));
             }
 
             if (isTrueColor && bitsPerPixel is not (16 or 24 or 32))
             {
-                throw new NotSupportedException($"Unsupported true-color TGA bit depth: {bitsPerPixel}.");
+                throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, Resources.Error_TgaUnsupportedTrueColorBitDepth, bitsPerPixel));
             }
 
             byte[] imageId = null;
@@ -77,7 +79,7 @@ namespace ImageResizer.Utilities
             long pixelCountLong = (long)width * height;
             if (pixelCountLong > MaxDecodedBytes / 4)
             {
-                throw new InvalidDataException("TGA image dimensions exceed supported maximum size.");
+                throw new InvalidDataException(Resources.Error_TgaDimensionsExceedMaxSize);
             }
 
             int pixelCount = (int)pixelCountLong;
@@ -87,12 +89,12 @@ namespace ImageResizer.Utilities
                 long remainingBytes = stream.Length - stream.Position;
                 if (!isRle && remainingBytes < rawByteCount)
                 {
-                    throw new InvalidDataException("Unexpected end of TGA stream.");
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfStream);
                 }
 
                 if (isRle && remainingBytes < 1 + bytesPerPixel)
                 {
-                    throw new InvalidDataException("Unexpected end of stream while decoding RLE TGA data.");
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
                 }
             }
 
@@ -101,43 +103,33 @@ namespace ImageResizer.Utilities
             bool rightOrigin = (descriptor & 0x10) != 0;
             bool hasAlpha = (bitsPerPixel == 32 || bitsPerPixel == 16) && alphaBits > 0;
 
-            var rawPixels = new byte[(int)rawByteCount];
+            var bgra = new byte[pixelCount * 4];
             if (isRle)
             {
-                DecodeRle(stream, rawPixels, pixelCount, bytesPerPixel);
+                DecodeRleToBgra(stream, bgra, width, height, bytesPerPixel, bitsPerPixel, isGrayscale, hasAlpha, topOrigin, rightOrigin);
             }
             else
             {
-                ReadExactlyOrThrow(stream, rawPixels, 0, rawPixels.Length);
+                DecodeUncompressedToBgra(stream, bgra, width, height, bytesPerPixel, bitsPerPixel, isGrayscale, hasAlpha, topOrigin, rightOrigin);
             }
 
-            var bgra = new byte[pixelCount * 4];
-            for (int y = 0; y < height; y++)
-            {
-                int dstY = topOrigin ? y : (height - 1 - y);
-                for (int x = 0; x < width; x++)
-                {
-                    int dstX = rightOrigin ? (width - 1 - x) : x;
-                    int srcOffset = ((y * width) + x) * bytesPerPixel;
-                    int dstOffset = ((dstY * width) + dstX) * 4;
+            bool hasTrailingMetadata = stream.CanSeek
+                ? stream.Position < stream.Length
+                : stream.ReadByte() != -1;
 
-                    ConvertPixelToBgra(rawPixels, srcOffset, bgra, dstOffset, bitsPerPixel, isGrayscale, hasAlpha);
-                }
-            }
-
-            return new TgaImage(width, height, bgra, hasAlpha, imageId);
+            return new TgaImage(width, height, bgra, hasAlpha, imageId, hasTrailingMetadata);
         }
 
         public static void ValidateDimensions(int width, int height)
         {
             if (width <= 0 || height <= 0 || width > ushort.MaxValue || height > ushort.MaxValue)
             {
-                throw new ArgumentOutOfRangeException(nameof(width), "TGA dimensions must be between 1 and 65535.");
+                throw new ArgumentOutOfRangeException(nameof(width), Resources.Error_TgaDimensionsOutOfRange);
             }
 
             if ((long)width * height > MaxDecodedBytes / 4)
             {
-                throw new ArgumentOutOfRangeException(nameof(width), "TGA image dimensions exceed supported maximum size.");
+                throw new ArgumentOutOfRangeException(nameof(width), Resources.Error_TgaDimensionsExceedMaxSize);
             }
         }
 
@@ -150,7 +142,7 @@ namespace ImageResizer.Utilities
 
             if (imageId is { Length: > byte.MaxValue })
             {
-                throw new ArgumentOutOfRangeException(nameof(imageId), "TGA Image ID length must not exceed 255 bytes.");
+                throw new ArgumentOutOfRangeException(nameof(imageId), Resources.Error_TgaImageIdTooLong);
             }
 
             int expectedLength = checked(width * height * 4);
@@ -216,9 +208,49 @@ namespace ImageResizer.Utilities
             destination.Seek(0);
         }
 
-        private static void DecodeRle(Stream stream, byte[] destination, int pixelCount, int bytesPerPixel)
+        private static void DecodeUncompressedToBgra(
+            Stream stream,
+            byte[] bgra,
+            int width,
+            int height,
+            int bytesPerPixel,
+            byte bitsPerPixel,
+            bool isGrayscale,
+            bool hasAlpha,
+            bool topOrigin,
+            bool rightOrigin)
         {
+            var rowBuffer = new byte[width * bytesPerPixel];
+            for (int y = 0; y < height; y++)
+            {
+                ReadExactlyOrThrow(stream, rowBuffer, 0, rowBuffer.Length);
+                int dstY = topOrigin ? y : (height - 1 - y);
+                for (int x = 0; x < width; x++)
+                {
+                    int dstX = rightOrigin ? (width - 1 - x) : x;
+                    int srcOffset = x * bytesPerPixel;
+                    int dstOffset = ((dstY * width) + dstX) * 4;
+                    ConvertPixelToBgra(rowBuffer, srcOffset, bgra, dstOffset, bitsPerPixel, isGrayscale, hasAlpha);
+                }
+            }
+        }
+
+        private static void DecodeRleToBgra(
+            Stream stream,
+            byte[] bgra,
+            int width,
+            int height,
+            int bytesPerPixel,
+            byte bitsPerPixel,
+            bool isGrayscale,
+            bool hasAlpha,
+            bool topOrigin,
+            bool rightOrigin)
+        {
+            int pixelCount = width * height;
             var pixelBuffer = new byte[bytesPerPixel];
+            var rawPacketBuffer = new byte[128 * bytesPerPixel];
+            var bgraPixel = new byte[4];
             int decodedPixels = 0;
 
             while (decodedPixels < pixelCount)
@@ -226,26 +258,46 @@ namespace ImageResizer.Utilities
                 int packetHeader = stream.ReadByte();
                 if (packetHeader < 0)
                 {
-                    throw new InvalidDataException("Unexpected end of stream while decoding RLE TGA data.");
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfRleStream);
                 }
 
                 int count = (packetHeader & 0x7F) + 1;
                 if (decodedPixels + count > pixelCount)
                 {
-                    throw new InvalidDataException("RLE packet exceeds TGA image pixel count.");
+                    throw new InvalidDataException(Resources.Error_TgaRlePacketExceedsPixelCount);
                 }
 
                 if ((packetHeader & 0x80) != 0)
                 {
                     ReadExactlyOrThrow(stream, pixelBuffer, 0, bytesPerPixel);
+                    ConvertPixelToBgra(pixelBuffer, 0, bgraPixel, 0, bitsPerPixel, isGrayscale, hasAlpha);
                     for (int i = 0; i < count; i++)
                     {
-                        System.Buffer.BlockCopy(pixelBuffer, 0, destination, (decodedPixels + i) * bytesPerPixel, bytesPerPixel);
+                        int pixelIndex = decodedPixels + i;
+                        int y = pixelIndex / width;
+                        int x = pixelIndex % width;
+                        int dstY = topOrigin ? y : (height - 1 - y);
+                        int dstX = rightOrigin ? (width - 1 - x) : x;
+                        int dstOffset = ((dstY * width) + dstX) * 4;
+                        bgra[dstOffset] = bgraPixel[0];
+                        bgra[dstOffset + 1] = bgraPixel[1];
+                        bgra[dstOffset + 2] = bgraPixel[2];
+                        bgra[dstOffset + 3] = bgraPixel[3];
                     }
                 }
                 else
                 {
-                    ReadExactlyOrThrow(stream, destination, decodedPixels * bytesPerPixel, count * bytesPerPixel);
+                    ReadExactlyOrThrow(stream, rawPacketBuffer, 0, count * bytesPerPixel);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int pixelIndex = decodedPixels + i;
+                        int y = pixelIndex / width;
+                        int x = pixelIndex % width;
+                        int dstY = topOrigin ? y : (height - 1 - y);
+                        int dstX = rightOrigin ? (width - 1 - x) : x;
+                        int dstOffset = ((dstY * width) + dstX) * 4;
+                        ConvertPixelToBgra(rawPacketBuffer, i * bytesPerPixel, bgra, dstOffset, bitsPerPixel, isGrayscale, hasAlpha);
+                    }
                 }
 
                 decodedPixels += count;
@@ -306,7 +358,7 @@ namespace ImageResizer.Utilities
                 int bytesRead = stream.Read(buffer, offset + totalRead, count - totalRead);
                 if (bytesRead == 0)
                 {
-                    throw new InvalidDataException("Unexpected end of TGA stream.");
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfStream);
                 }
 
                 totalRead += bytesRead;
