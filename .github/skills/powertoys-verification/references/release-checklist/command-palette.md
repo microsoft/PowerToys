@@ -8,9 +8,9 @@
 
 ## Fixtures & conventions
 
-- Preserve PowerToys `settings.json`, Command Palette `%LOCALAPPDATA%\Packages\Microsoft.CommandPalette_8wekyb3d8bbwe\LocalState\settings.json`, `state.json`, extension settings/history stores (`calculator.settings.json`, `calculator_history.json`, `wt.settings.json`, `appsettings.json`, `websearch_history.json`, `bookmarks.json`), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (for `CP-EXT-REGISTRY-ADMIN`), clipboard contents, and borrowed PowerToys Settings UI state before mutating them (or use an isolated disposable Windows user profile).
-- Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk` or Desktop `.lnk`, indexed `.txt`/folder under `Downloads` or `Documents`, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or delete pre-existing bookmarks/history.
-- Declare `Microsoft.CmdPal.UI.exe` and `Microsoft.CmdPal.Ext.PowerToys.exe` ownership/borrowed boundaries before tests that can activate them; verify exact baseline restoration after final writes.
+- Preserve PowerToys `settings.json`, Command Palette `%LOCALAPPDATA%\Packages\Microsoft.CommandPalette_8wekyb3d8bbwe\LocalState\settings.json`, `state.json`, extension settings/history stores (`calculator.settings.json`, `calculator_history.json`, `wt.settings.json`, `appsettings.json`, `websearch_history.json`, `bookmarks.json`, plus Windows Terminal `settings.json` `windowingBehavior` when modified), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (for `CP-EXT-REGISTRY-ADMIN`), clipboard contents, and borrowed PowerToys Settings / CmdPal UI state before mutating them (or use an isolated disposable Windows user profile). When Windows Clipboard History (`Win+V`) is enabled, require an isolated disposable Windows user profile (or another proven history-preserving policy) for **all** clipboard-writing cases because `Preserve` restores only the current clipboard.
+- Use disposable, collision-checked fixtures (temporary Win32 Start-menu `.lnk` or Desktop `.lnk`, indexed `.txt`/folder under `Downloads` or `Documents`, temporary bookmarks, disposable alias/hotkey) and remove only owned creations; never close pre-existing user windows or leave test tabs in borrowed Notepad, browser, Windows Settings, or Terminal windows.
+- Capture `Microsoft.CmdPal.UI.exe` and `Microsoft.CmdPal.Ext.PowerToys.exe` process baselines before the first host activation and declare ownership/borrowed boundaries (including authorized replacement or isolation for reload/disable cases); verify exact baseline restoration after final writes.
 - Do not execute destructive OS or machine-state actions (`lock`, `shutdown`, emptying a non-empty user Recycle Bin, WinGet package install, PowerToys uninstall) on a shared non-disposable desktop.
 - See [the Command Palette module profile](../modules/command-palette.md) for interaction, window discovery, observation, and cleanup details.
 
@@ -20,7 +20,7 @@
 
 - [ ] **Install and uninstall package registration with PowerToys** [ID: CP-INSTALL] [ADMIN: YES]
   Verify Command Palette MSIX package lifecycle alongside PowerToys installation and uninstallation (uninstall check requires an authorized disposable test environment).
-  - **CP-INSTALL.present**: With PowerToys installed, `Microsoft.CommandPalette` is registered in Windows Installed Apps / `Get-AppxPackage` matching the installed PowerToys build.
+  - **CP-INSTALL.present**: With PowerToys installed, `Microsoft.CommandPalette` is registered in Windows Installed Apps / `Get-AppxPackage` with a package version matching the Command Palette MSIX shipped by that PowerToys installation (note Command Palette uses an independent package version string from PowerToys).
   - **CP-INSTALL.uninstall**: Uninstalling PowerToys removes `Microsoft.CommandPalette` from Windows Installed Apps / `Get-AppxPackage`.
 
 - [ ] **PowerToys Settings toggle, launch cards, and global activation shortcut** [ID: CP-LIFECYCLE] [ADMIN: NO]
@@ -30,9 +30,9 @@
   - **CP-LIFECYCLE.settings-cards**: Clicking the Launch (`x-cmdpal:`) and Settings (`x-cmdpal://settings`) cards on the PowerToys Settings Command Palette page opens `"Command Palette"` and `"Command Palette Settings"` respectively.
 
 - [ ] **Elevated PowerToys startup and restart activation** [ID: CP-ADMIN-START] [ADMIN: YES]
-  Verify activation shortcut behavior when PowerToys runs elevated.
+  Verify activation shortcut behavior when PowerToys runs elevated, preserving and restoring the original Runner elevation and affected module/window state (note restarting as administrator restarts all of PowerToys, not only Command Palette).
   - **CP-ADMIN-START.startup**: When PowerToys starts elevated as administrator, pressing the configured activation shortcut brings up `"Command Palette"`.
-  - **CP-ADMIN-START.restart**: After restarting PowerToys as administrator via the Settings "Restart PowerToys as administrator" button, pressing the configured activation shortcut brings up `"Command Palette"`.
+  - **CP-ADMIN-START.restart**: Starting from an unelevated PowerToys Runner/Settings session (so the "Restart PowerToys as administrator" button is enabled), restarting PowerToys as administrator via Settings and pressing the configured activation shortcut brings up `"Command Palette"`.
 
 ### Search, input, navigation, and layout
 
@@ -62,7 +62,7 @@
 - [ ] **Installed Apps extension (standard user)** [ID: CP-EXT-APPS] [ADMIN: NO]
   Launch both a safe Win32 GUI application and a packaged Windows app through `Search apps`, then close only the launched owned windows.
   - **CP-EXT-APPS.win32**: In `Search apps`, searching for a safe Win32 GUI application (such as `Character Map` / `charmap.exe`, or a disposable Start-menu `.lnk` pointing to `winver.exe` staged before host startup) and pressing Enter launches that Win32 application.
-  - **CP-EXT-APPS.packaged**: In `Search apps`, searching for a packaged app (`Settings` or `Calculator`, matching OS display language) and pressing Enter opens the packaged app window.
+  - **CP-EXT-APPS.packaged**: In `Search apps`, searching for a packaged app (`Calculator` or `Settings`, matching OS display language; if targeting `Settings`, require no pre-existing borrowed Windows Settings window or use a disposable profile so an existing Settings window is not navigated) and pressing Enter opens the packaged app window.
 
 - [ ] **Installed Apps launch Win32 application as administrator** [ID: CP-EXT-APPS-ADMIN] [ADMIN: YES]
   In `Search apps`, select a Win32 application and invoke `Run as administrator` from its context menu; verify the target process launches elevated.
@@ -73,8 +73,8 @@
   - **CP-EXT-CALC.history**: Reopening `Calculator` with an empty query shows the previously evaluated calculation in Calculator history.
 
 - [ ] **File Search (Indexer) extension** [ID: CP-EXT-FILES] [ADMIN: NO]
-  Using an owned indexed `.txt` file and owned indexed folder under an indexed user directory (such as `Downloads` or `Documents`; requires Windows Search indexing), exercise file open, copy path, show in folder, and browse folder.
-  - **CP-EXT-FILES.open**: In `Search files`, searching for the owned indexed `.txt` file and invoking `PrimaryCommandButton` (or Enter) opens the file in its default text editor.
+  Using an owned indexed `.txt` file and owned indexed folder under an indexed user directory (such as `Downloads` or `Documents`; requires Windows Search indexing), exercise file open, copy path, show in folder, and browse folder. Because shell-opening `.txt` in Windows 11 tabbed Notepad can attach a tab to a pre-existing borrowed Notepad window, capture and restore Notepad tab identity/selection around launch (or require no pre-existing Notepad window / disposable-profile isolation).
+  - **CP-EXT-FILES.open**: In `Search files`, searching for the owned indexed `.txt` file and invoking `PrimaryCommandButton` (or Enter) opens the file in its default text editor, and cleanup closes only the owned editor window/tab without leaving a test tab in a borrowed window.
   - **CP-EXT-FILES.copy-path**: Selecting the owned indexed file and invoking `Copy path` via `MoreContextMenuButton` copies the exact file path to the clipboard.
   - **CP-EXT-FILES.show-folder**: Invoking `Show in folder` opens File Explorer to the containing folder with the owned file selected.
   - **CP-EXT-FILES.browse-folder**: Selecting the owned indexed folder and invoking `SecondaryCommandButton` (`Browse`) lists its owned child file inside Command Palette.
@@ -103,26 +103,26 @@
   Capture `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` existence, value kind, and data (or run on a disposable Windows user profile), because `RegistryHelper.OpenRegistryKey` overwrites `LastKey` before launching `regedit.exe` even if elevation is canceled. Enter the `:` alias, navigate to a registry key such as `HKEY_CURRENT_USER\Software`, invoke the primary `Open` command, verify elevated `regedit.exe` opens, close only the owned `regedit.exe` window, and restore and verify `LastKey` afterward.
 
 - [ ] **Windows Settings extension** [ID: CP-EXT-WINSETTINGS] [ADMIN: NO]
-  Open `Windows Settings` (`$`), search for `Power and sleep` (or another standard Windows Settings page), and press Enter; verify Windows Settings opens, then close only the newly created Settings window.
+  Require no pre-existing borrowed Windows Settings window (or use an isolated disposable Windows user profile) because launching a settings page reuses and navigates an already-open Settings window. Open `Windows Settings` (`$`), search for `Power and sleep` (or another standard Windows Settings page), and press Enter; verify Windows Settings opens, then close only the newly created Settings window.
 
 ### System, productivity, and PowerToys extensions
 
 - [ ] **Windows Terminal Profiles extension (standard user)** [ID: CP-EXT-TERMINAL] [ADMIN: NO]
-  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake` in `wt.settings.json`) and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile), and disable `OpenNewTab` and `OpenQuake` via settings UI so launching a profile creates a new isolated Terminal window rather than adding an owned tab inside a borrowed user Terminal window. Search `Open Windows Terminal profiles` (requires Windows Terminal installed), open the profile list, invoke a profile, verify a new owned Windows Terminal window opens, close only that owned window, and restore Terminal settings and `appsettings.json` baseline afterward.
+  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake` in `wt.settings.json`), Windows Terminal's own `windowingBehavior` (`settings.json`), and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile); disable `OpenNewTab` and `OpenQuake` via settings UI and ensure Terminal `windowingBehavior` is `"useNew"` so launching a profile creates a new isolated Terminal window rather than adding an untracked tab inside a borrowed user Terminal window. Search `Open Windows Terminal profiles` (requires Windows Terminal installed), open the profile list, invoke a profile, verify a new owned Windows Terminal window opens, close only that owned window, and restore all Terminal settings and `appsettings.json` baseline afterward.
 
 - [ ] **Windows Terminal Profiles launch as administrator** [ID: CP-EXT-TERMINAL-ADMIN] [ADMIN: YES]
-  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake`) and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile), and disable `OpenNewTab` and `OpenQuake` via settings UI so the elevated launch creates a new isolated Terminal window rather than reusing an existing Terminal window. In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile, verify an elevated Windows Terminal window opens, close only that owned window, and restore Terminal settings and `appsettings.json` baseline afterward.
+  Capture Terminal extension settings (`wt.OpenNewTab`, `wt.OpenQuake`), Windows Terminal's own `windowingBehavior` (`settings.json`), and `LocalState\appsettings.json` baseline (or use an isolated disposable Windows user profile); disable `OpenNewTab` and `OpenQuake` via settings UI and ensure Terminal `windowingBehavior` is `"useNew"` so the elevated launch creates a new isolated Terminal window rather than reusing an existing Terminal window. In `Open Windows Terminal profiles`, invoke `Open as administrator` on a profile, verify an elevated Windows Terminal window opens, close only that owned window, and restore all Terminal settings and `appsettings.json` baseline afterward.
 
 - [ ] **Windows Services start, stop, and restart** [ID: CP-EXT-SERVICES-ADMIN] [ADMIN: YES]
   In `Manage Windows services`, start, stop, and restart a safe reversible test service, verify each runtime transition via `Get-Service`, and restore its original service state.
 
 - [ ] **Windows System Commands network adapter copy** [ID: CP-EXT-SYSCOM] [ADMIN: NO]
-  Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin). Under `Preserve`, supply the exact expected full Markdown payload SHA-256 (`-ExpectedFlushedTextSha256`) for ownerless restoration authority, or run under an authorized `Disposable` clipboard policy / disposable Windows user profile.
+  Exercise safe network adapter copy inside `Windows system commands` without triggering destructive OS actions (`lock`, `shutdown`, or emptying a non-empty user Recycle Bin). When using `Invoke-PtClipboardWrite` (under any policy), supply the exact expected full Markdown payload SHA-256 (`-ExpectedFlushedTextSha256`) for ownerless write confirmation; otherwise run on an explicitly authorized disposable Windows user profile using a separate disposable clipboard observation path (outside `Invoke-PtClipboardWrite`).
   - **CP-EXT-SYSCOM.network-copy**: In `Windows system commands`, locate a network adapter IP item, invoke it, and observe that the copied Markdown adapter details contain the adapter's IP address (and paste cleanly into an owned Notepad fixture if checked).
 
 - [ ] **Web Search and WinGet extensions** [ID: CP-EXT-WEB-WINGET] [ADMIN: NO]
   Verify Web Search launch and live WinGet package search without modifying machine-installed packages. Capture and restore `LocalState\websearch_history.json` (or use an isolated disposable Windows user profile) because Web Search updates a bounded history store.
-  - **CP-EXT-WEB-WINGET.web-search**: Using `Web search` (`??`) with a safe query offers the search command and opens the default browser with the query URL (requires safe browser tab/window cleanup or isolated profile, plus `websearch_history.json` baseline restoration).
+  - **CP-EXT-WEB-WINGET.web-search**: Using `Web search` (`??`) with a safe query offers the search command and opens the default browser with the query URL; track and close only the owned browser tab/window (restoring any prior active tab in a borrowed browser window) or use an isolated disposable profile, and restore `websearch_history.json` baseline afterward.
   - **CP-EXT-WEB-WINGET.winget-search**: Opening `WinGet` (`Search packages`) and querying `vscode` returns matching WinGet package entries (network and WinGet COM availability required; installing packages is excluded on a shared workstation).
 
 - [ ] **Clipboard History extension** [ID: CP-EXT-CLIPBOARD] [ADMIN: NO]

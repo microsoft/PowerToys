@@ -101,7 +101,7 @@ function New-PtResourceSession {
     $session=[pscustomobject]@{
         Schema='PtResources.v1';RunId=$Run.Id;Path=$sessionPath
         BaselinePath=$baselinePath;BaselineHash=Get-PtReportHash ([IO.File]::ReadAllBytes($baselinePath))
-        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null
+        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null;AdditionalProcessScopes=@()
         ResourcePlan=$(if($ResourcePlan){ConvertFrom-PtReportJson (ConvertTo-Json $ResourcePlan -Depth 20)})
     }
     Write-PtReportText $sessionPath (ConvertTo-Json $session -Depth 30)
