@@ -602,17 +602,24 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
             $resBlocked.TargetExecuted | Should Be $false
             $resBlocked.TargetError | Should Match 'BLOCKED:.*provenance'
 
-            # With verified target provenance + runtime confirmation, nonblocking AfterOnly Target capture succeeds
+            # With verified target provenance + state preservation + runtime confirmation, AfterOnly Target capture succeeds and restores state
             Mock Assert-PtBaselineTargetProvenance { }
+            Mock Assert-PtBaselineQuiescent { }
+            $script:afterOnlyRestored = $false
             $resOk = Invoke-PtReleaseComparison `
                 -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction RestoreOriginal } `
                 -Directory $recoveryDir2 `
-                -PreserveState { param($dir) throw 'Should not touch state when preflight refuses uninstall' } `
+                -PreserveState {
+                    param($dir)
+                    $r = Join-Path $dir 'orig.json'
+                    '{"ok":true}' | Set-Content -LiteralPath $r
+                    $r
+                } `
                 -Quiesce { } `
                 -StartRuntime { 1 } `
                 -CaptureBaseline { throw 'Should not run Phase 1' } `
                 -CaptureTarget { param($s, $prev) [pscustomobject]@{ Mode = 'AfterOnly'; Reason = $prev.BaselineError } } `
-                -RestoreState { } `
+                -RestoreState { param($r, $s) $script:afterOnlyRestored = $true } `
                 -VerifyState { $true } `
                 -VaultReader { $vaultEntries } `
                 -TargetRunnerSha256 $script:currentInstall.Sha256 `
@@ -621,6 +628,8 @@ Describe 'Invoke-PtReleaseComparison end-to-end state machine' {
             $resOk.TargetTransitioned | Should Be $false
             $resOk.TargetExecuted | Should Be $true
             $resOk.Target.Mode | Should Be 'AfterOnly'
+            $script:afterOnlyRestored | Should Be $true
+            $resOk.Recovery.Restored | Should Be $true
             $script:currentInstall.Version | Should Be '0.104.3561.0'
         }
         finally {

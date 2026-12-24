@@ -1414,7 +1414,8 @@ function Resolve-PtRegisteredVideoArtifact {
     Assert-PtReportReference $Run $Video
     $events = @(Read-PtReportEvents -Run $Run -Fresh)
     $added = @($events | Where-Object {
-        $_.Type -eq 'ArtifactAdded' -and $null -ne $_.Data.File -and $_.Data.File.Path -ceq $Video.Path
+        $_.Type -eq 'ArtifactAdded' -and $null -ne $_.Data.File -and $_.Data.File.Path -ceq $Video.Path -and
+        -not ($_.Data.File.PSObject.Properties['ReferenceOnly'] -and [bool]$_.Data.File.ReferenceOnly)
     })
     if ($added.Count -ne 1) {
         throw "PresentationVideo must reference an exact registered ArtifactAdded Video entry in this run (found $($added.Count) for '$($Video.Path)')."

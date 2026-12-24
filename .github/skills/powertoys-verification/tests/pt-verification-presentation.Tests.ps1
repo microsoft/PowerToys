@@ -231,6 +231,7 @@ Describe 'Set-PtVerificationPresentationVideo, report.html featured layout, and 
                 $mp4Path = New-PtVerificationArtifactPath -Attempt $att -Name 'clip.mp4'
                 New-MinimalTestMp4 -Path $mp4Path -DurationTicks 5000
                 $mp4Art = Add-PtVerificationArtifact -Attempt $att -Path $mp4Path -Kind Video -Description 'clip' -StepId $att.LastStepId
+                $script:mp4ArtForReuse = $mp4Art
 
                 $caughtRange = $null
                 try {
@@ -242,6 +243,17 @@ Describe 'Set-PtVerificationPresentationVideo, report.html featured layout, and 
                 $caughtRange.Exception.Message | Should Match 'outside the video duration'
             } | Out-Null
             Stop-PtVerificationAttempt $att -Reason 'done'
+
+            # Re-registering the same video path in a second attempt produces a ReferenceOnly ArtifactAdded event;
+            # Set-PtVerificationPresentationVideo must still resolve the original registration cleanly.
+            $att2 = Start-PtVerificationAttempt -Run $run -Context Diagnostic -Kind Diagnostic -Name 'Reuse video' -Activate
+            Invoke-PtVerificationStep -Attempt $att2 -Name 'Reuse clip' -Command 'reuse' -Action {
+                $reusedPath = Resolve-PtReportPath $run $script:mp4ArtForReuse.Path
+                $reusedArt = Add-PtVerificationArtifact -Attempt $att2 -Path $reusedPath -Kind Video -Description 'Reused clip' -StepId $att2.LastStepId
+                $reusedArt.ReferenceOnly | Should Be $true
+                Set-PtVerificationPresentationVideo -Run $run -Video $reusedArt -Title 'Reused presentation'
+            } | Out-Null
+            Stop-PtVerificationAttempt $att2 -Reason 'done'
         }
         finally {
             Remove-Item -LiteralPath $ws -Recurse -Force -ErrorAction SilentlyContinue

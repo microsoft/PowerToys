@@ -817,7 +817,7 @@ function Assert-PtBaselineRollbackMaterial {
         throw 'Cannot verify rollback material: installed Runner executable is missing.'
     }
     $sig = Get-AuthenticodeSignature -LiteralPath $Installation.Path
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
         throw 'Installed PowerToys executable is not validly Microsoft-signed (locally rebuilt or sideloaded); cached official installer cannot reproduce exact original binaries. Refusing uninstall.'
     }
     if (-not [string]::IsNullOrWhiteSpace($ExpectedRunnerSha256)) {
@@ -847,7 +847,7 @@ function Assert-PtBaselineTargetProvenance {
         throw 'BLOCKED: Target Runner executable path is missing.'
     }
     $sig = Get-AuthenticodeSignature -LiteralPath $Installation.Path
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
         throw 'BLOCKED: Pre-installed target Runner does not carry a valid Microsoft Corporation Authenticode signature.'
     }
     if ($Installation.Sha256 -ine $ExpectedRunnerSha256) {
@@ -1274,6 +1274,19 @@ function Invoke-PtReleaseComparison {
                 try {
                     $currentTarget = Get-PtBaselineInstallation
                     Assert-PtBaselineTargetProvenance -Installation $currentTarget -Target $plan.Target -ExpectedRunnerSha256 $TargetRunnerSha256
+                    if (-not $session.StateTouched) {
+                        $stateDirectory = Join-Path $session.Directory 'state'
+                        [void][IO.Directory]::CreateDirectory($stateDirectory)
+                        $receipt = & $PreserveState $stateDirectory
+                        if ($receipt -isnot [string] -or -not [IO.Path]::GetFullPath($receipt).StartsWith("$stateDirectory\", [StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($receipt)) {
+                            throw 'PreserveState must return one existing immutable receipt file inside the private state directory.'
+                        }
+                        $session.StateReceipt = [IO.Path]::GetFullPath($receipt)
+                        $session.StateReceiptSha256 = (Get-FileHash -LiteralPath $receipt).Hash
+                        $session.StateTouched = $true
+                        $session.SafeForTarget = $false
+                        Save-PtBaselineSession $session 'StatePreserved'
+                    }
                     $runtimeId = & $StartRuntime $session
                     $session.TargetRuntime = Confirm-PtBaselineRuntime -Installation $currentTarget -ProcessId $runtimeId
                     $session.Runtime = $session.TargetRuntime
