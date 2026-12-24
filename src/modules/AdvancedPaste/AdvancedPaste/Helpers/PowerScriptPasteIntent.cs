@@ -15,6 +15,7 @@ internal readonly record struct PowerScriptPasteIntent(nint Target, uint InputSe
         Func<nint> foreground,
         Func<uint> sequence,
         Action hidePicker,
+        Action showPickerWithoutActivation,
         Func<uint, Task<uint>> copyIfUnchanged,
         Action paste,
         CancellationToken cancellationToken)
@@ -25,25 +26,38 @@ internal readonly record struct PowerScriptPasteIntent(nint Target, uint InputSe
             return false;
         }
 
-        if (foreground() == picker && picker != 0)
+        var hidPicker = picker != 0 && foreground() == picker;
+        if (hidPicker)
         {
             hidePicker();
         }
 
-        // Hiding the picker can reveal a different window. Don't focus the old target on the user's behalf.
-        if (foreground() != Target || sequence() != InputSequence)
+        var pasted = false;
+        try
         {
-            return false;
-        }
+            // Hiding the picker can reveal a different window. Never redirect focus to the old target.
+            if (foreground() != Target || sequence() != InputSequence)
+            {
+                return false;
+            }
 
-        var resultSequence = await copyIfUnchanged(InputSequence);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (resultSequence == 0 || sequence() != resultSequence || foreground() != Target)
+            var resultSequence = await copyIfUnchanged(InputSequence);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (resultSequence == 0 || sequence() != resultSequence || foreground() != Target)
+            {
+                return false;
+            }
+
+            paste();
+            pasted = true;
+            return true;
+        }
+        finally
         {
-            return false;
+            if (hidPicker && !pasted && !cancellationToken.IsCancellationRequested)
+            {
+                showPickerWithoutActivation();
+            }
         }
-
-        paste();
-        return true;
     }
 }

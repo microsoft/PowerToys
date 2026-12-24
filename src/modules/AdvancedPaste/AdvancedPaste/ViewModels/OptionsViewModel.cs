@@ -932,11 +932,13 @@ namespace AdvancedPaste.ViewModels
             var pasted = false;
             try
             {
+                var picker = GetMainWindow();
                 pasted = await intent.TryDeliverAsync(
-                    GetMainWindow()?.GetWindowHandle() ?? 0,
+                    picker?.GetWindowHandle() ?? 0,
                     () => (nint)Windows.Win32.PInvoke.GetForegroundWindow(),
                     NativeMethods.GetClipboardSequenceNumber,
-                    HideWindow,
+                    () => picker?.Hide(),
+                    () => picker?.AppWindow.Show(false),
                     expected => ClipboardHelper.TryCopyPowerScriptResultAsync(result, expected, token),
                     ClipboardHelper.SendPasteKeyCombination,
                     token);
