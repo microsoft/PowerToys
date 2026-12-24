@@ -57,7 +57,18 @@ public sealed class SetSettingCommandLineCommand
         // Execute settingsConfig.Properties.<propertyName> = settingValue
         var propertyValue = ICmdLineRepresentable.ParseFor(propertyInfo.PropertyType, settingValue);
         var (settingInfo, properties) = CommandLineUtils.LocateSetting(propertyName, settingsConfig);
+        string previousLightSwitchMode = settingsConfig is LightSwitchSettings previousLightSwitch
+            ? previousLightSwitch.Properties?.ScheduleMode?.Value
+            : null;
         settingInfo.SetValue(properties, propertyValue);
+
+        if (settingsConfig is LightSwitchSettings lightSwitchSettings && lightSwitchSettings.Properties is not null)
+        {
+            LightSwitchScheduleHelper.ApplyCommandLineSetting(
+                lightSwitchSettings.Properties,
+                settingInfo.Name,
+                previousLightSwitchMode);
+        }
 
         if (settingsConfig is FileLocksmithSettings fileLocksmithSettings)
         {
