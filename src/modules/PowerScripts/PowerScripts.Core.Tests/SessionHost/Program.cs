@@ -40,6 +40,17 @@ if (args is ["echo-stdin"] or ["slow-echo-stdin"])
     return 0;
 }
 
+if (args is ["hold-activity-blob", var storeDirectory])
+{
+    new FileSettingsStore(storeDirectory).UpdateBlob("activity.json", current =>
+    {
+        Console.WriteLine("locked");
+        Console.ReadLine();
+        return current;
+    });
+    return 0;
+}
+
 if (args is ["save-scripts-root", var directory])
 {
     SettingsStore.Current = new FileSettingsStore(directory);

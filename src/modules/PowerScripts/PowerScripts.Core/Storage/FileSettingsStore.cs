@@ -2,9 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Security.Cryptography;
-using System.Text;
-
 namespace PowerScripts.Core.Storage;
 
 /// <summary>
@@ -67,29 +64,8 @@ public sealed class FileSettingsStore : ISettingsStore
     private T WithBlobLock<T>(string key, Func<string, T> action)
     {
         var path = Path.GetFullPath(ResolvePath(key));
-        var identity = OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
-        var mutexName = "Global\\PowerToys.PowerScripts.Settings." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
-        using var mutex = new Mutex(false, mutexName);
-        try
-        {
-            if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
-            {
-                throw new IOException("PowerScripts settings are busy. Try again.");
-            }
-        }
-        catch (AbandonedMutexException)
-        {
-            // We own the mutex now; atomic replacement leaves either the old or the new complete blob.
-        }
-
-        try
-        {
-            return action(path);
-        }
-        finally
-        {
-            mutex.ReleaseMutex();
-        }
+        using var lease = StoreFileLock.Acquire(path, static () => new IOException("PowerScripts settings are busy. Try again."));
+        return action(path);
     }
 
     private static string? ReadCurrent(string path)

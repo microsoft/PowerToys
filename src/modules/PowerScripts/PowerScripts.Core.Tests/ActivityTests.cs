@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Client;
@@ -128,6 +129,34 @@ public sealed class ActivityTests
         Assert.AreEqual(24, records.Select(record => record.Id).Distinct().Count());
         Assert.AreEqual(12, records.Count(record => record.Status == ActivityStatus.Succeeded));
         Assert.AreEqual(12, records.Count(record => record.Status == ActivityStatus.Failed));
+    }
+
+    [TestMethod]
+    public async Task ActivityAndBlobStoreSerializeAcrossProcesses()
+    {
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe"))
+        {
+            ArgumentList = { "hold-activity-blob", _directory },
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        };
+        using var holder = Process.Start(start)!;
+        var store = new ActivityStore(_directory);
+        try
+        {
+            Assert.AreEqual("locked", await holder.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.ThrowsExactly<TimeoutException>(() => store.List());
+        }
+        finally
+        {
+            holder.StandardInput.Close();
+            await holder.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        var run = store.Start("script", "Script", "test-harness");
+        Assert.AreEqual(run.Id, store.List().Single().Id);
     }
 
     [TestMethod]

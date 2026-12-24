@@ -4,8 +4,6 @@
 
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PowerScripts.Core.Storage;
@@ -19,7 +17,6 @@ public sealed class ActivityStore
     public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly string _directory;
     private readonly string _path;
-    private readonly string _mutexName;
 
     public ActivityStore(string? directory = null)
     {
@@ -29,9 +26,6 @@ public sealed class ActivityStore
             (SettingsStore.Current as FileSettingsStore)?.BaseDirectory ??
             PowerScriptsPaths.ModuleDirectory));
         _path = Path.Combine(_directory, "activity.json");
-        var identity = OperatingSystem.IsWindows() ? _directory.ToUpperInvariant() : _directory;
-        _mutexName = "Global\\PowerToys.PowerScripts.Activity." +
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
     }
 
     public ActivityRecord Start(string scriptId, string scriptName, string consumerId)
@@ -167,31 +161,8 @@ public sealed class ActivityStore
 
     private T WithLock<T>(Func<T> action)
     {
-        using var mutex = new Mutex(false, _mutexName);
-        bool acquired;
-        try
-        {
-            acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
-        }
-        catch (AbandonedMutexException)
-        {
-            acquired = true;
-        }
-
-        if (!acquired)
-        {
-            throw new TimeoutException("PowerScripts Activity history is busy. Try again.");
-        }
-
-        try
-        {
-            Directory.CreateDirectory(_directory);
-            return action();
-        }
-        finally
-        {
-            mutex.ReleaseMutex();
-        }
+        using var lease = StoreFileLock.Acquire(_path, static () => new TimeoutException("PowerScripts Activity history is busy. Try again."));
+        return action();
     }
 
     private static ActivityRecord ResolveStatus(ActivityRecord record)
