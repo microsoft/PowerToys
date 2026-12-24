@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -46,6 +47,12 @@ public static class TestHelper
     // fresh profile (CI), where otherwise all ~30 modules start, and more isolated (no other module's
     // hotkeys/overlays interfere).
     public const string ModuleSettingsKey = "Measure Tool";
+
+    // settings-ui\Settings.UI\Strings\en-us\Resources.resw: ConfigureShortcut.
+    public const string ConfigureShortcutHelpText = "Configure shortcut";
+
+    // common\interop\shared_constants.h: MEASURE_TOOL_TRIGGER_EVENT.
+    public const string MeasureToolTriggerEvent = @"Local\MeasureToolEvent-3d46745f-09b3-4671-a577-236be7abd199";
 
     // Ambient per-test diagnostics. ScreenRuler UI tests run sequentially, so a single ambient
     // instance is safe. The logger is created in InitializeTest and flushed (as a TestExecutionLog
@@ -97,6 +104,14 @@ public static class TestHelper
         // the tree until the group is expanded. Expand it only when the child isn't already present.
         if (!testBase.Session.Has(By.AccessibilityId("ScreenRulerNavItem"), 500))
         {
+            if (!testBase.Session.Has(By.AccessibilityId("SystemToolsNavItem"), 500) && testBase.Session.WindowHandle != 0)
+            {
+                // On smaller displays (e.g. 1024x768), WindowSize.Large can leave Settings below
+                // NavigationView's ExpandedModeThresholdWidth (1007); maximize to reveal the nav pane.
+                WindowHelper.MaximizeWindow(new IntPtr(testBase.Session.WindowHandle));
+                Thread.Sleep(300);
+            }
+
             testBase.Session.Find<NavigationViewItem>(By.AccessibilityId("SystemToolsNavItem"), 5000).Click(msPostAction: 500);
         }
 
@@ -154,6 +169,99 @@ public static class TestHelper
             $"ShortcutControl EditButton HelpText was '{helpText}' (expected a chord such as " +
             $"'Win + Ctrl + Shift + M'). Refusing to fall back to a hard-coded default.");
         return Array.Empty<Key>(); // unreachable — Assert.Fail throws.
+    }
+
+    /// <summary>Poll until the Screen Ruler ShortcutControl EditButton reports the expected HelpText.</summary>
+    public static void WaitForActivationShortcutText(UITestBase testBase, string expectedHelpText, int timeoutMs = 5000)
+    {
+        var shortcutCard = testBase.Session.Find<Element>(By.AccessibilityId("Shortcut_ScreenRuler"), 5000);
+        var shortcutButton = shortcutCard.Find<Element>(By.AccessibilityId("EditButton"), 5000);
+
+        var result = WaitHelper.WaitForStable(
+            observe: () => shortcutButton.HelpText ?? string.Empty,
+            isMatch: text => string.Equals(text, expectedHelpText, StringComparison.Ordinal),
+            timeoutMS: timeoutMs,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 200);
+
+        Assert.IsTrue(
+            result.Succeeded,
+            $"Expected Screen Ruler activation shortcut HelpText to be '{expectedHelpText}', but observed '{result.LastObservation}'.");
+    }
+
+    /// <summary>Clear the Screen Ruler activation shortcut via Settings and wait for the cleared binding to persist.</summary>
+    public static void ClearActivationShortcut(UITestBase testBase)
+    {
+        Log("ClearActivationShortcut: opening the shortcut dialog");
+        var shortcutCard = testBase.Session.Find<Element>(By.AccessibilityId("Shortcut_ScreenRuler"), 5000);
+        var shortcutButton = shortcutCard.Find<Element>(By.AccessibilityId("EditButton"), 5000);
+        shortcutButton.Invoke(msPostAction: 0);
+
+        Log("ClearActivationShortcut: invoking ClearBtn");
+        var clearButton = testBase.Session.Find<Element>(By.AccessibilityId("ClearBtn"), 10_000);
+        clearButton.Invoke(msPostAction: 0);
+
+        var closed = WaitHelper.WaitForStable(
+            observe: () => !testBase.Session.Has(By.AccessibilityId("ResetBtn"), 0),
+            isMatch: isClosed => isClosed,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 200);
+        Assert.IsTrue(closed.Succeeded, "The Screen Ruler shortcut dialog did not close after invoking Clear.");
+
+        WaitForActivationShortcutText(testBase, ConfigureShortcutHelpText);
+        WaitForClearedActivationShortcutOnDisk();
+
+        // Give Runner time to finish processing the settings IPC message and updating its keyboard hook.
+        Thread.Sleep(500);
+        Log("ClearActivationShortcut: cleared shortcut persisted");
+    }
+
+    private static void WaitForClearedActivationShortcutOnDisk()
+    {
+        var settingsPath = Path.Combine(
+            SettingsConfigHelper.PowerToysSettingsRoot,
+            ModuleSettingsKey,
+            "settings.json");
+
+        var persisted = WaitHelper.WaitForStable(
+            observe: () => TryReadClearedActivationShortcut(settingsPath),
+            isMatch: isCleared => isCleared,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 200);
+
+        Assert.IsTrue(
+            persisted.Succeeded,
+            $"Clearing the Screen Ruler activation shortcut did not persist an unassigned shortcut to '{settingsPath}'.");
+    }
+
+    private static bool TryReadClearedActivationShortcut(string settingsPath)
+    {
+        if (!File.Exists(settingsPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!document.RootElement.TryGetProperty("properties", out var properties) ||
+                !properties.TryGetProperty("ActivationShortcut", out var shortcut))
+            {
+                return false;
+            }
+
+            return shortcut.TryGetProperty("win", out var win) && !win.GetBoolean() &&
+                   shortcut.TryGetProperty("ctrl", out var ctrl) && !ctrl.GetBoolean() &&
+                   shortcut.TryGetProperty("alt", out var alt) && !alt.GetBoolean() &&
+                   shortcut.TryGetProperty("shift", out var shift) && !shift.GetBoolean() &&
+                   shortcut.TryGetProperty("code", out var code) && code.GetInt32() == 0;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

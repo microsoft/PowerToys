@@ -1,5 +1,6 @@
 #include "pch.h"
 
+#include "ActivationShortcut.h"
 #include <interface/powertoy_module_interface.h>
 #include <common/SettingsAPI/settings_objects.h>
 #include "trace.h"
@@ -62,14 +63,24 @@ private:
             try
             {
                 auto jsonHotkeyObject = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES).GetNamedObject(JSON_KEY_ACTIVATION_SHORTCUT);
-                m_hotkey.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
-                m_hotkey.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
-                m_hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
-                m_hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
-                m_hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
+                unsigned char keyCode = 0;
+                if (MeasureToolHotkey::TryParseKeyCode(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE), keyCode))
+                {
+                    Hotkey parsedHotkey{};
+                    parsedHotkey.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
+                    parsedHotkey.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
+                    parsedHotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
+                    parsedHotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
+                    parsedHotkey.key = keyCode;
 
-                // A key code of 0 means the user cleared the shortcut, so don't fall back to the default.
-                return;
+                    // Preserve explicitly cleared shortcuts (code == 0 with no modifiers),
+                    // while keeping the default fallback for modifier-only shortcuts.
+                    if (MeasureToolHotkey::ShouldPreserveParsedHotkey(parsedHotkey))
+                    {
+                        m_hotkey = parsedHotkey;
+                        return;
+                    }
+                }
             }
             catch (...)
             {
@@ -82,11 +93,7 @@ private:
         }
 
         Logger::info("MeasureTool is going to use default shortcut");
-        m_hotkey.win = true;
-        m_hotkey.ctrl = true;
-        m_hotkey.alt = false;
-        m_hotkey.shift = true;
-        m_hotkey.key = 'M';
+        m_hotkey = MeasureToolHotkey::DefaultActivationShortcut();
     }
 
     bool is_process_running()

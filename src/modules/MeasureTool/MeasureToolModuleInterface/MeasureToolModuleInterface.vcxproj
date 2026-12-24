@@ -47,6 +47,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="ActivationShortcut.h" />
     <ClInclude Include="MeasureTool.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="resource.h" />
