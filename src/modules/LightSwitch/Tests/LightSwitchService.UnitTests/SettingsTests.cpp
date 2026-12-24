@@ -556,5 +556,126 @@ namespace LightSwitchServiceUnitTests
             ++right.lightTime;
             Assert::IsFalse(HasSameEffectiveLightSwitchSettings(left, right));
         }
+
+        TEST_METHOD (RoundTripThroughSunsetToSunriseRestoresManualFixedHoursAndSchedulesDarkMode)
+        {
+            Apartment apartment;
+            TemporarySettings file;
+            auto document = SunSettings();
+            const auto properties = document.GetNamedObject(L"properties");
+            properties.GetNamedObject(L"scheduleMode").SetNamedValue(L"value", json::value(L"FixedHours"));
+            properties.GetNamedObject(L"lightTime").SetNamedValue(L"value", json::value(450));
+            properties.GetNamedObject(L"darkTime").SetNamedValue(L"value", json::value(1185));
+            file.Write(document.Stringify().c_str());
+
+            LightSwitchConfig saved;
+            std::wstring error;
+            Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::SunsetToSunrise, saved, error), error.c_str());
+            Assert::IsTrue(saved.scheduleMode == ScheduleMode::SunsetToSunrise);
+            Assert::IsTrue(saved.fixedLightTime == std::optional<int>(450));
+            Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1185));
+
+            // Simulate polar day/night where the service caches identical sunrise and sunset minutes.
+            Assert::IsTrue(SaveLightSwitchSunTimes(file.path, saved, 420, 420, saved, error) == SunTimesSaveResult::Saved, error.c_str());
+            Assert::AreEqual(420, saved.lightTime);
+            Assert::AreEqual(420, saved.darkTime);
+            Assert::IsTrue(saved.fixedLightTime == std::optional<int>(450));
+            Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1185));
+
+            Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::FixedHours, saved, error), error.c_str());
+            Assert::IsTrue(saved.scheduleMode == ScheduleMode::FixedHours);
+            Assert::AreEqual(450, saved.lightTime);
+            Assert::AreEqual(1185, saved.darkTime);
+            Assert::IsTrue(saved.fixedLightTime == std::optional<int>(450));
+            Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1185));
+
+            bool systemLight = true;
+            bool appsLight = true;
+            SYSTEMTIME now{};
+            now.wYear = 2026;
+            now.wMonth = 12;
+            now.wDay = 24;
+            now.wHour = 20;
+            now.wMinute = 0;
+
+            LightSwitchStateManagerDependencies dependencies;
+            dependencies.loadSettings = [&](LightSwitchConfig& loaded, std::wstring& loadError) {
+                const auto current = json::from_file(file.path);
+                return current && TryParseLightSwitchConfig(*current, loaded, loadError);
+            };
+            dependencies.readTheme = [&](bool system, bool& light) -> LSTATUS {
+                light = system ? systemLight : appsLight;
+                return ERROR_SUCCESS;
+            };
+            dependencies.writeTheme = [&](bool system, bool light) -> LSTATUS {
+                (system ? systemLight : appsLight) = light;
+                return ERROR_SUCCESS;
+            };
+            dependencies.localTime = [&]() { return now; };
+            dependencies.readNightLight = []() { return false; };
+            dependencies.notifyThemeChanged = [](bool) {};
+            dependencies.updateSunTimes = [](const LightSwitchConfig&, const SYSTEMTIME&) { return std::pair{ 420, 420 }; };
+
+            LightSwitchStateManager manager(std::move(dependencies));
+            Assert::IsTrue(manager.OnSettingsChanged().success);
+            Assert::IsFalse(systemLight);
+
+            now.wHour = 12;
+            now.wMinute = 0;
+            manager.OnTick();
+            Assert::IsTrue(systemLight);
+        }
+
+        TEST_METHOD (LegacySunsetToSunriseDoesNotTurnSolarCacheIntoFixedHours)
+        {
+            Apartment apartment;
+            for (const auto& [cachedLight, cachedDark] : std::vector<std::pair<int, int>>{ { 367, 1105 }, { 420, 420 } })
+            {
+                for (const bool throughOff : { false, true })
+                {
+                    TemporarySettings file;
+                    auto document = SunSettings();
+                    const auto properties = document.GetNamedObject(L"properties");
+                    properties.GetNamedObject(L"lightTime").SetNamedValue(L"value", json::value(cachedLight));
+                    properties.GetNamedObject(L"darkTime").SetNamedValue(L"value", json::value(cachedDark));
+                    file.Write(document.Stringify().c_str());
+
+                    LightSwitchConfig saved;
+                    std::wstring error;
+                    if (throughOff)
+                    {
+                        Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::Off, saved, error), error.c_str());
+                        Assert::IsTrue(saved.fixedLightTime == std::optional<int>(480));
+                        Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1200));
+                    }
+
+                    Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::FixedHours, saved, error), error.c_str());
+                    Assert::IsTrue(saved.scheduleMode == ScheduleMode::FixedHours);
+                    Assert::AreEqual(480, saved.lightTime);
+                    Assert::AreEqual(1200, saved.darkTime);
+                    Assert::IsTrue(saved.fixedLightTime == std::optional<int>(480));
+                    Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1200));
+                }
+            }
+        }
+
+        TEST_METHOD (OptionalFixedTimesValidateIntegerValuesAndAcceptNull)
+        {
+            Apartment apartment;
+            auto document = json::JsonObject::Parse(ValidSettings);
+            document.GetNamedObject(L"properties").SetNamedValue(L"fixedLightTime", json::JsonValue::CreateNullValue());
+            LightSwitchConfig config;
+            std::wstring error;
+            Assert::IsTrue(TryParseLightSwitchConfig(document, config, error), error.c_str());
+            Assert::IsFalse(config.fixedLightTime.has_value());
+
+            json::JsonObject invalid;
+            invalid.SetNamedValue(L"value", json::value(1.5));
+            document.GetNamedObject(L"properties").SetNamedValue(L"fixedLightTime", invalid);
+            config.lightTime = 123;
+            Assert::IsFalse(TryParseLightSwitchConfig(document, config, error));
+            Assert::AreEqual(123, config.lightTime);
+            Assert::IsFalse(error.empty());
+        }
     };
 }

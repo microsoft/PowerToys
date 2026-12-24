@@ -55,6 +55,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     ScheduleMode = new StringProperty(Properties.ScheduleMode.Value),
                     LightTime = new IntProperty((int)Properties.LightTime.Value),
                     DarkTime = new IntProperty((int)Properties.DarkTime.Value),
+                    FixedLightTime = Properties.FixedLightTime is not null ? new IntProperty(Properties.FixedLightTime.Value) : null,
+                    FixedDarkTime = Properties.FixedDarkTime is not null ? new IntProperty(Properties.FixedDarkTime.Value) : null,
                     SunriseOffset = new IntProperty((int)Properties.SunriseOffset.Value),
                     SunsetOffset = new IntProperty((int)Properties.SunsetOffset.Value),
                     Latitude = new StringProperty(Properties.Latitude.Value),

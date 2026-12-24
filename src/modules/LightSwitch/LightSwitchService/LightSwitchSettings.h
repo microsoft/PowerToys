@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <windows.h>
 #include <mutex>
 #include <atomic>
@@ -57,6 +58,8 @@ struct LightSwitchConfig
     // Stored as minutes since midnight
     int lightTime = 8 * 60; // 08:00 default
     int darkTime = 20 * 60; // 20:00 default
+    std::optional<int> fixedLightTime;
+    std::optional<int> fixedDarkTime;
 
     int sunrise_offset = 0;
     int sunset_offset = 0;

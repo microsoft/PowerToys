@@ -162,27 +162,46 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     return;
                 }
 
-                ModuleSettings.Properties.ScheduleMode.Value = value;
+                string previousMode = ModuleSettings.Properties.ScheduleMode.Value;
+                var properties = ModuleSettings.Properties;
 
                 if (value == "FixedHours")
                 {
-                    if (!IsValidScheduleMinutes(ModuleSettings.Properties.LightTime.Value))
-                    {
-                        ModuleSettings.Properties.LightTime.Value = LightSwitchProperties.DefaultLightTime;
-                    }
-
-                    if (!IsValidScheduleMinutes(ModuleSettings.Properties.DarkTime.Value))
-                    {
-                        ModuleSettings.Properties.DarkTime.Value = LightSwitchProperties.DefaultDarkTime;
-                    }
+                    var (fixedLight, fixedDark) = ResolveFixedTimes(
+                        previousMode,
+                        properties.LightTime.Value,
+                        properties.DarkTime.Value,
+                        properties.FixedLightTime?.Value,
+                        properties.FixedDarkTime?.Value);
+                    properties.ScheduleMode.Value = value;
+                    properties.LightTime.Value = fixedLight;
+                    properties.DarkTime.Value = fixedDark;
+                    SetFixedTimes(fixedLight, fixedDark);
 
                     RefreshModuleSettings(calculateSunTimes: false);
                     SaveSettings();
                     return;
                 }
 
+                if (previousMode == "FixedHours")
+                {
+                    CaptureCurrentFixedTimes();
+                }
+                else if (previousMode == "SunsetToSunrise" || value == "SunsetToSunrise")
+                {
+                    var (fixedLight, fixedDark) = ResolveFixedTimes(
+                        previousMode,
+                        properties.LightTime.Value,
+                        properties.DarkTime.Value,
+                        properties.FixedLightTime?.Value,
+                        properties.FixedDarkTime?.Value);
+                    SetFixedTimes(fixedLight, fixedDark);
+                }
+
+                properties.ScheduleMode.Value = value;
+
                 if (value == "SunsetToSunrise" &&
-                    TryParseValidCoordinates(ModuleSettings.Properties.Latitude.Value, ModuleSettings.Properties.Longitude.Value, out double lat, out double lon))
+                    TryParseValidCoordinates(properties.Latitude.Value, properties.Longitude.Value, out double lat, out double lon))
                 {
                     UpdateSunTimes(lat, lon, "n/a", forceSave: true);
                     return;
@@ -235,6 +254,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (!_refreshingModuleSettings && ModuleSettings.Properties.LightTime.Value != value)
                 {
                     ModuleSettings.Properties.LightTime.Value = value;
+                    if (ScheduleMode == "FixedHours")
+                    {
+                        CaptureCurrentFixedTimes();
+                    }
+
                     NotifyPropertyChanged();
 
                     OnPropertyChanged(nameof(LightTimeTimeSpan));
@@ -257,6 +281,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (!_refreshingModuleSettings && ModuleSettings.Properties.DarkTime.Value != value)
                 {
                     ModuleSettings.Properties.DarkTime.Value = value;
+                    if (ScheduleMode == "FixedHours")
+                    {
+                        CaptureCurrentFixedTimes();
+                    }
+
                     NotifyPropertyChanged();
 
                     OnPropertyChanged(nameof(DarkTimeTimeSpan));
@@ -430,6 +459,116 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private static bool IsValidScheduleMinutes(int minutes) =>
             minutes is >= 0 and < 1440;
+
+        private static (int LightMinutes, int DarkMinutes) ResolveFixedTimes(
+            string previousMode,
+            int currentLight,
+            int currentDark,
+            int? storedFixedLight,
+            int? storedFixedDark)
+        {
+            bool hasValidFixedLight = storedFixedLight.HasValue && IsValidScheduleMinutes(storedFixedLight.Value);
+            bool hasValidFixedDark = storedFixedDark.HasValue && IsValidScheduleMinutes(storedFixedDark.Value);
+            if (hasValidFixedLight && hasValidFixedDark)
+            {
+                return (storedFixedLight!.Value, storedFixedDark!.Value);
+            }
+
+            // Legacy files without fixedLightTime/fixedDarkTime can adopt lightTime/darkTime
+            // unless they came from SunsetToSunrise (where those fields hold the solar cache)
+            // or hold an identical polar-cache pair that would never schedule dark mode.
+            bool allowLegacyFallback = previousMode != "SunsetToSunrise" &&
+                !(IsValidScheduleMinutes(currentLight) && IsValidScheduleMinutes(currentDark) && currentLight == currentDark);
+
+            int resolvedLight;
+            bool lightUsedDefault = false;
+            if (hasValidFixedLight)
+            {
+                resolvedLight = storedFixedLight!.Value;
+            }
+            else if (allowLegacyFallback && IsValidScheduleMinutes(currentLight))
+            {
+                resolvedLight = currentLight;
+            }
+            else
+            {
+                resolvedLight = LightSwitchProperties.DefaultLightTime;
+                lightUsedDefault = true;
+            }
+
+            int resolvedDark;
+            bool darkUsedDefault = false;
+            if (hasValidFixedDark)
+            {
+                resolvedDark = storedFixedDark!.Value;
+            }
+            else if (allowLegacyFallback && IsValidScheduleMinutes(currentDark))
+            {
+                resolvedDark = currentDark;
+            }
+            else
+            {
+                resolvedDark = LightSwitchProperties.DefaultDarkTime;
+                darkUsedDefault = true;
+            }
+
+            if ((lightUsedDefault || darkUsedDefault) && resolvedLight == resolvedDark)
+            {
+                return (LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime);
+            }
+
+            return (resolvedLight, resolvedDark);
+        }
+
+        private void CaptureCurrentFixedTimes()
+        {
+            var properties = ModuleSettings.Properties;
+            if (IsValidScheduleMinutes(properties.LightTime.Value))
+            {
+                if (properties.FixedLightTime is null)
+                {
+                    properties.FixedLightTime = new IntProperty(properties.LightTime.Value);
+                }
+                else
+                {
+                    properties.FixedLightTime.Value = properties.LightTime.Value;
+                }
+            }
+
+            if (IsValidScheduleMinutes(properties.DarkTime.Value))
+            {
+                if (properties.FixedDarkTime is null)
+                {
+                    properties.FixedDarkTime = new IntProperty(properties.DarkTime.Value);
+                }
+                else
+                {
+                    properties.FixedDarkTime.Value = properties.DarkTime.Value;
+                }
+            }
+        }
+
+        private void SetFixedTimes(int lightMinutes, int darkMinutes)
+        {
+            var properties = ModuleSettings.Properties;
+            if (properties.FixedLightTime is null)
+            {
+                properties.FixedLightTime = new IntProperty(lightMinutes);
+            }
+            else
+            {
+                properties.FixedLightTime.Value = lightMinutes;
+            }
+
+            if (properties.FixedDarkTime is null)
+            {
+                properties.FixedDarkTime = new IntProperty(darkMinutes);
+            }
+            else
+            {
+                properties.FixedDarkTime.Value = darkMinutes;
+            }
+        }
 
         private static bool TryParseValidCoordinates(string? latitudeText, string? longitudeText, out double latitude, out double longitude)
         {

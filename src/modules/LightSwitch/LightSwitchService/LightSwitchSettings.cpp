@@ -6,6 +6,7 @@
 #include <cmath>
 #include <climits>
 #include <stdexcept>
+#include <utility>
 #include <roapi.h>
 #include <wil/resource.h>
 #include <logger.h>
@@ -15,6 +16,66 @@ using namespace std;
 
 namespace
 {
+    constexpr int MinutesPerDay = 24 * 60;
+    constexpr int DefaultFixedLightTime = 8 * 60;
+    constexpr int DefaultFixedDarkTime = 20 * 60;
+
+    constexpr bool IsValidScheduleMinutes(int minutes)
+    {
+        return minutes >= 0 && minutes < MinutesPerDay;
+    }
+
+    std::pair<int, int> ResolveFixedTimes(const LightSwitchConfig& current)
+    {
+        const bool hasValidFixedLight = current.fixedLightTime.has_value() && IsValidScheduleMinutes(*current.fixedLightTime);
+        const bool hasValidFixedDark = current.fixedDarkTime.has_value() && IsValidScheduleMinutes(*current.fixedDarkTime);
+        if (hasValidFixedLight && hasValidFixedDark)
+        {
+            return { *current.fixedLightTime, *current.fixedDarkTime };
+        }
+
+        const bool allowLegacyFallback = current.scheduleMode != ScheduleMode::SunsetToSunrise &&
+                                         !(IsValidScheduleMinutes(current.lightTime) && IsValidScheduleMinutes(current.darkTime) &&
+                                           current.lightTime == current.darkTime);
+
+        int resolvedLight = DefaultFixedLightTime;
+        bool lightUsedDefault = false;
+        if (hasValidFixedLight)
+        {
+            resolvedLight = *current.fixedLightTime;
+        }
+        else if (allowLegacyFallback && IsValidScheduleMinutes(current.lightTime))
+        {
+            resolvedLight = current.lightTime;
+        }
+        else
+        {
+            lightUsedDefault = true;
+        }
+
+        int resolvedDark = DefaultFixedDarkTime;
+        bool darkUsedDefault = false;
+        if (hasValidFixedDark)
+        {
+            resolvedDark = *current.fixedDarkTime;
+        }
+        else if (allowLegacyFallback && IsValidScheduleMinutes(current.darkTime))
+        {
+            resolvedDark = current.darkTime;
+        }
+        else
+        {
+            darkUsedDefault = true;
+        }
+
+        if ((lightUsedDefault || darkUsedDefault) && resolvedLight == resolvedDark)
+        {
+            return { DefaultFixedLightTime, DefaultFixedDarkTime };
+        }
+
+        return { resolvedLight, resolvedDark };
+    }
+
     struct ApartmentScope
     {
         HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
@@ -321,10 +382,28 @@ bool TryParseLightSwitchConfig(const json::JsonObject& values, LightSwitchConfig
                 destination = static_cast<int>(value);
             }
         };
+        const auto readOptionalInteger = [&](const wchar_t* name, std::optional<int>& destination) {
+            if (properties.HasKey(name))
+            {
+                if (properties.GetNamedValue(name).ValueType() == winrt::Windows::Data::Json::JsonValueType::Null)
+                {
+                    destination.reset();
+                    return;
+                }
+                const double value = properties.GetNamedObject(name).GetNamedNumber(L"value");
+                if (!std::isfinite(value) || std::trunc(value) != value || value < INT_MIN || value > INT_MAX)
+                {
+                    throw std::invalid_argument("Invalid integer setting");
+                }
+                destination = static_cast<int>(value);
+            }
+        };
         readString(L"latitude", parsed.latitude);
         readString(L"longitude", parsed.longitude);
         readInteger(L"lightTime", parsed.lightTime);
         readInteger(L"darkTime", parsed.darkTime);
+        readOptionalInteger(L"fixedLightTime", parsed.fixedLightTime);
+        readOptionalInteger(L"fixedDarkTime", parsed.fixedDarkTime);
         readInteger(L"sunrise_offset", parsed.sunrise_offset);
         readInteger(L"sunset_offset", parsed.sunset_offset);
         config = std::move(parsed);
@@ -441,7 +520,44 @@ bool TryPatchLightSwitchScheduleMode(const std::wstring& path, ScheduleMode mode
         }
 
         const std::wstring original = document->Stringify().c_str();
-        auto property = document->GetNamedObject(L"properties").GetNamedObject(L"scheduleMode");
+        const auto properties = document->GetNamedObject(L"properties");
+        const auto updateTime = [&](const wchar_t* name, int minutes) {
+            json::JsonObject property;
+            if (properties.HasKey(name) && properties.GetNamedValue(name).ValueType() == winrt::Windows::Data::Json::JsonValueType::Object)
+            {
+                property = properties.GetNamedObject(name);
+            }
+            property.SetNamedValue(L"value", json::value(minutes));
+            properties.SetNamedValue(name, property);
+        };
+
+        if (mode == ScheduleMode::FixedHours)
+        {
+            const auto [fixedLight, fixedDark] = ResolveFixedTimes(current);
+            updateTime(L"lightTime", fixedLight);
+            updateTime(L"darkTime", fixedDark);
+            updateTime(L"fixedLightTime", fixedLight);
+            updateTime(L"fixedDarkTime", fixedDark);
+        }
+        else if (current.scheduleMode == ScheduleMode::FixedHours)
+        {
+            if (IsValidScheduleMinutes(current.lightTime))
+            {
+                updateTime(L"fixedLightTime", current.lightTime);
+            }
+            if (IsValidScheduleMinutes(current.darkTime))
+            {
+                updateTime(L"fixedDarkTime", current.darkTime);
+            }
+        }
+        else if (current.scheduleMode == ScheduleMode::SunsetToSunrise || mode == ScheduleMode::SunsetToSunrise)
+        {
+            const auto [fixedLight, fixedDark] = ResolveFixedTimes(current);
+            updateTime(L"fixedLightTime", fixedLight);
+            updateTime(L"fixedDarkTime", fixedDark);
+        }
+
+        auto property = properties.GetNamedObject(L"scheduleMode");
         property.SetNamedValue(L"value", json::value(ToString(mode)));
         return SaveSettingsDocument(path, original, *document, L"cli", config, error) == SettingsFileSaveResult::Saved;
     }
