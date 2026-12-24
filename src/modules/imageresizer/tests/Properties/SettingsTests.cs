@@ -13,6 +13,8 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 using ImageResizer.Helpers;
 using ImageResizer.Models;
@@ -857,6 +859,140 @@ namespace ImageResizer.Properties
             Assert.AreSame(settings.CustomSize, list[2]);
             Assert.AreEqual(0, settings.SelectedSizeIndex);
             Assert.AreEqual("Medium-Renamed", settings.SelectedSize.Name);
+        }
+
+        [TestMethod]
+        public void ReloadPreservesUnsavedDialogOptionsWhenSettingsChangeExternally()
+        {
+            var settings = new Settings
+            {
+                RemoveMetadata = true,
+                ShrinkOnly = false,
+                Replace = false,
+                IgnoreOrientation = true,
+                PngInterlaceOption = PngInterlaceOption.Default,
+                JpegQualityLevel = 90,
+            };
+            settings.Save();
+            settings.Reload(); // Initial load transitions _isFirstLoad -> false.
+
+            // Simulate the user editing options in the open resize dialog without clicking Resize yet.
+            settings.RemoveMetadata = false;
+            settings.Replace = true;
+            settings.CustomSize.Width = 777;
+            settings.AiSize.Scale = 4;
+
+            // Simulate PowerToys Settings saving an unrelated change (disk still has RemoveMetadata=true).
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+            wrapper.Properties.JpegQualityLevel = 75;
+            wrapper.Properties.ShrinkOnly = true; // Unedited in dialog -> should reload from disk.
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Reload();
+
+            Assert.AreEqual(PngInterlaceOption.On, settings.PngInterlaceOption);
+            Assert.AreEqual(75, settings.JpegQualityLevel);
+            Assert.IsTrue(settings.ShrinkOnly, "Unedited dialog options should still accept external disk updates.");
+            Assert.IsFalse(settings.RemoveMetadata, "Unsaved RemoveMetadata edit in the open dialog must survive reload.");
+            Assert.IsTrue(settings.Replace, "Unsaved Replace edit in the open dialog must survive reload.");
+            Assert.AreEqual(777, settings.CustomSize.Width, "Unsaved CustomSize edit in the open dialog must survive reload.");
+            Assert.AreEqual(4, settings.AiSize.Scale, "Unsaved AiSize edit in the open dialog must survive reload.");
+
+            // Saving clears dirty flags so later external changes reload normally.
+            settings.Save();
+            var savedJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var savedWrapper = JsonSerializer.Deserialize<SettingsWrapper>(savedJson);
+            savedWrapper.Properties.RemoveMetadata = true;
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(savedWrapper, _serializerOptions));
+
+            settings.Reload();
+            Assert.IsTrue(settings.RemoveMetadata);
+        }
+
+        [TestMethod]
+        public void SaveUpdatesOnlyDialogOwnedFieldsAndPreservesLatestSettingsOwnedFields()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.Sizes.Add(new ResizeSize(1, "Keep Me", ResizeFit.Fit, 1280, 720, ResizeUnit.Pixel));
+            settings.RemoveMetadata = true;
+            settings.PngInterlaceOption = PngInterlaceOption.Default;
+            settings.JpegQualityLevel = 90;
+            settings.Save();
+            settings.Reload();
+
+            settings.SelectedSizeIndex = 1; // Select "Keep Me" (Id 1).
+            settings.RemoveMetadata = false;
+
+            // Simulate PowerToys Settings saving unrelated changes right before the dialog saves.
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+            wrapper.Properties.JpegQualityLevel = 72;
+            wrapper.Properties.FileName = "%1_custom";
+            wrapper.Properties.Sizes.RemoveAt(0); // Shifts "Keep Me" (Id 1) to index 0.
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Save();
+
+            var mergedJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var merged = JsonSerializer.Deserialize<SettingsWrapper>(mergedJson).Properties;
+            Assert.IsFalse(merged.RemoveMetadata, "Dialog's RemoveMetadata choice should be persisted.");
+            Assert.AreEqual(0, merged.SelectedSizeIndex, "SelectedSizeIndex should track 'Keep Me' at its updated disk index.");
+            Assert.AreEqual(PngInterlaceOption.On, merged.PngInterlaceOption, "Settings-owned PngInterlaceOption must be preserved.");
+            Assert.AreEqual(72, merged.JpegQualityLevel, "Settings-owned JpegQualityLevel must be preserved.");
+            Assert.AreEqual("%1_custom", merged.FileName, "Settings-owned FileName must be preserved.");
+            Assert.AreEqual(1, merged.Sizes.Count, "Settings-owned Sizes must be preserved.");
+            Assert.AreEqual("Keep Me", merged.Sizes[0].Name);
+        }
+
+        [TestMethod]
+        public async Task SaveWaitsForSharedSettingsFileMutexAndMergesWithoutLostUpdates()
+        {
+            var settings = new Settings
+            {
+                RemoveMetadata = true,
+                PngInterlaceOption = PngInterlaceOption.Default,
+            };
+            settings.Save();
+            settings.Reload();
+            settings.RemoveMetadata = false;
+
+            using var lockAcquired = new ManualResetEventSlim(false);
+            using var releaseLock = new ManualResetEventSlim(false);
+
+            var settingsUiTask = Task.Run(() =>
+            {
+                SettingsFileMutex.ExecuteLocked(Settings.SettingsPath, () =>
+                {
+                    lockAcquired.Set();
+                    Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+
+                    var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+                    var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+                    wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+                    System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+                });
+            });
+
+            Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+
+            var dialogSaveTask = Task.Run(() => settings.Save());
+
+            // Give dialogSaveTask a moment to block on the shared mutex.
+            await Task.Delay(100);
+            Assert.IsFalse(dialogSaveTask.IsCompleted, "Settings.Save should wait for the shared SettingsFileMutex.");
+
+            releaseLock.Set();
+            await Task.WhenAll(settingsUiTask, dialogSaveTask);
+
+            var finalJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var finalProps = JsonSerializer.Deserialize<SettingsWrapper>(finalJson).Properties;
+            Assert.AreEqual(PngInterlaceOption.On, finalProps.PngInterlaceOption);
+            Assert.IsFalse(finalProps.RemoveMetadata);
         }
 
         [TestCleanup]

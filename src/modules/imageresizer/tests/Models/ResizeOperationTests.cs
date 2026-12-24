@@ -481,6 +481,31 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
+        public async Task ExecuteWithReplaceAndRejectFormatChangeThrowsWithoutModifyingOriginalOrWritingCopy()
+        {
+            var source = Path.Combine(_directory, "multi.ico");
+            WriteMultiFrameIco(source);
+            var originalBytes = File.ReadAllBytes(source);
+
+            var operation = new ResizeOperation(
+                source,
+                null,
+                Settings(
+                    s =>
+                    {
+                        s.Replace = true;
+                        s.FallbackEncoder = JpegContainerFormatGuid;
+                    }),
+                rejectFormatChangeOnReplace: true);
+
+            var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => operation.ExecuteAsync());
+            StringAssert.Contains(ex.Message, ".ico");
+            StringAssert.Contains(ex.Message, ".jpg");
+            Assert.AreEqual("multi.ico", _directory.FileNames.Single());
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(source));
+        }
+
+        [TestMethod]
         public async Task TransformIgnoresOrientationWhenLandscapeToPortrait()
         {
             var operation = new ResizeOperation(

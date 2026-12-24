@@ -74,7 +74,21 @@ namespace ImageResizer.Properties
         // Debounce token for watcher events.
         private static CancellationTokenSource _debounceCts;
 
+        [Flags]
+        private enum DialogOwnedOptions
+        {
+            None = 0,
+            ShrinkOnly = 1 << 0,
+            Replace = 1 << 1,
+            IgnoreOrientation = 1 << 2,
+            RemoveMetadata = 1 << 3,
+            CustomSize = 1 << 4,
+            AiSize = 1 << 5,
+        }
+
         private bool _isFirstLoad = true;
+        private bool _isReloading;
+        private DialogOwnedOptions _dirtyDialogOptions;
 
         private string _fileNameFormat;
         private bool _shrinkOnly;
@@ -522,7 +536,12 @@ namespace ImageResizer.Properties
             get => _shrinkOnly;
             set
             {
-                _shrinkOnly = value;
+                if (_shrinkOnly != value)
+                {
+                    _shrinkOnly = value;
+                    MarkDialogOptionDirty(DialogOwnedOptions.ShrinkOnly);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -534,7 +553,12 @@ namespace ImageResizer.Properties
             get => _replace;
             set
             {
-                _replace = value;
+                if (_replace != value)
+                {
+                    _replace = value;
+                    MarkDialogOptionDirty(DialogOwnedOptions.Replace);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -546,7 +570,12 @@ namespace ImageResizer.Properties
             get => _ignoreOrientation;
             set
             {
-                _ignoreOrientation = value;
+                if (_ignoreOrientation != value)
+                {
+                    _ignoreOrientation = value;
+                    MarkDialogOptionDirty(DialogOwnedOptions.IgnoreOrientation);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -558,7 +587,12 @@ namespace ImageResizer.Properties
             get => _removeMetadata;
             set
             {
-                _removeMetadata = value;
+                if (_removeMetadata != value)
+                {
+                    _removeMetadata = value;
+                    MarkDialogOptionDirty(DialogOwnedOptions.RemoveMetadata);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -653,7 +687,22 @@ namespace ImageResizer.Properties
             get => _customSize;
             set
             {
-                _customSize = value;
+                if (!ReferenceEquals(_customSize, value))
+                {
+                    if (_customSize != null)
+                    {
+                        _customSize.PropertyChanged -= HandleCustomSizePropertyChanged;
+                    }
+
+                    _customSize = value;
+                    if (_customSize != null)
+                    {
+                        _customSize.PropertyChanged += HandleCustomSizePropertyChanged;
+                    }
+
+                    MarkDialogOptionDirty(DialogOwnedOptions.CustomSize);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -665,7 +714,22 @@ namespace ImageResizer.Properties
             get => _aiSize;
             set
             {
-                _aiSize = value;
+                if (!ReferenceEquals(_aiSize, value))
+                {
+                    if (_aiSize != null)
+                    {
+                        _aiSize.PropertyChanged -= HandleAiSizePropertyChanged;
+                    }
+
+                    _aiSize = value;
+                    if (_aiSize != null)
+                    {
+                        _aiSize.PropertyChanged += HandleAiSizePropertyChanged;
+                    }
+
+                    MarkDialogOptionDirty(DialogOwnedOptions.AiSize);
+                }
+
                 NotifyPropertyChanged();
             }
         }
@@ -677,25 +741,86 @@ namespace ImageResizer.Properties
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
 
+        private void MarkDialogOptionDirty(DialogOwnedOptions option)
+        {
+            if (!_isFirstLoad && !_isReloading)
+            {
+                _dirtyDialogOptions |= option;
+            }
+        }
+
+        private void HandleCustomSizePropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            MarkDialogOptionDirty(DialogOwnedOptions.CustomSize);
+        }
+
+        private void HandleAiSizePropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            MarkDialogOptionDirty(DialogOwnedOptions.AiSize);
+        }
+
         public void Save()
         {
             lock (_jsonSyncLock)
             {
-                SaveCore();
+                SettingsFileMutex.ExecuteLocked(SettingsPath, SaveCore);
             }
         }
 
         /// <summary>
-        /// Writes current settings to disk. Must be called under <see cref="_jsonSyncLock"/>.
+        /// Writes dialog-owned settings to disk while preserving Settings-UI-owned fields
+        /// currently persisted in <see cref="SettingsPath"/>. Must be called under both
+        /// <see cref="_jsonSyncLock"/> and <see cref="SettingsFileMutex"/>.
         /// </summary>
         private void SaveCore()
         {
-            string jsonData = JsonSerializer.Serialize(new SettingsWrapper() { Properties = this }, _jsonSerializerOptions);
+            Settings settingsToWrite = this;
+
+            if (_fileSystem.File.Exists(SettingsPath))
+            {
+                try
+                {
+                    string existingJson = _fileSystem.File.ReadAllText(SettingsPath);
+                    var diskSettings = JsonSerializer.Deserialize<SettingsWrapper>(existingJson, _jsonSerializerOptions)?.Properties;
+                    if (diskSettings != null)
+                    {
+                        if (diskSettings.Sizes.Count > 0)
+                        {
+                            IdRecoveryHelper.RecoverInvalidIds(diskSettings.Sizes);
+                        }
+
+                        bool isCustomSize = SelectedSize is CustomSize;
+                        bool isAiSize = SelectedSize is AiSize;
+                        int? selectedId = SelectedSize is IHasId userSize ? userSize.Id : null;
+
+                        diskSettings._shrinkOnly = _shrinkOnly;
+                        diskSettings._replace = _replace;
+                        diskSettings._ignoreOrientation = _ignoreOrientation;
+                        diskSettings._removeMetadata = _removeMetadata;
+                        diskSettings._customSize = _customSize;
+                        diskSettings._aiSize = _aiSize;
+                        diskSettings._selectedSizeIndex = ResolveSelectedSizeIndex(
+                            isCustomSize,
+                            isAiSize,
+                            selectedId,
+                            diskSettings.Sizes);
+
+                        settingsToWrite = diskSettings;
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    Logger.LogError($"Failed to parse existing settings JSON before saving, writing current settings: {ex.Message}");
+                }
+            }
+
+            string jsonData = JsonSerializer.Serialize(new SettingsWrapper() { Properties = settingsToWrite }, _jsonSerializerOptions);
 
             IFileInfo file = _fileSystem.FileInfo.New(SettingsPath);
             file.Directory.Create();
 
             _fileSystem.File.WriteAllText(SettingsPath, jsonData);
+            _dirtyDialogOptions = DialogOwnedOptions.None;
         }
 
         public void Reload()
@@ -713,22 +838,31 @@ namespace ImageResizer.Properties
             Settings jsonSettings;
             lock (_jsonSyncLock)
             {
-                if (!_fileSystem.File.Exists(SettingsPath))
+                jsonSettings = SettingsFileMutex.ExecuteLocked(SettingsPath, () =>
                 {
-                    SaveCore();
-                    return;
-                }
+                    if (!_fileSystem.File.Exists(SettingsPath))
+                    {
+                        SaveCore();
+                        _isFirstLoad = false;
+                        return null;
+                    }
 
-                string jsonData = _fileSystem.File.ReadAllText(SettingsPath);
-                jsonSettings = new Settings();
-                try
-                {
-                    jsonSettings = JsonSerializer.Deserialize<SettingsWrapper>(jsonData, _jsonSerializerOptions)?.Properties;
-                }
-                catch (JsonException ex)
-                {
-                    Logger.LogError($"Failed to parse settings JSON, using defaults: {ex.Message}");
-                }
+                    string jsonData = _fileSystem.File.ReadAllText(SettingsPath);
+                    try
+                    {
+                        return JsonSerializer.Deserialize<SettingsWrapper>(jsonData, _jsonSerializerOptions)?.Properties ?? new Settings();
+                    }
+                    catch (JsonException ex)
+                    {
+                        Logger.LogError($"Failed to parse settings JSON, using defaults: {ex.Message}");
+                        return new Settings();
+                    }
+                });
+            }
+
+            if (jsonSettings == null)
+            {
+                return;
             }
 
             // Apply deserialized snapshot to live properties on the UI thread.
@@ -755,88 +889,141 @@ namespace ImageResizer.Properties
 
         private void ReloadCore(Settings jsonSettings)
         {
-            ShrinkOnly = jsonSettings.ShrinkOnly;
-            Replace = jsonSettings.Replace;
-            IgnoreOrientation = jsonSettings.IgnoreOrientation;
-            RemoveMetadata = jsonSettings.RemoveMetadata;
-            JpegQualityLevel = jsonSettings.JpegQualityLevel;
-            PngInterlaceOption = jsonSettings.PngInterlaceOption;
-            TiffCompressOption = jsonSettings.TiffCompressOption;
-            FileName = jsonSettings.FileName;
-            KeepDateModified = jsonSettings.KeepDateModified;
-            FallbackEncoder = jsonSettings.FallbackEncoder;
-
-            // Recover invalid IDs before any ID-based matching step. This handles corrupted or
-            // user-edited settings files.
-            if (jsonSettings.Sizes.Count > 0)
+            bool isFirstLoad = _isFirstLoad;
+            _isReloading = true;
+            try
             {
-                IdRecoveryHelper.RecoverInvalidIds(jsonSettings.Sizes);
-            }
-
-            // Remember previous selection to try to preserve it.
-            bool wasCustomSize = SelectedSize is CustomSize;
-            bool wasAiSize = SelectedSize is AiSize;
-            int? selectedId = SelectedSize is IHasId userSize ? userSize.Id : null;
-
-            // Replace Custom/AI instances from disk, and ensure the presets are created if absent.
-            CustomSize = jsonSettings.CustomSize ?? new CustomSize(ResizeFit.Fit, 1024, 640, ResizeUnit.Pixel);
-            AiSize = jsonSettings.AiSize ?? new AiSize(2);
-
-            // Default to the index from the settings file on first load.
-            int targetIndex = jsonSettings.SelectedSizeIndex;
-
-            if (_isFirstLoad)
-            {
-                _isFirstLoad = false;
-            }
-            else
-            {
-                // The settings were updated externally. Try to preserve the selected size.
-                if (wasCustomSize)
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.ShrinkOnly))
                 {
-                    targetIndex = jsonSettings.Sizes.Count;
+                    ShrinkOnly = jsonSettings.ShrinkOnly;
                 }
-                else if (wasAiSize)
-                {
-                    targetIndex = jsonSettings.Sizes.Count + 1;
-                }
-                else if (selectedId is not null)
-                {
-                    // Match by Id for user-defined size presets, defaulting to CustomSize if not
-                    // found.
-                    targetIndex = jsonSettings.Sizes.Count;
 
-                    for (int i = 0; i < jsonSettings.Sizes.Count; i++)
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.Replace))
+                {
+                    Replace = jsonSettings.Replace;
+                }
+
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.IgnoreOrientation))
+                {
+                    IgnoreOrientation = jsonSettings.IgnoreOrientation;
+                }
+
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.RemoveMetadata))
+                {
+                    RemoveMetadata = jsonSettings.RemoveMetadata;
+                }
+
+                JpegQualityLevel = jsonSettings.JpegQualityLevel;
+                PngInterlaceOption = jsonSettings.PngInterlaceOption;
+                TiffCompressOption = jsonSettings.TiffCompressOption;
+                FileName = jsonSettings.FileName;
+                KeepDateModified = jsonSettings.KeepDateModified;
+                FallbackEncoder = jsonSettings.FallbackEncoder;
+
+                // Recover invalid IDs before any ID-based matching step. This handles corrupted or
+                // user-edited settings files.
+                if (jsonSettings.Sizes.Count > 0)
+                {
+                    IdRecoveryHelper.RecoverInvalidIds(jsonSettings.Sizes);
+                }
+
+                // Remember previous selection to try to preserve it.
+                bool wasCustomSize = SelectedSize is CustomSize;
+                bool wasAiSize = SelectedSize is AiSize;
+                int? selectedId = SelectedSize is IHasId userSize ? userSize.Id : null;
+
+                // Replace Custom/AI instances from disk unless the user has unsaved edits in this dialog.
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.CustomSize))
+                {
+                    CustomSize = jsonSettings.CustomSize ?? new CustomSize(ResizeFit.Fit, 1024, 640, ResizeUnit.Pixel);
+                }
+
+                if (isFirstLoad || !_dirtyDialogOptions.HasFlag(DialogOwnedOptions.AiSize))
+                {
+                    AiSize = jsonSettings.AiSize ?? new AiSize(2);
+                }
+
+                // Default to the index from the settings file on first load.
+                int targetIndex = jsonSettings.SelectedSizeIndex;
+
+                if (isFirstLoad)
+                {
+                    _isFirstLoad = false;
+                    _dirtyDialogOptions = DialogOwnedOptions.None;
+                }
+                else
+                {
+                    targetIndex = ResolveSelectedSizeIndex(wasCustomSize, wasAiSize, selectedId, jsonSettings.Sizes);
+                }
+
+                // Validate index. Ensures that if AI is not supported, we don't select an out-of-
+                // range index. Also handles the file value being corrupt or out of range.
+                int maxIndex = App.AiAvailabilityState == AiAvailabilityState.NotSupported
+                    ? jsonSettings.Sizes.Count // CustomSize only
+                    : jsonSettings.Sizes.Count + 1; // CustomSize + AiSize
+
+                if (targetIndex > maxIndex || targetIndex < 0)
+                {
+                    targetIndex = jsonSettings.Sizes.Count; // Fall back to CustomSize
+                }
+
+                Sizes.Clear();
+                if (jsonSettings.Sizes.Count > 0)
+                {
+                    Sizes.AddRange(jsonSettings.Sizes);
+                }
+
+                _selectedSizeIndex = targetIndex;
+                NotifyPropertyChanged(nameof(SelectedSizeIndex));
+                NotifyPropertyChanged(nameof(SelectedSize));
+            }
+            finally
+            {
+                _isReloading = false;
+            }
+        }
+
+        private static int ResolveSelectedSizeIndex(
+            bool wasCustomSize,
+            bool wasAiSize,
+            int? selectedId,
+            IList<ResizeSize> sizes)
+        {
+            int targetIndex;
+            if (wasCustomSize)
+            {
+                targetIndex = sizes.Count;
+            }
+            else if (wasAiSize)
+            {
+                targetIndex = sizes.Count + 1;
+            }
+            else if (selectedId is not null)
+            {
+                // Match by Id for user-defined size presets, defaulting to CustomSize if not found.
+                targetIndex = sizes.Count;
+
+                for (int i = 0; i < sizes.Count; i++)
+                {
+                    if (sizes[i].Id == selectedId)
                     {
-                        if (jsonSettings.Sizes[i].Id == selectedId)
-                        {
-                            targetIndex = i;
-                            break;
-                        }
+                        targetIndex = i;
+                        break;
                     }
                 }
             }
+            else
+            {
+                targetIndex = sizes.Count;
+            }
 
-            // Validate index. Ensures that if AI is not supported, we don't select an out-of-
-            // range index. Also handles the file value being corrupt or out of range.
             int maxIndex = App.AiAvailabilityState == AiAvailabilityState.NotSupported
-                ? jsonSettings.Sizes.Count // CustomSize only
-                : jsonSettings.Sizes.Count + 1; // CustomSize + AiSize
+                ? sizes.Count
+                : sizes.Count + 1;
 
-            if (targetIndex > maxIndex || targetIndex < 0)
-            {
-                targetIndex = jsonSettings.Sizes.Count; // Fall back to CustomSize
-            }
-
-            Sizes.Clear();
-            if (jsonSettings.Sizes.Count > 0)
-            {
-                Sizes.AddRange(jsonSettings.Sizes);
-            }
-
-            _selectedSizeIndex = targetIndex;
-            NotifyPropertyChanged(nameof(SelectedSizeIndex));
-            NotifyPropertyChanged(nameof(SelectedSize));
+            return targetIndex > maxIndex || targetIndex < 0
+                ? sizes.Count
+                : targetIndex;
         }
     }
 }

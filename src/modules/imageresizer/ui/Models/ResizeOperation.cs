@@ -31,12 +31,17 @@ namespace ImageResizer.Models
         private readonly string _destinationDirectory;
         private readonly Settings _settings;
         private readonly IAISuperResolutionService _aiSuperResolutionService;
+        private readonly bool _rejectFormatChangeOnReplace;
 
-        // Cache CompositeFormat for AI error message formatting (CA1863)
+        // Cache CompositeFormat for error message formatting (CA1863)
         private static CompositeFormat _aiErrorFormat;
+        private static CompositeFormat _replaceFormatChangeErrorFormat;
 
         private static CompositeFormat AiErrorFormat =>
             _aiErrorFormat ??= CompositeFormat.Parse(ResourceLoaderInstance.GetString("Error_AiProcessingFailed"));
+
+        private static CompositeFormat ReplaceFormatChangeErrorFormat =>
+            _replaceFormatChangeErrorFormat ??= CompositeFormat.Parse(Resources.CLI_ErrorReplaceFormatChange);
 
         private static readonly string[] RenderingMetadataProperties =
             [
@@ -52,12 +57,18 @@ namespace ImageResizer.Models
                 "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
             ];
 
-        public ResizeOperation(string file, string destinationDirectory, Settings settings, IAISuperResolutionService aiSuperResolutionService = null)
+        public ResizeOperation(
+            string file,
+            string destinationDirectory,
+            Settings settings,
+            IAISuperResolutionService aiSuperResolutionService = null,
+            bool rejectFormatChangeOnReplace = false)
         {
             _file = file;
             _destinationDirectory = destinationDirectory;
             _settings = settings;
             _aiSuperResolutionService = aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
+            _rejectFormatChangeOnReplace = rejectFormatChangeOnReplace;
         }
 
         public async Task ExecuteAsync()
@@ -85,6 +96,18 @@ namespace ImageResizer.Models
                 var sourceExtension = _fileSystem.Path.GetExtension(_file);
                 canReplaceOriginal = !usesFallbackEncoder
                     && CodecHelper.GetSupportedExtensions(encoderGuid).Contains(sourceExtension, StringComparer.OrdinalIgnoreCase);
+
+                if (_settings.Replace && !canReplaceOriginal && _rejectFormatChangeOnReplace)
+                {
+                    var displayedSourceExtension = string.IsNullOrEmpty(sourceExtension) ? "(none)" : sourceExtension;
+                    var targetExtension = CodecHelper.GetDefaultExtension(encoderGuid);
+                    throw new InvalidOperationException(
+                        string.Format(
+                            CultureInfo.CurrentCulture,
+                            ReplaceFormatChangeErrorFormat,
+                            displayedSourceExtension,
+                            targetExtension));
+                }
 
                 // ICO containers store resolution variants of a single icon rather than animation
                 // frames. Pick the highest-resolution frame up front so dimension calculations,

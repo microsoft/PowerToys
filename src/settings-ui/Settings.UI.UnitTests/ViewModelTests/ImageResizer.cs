@@ -6,7 +6,10 @@ using System;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
+using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.UnitTests.BackwardsCompatibility;
 using Microsoft.PowerToys.Settings.UI.UnitTests.Mocks;
@@ -643,6 +646,56 @@ namespace ViewModelTests
             Assert.AreEqual(2, afterPresetSave.Properties.ImageresizerSizes.Value.Count);
             Assert.IsTrue(afterPresetSave.Properties.ImageresizerRemoveMetadata.Value);
             Assert.AreEqual(3, afterPresetSave.Properties.ImageresizerAiSize.Value.Scale);
+        }
+
+        [TestMethod]
+        public async Task SaveSettingsWaitsForSharedSettingsFileMutexBeforeReadingAndWriting()
+        {
+            var fileSystemMock = new MockFileSystem();
+            var settingsUtils = new SettingsUtils(fileSystemMock);
+            var settingsPath = settingsUtils.GetSettingsFilePath(ImageResizerSettings.ModuleName);
+            var initialSettings = new ImageResizerSettings();
+            initialSettings.Properties.ImageresizerRemoveMetadata.Value = true;
+            initialSettings.Properties.ImageresizerPngInterlaceOption.Value = 0;
+            settingsUtils.SaveSettings(initialSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            Func<string, int> sendMockIPCConfigMSG = msg => 0;
+            var viewModel = new ImageResizerViewModel(
+                settingsUtils,
+                SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object),
+                sendMockIPCConfigMSG,
+                name => name);
+
+            using var lockAcquired = new ManualResetEventSlim(false);
+            using var releaseLock = new ManualResetEventSlim(false);
+
+            // Simulate the resize dialog holding the shared settings mutex while saving RemoveMetadata=false.
+            var dialogTask = Task.Run(() =>
+            {
+                SettingsFileMutex.ExecuteLocked(settingsPath, () =>
+                {
+                    lockAcquired.Set();
+                    Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+
+                    var dialogSettings = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+                    dialogSettings.Properties.ImageresizerRemoveMetadata.Value = false;
+                    settingsUtils.SaveSettings(dialogSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+                });
+            });
+
+            Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+
+            var settingsSaveTask = Task.Run(() => viewModel.PngInterlaceOption = 1);
+
+            await Task.Delay(100);
+            Assert.IsFalse(settingsSaveTask.IsCompleted, "Settings UI save should wait for the shared SettingsFileMutex.");
+
+            releaseLock.Set();
+            await Task.WhenAll(dialogTask, settingsSaveTask);
+
+            var finalSettings = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(1, finalSettings.Properties.ImageresizerPngInterlaceOption.Value);
+            Assert.IsFalse(finalSettings.Properties.ImageresizerRemoveMetadata.Value);
         }
     }
 }

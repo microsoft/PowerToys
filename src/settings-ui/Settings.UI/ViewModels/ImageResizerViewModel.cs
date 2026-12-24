@@ -73,23 +73,27 @@ public partial class ImageResizerViewModel : Observable
 
         GeneralSettingsConfig = settingsRepository.SettingsConfig;
 
-        try
+        var settingsPath = _settingsUtils.GetSettingsFilePath(ModuleName);
+        SettingsFileMutex.ExecuteLocked(settingsPath, () =>
         {
-            Settings = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName);
-            IdRecoveryHelper.RecoverInvalidIds(Settings.Properties.ImageresizerSizes.Value);
-        }
-        catch (Exception e)
-        {
-            Logger.LogError($"Exception encountered while reading {ModuleName} settings.", e);
-#if DEBUG
-            if (e is ArgumentException || e is ArgumentNullException || e is PathTooLongException)
+            try
             {
-                throw;
+                Settings = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName);
+                IdRecoveryHelper.RecoverInvalidIds(Settings.Properties.ImageresizerSizes.Value);
             }
+            catch (Exception e)
+            {
+                Logger.LogError($"Exception encountered while reading {ModuleName} settings.", e);
+#if DEBUG
+                if (e is ArgumentException || e is ArgumentNullException || e is PathTooLongException)
+                {
+                    throw;
+                }
 #endif
-            Settings = new ImageResizerSettings(resourceLoader);
-            _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
-        }
+                Settings = new ImageResizerSettings(resourceLoader);
+                _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+            }
+        });
 
         // set the callback functions value to handle outgoing IPC message.
         SendConfigMSG = ipcMSGCallBackFunc;
@@ -399,8 +403,12 @@ public partial class ImageResizerViewModel : Observable
 
     private void SaveSettings()
     {
-        PreserveDialogOwnedSettings();
-        _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+        var settingsPath = _settingsUtils.GetSettingsFilePath(ModuleName);
+        SettingsFileMutex.ExecuteLocked(settingsPath, () =>
+        {
+            PreserveDialogOwnedSettings();
+            _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+        });
     }
 
     /// <summary>

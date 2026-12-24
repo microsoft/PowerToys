@@ -341,6 +341,9 @@
   <data name="CLI_ErrorProcessingFallback" xml:space="preserve">
     <value>Image processing failed with {0} (HRESULT 0x{1:X8}).</value>
   </data>
+  <data name="CLI_ErrorReplaceFormatChange" xml:space="preserve">
+    <value>Cannot replace original file in place because resizing requires encoding '{0}' as '{1}'.</value>
+  </data>
   <data name="CLI_WarningShrinkOnlyPercent" xml:space="preserve">
     <value>Warning: Shrink-only is ignored for percentage-based sizes.</value>
   </data>

@@ -48,8 +48,6 @@ namespace ImageResizer.Utilities
         [TestMethod]
         [DataRow(".ico", true)]
         [DataRow(".ICO", true)]
-        [DataRow(".webp", true)]
-        [DataRow(".WebP", true)]
         [DataRow(".png", true)]
         [DataRow(".jpg", true)]
         [DataRow(".gif", true)]
@@ -69,12 +67,56 @@ namespace ImageResizer.Utilities
         }
 
         [TestMethod]
+        public void WebpSupportMatchesInstalledWicDecoders()
+        {
+            bool hasWicWebpDecoder = BitmapDecoder.GetDecoderInformationEnumerator()
+                .Any(codec => codec.FileExtensions.Contains(".webp", StringComparer.OrdinalIgnoreCase));
+
+            Assert.AreEqual(hasWicWebpDecoder, CodecHelper.IsSupportedInputExtension(".webp"));
+            Assert.AreEqual(hasWicWebpDecoder, CodecHelper.IsSupportedInputExtension(".WebP"));
+            Assert.AreEqual(
+                hasWicWebpDecoder,
+                CodecHelper.GetSupportedInputExtensions().Contains(".webp", StringComparer.OrdinalIgnoreCase));
+        }
+
+        [TestMethod]
+        public void BuildSupportedInputExtensionsOmitsWebpWhenWicDoesNotReportIt()
+        {
+            string[][] decodersWithoutWebp =
+            [
+                [".png"],
+                [".jpg", ".jpeg"],
+                [".ico"],
+            ];
+
+            var extensions = CodecHelper.BuildSupportedInputExtensions(decodersWithoutWebp);
+
+            Assert.IsTrue(extensions.Contains(".ico"));
+            Assert.IsTrue(extensions.Contains(".png"));
+            Assert.IsFalse(extensions.Contains(".webp"), ".webp should not be advertised when WIC reports no WebP decoder.");
+        }
+
+        [TestMethod]
+        public void BuildSupportedInputExtensionsIncludesWebpWhenWicReportsIt()
+        {
+            string[][] decodersWithWebp =
+            [
+                [".WebP", ".*", " ", ".heic"],
+            ];
+
+            var extensions = CodecHelper.BuildSupportedInputExtensions(decodersWithWebp);
+
+            Assert.IsTrue(extensions.Contains(".webp"));
+            Assert.IsTrue(extensions.Contains(".heic"));
+            Assert.IsFalse(extensions.Contains(".*"));
+        }
+
+        [TestMethod]
         public void GetSupportedInputExtensionsReturnsWellFormedUniqueExtensions()
         {
             var extensions = CodecHelper.GetSupportedInputExtensions();
 
             CollectionAssert.Contains(extensions.ToList(), ".ico");
-            CollectionAssert.Contains(extensions.ToList(), ".webp");
             Assert.AreEqual(extensions.Count, extensions.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             foreach (var extension in extensions)
             {

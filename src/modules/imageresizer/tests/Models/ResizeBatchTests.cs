@@ -15,6 +15,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ImageResizer.Properties;
+using ImageResizer.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32.SafeHandles;
 using Moq;
@@ -57,7 +58,7 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
-        public void FromCommandLineAcceptsIcoAndWebpFiles()
+        public void FromCommandLineAcceptsIcoAndSupportedWebpFiles()
         {
             using var directory = new TestDirectory();
             var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
@@ -68,11 +69,14 @@ namespace ImageResizer.Models
                 new StringReader(webpFile),
                 [icoFile]);
 
-            CollectionAssert.AreEquivalent(new[] { icoFile, webpFile }, result.Files.ToArray());
+            var expected = CodecHelper.IsSupportedInputExtension(".webp")
+                ? new[] { icoFile, webpFile }
+                : new[] { icoFile };
+            CollectionAssert.AreEquivalent(expected, result.Files.ToArray());
         }
 
         [TestMethod]
-        public void FromCliOptionsWithDiagnostics_AcceptsIcoAndWebpFiles()
+        public void FromCliOptionsWithDiagnostics_AcceptsIcoAndMatchesWicSupportForWebp()
         {
             using var directory = new TestDirectory();
             var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
@@ -81,8 +85,17 @@ namespace ImageResizer.Models
 
             var batch = ResizeBatch.FromCliOptionsWithDiagnostics(null, Options(icoFile, webpFile));
 
-            Assert.AreEqual(0, batch.InputErrors.Count);
-            CollectionAssert.AreEqual(new[] { icoFile, webpFile }, batch.Files.ToArray());
+            if (CodecHelper.IsSupportedInputExtension(".webp"))
+            {
+                Assert.AreEqual(0, batch.InputErrors.Count);
+                CollectionAssert.AreEqual(new[] { icoFile, webpFile }, batch.Files.ToArray());
+            }
+            else
+            {
+                Assert.AreEqual(1, batch.InputErrors.Count);
+                Assert.AreEqual(webpFile, batch.InputErrors[0].File);
+                CollectionAssert.AreEqual(new[] { icoFile }, batch.Files.ToArray());
+            }
         }
 
         [TestMethod]

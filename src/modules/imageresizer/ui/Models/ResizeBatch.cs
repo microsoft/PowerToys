@@ -29,6 +29,7 @@ namespace ImageResizer.Models
         private readonly List<ResizeError> _inputErrors = [];
         private readonly HashSet<string> _resolvedInputPaths = new(StringComparer.Ordinal);
         private static IAISuperResolutionService _aiSuperResolutionService;
+        private bool _rejectFormatChangeOnReplace;
 
         public string DestinationDirectory { get; set; }
 
@@ -91,6 +92,7 @@ namespace ImageResizer.Models
             var batch = new ResizeBatch
             {
                 DestinationDirectory = options.DestinationDirectory,
+                _rejectFormatChangeOnReplace = reportInvalidInputs,
             };
 
             foreach (var file in options.Files)
@@ -444,7 +446,7 @@ namespace ImageResizer.Models
         protected virtual async Task ExecuteAsync(string file, Settings settings)
         {
             var aiService = _aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
-            await new ResizeOperation(file, DestinationDirectory, settings, aiService).ExecuteAsync();
+            await new ResizeOperation(file, DestinationDirectory, settings, aiService, _rejectFormatChangeOnReplace).ExecuteAsync();
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

@@ -15,10 +15,12 @@ namespace ImageResizer.Utilities
     /// </summary>
     internal static class CodecHelper
     {
+        // Built-in Windows WIC decoder extensions. Optional codecs such as WebP are discovered
+        // dynamically via BitmapDecoder.GetDecoderInformationEnumerator().
         private static readonly string[] CoreSupportedInputExtensions =
         [
             ".bmp", ".dib", ".exif", ".gif", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg",
-            ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp", ".webp",
+            ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp",
         ];
 
         private static readonly Lazy<HashSet<string>> SupportedInputExtensions = new(BuildSupportedInputExtensions);
@@ -117,13 +119,32 @@ namespace ImageResizer.Utilities
 
         private static HashSet<string> BuildSupportedInputExtensions()
         {
-            var extensions = new HashSet<string>(CoreSupportedInputExtensions, StringComparer.OrdinalIgnoreCase);
-
             try
             {
-                foreach (var codec in BitmapDecoder.GetDecoderInformationEnumerator())
+                return BuildSupportedInputExtensions(
+                    BitmapDecoder.GetDecoderInformationEnumerator().Select(codec => (IEnumerable<string>)codec.FileExtensions));
+            }
+            catch
+            {
+                // Fall back to the built-in WIC extension set if decoder enumeration is unavailable.
+                return BuildSupportedInputExtensions([]);
+            }
+        }
+
+        internal static HashSet<string> BuildSupportedInputExtensions(IEnumerable<IEnumerable<string>> decoderFileExtensions)
+        {
+            var extensions = new HashSet<string>(CoreSupportedInputExtensions, StringComparer.OrdinalIgnoreCase);
+
+            if (decoderFileExtensions != null)
+            {
+                foreach (var codecExtensions in decoderFileExtensions)
                 {
-                    foreach (var rawExtension in codec.FileExtensions)
+                    if (codecExtensions == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var rawExtension in codecExtensions)
                     {
                         var extension = rawExtension?.Trim();
                         if (IsValidFileExtension(extension))
@@ -132,10 +153,6 @@ namespace ImageResizer.Utilities
                         }
                     }
                 }
-            }
-            catch
-            {
-                // Fall back to the core extension set if WIC decoder enumeration is unavailable.
             }
 
             return extensions;
