@@ -116,7 +116,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             SetWindowTitle();
             var settingsUtils = SettingsUtils.Default;
             var generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(settingsUtils);
-            generalSettingsRepository.SetReloadDispatcher(action => DispatcherQueue.TryEnqueue(() => action()));
             generalSettingsRepository.SettingsChanged += OnGeneralSettingsChanged;
             ViewModel = new ShellViewModel(generalSettingsRepository);
             UpdateViewModel = new UpdateViewModel(generalSettingsRepository, SendCheckForUpdatesIPCMessage);

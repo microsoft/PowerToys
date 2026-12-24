@@ -679,7 +679,7 @@ namespace Microsoft.Plugin.Program.Programs
                     var imageDrawing = new ImageDrawing(image, imageArea);
                     group.Children.Add(imageDrawing);
 
-                    // http://stackoverflow.com/questions/6676072/get-system-drawing-bitmap-of-a-wpf-area-using-visualbrush
+                    // https://stackoverflow.com/questions/6676072/get-system-drawing-bitmap-of-a-wpf-area-using-visualbrush
                     var visual = new DrawingVisual();
                     var context = visual.RenderOpen();
                     context.DrawDrawing(group);
