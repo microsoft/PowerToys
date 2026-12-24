@@ -194,27 +194,25 @@ replaced by routing alone. All 18 required assertions remain in 16 manual scenar
 `PEEK-CONCURRENT`. Omit the otherwise separate image-only and preliminary CLI launches, not either
 observation or any later pin/concurrency step.
 
-All 16 desktop methods remain enabled, including every individual format visual baseline.
+The default desktop suite has 14 methods/cases, down from 16, with every individual format
+visual baseline retained. The noninteractive suites contain 120 methods / 164 rows
+(Common 49/49, session/query/placement 19/24, previewers 52/91), up from 92/114.
 `TestSwitchFilesWithArrowKeys` visits all six actual Shell items forward and retains the original
 first reverse transition (`8.png` → `7.zip`) for physical Left delivery. The remaining four reverse
 transitions are replaced by `FolderCyclePreservesOrderAndDeferredSelectionInBothDirections`
 (1-, 2- and 6-item rows, two complete cycles each way, exact item/index/count and deferred Shell
-selection requests). Healthy-path navigation inputs decrease from 10 to 6; methods/cases do not
-decrease. Lower tests do not establish actual Shell selection writes or keyboard delivery.
+selection requests). Healthy-path navigation inputs decrease from 10 to 6; this particular
+replacement does not remove a method. Lower tests do not establish actual Shell selection
+writes or keyboard delivery.
 An index-specific reverse-direction mutation in a removed permutation must fail the six-item row.
 
 The first two smoke candidates are Explorer activation/selection/focus recovery and a rendered
 image; they are **not** substitutes for the remaining rendering, association, pin or shortcut
-boundaries. Whole-method retirement still needs complete replacement on an owned desktop. In
-particular, the existing `TestPinWindowAndSwitchImages` closes/reopens on another image rather
-than navigating in the same window, and the unpin methods terminate Peek before reopening.
-Keep the checklist's same-resident-window pin/unpin observations required; those methods alone
-do not prove them.
+boundaries. Whole-method retirement requires complete replacement on an explicitly approved
+live desktop, not merely a model test or source inspection.
 
-An opt-in extension of `TestPinWindowAndSwitchImages` is implemented in
-`Peek.UITests/PeekPinSessionWitness.cs`. Set `POWERTOYS_PEEK_PIN_SESSION_WITNESS=1` **only in an
-owned, explicitly approved live desktop test process** to execute it; otherwise the original method's actions are unchanged.
-It preserves the original two-image move/pin/close/different-file-reopen assertion, then observes
+`TestPinWindowAndSwitchImages`, implemented with `Peek.UITests/PeekPinSessionWitness.cs`,
+preserves the original two-image move/pin/close/different-file-reopen assertion, then observes
 same-HWND/PID pin/switch, pinned normal close/reopen, real Unpin, resize around the current center
 (work-area clamping allowed), and unpinned normal close/reset/reopen. It copies the original PNG
 and JPEG into an owned two-file folder, verifies identical bytes and different source dimensions,
@@ -225,10 +223,34 @@ The tooltip must belong to the original Peek process; the button's absent `HelpT
 state evidence. Missing/localized state is not a pass.
 Require the exact resident native window hidden after Escape and visible/uncloaked after reopening,
 four stable samples of each expected state/bounds, and a deliberately off-center position before
-the placement-reset check. Process replacement or HWND replacement fails the candidate.
-This adds no test method and retires no default check. Until candidate-bound owned-desktop evidence
-exists, it is not routine replacement evidence; keep all existing pin/unpin cases and every
-required assertion enabled. The manual three-image pin-switch observation remains required.
+the placement-reset check. Process replacement or HWND replacement fails the witness.
+Use the real `winapp ui hover` pointer driver and dwell; merely positioning the OS cursor did
+not reliably reveal the WinUI tooltip. Never accept a missing tooltip as the expected state.
+
+`TestUnpinWindowAndReopenThenSwitchFiles`, with `Peek.UITests/PeekColdUnpinWitness.cs`, preserves
+both cold-process cases. It moves the original PNG by +250/+125, pins/unpins, terminates that
+owned Peek generation and reopens the same PNG. The original default-position assertion is
+unchanged. That genuinely fresh PNG becomes the next case's initial PNG: move +200/+100,
+pin/unpin, terminate, and open the original JPEG. Preserve the original >10-pixel size-change
+and >50-pixel center-change assertions. Hold each original process handle and require actual
+exit, a different PID and a later start time at both cold boundaries; a hidden resident is not
+a replacement. Reusing the Runner does not replace cold-Runner startup proof: retain the
+other real Explorer activation and individual format cases.
+
+| Retired standalone method | Exact retained replacement |
+|---|---|
+| `TestPinWindowAndReopen` | Resident witness: original PNG at the original +150/+75 offset, actual pin, Escape/same-file reopen, unchanged native bounds and same PID/start/HWND. The original pinned different-file window-close/reopen remains before it; both window close and Escape reach shipped `Uninitialize`. |
+| `TestUnpinWindowAndSwitchFiles` | Cold combined witness's second phase: original PNG/JPEG, +200/+100 move, real Pin/Unpin, actual process replacement, and both original size/center assertions. Its first phase retains the original same-file cold reopen assertion at +250/+125. |
+
+These replacements were exercised as opt-in candidates against the still-enabled legacy
+methods before default retirement. Pin/unpin preview activations decrease from 8 to 7:
+four in the resident journey plus three in the two cold phases, rather than four independent
+two-activation methods. This is a genuine launch reduction, not a measured wall-clock speedup;
+the stronger native/tooltip observations can take longer. All six format visual baselines,
+Explorer focus recovery, selection/subset navigation and default-app button/Enter remain enabled
+in the desktop suite. Real shortcut editing and concurrent CLI launches remain required
+manual/live witnesses. The manual three-image pin-switch observation remains required; the
+two-image resident witness does not replace it or the remaining manual assertions.
 
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|

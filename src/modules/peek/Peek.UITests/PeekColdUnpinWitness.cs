@@ -10,8 +10,6 @@ namespace Peek.UITests;
 
 public partial class PeekFilePreviewTests
 {
-    private const string ColdUnpinWitnessEnvironmentVariable = "POWERTOYS_PEEK_COLD_UNPIN_WITNESS";
-
     private void AssertColdPeekReplacement(Session previous, Process original, DateTime originalStart, Session replacement, string stage)
     {
         Assert.IsTrue(original.HasExited, $"The original Peek process must really exit: {stage}.");

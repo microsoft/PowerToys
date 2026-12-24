@@ -210,23 +210,13 @@ public partial class PeekFilePreviewTests : UITestBase
     {
         var firstImagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var secondImagePath = Path.GetFullPath(@".\TestAssets\2.jpg");
-        var runPinSessionWitness = string.Equals(
-            Environment.GetEnvironmentVariable(PinSessionWitnessEnvironmentVariable),
-            "1",
-            StringComparison.Ordinal);
-        if (runPinSessionWitness)
-        {
-            (firstImagePath, secondImagePath) = PreparePinSessionWitnessImages(firstImagePath, secondImagePath);
-        }
+        (firstImagePath, secondImagePath) = PreparePinSessionWitnessImages(firstImagePath, secondImagePath);
 
         var initialWindow = OpenPeekWindow(firstImagePath);
-        using var pinSessionResident = runPinSessionWitness ? Process.GetProcessById(initialWindow.ProcessId) : null;
-        if (runPinSessionWitness)
-        {
-            _ = pinSessionResident!.SafeHandle; // Hold the original kernel process identity through every close/reopen.
-            TestContext.WriteLine($"OPT-IN resident captured before any close: pid={initialWindow.ProcessId}, start={pinSessionResident!.StartTime:O}.");
-            ObservePinSession(initialWindow, initialWindow, firstImagePath, pinned: false, "initial unpinned preview");
-        }
+        using var pinSessionResident = Process.GetProcessById(initialWindow.ProcessId);
+        _ = pinSessionResident.SafeHandle; // Hold the original kernel process identity through every close/reopen.
+        TestContext.WriteLine($"Resident captured before any close: pid={initialWindow.ProcessId}, start={pinSessionResident.StartTime:O}.");
+        ObservePinSession(initialWindow, initialWindow, firstImagePath, pinned: false, "initial unpinned preview");
 
         var movedBounds = MoveWindowBy(initialWindow, 100, 50);
 
@@ -235,10 +225,7 @@ public partial class PeekFilePreviewTests : UITestBase
 
         var secondWindow = OpenPeekWindow(secondImagePath);
         AssertBoundsEqual(movedBounds, GetWindowBounds(secondWindow), "when switching images while pinned");
-        if (runPinSessionWitness)
-        {
-            RunPinSessionWitness(initialWindow, secondWindow, firstImagePath, secondImagePath, movedBounds, pinSessionResident!);
-        }
+        RunPinSessionWitness(initialWindow, secondWindow, firstImagePath, secondImagePath, movedBounds, pinSessionResident);
     }
 
     [TestMethod(DisplayName = "Peek.Explorer.ForegroundRecovery")]
@@ -269,64 +256,15 @@ public partial class PeekFilePreviewTests : UITestBase
             "Foreground recovery must not close or restart the existing Peek window.");
     }
 
-    [TestMethod(DisplayName = "Peek.WindowPinning.PinAndReopen")]
+    [TestMethod(DisplayName = "Peek.WindowPinning.ColdUnpinReopenAndSwitchFiles")]
     [TestCategory("Window Pinning")]
-    public void TestPinWindowAndReopen()
+    public void TestUnpinWindowAndReopenThenSwitchFiles()
     {
         var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var initialWindow = OpenPeekWindow(imagePath);
-        var movedBounds = MoveWindowBy(initialWindow, 150, 75);
-
-        ClickPinButton(initialWindow);
-        CloseTestWindows();
-
-        var reopenedWindow = OpenPeekWindow(imagePath);
-        AssertBoundsEqual(movedBounds, GetWindowBounds(reopenedWindow), "after reopening while pinned");
-    }
-
-    [TestMethod(DisplayName = "Peek.WindowPinning.UnpinAndSwitchFiles")]
-    [TestCategory("Window Pinning")]
-    public void TestUnpinWindowAndSwitchFiles()
-    {
-        var firstFilePath = Path.GetFullPath(@".\TestAssets\8.png");
-        var secondFilePath = Path.GetFullPath(@".\TestAssets\2.jpg");
-        var pinnedWindow = OpenPeekWindow(firstFilePath);
-        var movedBounds = MoveWindowBy(pinnedWindow, 200, 100);
-        var movedCenter = movedBounds.Center;
-
-        ClickPinButton(pinnedWindow);
-        ClickPinButton(pinnedWindow);
-        CloseTestWindows(preservePeekProcess: false);
-
-        var unpinnedWindow = OpenPeekWindow(secondFilePath);
-        var unpinnedBounds = GetWindowBounds(unpinnedWindow);
-        var unpinnedCenter = unpinnedBounds.Center;
-
-        var sizeChanged = Math.Abs(movedBounds.Width - unpinnedBounds.Width) > 10 ||
-                          Math.Abs(movedBounds.Height - unpinnedBounds.Height) > 10;
-        var centerChanged = Math.Abs(movedCenter.X - unpinnedCenter.X) > 50 ||
-                            Math.Abs(movedCenter.Y - unpinnedCenter.Y) > 50;
-
-        Assert.IsTrue(sizeChanged, "Window size should be different for different file types.");
-        Assert.IsTrue(centerChanged, "Window center should move to its default position when unpinned.");
-    }
-
-    [TestMethod(DisplayName = "Peek.WindowPinning.UnpinAndReopen")]
-    [TestCategory("Window Pinning")]
-    public void TestUnpinWindowAndReopen()
-    {
-        var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
-        var initialWindow = OpenPeekWindow(imagePath);
-        var runColdWitness = string.Equals(
-            Environment.GetEnvironmentVariable(ColdUnpinWitnessEnvironmentVariable),
-            "1",
-            StringComparison.Ordinal);
-        using var coldOriginal = runColdWitness ? Process.GetProcessById(initialWindow.ProcessId) : null;
-        var coldOriginalStart = runColdWitness ? coldOriginal!.StartTime : default;
-        if (runColdWitness)
-        {
-            _ = coldOriginal!.SafeHandle;
-        }
+        using var coldOriginal = Process.GetProcessById(initialWindow.ProcessId);
+        var coldOriginalStart = coldOriginal.StartTime;
+        _ = coldOriginal.SafeHandle;
 
         var movedBounds = MoveWindowBy(initialWindow, 250, 125);
 
@@ -340,12 +278,9 @@ public partial class PeekFilePreviewTests : UITestBase
                               Math.Abs(movedBounds.Top - reopenedBounds.Top) > 50;
 
         Assert.IsTrue(openedAtDefault, "Unpinned window should open at its default position.");
-        if (runColdWitness)
-        {
-            AssertColdPeekReplacement(initialWindow, coldOriginal!, coldOriginalStart, reopenedWindow, "PNG to PNG");
-            TestContext.WriteLine($"Cold same-file bounds: moved={movedBounds}; fresh PNG={reopenedBounds}.");
-            RunColdUnpinSwitchFromFreshPng(reopenedWindow, Path.GetFullPath(@".\TestAssets\2.jpg"));
-        }
+        AssertColdPeekReplacement(initialWindow, coldOriginal, coldOriginalStart, reopenedWindow, "PNG to PNG");
+        TestContext.WriteLine($"Cold same-file bounds: moved={movedBounds}; fresh PNG={reopenedBounds}.");
+        RunColdUnpinSwitchFromFreshPng(reopenedWindow, Path.GetFullPath(@".\TestAssets\2.jpg"));
     }
 
     [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ClickButton")]

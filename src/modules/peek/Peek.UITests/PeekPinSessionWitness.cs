@@ -12,9 +12,6 @@ namespace Peek.UITests;
 
 public partial class PeekFilePreviewTests
 {
-    // Not routine coverage until the candidate passes on an approved live desktop.
-    // Set only in the explicitly scoped test process; default suite behavior is unchanged.
-    private const string PinSessionWitnessEnvironmentVariable = "POWERTOYS_PEEK_PIN_SESSION_WITNESS";
     private const int PinSessionStableSamples = 4;
     private string? pinSessionWitnessDirectory;
 
@@ -33,7 +30,7 @@ public partial class PeekFilePreviewTests
         using var secondImage = Image.FromFile(secondCopy);
         Assert.AreNotEqual(firstImage.Size, secondImage.Size, "Pin-session fixtures must have genuinely different source dimensions.");
         TestContext.WriteLine(
-            $"OPT-IN pin-session fixtures: {firstCopy}={firstImage.Width}x{firstImage.Height}; " +
+            $"Resident pin-session fixtures: {firstCopy}={firstImage.Width}x{firstImage.Height}; " +
             $"{secondCopy}={secondImage.Width}x{secondImage.Height}. Original bytes preserved.");
         return (firstCopy, secondCopy);
     }
@@ -47,7 +44,7 @@ public partial class PeekFilePreviewTests
         Process resident)
     {
         // The original method's move/pin/close/reopen-on-another-image assertion ran
-        // unchanged before this extension. No other baseline method is retired.
+        // unchanged before the resident same-file reopen and unpin observations.
         Assert.IsFalse(resident.HasExited, "The original resident captured before the baseline close must still be alive.");
         var residentStart = resident.StartTime;
         ObservePinSession(original, current, secondPath, pinned: true, "baseline different-file reopen", b => BoundsMatch(pinnedBounds, b));
