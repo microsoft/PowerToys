@@ -24,6 +24,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Peek.FilePreviewer\Peek.FilePreviewer.csproj" />
+    <ProjectReference Include="..\..\..\common\UITestAutomation\UITestAutomation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Peek.UITests\PeekCodeCue.cs" Link="Contracts\PeekCodeCue.cs" />
+    <EmbeddedResource Include="..\Peek.UITests\Baseline\PeekFilePreviewTests_TestSingleFilePreview_5_x64Win11.png" Link="Baseline\PeekFilePreviewTests_TestSingleFilePreview_5_x64Win11.png" />
   </ItemGroup>
 
 </Project>

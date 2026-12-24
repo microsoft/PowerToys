@@ -195,8 +195,8 @@ replaced by routing alone. All 18 required assertions remain in 16 manual scenar
 observation or any later pin/concurrency step.
 
 The default desktop suite has 13 methods/cases, down from 16, with every individual format
-visual baseline retained. The noninteractive suites contain 120 methods / 164 rows
-(Common 49/49, session/query/placement 19/24, previewers 52/91), up from 92/114.
+visual baseline retained. The noninteractive suites contain 128 methods / 176 rows
+(Common 49/49, session/query/placement 19/24, previewers 60/103), up from 92/114.
 `TestSwitchFilesWithArrowKeys` visits all six actual Shell items forward and retains the original
 first reverse transition (`8.png` → `7.zip`) for physical Left delivery. The remaining four reverse
 transitions are replaced by `FolderCyclePreservesOrderAndDeferredSelectionInBothDirections`
@@ -205,6 +205,32 @@ selection requests). Healthy-path navigation inputs decrease from 10 to 6; this 
 replacement does not remove a method. Lower tests do not establish actual Shell selection
 writes or keyboard delivery.
 An index-specific reverse-direction mutation in a removed permutation must fail the six-item row.
+
+`Peek.FilePreviewer.UnitTests.WebPreviewContentContractTests` exercises the actual shipped
+Monaco/Markdown helpers and `WebBrowserPreviewer.LoadPreviewAsync` with owned `.cpp`/`.md`
+files. Node.js (the repository's build prerequisite) executes the generated classic and module
+bootstrap scripts, substituting only the DOM/Monaco constructor boundary. Assert decoded UTF-8
+input, `cpp` language, theme/wrap/font/minimap/sticky-scroll options and actual asset URLs/files.
+Markdown assertions inspect the prepared heading, strong, bullet-list item order, escaped
+inline/fenced code, YAML removal and shipped styles. Actual-load rows also require the generated
+file URI, developer/context-menu modes and forwarded settings. A prepared URI is **not** DOM loaded:
+the previewer remains `Loading` until the real browser callback. These nonparallel tests redirect
+only their process's `USERPROFILE` to owned fixtures before product temp cleanup and restore it
+in `finally`; they do not initialize a window or alter user settings.
+Use tests/assets from the revision under verification and retain their TRX; unrelated-source
+results are not evidence for an installed build.
+
+The opt-in `/p:PeekRenderedNavigationCandidate=true` build adds
+`RenderedNavigationCandidate`, not a default-suite replacement. It observes one actual shipped
+code WebView during the existing folder journey, comparing unscaled content regions from the
+unchanged platform golden: text, line-number gutter and syntax colors have separate gates.
+`PeekCodeCueContractTests` lives in the noninteractive previewer suite and rejects blank content,
+missing line numbers and lost syntax colors while permitting unrelated frame/canvas changes.
+The same candidate inspects actual ZIP tree entries, counts and raw bytes at the existing ZIP
+visit. Retire the separate C++/Markdown/ZIP desktop methods only after that complete journey is
+proved on an approved live desktop and the reduced suite is rerun. Routing or the opt-in build
+alone does not authorize retirement; the thirteen default desktop methods remain required.
+PDF and HTML retain their independent manual rendering assertions.
 
 The first two smoke candidates are Explorer activation/selection/focus recovery and a rendered
 image; they are **not** substitutes for the remaining rendering, association, pin or shortcut
@@ -268,8 +294,8 @@ consolidated journey require approved-live-desktop proof before retirement; no s
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|
 | PEEK-IMAGE.behavior | Bitmap, sizing and title bar | Owned Peek HWND > preview > `ImagePreview`; title bar > `PinButton`, `LaunchAppButton`; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (PNG/QOI rows); routing only | Observe the source-sized 200×150 PNG and title controls before pinning in `PEEK-PIN-SWITCH`; no separate manual image launch. Retain JPEG, QOI and PNG `VisualAssert` witnesses. |
-| PEEK-TEXT.behavior | Code rendering | Owned Peek HWND > preview > `PreviewBrowser` > current WebView document; composed pixels | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.cs`); routing only | Retain C++ visual baseline; highlighting and line numbers require live renderer proof. |
-| PEEK-MARKDOWN.behavior | Formatted Markdown | Owned Peek HWND > preview > `PreviewBrowser` > rendered document | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.md`); not formatting | Retain Markdown visual baseline; heading, bold and bullets must render, not raw source. |
+| PEEK-TEXT.behavior | Code rendering | Owned Peek HWND > preview > `PreviewBrowser` > current WebView document; composed pixels | `WebPreviewContentContractTests.CppPreview_PassesPeekOptionsToShippedEditorBootstrap`, `CppPreview_PreservesUtf8AndMarkupAsEditorData`, `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` | Lower tests prove Peek's actual input/options/assets/mode, not Monaco tokenization. Retain the C++ visual baseline until the consolidated live code-content witness replaces it. |
+| PEEK-MARKDOWN.behavior | Formatted Markdown | Owned Peek HWND > preview > `PreviewBrowser` > rendered document | `WebPreviewContentContractTests.MarkdownPreview_UsesConfiguredPipelineAndWritesSemanticHtml`, `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` | Prove actual prepared H1/strong/list/code/styles and published non-developer HTML URI, not routing alone. Retain the legacy desktop case until the common rendered-WebView integration replacement is accepted; PDF/HTML are not covered by this contract. |
 | PEEK-PDF.behavior | PDF rendering | Owned Peek HWND > preview > WebView PDF document / toolbar | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.pdf`); not rendered page | Live marker text, page and toolbar; no current format-specific desktop method replaces this manual assertion. |
 | PEEK-HTML.behavior | HTML rendering | Owned Peek HWND > preview > `PreviewBrowser` > document heading | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.html`, `.htm`); not styled output | Live styled fixture heading, not raw markup. |
 | PEEK-ARCHIVE.behavior | Archive entries and totals | Owned Peek HWND > archive preview > entry tree and counts; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (ZIP); selection only | Retain ZIP visual witness; verify actual entries, directory/file counts and byte sizes. |
@@ -299,6 +325,7 @@ If the agent tried Shell COM + Ctrl+Space and got `GetForegroundWindow()=0` + `S
 
 Module quirks that mislead driving:
 - **Elevated Peek breaks WebView2 previews.** Launching `Peek.UI.exe` from an elevated shell → high-IL Peek → `PreviewWV2_Loaded` NRE + endless "Busy" for dev/md/PDF/HTML (image still works). Launch **non-elevated** (`Start-PtNonElevated`); NOT a product bug. See entry-path 1 warning.
+- **Stage the shared Monaco payload for partial builds.** Peek in `WinUI3Apps` resolves the shared `Assets\Monaco` directory in its parent. Build `tools\build\build.cmd -Path src\modules\previewpane\MonacoPreviewHandler -Platform x64 -Configuration Debug /restore` as well as Peek, and verify `index.html`, `monaco_languages.json`, `monaco.js` and `monaco.css` exist in the owned output. Test-directory assets alone do not establish a complete runnable app payload. Missing preparation assets and an installed COM fallback's failure are not proof that Peek's own WebView controller failed. Do not repair this with shared-profile deletion or global WebView environment changes.
 - **A direct JSON edit is not the shortcut-recorder path.** Use the shipped Settings UI and observe real binding behavior before restarting. Only a separately specified full-restart persistence case uses the shared [Restart-PtRunner contract](../guides/module-lifecycle.md#full-powertoys-restart); a restart cannot conceal a failed immediate binding update.
 - **PinButton spawns a `PopupHost` teaching-tip** (~192x63) that surfaces first in `list-windows`. Match by title suffix `- Peek`, or cache the Peek HWND before invoking PinButton.
 - **Win11 Notepad tabs/session-restore** muddy open-with-default tests: spawned Notepad restores prior tabs. Match `"<file> - Notepad"` explicitly.

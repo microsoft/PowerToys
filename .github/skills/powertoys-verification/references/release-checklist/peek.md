@@ -28,6 +28,11 @@
   `PEEK-CLI.behavior` in the first of the three `PEEK-CONCURRENT` launches. These are required
   observations in executions already needed, not optional/on-demand checks. Do not count an
   unavailable desktop as a pass.
+- The previewer suite also verifies actual generated C++/Markdown content, published URI/modes
+  and source-linked code-cue rejection controls. Use the matching product revision and archive
+  the TRX. These contracts are not routing-only evidence, but do not by themselves retire the
+  current live text/Markdown/archive observations; the consolidated rendered-navigation
+  replacement must first be proved end-to-end.
 
 ## Peek (16 items)
 
