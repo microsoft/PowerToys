@@ -448,6 +448,24 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Finding installed shells and terminal hosts…
+        /// </summary>
+        public static string finding_terminal_hosts {
+            get {
+                return ResourceManager.GetString("finding_terminal_hosts", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Add a custom launch template to use {0}.
+        /// </summary>
+        public static string terminal_template_hint {
+            get {
+                return ResourceManager.GetString("terminal_template_hint", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to WezTerm.
         /// </summary>
         public static string host_wezterm {

@@ -12,9 +12,43 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 {
     internal static readonly RunShell[] Inbox = [RunShell.CommandPrompt, RunShell.WindowsPowerShell];
 
-    // Probe known locations once when the provider loads. Never run a shell to discover it.
-    internal static RunShellCatalog Detect()
+    internal static readonly RunShellCatalog Initial = new(Inbox, new RunTerminal[] { default });
+
+    // These families already have persisted choice IDs. Other registrations use their package family.
+    private static readonly (string Family, TerminalHost Kind, string Alias)[] LegacyHosts =
+    [
+        ("Microsoft.WindowsTerminal_8wekyb3d8bbwe", TerminalHost.Terminal, "wt.exe"),
+        ("Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe", TerminalHost.TerminalPreview, "wt.exe"),
+        ("Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe", TerminalHost.TerminalCanary, "wt.exe"),
+        ("Microsoft.IntelligentTerminal_8wekyb3d8bbwe", TerminalHost.IntelligentTerminal, "wtai.exe"),
+    ];
+
+    private static readonly (string Alias, TerminalHost Kind)[] Launchers =
+    [
+        ("wt.exe", TerminalHost.Terminal),
+        ("wtai.exe", TerminalHost.IntelligentTerminal),
+        ("wezterm-gui.exe", TerminalHost.WezTerm),
+        ("wezterm.exe", TerminalHost.WezTerm),
+        ("alacritty.exe", TerminalHost.Alacritty),
+    ];
+
+    internal string[] NeedsTemplate { get; init; } = [];
+
+    internal static async Task<RunShellCatalog> DetectAsync(CancellationToken cancellationToken)
     {
+        TerminalRegistration[]? registered = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            registered = await TerminalRegistration.FindAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The Windows catalogs are optional. Keep executable discovery available on failure.
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var git = ReadRegistry(@"HKEY_CURRENT_USER\Software\GitForWindows", "InstallPath")
@@ -33,7 +67,12 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             local,
             git,
             !string.IsNullOrWhiteSpace(distro),
-            path => !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path));
+            path =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return !networkDrives.Contains(char.ToUpperInvariant(path[0])) && File.Exists(path);
+            },
+            registered);
     }
 
     internal static RunShellCatalog Detect(
@@ -42,7 +81,8 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         string local,
         string? git,
         bool hasDistribution,
-        Func<string, bool> exists)
+        Func<string, bool> exists,
+        IReadOnlyList<TerminalRegistration>? registered = null)
     {
         // Ignore relative and UNC entries. In particular, never probe the app's working directory.
         var directories = path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -80,23 +120,59 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
             hosts.Add(new RunTerminal(TerminalHost.ConsoleHost, consoleHost));
         }
 
-        // The global wt.exe alias may point to any installed channel. Package aliases pin the choice
-        // across updates without storing a versioned installation directory.
-        var stable = PackageAlias("Microsoft.WindowsTerminal_8wekyb3d8bbwe", "wt.exe");
-        var preview = PackageAlias("Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe", "wt.exe");
-        var canary = PackageAlias("Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe", "wt.exe");
-        if (stable is null && preview is null && canary is null)
+        var needsTemplate = new List<string>();
+        var hasWt = false;
+        if (registered is null)
         {
-            stable = Find("wt.exe", windowsApps);
+            foreach (var (family, kind, alias) in LegacyHosts)
+            {
+                if (PackageAlias(family, alias) is { } executable)
+                {
+                    hasWt |= alias == "wt.exe";
+                    hosts.Add(new RunTerminal(kind, executable));
+                }
+            }
+        }
+        else
+        {
+            foreach (var registration in registered)
+            {
+                AddRegisteredHost(registration);
+            }
         }
 
-        AddHost(TerminalHost.Terminal, stable);
-        AddHost(TerminalHost.TerminalPreview, preview);
-        AddHost(TerminalHost.TerminalCanary, canary);
-        AddHost(TerminalHost.IntelligentTerminal, PackageAlias("Microsoft.IntelligentTerminal_8wekyb3d8bbwe", "wtai.exe"));
+        // A shared wt.exe can redirect to any installed channel, so only use it as a fallback.
+        if (!hasWt)
+        {
+            AddHost(TerminalHost.Terminal, Find("wt.exe", windowsApps));
+        }
+
         AddHost(TerminalHost.WezTerm, Find("wezterm-gui.exe", Path.Combine(programs, "WezTerm")) ?? Find("wezterm.exe", Path.Combine(programs, "WezTerm")));
         AddHost(TerminalHost.Alacritty, Find("alacritty.exe", Path.Combine(programs, "Alacritty")));
-        return new RunShellCatalog(shells, hosts);
+        return new RunShellCatalog(shells, hosts) { NeedsTemplate = needsTemplate.ToArray() };
+
+        void AddRegisteredHost(TerminalRegistration registration)
+        {
+            var family = registration.FamilyName;
+            var legacy = LegacyHosts.FirstOrDefault(entry => string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase));
+
+            // Registration supplies a COM handoff ID. Only use command lines for recognized aliases.
+            foreach (var (alias, kind) in Launchers)
+            {
+                if ((legacy.Family is not null && alias != legacy.Alias) || PackageAlias(family, alias) is not { } executable)
+                {
+                    continue;
+                }
+
+                hasWt |= alias == "wt.exe";
+                hosts.Add(legacy.Family is null
+                    ? new RunTerminal(kind, executable, registration.DisplayName, PackageFamily: family)
+                    : new RunTerminal(legacy.Kind, executable));
+                return;
+            }
+
+            needsTemplate.Add(registration.DisplayName);
+        }
 
         string? PackageAlias(string family, string alias)
         {
@@ -119,7 +195,7 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
 
         void AddHost(TerminalHost kind, string? executable)
         {
-            if (executable is not null)
+            if (executable is not null && !hosts.Any(item => item.Kind == kind))
             {
                 hosts.Add(new RunTerminal(kind, executable));
             }

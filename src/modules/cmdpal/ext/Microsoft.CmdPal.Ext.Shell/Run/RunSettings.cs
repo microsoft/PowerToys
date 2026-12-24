@@ -69,15 +69,23 @@ internal enum TerminalHost
     Custom,
 }
 
-internal readonly record struct RunTerminal(TerminalHost Kind, string? Executable, string? CustomName = null, string[]? Arguments = null)
+internal readonly record struct RunTerminal(
+    TerminalHost Kind,
+    string? Executable,
+    string? DisplayName = null,
+    string[]? Arguments = null,
+    string? PackageFamily = null)
 {
-    internal string Id => CustomName is null ? Kind.ToString() : RunShell.CustomPrefix + CustomName;
+    internal const string PackagePrefix = "package:";
+
+    internal string Id => PackageFamily is not null ? PackagePrefix + PackageFamily :
+        Kind == TerminalHost.Custom ? RunShell.CustomPrefix + DisplayName : Kind.ToString();
 
     internal bool UsesTerminalArguments => Kind is TerminalHost.Terminal or TerminalHost.TerminalPreview or TerminalHost.TerminalCanary or TerminalHost.IntelligentTerminal;
 
-    internal string Name => Kind switch
+    internal string Name => DisplayName ?? Kind switch
     {
-        TerminalHost.Custom => CustomName ?? Resources.host_unavailable,
+        TerminalHost.Custom => Resources.host_unavailable,
         TerminalHost.ConsoleHost => Resources.host_console,
         TerminalHost.Terminal => Resources.host_terminal,
         TerminalHost.TerminalPreview => Resources.host_terminal_preview,

@@ -19,9 +19,9 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     private const string ExecutablePattern = """^[ \t]*(?i:"(?:[a-z]:\\|%[^%]+%\\)[^"\r\n]+\.exe"|(?:[a-z]:\\|%[^%]+%\\)[^\s"]+\.exe)""";
     private const string FlagsPattern = @"(?:[ \t]+(?!""?\{(?:command|args|shell)\}""?(?:\s|$))\S+)*[ \t]+";
 
+    private static readonly CompositeFormat TemplateHintFormat = CompositeFormat.Parse(Resources.terminal_template_hint);
     private static readonly CompositeFormat UnavailableFormat = CompositeFormat.Parse(Resources.unavailable_choice);
 
-    private readonly RunShellCatalog _installed;
     private readonly ChoiceSetSetting _shellCommandExecution;
     private readonly ChoiceSetSetting _terminalHost;
 
@@ -60,6 +60,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         @"\{shell\}\s+\{args\}\s*$",
         Resources.custom_host_error);
 
+    private RunShellCatalog _installed;
     private IReadOnlyList<RunShell> _shells = Array.Empty<RunShell>();
     private IReadOnlyList<RunTerminal> _hosts = Array.Empty<RunTerminal>();
 
@@ -83,7 +84,7 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
     internal SettingsManager(string filePath, RunShellCatalog? installed = null)
     {
         FilePath = filePath;
-        _installed = installed ?? RunShellCatalog.Detect();
+        _installed = installed ?? RunShellCatalog.Initial;
         _shellCommandExecution = new ChoiceSetSetting(
             Namespaced(nameof(ShellCommandExecution)),
             Resources.shell_command_execution,
@@ -155,8 +156,18 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
         return new RunSettings(shell, DefaultAction == ShellAction, LeaveShellOpen, host, choices);
     }
 
+    internal void UpdateCatalog(RunShellCatalog catalog)
+    {
+        _installed = catalog;
+        RefreshChoices();
+    }
+
     private void RefreshChoices()
     {
+        _customHosts.Description = _installed.NeedsTemplate.Length == 0
+            ? Resources.custom_hosts_description
+            : Resources.custom_hosts_description + " " + string.Format(System.Globalization.CultureInfo.CurrentCulture, TemplateHintFormat, string.Join(", ", _installed.NeedsTemplate));
+
         var shells = new List<RunShell>(_installed.Shells);
         var hosts = new List<RunTerminal>(_installed.Hosts);
         foreach (var (name, value) in _customShells.Value ?? [])
@@ -197,6 +208,11 @@ public class SettingsManager : JsonSettingsManager, ISettingsInterface
             if (selected.StartsWith(RunShell.CustomPrefix, StringComparison.Ordinal))
             {
                 hosts.Add(new RunTerminal(TerminalHost.Custom, null, selected[RunShell.CustomPrefix.Length..]));
+            }
+            else if (selected.StartsWith(RunTerminal.PackagePrefix, StringComparison.Ordinal))
+            {
+                var family = selected[RunTerminal.PackagePrefix.Length..];
+                hosts.Add(new RunTerminal(TerminalHost.Custom, null, family, PackageFamily: family));
             }
             else if (selected != nameof(TerminalHost.Custom) && Enum.IsDefined(typeof(TerminalHost), selected))
             {
