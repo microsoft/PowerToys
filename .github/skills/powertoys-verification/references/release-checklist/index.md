@@ -19,7 +19,7 @@ One file per module; a verification run loads only its module's file.
 | Image Resizer | 12 / 18 | `image-resizer.md` |
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
 | New+ | 9 / 9 | `new-plus.md` |
-| Peek | 16 / 18 (13 desktop cases) | `peek.md` |
+| Peek | 16 / 18 (5 desktop cases) | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
 | PowerRename | 2 / 4 (2 desktop checks; engine/settings in CI unit tests) | `power-rename.md` |
 | PowerToys Settings | 25 / 50 | `settings.md` |

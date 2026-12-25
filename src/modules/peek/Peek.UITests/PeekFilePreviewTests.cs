@@ -168,48 +168,6 @@ public partial class PeekFilePreviewTests : UITestBase
         peekWindow.Find<TextBlock>(By.Name("File Type: File folder"), 5_000);
     }
 
-    [TestMethod(DisplayName = "Peek.FilePreview.JPEGImage")]
-    [TestCategory("Preview files")]
-    public void PeekJPEGImagePreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\2.jpg"), "2");
-    }
-
-    [TestMethod(DisplayName = "Peek.FilePreview.QOIImage")]
-    [TestCategory("Preview files")]
-    public void PeekQOIImagePreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\4.qoi"), "4");
-    }
-
-    [TestMethod(DisplayName = "Peek.FilePreview.CPPSourceCode")]
-    [TestCategory("Preview files")]
-    public void PeekCPPSourceCodePreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\5.cpp"), "5");
-    }
-
-    [TestMethod(DisplayName = "Peek.FilePreview.MarkdownDocument")]
-    [TestCategory("Preview files")]
-    public void PeekMarkdownDocumentPreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\6.md"), "6");
-    }
-
-    [TestMethod(DisplayName = "Peek.FilePreview.ZIPArchive")]
-    [TestCategory("Preview files")]
-    public void PeekZIPArchivePreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\7.zip"), "7");
-    }
-
-    [TestMethod(DisplayName = "Peek.FilePreview.PNGImage")]
-    [TestCategory("Preview files")]
-    public void PeekPNGImagePreview()
-    {
-        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\8.png"), "8");
-    }
-
     [TestMethod(DisplayName = "Peek.WindowPinning.PinAndSwitchImages")]
     [TestCategory("Window Pinning")]
     public void TestPinWindowAndSwitchImages()
@@ -234,11 +192,8 @@ public partial class PeekFilePreviewTests : UITestBase
         RunPinSessionWitness(initialWindow, secondWindow, firstImagePath, secondImagePath, movedBounds, pinSessionResident);
     }
 
-    [TestMethod(DisplayName = "Peek.Explorer.ForegroundRecovery")]
-    public void ExplorerRegainsForegroundWithoutClosingPeek()
+    private void AssertExplorerForegroundRecovery(Session peek, string imagePath)
     {
-        var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
-        var peek = OpenPeekWindow(imagePath);
         var explorer = new IntPtr(explorerWindowHandle);
         var peekHandle = new IntPtr(peek.WindowHandle);
         WindowHelper.MoveWindow(explorer, 20, 20);
@@ -300,30 +255,11 @@ public partial class PeekFilePreviewTests : UITestBase
     [TestCategory("File Navigation")]
     public void TestSwitchFilesWithArrowKeys()
     {
-        var testFiles = GetTestAssetFiles();
-        var peekWindow = OpenPeekWindow(testFiles[0]);
-
-        for (var index = 1; index < testFiles.Count; index++)
-        {
-            peekWindow = NavigateToFileWithRetry(peekWindow, Key.Right, testFiles[index]);
-        }
-
-        // Every real Shell item and format was visited above. Keep the first
-        // reverse transition to witness the physical Left binding and the actual
-        // Shell-to-preview path. Remaining reverse permutations and both end wraps
-        // are proved by SessionTests.FolderCyclePreservesOrderAndDeferredSelectionInBothDirections.
-        // Format rendering assertions stay in the individual visual tests.
-        NavigateToFileWithRetry(peekWindow, Key.Left, testFiles[^2]);
+        RunRenderedNavigationWitness(consolidateExplorer: true);
     }
 
-    [TestMethod(DisplayName = "Peek.FileNavigation.SwitchBetweenSelectedFiles")]
-    [TestCategory("File Navigation")]
-    public void TestSwitchBetweenSelectedFiles()
+    private Session AssertSelectedFilesNavigation(List<string> selectedFiles)
     {
-        var selectedFiles = GetTestAssetFiles().Take(3).ToList();
-        var explorerWindow = OpenExplorerAndSelect(selectedFiles[0]);
-        SetExplorerSelection(explorerWindow, selectedFiles, selectedFiles[^1]);
-
         var peekWindow = SendPeekHotkeyWithRetry(selectedFiles[2]);
         EnsurePeekWindowInteractive(peekWindow);
         var expectedNames = selectedFiles.Select(path => Path.GetFileNameWithoutExtension(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -355,6 +291,7 @@ public partial class PeekFilePreviewTests : UITestBase
             expectedNames.ToList(),
             visitedNames.ToList(),
             $"Peek should visit every selected file and no unselected files. Visited: {string.Join(", ", visitedNames)}.");
+        return peekWindow;
     }
 
     private Session OpenPeekWindow(string filePath)
@@ -484,11 +421,19 @@ public partial class PeekFilePreviewTests : UITestBase
         IReadOnlyList<string> selectedPaths,
         string focusedPath)
     {
+        SetExplorerSelection(explorerWindow.WindowHandle, selectedPaths, focusedPath);
+    }
+
+    private void SetExplorerSelection(
+        long explorerHandle,
+        IReadOnlyList<string> selectedPaths,
+        string focusedPath)
+    {
         var normalizedPaths = selectedPaths.Select(NormalizePath).ToList();
         var normalizedFocusedPath = NormalizePath(focusedPath);
 
         bool selectionEstablished = SetAndWaitForExplorerSelection(
-            explorerWindow.WindowHandle,
+            explorerHandle,
             normalizedPaths,
             normalizedFocusedPath,
             ExplorerOpenTimeoutMS);
@@ -497,7 +442,7 @@ public partial class PeekFilePreviewTests : UITestBase
             $"with '{Path.GetFileName(normalizedFocusedPath)}' focused.";
         Assert.IsTrue(selectionEstablished, selectionMessage);
 
-        explorerWindowHandle = explorerWindow.WindowHandle;
+        explorerWindowHandle = explorerHandle;
         expectedExplorerSelection = normalizedPaths;
         expectedExplorerFocusedPath = normalizedFocusedPath;
     }

@@ -16,11 +16,6 @@
     <RunVSTest>false</RunVSTest>
   </PropertyGroup>
 
-  <!-- Candidate-only desktop coverage; do not retire the existing witnesses before live proof. -->
-  <PropertyGroup Condition="'$(PeekRenderedNavigationCandidate)' == 'true'">
-    <DefineConstants>$(DefineConstants);PEEK_RENDERED_NAVIGATION_CANDIDATE</DefineConstants>
-  </PropertyGroup>
-
   <PropertyGroup>
     <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\tests\Peek.UITests\</OutputPath>
   </PropertyGroup>

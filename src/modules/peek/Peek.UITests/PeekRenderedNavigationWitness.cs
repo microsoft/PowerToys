@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#if PEEK_RENDERED_NAVIGATION_CANDIDATE
 using System.Drawing;
 using System.Globalization;
 using System.IO.Compression;
@@ -13,20 +12,26 @@ namespace Peek.UITests;
 
 public partial class PeekFilePreviewTests
 {
-    [TestMethod(DisplayName = "Peek.Candidate.RenderedNavigation")]
-    [TestCategory("Rendered navigation candidate")]
-    public void RenderedNavigationCandidate()
+    private void RunRenderedNavigationWitness(bool consolidateExplorer = false)
     {
         // Keep the original folder-navigation entry and every physical transition.
         // C++/ZIP observations reuse visits already required; no extra activation/setup.
         var files = GetTestAssetFiles();
         var window = OpenPeekWindow(files[0]);
+        if (consolidateExplorer)
+        {
+            AssertImageContent(window, "2");
+        }
+
         var originalHandle = window.WindowHandle;
+        var originalExplorer = explorerWindowHandle;
         using var resident = System.Diagnostics.Process.GetProcessById(window.ProcessId);
         _ = resident.SafeHandle;
         for (var index = 1; index < files.Count; index++)
         {
             window = NavigateToFileWithRetry(window, Key.Right, files[index]);
+            EnsurePeekReady(window);
+            TestContext.WriteLine($"Preview ready: {Path.GetFileName(files[index])}; HWND={window.WindowHandle}, PID={window.ProcessId}.");
             Assert.AreEqual(originalHandle, window.WindowHandle, "Rendering must not replace the original navigation HWND.");
             Assert.AreEqual(resident.Id, window.ProcessId);
             Assert.IsFalse(resident.HasExited);
@@ -38,12 +43,63 @@ public partial class PeekFilePreviewTests
             {
                 AssertArchiveContent(window, files[index]);
             }
+            else if (consolidateExplorer && Path.GetFileName(files[index]) == "8.png")
+            {
+                AssertImageContent(window, "8");
+                AssertExplorerForegroundRecovery(window, files[index]);
+            }
+            else if (consolidateExplorer && Path.GetFileName(files[index]) == "4.qoi")
+            {
+                AssertImageContent(window, "4");
+            }
         }
 
         window = NavigateToFileWithRetry(window, Key.Left, files[^2]);
         Assert.AreEqual(originalHandle, window.WindowHandle);
         Assert.AreEqual(resident.Id, window.ProcessId);
         Assert.IsFalse(resident.HasExited);
+        if (consolidateExplorer)
+        {
+            Assert.IsTrue(WindowControl.TryCloseByApp(PeekProcessName, timeoutMS: 10_000), "Close only the owned Peek before the distinct multi-selection activation.");
+            var selectedFiles = files.Take(3).ToList();
+            SetExplorerSelection(explorerWindowHandle, selectedFiles, selectedFiles[^1]);
+            window = AssertSelectedFilesNavigation(selectedFiles);
+            Assert.AreEqual(originalExplorer, explorerWindowHandle, "The multi-selection phase must reuse the original Explorer.");
+            Assert.AreEqual(originalHandle, window.WindowHandle);
+            Assert.AreEqual(resident.Id, window.ProcessId);
+            Assert.IsFalse(resident.HasExited);
+            var selection = WaitHelper.WaitForStable(
+                () => ExplorerShell.TryGetSelection(new IntPtr(originalExplorer)),
+                sample => sample is not null && sample.SelectedPaths.SetEquals(selectedFiles) &&
+                    string.Equals(sample.FocusedPath, selectedFiles[^1], StringComparison.OrdinalIgnoreCase),
+                ExplorerOpenTimeoutMS,
+                ExplorerSelectionStableSamples);
+            Assert.IsTrue(selection.Succeeded, "Multi-selection arrows must not rewrite the owned Shell subset or focused file.");
+        }
+    }
+
+    private void AssertImageContent(Session window, string fixture)
+    {
+        var image = window.Find<Element>(By.AccessibilityId("ImagePreview"), 5_000);
+        AssertVisible(image);
+        AssertVisible(window.Find<Button>(By.AccessibilityId("PinButton")));
+        AssertVisible(window.Find<Button>(By.AccessibilityId("LaunchAppButton")));
+        var assembly = typeof(PeekFilePreviewTests).Assembly;
+        var resource = assembly.GetManifestResourceNames().Single(name =>
+            name.EndsWith($"PeekFilePreviewTests_TestSingleFilePreview_{fixture}_{EnvironmentConfig.Platform}.png", StringComparison.Ordinal));
+        using var stream = assembly.GetManifestResourceStream(resource);
+        using var expected = new Bitmap(stream!);
+
+        // Retain all original image-preview pixels; exclude only the title/frame.
+        // No scaling, rebaseline, dependency decoder assertions or title-only pass.
+        var region = new Rectangle(1, 49, expected.Width - 2, expected.Height - 50);
+        var path = Path.Combine(TestContext.TestResultsDirectory ?? Path.GetTempPath(), $"Peek-image-{fixture}.png");
+        window.ScreenshotVisibleWindow(path);
+        TestContext.AddResultFile(path);
+        using var actual = new Bitmap(path);
+        var score = VisualAssert.CalculateRegionSimilarity(expected, region, actual, region);
+        TestContext.WriteLine($"Image {fixture}: whole preview-body similarity={score:F2}%, region={region}.");
+        Assert.IsTrue(score >= 95, $"Actual image {fixture} preview-body pixels differ from the unchanged golden: {score:F2}%.");
     }
 
     private void AssertCodeContentRegion(Session window)
@@ -126,5 +182,3 @@ public partial class PeekFilePreviewTests
             $"Expected a visibly realized content element: '{element.Name}'.");
     }
 }
-
-#endif
