@@ -196,8 +196,11 @@ observation or any later pin/concurrency step.
 
 The default desktop suite has 5 methods/cases, down from 16. One real Explorer journey
 retains meaningful image/code/archive content and both folder/subset input scenarios.
-The noninteractive suites contain 130 methods / 182 rows
-(Common 49/49, session/query/placement 19/24, previewers 62/109), up from 92/114.
+The noninteractive module suites contain 124 methods / 170 rows
+(Common 49/49, session/query/placement 19/24, previewers 56/97), up from 92/114.
+The shared framework suite separately contains 127 methods / 234 rows, including
+the six Peek image/code comparator methods (12 rows). Comparator controls belong
+in that existing framework test graph, not the self-contained WinUI previewer graph.
 `TestSwitchFilesWithArrowKeys` visits all six actual Shell items forward and retains the original
 first reverse transition (`8.png` → `7.zip`) for physical Left delivery. The remaining four reverse
 transitions are replaced by `FolderCyclePreservesOrderAndDeferredSelectionInBothDirections`
@@ -225,7 +228,7 @@ results are not evidence for an installed build.
 `PeekRenderedNavigationWitness.cs`. It observes one actual shipped code WebView during the
 folder journey, comparing unscaled content regions from the unchanged platform golden:
 text, line-number gutter and syntax colors have separate gates.
-`PeekCodeCueContractTests` lives in the noninteractive previewer suite and rejects blank content,
+`PeekCodeCueContractTests` lives in the noninteractive shared framework suite and rejects blank content,
 missing line numbers and lost syntax colors while permitting unrelated frame/canvas changes.
 The journey also compares every JPEG/QOI/PNG preview-body pixel against the unchanged golden
 without scaling, excluding only native frame/title pixels; image and title-bar controls must be
@@ -278,7 +281,7 @@ the real Explorer activation in the consolidated journey.
 | `TestUnpinWindowAndSwitchFiles` | Cold combined witness's second phase: original PNG/JPEG, +200/+100 move, real Pin/Unpin, actual process replacement, and both original size/center assertions. Its first phase retains the original same-file cold reopen assertion at +250/+125. |
 | `TestOpenWithDefaultProgramByEnter` (button case renamed) | `TestOpenWithDefaultProgramByButtonAndEnter`: actual button Invoke then button Focus/physical Enter, two distinct byte-identical ZIP fixtures, independent exact associated-document title and Shell-path observations, a fresh Peek process for Enter, and the same original Runner/source Explorer HWND throughout. |
 | `PeekCPPSourceCodePreview` | Existing C++ visit: actual shipped `PreviewBrowser`, unchanged-golden code text/gutter/syntax pixels and original HWND/PID. Real preprocessing/options/assets/load-mode contracts are proved by `WebPreviewContentContractTests`. |
-| `PeekMarkdownDocumentPreview` | `WebPreviewContentContractTests` proves actual prepared heading/strong/list/code/styles and actual published Markdown URI/non-developer mode; the common shipped WebView integration remains live at C++. This is not routing-only substitution or a PDF/HTML rendering claim. |
+| `PeekMarkdownDocumentPreview` | `WebPreviewContentContractTests` proves actual prepared heading/strong/list/code/styles and actual published Markdown URI/non-developer mode. The same journey's Markdown visit also requires the fixture's exact visible rendered heading under `PreviewBrowser`, not only Loaded/container readiness; the representative code/syntax WebView witness remains at C++. This is not routing-only substitution or a PDF/HTML rendering claim. |
 | `PeekZIPArchivePreview` | Existing ZIP visit: exact visible root/four entries/raw sizes, directory/file counts and archive/extracted bytes; no independent launch or whole-window geometry assertion. |
 | `PeekJPEGImagePreview`, `PeekQOIImagePreview`, `PeekPNGImagePreview` | Existing respective visits: all original preview-body golden pixels, unscaled, plus visible image/Pin/Open-with controls. `PeekImageCueContractTests` rejects missing images and permits only unasserted title/canvas changes. |
 | `ExplorerRegainsForegroundWithoutClosingPeek` | Actual PNG visit: same owned Explorer caption click, four stable selected/focused PNG samples without repair and untouched original Peek HWND. |

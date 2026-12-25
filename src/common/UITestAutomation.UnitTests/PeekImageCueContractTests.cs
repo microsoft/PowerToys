@@ -8,7 +8,7 @@ using System.Linq;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace Peek.FilePreviewer.UnitTests;
+namespace Microsoft.PowerToys.UITestAutomation.UnitTests;
 
 [TestClass]
 public sealed class PeekImageCueContractTests

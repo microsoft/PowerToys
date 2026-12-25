@@ -39,6 +39,10 @@ public partial class PeekFilePreviewTests
             {
                 AssertCodeContentRegion(window);
             }
+            else if (Path.GetExtension(files[index]).Equals(".md", StringComparison.OrdinalIgnoreCase))
+            {
+                AssertMarkdownContent(window);
+            }
             else if (Path.GetExtension(files[index]).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 AssertArchiveContent(window, files[index]);
@@ -84,6 +88,12 @@ public partial class PeekFilePreviewTests
         AssertVisible(image);
         AssertVisible(window.Find<Button>(By.AccessibilityId("PinButton")));
         AssertVisible(window.Find<Button>(By.AccessibilityId("LaunchAppButton")));
+        if (!EnvironmentConfig.IsInPipeline)
+        {
+            TestContext.WriteLine("Image pixel comparison requires the configured visual platform; nonvisual content/control checks remain enabled.");
+            return;
+        }
+
         var assembly = typeof(PeekFilePreviewTests).Assembly;
         var resource = assembly.GetManifestResourceNames().Single(name =>
             name.EndsWith($"PeekFilePreviewTests_TestSingleFilePreview_{fixture}_{EnvironmentConfig.Platform}.png", StringComparison.Ordinal));
@@ -110,6 +120,12 @@ public partial class PeekFilePreviewTests
         const int CueWidth = 420;
         const int CueHeight = 128;
         Assert.IsTrue(browser.Width >= CueWidth && browser.Height >= CueHeight, "The visible WebView must fit the unscaled code cue.");
+        if (!EnvironmentConfig.IsInPipeline)
+        {
+            TestContext.WriteLine("Code pixel comparison requires the configured visual platform; actual shipped browser/visibility checks remain enabled.");
+            return;
+        }
+
         var assembly = typeof(PeekFilePreviewTests).Assembly;
         var resource = assembly.GetManifestResourceNames().Single(name =>
             name.EndsWith($"PeekFilePreviewTests_TestSingleFilePreview_5_{EnvironmentConfig.Platform}.png", StringComparison.Ordinal));
@@ -144,6 +160,18 @@ public partial class PeekFilePreviewTests
         while (DateTime.UtcNow < deadline);
         TestContext.AddResultFile(path);
         Assert.Fail($"Code text/syntax/line-number content did not match the unchanged golden crop: {similarity:F2}%.");
+    }
+
+    private static void AssertMarkdownContent(Session window)
+    {
+        // A prepared URI/Loaded callback can still display an empty document.
+        // Require the fixture's real visible rendered heading, not a container or title.
+        var browser = window.Find<Element>(By.AccessibilityId("PreviewBrowser"), 5_000);
+        AssertVisible(browser);
+        const string Heading = "简单的 C++ 示例";
+        var heading = browser.Find<Element>(By.Name(Heading), 10_000);
+        Assert.AreEqual(Heading, heading.Name, "The rendered heading must not be raw Markdown or an unrelated document.");
+        AssertVisible(heading);
     }
 
     private static void AssertArchiveContent(Session window, string archivePath)
