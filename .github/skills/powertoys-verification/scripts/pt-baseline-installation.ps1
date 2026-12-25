@@ -1039,8 +1039,11 @@ function Step-PtReleaseComparisonTarget {
                 $session.TargetInstalledBySession = $true
             }
         }
-        elseif (-not ($session.PSObject.Properties['TargetInstalledBySession'] -and [bool]$session.TargetInstalledBySession)) {
-            Assert-PtBaselineBinaryProvenance -Installation $current -Role 'target' -ExpectedSelection $session.Plan.Target -ExpectedRunnerSha256 $TargetRunnerSha256 -RequireSha256
+        else {
+            $savedTargetSha = if ($session.PSObject.Properties['TargetRuntime'] -and $session.TargetRuntime -and $session.TargetRuntime.Binary -and $session.TargetRuntime.Binary.Sha256) {
+                [string]$session.TargetRuntime.Binary.Sha256
+            } else { $TargetRunnerSha256 }
+            Assert-PtBaselineBinaryProvenance -Installation $current -Role 'target' -ExpectedSelection $session.Plan.Target -ExpectedRunnerSha256 $savedTargetSha -RequireSha256
         }
         $installed = Get-PtBaselineInstallation
         if (-not (Test-PtBaselineInstallationMatch $installed $session.Plan.Target)) { throw 'Actual installation does not match the selected target.' }
@@ -1094,7 +1097,8 @@ function Complete-PtReleaseComparison {
         }
 
         $keepTarget = ($session.Plan.PostRunAction -eq 'KeepTarget') -and $session.TargetReady -and $session.TargetCompleted
-        $targetInstalled = $session.TargetReady -or ($session.PSObject.Properties['TargetInstalledBySession'] -and [bool]$session.TargetInstalledBySession)
+        $targetInstallReceipt = ($null -ne $session.Installer -and $session.Installer.Completed -and $session.Installer.Operation -eq 'Install' -and $session.TargetInstaller -and $session.Installer.Path -ieq $session.TargetInstaller.Path)
+        $targetInstalled = $session.TargetReady -or $targetInstallReceipt -or ($session.PSObject.Properties['TargetInstalledBySession'] -and [bool]$session.TargetInstalledBySession)
         if (-not $keepTarget -and $session.Plan.PostRunAction -eq 'KeepTarget' -and $targetInstalled -and -not $session.CredentialPreservationAuthorized) {
             # If this session installed the validated target and it remains installed, do not attempt a rollback uninstall
             # that would be blocked by unpreserved PasswordVault credentials; retain target and still restore user state.
