@@ -33,6 +33,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 {
     private static readonly Tag HistoryTag = new() { Icon = Icons.HistoryIcon };
     private readonly Lock _historyLock = new();
+    private readonly Lock _listingLock = new();
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService? _telemetryService;
     private readonly Func<string, string[]> _getSuggestionsForPath;
@@ -41,6 +42,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     private int _historyVersion;
     private int _loadedHistoryVersion = -1;
 
+    private PendingDirectoryListing? _pendingListing;
     private Dictionary<string, RunExeItem> _currentPathItems = [];
     private bool _currentPathUsesTilde;
     private SearchResults _results = new(string.Empty, null, []);
@@ -74,8 +76,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
     protected async override Task BuildListItemsForSearchAsync(string newSearch, CancellationToken cancellationToken)
     {
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-
         // Check for cancellation at the start
         if (cancellationToken.IsCancellationRequested)
         {
@@ -108,6 +108,9 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
+        var directoryPath = GetDirectoryPath(correctedSearchText);
+        CancelListingUnlessCurrent(directoryPath);
+
         // GetItems can run before parsing completes, including on the first visit via a command link.
         var results = new SearchResults(newSearch, null, []);
         Volatile.Write(ref _results, results);
@@ -116,55 +119,67 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        var couldResolvePath = false;
-        var isFile = false;
-        var canBrowse = false;
-        ParseCommandlineResult? parseResult = null;
-        int hr;
+        var firstUpdate = Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        var publishedHistory = false;
+        RunCommandLineItem? command = null;
 
-        // Both operations share one deadline. Only the awaiting search can
-        // publish a result, even if a synchronous operation finishes late.
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(200));
-        var token = deadline.Token;
-        try
+        void SetResults(string? filePath, List<ListItem> suggestions)
         {
-            var parsed = await Task.Run(() => _historyService.ParseCommandline(expanded, string.Empty), token).WaitAsync(token);
-            parseResult = parsed;
-            if (parsed.Success && parsed.IsUri)
+            // Resolution supplies the icon and context menu. Run always executes the original input.
+            var target = string.IsNullOrEmpty(filePath) ? correctedSearchText : filePath;
+            if (command?.FullPath != target)
             {
-                canBrowse = correctedSearchText.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
-                            correctedSearchText.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
-            }
-            else if (parsed.Success)
-            {
-                isFile = await Task.Run(() => File.Exists(parsed.FilePath), token).WaitAsync(token);
-
-                // Only trust the argument split for a resolved file. A folder name can also contain spaces.
-                canBrowse = !isFile || string.IsNullOrEmpty(parsed.Arguments);
+                command = new RunCommandLineItem(target, newSearch, RunCommand, _telemetryService);
             }
 
-            couldResolvePath = true;
-            hr = parsed.Result;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            hr = RunDialogHelpers.E_WAITTIMEOUT;
-        }
-        catch (Exception)
-        {
-            hr = HRESULT.E_UNEXPECTED;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // Only replace this search's results, even if a newer query arrives after the cancellation check.
+            var next = new SearchResults(newSearch, command, suggestions, publishedHistory);
+            Interlocked.CompareExchange(ref _results, next, results);
+            results = next;
         }
 
+        async Task PublishIfSlowAsync(Task operation, string? filePath)
+        {
+            if (publishedHistory || operation.IsCompleted)
+            {
+                return;
+            }
+
+            // Give fast searches a single update. Parsing and listing share the first-update budget.
+            await Task.WhenAny(operation, firstUpdate);
+            if (operation.IsCompleted || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var cached = FilterCachedDirectory(correctedSearchText, directoryPath, withLeadingTilde, cacheOnly: true);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                // Give history the same precedence before and after the folder finishes loading.
+                publishedHistory = true;
+                SetResults(filePath, cached);
+                RaiseItemsChanged();
+            }
+        }
+
+        var timer = Stopwatch.StartNew();
+        var resolution = ResolvePathAsync(_historyService, expanded, cancellationToken);
+        var resolutionOrTimeout = Task.WhenAny(resolution, Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken));
+        await PublishIfSlowAsync(resolution, null);
+        var timedOut = await resolutionOrTimeout != resolution;
         if (cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
+        var (parseResult, isFile) = timedOut ? default : await resolution;
+        var couldResolvePath = parseResult.HasValue;
+        var hr = timedOut ? RunDialogHelpers.E_WAITTIMEOUT : parseResult?.Result ?? (int)HRESULT.E_UNEXPECTED;
         var pathResolutionTime = timer.ElapsedMilliseconds;
         _telemetryService?.LogEvent("BuildListItems_PathResolution", new PropertySet()
         {
@@ -180,63 +195,78 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        // Resolution supplies the icon and context menu. Run always executes the original input.
-        var filePath = parseResult?.FilePath;
-        var command = new RunCommandLineItem(
-            string.IsNullOrEmpty(filePath) ? correctedSearchText : filePath,
-            newSearch,
-            RunCommand,
-            _telemetryService);
-
-        void SetResults(List<ListItem> suggestions, bool preserveHistory = false)
+        if (timedOut)
         {
-            // Only replace this search's results, even if a newer query arrives after the cancellation check.
-            var next = new SearchResults(newSearch, command, suggestions, preserveHistory);
-            Interlocked.CompareExchange(ref _results, next, results);
-            results = next;
+            // A timeout records latency. A folder can still produce suggestions for the active search.
+            if (directoryPath is null)
+            {
+                SetResults(null, []);
+                return;
+            }
+
+            try
+            {
+                (parseResult, isFile) = await resolution.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
         }
 
-        var timedOut = hr == RunDialogHelpers.E_WAITTIMEOUT;
-        if (!timedOut && !canBrowse)
+        if (cancellationToken.IsCancellationRequested)
         {
-            SetResults([]);
+            return;
+        }
+
+        var filePath = parseResult?.FilePath;
+        if (parseResult is not { Success: true } parsed ||
+            (parsed.IsUri && !correctedSearchText.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) &&
+                             !correctedSearchText.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) ||
+            (isFile && !string.IsNullOrEmpty(parsed.Arguments)))
+        {
+            SetResults(filePath, []);
             return;
         }
 
         // A resolved file can still be a prefix of a cached suggestion, e.g. "notepad.exe"
-        // for "notepad". Never delay the Run command to enumerate its parent folder.
-        var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cacheOnly: timedOut || isFile, cancellationToken);
-        var publishedHistory = false;
-        if (!listing.IsCompleted)
-        {
-            // A slow share can block the shared Shell worker. Give fast listings time
-            // to finish in a single update, then show the command and history first.
-            await Task.WhenAny(listing, Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken));
-            if (!listing.IsCompleted && !cancellationToken.IsCancellationRequested)
-            {
-                SetResults([]);
-                if (!cancellationToken.IsCancellationRequested)
-                {
-                    publishedHistory = true;
-                    RaiseItemsChanged();
-                }
-            }
-        }
-
+        // for "notepad". Never enumerate its parent folder just to run the file.
+        var listing = CreatePathItemsAsync(correctedSearchText, directoryPath, withLeadingTilde, cacheOnly: isFile, cancellationToken);
+        await PublishIfSlowAsync(listing, filePath);
         var suggestions = await listing;
         if (cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
-        SetResults(suggestions, preserveHistory: publishedHistory);
+        SetResults(filePath, suggestions);
     }
 
-    private async Task<List<ListItem>> CreatePathItemsAsync(
-        string searchText,
-        bool withLeadingTilde,
-        bool cacheOnly,
+    private static Task<(ParseCommandlineResult? Result, bool IsFile)> ResolvePathAsync(
+        IRunHistoryService historyService,
+        string expanded,
         CancellationToken cancellationToken)
+    {
+        // Keep synchronous work independent of the page. A canceled search can stop
+        // waiting even when the Shell is still resolving a path.
+        return Task.Run<(ParseCommandlineResult?, bool)>(
+            () =>
+            {
+                try
+                {
+                    var parsed = historyService.ParseCommandline(expanded, string.Empty);
+                    var isFile = parsed.Success && !parsed.IsUri && !cancellationToken.IsCancellationRequested && File.Exists(parsed.FilePath);
+                    return (parsed, isFile);
+                }
+                catch (Exception)
+                {
+                    return default;
+                }
+            },
+            cancellationToken);
+    }
+
+    private static string? GetDirectoryPath(string searchText)
     {
         // AutoComplete expands the part of the input up to the last slash.
         var lastSlash = searchText.LastIndexOfAny(['\\', '/']);
@@ -244,7 +274,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         // RunDlg does not enumerate a directory for a bare drive like "C:".
         if (lastSlash < 0)
         {
-            return [];
+            return null;
         }
 
         var directoryPath = searchText[..lastSlash];
@@ -253,7 +283,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         // Expanding the network root would block the shared Shell worker.
         if (directoryPath.Length > 0 && !directoryPath.AsSpan().ContainsAnyExcept('\\', '/'))
         {
-            return [];
+            return null;
         }
 
         // AutoComplete appends child names directly to the directory path.
@@ -263,24 +293,44 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             directoryPath += Path.DirectorySeparatorChar;
         }
 
+        return directoryPath;
+    }
+
+    private async Task<List<ListItem>> CreatePathItemsAsync(
+        string searchText,
+        string? directoryPath,
+        bool withLeadingTilde,
+        bool cacheOnly,
+        CancellationToken cancellationToken)
+    {
+        if (directoryPath is null)
+        {
+            return [];
+        }
+
         var sameDirectory = _currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase);
-        if (cacheOnly && !sameDirectory)
+
+        if (cancellationToken.IsCancellationRequested)
         {
             return [];
         }
 
-        var pathTelemetry = cacheOnly ? null : _telemetryService;
+        if (!sameDirectory && !await ChangeDirectory(directoryPath, withLeadingTilde, cacheOnly, cancellationToken))
+        {
+            return [];
+        }
+
         if (cancellationToken.IsCancellationRequested)
         {
             return [];
         }
 
-        if (!sameDirectory && !await ChangeDirectory(directoryPath, withLeadingTilde, cancellationToken))
-        {
-            return [];
-        }
+        return FilterCachedDirectory(searchText, directoryPath, withLeadingTilde, cacheOnly);
+    }
 
-        if (cancellationToken.IsCancellationRequested)
+    private List<ListItem> FilterCachedDirectory(string searchText, string? directoryPath, bool withLeadingTilde, bool cacheOnly)
+    {
+        if (directoryPath is null || !_currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase))
         {
             return [];
         }
@@ -298,7 +348,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             searchText,
             directoryPath,
             _currentPathItems.AsReadOnly(),
-            pathTelemetry,
+            cacheOnly ? null : _telemetryService,
             cacheOnly);
     }
 
@@ -370,76 +420,83 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         return haystack.StartsWith(needle, StringComparison.InvariantCultureIgnoreCase);
     }
 
-    /// <summary>
-    /// Change the current directory that we are browsing to the specified
-    /// directory. This will rebuild the cache of items in _currentPathItems,
-    /// and set it to all the ListItems corresponding to the files in that path.
-    /// It will also update _currentSubdir to the new path.
-    ///
-    /// Returns true when the listing is cached, including an empty result.
-    /// Returns false if the search is canceled or the listing provider throws.
-    /// </summary>
-    private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, CancellationToken cancellationToken)
+    protected override void Dispose(bool disposing)
     {
-        var newPathItems = await BuildItemsForDirectory(
-            directoryPath,
-            withLeadingTilde,
-            _getSuggestionsForPath,
-            _telemetryService,
-            cancellationToken);
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            CancelListingUnlessCurrent(null);
+        }
+    }
 
-        if (newPathItems is null)
+    private void CancelListingUnlessCurrent(string? directoryPath)
+    {
+        lock (_listingLock)
+        {
+            if (_pendingListing is not null && !_pendingListing.DirectoryPath.Equals(directoryPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _pendingListing.Dispose();
+                _pendingListing = null;
+            }
+        }
+    }
+
+    private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, bool cacheOnly, CancellationToken cancellationToken)
+    {
+        PendingDirectoryListing listing;
+        lock (_listingLock)
+        {
+            if (cancellationToken.IsCancellationRequested || (cacheOnly && _pendingListing is null))
+            {
+                return false;
+            }
+
+            // The folder owns the Shell call. Each keystroke cancels only its own wait.
+            listing = _pendingListing ??= new PendingDirectoryListing(directoryPath, _getSuggestionsForPath);
+        }
+
+        string[]? files;
+        try
+        {
+            files = await listing.Files.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return false;
         }
 
-        // Final cancellation check before updating results
         if (cancellationToken.IsCancellationRequested)
         {
             return false;
         }
 
-        _currentSubdir = directoryPath;
-        _currentPathUsesTilde = withLeadingTilde;
-        _currentPathItems = newPathItems;
-
-        return true;
-    }
-
-    /// <summary>
-    /// Returns null on cancellation or if the listing provider throws.
-    /// GetSuggestionsForPath returns an empty listing for Shell expansion errors, which is cached.
-    /// </summary>
-    internal static async Task<Dictionary<string, RunExeItem>?> BuildItemsForDirectory(
-        string directoryPath,
-        bool withLeadingTilde,
-        Func<string, string[]> getSuggestionsForPath,
-        ITelemetryService? telemetryService,
-        CancellationToken cancellationToken)
-    {
-        string[]? files;
-        try
+        var items = files is null ? null : CreateDirectoryItems(files, withLeadingTilde, _telemetryService);
+        lock (_listingLock)
         {
-            // The Shell autocomplete API requires an OLE-initialized STA thread.
-            files = await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
-        }
-        catch (Exception)
-        {
-            // A Shell provider failure must not prevent the user from running the command.
-            return null;
+            // A newer query can take over while the items are being constructed.
+            if (cancellationToken.IsCancellationRequested || listing != _pendingListing)
+            {
+                return false;
+            }
+
+            _pendingListing = null;
+            listing.Dispose();
+            if (files is null || items is null)
+            {
+                return false;
+            }
+
+            _currentSubdir = directoryPath;
+            _currentPathUsesTilde = withLeadingTilde;
+            _currentPathItems = items;
         }
 
-        if (files is null || cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-
-        telemetryService?.LogEvent("BuildItemsForDirectory", new PropertySet()
+        _telemetryService?.LogEvent("BuildItemsForDirectory", new PropertySet()
         {
             { "fileCount", files.Length },
         });
 
-        return CreateDirectoryItems(files, withLeadingTilde, telemetryService);
+        return true;
     }
 
     private static Dictionary<string, RunExeItem> CreateDirectoryItems(string[] files, bool withLeadingTilde, ITelemetryService? telemetryService)
@@ -660,4 +717,39 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     }
 
     private sealed record SearchResults(string Query, ListItem? Command, List<ListItem> Suggestions, bool PreserveHistory = false);
+
+    private sealed partial class PendingDirectoryListing : IDisposable
+    {
+        private readonly CancellationTokenSource _cancellation = new();
+
+        public string DirectoryPath { get; }
+
+        public Task<string[]?> Files { get; }
+
+        public PendingDirectoryListing(string directoryPath, Func<string, string[]> getSuggestionsForPath)
+        {
+            DirectoryPath = directoryPath;
+            Files = GetFilesAsync(directoryPath, getSuggestionsForPath, _cancellation.Token);
+        }
+
+        public void Dispose()
+        {
+            _cancellation.Cancel();
+            _cancellation.Dispose();
+        }
+
+        private static async Task<string[]?> GetFilesAsync(string directoryPath, Func<string, string[]> getSuggestionsForPath, CancellationToken cancellationToken)
+        {
+            try
+            {
+                // The Shell autocomplete API requires an OLE-initialized STA thread.
+                return await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
+            }
+            catch (Exception)
+            {
+                // A failed listing can be retried. A successful empty listing is cached.
+                return null;
+            }
+        }
+    }
 }

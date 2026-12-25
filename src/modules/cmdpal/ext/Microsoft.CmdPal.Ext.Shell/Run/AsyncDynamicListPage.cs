@@ -23,6 +23,7 @@ namespace Microsoft.CmdPal.Ext.Run;
 public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposable
 {
     private CancellationTokenSource? _cancellationTokenSource;
+    private bool _disposed;
 
     internal Task CurrentSearchTask { get; private set; } = Task.CompletedTask;
 
@@ -38,6 +39,11 @@ public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposabl
 
     protected void DoUpdateSearchText(string newSearch)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         // Cancel any ongoing search
         _cancellationTokenSource?.Cancel();
         _cancellationTokenSource?.Dispose();
@@ -96,8 +102,17 @@ public abstract partial class AsyncDynamicListPage : DynamicListPage, IDisposabl
 
     public void Dispose()
     {
+        Dispose(true);
         GC.SuppressFinalize(this);
-        _cancellationTokenSource?.Cancel();
-        _cancellationTokenSource?.Dispose();
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing && !_disposed)
+        {
+            _disposed = true;
+            _cancellationTokenSource?.Cancel();
+            _cancellationTokenSource?.Dispose();
+        }
     }
 }
