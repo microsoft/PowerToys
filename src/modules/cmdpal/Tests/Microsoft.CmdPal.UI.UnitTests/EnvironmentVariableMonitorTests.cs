@@ -1,0 +1,267 @@
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using CommunityToolkit.Mvvm.Messaging;
+using Microsoft.CmdPal.Common.Messages;
+using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Microsoft.CmdPal.UI.UnitTests;
+
+[TestClass]
+public sealed class EnvironmentVariableMonitorTests
+{
+    private readonly Dictionary<string, string> _process = Snapshot();
+    private readonly WeakReferenceMessenger _messenger = new();
+    private readonly List<string> _observedPaths = [];
+
+    public EnvironmentVariableMonitorTests()
+    {
+        _messenger.Register<PathEnvironmentVariableChangedMessage>(this, (_, _) => _observedPaths.Add(_process["Path"]));
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void RegistryReaderIsDefaultAndNativeReaderIsOptIn()
+    {
+        Func<Dictionary<string, string>> registry = RegistryEnvironment.Read;
+        Func<Dictionary<string, string>> native = NativeEnvironmentBlock.Read;
+
+        Assert.AreEqual(registry, EnvironmentVariableMonitor.SelectReader());
+        const string switchName = "Microsoft.CmdPal.UseCreateEnvironmentBlock";
+        try
+        {
+            AppContext.SetSwitch(switchName, true);
+            Assert.AreEqual(native, EnvironmentVariableMonitor.SelectReader());
+        }
+        finally
+        {
+            AppContext.SetSwitch(switchName, false);
+        }
+
+        foreach (var read in new[] { registry, native })
+        {
+            var variables = read();
+            Assert.AreEqual(Environment.GetFolderPath(Environment.SpecialFolder.Windows), variables["systemroot"], ignoreCase: true);
+            Assert.IsFalse(string.IsNullOrEmpty(variables["USERPROFILE"]));
+            Assert.IsFalse(string.IsNullOrEmpty(variables["PATH"]));
+        }
+    }
+
+    [TestMethod]
+    public async Task EnvironmentBroadcastAppliesChangesAndPreservesOverrides()
+    {
+        var before = Snapshot();
+        before["Remove"] = "previous";
+        before["Override"] = "persisted";
+        _process["Remove"] = "previous";
+        _process["Override"] = "local";
+        _process["OnlyHere"] = "keep";
+        var after = Snapshot("new");
+        after["Added"] = " value=with=equals ";
+        after["Override"] = "updated";
+        after["MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY"] = "do not inherit";
+        var snapshots = new Queue<Dictionary<string, string>>([before, after, after]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await Notify(monitor);
+        await Notify(monitor, "environment");
+
+        Assert.AreEqual("new", _process["PATH"]);
+        Assert.AreEqual(" value=with=equals ", _process["Added"]);
+        Assert.IsFalse(_process.ContainsKey("remove"));
+        Assert.AreEqual("local", _process["Override"]);
+        Assert.AreEqual("keep", _process["OnlyHere"]);
+        Assert.IsFalse(_process.ContainsKey("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY"));
+        Assert.HasCount(1, _observedPaths);
+        Assert.AreEqual("new", _observedPaths[0]);
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task ShellLaunchedChildInheritsRefreshedVariable()
+    {
+        var name = $"CMDPAL_ENV_TEST_{Guid.NewGuid():N}";
+        var after = Snapshot();
+        after[name] = "fresh";
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), after, Snapshot()]);
+        var monitor = new EnvironmentVariableMonitor(
+            snapshots.Dequeue,
+            Environment.GetEnvironmentVariable,
+            Environment.SetEnvironmentVariable,
+            _messenger);
+
+        try
+        {
+            await Notify(monitor);
+            using var child = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Arguments = $"/d /c if \"%{name}%\"==\"fresh\" (exit /b 0) else (exit /b 1)",
+            });
+
+            Assert.IsNotNull(child);
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.AreEqual(0, child.ExitCode);
+
+            await Notify(monitor);
+            Assert.IsNull(Environment.GetEnvironmentVariable(name));
+            Assert.IsEmpty(_observedPaths);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
+    [TestMethod]
+    public async Task ProcessPathOverrideIsPreservedWithoutSendingANotification()
+    {
+        _process["Path"] = "local";
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), Snapshot("updated")]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await Notify(monitor);
+
+        Assert.AreEqual("local", _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+    }
+
+    [TestMethod]
+    public async Task UnrelatedOrNullSettingDoesNotRefresh()
+    {
+        var reads = 0;
+        var monitor = CreateMonitor(() => Snapshot((++reads).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        await Notify(monitor, "ImmersiveColorSet");
+        await monitor.OnSettingChangeAsync(0);
+        await Notify(monitor);
+
+        // Startup and the final Environment broadcast only.
+        Assert.AreEqual(2, reads);
+        Assert.IsEmpty(_observedPaths);
+    }
+
+    [TestMethod]
+    public async Task FailedAndIncompleteReadsPreserveLastGoodSnapshot()
+    {
+        var reads = 0;
+        var monitor = CreateMonitor(() => ++reads switch
+        {
+            1 => Snapshot(),
+            2 => throw new IOException("Unable to read environment"),
+            3 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            _ => Snapshot("recovered"),
+        });
+
+        await Notify(monitor);
+        await Notify(monitor);
+        Assert.AreEqual("old", _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual("recovered", _process["Path"]);
+        Assert.HasCount(1, _observedPaths);
+        Assert.AreEqual("recovered", _observedPaths[0]);
+    }
+
+    [TestMethod]
+    public async Task FailedWriteIsRetriedWithoutAnnouncingAPathChange()
+    {
+        var attempts = 0;
+        var reads = 0;
+        var monitor = CreateMonitor(
+            () => ++reads == 1 ? Snapshot() : Snapshot("new"),
+            (key, value) =>
+            {
+                if (++attempts == 1)
+                {
+                    throw new InvalidOperationException("Failed write");
+                }
+
+                SetVariable(key, value);
+            });
+
+        await Notify(monitor);
+        Assert.AreEqual("old", _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual("new", _process["Path"]);
+        Assert.HasCount(1, _observedPaths);
+        Assert.AreEqual("new", _observedPaths[0]);
+        Assert.AreEqual(2, attempts);
+    }
+
+    [TestMethod]
+    public async Task BroadcastsDuringRefreshQueueOneFollowUpRead()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        var monitor = CreateMonitor(() =>
+        {
+            var read = Interlocked.Increment(ref reads);
+            if (read == 2)
+            {
+                entered.SetResult();
+                release.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return Snapshot(read == 1 ? "old" : read == 2 ? "intermediate" : "latest");
+        });
+
+        var first = Notify(monitor);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = Notify(monitor);
+        var third = Notify(monitor);
+        release.Set();
+        await Task.WhenAll(first, second, third);
+
+        Assert.AreSame(second, third);
+        Assert.AreEqual(3, reads);
+        Assert.AreEqual("latest", _process["Path"]);
+        Assert.HasCount(2, _observedPaths);
+        Assert.AreEqual("intermediate", _observedPaths[0]);
+        Assert.AreEqual("latest", _observedPaths[1]);
+    }
+
+    private static Dictionary<string, string> Snapshot(string path = "old") => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SystemRoot"] = @"C:\Windows",
+        ["UserProfile"] = @"C:\Users\Test",
+        ["Path"] = path,
+    };
+
+    private EnvironmentVariableMonitor CreateMonitor(Func<Dictionary<string, string>> read, Action<string, string?>? set = null)
+        => new(read, key => _process.GetValueOrDefault(key), set ?? SetVariable, _messenger);
+
+    private void SetVariable(string key, string? value)
+    {
+        if (value is null)
+        {
+            _process.Remove(key);
+        }
+        else
+        {
+            _process[key] = value;
+        }
+    }
+
+    private static Task Notify(EnvironmentVariableMonitor monitor, string setting = "Environment")
+    {
+        var payload = Marshal.StringToHGlobalUni(setting);
+        try
+        {
+            return monitor.OnSettingChangeAsync(payload);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(payload);
+        }
+    }
+}
