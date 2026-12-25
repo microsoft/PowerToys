@@ -23,6 +23,7 @@
     <ProjectReference Include="..\UITestAutomation\UITestAutomation.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\modules\peek\Peek.UITests\PeekArchiveCountCue.cs" Link="Contracts\PeekArchiveCountCue.cs" />
     <!-- The pixel-contract controls exercise the shared comparator, not WinUI previewers.
          Keep its runtime dependency out of the self-contained WinUI test closure. -->
     <Compile Include="..\..\modules\peek\Peek.UITests\PeekCodeCue.cs" Link="Contracts\PeekCodeCue.cs" />

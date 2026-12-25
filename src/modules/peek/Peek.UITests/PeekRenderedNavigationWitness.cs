@@ -49,7 +49,9 @@ public partial class PeekFilePreviewTests
             }
             else if (consolidateExplorer && Path.GetFileName(files[index]) == "8.png")
             {
+                // The PNG checklist also checks Open with on a desktop with the default PNG association.
                 AssertImageContent(window, "8");
+                AssertVisible(window.Find<Button>(By.AccessibilityId("LaunchAppButton")));
                 AssertExplorerForegroundRecovery(window, files[index]);
             }
             else if (consolidateExplorer && Path.GetFileName(files[index]) == "4.qoi")
@@ -87,7 +89,6 @@ public partial class PeekFilePreviewTests
         var image = window.Find<Element>(By.AccessibilityId("ImagePreview"), 5_000);
         AssertVisible(image);
         AssertVisible(window.Find<Button>(By.AccessibilityId("PinButton")));
-        AssertVisible(window.Find<Button>(By.AccessibilityId("LaunchAppButton")));
         if (!EnvironmentConfig.IsInPipeline)
         {
             TestContext.WriteLine("Image pixel comparison requires the configured visual platform; nonvisual content/control checks remain enabled.");
@@ -200,13 +201,22 @@ public partial class PeekFilePreviewTests
             AssertVisible(size);
         }
 
-        AssertVisible(window.Find<TextBlock>(By.Name("1 directories")));
-        AssertVisible(window.Find<TextBlock>(By.Name("4 files")));
+        AssertArchiveCount(window, "ArchiveDirectoryCount", 1);
+        AssertArchiveCount(window, "ArchiveFileCount", entries.Length);
         var compressed = new FileInfo(archivePath).Length.ToString("N0", CultureInfo.CurrentCulture);
         var extracted = entries.Sum(entry => entry.Length).ToString("N0", CultureInfo.CurrentCulture);
         var summary = window.FindAll<TextBlock>(By.Name($"({compressed} bytes)")).Single(text =>
             text.Name.Contains($"({extracted} bytes)", StringComparison.Ordinal));
         AssertVisible(summary);
+    }
+
+    private static void AssertArchiveCount(Session window, string automationId, int expected)
+    {
+        var count = window.Find<TextBlock>(By.AccessibilityId(automationId));
+        AssertVisible(count);
+        Assert.IsTrue(
+            PeekArchiveCountCue.HasExpectedCount(count.Name, expected),
+            $"Expected {automationId} to show {expected}, but it showed '{count.Name}'.");
     }
 
     private static void AssertVisible(Element element)
