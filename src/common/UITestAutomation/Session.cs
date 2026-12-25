@@ -235,7 +235,7 @@ public sealed class Session
             try
             {
                 var result = WinappCli.InvokeJson(BuildSearchArguments(by, rootSelector));
-                matches = ParseSearchResult(result, fromInspection: by.Selector == By.Kind.Slug);
+                matches = ParseSearchResult(result, fromInspection: UsesInspection(by, rootSelector));
             }
             catch (AssertFailedException ex) when (
                 DateTime.UtcNow < deadline &&
@@ -470,9 +470,9 @@ public sealed class Session
 
     internal string[] BuildSearchArguments(By by, string? rootSelector = null)
     {
-        // Search matches Name/AutomationId text; inspect resolves a semantic slug directly.
-        var args = new List<string> { "ui", by.Selector == By.Kind.Slug ? "inspect" : "search", by.Value, TargetFlag, TargetValue, "--json" };
-        if (by.Selector == By.Kind.Slug)
+        var inspect = UsesInspection(by, rootSelector);
+        var args = new List<string> { "ui", inspect ? "inspect" : "search", by.Value, TargetFlag, TargetValue, "--json" };
+        if (inspect)
         {
             args.AddRange(["-d", "1"]);
         }
@@ -484,6 +484,9 @@ public sealed class Session
 
         return args.ToArray();
     }
+
+    // Only search accepts --root; it can also resolve a semantic slug within that subtree.
+    private static bool UsesInspection(By by, string? rootSelector) => by.Selector == By.Kind.Slug && rootSelector is null;
 
     internal static List<SearchHit> ParseSearchResult(JsonElement root, bool fromInspection)
     {

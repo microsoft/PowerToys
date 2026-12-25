@@ -175,7 +175,7 @@ public partial class PeekFilePreviewTests
         var browser = window.Find<Element>(By.AccessibilityId("PreviewBrowser"), 5_000);
         AssertVisible(browser);
         const string Heading = "简单的 C++ 示例";
-        var heading = browser.Find<Element>(By.Name(Heading), 10_000);
+        var heading = window.FindWithin<Element>(browser, By.Name(Heading), 10_000);
         Assert.AreEqual(Heading, heading.Name, "The rendered heading must not be raw Markdown or an unrelated document.");
         AssertVisible(heading);
     }
@@ -191,7 +191,7 @@ public partial class PeekFilePreviewTests
         AssertVisible(root);
         foreach (var entry in entries)
         {
-            var item = root.Find<Element>(By.Name(entry.Name));
+            var item = window.FindWithin<Element>(root, By.Name(entry.Name));
             Assert.AreEqual("TreeItem", item.ControlType);
             Assert.AreEqual(entry.Name, item.Name);
             AssertVisible(item);
