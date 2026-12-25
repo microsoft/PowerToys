@@ -136,6 +136,26 @@ namespace PowerDisplay.Helpers
             return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
         }
 
+        /// <summary>
+        /// Checks whether the pointer is currently over the recorded dismiss bounds or the
+        /// tray icon's live bounds (used on physical button-up to detect a press canceled by
+        /// dragging off the icon).
+        /// </summary>
+        internal bool IsCursorOverTrayDismissBounds(TrayIconBounds? dismissBounds)
+        {
+            if (!GetCursorPos(out var cursor))
+            {
+                return false;
+            }
+
+            if (dismissBounds is { IsValid: true } recorded && recorded.Contains(cursor.X, cursor.Y))
+            {
+                return true;
+            }
+
+            return TryQueryTrayIconBounds(out var current) && current.Contains(cursor.X, cursor.Y);
+        }
+
         public void SetupTrayIcon(bool? showSystemTrayIcon = null)
         {
             var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);

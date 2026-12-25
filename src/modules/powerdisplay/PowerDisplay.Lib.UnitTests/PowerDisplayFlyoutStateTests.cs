@@ -441,18 +441,84 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Opening, 100);
         state.OnTransitionStateChanged(TransitionState.Open, 200);
 
-        // Windows 11 taskbar activates on mouse-down (t=300) and emits WM_LBUTTONDOWN on mouse-up
-        // after Closing finishes (t=480 -> t=500).
+        // Windows 11 taskbar activates on mouse-down (t=300), user holds for 500ms past Closing,
+        // and Explorer emits WM_LBUTTONDOWN on mouse-up (t=800 -> t=805).
         state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
         state.OnTransitionStateChanged(TransitionState.Closed, 480);
+        Assert.IsTrue(state.OnPhysicalPrimaryButtonUp(800, releasedInsideDismissBounds: true));
 
-        var dismissPress = state.HandleTrayLeftButtonDown(500, PinnedIconBounds);
+        var dismissPress = state.HandleTrayLeftButtonDown(805, PinnedIconBounds);
         Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
         Assert.AreEqual(FlyoutAction.None, dismissPress.FlyoutCommand.Action);
+        Assert.IsFalse(state.HasPendingTrayDismiss);
 
         // A follow-up click right after is a genuine reopen gesture.
-        var reopenPress = state.HandleTrayLeftButtonDown(540, PinnedIconBounds);
+        var reopenPress = state.HandleTrayLeftButtonDown(840, PinnedIconBounds);
         Assert.IsFalse(reopenPress.SuppressLeftButtonUp);
+    }
+
+    [TestMethod]
+    public void TrayLeftButtonDown_AfterCanceledPressReleasedOutsideIcon_DoesNotSuppressNextClickOnSameIcon()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.TrayIcon);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+
+        // User drags off the tray icon before releasing, so no tray notification is sent for that press.
+        Assert.IsFalse(state.OnPhysicalPrimaryButtonUp(340, releasedInsideDismissBounds: false));
+        Assert.IsFalse(state.HasPendingTrayDismiss);
+
+        // A new click on the exact same icon well within the grace period must not be suppressed.
+        var nextClick = state.HandleTrayLeftButtonDown(380, PinnedIconBounds);
+        Assert.IsFalse(nextClick.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, nextClick.FlyoutCommand.Action);
+    }
+
+    [TestMethod]
+    public void TrayLeftButtonDown_AfterUnnotifiedPressFollowedByNewPhysicalPress_DoesNotSuppressNextClickOnSameIcon()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.TrayIcon);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+        state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
+
+        // Dismissing press ends inside the bounds without emitting a tray button notification.
+        Assert.IsTrue(state.OnPhysicalPrimaryButtonUp(340, releasedInsideDismissBounds: true));
+        Assert.IsTrue(state.HasPendingTrayDismiss);
+
+        // User starts a new physical click on the same icon within the grace period.
+        state.OnPhysicalPrimaryButtonDown();
+        Assert.IsFalse(state.HasPendingTrayDismiss);
+
+        // The new click's tray notification must not be treated as the earlier dismissing press.
+        var nextClick = state.HandleTrayLeftButtonDown(390, PinnedIconBounds);
+        Assert.IsFalse(nextClick.SuppressLeftButtonUp);
+        Assert.AreEqual(FlyoutAction.None, nextClick.FlyoutCommand.Action);
+    }
+
+    [TestMethod]
+    public void TrayDismissReleaseGracePeriodElapsed_ClearsPendingDismissOnlyAfterWindow()
+    {
+        var state = new PowerDisplayFlyoutState();
+
+        state.RequestShow(TriggerSource.TrayIcon);
+        state.OnTransitionStateChanged(TransitionState.Opening, 100);
+        state.OnTransitionStateChanged(TransitionState.Open, 200);
+        state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
+        state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
+
+        Assert.IsTrue(state.OnPhysicalPrimaryButtonUp(320, releasedInsideDismissBounds: true));
+        state.OnTrayDismissReleaseGracePeriodElapsed(320 + ImplicitDismissGracePeriodMs);
+        Assert.IsTrue(state.HasPendingTrayDismiss);
+
+        state.OnTrayDismissReleaseGracePeriodElapsed(320 + ImplicitDismissGracePeriodMs + 1);
+        Assert.IsFalse(state.HasPendingTrayDismiss);
     }
 
     [TestMethod]
@@ -516,6 +582,7 @@ public sealed class PowerDisplayFlyoutStateTests
         // Animations disabled: focus-loss Hide() from tray press transitions synchronously to Closed before WM_LBUTTONDOWN.
         state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
         state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
+        Assert.IsTrue(state.OnPhysicalPrimaryButtonUp(315, releasedInsideDismissBounds: true));
 
         var dismissPress = state.HandleTrayLeftButtonDown(320, PinnedIconBounds);
         Assert.IsTrue(dismissPress.SuppressLeftButtonUp);
@@ -536,6 +603,7 @@ public sealed class PowerDisplayFlyoutStateTests
         state.OnTransitionStateChanged(TransitionState.Open, 200);
         state.OnTransitionStateChanged(TransitionState.Closing, 300, PinnedIconBounds);
         state.OnTransitionStateChanged(TransitionState.Closed, 300, PinnedIconBounds);
+        Assert.IsTrue(state.OnPhysicalPrimaryButtonUp(300, releasedInsideDismissBounds: true));
 
         var press = state.HandleTrayLeftButtonDown(300 + ImplicitDismissGracePeriodMs + 1, PinnedIconBounds);
         Assert.IsFalse(press.SuppressLeftButtonUp);

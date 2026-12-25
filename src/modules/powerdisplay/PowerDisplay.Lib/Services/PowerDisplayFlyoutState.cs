@@ -13,12 +13,20 @@ public sealed class PowerDisplayFlyoutState
 {
     public const long ImplicitDismissGracePeriodMs = 200;
 
+    private enum TrayDismissPhase
+    {
+        None,
+        Holding,
+        Released,
+    }
+
     private TransitionState _state;
     private bool _explicitHideRequested;
     private bool _reopenPending;
     private int _reopenGeneration;
     private TriggerSource _pendingTriggerSource;
-    private long? _pendingTrayDismissTickMs;
+    private TrayDismissPhase _trayDismissPhase;
+    private long? _pendingTrayDismissReleasedTickMs;
     private TrayIconBounds? _pendingTrayDismissBounds;
 
     public enum FlyoutAction
@@ -53,6 +61,10 @@ public sealed class PowerDisplayFlyoutState
     public TransitionState CurrentState => _state;
 
     public bool IsVisibleOrOpening => _state is TransitionState.Opening or TransitionState.Open;
+
+    public bool HasPendingTrayDismiss => _trayDismissPhase != TrayDismissPhase.None;
+
+    public TrayIconBounds? PendingTrayDismissBounds => _pendingTrayDismissBounds;
 
     private bool IsVisibilityRequested =>
         _state switch
@@ -131,18 +143,23 @@ public sealed class PowerDisplayFlyoutState
             return new TrayPressResult(SuppressLeftButtonUp: false, default);
         }
 
-        if (_pendingTrayDismissTickMs is long dismissedAt && _pendingTrayDismissBounds is TrayIconBounds dismissBounds)
+        if (_trayDismissPhase != TrayDismissPhase.None && _pendingTrayDismissBounds is TrayIconBounds dismissBounds)
         {
+            var phase = _trayDismissPhase;
+            var releasedAt = _pendingTrayDismissReleasedTickMs;
             ClearPendingTrayDismiss();
 
-            long elapsedMs = nowTickMs - dismissedAt;
             bool matchesDismissBounds = currentTrayBounds is { IsValid: true } currentBounds
                 && dismissBounds.IntersectsWith(currentBounds);
-            if (matchesDismissBounds && elapsedMs >= 0 && elapsedMs <= ImplicitDismissGracePeriodMs)
+            bool matchesOriginalPress = phase == TrayDismissPhase.Holding
+                || (releasedAt is long upAt
+                    && nowTickMs - upAt >= 0
+                    && nowTickMs - upAt <= ImplicitDismissGracePeriodMs);
+            if (matchesDismissBounds && matchesOriginalPress)
             {
-                // This WM_LBUTTONDOWN matches the tray press whose focus-loss started
-                // dismissing the flyout. Suppress the paired WM_LBUTTONUP once so releasing
-                // the button does not immediately reopen the flyout.
+                // This WM_LBUTTONDOWN belongs to the original tray press that dismissed
+                // the flyout. Suppress the paired WM_LBUTTONUP once so releasing the button
+                // does not immediately reopen the flyout.
                 if (_state == TransitionState.Closing)
                 {
                     _reopenPending = false;
@@ -155,6 +172,59 @@ public sealed class PowerDisplayFlyoutState
         }
 
         return new TrayPressResult(SuppressLeftButtonUp: false, default);
+    }
+
+    /// <summary>
+    /// Called when a new physical primary mouse button press begins. Any prior tray-dismiss
+    /// press that has not yet delivered a tray notification has ended without triggering our
+    /// icon, so the new press must not be suppressed.
+    /// </summary>
+    public void OnPhysicalPrimaryButtonDown()
+    {
+        ClearPendingTrayDismiss();
+    }
+
+    /// <summary>
+    /// Called when the physical primary mouse button is released while a tray-dismiss press
+    /// is being tracked.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the press ended inside the tray icon bounds and enters the
+    /// brief post-release notification window; <see langword="false"/> when the press was
+    /// canceled outside the icon (or no press was being held).
+    /// </returns>
+    public bool OnPhysicalPrimaryButtonUp(long nowTickMs, bool releasedInsideDismissBounds)
+    {
+        if (_trayDismissPhase != TrayDismissPhase.Holding)
+        {
+            return false;
+        }
+
+        if (!releasedInsideDismissBounds)
+        {
+            ClearPendingTrayDismiss();
+            return false;
+        }
+
+        _trayDismissPhase = TrayDismissPhase.Released;
+        _pendingTrayDismissReleasedTickMs = nowTickMs;
+        return true;
+    }
+
+    /// <summary>
+    /// Clears a released tray-dismiss press once its post-release delivery window has elapsed.
+    /// </summary>
+    public void OnTrayDismissReleaseGracePeriodElapsed(long nowTickMs)
+    {
+        if (_trayDismissPhase == TrayDismissPhase.Released
+            && _pendingTrayDismissReleasedTickMs is long releasedAt)
+        {
+            long elapsedMs = nowTickMs - releasedAt;
+            if (elapsedMs < 0 || elapsedMs > ImplicitDismissGracePeriodMs)
+            {
+                ClearPendingTrayDismiss();
+            }
+        }
     }
 
     public int? OnTransitionStateChanged(
@@ -180,8 +250,9 @@ public sealed class PowerDisplayFlyoutState
                 && !_explicitHideRequested
                 && activeTrayPressBounds is { IsValid: true } pressBounds)
             {
-                _pendingTrayDismissTickMs = nowTickMs;
+                _trayDismissPhase = TrayDismissPhase.Holding;
                 _pendingTrayDismissBounds = pressBounds;
+                _pendingTrayDismissReleasedTickMs = null;
             }
             else
             {
@@ -199,14 +270,8 @@ public sealed class PowerDisplayFlyoutState
             }
             else if (previous == TransitionState.Closing)
             {
-                // Keep an unconsumed tray-press dismissal alive across Closing -> Closed
-                // (e.g., when animations are off or the user holds the tray button until
-                // Closing completes before Explorer emits WM_LBUTTONDOWN/WM_LBUTTONUP).
-                if (_pendingTrayDismissTickMs.HasValue && _pendingTrayDismissBounds.HasValue)
-                {
-                    _pendingTrayDismissTickMs = nowTickMs;
-                }
-                else
+                // Preserve the tracked original press (Holding or Released) across Closing -> Closed.
+                if (_trayDismissPhase == TrayDismissPhase.None || !_pendingTrayDismissBounds.HasValue)
                 {
                     ClearPendingTrayDismiss();
                 }
@@ -214,8 +279,9 @@ public sealed class PowerDisplayFlyoutState
             else if (previous is TransitionState.Opening or TransitionState.Open
                 && activeTrayPressBounds is { IsValid: true } directPressBounds)
             {
-                _pendingTrayDismissTickMs = nowTickMs;
+                _trayDismissPhase = TrayDismissPhase.Holding;
                 _pendingTrayDismissBounds = directPressBounds;
+                _pendingTrayDismissReleasedTickMs = null;
             }
             else
             {
@@ -248,7 +314,8 @@ public sealed class PowerDisplayFlyoutState
 
     private void ClearPendingTrayDismiss()
     {
-        _pendingTrayDismissTickMs = null;
+        _trayDismissPhase = TrayDismissPhase.None;
+        _pendingTrayDismissReleasedTickMs = null;
         _pendingTrayDismissBounds = null;
     }
 }

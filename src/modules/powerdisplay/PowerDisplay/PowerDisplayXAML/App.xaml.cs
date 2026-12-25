@@ -228,7 +228,8 @@ namespace PowerDisplay
                     OpenSettings);
                 _flyoutHost.SetTrayIconProviders(
                     _trayIconService.TryGetTrayIconBounds,
-                    _trayIconService.TryGetActiveTrayPressBounds);
+                    _trayIconService.TryGetActiveTrayPressBounds,
+                    _trayIconService.IsCursorOverTrayDismissBounds);
                 _trayIconService.MouseWheelScrolled +=
                     notches => _flyoutHost.ViewModel.AdjustBrightnessFromTrayWheel(notches);
                 _trayIconService.CanProcessMouseWheel =
@@ -494,11 +495,11 @@ namespace PowerDisplay
         /// </summary>
         private void ProcessNamedPipe(string pipeName)
         {
-            void OnMessage(string message) => _dispatcherQueue.TryEnqueue(async () =>
+            void OnMessage(string message) => _dispatcherQueue.TryEnqueue(() =>
             {
                 if (!_disposed)
                 {
-                    await OnNamedPipeMessage(message);
+                    OnNamedPipeMessage(message);
                 }
             });
 
@@ -512,7 +513,7 @@ namespace PowerDisplay
         /// <summary>
         /// Handle messages received from the module DLL via Named Pipe
         /// </summary>
-        private async Task OnNamedPipeMessage(string message)
+        private void OnNamedPipeMessage(string message)
         {
             var messageParts = message.Split(' ', 2);
             var messageType = messageParts[0];
@@ -535,12 +536,12 @@ namespace PowerDisplay
 
                 if (_deferredStartupEvents is not null)
                 {
-                    Logger.LogTrace($"[NamedPipe] Deferring ApplyProfile id={profileId} until startup completes");
-                    _deferredStartupEvents.Add(() => _ = ApplyProfileFromNamedPipeAsync(profileId));
+                    Logger.LogTrace($"[NamedPipe] Deferring ApplyProfile id={profileId} until flyout host is created");
+                    _deferredStartupEvents.Add(() => _flyoutHost?.EnqueueProfileApplication(profileId));
                     return;
                 }
 
-                await ApplyProfileFromNamedPipeAsync(profileId);
+                _flyoutHost?.EnqueueProfileApplication(profileId);
             }
             else if (messageType == Constants.PowerDisplayTerminateAppMessage())
             {
@@ -552,17 +553,6 @@ namespace PowerDisplay
             {
                 Logger.LogWarning($"[NamedPipe] Unknown message type: {messageType}");
             }
-        }
-
-        private async Task ApplyProfileFromNamedPipeAsync(int profileId)
-        {
-            if (_disposed || _flyoutHost is not PowerDisplayFlyoutHost host)
-            {
-                return;
-            }
-
-            Logger.LogInfo($"[NamedPipe] Applying profile id: {profileId}");
-            await host.ViewModel.ApplyProfileByIdAsync(profileId);
         }
     }
 }
