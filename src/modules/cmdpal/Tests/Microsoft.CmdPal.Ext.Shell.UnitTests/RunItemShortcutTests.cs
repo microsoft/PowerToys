@@ -26,7 +26,7 @@ public class RunItemShortcutTests
     {
         var path = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var item = commandLine
-            ? (ListItem)new RunCommandLineItem(path, "cmd /c echo test", null)
+            ? (ListItem)new RunCommandLineItem(path, "cmd /c echo test", (_, _) => true)
             : new RunExeItem("cmd", "/c echo test", path, null);
 
         Assert.HasCount(1, item.MoreCommands.OfType<CommandContextItem>().Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
@@ -59,7 +59,7 @@ public class RunItemShortcutTests
             FilePath = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
             Arguments = "/c echo test",
         });
-        using var item = new FallbackExecuteItem(historyService.Object, Mock.Of<ITelemetryService>());
+        using var item = new FallbackExecuteItem(historyService.Object, Mock.Of<ITelemetryService>(), historyService.Object.AddRunHistoryItem);
 
         item.UpdateQuery("cmd /c echo test");
 

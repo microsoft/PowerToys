@@ -78,7 +78,7 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
         var history = new Mock<IRunHistoryService>();
         history.Setup(service => service.ParseCommandline(query, string.Empty))
             .Returns(new ParseCommandlineResult { FilePath = missingPath, Arguments = "--private" });
-        using var fallback = new FallbackExecuteItem(history.Object, telemetry.Object);
+        using var fallback = new FallbackExecuteItem(history.Object, telemetry.Object, history.Object.AddRunHistoryItem);
         fallback.UpdateQuery(query);
 
         Assert.IsInstanceOfType<IInvokableCommand>(fallback.Command).Invoke(fallback);
@@ -135,7 +135,7 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
     public void RunPage_ReportsFailedLaunchWithoutCommandText(ShellRunAsType runAs)
     {
         var telemetry = new Mock<ITelemetryService>();
-        var command = new RunCommandCommand(string.Empty, runAs, null, telemetry.Object);
+        var command = new RunCommandCommand(string.Empty, runAs, (_, _) => false, telemetry.Object);
 
         command.Invoke();
 

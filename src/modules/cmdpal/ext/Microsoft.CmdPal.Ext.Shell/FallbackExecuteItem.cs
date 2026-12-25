@@ -17,10 +17,11 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
 
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
+    private readonly Action<string> _addToHistory;
     private CancellationTokenSource? _cancellationTokenSource;
     private RunExeItem? _currentExeItem;
 
-    public FallbackExecuteItem(IRunHistoryService historyService, ITelemetryService telemetryService)
+    public FallbackExecuteItem(IRunHistoryService historyService, ITelemetryService telemetryService, Action<string> addToHistory)
         : base(
             new NoOpCommand() { Id = _id },
             ResourceLoaderInstance.GetString("shell_command_display_title"),
@@ -31,6 +32,7 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
         Icon = Icons.RunV2Icon;
         _historyService = historyService;
         _telemetryService = telemetryService;
+        _addToHistory = addToHistory;
     }
 
     public override void UpdateQuery(string query)
@@ -126,7 +128,7 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
             filePath,
             args,
             filePath,
-            (s) => _historyService.AddRunHistoryItem(s),
+            _addToHistory,
             _telemetryService)
         {
             Source = RunCommandSource.Fallback,
