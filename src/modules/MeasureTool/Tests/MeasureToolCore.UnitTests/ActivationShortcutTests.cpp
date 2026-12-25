@@ -4,6 +4,7 @@
 #pragma warning(pop)
 
 #include <limits>
+#include <optional>
 
 #include <modules/MeasureTool/MeasureToolModuleInterface/ActivationShortcut.h>
 
@@ -22,8 +23,9 @@ namespace MeasureToolCoreUnitTests
             Assert::IsTrue(MeasureToolHotkey::ShouldPreserveParsedHotkey(cleared));
 
             const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(cleared);
-            Assert::IsTrue(resolved == cleared);
-            Assert::AreEqual(static_cast<unsigned char>(0), resolved.key);
+            Assert::IsFalse(resolved.usedDefault);
+            Assert::IsTrue(resolved.hotkey == cleared);
+            Assert::AreEqual(static_cast<unsigned char>(0), resolved.hotkey.key);
         }
 
         TEST_METHOD (ModifierOnlyShortcutsFallBackToDefault)
@@ -43,8 +45,16 @@ namespace MeasureToolCoreUnitTests
                 Assert::IsFalse(MeasureToolHotkey::ShouldPreserveParsedHotkey(modifierOnly));
 
                 const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(modifierOnly);
-                Assert::IsTrue(resolved == expectedDefault);
+                Assert::IsTrue(resolved.usedDefault);
+                Assert::IsTrue(resolved.hotkey == expectedDefault);
             }
+        }
+
+        TEST_METHOD (MissingShortcutFallsBackToDefault)
+        {
+            const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(std::nullopt);
+            Assert::IsTrue(resolved.usedDefault);
+            Assert::IsTrue(resolved.hotkey == MeasureToolHotkey::DefaultActivationShortcut());
         }
 
         TEST_METHOD (ConfiguredShortcutIsPreserved)
@@ -56,7 +66,10 @@ namespace MeasureToolCoreUnitTests
 
             Assert::IsFalse(MeasureToolHotkey::IsExplicitlyCleared(custom));
             Assert::IsTrue(MeasureToolHotkey::ShouldPreserveParsedHotkey(custom));
-            Assert::IsTrue(MeasureToolHotkey::ResolveActivationShortcut(custom) == custom);
+
+            const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(custom);
+            Assert::IsFalse(resolved.usedDefault);
+            Assert::IsTrue(resolved.hotkey == custom);
         }
 
         TEST_METHOD (DefaultActivationShortcutIsWinCtrlShiftM)

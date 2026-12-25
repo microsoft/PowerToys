@@ -57,6 +57,7 @@ private:
 
     void parse_hotkey(PowerToysSettings::PowerToyValues& settings)
     {
+        std::optional<Hotkey> parsedHotkey;
         auto settingsObject = settings.get_raw_json();
         if (settingsObject.GetView().Size())
         {
@@ -66,20 +67,13 @@ private:
                 unsigned char keyCode = 0;
                 if (MeasureToolHotkey::TryParseKeyCode(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE), keyCode))
                 {
-                    Hotkey parsedHotkey{};
-                    parsedHotkey.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
-                    parsedHotkey.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
-                    parsedHotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
-                    parsedHotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
-                    parsedHotkey.key = keyCode;
-
-                    // Preserve explicitly cleared shortcuts (code == 0 with no modifiers),
-                    // while keeping the default fallback for modifier-only shortcuts.
-                    if (MeasureToolHotkey::ShouldPreserveParsedHotkey(parsedHotkey))
-                    {
-                        m_hotkey = parsedHotkey;
-                        return;
-                    }
+                    Hotkey candidate{};
+                    candidate.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
+                    candidate.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
+                    candidate.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
+                    candidate.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
+                    candidate.key = keyCode;
+                    parsedHotkey = candidate;
                 }
             }
             catch (...)
@@ -92,8 +86,15 @@ private:
             Logger::info("MeasureTool settings are empty");
         }
 
-        Logger::info("MeasureTool is going to use default shortcut");
-        m_hotkey = MeasureToolHotkey::DefaultActivationShortcut();
+        // Preserve explicitly cleared shortcuts (code == 0 with no modifiers),
+        // while keeping the default fallback for missing, invalid, or modifier-only shortcuts.
+        const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(parsedHotkey);
+        if (resolved.usedDefault)
+        {
+            Logger::info("MeasureTool is going to use default shortcut");
+        }
+
+        m_hotkey = resolved.hotkey;
     }
 
     bool is_process_running()

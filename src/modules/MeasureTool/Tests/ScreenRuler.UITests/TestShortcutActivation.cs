@@ -161,7 +161,8 @@ public class TestShortcutActivation : UITestBase
             Assert.IsTrue(
                 Session.Find<ToggleSwitch>(By.AccessibilityId("Toggle_ScreenRuler"), 5000).IsOn,
                 "Screen Ruler should remain enabled after restarting Runner.");
-            TestHelper.WaitForActivationShortcutText(this, TestHelper.ConfigureShortcutHelpText);
+            TestHelper.WaitForClearedActivationShortcutOnDisk(requireRunnerVersion: true);
+            TestHelper.AssertClearedActivationShortcutInUI(this);
             Assert.IsTrue(
                 NamedEventHelper.WaitUntilAvailable(TestHelper.MeasureToolTriggerEvent, 15_000),
                 "Screen Ruler module interface did not recreate its trigger event after Runner restarted.");

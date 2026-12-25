@@ -1,9 +1,17 @@
 #pragma once
 
+#include <optional>
+
 #include <modules/interface/powertoy_module_interface.h>
 
 namespace MeasureToolHotkey
 {
+    struct ResolvedHotkey
+    {
+        PowertoyModuleIface::Hotkey hotkey{};
+        bool usedDefault = false;
+    };
+
     constexpr PowertoyModuleIface::Hotkey DefaultActivationShortcut() noexcept
     {
         PowertoyModuleIface::Hotkey hotkey{};
@@ -42,8 +50,13 @@ namespace MeasureToolHotkey
         return hotkey.key != 0 || IsExplicitlyCleared(hotkey);
     }
 
-    constexpr PowertoyModuleIface::Hotkey ResolveActivationShortcut(const PowertoyModuleIface::Hotkey& parsedHotkey) noexcept
+    constexpr ResolvedHotkey ResolveActivationShortcut(const std::optional<PowertoyModuleIface::Hotkey>& parsedHotkey) noexcept
     {
-        return ShouldPreserveParsedHotkey(parsedHotkey) ? parsedHotkey : DefaultActivationShortcut();
+        if (parsedHotkey.has_value() && ShouldPreserveParsedHotkey(*parsedHotkey))
+        {
+            return ResolvedHotkey{ *parsedHotkey, false };
+        }
+
+        return ResolvedHotkey{ DefaultActivationShortcut(), true };
     }
 }
