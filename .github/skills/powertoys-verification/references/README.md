@@ -34,6 +34,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Always On Top | [always-on-top.md](modules/always-on-top.md) | Pin state, native windows and composed captures |
 | Awake | [awake.md](modules/awake.md) | Settings, tray, CLI and power-state observations |
 | Color Picker | [color-picker.md](modules/color-picker.md) | Sampling, history, editor and format settings |
+| Command Palette | [command-palette.md](modules/command-palette.md) | Global activation, built-in extensions, Settings search, Extensions Manager and Dock |
 | Crop And Lock | [crop-and-lock.md](modules/crop-and-lock.md) | Mode events, selector lifetime and physical drag |
 | Environment Variables | [environment-variables.md](modules/environment-variables.md) | Standard-user UI checks, private reads and guarded rollback |
 | FancyZones | [fancyzones.md](modules/fancyzones.md) | Editor, overlays, placement, persistence and recovery |

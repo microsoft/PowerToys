@@ -11,6 +11,7 @@ One file per module; a verification run loads only its module's file.
 | Always On Top | 16 / 56 | `always-on-top.md` |
 | Awake | 15 / 43 | `awake.md` |
 | Color Picker | 13 / 20 | `color-picker.md` |
+| Command Palette | 30 / 52 | `command-palette.md` |
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |
 | Environment Variables | 3 / 8 | `environment-variables.md` |
 | FancyZones | 31 / 138 | `fancyzones.md` |

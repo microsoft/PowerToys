@@ -30,7 +30,8 @@ function Assert-PtResourceSession {
     $baseline=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($Session.BaselinePath))
     if($baseline.RunId -cne $Session.RunId){throw 'Resource baseline run identity changed.'}
     if($Session.RunId -cne $stored.RunId -or $Session.Schema -cne 'PtResources.v1'){throw 'Invalid resource session.'}
-    foreach($scope in @($Session.AdditionalProcessScopes)){
+    $extraScopes = if($Session.PSObject.Properties['AdditionalProcessScopes']){@($Session.AdditionalProcessScopes)}else{@()}
+    foreach($scope in $extraScopes){
         if($scope){Get-PtAdditionalProcessScope -Session $Session -Reference $scope|Out-Null}
     }
 }
@@ -100,7 +101,7 @@ function New-PtResourceSession {
     $session=[pscustomobject]@{
         Schema='PtResources.v1';RunId=$Run.Id;Path=$sessionPath
         BaselinePath=$baselinePath;BaselineHash=Get-PtReportHash ([IO.File]::ReadAllBytes($baselinePath))
-        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null
+        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null;AdditionalProcessScopes=@()
         ResourcePlan=$(if($ResourcePlan){ConvertFrom-PtReportJson (ConvertTo-Json $ResourcePlan -Depth 20)})
     }
     Write-PtReportText $sessionPath (ConvertTo-Json $session -Depth 30)
@@ -674,7 +675,8 @@ function Complete-PtResourceSession {
     $baseline=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($session.BaselinePath))
     foreach($resource in @($session.ResourcePlan.Resources|Where-Object Kind -EQ 'Process')){
         $scope=@($baseline.ProcessScopes|Where-Object FilePath -IEQ $resource.FilePath)
-        $scope+=@(foreach($reference in @($session.AdditionalProcessScopes|Where-Object FilePath -IEQ $resource.FilePath)){
+        $extraScopes = if($session.PSObject.Properties['AdditionalProcessScopes']){@($session.AdditionalProcessScopes)}else{@()}
+        $scope+=@(foreach($reference in @($extraScopes|Where-Object FilePath -IEQ $resource.FilePath)){
             Get-PtAdditionalProcessScope -Session $session -Reference $reference
         })
         if($scope.Count -ne 1){
