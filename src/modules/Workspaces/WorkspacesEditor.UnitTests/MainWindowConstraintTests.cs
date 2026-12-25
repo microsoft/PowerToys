@@ -90,5 +90,24 @@ namespace WorkspacesEditor.UnitTests
             Assert.AreEqual("100,120,1100,760", roundTripped["WorkspacesEditor"]);
             Assert.ThrowsExactly<System.Text.Json.JsonException>(() => WorkspacesEditor.Helpers.WindowPlacementStorage.Deserialize("[]"));
         }
+
+        [TestMethod]
+        [TestCategory("Window.Constraints")]
+        [DataRow(true, true, false, nameof(MainWindow.ActivationOutcome.CloseApplication))]
+        [DataRow(true, true, true, nameof(MainWindow.ActivationOutcome.CloseApplication))]
+        [DataRow(true, false, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(true, false, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        [DataRow(false, true, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(false, true, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        [DataRow(false, false, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(false, false, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        public void ResolveActivationOutcome_RoutesSnapshotAndToggleCorrectly(
+            bool isToggle,
+            bool isApplicationInFocus,
+            bool hasSnapshotWindow,
+            string expected)
+        {
+            Assert.AreEqual(expected, MainWindow.ResolveActivationOutcome(isToggle, isApplicationInFocus, hasSnapshotWindow).ToString());
+        }
     }
 }

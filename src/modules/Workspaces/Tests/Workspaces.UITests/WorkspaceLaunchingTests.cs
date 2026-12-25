@@ -17,7 +17,16 @@ namespace Microsoft.Workspaces.UITests
         {
             var title = State.Prefix + "-reuse";
             var original = State.Fixture.OpenUnpackaged(title, TestContext);
+            var startingBounds = NormalizedOuterBounds(new IntPtr(original.WindowHandle));
             var app = State.Application("Existing fixture", title);
+            var target = app["position"]!;
+            if (Math.Abs(startingBounds.X - target["X"]!.GetValue<int>()) <= 2 &&
+                Math.Abs(startingBounds.Y - target["Y"]!.GetValue<int>()) <= 2)
+            {
+                target["X"] = target["X"]!.GetValue<int>() + 80;
+                target["Y"] = target["Y"]!.GetValue<int>() + 60;
+            }
+
             var project = State.Project("reuse", app);
             State.WriteProjects(project);
             OpenEditor();
