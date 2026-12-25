@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <array>
 #include <algorithm>
+#include <cwchar>
 
 #include "keyboard_layout_impl.h"
 #include "shared_constants.h"
@@ -9,6 +10,11 @@ constexpr DWORD numpadOriginBit = 1ull << 31;
 
 LayoutMap::LayoutMap() :
     impl(new LayoutMap::LayoutMapImpl())
+{
+}
+
+LayoutMap::LayoutMap(HKL layout) :
+    impl(new LayoutMap::LayoutMapImpl(layout))
 {
 }
 
@@ -63,21 +69,105 @@ std::wstring LayoutMap::LayoutMapImpl::GetKeyName(DWORD key)
     return result;
 }
 
-bool mapKeycodeToUnicode(const int vCode, HKL layout, const BYTE* keyState, std::array<wchar_t, 3>& outBuffer)
+namespace
 {
-    // Get the scan code from the virtual key code
-    const UINT scanCode = MapVirtualKeyExW(vCode, MAPVK_VK_TO_VSC, layout);
-    // Get the unicode representation from the virtual key code and scan code pair
-    const UINT wFlags = 1 << 2; // If bit 2 is set, keyboard state is not changed (Windows 10, version 1607 and newer)
-    const int result = ToUnicodeEx(vCode, scanCode, keyState, outBuffer.data(), static_cast<int>(outBuffer.size()), wFlags, layout);
-    return result != 0;
+    std::wstring getLayoutLocaleName(HKL layout)
+    {
+        const auto rawLayout = static_cast<DWORD>(reinterpret_cast<uintptr_t>(layout));
+        const WORD deviceLanguageId = static_cast<WORD>((rawLayout >> 16) & 0xFFFFu);
+        const WORD inputLanguageId = static_cast<WORD>(rawLayout & 0xFFFFu);
+
+        std::array<wchar_t, LOCALE_NAME_MAX_LENGTH> localeName = {};
+
+        // Prefer the keyboard device language ID when it is a real language ID (not a 0xF000-range variant handle),
+        // so mixed configurations (for example, US layout under Turkish language) use the layout's own casing rules.
+        if (deviceLanguageId != 0 && (deviceLanguageId & 0xF000u) == 0 &&
+            LCIDToLocaleName(static_cast<LCID>(deviceLanguageId), localeName.data(), static_cast<int>(localeName.size()), 0) > 0)
+        {
+            return localeName.data();
+        }
+
+        if (inputLanguageId != 0 &&
+            LCIDToLocaleName(static_cast<LCID>(inputLanguageId), localeName.data(), static_cast<int>(localeName.size()), 0) > 0)
+        {
+            return localeName.data();
+        }
+
+        return LOCALE_NAME_INVARIANT;
+    }
+
+    std::wstring toUpperForLocale(const std::wstring& input, const std::wstring& localeName)
+    {
+        if (input.empty())
+        {
+            return input;
+        }
+
+        constexpr DWORD mapFlags = LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING;
+        const int required = LCMapStringEx(
+            localeName.c_str(),
+            mapFlags,
+            input.c_str(),
+            static_cast<int>(input.size()),
+            nullptr,
+            0,
+            nullptr,
+            nullptr,
+            0);
+        if (required <= 0)
+        {
+            return input;
+        }
+
+        std::wstring upper(static_cast<size_t>(required), L'\0');
+        const int written = LCMapStringEx(
+            localeName.c_str(),
+            mapFlags,
+            input.c_str(),
+            static_cast<int>(input.size()),
+            upper.data(),
+            required,
+            nullptr,
+            nullptr,
+            0);
+        if (written <= 0)
+        {
+            return input;
+        }
+
+        upper.resize(static_cast<size_t>(written));
+        return upper;
+    }
+
+    bool mapKeycodeToUnicode(const int vCode, const UINT scanCode, HKL layout, const BYTE* keyState, std::wstring& outText)
+    {
+        // Get the unicode representation from the virtual key code and scan code pair
+        constexpr UINT wFlags = 1 << 2; // If bit 2 is set, keyboard state is not changed (Windows 10, version 1607 and newer)
+        std::array<wchar_t, 8> buffer = {};
+        const int result = ToUnicodeEx(vCode, scanCode, keyState, buffer.data(), static_cast<int>(buffer.size() - 1), wFlags, layout);
+        if (result == 0)
+        {
+            return false;
+        }
+
+        const size_t maxLen = buffer.size() - 1;
+        const size_t bound = result > 0 ? (std::min)(static_cast<size_t>(result), maxLen) : maxLen;
+        const size_t count = wcsnlen(buffer.data(), bound);
+        if (count == 0)
+        {
+            return false;
+        }
+
+        outText.assign(buffer.data(), count);
+        return true;
+    }
 }
 
 // Update Keyboard layout according to input locale identifier
 void LayoutMap::LayoutMapImpl::UpdateLayout()
 {
-    // Get keyboard layout for current thread
-    const HKL layout = GetKeyboardLayout(0);
+    // Get keyboard layout for current thread unless a fixed layout was supplied
+    const HKL layout = fixedLayout != nullptr ? fixedLayout : GetKeyboardLayout(0);
     if (layout == previousLayout)
     {
         return;
@@ -89,20 +179,36 @@ void LayoutMap::LayoutMapImpl::UpdateLayout()
         unknownKeys.clear();
     }
 
-    std::array<BYTE, 256> btKeys = { 0 };
-    // Only set the Caps Lock key to on for the key names in uppercase
-    btKeys[VK_CAPITAL] = 1;
+    const std::wstring layoutLocale = getLayoutLocaleName(layout);
+    std::array<BYTE, 256> btKeysUnshifted = {};
+    std::array<BYTE, 256> btKeysCapsLock = {};
+    btKeysCapsLock[VK_CAPITAL] = 1;
 
     // Iterate over all the virtual key codes. virtual key 0 is not used
     for (int i = 1; i < 256; i++)
     {
-        std::array<wchar_t, 3> szBuffer = { 0 };
-        if (mapKeycodeToUnicode(i, layout, btKeys.data(), szBuffer))
+        // Get the scan code from the virtual key code
+        const UINT scanCode = MapVirtualKeyExW(i, MAPVK_VK_TO_VSC, layout);
+        std::wstring keyName;
+        if (mapKeycodeToUnicode(i, scanCode, layout, btKeysUnshifted.data(), keyName))
         {
-            keyboardLayoutMap[i] = szBuffer.data();
+            // Display letters in uppercase, but only accept Caps Lock output when it is the
+            // linguistic uppercase form of the unshifted character. Some keyboard layouts
+            // (such as standard German and French) treat Caps Lock like Shift Lock on
+            // punctuation and digit keys, producing shifted symbols (for example '.' -> ':')
+            // instead of uppercase letters.
+            std::wstring capsName;
+            if (mapKeycodeToUnicode(i, scanCode, layout, btKeysCapsLock.data(), capsName) &&
+                capsName != keyName &&
+                capsName == toUpperForLocale(keyName, layoutLocale))
+            {
+                keyName = std::move(capsName);
+            }
+
+            keyboardLayoutMap[i] = keyName;
             if (!isKeyCodeListGenerated)
             {
-                unicodeKeys[i] = szBuffer.data();
+                unicodeKeys[i] = std::move(keyName);
             }
             continue;
         }
