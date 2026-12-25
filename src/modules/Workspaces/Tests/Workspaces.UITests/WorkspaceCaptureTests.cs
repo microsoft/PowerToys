@@ -68,11 +68,33 @@ namespace Microsoft.Workspaces.UITests
             var saved = WorkspaceTestState.ReadProjects().Single()!.AsObject();
             Assert.AreEqual(name, WorkspaceTestState.Text(saved, "name"));
             var savedApps = saved["applications"]!.AsArray();
-            foreach (var title in new[] { firstTitle, minimizedTitle, TestAppFixture.DefaultTitle })
+            var ownedTitles = new[] { firstTitle, minimizedTitle, TestAppFixture.DefaultTitle };
+            var ownedApps = new List<JsonObject>(ownedTitles.Length);
+            foreach (var title in ownedTitles)
             {
                 var app = AppByTitle(savedApps, title);
                 Assert.IsTrue(Guid.TryParse(WorkspaceTestState.Text(app, "id"), out _), $"Saved application '{title}' needs a stable ID.");
+                ownedApps.Add(app.DeepClone().AsObject());
             }
+
+            // Retain only the three owned captured fixtures before relaunching so unrelated windows are never started.
+            var ownedSaved = saved.DeepClone().AsObject();
+            ownedSaved["applications"] = new JsonArray(ownedApps.Select(app => (JsonNode)app).ToArray());
+            State.WriteProjects(ownedSaved);
+
+            State.Fixture.CloseAll();
+            Assert.IsEmpty(State.Fixture.ProcessIds(), "Owned fixtures must exit before relaunching the saved capture.");
+
+            LaunchWorkspace(name);
+            var relaunchedNormal = State.Fixture.WaitForWindow(firstTitle);
+            AssertPositioned(relaunchedNormal, ownedApps[0]);
+            var relaunchedMinimized = State.Fixture.WaitForWindow(minimizedTitle);
+            AssertPositioned(relaunchedMinimized, ownedApps[1]);
+            var relaunchedPackaged = State.Fixture.WaitForWindow(TestAppFixture.DefaultTitle);
+            Assert.AreEqual(State.Fixture.PackageFullName, NativeMethods.PackageFullName(relaunchedPackaged.ProcessId));
+            AssertPositioned(relaunchedPackaged, ownedApps[2]);
+            WaitForLaunchCompletion(ownedSaved);
+            Assert.AreEqual(3, State.Fixture.ProcessIds().Count, "Relaunching the saved capture must start each owned fixture once.");
         }
 
         private static JsonObject AppByTitle(JsonArray apps, string title)
