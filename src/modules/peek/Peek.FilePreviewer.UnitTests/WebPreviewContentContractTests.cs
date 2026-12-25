@@ -155,7 +155,27 @@ namespace Peek.FilePreviewer.UnitTests
                     }
                 };
 
-                await previewer.LoadPreviewAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+                using var loadCancellation = new CancellationTokenSource();
+                Task loadTask = previewer.LoadPreviewAsync(loadCancellation.Token);
+                try
+                {
+                    await loadTask.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                catch (TimeoutException)
+                {
+                    // Cancellation can stop the read, but not an HTML write already in progress.
+                    // Drain the load before disposing the previewer or restoring USERPROFILE.
+                    try
+                    {
+                        await loadCancellation.CancelAsync();
+                    }
+                    finally
+                    {
+                        await loadTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    }
+
+                    throw;
+                }
 
                 CollectionAssert.AreEqual(ExpectedPreparedStates, states);
                 Assert.AreEqual(PreviewState.Loading, previewer.State, "Only the real DOMContentLoaded callback marks this browser preview Loaded.");
