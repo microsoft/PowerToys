@@ -272,7 +272,30 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                 return path;
             }
 
-            return Path.GetFullPath(path);
+            if (Path.IsPathFullyQualified(path) && !NeedsRelativePathResolution(path))
+            {
+                return NativeMethods.ToExtendedLengthPath(path);
+            }
+
+            return NativeMethods.ToExtendedLengthPath(Path.GetFullPath(path));
+        }
+
+        private static bool NeedsRelativePathResolution(string path)
+        {
+            if (path.Contains(Path.AltDirectorySeparatorChar))
+            {
+                return true;
+            }
+
+            foreach (var segment in path.Split(Path.DirectorySeparatorChar))
+            {
+                if (segment is "." or "..")
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool HaveEqualOrNestedDirectories(string firstDirectory, string secondDirectory)

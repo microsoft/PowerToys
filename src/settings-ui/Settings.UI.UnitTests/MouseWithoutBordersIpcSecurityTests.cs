@@ -784,6 +784,61 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        public void PeerExecutableIdentityPreservesLiteralTrailingDotInUnprefixedPeerPath()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var dottedBase = Path.Combine(artifactDirectory, "Data.");
+            var extendedDottedBase = ToExtendedTestPath(dottedBase);
+            var extendedDottedInstallDirectory = Path.Combine(extendedDottedBase, "PowerToys");
+            var undottedInstallDirectory = Path.Combine(artifactDirectory, "Data", "PowerToys");
+
+            try
+            {
+                Directory.CreateDirectory(extendedDottedInstallDirectory);
+                Directory.CreateDirectory(undottedInstallDirectory);
+
+                var ownExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                var decoyPeerPath = Path.Combine(undottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(decoyPeerPath, Array.Empty<byte>());
+
+                var unprefixedDottedPeerPath = Path.Combine(dottedBase, "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        unprefixedDottedPeerPath,
+                        ownExtendedPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedPeerPath,
+                        out var rejectionReason),
+                    rejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionReason));
+                Assert.IsTrue(
+                    resolvedPeerPath.EndsWith(@"\Data.\PowerToys\PowerToys.MouseWithoutBordersHelper.exe", StringComparison.OrdinalIgnoreCase),
+                    $"Expected canonical path '{resolvedPeerPath}' to preserve the literal trailing dot.");
+
+                var decoyAccepted = TryVerifyPeerExecutableIdentity(
+                    decoyPeerPath,
+                    ownExtendedPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out _,
+                    out var decoyRejection);
+                Assert.IsFalse(decoyAccepted);
+                Assert.AreEqual("wrong-image", decoyRejection);
+            }
+            finally
+            {
+                if (Directory.Exists(extendedDottedBase))
+                {
+                    Directory.Delete(extendedDottedBase, recursive: true);
+                }
+
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
         public void DirectoryRelationshipAcceptsNestedSubdirectoryThroughNtfsJunction()
         {
             var artifactDirectory = CreateTestArtifactDirectory();
@@ -1404,6 +1459,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var method = typeof(NamedPipePeerVerification).GetMethod("NormalizeDirectoryPath", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
             return (string)method!.Invoke(null, new object[] { directoryPath })!;
+        }
+
+        private static string ToExtendedTestPath(string path)
+        {
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                return path;
+            }
+
+            return path.StartsWith(@"\\", StringComparison.Ordinal)
+                ? string.Concat(@"\\?\UNC\", path.AsSpan(2))
+                : string.Concat(@"\\?\", path);
         }
 
         private static bool TryVerifyPeerExecutableIdentity(
