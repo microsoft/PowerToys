@@ -168,7 +168,7 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         recorder.Clear();
         SendControlChord(Key.Q);
         AssertChordReleased(recorder, Key.Tab);
-        Assert.IsTrue(WindowControl.WaitForForeground(other.Handle, 5_000, requiredConsecutiveMatches: 2), "Alt+Tab did not reach the other owned fixture.");
+        AssertStableForeground(other.Handle, 5_000, "Alt+Tab did not reach the other owned fixture.");
         AssertCompatibleIntegrity(other, focus: false);
         recorder.Clear();
         SendControlChord(Key.U);

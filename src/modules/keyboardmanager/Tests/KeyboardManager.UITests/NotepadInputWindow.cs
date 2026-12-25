@@ -38,65 +38,89 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
             Path.GetTempPath(),
             "PowerToys-KeyboardManager-UITests",
             Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(rootDirectory);
         fileName = $"KeyboardManager-UITest-{Guid.NewGuid():N}.txt";
         FilePath = Path.Combine(rootDirectory, fileName);
-        File.WriteAllText(FilePath, initialText);
-
-        Session? launchedWindow = null;
-        if (KeyboardManagerTestBase.IsHostRun)
+        var ownedHandles = new HashSet<long>();
+        try
         {
+            Directory.CreateDirectory(rootDirectory);
+            File.WriteAllText(FilePath, initialText);
+
             var borrowedHandles = WindowsFinder.ListByApp(ProcessName).Select(item => item.Hwnd).ToHashSet();
-            using var process = Process.Start(new ProcessStartInfo
+            Session? launchedWindow = null;
+            if (KeyboardManagerTestBase.IsHostRun)
             {
-                FileName = "notepad.exe",
-                UseShellExecute = true,
-            });
-            Assert.IsNotNull(process);
-            var owned = WindowsFinder.WaitForWindowByApp(
-                ProcessName,
-                candidate => !borrowedHandles.Contains(candidate.Hwnd) &&
-                    candidate.Title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase),
-                timeoutMS: 20_000);
-            Assert.IsNotNull(owned, "Notepad did not create a new owned window; no borrowed document was targeted.");
-            owned!.EnsureForeground();
-            Assert.IsTrue(WindowControl.WaitForForeground(new IntPtr(owned.WindowHandle), timeoutMS: 5_000, requiredConsecutiveMatches: 2));
-            SendControlChord(Key.O);
-            var picker = WindowsFinder.WaitForWindowByApp(
-                owned.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                candidate => candidate.ClassName == "#32770" &&
-                    GetWindow(new IntPtr(candidate.Hwnd), 4) == new IntPtr(owned.WindowHandle),
-                timeoutMS: 10_000);
-            Assert.IsNotNull(picker, "The file picker did not belong to the exact owned Notepad window.");
-            Assert.IsTrue(picker!.WaitForElement(By.AccessibilityId("1148"), timeoutMS: 10_000));
-            picker.Find<TextBox>(By.AccessibilityId("1148")).SetText(FilePath);
-            KeyboardHelper.SendKey(Key.Enter);
-            launchedWindow = WindowsFinder.WaitForWindowByApp(
-                ProcessName,
-                candidate => !borrowedHandles.Contains(candidate.Hwnd) && IsDocumentWindow(candidate),
-                timeoutMS: 20_000);
-            Assert.IsNotNull(launchedWindow, "The owned Notepad window did not open the disposable fixture file.");
-        }
+                using var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "notepad.exe",
+                    UseShellExecute = true,
+                });
+                Assert.IsNotNull(process);
+                var owned = WindowsFinder.WaitForWindowByApp(
+                    ProcessName,
+                    candidate => !borrowedHandles.Contains(candidate.Hwnd) &&
+                        candidate.Title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase),
+                    timeoutMS: 20_000);
+                Assert.IsNotNull(owned, "Notepad did not create a new owned window; no borrowed document was targeted.");
+                ownedHandles.Add(owned!.WindowHandle);
+                owned.EnsureForeground();
+                Assert.IsTrue(WindowControl.WaitForForeground(new IntPtr(owned.WindowHandle), timeoutMS: 5_000, requiredConsecutiveMatches: 2));
+                SendControlChord(Key.O);
+                var picker = WindowsFinder.WaitForWindowByApp(
+                    owned.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    candidate => candidate.ClassName == "#32770" &&
+                        GetWindow(new IntPtr(candidate.Hwnd), 4) == new IntPtr(owned.WindowHandle),
+                    timeoutMS: 10_000);
+                Assert.IsNotNull(picker, "The file picker did not belong to the exact owned Notepad window.");
+                ownedHandles.Add(picker!.WindowHandle);
+                Assert.IsTrue(picker.WaitForElement(By.AccessibilityId("1148"), timeoutMS: 10_000));
+                picker.Find<TextBox>(By.AccessibilityId("1148")).SetText(FilePath);
+                KeyboardHelper.SendKey(Key.Enter);
+                launchedWindow = WindowsFinder.WaitForWindowByApp(
+                    ProcessName,
+                    candidate => !borrowedHandles.Contains(candidate.Hwnd) && IsDocumentWindow(candidate),
+                    timeoutMS: 20_000);
+                Assert.IsNotNull(launchedWindow, "The owned Notepad window did not open the disposable fixture file.");
+                ownedHandles.Add(launchedWindow!.WindowHandle);
+            }
 
-        for (var attempt = 1; attempt <= 2 && launchedWindow is null; attempt++)
+            for (var attempt = 1; attempt <= 2 && launchedWindow is null; attempt++)
+            {
+                using var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "notepad.exe",
+                    Arguments = $"\"{FilePath}\"",
+                    UseShellExecute = true,
+                });
+                Assert.IsNotNull(process, "System Notepad could not be started.");
+
+                launchedWindow = WindowsFinder.WaitForWindowByApp(
+                    ProcessName,
+                    IsDocumentWindow,
+                    timeoutMS: 45_000);
+                if (launchedWindow is not null && !borrowedHandles.Contains(launchedWindow.WindowHandle))
+                {
+                    ownedHandles.Add(launchedWindow.WindowHandle);
+                }
+            }
+
+            window = launchedWindow ?? throw new AssertFailedException($"Notepad did not open '{fileName}' after two attempts.");
+
+            FocusInitialDocument();
+        }
+        catch
         {
-            using var process = Process.Start(new ProcessStartInfo
+            try
             {
-                FileName = "notepad.exe",
-                Arguments = $"\"{FilePath}\"",
-                UseShellExecute = true,
-            });
-            Assert.IsNotNull(process, "System Notepad could not be started.");
+                CleanupFailedInitialization(ownedHandles);
+            }
+            catch (Exception)
+            {
+                // Cleanup must not replace the initialization failure.
+            }
 
-            launchedWindow = WindowsFinder.WaitForWindowByApp(
-                ProcessName,
-                IsDocumentWindow,
-                timeoutMS: 45_000);
+            throw;
         }
-
-        window = launchedWindow ?? throw new AssertFailedException($"Notepad did not open '{fileName}' after two attempts.");
-
-        FocusInitialDocument();
     }
 
     public string FilePath { get; }
@@ -198,6 +222,38 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
         Assert.IsTrue(FocusInput(), "Notepad did not own foreground before saving the test file.");
         SendControlChord(Key.S);
         Thread.Sleep(300);
+    }
+
+    private void CleanupFailedInitialization(HashSet<long> ownedHandles)
+    {
+        try
+        {
+            foreach (var dialog in WindowsFinder.ListByApp(ProcessName).Where(candidate =>
+                candidate.ClassName == "#32770" && ownedHandles.Contains(GetWindow(new IntPtr(candidate.Hwnd), 4).ToInt64())))
+            {
+                WindowControl.TryCloseWindow(dialog.Hwnd, timeoutMS: 1_000);
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        foreach (var handle in ownedHandles)
+        {
+            WindowControl.TryCloseWindow(handle, timeoutMS: 1_000);
+        }
+
+        try
+        {
+            File.Delete(FilePath);
+            Directory.Delete(rootDirectory, recursive: false);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private void FocusInitialDocument()

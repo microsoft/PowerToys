@@ -30,6 +30,7 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
 
         Session? launchedWindow = null;
+        long? ownedWindowHandle = null;
         try
         {
             using var process = Process.Start(new ProcessStartInfo
@@ -51,6 +52,7 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
                 IsCalculatorWindow,
                 timeoutMS: 15_000);
             window = launchedWindow ?? throw new AssertFailedException("A new Calculator window did not open.");
+            ownedWindowHandle = window.WindowHandle;
 
             // Calculator can briefly show a transient window during startup. Let it settle, then
             // re-resolve to the visible (uncloaked) Calculator window before verifying foreground.
@@ -64,6 +66,7 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
                 if (stableWindow is not null)
                 {
                     window = stableWindow;
+                    ownedWindowHandle = window.WindowHandle;
                 }
 
                 focused = FocusInput(timeoutMS: 5_000);
@@ -83,16 +86,23 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
         catch
         {
-            if (KeyboardManagerTestBase.IsHostRun)
+            try
             {
-                if (launchedWindow is not null)
+                if (KeyboardManagerTestBase.IsHostRun)
                 {
-                    WindowControl.TryCloseWindow(launchedWindow.WindowHandle, timeoutMS: 3_000);
+                    if (ownedWindowHandle is not null)
+                    {
+                        WindowControl.TryCloseWindow(ownedWindowHandle.Value, timeoutMS: 3_000);
+                    }
+                }
+                else
+                {
+                    CloseCalculatorWindows(timeoutMS: 3_000);
                 }
             }
-            else
+            catch
             {
-                CloseCalculatorWindows(timeoutMS: 3_000);
+                // Cleanup must not replace the original launch or focus failure.
             }
 
             throw;

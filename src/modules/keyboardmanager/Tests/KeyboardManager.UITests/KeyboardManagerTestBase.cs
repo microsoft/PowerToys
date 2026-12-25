@@ -70,6 +70,18 @@ public abstract class KeyboardManagerTestBase : UITestBase
             PowerToysModule.PowerToysSettings,
             timeoutMS: 15_000);
 
+        // A borrowed Settings window may retain the classic editor preference in its current page.
+        // Leave that page so navigating back constructs a ViewModel from the prepared baseline.
+        Step("Opening General settings before reloading Keyboard Manager");
+        settings.Find<NavigationViewItem>(By.AccessibilityId("GeneralNavItem"), timeoutMS: 10_000)
+            .Click(msPostAction: 500);
+        Assert.IsTrue(
+            settings.WaitFor(
+                () => FindExact<ToggleSwitch>(settings, KeyboardManagerTestConstants.ModuleName, timeoutMS: 500) is null,
+                timeoutMS: 15_000,
+                pollIntervalMS: 250),
+            "Settings did not leave the existing Keyboard Manager page.");
+
         if (!settings.Has(By.AccessibilityId("KeyboardManagerNavItem"), timeoutMS: 500))
         {
             Step("Expanding the Input / Output navigation group");
@@ -137,8 +149,9 @@ public abstract class KeyboardManagerTestBase : UITestBase
         if (stagedEditor is not null)
         {
             Assert.AreEqual(stagedEditor.ProcessId, editor!.ProcessId, "Settings activation selected a different editor instance.");
-            Assert.IsTrue(
-                WindowControl.WaitForForeground(new IntPtr(editor.WindowHandle), timeoutMS: 10_000, requiredConsecutiveMatches: 2),
+            AssertStableForeground(
+                new IntPtr(editor.WindowHandle),
+                timeoutMS: 10_000,
                 "The real Settings launch did not activate the minimized candidate instance.");
         }
 
@@ -157,6 +170,20 @@ public abstract class KeyboardManagerTestBase : UITestBase
             WindowControl.WaitForForeground(new IntPtr(editor.WindowHandle), timeoutMS: 10_000, requiredConsecutiveMatches: 2),
             $"The Keyboard Manager editor did not own foreground input. Current foreground: {WindowControl.GetForegroundWindowInfo()}.");
         return editor;
+    }
+
+    protected static void AssertStableForeground(IntPtr hwnd, int timeoutMS, string failureMessage)
+    {
+        // Observe the product's activation without repairing a foreground mismatch.
+        var result = WaitHelper.WaitForStable(
+            observe: WindowControl.GetForegroundWindowInfo,
+            isMatch: foreground => foreground.Hwnd == hwnd,
+            timeoutMS: timeoutMS,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 100);
+        Assert.IsTrue(
+            result.Succeeded,
+            $"{failureMessage} Expected HWND: {hwnd}. Last foreground: {result.LastObservation}. Consecutive matches: {result.ConsecutiveMatches}/2.");
     }
 
     protected static T? FindExact<T>(Session session, string name, int timeoutMS = 2_000)
