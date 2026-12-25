@@ -49,6 +49,21 @@ namespace WorkspacesEditor.UnitTests
         }
 
         [TestMethod]
+        public void Recapture_KeepsLaunchAsAdminEditableWhenTheDraftIsElevated()
+        {
+            Project previous = TestHelpers.CreateProject("Work", 0, 0, "Editor");
+            previous.Applications[0].IsElevated = true;
+            previous.Applications[0].CanLaunchElevated = true;
+            Project captured = TestHelpers.CreateProject("Capture", 0, 0, "Editor");
+            captured.Applications[0].Id = previous.Applications[0].Id;
+
+            captured.UpdateAfterLaunchAndEdit(previous);
+
+            Assert.IsTrue(captured.Applications[0].IsElevated);
+            Assert.IsTrue(captured.Applications[0].CanLaunchElevated);
+        }
+
+        [TestMethod]
         public void DuplicateStamps_MatchEachPriorRowOnlyOnceInRecaptureAndTelemetry()
         {
             Project previous = TestHelpers.CreateProject("Work", 0, 0, "Browser", "Browser");

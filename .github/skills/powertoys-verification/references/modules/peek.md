@@ -3,7 +3,7 @@
 ## Module facts
 
 **PT module**: `Peek` (file previewer activated on Ctrl+Space with Explorer file selected)
-**Source**: `<PT-repo>\src\modules\Peek\` (PT repo)
+**Source**: `<PT-repo>\src\modules\peek\` (PT repo)
 **Settings file**: `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\settings.json`
 **Logs**: `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\Logs\v<ver>\log_<date>.log`
 **Exes**: `%LOCALAPPDATA%\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe`
@@ -18,7 +18,7 @@
 ```powershell
 # MUST run non-elevated (see the elevation warning below) — from an elevated agent shell use:
 #   . "$skill\scripts\pt-admin-probe.ps1"; Start-PtNonElevated -Exe $peekExe -Arguments '"<file>"'
-Start-Process "$env:LOCALAPPDATA\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe" -ArgumentList "<file>"
+Start-Process "$env:LOCALAPPDATA\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe" -ArgumentList '"<file>"'
 ```
 **Source**: `Peek.UI\PeekXAML\App.xaml.cs`, `OnLaunched` / `TryHandleCliLaunch` — only
 `--runner-pid <integer>` selects Runner mode. Other arguments are resolved as file or directory
@@ -26,7 +26,9 @@ paths; invalid paths are logged and skipped, and no valid paths exits with the i
 code. One valid path creates `SelectedItemByPath`; several create `SelectedItemsByPaths`, preserving
 argument order. CLI sets exit-after-close and bypasses the hotkey and Explorer selection.
 
-**Use for**: single-file previewer rendering, open-with-default-app and CLI-accepts-path assertions.
+Use a single path to test preview rendering, opening the default app and CLI path handling.
+For arrow-key navigation, pass multiple paths in one invocation with
+`-ArgumentList '"<file1>" "<file2>"'`. Peek cycles through the valid paths in argument order.
 
 > **⚠️ ELEVATION — launch Peek NON-ELEVATED for previewer tests.** If you `Start-Process` the exe
 > from an **elevated** agent shell, Peek runs at high IL and its **WebView2** host fails to
@@ -43,11 +45,13 @@ argument order. CLI sets exit-after-close and bypasses the hotkey and Explorer s
 resident pin-state-across-reopen tests. Current `MainWindowViewModel` supports multi-path CLI
 navigation; it does not synchronize those paths back to Explorer. Launching the executable is
 **not headless**: it creates a real window and requires an owned isolated desktop.
+
 For explicitly requested concurrent CLI sessions, track each test-started process/window
 separately; opening another file this way is not navigation in the existing window.
 
 ### 2. Shell.Application COM + Ctrl+Space — Explorer-driven, supports navigation
-This is the canonical "do what a real user would do" path that drives all the navigation/pin tests.
+The CLI process exits when you close Peek. Use Explorer for tests that reopen the same
+Peek instance or depend on the Explorer selection.
 
 ```powershell
 # Dot-source helpers first
@@ -81,7 +85,7 @@ Wakes the resident Peek process (different from CLI back-door — respects curre
 ### Keyboard and window operations within an opened preview
 
 Use `Assert-PtForegroundOrAbort` on the exact preview HWND before guarded `Send-PtChord`.
-Enter invokes the default-app route; Right/Left navigates the Explorer-driven selection.
+Enter opens the default app. Right/Left navigates the items from Explorer or the CLI.
 Escape closes through the normal handler. These keyboard paths are not UIA locators,
 and clicking a button does not prove a key binding.
 For pin-placement checks, move only an owned Peek window and record its bounds before
@@ -99,20 +103,20 @@ is an independent property, not a duplicate set of states.
 | Current state | Trigger / condition | Next state | State landmarks |
 |---|---|---|---|
 | Not running | Runner starts its resident Peek instance | Resident hidden | Identified resident process available; no visible preview window. |
-| Not running | Direct CLI launch with a valid owned file; preview becomes ready | Preview | New CLI process and visible preview HWND for that input; exit-after-close mode. |
+| Not running | Launch the CLI with one or more valid owned paths and wait for the preview to load | Preview | New CLI process and visible preview HWND for the first valid path. The process exits on close. |
 | Resident hidden | Activate with a valid Explorer selection | Preview | Resident preview HWND becomes visible with file title and title-bar controls. |
 | Preview | Right/Left in Explorer-driven mode; navigation completes | Preview | Same window and navigation/title controls remain; selected file identity is read independently. |
-| Preview | Right/Left in multi-path CLI mode | Preview | Same CLI window cycles through its supplied paths; one-path input wraps to itself. No Explorer selection write. |
+| Preview | Right/Left in CLI mode | Preview | The same window cycles through valid paths in argument order, wrapping at either end. One path wraps to itself. No Explorer selection write. |
 | Preview | Toggle Pin/Unpin | Preview | Same title bar with the current pin tooltip/icon; placement behavior is a separate observation. |
 | Preview | Reactivate resident mode with a different single selected item | Preview | Existing window is initialized for the new item and activated, not replaced by a CLI instance. |
 | Preview | Reactivate resident mode without a different single selected item | Resident hidden | Visible preview hides; original resident process remains. |
 | Preview | Normal close/Escape in resident mode | Resident hidden | Preview hidden after teardown; original process still available for reopening. |
 | Preview | Normal close/Escape in CLI mode | Not running | CLI process exits through its exit-after-close path. |
 
-Source: `src\modules\Peek\Peek.UI\PeekXAML\App.xaml.cs` (`OnLaunched`, `OnShowPeek`);
+Source: `src\modules\peek\Peek.UI\PeekXAML\App.xaml.cs` (`OnLaunched`, `OnShowPeek`);
 `PeekXAML\MainWindow.xaml.cs` (`Toggle`, `Initialize`, `Uninitialize`,
 `AppWindow_Closing`, `IsNewSingleSelectedItem`); `MainWindowViewModel.cs`
-(`InitializeFromExplorer`, `InitializeFromCliPaths`, `Navigate`); and
+(`InitializeFromExplorer`, `InitializeFromCli`, `InitializeFromCliPaths`, `Navigate`); and
 `PeekXAML\Views\TitleBar.xaml.cs` (`Pin`).
 Observe visibility and process lifetime separately. If CloseAfterLosingFocus is enabled,
 deactivation uses the same teardown path and origin-specific lifetime as normal close.
@@ -127,7 +131,7 @@ below are candidates to confirm in the tree; source card names and `x:Uid` value
 automatically UIA IDs. `>` describes scoped search, not executable CSS.
 Resolve the actual Peek preview, not the PinButton teaching-tip `PopupHost`.
 
-**Peek window.** Prefer the Explorer-driven entry for navigation and pin persistence.
+**Peek window.** Use Explorer for selection and pin persistence tests.
 The default-app caption depends on file association; narrow layouts can hide its text
 or the entire button. Do not invoke a stale ID after switching files.
 
@@ -159,8 +163,9 @@ not extra named states.
   Unpinned switching resizes around Peek's center when Peek owns foreground, clamped to
   the monitor work area. Reopening resets the first-placement decision to monitor centering.
 - **Navigation:** read each file identity/title and selection count after Right/Left,
-  including end-of-selection wrapping. Compare with the original Explorer selection,
-  not all files in its folder.
+  including wrapping at either end. Compare CLI previews with the valid paths supplied
+  in that invocation. For Explorer, check the folder contents for a single selection
+  or the selected items for a multi-file selection.
 - **Concurrent CLI previews:** retain each owned process/window identity and file association;
   read errors/logs for each session rather than assuming multiple windows share one resident.
 - **Shortcut editing:** distinguish saved `ActivationShortcut`, actual new/old chord behavior
@@ -337,7 +342,8 @@ is not a rendering assertion.
 
 ## Troubleshooting
 
-If the agent only tried the CLI back-door and marked the pin / navigation tests BLOCKED → **misdiagnosis**, try entry-path #2 (Shell.Application COM + Ctrl+Space).
+If CLI navigation appears stuck, check that Peek received at least two valid paths in
+the same call. For pin or selection tests, try entry-path 2 before marking the test BLOCKED.
 
 If the agent tried Shell COM + Ctrl+Space and got `GetForegroundWindow()=0` + `SendInput → ACCESS_DENIED (5)` → **environment**, not framework. The session has no attached input desktop (RDP minimized, screen locked, screensaver). See `SKILL.md` pitfall #7 and `references/guides/environment-setup.md`. Mark BLK-ENV with mitigation citation.
 
@@ -348,7 +354,8 @@ Module quirks that mislead driving:
 - **PinButton spawns a `PopupHost` teaching-tip** (~192x63) that surfaces first in `list-windows`. Match by title suffix `- Peek`, or cache the Peek HWND before invoking PinButton.
 - **Win11 Notepad tabs/session-restore** muddy open-with-default tests: spawned Notepad restores prior tabs. Match `"<file> - Notepad"` explicitly.
 - **Don't terminate Peek** to simulate close/reopen — it loses resident pin state and bypasses normal teardown. Use Esc / the owned window's Close button.
-- CLI multi-path navigation is not Explorer navigation. Use Shell COM + Ctrl+Space for selection synchronization and focus proof. Don't OCR when UIA exposes `ImagePreview`/`PreviewBrowser`/`PinButton`.
+- CLI multi-path navigation is not Explorer navigation. Use Shell COM + Ctrl+Space for selection synchronization and focus proof.
+- Don't OCR when UIA exposes `ImagePreview`/`PreviewBrowser`/`PinButton`.
 
 ## Fixtures and restoration
 
@@ -374,11 +381,12 @@ or fixture files remain. Do not terminate or close unrelated Explorer/default-ap
 
 ## References
 
-- `src\modules\Peek\Peek.UI\PeekXAML\Views\TitleBar.xaml` — LaunchAppButton, Enter accelerator, PinButton and width-dependent visibility.
+- `src\modules\peek\Peek.UI\PeekXAML\Views\TitleBar.xaml` — LaunchAppButton, Enter accelerator, PinButton and width-dependent visibility.
 - `src\settings-ui\Settings.UI\SettingsXAML\Views\PeekPage.xaml` — activation mode, shortcut visibility and Settings card scopes.
-- `src/modules/peek/Peek.UI/PeekXAML/App.xaml.cs` — `OnLaunched`, `TryHandleCliLaunch`, `TryResolveExistingPath`, CLI exit-after-close.
+- `src/modules/peek/Peek.UI/PeekXAML/App.xaml.cs` — `OnLaunched`, `TryHandleCliLaunch`, `TryResolveExistingPath`; `OnShowPeek` passes the CLI exit-after-close flag to `MainWindow.Toggle`.
+- `src/modules/peek/Peek.UI/PeekXAML/MainWindow.xaml.cs` — `Uninitialize` exits the process when `_exitAfterClose` is set.
 - `src/modules/peek/Peek.Common/Helpers/LaunchArgumentsClassifier.cs` — explicit Runner versus CLI classification.
-- `src/modules/peek/Peek.UI/MainWindowViewModel.cs` — `InitializeFromCliPaths`, `Navigate`, `Uninitialize`.
+- `src/modules/peek/Peek.UI/MainWindowViewModel.cs` — `InitializeFromCliPaths`, `AttemptPreviousNavigation`, `AttemptNextNavigation`, `Navigate`, `Uninitialize`.
 - `src/modules/peek/Peek.UI/Services/NeighboringItemsQuery.cs` — selection-versus-folder query and selection-write policy.
 - `src/modules/peek/Peek.UI/Extensions/WindowExtensions.cs` — `CenterOnMonitor`, DPI and work-area clamping.
 - `src/modules/peek/Peek.UI/Models/PreviewPlacementState.cs` — `ApplyPreviewSize` and `Reset`, shared by MainWindow and the headless pin/session tests.

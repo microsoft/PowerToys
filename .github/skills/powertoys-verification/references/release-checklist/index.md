@@ -11,6 +11,7 @@ One file per module; a verification run loads only its module's file.
 | Always On Top | 16 / 56 | `always-on-top.md` |
 | Awake | 15 / 43 | `awake.md` |
 | Color Picker | 13 / 20 | `color-picker.md` |
+| Command Palette | 30 / 52 | `command-palette.md` |
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |
 | Environment Variables | 3 / 8 | `environment-variables.md` |
 | FancyZones | 31 / 138 | `fancyzones.md` |
@@ -25,6 +26,7 @@ One file per module; a verification run loads only its module's file.
 | PowerToys Settings | 25 / 50 | `settings.md` |
 | Quick Accent | 18 / 56 | `quick-accent.md` |
 | Registry Preview | 13 / 27 | `registry-preview.md` |
+| Screen Ruler | 13 / 41 | `screen-ruler.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
 | Workspaces | 34 / 65 | `workspaces.md` |

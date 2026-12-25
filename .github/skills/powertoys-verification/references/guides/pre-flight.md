@@ -109,7 +109,7 @@ bootstrap is supported, use [Step 1 of the playbook](../../SKILL.md#step-1--boot
 
 ## State hygiene (CRITICAL — always restore)
 
-For Color Picker, Workspaces, Shortcut Guide, Environment Variables and Quick Accent, use the [shared session contract](session-safety.md):
+For Color Picker, Command Palette, Workspaces, Shortcut Guide, Environment Variables and Quick Accent, use the [shared session contract](session-safety.md):
 capture borrowed Settings state before navigation, register actual owned creations,
 declare cleanup dependencies and verify restoration against this run's original snapshots. The thin template
 enables this layer; direct drivers must open it explicitly. Never close a pre-existing

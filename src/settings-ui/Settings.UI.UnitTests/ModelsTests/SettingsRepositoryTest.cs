@@ -105,13 +105,14 @@ namespace CommonLibTest
             var latest = new QueuedGeneralSettings();
             latest.Enabled.FancyZones = false;
             var reads = 0;
+            var readThread = 0;
             var settingsUtils = CreateSettingsUtils(settingsPath, original, () =>
             {
                 reads++;
+                readThread = Environment.CurrentManagedThreadId;
                 return latest;
             });
-            var repository = SettingsRepository<QueuedGeneralSettings>.GetInstance(settingsUtils.Object);
-            repository.SetReloadDispatcher(action =>
+            var repository = SettingsRepository<QueuedGeneralSettings>.InitializeWithReloadDispatcher(settingsUtils.Object, action =>
             {
                 queue.Enqueue(action);
                 queued.Set();
@@ -119,18 +120,21 @@ namespace CommonLibTest
             });
             try
             {
+                Assert.AreSame(repository, SettingsRepository<QueuedGeneralSettings>.GetInstance(settingsUtils.Object));
                 Assert.AreSame(original, repository.SettingsConfig);
                 var notifications = 0;
                 original.AddEnabledModuleChangeNotification(() => notifications++);
-                var notificationThread = 0;
-                repository.SettingsChanged += _ => notificationThread = Environment.CurrentManagedThreadId;
 
+                // A file change can arrive before the UI subscribes to repository notifications.
                 var temporaryPath = Path.Combine(directory.FullName, "replacement.json");
                 File.WriteAllText(temporaryPath, "{}");
                 File.Move(temporaryPath, settingsPath, overwrite: true);
                 Assert.IsTrue(queued.WaitOne(TimeSpan.FromSeconds(5)), "Atomic replacement must trigger a reload.");
                 Assert.AreEqual(0, reads, "The watcher must not read or mutate shared settings on its worker.");
                 Assert.IsTrue(original.Enabled.FancyZones);
+
+                var notificationThread = 0;
+                repository.SettingsChanged += _ => notificationThread = Environment.CurrentManagedThreadId;
 
                 // An edit saved while the earlier invalidation is queued must win.
                 var editedState = !original.Enabled.MouseJump;
@@ -152,6 +156,7 @@ namespace CommonLibTest
                 Assert.IsTrue(original.IsElevated);
                 Assert.IsTrue(original.IsAdmin);
                 Assert.AreEqual("dark", original.SystemTheme);
+                Assert.AreEqual(Environment.CurrentManagedThreadId, readThread);
                 Assert.AreEqual(Environment.CurrentManagedThreadId, notificationThread);
                 Assert.AreEqual(0, notifications);
                 original.Enabled.FancyZones = false;
@@ -185,8 +190,7 @@ namespace CommonLibTest
 
                 return latest;
             });
-            var repository = SettingsRepository<RetriedGeneralSettings>.GetInstance(settingsUtils.Object);
-            repository.SetReloadDispatcher(action =>
+            var repository = SettingsRepository<RetriedGeneralSettings>.InitializeWithReloadDispatcher(settingsUtils.Object, action =>
             {
                 queue.Enqueue(action);
                 queued.Set();
@@ -211,6 +215,27 @@ namespace CommonLibTest
             {
                 repository.Dispose();
                 Thread.Sleep(150);
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void ReloadDispatcherCannotBeBoundAfterRepositoryCreation()
+        {
+            var directory = Directory.CreateTempSubdirectory("powertoys-settings-repository-");
+            try
+            {
+                var settingsPath = Path.Combine(directory.FullName, "settings.json");
+                var original = new UndispatchedGeneralSettings();
+                var settingsUtils = CreateSettingsUtils(settingsPath, original, () => original);
+                using var repository = SettingsRepository<UndispatchedGeneralSettings>.GetInstance(settingsUtils.Object);
+
+                Assert.ThrowsExactly<InvalidOperationException>(() =>
+                    SettingsRepository<UndispatchedGeneralSettings>.InitializeWithReloadDispatcher(settingsUtils.Object, _ => true));
+                Assert.AreSame(repository, SettingsRepository<UndispatchedGeneralSettings>.GetInstance(settingsUtils.Object));
+            }
+            finally
+            {
                 directory.Delete(recursive: true);
             }
         }
@@ -727,6 +752,10 @@ namespace CommonLibTest
         }
 
         public class RetriedGeneralSettings : GeneralSettings
+        {
+        }
+
+        public class UndispatchedGeneralSettings : GeneralSettings
         {
         }
     }

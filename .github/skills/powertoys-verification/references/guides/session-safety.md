@@ -15,7 +15,7 @@ errors: do not reopen another writer while callbacks retain the original one.
 
 ## Mandatory wiring for aligned module runs
 
-Color Picker, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A entry requires `-ResourcePlan`
+Color Picker, Command Palette, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A entry requires `-ResourcePlan`
 and `-CleanupPlan`; the legacy free-form `-Cleanup` callback is rejected for these runs.
 This validation happens **before run creation or driving**. Declare only resources actually
 used by the selected work; a non-clipboard scope does not need a clipboard fixture.
