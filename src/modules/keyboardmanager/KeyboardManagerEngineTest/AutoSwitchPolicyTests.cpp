@@ -59,6 +59,25 @@ namespace RemappingLogicTests
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1005));
         }
 
+        // Review: a keyboard without a profile requests nothing, but typing on it comes between the
+        // key-downs of an assigned keyboard. One key on Work's keyboard, typing elsewhere, then one more
+        // key on Work's keyboard are not two key-downs in a row.
+        TEST_METHOD (KeyDownFromAKeyboardWithoutProfile_StartsTheCountAgain)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1000));
+            policy.OnKeyDownWithoutProfile();
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1001));
+
+            // Two in a row still switch.
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1002));
+
+            // With nothing counted it changes nothing.
+            policy.OnKeyDownWithoutProfile();
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1003));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1004));
+        }
+
         // While the switch to Work is in flight the engine is heading to Work: Work's keyboard asks
         // for nothing more, and the live profile's keyboard can ask for the switch back.
         TEST_METHOD (WhileASwitchIsInFlight_OnlyTheOtherKeyboardCanRequest)

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "SettingsFile.h"
 
+#include <algorithm>
 #include <fstream>
 
 #include "KeyboardManagerConstants.h"
@@ -148,6 +149,23 @@ namespace KeyboardManagerSettingsFile
     bool IsSameProfile(const std::wstring& left, const std::wstring& right) noexcept
     {
         return CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE) == CSTR_EQUAL;
+    }
+
+    bool IsReservedProfileName(const std::wstring& name) noexcept
+    {
+        constexpr std::wstring_view editorStores = L"editorSettings";
+        return name.find(L'.') != std::wstring::npos ||
+               IsSameProfile(name, L"settings") ||
+               IsSameProfile(name.substr(0, editorStores.size()), std::wstring{ editorStores }) ||
+               IsSameProfile(name, L"deviceProfiles") ||
+               IsSameProfile(name, L"profileMetadata");
+    }
+
+    bool IsActivatableProfileName(const std::wstring& name) noexcept
+    {
+        constexpr std::wstring_view invalid = L"\\/:*?\"<>|";
+        return !name.empty() && !IsReservedProfileName(name) &&
+               std::none_of(name.begin(), name.end(), [invalid](const wchar_t c) { return c < L' ' || invalid.find(c) != std::wstring_view::npos; });
     }
 
     std::vector<std::wstring> ListedProfiles(const json::JsonObject& properties) noexcept

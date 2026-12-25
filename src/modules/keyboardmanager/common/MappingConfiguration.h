@@ -54,6 +54,14 @@ public:
     // the approvals in use whose mapping is gone are marked removed. Same thread and lock as the swap.
     void ReuseElevatedShortcutApprovalsOf(MappingConfiguration& current) noexcept;
 
+    // Call on the configuration in use when `loaded` is a reload of it with the same bindings
+    // (HasSameBindings), so its tables are kept and `loaded` is dropped. The approvals follow the
+    // same rule as a swap all the same: an elevated Run Program shortcut keeps its approval only
+    // when its stored entry is unchanged. One whose entry changed (while its bindings parse the
+    // same) takes the fresh approval `loaded` holds for it, and the approval it had is marked
+    // removed. Nothing else in the tables is touched. Same thread and lock as the swap.
+    void TakeElevatedShortcutApprovalsOf(MappingConfiguration& loaded) noexcept;
+
     // Whether `other` holds exactly the same remappings: every table's sources and targets, compared
     // field by field (unlike Shortcut::operator==, which compares keys only). Runtime state kept in the
     // tables (shortcut invocation, started chords) and the configuration name are ignored.
@@ -128,9 +136,14 @@ public:
     // dual-key (tap-alone) condition round-trip can be unit tested without touching disk.
     bool LoadSingleKeyRemaps(const json::JsonObject& jsonData);
 
+protected:
+    // The approvals of the elevated Run Program shortcuts, by the text of each one's stored entry.
+    // Protected (not private) so that a unit test can give a configuration such entries without a
+    // settings file.
+    ElevatedShortcutApproval::Mappings elevatedShortcuts;
+
 private:
     bool configurationNameResolved = false;
-    ElevatedShortcutApproval::Mappings elevatedShortcuts;
 
     bool LoadSingleKeyToTextRemaps(const json::JsonObject& jsonData);
     bool LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName,

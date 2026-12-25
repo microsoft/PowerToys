@@ -11,6 +11,7 @@
 #include <keyboardmanager/common/Input.h>
 #include "State.h"
 #include "ProfileSwapGate.h"
+#include "RemapTablesLock.h"
 #include "AutoSwitchPolicy.h"
 #include "RawInputKeyboardTracker.h"
 #include "ProfileCycleHotkey.h"
@@ -119,7 +120,10 @@ private:
     EventWaiter settingsEventWaiter;
 
     std::atomic_bool loadingSettings = false;
-    std::recursive_mutex remappingsMutex;
+
+    // Guards `state`'s tables between the hook thread and a reload. The hooks wait for a reload
+    // (bounded) instead of passing the event through; see RemapTablesLock.
+    RemapTablesLock remappingsLock;
 
     HANDLE editorIsRunningEvent = nullptr;
 

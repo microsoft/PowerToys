@@ -11,7 +11,8 @@
 // no clock and no key state, and takes no lock, so that the rules can be tested without an engine:
 //  - a keyboard whose profile the engine is already heading to requests nothing;
 //  - a switch needs a few key-downs in a row for the same profile (hysteresis, so that two keyboards
-//    used in quick alternation do not make the profile flip back and forth);
+//    used in quick alternation do not make the profile flip back and forth); a key-down from any
+//    other identified keyboard, with or without a profile, starts the count again;
 //  - a profile whose switch failed a moment ago is left alone for a while. Without that pause every
 //    second key-down on its keyboard would try again, and each try costs file access, up to half a
 //    second of waiting and error lines in the log.
@@ -66,6 +67,15 @@ public:
 
         ForgetKeyDowns();
         return true;
+    }
+
+    // A key-down (not a modifier, not injected) from a keyboard that has no profile assigned, or from
+    // one that could not be identified, or any such key-down while the feature is off. It asks for no
+    // switch, but it ends the run of key-downs counted so far: the key-downs that request a switch
+    // have to come in a row, with no typing on another keyboard in between.
+    void OnKeyDownWithoutProfile() noexcept
+    {
+        ForgetKeyDowns();
     }
 
     // A switch to `profile` failed at `failedAtMs`: it could not be saved, the profile's file is gone,

@@ -32,8 +32,8 @@ namespace KeyboardManagerEditorUI.Settings
             /// <summary>The profile could not be deleted and was kept exactly as it was.</summary>
             Kept,
 
-            /// <summary>The profile could not be deleted, and undoing the steps already done failed
-            /// too, so part of it (its file or some mapping membership) may be missing.</summary>
+            /// <summary>The profile could not be deleted, and undoing the step already done failed
+            /// too: its file could not be moved back (it is kept under its moved-aside name).</summary>
             NotFullyRestored,
         }
 
@@ -86,6 +86,11 @@ namespace KeyboardManagerEditorUI.Settings
         /// <summary>Gets or sets an action run by DeleteProfile just before it writes settings.json.
         /// Unit tests use it to make later steps fail. Always null in the product.</summary>
         internal static Action? BeforeDeleteCommitForTests { get; set; }
+
+        /// <summary>Gets or sets an action run by DeleteProfile right after it wrote settings.json.
+        /// Unit tests use it to capture the folder as an editor that ended there would leave it, or
+        /// to make later steps fail. Always null in the product.</summary>
+        internal static Action? AfterDeleteCommitForTests { get; set; }
 
         /// <summary>Gets or sets the number of engine reloads requested while the folder was redirected
         /// for tests (and therefore not sent).</summary>
@@ -165,7 +170,11 @@ namespace KeyboardManagerEditorUI.Settings
                     foreach (JsonNode? item in configs)
                     {
                         string? name = AsString(item);
-                        if (!string.IsNullOrEmpty(name) && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
+
+                        // A saved list (restored from a backup, or edited by hand) can name one of
+                        // the module's own files, such as "deviceProfiles", or something that is not
+                        // a file name at all. Like the scan below, it must not offer that as a profile.
+                        if (!string.IsNullOrEmpty(name) && IsUsableProfileId(name) && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
                         {
                             names.Add(name);
                         }
@@ -241,9 +250,12 @@ namespace KeyboardManagerEditorUI.Settings
         /// <item>The profile was not registered when it was deleted (its file name says so): nothing
         /// on disk tells whether that delete committed, so the file is moved back. Restoring a
         /// deleted profile only means deleting it again; removing a kept one would lose it.</item>
-        /// <item>Otherwise the delete unregistered the profile, so it committed, and the file is
-        /// removed.</item>
+        /// <item>Otherwise the delete unregistered the profile, so it committed, and it is finished
+        /// here: what the profile left in the other stores (its mappings' membership, keyboard
+        /// assignments, display name) is cleared, then the file is removed.</item>
         /// </list>
+        /// DeleteProfile changes the membership only after its commit, so a file that is moved back
+        /// here always finds the profile's membership, and with it its turned-off mappings, as it was.
         /// Runs only when the editor transaction lock is free right now, because a delete in progress
         /// holds it while its file is moved aside.
         /// </summary>
@@ -266,6 +278,7 @@ namespace KeyboardManagerEditorUI.Settings
                 }
 
                 HashSet<string> registered = ReadRegisteredProfiles();
+                bool restoredAny = false;
                 foreach ((string file, string id, bool wasUnregistered) in leftovers)
                 {
                     string path = ConfigPath(id);
@@ -277,13 +290,26 @@ namespace KeyboardManagerEditorUI.Settings
                     if (registered.Contains(id) || wasUnregistered)
                     {
                         Logger.LogWarning($"ProfileManager: restoring '{file}', left behind by a delete that did not finish.");
-                        RestoreSetAsideFile(file, path);
+                        restoredAny |= RestoreSetAsideFile(file, path);
                     }
                     else
                     {
-                        Logger.LogWarning($"ProfileManager: removing '{file}', left behind by a finished delete.");
-                        TryDeleteFile(file);
+                        // The file goes last, and stays when the membership could not be cleared:
+                        // while it is there, this cleanup runs again.
+                        Logger.LogWarning($"ProfileManager: removing '{file}', left behind by a committed delete, and what the profile left in the other stores.");
+                        if (RemoveLeftoversOfDeletedProfile(id))
+                        {
+                            TryDeleteFile(file);
+                        }
                     }
+                }
+
+                // While a file was moved aside the engine may have reloaded and found no file for
+                // that profile (empty tables if it is the active one). Have it read the file again,
+                // as the rollback inside DeleteProfile does.
+                if (restoredAny)
+                {
+                    SignalEngineReload();
                 }
             }
             catch (Exception ex)
@@ -341,7 +367,7 @@ namespace KeyboardManagerEditorUI.Settings
             try
             {
                 string? active = AsString(ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]);
-                return string.IsNullOrEmpty(active) ? DefaultProfile : active;
+                return ActiveProfileOrDefault(active);
             }
             catch (Exception ex)
             {
@@ -349,6 +375,17 @@ namespace KeyboardManagerEditorUI.Settings
                 return DefaultProfile;
             }
         }
+
+        // The active profile a settings.json names. One that names no profile, or a name that cannot
+        // be a profile (one of the module's own files such as "deviceProfiles", after a restore or a
+        // hand edit), means the built-in profile: the engine loads "default" in that case too
+        // (MappingConfiguration::LoadSettings), and neither side reads an internal store as mappings.
+        private static string ActiveProfileOrDefault(string? active) =>
+            string.IsNullOrEmpty(active) || !IsUsableProfileId(active) ? DefaultProfile : active;
+
+        // Whether a profile id read from a file can be a profile: a file name that is not reserved.
+        // The engine's rule is KeyboardManagerSettingsFile::IsActivatableProfileName.
+        private static bool IsUsableProfileId(string id) => IsValidProfileName(id, allowReservedDeviceName: true);
 
         /// <summary>
         /// Reads the active profile for callers that must not act on a guess (a live reload):
@@ -361,7 +398,7 @@ namespace KeyboardManagerEditorUI.Settings
             try
             {
                 string? active = AsString(ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]);
-                profile = string.IsNullOrEmpty(active) ? DefaultProfile : active;
+                profile = ActiveProfileOrDefault(active);
                 return true;
             }
             catch (Exception ex)
@@ -386,6 +423,15 @@ namespace KeyboardManagerEditorUI.Settings
         {
             if (string.IsNullOrWhiteSpace(profile))
             {
+                return false;
+            }
+
+            // One of the module's own files ("deviceProfiles", "settings", ...) is never a profile,
+            // also when a restored or hand-edited settings.json lists it. Activating it would make
+            // the engine and the editor read that file as mappings.
+            if (!IsUsableProfileId(profile))
+            {
+                Logger.LogWarning("ProfileManager.SetActiveProfile: not a profile name (reserved for Keyboard Manager's own files, or not a file name)");
                 return false;
             }
 
@@ -596,11 +642,12 @@ namespace KeyboardManagerEditorUI.Settings
                 return false;
             }
 
-            // A moved-aside "{id}.deleting-*.json" means a delete of this id rolled back but could not
-            // move its file back (our new file was in the way): that profile still exists, so neither
+            // A moved-aside "{id}.deleting-*.json" means a delete of this id is unfinished: it rolled
+            // back but could not move its file back (our new file was in the way), or it committed and
+            // its cleanup is still pending. In the first case that profile still exists, so neither
             // purge its membership nor take its id. Once our file is removed, the leftover cleanup in
             // GetProfiles() puts the original back (the id of such a delete is still registered, or
-            // the set-aside name records that it never was).
+            // the set-aside name records that it never was), or finishes the committed delete.
             if (FindSetAsideFiles().Any(f => f.Id.Equals(profile, StringComparison.OrdinalIgnoreCase)))
             {
                 Logger.LogWarning($"ProfileManager.CreateProfile('{profile}'): a profile with this id is still being deleted or restored.");
@@ -652,15 +699,31 @@ namespace KeyboardManagerEditorUI.Settings
                 return ProfileDeleteResult.Kept;
             }
 
+            // One of the module's own files is not a profile; moving it aside would take the store away.
+            if (IsReservedConfigStem(profile))
+            {
+                Logger.LogWarning("ProfileManager.DeleteProfile: the name is reserved for Keyboard Manager's own files");
+                return ProfileDeleteResult.Kept;
+            }
+
             string path = ConfigPath(profile);
             string? setAsidePath = null;
-            EditorSettings? previousEditorSettings = null;
             bool committed = false;
 
             // Take the editor transaction lock BEFORE touching any file. If another editor holds it,
-            // nothing has been changed yet and the delete fails cleanly. Holding it for the whole
-            // delete, rollback included, also means no other editor can change the membership in
-            // between, so a failure later on can be undone exactly.
+            // nothing has been changed yet and the delete fails cleanly. It is held for the whole
+            // delete, rollback and cleanup included, so no other editor acts on a half-deleted profile.
+            //
+            // The order of the steps is what makes a delete safe against the editor ending at any
+            // point (see RecoverSetAsideFiles for the other half):
+            //   1. move {id}.json aside;
+            //   2. commit: write settings.json without the profile;
+            //   3. only then clear the profile's membership in the editor settings (its turned-off
+            //      mappings exist nowhere else), its keyboard assignments and its display name;
+            //   4. remove the moved-aside file.
+            // Ending before the commit leaves the profile registered with its membership untouched, and
+            // the cleanup moves the file back. Ending after it leaves the moved-aside file of a
+            // profile that is no longer registered, and the cleanup finishes steps 3 and 4.
             FileStream? transactionLock;
             try
             {
@@ -686,24 +749,20 @@ namespace KeyboardManagerEditorUI.Settings
                     // step fails. The dotted name hides it from GetProfiles() (IsReservedConfigStem), and
                     // the engine only opens {name}.json. If the file can't be moved (e.g. it is locked),
                     // abort before touching any other store.
+                    bool wasRegistered = IsRegistered(profile);
                     if (File.Exists(path))
                     {
                         // An unregistered profile's delete leaves no trace in settings.json, so its
                         // set-aside name records that; see RecoverSetAsideFiles.
-                        string marker = IsRegistered(profile) ? string.Empty : "unregistered-";
+                        string marker = wasRegistered ? string.Empty : "unregistered-";
                         string target = Path.Combine(SettingsDirectory, $"{profile}.deleting-{marker}{Guid.NewGuid():N}.json");
                         File.Move(path, target);
                         setAsidePath = target;
                     }
 
-                    if (!SettingsManager.RemoveProfileMembershipWhileLocked(profile, out previousEditorSettings))
-                    {
-                        // Keep the profile rather than leave its rows behind: with the file gone, a later
-                        // profile reusing the id would show them as its own turned-off rows.
-                        Logger.LogWarning($"ProfileManager.DeleteProfile('{profile}'): editor membership cleanup failed; keeping the profile.");
-                        return RollBackDelete(profile, path, setAsidePath, previousEditorSettings: null);
-                    }
-
+                    // The membership is NOT touched before the commit. If the editor ends between the
+                    // two, the cleanup moves the file back, and the profile's turned-off mappings must
+                    // then still be there: they exist only in the editor settings.
                     JsonObject root = (ReadSettingsRoot() as JsonObject) ?? CreateDefaultSettingsRoot();
                     JsonObject properties = EnsureObject(root, "properties");
                     RemoveFromConfigurationList(properties, profile);
@@ -742,21 +801,28 @@ namespace KeyboardManagerEditorUI.Settings
                         SignalEngineReload();
                     }
 
-                    // The profile is now deleted. The remaining stores only hold leftovers that
-                    // CreateProfile purges before an id is reused, so a failure here is logged, not
-                    // reported. Dropping the assignments keeps auto-switch from targeting the deleted
-                    // profile (the engine also refuses a switch to a missing file); dropping the metadata
-                    // keeps a later profile with the same id from inheriting the old display name.
-                    bool assignmentsRemoved = DeviceProfileManager.RemoveAssignmentsForProfile(profile);
-                    bool metadataRemoved = ProfileMetadataManager.Remove(profile);
-                    if (!assignmentsRemoved || !metadataRemoved)
-                    {
-                        Logger.LogWarning($"ProfileManager.DeleteProfile('{profile}'): keyboard assignment or display-name cleanup did not complete.");
-                    }
+                    AfterDeleteCommitForTests?.Invoke();
 
-                    if (setAsidePath != null)
+                    // The profile is now deleted; what is left is cleanup, so a failure from here on is
+                    // logged, not reported.
+                    if (wasRegistered)
                     {
-                        TryDeleteFile(setAsidePath);
+                        // settings.json records the commit, and the moved-aside file marks the cleanup
+                        // as unfinished: it goes last, and stays when the membership could not be
+                        // cleared, so that the cleanup in GetProfiles() finishes the job later (also
+                        // if the editor ends in between).
+                        if (RemoveLeftoversOfDeletedProfile(profile) && setAsidePath != null)
+                        {
+                            TryDeleteFile(setAsidePath);
+                        }
+                    }
+                    else if (setAsidePath == null || TryDeleteFile(setAsidePath))
+                    {
+                        // Nothing in settings.json records the delete of an unregistered profile, so
+                        // the cleanup in GetProfiles() moves a moved-aside file of it back. Its stores
+                        // are therefore cleared only once that file is gone; while it is still there,
+                        // the profile can come back and must find its turned-off mappings.
+                        RemoveLeftoversOfDeletedProfile(profile);
                     }
 
                     return ProfileDeleteResult.Deleted;
@@ -769,29 +835,41 @@ namespace KeyboardManagerEditorUI.Settings
                         return ProfileDeleteResult.Deleted;
                     }
 
-                    // A step before settings.json was updated failed: put the membership and the file
-                    // back so the profile stays exactly as it was. The lock is still held here.
-                    return RollBackDelete(profile, path, setAsidePath, previousEditorSettings);
+                    // A step before settings.json was updated failed: put the file back so the profile
+                    // stays exactly as it was (its membership has not been touched yet). The lock is
+                    // still held here.
+                    return RollBackDelete(profile, path, setAsidePath);
                 }
             }
         }
 
-        // Undoes the steps of a DeleteProfile that failed before settings.json was updated. The caller
-        // still holds the editor transaction lock. Reports NotFullyRestored when an undo step fails
-        // too, so the UI does not claim the profile was kept as it was.
-        private static ProfileDeleteResult RollBackDelete(string profile, string path, string? setAsidePath, EditorSettings? previousEditorSettings)
+        // Clears what a deleted profile left in the other stores, after its delete committed. The
+        // caller holds the editor transaction lock. A step that fails is logged, and the delete still
+        // counts as done. Returns whether the membership was cleared: when it was not, the caller
+        // keeps the moved-aside file, so that the cleanup in GetProfiles() tries again. CreateProfile
+        // purges whatever is still left before the id is reused. Dropping the membership removes the
+        // profile's turned-off rows; dropping the assignments keeps auto-switch from targeting the
+        // deleted profile (the engine also refuses a switch to a missing file); dropping the metadata
+        // keeps a later profile with the same id from inheriting the old display name.
+        private static bool RemoveLeftoversOfDeletedProfile(string profile)
         {
-            bool restored = true;
-            if (previousEditorSettings != null && !SettingsManager.RestoreSettingsWhileLocked(previousEditorSettings))
+            bool membershipRemoved = SettingsManager.RemoveProfileMembershipWhileLocked(profile, out _);
+            bool assignmentsRemoved = DeviceProfileManager.RemoveAssignmentsForProfile(profile);
+            bool metadataRemoved = ProfileMetadataManager.Remove(profile);
+            if (!membershipRemoved || !assignmentsRemoved || !metadataRemoved)
             {
-                Logger.LogError($"ProfileManager.DeleteProfile('{profile}'): could not restore the editor membership.");
-                restored = false;
+                Logger.LogWarning($"ProfileManager: cleanup after deleting '{profile}' did not complete (membership: {membershipRemoved}, keyboard assignments: {assignmentsRemoved}, display name: {metadataRemoved}).");
             }
 
-            if (!RestoreSetAsideFile(setAsidePath, path))
-            {
-                restored = false;
-            }
+            return membershipRemoved;
+        }
+
+        // Undoes the one step of a DeleteProfile that failed before settings.json was updated: the
+        // file it moved aside. The caller still holds the editor transaction lock. Reports
+        // NotFullyRestored when that fails too, so the UI does not claim the profile was kept as it was.
+        private static ProfileDeleteResult RollBackDelete(string profile, string path, string? setAsidePath)
+        {
+            bool restored = RestoreSetAsideFile(setAsidePath, path);
 
             // While the file was moved aside, the engine may have reloaded (e.g. after a change in
             // Settings) and found no {name}.json for the active profile, which leaves it with an empty

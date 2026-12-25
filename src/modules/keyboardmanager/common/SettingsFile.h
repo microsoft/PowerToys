@@ -30,6 +30,20 @@ namespace KeyboardManagerSettingsFile
     // the file system does not distinguish letter case, so neither does this.
     bool IsSameProfile(const std::wstring& left, const std::wstring& right) noexcept;
 
+    // Whether "{name}.json" in the Keyboard Manager folder is one of the module's own files and not
+    // a remapping profile: settings, the editor's stores ("editorSettings*"), the keyboard
+    // assignments ("deviceProfiles"), the profile display names ("profileMetadata"), and dotted
+    // names such as backups and files being deleted. The same rule as the editor's and Settings'
+    // KeyboardManagerSettings.IsReservedProfileFileStem. Such a name is never activated, also when a
+    // settings.json (restored from a backup, or edited by hand) lists it as a profile.
+    bool IsReservedProfileName(const std::wstring& name) noexcept;
+
+    // Whether `name` can be the name of a profile that is activated or loaded: not empty, not
+    // reserved (IsReservedProfileName), and without a character that cannot be part of a file name.
+    // A name with a path separator would otherwise reach a file outside the rule above
+    // ("\\deviceProfiles" is deviceProfiles.json all the same).
+    bool IsActivatableProfileName(const std::wstring& name) noexcept;
+
     // The profile names in properties.keyboardConfigurations.value of a settings.json, in order. An
     // entry that is not a string is skipped, as the editor does; without a usable list the result is
     // empty.

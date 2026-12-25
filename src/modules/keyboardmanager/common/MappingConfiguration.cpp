@@ -496,6 +496,15 @@ bool MappingConfiguration::LoadSettings(LoadOutcome* outcome)
             return false;
         }
 
+        // A settings.json restored from a backup or edited by hand can name one of the module's own
+        // files ("deviceProfiles") as the active profile. Such a file is never loaded as mappings (a
+        // later save would also write mappings over it): the built-in profile is used instead.
+        if (!KeyboardManagerSettingsFile::IsActivatableProfileName(*current_config))
+        {
+            Logger::error(L"The active profile named in settings.json is not a profile name; using '{}'", KeyboardManagerConstants::DefaultConfiguration);
+            current_config = KeyboardManagerConstants::DefaultConfiguration;
+        }
+
         currentConfig = *current_config;
         configurationNameResolved = true;
 
@@ -620,6 +629,40 @@ void MappingConfiguration::ReuseElevatedShortcutApprovalsOf(MappingConfiguration
             }
         }
     });
+}
+
+void MappingConfiguration::TakeElevatedShortcutApprovalsOf(MappingConfiguration& loaded) noexcept
+{
+    // As for a swap: the entries that are unchanged take the approvals in use, and the approvals in
+    // use whose entry is gone (or changed) are marked removed.
+    loaded.ReuseElevatedShortcutApprovalsOf(*this);
+
+    // The tables in use stay, so their shortcuts take what the loaded ones now hold: the approval in
+    // use for an unchanged entry (no change), a fresh one for a changed entry. Equal tables list
+    // their entries in the same order (HasSameBindings); a pair that does not match is left alone.
+    const auto take = [](ShortcutRemapTable& inUse, const ShortcutRemapTable& from) noexcept {
+        auto source = from.begin();
+        for (auto target = inUse.begin(); target != inUse.end() && source != from.end(); ++target, ++source)
+        {
+            auto* shortcut = std::get_if<Shortcut>(&target->second.targetShortcut);
+            const auto* loadedShortcut = std::get_if<Shortcut>(&source->second.targetShortcut);
+            if (shortcut && loadedShortcut && target->first == source->first)
+            {
+                shortcut->elevatedProgramApproval = loadedShortcut->elevatedProgramApproval;
+            }
+        }
+    };
+
+    take(osLevelShortcutReMap, loaded.osLevelShortcutReMap);
+    for (auto& [app, shortcuts] : appSpecificShortcutReMap)
+    {
+        if (const auto other = loaded.appSpecificShortcutReMap.find(app); other != loaded.appSpecificShortcutReMap.end())
+        {
+            take(shortcuts, other->second);
+        }
+    }
+
+    elevatedShortcuts.Swap(loaded.elevatedShortcuts);
 }
 
 namespace

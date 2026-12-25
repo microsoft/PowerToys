@@ -39,6 +39,9 @@
     <ClInclude Include="AutoSwitchPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="RemapTablesLock.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ProfileSwapGate.h">
       <Filter>Header Files</Filter>
     </ClInclude>

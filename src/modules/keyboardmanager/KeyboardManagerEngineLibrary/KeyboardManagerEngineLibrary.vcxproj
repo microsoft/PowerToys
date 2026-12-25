@@ -42,6 +42,7 @@
     <ClInclude Include="ProfileCycleHotkey.h" />
     <ClInclude Include="AutoSwitchPolicy.h" />
     <ClInclude Include="ProfileSwapGate.h" />
+    <ClInclude Include="RemapTablesLock.h" />
     <ClInclude Include="RateLimitedCount.h" />
     <ClInclude Include="RawInputKeyboardTracker.h" />
     <ClInclude Include="State.h" />

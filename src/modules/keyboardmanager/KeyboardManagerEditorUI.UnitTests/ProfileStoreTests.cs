@@ -61,6 +61,7 @@ namespace KeyboardManagerEditorUI.UnitTests
         {
             ProfileManager.AfterCreateExistenceCheckForTests = null;
             ProfileManager.BeforeDeleteCommitForTests = null;
+            ProfileManager.AfterDeleteCommitForTests = null;
             SettingsManager.EditorSettings = _originalEditorSettings;
             KeyboardManagerPaths.RedirectForTests(UnitTestModuleInitializer.TestRoot);
             try
@@ -188,27 +189,34 @@ namespace KeyboardManagerEditorUI.UnitTests
             AssertNoLeftoverFiles();
         }
 
-        // #6 follow-up: when the membership write fails after the profile file was moved aside, the
-        // file is put back and the delete reports failure.
+        // The membership is cleared only after the delete committed, so a membership write that
+        // fails no longer undoes the delete. The delete is reported as done, the moved-aside file
+        // stays as the mark of an unfinished cleanup, and the cleanup in GetProfiles() clears the
+        // membership once the editor settings can be written again.
         [TestMethod]
-        public void DeleteProfile_RestoresTheProfileFile_WhenTheMembershipWriteFails()
+        public void DeleteProfile_Succeeds_AndTheCleanupFinishesLater_WhenTheMembershipWriteFails()
         {
             CreateWorkWithTaggedRows();
-            string workContent = File.ReadAllText(Path.Combine(_directory, "Work.json"));
             string editorSettingsBefore = File.ReadAllText(EditorSettingsPath);
             File.SetAttributes(EditorSettingsPath, FileAttributes.ReadOnly);
 
-            Assert.IsFalse(ProfileManager.DeleteProfile("Work"));
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
 
-            Assert.AreEqual(workContent, File.ReadAllText(Path.Combine(_directory, "Work.json")));
+            Assert.IsFalse(File.Exists(Path.Combine(_directory, "Work.json")));
+            CollectionAssert.DoesNotContain(new List<string>(ProfileManager.GetProfiles()), "Work");
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
             Assert.AreEqual(editorSettingsBefore, File.ReadAllText(EditorSettingsPath));
-            CollectionAssert.Contains(new List<string>(ProfileManager.GetProfiles()), "Work");
-            Assert.AreEqual("Work", ProfileManager.GetActiveProfile());
+            Assert.AreEqual(1, Directory.GetFiles(_directory, "Work.deleting-*.json").Length, "Kept until the membership is cleared.");
+
+            File.SetAttributes(EditorSettingsPath, FileAttributes.Normal);
+            CollectionAssert.DoesNotContain(new List<string>(ProfileManager.GetProfiles()), "Work");
+
+            AssertWorkMembershipIsCleared();
             AssertNoLeftoverFiles();
         }
 
-        // #6 follow-up: when settings.json can't be updated after the membership was removed, both
-        // the membership and the file are put back.
+        // #6 follow-up: when settings.json can't be updated, the file is put back and the membership
+        // is as it was (it is not changed before the commit).
         [TestMethod]
         public void DeleteProfile_RestoresMembershipAndFile_WhenSettingsJsonCannotBeWritten()
         {
@@ -483,12 +491,14 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual(before, ProfileManager.SuppressedEngineReloadsForTests);
         }
 
-        // The rollback itself fails (the membership can't be written back): the delete must not
-        // claim the profile was kept as it was.
+        // The commit fails while the editor settings cannot be written either. The membership has
+        // not been changed at that point, so there is nothing to write back: the profile is kept
+        // exactly as it was.
         [TestMethod]
-        public void DeleteProfile_ReportsAnIncompleteUndo_WhenTheMembershipCannotBeRestored()
+        public void DeleteProfile_KeepsTheProfileAsItWas_WhenTheCommitFailsAndTheEditorSettingsCannotBeWritten()
         {
             CreateWorkWithTaggedRows();
+            string editorSettingsBefore = File.ReadAllText(EditorSettingsPath);
             string settingsPath = Path.Combine(_directory, "settings.json");
             ProfileManager.BeforeDeleteCommitForTests = () =>
             {
@@ -496,10 +506,212 @@ namespace KeyboardManagerEditorUI.UnitTests
                 File.SetAttributes(EditorSettingsPath, FileAttributes.ReadOnly);
             };
 
-            Assert.AreEqual(ProfileManager.ProfileDeleteResult.NotFullyRestored, ProfileManager.DeleteProfileWithResult("Work"));
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Kept, ProfileManager.DeleteProfileWithResult("Work"));
 
-            Assert.IsTrue(File.Exists(Path.Combine(_directory, "Work.json")), "The file is still put back.");
+            Assert.IsTrue(File.Exists(Path.Combine(_directory, "Work.json")));
+            Assert.AreEqual(editorSettingsBefore, File.ReadAllText(EditorSettingsPath));
             CollectionAssert.Contains(new List<string>(ProfileManager.GetProfiles()), "Work");
+            AssertNoLeftoverFiles();
+        }
+
+        // The editor ends after the profile file was moved aside and just before settings.json is
+        // written. The next editor finds the profile still registered and moves its file back; the
+        // profile's membership, and with it its turned-off mappings (which exist only in the editor
+        // settings), must be exactly as before the delete.
+        [TestMethod]
+        public void DeleteInterruptedBeforeTheCommit_IsUndoneWithItsTurnedOffMappings()
+        {
+            CreateWorkWithTaggedRows();
+            string workContent = File.ReadAllText(Path.Combine(_directory, "Work.json"));
+            string editorSettingsBefore = File.ReadAllText(EditorSettingsPath);
+            Dictionary<string, byte[]> folderAtExit = null;
+            ProfileManager.BeforeDeleteCommitForTests = () => folderAtExit = CaptureFolder();
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
+            RestartEditorOn(folderAtExit);
+            Assert.AreEqual(1, Directory.GetFiles(_directory, "Work.deleting-*.json").Length, "The editor ended with the file moved aside.");
+
+            CollectionAssert.Contains(new List<string>(ProfileManager.GetProfiles()), "Work");
+
+            Assert.AreEqual(workContent, File.ReadAllText(Path.Combine(_directory, "Work.json")));
+            Assert.AreEqual("Work", ProfileManager.GetActiveProfile());
+            Assert.AreEqual(editorSettingsBefore, File.ReadAllText(EditorSettingsPath));
+            Assert.IsTrue(SettingsManager.TryReloadSettings());
+            ShortcutSettings turnedOff = SettingsManager.EditorSettings.ShortcutSettingsDictionary["work-only"];
+            Assert.IsFalse(turnedOff.IsActive);
+            CollectionAssert.AreEqual(new List<string> { "Work" }, turnedOff.Profiles);
+            CollectionAssert.AreEqual(new List<string> { "default", "Work" }, SettingsManager.EditorSettings.ShortcutSettingsDictionary["shared"].Profiles);
+            AssertNoLeftoverFiles();
+        }
+
+        // The editor ends right after settings.json was written without the profile. At that point
+        // the membership is still untouched; the next editor finds the moved-aside file of a
+        // profile that is no longer registered and finishes the delete: membership, keyboard
+        // assignments and display name are cleared and the file is removed.
+        [TestMethod]
+        public void DeleteInterruptedAfterTheCommit_IsFinishedByTheCleanup()
+        {
+            CreateWorkWithTaggedRows();
+            WriteDeviceProfiles("{ \"autoSwitchEnabled\": true, \"map\": [ { \"device\": \"keyboard-1\", \"profile\": \"Work\", \"name\": \"Keyboard\" } ] }");
+            ProfileManager.RenameProfile("Work", "Office");
+            string editorSettingsBefore = File.ReadAllText(EditorSettingsPath);
+            Dictionary<string, byte[]> folderAtExit = null;
+            ProfileManager.AfterDeleteCommitForTests = () => folderAtExit = CaptureFolder();
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
+            RestartEditorOn(folderAtExit);
+            Assert.AreEqual(1, Directory.GetFiles(_directory, "Work.deleting-*.json").Length, "The editor ended with the file moved aside.");
+            Assert.AreEqual(editorSettingsBefore, File.ReadAllText(EditorSettingsPath), "The membership must not change before the cleanup that follows the commit.");
+
+            CollectionAssert.DoesNotContain(new List<string>(ProfileManager.GetProfiles()), "Work");
+
+            Assert.IsFalse(File.Exists(Path.Combine(_directory, "Work.json")));
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            AssertWorkMembershipIsCleared();
+            Assert.AreEqual(0, DeviceProfileManager.GetSavedAssignments().Count);
+            Assert.AreEqual("Work", ProfileManager.GetDisplayName("Work"));
+            AssertNoLeftoverFiles();
+        }
+
+        // Nothing in settings.json records the delete of a profile that was never registered, so the
+        // cleanup moves its moved-aside file back whenever it finds one. The membership must then
+        // still be there: it is cleared only after that file is gone.
+        [TestMethod]
+        public void DeleteOfAnUnregisteredProfile_InterruptedBeforeItsFileIsRemoved_IsUndoneWithItsTurnedOffMappings()
+        {
+            Assert.IsTrue(ProfileManager.CreateProfile("Work", copyFromActive: false));
+            string path = Path.Combine(_directory, "Travel.json");
+            File.WriteAllText(path, "travel mappings");
+            var settings = new EditorSettings();
+            AddRow(settings, "travel-only", "65", isActive: false, "Travel");
+            AddRow(settings, "shared", "66", isActive: true, "default", "Travel");
+            Assert.IsTrue(SettingsManager.WriteSettings(settings));
+            string editorSettingsBefore = File.ReadAllText(EditorSettingsPath);
+            Dictionary<string, byte[]> folderAtExit = null;
+            ProfileManager.AfterDeleteCommitForTests = () => folderAtExit = CaptureFolder();
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Travel"));
+            Assert.IsTrue(SettingsManager.TryReloadSettings());
+            Assert.IsFalse(SettingsManager.EditorSettings.ShortcutSettingsDictionary.ContainsKey("travel-only"), "A delete that ran to its end clears the membership.");
+            RestartEditorOn(folderAtExit);
+            Assert.AreEqual(1, Directory.GetFiles(_directory, "Travel.deleting-unregistered-*.json").Length, "The editor ended with the file moved aside.");
+
+            CollectionAssert.Contains(new List<string>(ProfileManager.GetProfiles()), "Travel");
+
+            Assert.AreEqual("travel mappings", File.ReadAllText(path));
+            Assert.AreEqual(editorSettingsBefore, File.ReadAllText(EditorSettingsPath));
+            Assert.IsTrue(SettingsManager.TryReloadSettings());
+            ShortcutSettings turnedOff = SettingsManager.EditorSettings.ShortcutSettingsDictionary["travel-only"];
+            Assert.IsFalse(turnedOff.IsActive);
+            CollectionAssert.AreEqual(new List<string> { "Travel" }, turnedOff.Profiles);
+            AssertNoLeftoverFiles();
+        }
+
+        // A step after the commit throws: the profile is deleted all the same, so the delete must
+        // not be reported as failed, and the cleanup finishes what was left.
+        [TestMethod]
+        public void DeleteProfile_ReportsDeleted_WhenAStepAfterTheCommitFails()
+        {
+            CreateWorkWithTaggedRows();
+            ProfileManager.AfterDeleteCommitForTests = () => throw new IOException("simulated failure after the commit");
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
+            ProfileManager.AfterDeleteCommitForTests = null;
+
+            CollectionAssert.DoesNotContain(new List<string>(ProfileManager.GetProfiles()), "Work");
+            Assert.IsFalse(File.Exists(Path.Combine(_directory, "Work.json")));
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            AssertWorkMembershipIsCleared();
+            AssertNoLeftoverFiles();
+        }
+
+        // A settings.json restored from a backup, or edited by hand, can list one of Keyboard
+        // Manager's own files as a profile. Such an entry is not a profile, in any letter case.
+        [TestMethod]
+        public void GetProfiles_SkipsReservedNamesInTheSavedList()
+        {
+            WriteSettingsJson("[\"default\",\"deviceProfiles\",\"DEVICEPROFILES\",\"settings\",\"editorSettings\",\"editorSettings_v2\",\"profileMetadata\",\"Work.backup-1\",\"Work\"]", "\"default\"");
+            WriteDeviceProfiles("{ \"autoSwitchEnabled\": false, \"map\": [] }");
+
+            CollectionAssert.AreEqual(new List<string> { "default", "Work" }, new List<string>(ProfileManager.GetProfiles()));
+            CollectionAssert.AreEqual(
+                new List<string> { "default", "Work" },
+                ProfileManager.GetProfilesWithDisplayNames().Select(p => p.Id).ToList());
+        }
+
+        // Neither is an entry that is not a file name: with a path separator it would reach a
+        // reserved file all the same.
+        [TestMethod]
+        public void GetProfiles_SkipsSavedNamesThatAreNotFileNames()
+        {
+            WriteSettingsJson("[\"default\",\"\\\\deviceProfiles\",\"/deviceProfiles\",\"sub\\\\Work\",\"Work?\",\"Work\"]", "\"default\"");
+            WriteDeviceProfiles("{ \"autoSwitchEnabled\": false, \"map\": [] }");
+
+            CollectionAssert.AreEqual(new List<string> { "default", "Work" }, new List<string>(ProfileManager.GetProfiles()));
+        }
+
+        // A settings.json that already names a reserved file as the active profile (restored, or
+        // edited by hand): the editor shows and loads the built-in profile, as the engine does.
+        [TestMethod]
+        [DataRow("deviceProfiles")]
+        [DataRow("DEVICEPROFILES")]
+        [DataRow("settings")]
+        [DataRow("editorSettings")]
+        [DataRow("Work.backup-1")]
+        public void GetActiveProfile_IsTheBuiltInProfile_WhenAReservedNameIsStoredAsActive(string name)
+        {
+            WriteSettingsJson("[\"default\",\"Work\"]", "\"" + name + "\"");
+            WriteDeviceProfiles("{ \"autoSwitchEnabled\": false, \"map\": [] }");
+
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            Assert.IsTrue(ProfileManager.TryGetActiveProfile(out string active));
+            Assert.AreEqual("default", active);
+        }
+
+        // Activation refuses a reserved name also when the file exists (it always does for
+        // "settings" and normally for "deviceProfiles"), so nothing can make the engine and the
+        // editor read an internal store as mappings.
+        [TestMethod]
+        [DataRow("deviceProfiles")]
+        [DataRow("DeviceProfiles")]
+        [DataRow("settings")]
+        [DataRow("editorSettings")]
+        [DataRow("editorSettings_v2")]
+        [DataRow("profileMetadata")]
+        [DataRow("Work.backup-1")]
+        public void SetActiveProfile_RefusesReservedNames(string name)
+        {
+            WriteSettingsJson("[\"default\",\"" + name + "\"]", "\"default\"");
+            string settingsPath = Path.Combine(_directory, "settings.json");
+            string file = Path.Combine(_directory, name + ".json");
+            if (!File.Exists(file))
+            {
+                File.WriteAllText(file, "{}");
+            }
+
+            string settingsBefore = File.ReadAllText(settingsPath);
+            int reloadsBefore = ProfileManager.SuppressedEngineReloadsForTests;
+
+            Assert.IsFalse(ProfileManager.SetActiveProfile(name));
+
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            Assert.AreEqual(settingsBefore, File.ReadAllText(settingsPath));
+            Assert.AreEqual(reloadsBefore, ProfileManager.SuppressedEngineReloadsForTests);
+        }
+
+        // A delete of a reserved name must not move the store aside.
+        [TestMethod]
+        public void DeleteProfile_RefusesReservedNames()
+        {
+            WriteSettingsJson("[\"default\",\"deviceProfiles\"]", "\"default\"");
+            WriteDeviceProfiles("{ \"autoSwitchEnabled\": false, \"map\": [] }");
+            string settingsBefore = File.ReadAllText(Path.Combine(_directory, "settings.json"));
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Kept, ProfileManager.DeleteProfileWithResult("deviceProfiles"));
+
+            Assert.IsTrue(File.Exists(Path.Combine(_directory, "deviceProfiles.json")));
+            Assert.AreEqual(settingsBefore, File.ReadAllText(Path.Combine(_directory, "settings.json")));
+            AssertNoLeftoverFiles();
         }
 
         // The rollback itself fails (the file can't be moved back because a Work.json appeared): the
@@ -974,6 +1186,51 @@ namespace KeyboardManagerEditorUI.UnitTests
 
                 members.Add(id);
             }
+        }
+
+        // The files of the folder as they are on disk right now, which is what an editor that ended
+        // at this point would leave behind. The transaction lock file is left out: the running
+        // delete holds it open, and it has no content.
+        private Dictionary<string, byte[]> CaptureFolder()
+        {
+            var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in Directory.EnumerateFiles(_directory))
+            {
+                string name = Path.GetFileName(file);
+                if (!name.Equals("editorTransaction.lock", StringComparison.OrdinalIgnoreCase))
+                {
+                    files[name] = File.ReadAllBytes(file);
+                }
+            }
+
+            return files;
+        }
+
+        // Puts the folder back to a captured state and drops what the editor holds in memory, as
+        // if the editor had ended at the moment of the capture and a new one now starts.
+        private void RestartEditorOn(Dictionary<string, byte[]> files)
+        {
+            Assert.IsNotNull(files, "The step at which the editor should end was not reached.");
+            foreach (string file in Directory.EnumerateFiles(_directory))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+                File.Delete(file);
+            }
+
+            foreach (KeyValuePair<string, byte[]> file in files)
+            {
+                File.WriteAllBytes(Path.Combine(_directory, file.Key), file.Value);
+            }
+
+            SettingsManager.EditorSettings = new EditorSettings();
+        }
+
+        // After Work is deleted, its turned-off row is gone and the shared row belongs to default only.
+        private static void AssertWorkMembershipIsCleared()
+        {
+            Assert.IsTrue(SettingsManager.TryReloadSettings());
+            Assert.IsFalse(SettingsManager.EditorSettings.ShortcutSettingsDictionary.ContainsKey("work-only"));
+            CollectionAssert.AreEqual(new List<string> { "default" }, SettingsManager.EditorSettings.ShortcutSettingsDictionary["shared"].Profiles);
         }
 
         // Only profile configs and the stores may remain: no moved-aside profile file or temp file.

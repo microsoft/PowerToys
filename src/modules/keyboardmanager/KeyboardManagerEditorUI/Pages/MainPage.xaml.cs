@@ -825,8 +825,8 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            // Not deleted. Usually the profile and its mappings were kept as they were; if undoing the
-            // steps already done failed too, say that part of it may be missing instead. Name the
+            // Not deleted. Usually the profile and its mappings were kept as they were; if its file
+            // could not be moved back under its name, say that the profile may be missing instead. Name the
             // profile and bring the picker back in line with what is on disk.
             string format = result == ProfileManager.ProfileDeleteResult.NotFullyRestored
                 ? "ProfileDeleteNotFullyRestored_Format"

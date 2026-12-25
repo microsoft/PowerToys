@@ -35,13 +35,14 @@ public:
     void AdoptConfiguration(MappingConfiguration& configuration, bool resetRuntimeState) noexcept;
 
     // A reload of the live profile (an editor edit, or a save that leaves the remaps as they are, such
-    // as the keyboard assignments). When the bindings are unchanged (HasSameBindings) nothing is
-    // replaced, so held shortcuts, pending "Alone" keys and started chords keep their state. Otherwise
-    // the tables are replaced in place while `loading` is set (the hook passes input through
-    // meanwhile), keeping runtime state other than the "Alone" keys, as before. Returns whether the
-    // tables were replaced. Called under the gate lock (ProfileSwapGate::Offer), so no staged swap
-    // replaces the tables meanwhile; the hook thread changes only runtime fields, which the
-    // comparison does not read.
+    // as the keyboard assignments). When the bindings are unchanged (HasSameBindings) the tables are
+    // not replaced, so held shortcuts, pending "Alone" keys and started chords keep their state; only
+    // the approvals of elevated Run Program shortcuts are brought in line with the stored entries
+    // (MappingConfiguration::TakeElevatedShortcutApprovalsOf). Otherwise the tables are replaced in
+    // place while `loading` is set, keeping runtime state other than the "Alone" keys, as before.
+    // Returns whether the tables were replaced. Called under the tables lock (RemapTablesLock, so
+    // no hook event is being handled) and the gate lock (ProfileSwapGate::Offer, so no staged swap
+    // replaces the tables meanwhile).
     bool ApplyReloadInPlace(MappingConfiguration& configuration, std::atomic_bool& loading) noexcept;
 
     // Function to get the iterator of a single key remap given the source key. Returns nullopt if it isn't remapped

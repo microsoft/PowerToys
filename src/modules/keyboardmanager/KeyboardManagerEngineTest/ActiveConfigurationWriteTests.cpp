@@ -200,6 +200,45 @@ namespace RemappingLogicTests
             Assert::IsFalse(KeyboardManagerSettingsFile::IsSameProfile(L"Work", L""));
         }
 
+        // Review: the module's own files are never profiles, also when a restored or hand-edited
+        // settings.json lists one. The same rule as KeyboardManagerSettings.IsReservedProfileFileStem.
+        TEST_METHOD (IsReservedProfileName_NamesTheModulesOwnFiles)
+        {
+            for (const wchar_t* reserved : { L"deviceProfiles", L"DEVICEPROFILES", L"settings", L"Settings", L"profileMetadata", L"editorSettings", L"editorSettings.Work", L"EditorSettingsWork", L"Work.deleting-1234", L"Work.bak", L"." })
+            {
+                Assert::IsTrue(KeyboardManagerSettingsFile::IsReservedProfileName(reserved), reserved);
+            }
+
+            for (const wchar_t* profile : { L"default", L"Work", L"device", L"deviceProfiles2", L"my settings", L"editor", L"" })
+            {
+                Assert::IsFalse(KeyboardManagerSettingsFile::IsReservedProfileName(profile), profile);
+            }
+        }
+
+        // What the engine activates or loads: no reserved name, and nothing that is not a file name (a
+        // path separator would reach a reserved file all the same).
+        TEST_METHOD (IsActivatableProfileName_RefusesReservedNamesAndPaths)
+        {
+            for (const wchar_t* refused : { L"", L"deviceProfiles", L"settings", L"Work.bak", L"\\deviceProfiles", L"/deviceProfiles", L"sub\\Work", L"..\\Work", L"C:Work", L"Work?", L"Work*", L"Wo\trk" })
+            {
+                Assert::IsFalse(KeyboardManagerSettingsFile::IsActivatableProfileName(refused), refused);
+            }
+
+            for (const wchar_t* profile : { L"default", L"Work", L"My keyboard (home)", L"deviceProfiles2" })
+            {
+                Assert::IsTrue(KeyboardManagerSettingsFile::IsActivatableProfileName(profile), profile);
+            }
+        }
+
+        // The cycle hotkey skips a listed name that is reserved, as the engine's predicate does.
+        TEST_METHOD (NextProfileInCycle_SkipsAReservedName)
+        {
+            const std::vector<std::wstring> profiles{ L"default", L"deviceProfiles", L"Home" };
+            const auto notReserved = [](const std::wstring& profile) { return KeyboardManagerSettingsFile::IsActivatableProfileName(profile); };
+            Assert::AreEqual(std::wstring(L"Home"), KeyboardManagerSettingsFile::NextProfileInCycle(profiles, L"default", notReserved));
+            Assert::AreEqual(std::wstring(L"default"), KeyboardManagerSettingsFile::NextProfileInCycle(profiles, L"Home", notReserved));
+        }
+
         // The cycle hotkey: the next listed profile, wrapping around, compared without letter case.
         TEST_METHOD (NextProfileInCycle_GoesToTheNextEntry_AndWrapsAround)
         {

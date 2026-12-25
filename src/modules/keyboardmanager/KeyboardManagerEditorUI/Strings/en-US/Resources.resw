@@ -735,7 +735,7 @@
     <comment>{0} is the profile that could not be deleted.</comment>
   </data>
   <data name="ProfileDeleteNotFullyRestored_Format" xml:space="preserve">
-    <value>The profile "{0}" couldn't be deleted, and some of the changes made while trying couldn't be undone. The profile or some of its turned-off remappings might be missing. The Keyboard Manager log has the details.</value>
+    <value>The profile "{0}" couldn't be deleted, and some of the changes made while trying couldn't be undone. The profile might be missing. The Keyboard Manager log has the details.</value>
     <comment>{0} is the profile that could not be deleted.</comment>
   </data>
   <data name="AutoSwitchBtn_Text.Text" xml:space="preserve">

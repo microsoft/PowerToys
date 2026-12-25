@@ -25,6 +25,10 @@ bool State::ApplyReloadInPlace(MappingConfiguration& configuration, std::atomic_
     {
         if (HasSameBindings(configuration))
         {
+            // The tables stay, but not an approval whose stored entry changed: the rule a swap
+            // applies (an elevated shortcut keeps its approval only when its entry is unchanged)
+            // holds for a reload that keeps the tables too.
+            TakeElevatedShortcutApprovalsOf(configuration);
             return false;
         }
     }

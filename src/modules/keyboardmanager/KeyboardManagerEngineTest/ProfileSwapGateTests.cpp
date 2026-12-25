@@ -10,6 +10,7 @@
 #include <keyboardmanager/KeyboardManagerEngineLibrary/State.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardEventHandlers.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/ProfileSwapGate.h>
+#include <keyboardmanager/KeyboardManagerEngineLibrary/RemapTablesLock.h>
 #include "TestHelpers.h"
 #include <common/interop/shared_constants.h>
 #include <keyboardmanager/common/Helpers.h>
@@ -41,11 +42,22 @@ namespace RemappingLogicTests
         int applyInPlaceCalls = 0;
         int tablesReplaced = 0;
         std::atomic_bool loadingSettings = false;
+        RemapTablesLock tablesLock;
+        std::chrono::milliseconds hookWait = RemapTablesLock::HookWait;
+        std::atomic_int hookEventsEntered = 0;
 
-        // The chain KeyboardManager::HandleKeyboardHookEvent runs (it adds only the settings-loading and
-        // editor-open checks), with the gate's answer on whether shortcuts may run.
+        // The chain KeyboardManager::HandleKeyboardHookEvent runs (it adds only the editor-open check):
+        // wait for a reload that holds the tables lock, then the handlers, with the gate's answer on
+        // whether shortcuts may run.
         intptr_t HandleEvent(LowlevelKeyboardEvent* data, bool shortcutsAllowed)
         {
+            ++hookEventsEntered;
+            const auto lock = tablesLock.ForHookEvent(loadingSettings, hookWait);
+            if (!lock)
+            {
+                return 0;
+            }
+
             return KeyboardEventHandlers::HandleRemapEvent(mockedInputHandler, data, testState, shortcutsAllowed);
         }
 
@@ -62,9 +74,11 @@ namespace RemappingLogicTests
             return profile;
         }
 
-        // Mirrors KeyboardManager::OnSettingsChanged's in-place apply (State::ApplyReloadInPlace).
+        // Mirrors KeyboardManager::OnSettingsChanged's in-place apply (State::ApplyReloadInPlace), under
+        // the tables lock as there.
         ProfileSwapGate::OfferResult Offer(std::unique_ptr<State> configuration, Outcome outcome = Outcome::Loaded, const std::function<void(const std::wstring&)>& onRequested = nullptr)
         {
+            const auto lock = tablesLock.ForReload();
             return gate->Offer(
                 outcome, std::move(configuration), [this](State& inPlace) {
                     ++applyInPlaceCalls;
@@ -139,6 +153,8 @@ namespace RemappingLogicTests
             retired.clear();
             applyInPlaceCalls = 0;
             tablesReplaced = 0;
+            hookWait = RemapTablesLock::HookWait;
+            hookEventsEntered = 0;
             now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
 
             gate = std::make_unique<ProfileSwapGate>(
@@ -1705,6 +1721,93 @@ namespace RemappingLogicTests
             Assert::IsFalse(IsDown('B'));
             Assert::IsFalse(IsDown(VK_CONTROL));
             Assert::AreEqual(0, tablesReplaced);
+        }
+
+        // Review: the key-up of a held shortcut arrives while a reload that changes no remap (a save of
+        // the keyboard assignments) holds the tables lock on the settings thread. It must wait for the
+        // reload and then be handled, not pass through: Shift and B must be released. The settings
+        // thread releases the lock only after the key-up has reached the handler, so the key-up always
+        // arrives before the reload finishes.
+        TEST_METHOD (SameProfileReload_KeyReleasedWhileTheReloadHoldsTheLock_IsStillHandled)
+        {
+            Shortcut src;
+            src.SetKey(VK_CONTROL);
+            src.SetKey('A');
+            Shortcut dest;
+            dest.SetKey(VK_SHIFT);
+            dest.SetKey('B');
+            testState.AddOSLevelShortcut(src, dest);
+
+            Press(VK_CONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown(VK_SHIFT));
+            Assert::IsTrue(IsDown('B'));
+
+            // No timing in the result: the hook waits as long as it takes (the engine's bound is
+            // RemapTablesLock::HookWait).
+            hookWait = std::chrono::minutes(5);
+            const int entriesBefore = hookEventsEntered.load();
+            std::atomic_bool lockHeld = false;
+            ProfileSwapGate::OfferResult result = ProfileSwapGate::OfferResult::Discarded;
+            std::thread settingsThread([&] {
+                auto same = MakeProfile(L"A");
+                same->AddOSLevelShortcut(src, dest);
+
+                const auto lock = tablesLock.ForReload();
+                lockHeld = true;
+                while (hookEventsEntered.load() == entriesBefore)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+
+                result = Offer(std::move(same));
+            });
+
+            while (!lockHeld.load())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+
+            Release('A'); // reaches the handler while the reload holds the lock
+            settingsThread.join();
+            Release(VK_CONTROL);
+
+            Assert::IsTrue(result == ProfileSwapGate::OfferResult::AppliedInPlace);
+            Assert::AreEqual(0, tablesReplaced);
+            Assert::IsFalse(IsDown(VK_SHIFT));
+            Assert::IsFalse(IsDown('B'));
+            Assert::IsFalse(IsDown(VK_CONTROL));
+            Assert::IsFalse(IsDown('A'));
+        }
+
+        // The wait is bounded: when the lock cannot be had in time the event passes through, as every
+        // event did while a reload held the lock before.
+        TEST_METHOD (HookEvent_PassesThroughWhenTheTablesLockCannotBeHadInTime)
+        {
+            testState.AddSingleKeyRemap('X', static_cast<DWORD>('Y'));
+            hookWait = std::chrono::milliseconds(20);
+
+            std::atomic_bool lockHeld = false;
+            std::atomic_bool release = false;
+            std::thread holder([&] {
+                const auto lock = tablesLock.ForReload();
+                lockHeld = true;
+                while (!release.load())
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            });
+
+            while (!lockHeld.load())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+
+            Press('X');
+            release = true;
+            holder.join();
+            Assert::IsTrue(IsDown('X'));
+            Assert::IsFalse(IsDown('Y'));
         }
 
         // Same for a pending "Alone" key: an unchanged reload keeps it pending, so its tap still fires.

@@ -151,9 +151,11 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         break;
     }
 
-    // Nothing below runs, and nothing is logged, while the feature is off.
+    // Nothing below runs, and nothing is logged, while the feature is off. Key-downs counted before
+    // it was turned off do not count towards a switch after it is turned on again.
     if (!autoSwitchEnabled.load())
     {
+        autoSwitchPolicy.OnKeyDownWithoutProfile();
         return;
     }
 
@@ -195,22 +197,32 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
             Logger::trace(L"Auto-switch: {} key-down(s) came from a keyboard that could not be identified", count);
         }
 
+        // It may be another keyboard, so the key-downs counted so far are no longer in a row. When it
+        // is the assigned keyboard after all, the switch only comes one key-down later.
+        autoSwitchPolicy.OnKeyDownWithoutProfile();
         return;
     }
 
     // Which profile is this keyboard bound to? Unmapped keyboards keep the current profile.
     std::wstring target;
+    bool assigned = false;
     {
         std::lock_guard<std::mutex> lock(deviceMapMutex);
         auto it = deviceProfileMap.find(NormalizeDevicePath(keyEvent.devicePath));
-        if (it == deviceProfileMap.end())
+        if (it != deviceProfileMap.end())
         {
-            return;
+            target = it->second;
+            assigned = true;
         }
-
-        target = it->second;
     }
 
+    if (!assigned)
+    {
+        // Typing on a keyboard without a profile requests nothing, but it comes between the key-downs
+        // of an assigned keyboard: they no longer count as in a row.
+        autoSwitchPolicy.OnKeyDownWithoutProfile();
+        return;
+    }
 
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
     // live one. The policy requests nothing for a keyboard of that profile (which also dedupes
@@ -392,6 +404,13 @@ void KeyboardManager::CycleActiveProfile()
         // Skip it: stopping there would keep the hotkey from ever reaching the profiles after it.
         const std::wstring folder = PTSettingsHelper::get_module_save_folder_location(moduleName);
         const std::wstring next = KeyboardManagerSettingsFile::NextProfileInCycle(profiles, current, [&folder](const std::wstring& profile) {
+            // A listed name that is one of the module's own files (a restored or hand-edited list can
+            // hold "deviceProfiles") is not a profile: skip it like a profile whose file is gone.
+            if (!KeyboardManagerSettingsFile::IsActivatableProfileName(profile))
+            {
+                return false;
+            }
+
             if (KeyboardManagerSettingsFile::IsSameProfile(profile, KeyboardManagerConstants::DefaultConfiguration))
             {
                 return true;
@@ -425,6 +444,16 @@ bool KeyboardManager::SwitchActiveProfile(const std::wstring& profile)
 {
     // Tracker thread and hotkey thread can both land here; serialize the read-modify-write.
     std::lock_guard<std::mutex> lock(switchProfileMutex);
+
+    // Never activate one of the module's own files ("deviceProfiles", "settings", the editor's
+    // stores): its JSON is not a profile, and the file check below would find it. A keyboard
+    // assignment or a profile list restored from a backup can name one.
+    if (!KeyboardManagerSettingsFile::IsActivatableProfileName(profile))
+    {
+        Logger::error(L"Switch: refusing to activate '{}': it is not a profile name (reserved for Keyboard Manager's own files, or not a file name)", profile);
+        ResetFailedProfileRequest(profile);
+        return false;
+    }
 
     // Refuse to activate a profile whose config file is gone. A tracker or hotkey callback can hold a
     // stale target (e.g. captured from the device map just before the profile was deleted), and
@@ -501,7 +530,8 @@ void KeyboardManager::ResetFailedProfileRequest(const std::wstring& failedProfil
 
 void KeyboardManager::LoadSettings()
 {
-    std::scoped_lock lock(remappingsMutex);
+    // The initial load (the constructor): no hook is installed yet, so no event waits for this.
+    const auto lock = remappingsLock.ForReload();
 
     // As in LoadConfiguration: only a file that could not be read is worth the wait and a second try.
     // "default" without a file, and a file with a skipped entry, load the same way again.
@@ -642,17 +672,23 @@ void KeyboardManager::OnSettingsChanged()
 
     const auto applyInPlace = [this](State& configuration) {
         // Same profile: replace the tables right away, as the in-place reload always did (see
-        // State::ApplyReloadInPlace). The hook passes input through while loadingSettings is set.
+        // State::ApplyReloadInPlace), or keep them when no remap changed.
         state.ApplyReloadInPlace(configuration, loadingSettings);
     };
 
-    // Held while the gate replaces the live tables in place (applyInPlace), so a key event that is
-    // being remapped on the hook thread right now finishes with the tables it started with, and the
-    // events that come in meanwhile pass through (HandleKeyboardHookEvent only tries the lock). Taken
-    // before the gate lock, never while holding it, so the two locks are always taken in this order.
-    std::unique_lock remappingsLock(remappingsMutex);
+    // Held while the gate compares the loaded tables with the live ones and, when a remap changed,
+    // replaces them in place (applyInPlace), so a key event that is being remapped on the hook thread
+    // right now finishes with the tables it started with. The events that come in meanwhile wait for
+    // this (RemapTablesLock::ForHookEvent) and are then handled: a key-up of a held remapped key
+    // must reach the handlers, above all when the tables are kept (a save of the keyboard
+    // assignments), or the mapped key would stay down. Nothing slow runs under it: the files were
+    // read above, and the hooks are reconciled by a posted message. Taken before the gate lock, never
+    // while holding it, so the two locks are always taken in this order; the hook thread does not
+    // hold the gate lock when it waits for this one (ProfileSwapGate::OnHookEvent calls the handlers
+    // outside it).
+    auto tablesLock = remappingsLock.ForReload();
     const auto result = profileSwapGate.Offer(outcome, std::move(loaded), applyInPlace, onRequested);
-    remappingsLock.unlock();
+    tablesLock.unlock();
     if (result == ProfileSwapGate::OfferResult::Staged)
     {
         Logger::trace(L"Profile change to '{}' staged; it is applied at the next key-down with no key held", profileSwapGate.StagedProfile());
@@ -816,8 +852,8 @@ LRESULT CALLBACK KeyboardManager::MouseHookProc(int nCode, const WPARAM wParam, 
 
 void KeyboardManager::HandleMouseHookEvent() noexcept
 {
-    std::unique_lock lock(remappingsMutex, std::try_to_lock);
-    if (!lock || loadingSettings)
+    const auto lock = remappingsLock.ForHookEvent(loadingSettings);
+    if (!lock)
     {
         return;
     }
@@ -958,8 +994,10 @@ bool KeyboardManager::HasRegisteredRemappingsUnchecked() const
 
 intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data, const bool shortcutsAllowed) noexcept
 {
-    std::unique_lock lock(remappingsMutex, std::try_to_lock);
-    if (!lock || loadingSettings)
+    // Waits (bounded) for a reload that is comparing or replacing the tables, so that this event is
+    // handled with the live tables and not passed through; see RemapTablesLock.
+    const auto lock = remappingsLock.ForHookEvent(loadingSettings);
+    if (!lock)
     {
         return 0;
     }
