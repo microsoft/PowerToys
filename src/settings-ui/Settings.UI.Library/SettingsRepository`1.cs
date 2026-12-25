@@ -20,10 +20,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     {
         private static readonly Lock _SettingsRepoLock = new Lock();
 
-        private static SettingsUtils _settingsUtils;
-
         private static SettingsRepository<T> settingsRepository;
 
+        private readonly SettingsUtils _settingsUtils;
+        private readonly Func<Action, bool> _reloadDispatcher;
         private readonly Dictionary<string, JsonObject> _pendingGeneralMessages = new();
         private readonly Dictionary<string, string> _lastSentGeneralRequests = new();
 
@@ -33,41 +33,49 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private JsonObject _lastSentGeneralSettings;
 
         private FileSystemWatcher _watcher;
-
-        private volatile Func<Action, bool> _reloadDispatcher;
-
         private volatile bool _disposed;
+
+        private SettingsRepository(SettingsUtils settingsUtils, Func<Action, bool> reloadDispatcher)
+        {
+            _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
+            _reloadDispatcher = reloadDispatcher;
+        }
 
         public event Action<T> SettingsChanged;
 
-        // Suppressing the warning as this is a singleton class and this method is
-        // necessarily static
+        // Instances are shared per settings type.
 #pragma warning disable CA1000 // Do not declare static members on generic types
         public static SettingsRepository<T> GetInstance(SettingsUtils settingsUtils)
-#pragma warning restore CA1000 // Do not declare static members on generic types
         {
-            // To ensure that only one instance of Settings Repository is created in a multi-threaded environment.
+            return GetOrInitialize(settingsUtils, reloadDispatcher: null);
+        }
+
+        /// <summary>
+        /// Binds the reload dispatcher on first access, before the repository starts watching for changes.
+        /// </summary>
+        public static SettingsRepository<T> InitializeWithReloadDispatcher(SettingsUtils settingsUtils, Func<Action, bool> reloadDispatcher)
+        {
+            ArgumentNullException.ThrowIfNull(reloadDispatcher);
+            return GetOrInitialize(settingsUtils, reloadDispatcher);
+        }
+#pragma warning restore CA1000 // Do not declare static members on generic types
+
+        private static SettingsRepository<T> GetOrInitialize(SettingsUtils settingsUtils, Func<Action, bool> reloadDispatcher)
+        {
             lock (_SettingsRepoLock)
             {
                 if (settingsRepository == null)
                 {
-                    settingsRepository = new SettingsRepository<T>();
-                    _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
+                    settingsRepository = new SettingsRepository<T>(settingsUtils, reloadDispatcher);
                     settingsRepository.InitializeWatcher();
+                }
+                else if (reloadDispatcher != null)
+                {
+                    throw new InvalidOperationException($"The settings repository for {typeof(T).Name} already exists. Bind the reload dispatcher before first use.");
                 }
 
                 return settingsRepository;
             }
-        }
-
-        // The Singleton class must have a private constructor so that it cannot be instantiated by any other object other than itself.
-        private SettingsRepository()
-        {
-        }
-
-        public void SetReloadDispatcher(Func<Action, bool> reloadDispatcher)
-        {
-            _reloadDispatcher = reloadDispatcher;
         }
 
         private void InitializeWatcher()

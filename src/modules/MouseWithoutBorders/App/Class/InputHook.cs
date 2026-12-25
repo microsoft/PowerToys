@@ -42,7 +42,7 @@ namespace MouseWithoutBorders.Class
             internal int DwExtraInfo;
         }
 
-        // http://msdn.microsoft.com/en-us/library/ms644970(VS.85).aspx
+        // https://msdn.microsoft.com/en-us/library/ms644970(VS.85).aspx
         [StructLayout(LayoutKind.Sequential)]
         private struct MouseLLHookStruct
         {

@@ -14,5 +14,6 @@ namespace Peek.Common.Models
     [SuppressUnmanagedCodeSecurity]
     public interface IShellView
     {
+        void GetWindow(out IntPtr phwnd);
     }
 }

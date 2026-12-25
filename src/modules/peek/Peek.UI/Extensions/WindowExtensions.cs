@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Runtime.InteropServices;
 
 using ManagedCommon;
@@ -22,7 +23,7 @@ namespace Peek.UI.Extensions
             return hwnd.GetMonitorScale();
         }
 
-        internal static void CenterOnMonitor(this Window window, HWND hwndDesktop, double? width = null, double? height = null)
+        internal static void CenterOnMonitor(this Window window, HWND hwndDesktop, double? width = null, double? height = null, bool keepCenter = false)
         {
             var hwndToCenter = new HWND(window.GetWindowHandle());
 
@@ -57,6 +58,13 @@ namespace Peek.UI.Extensions
             var cy = (info.rcMonitor.bottom + info.rcMonitor.top) / 2;
             var left = cx - (w / 2);
             var top = cy - (h / 2);
+
+            if (keepCenter && hwndDesktop == hwndToCenter)
+            {
+                // While navigating, resize around Peek's own center, inside the work area.
+                left = Math.Max(info.rcWork.left, Math.Min(((windowRect.left + windowRect.right) >> 1) - (w / 2), info.rcWork.right - w));
+                top = Math.Max(info.rcWork.top, Math.Min(((windowRect.top + windowRect.bottom) >> 1) - (h / 2), info.rcWork.bottom - h));
+            }
 
             SetWindowPosOrThrow(hwndToCenter, default(HWND), left, top, w, h, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         }

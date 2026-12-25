@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <functional>
 #include <span>
@@ -41,7 +42,7 @@ public:
         return pt_module.get();
     }
 
-    json::JsonObject json_config() const;
+    std::optional<json::JsonObject> json_config() const;
 
     void update_hotkeys();
 
