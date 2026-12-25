@@ -11,6 +11,7 @@ namespace Microsoft.PowerToys.UITest;
 public static class ExplorerShell
 {
     private static readonly Guid ShellApplicationClassId = new("13709620-C279-11CE-A49E-444553540000");
+    private static readonly Guid TopLevelBrowserServiceId = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
     private const int ShellViewSelect = 0x1;
     private const int ShellViewDeselectOthers = 0x4;
     private const int ShellViewEnsureVisible = 0x8;
@@ -117,12 +118,23 @@ public static class ExplorerShell
             recover: _ => TrySetView(explorerWindow, mode, iconSize));
     }
 
-    /// <summary>Read the filesystem or archive namespace path displayed by an exact Explorer HWND.</summary>
+    /// <summary>Read the filesystem or archive namespace path displayed by the active tab of an exact Explorer HWND.</summary>
     public static string? TryGetFolderPath(IntPtr explorerWindow)
     {
         if (explorerWindow == IntPtr.Zero)
         {
             return null;
+        }
+
+        // Use the same tab window classes as Peek's GetActiveTab on Windows 11 and Windows 10.
+        var activeTab = FindWindowExW(explorerWindow, IntPtr.Zero, "ShellTabWindowClass", null);
+        if (activeTab == IntPtr.Zero)
+        {
+            activeTab = FindWindowExW(explorerWindow, IntPtr.Zero, "TabWindowClass", null);
+            if (activeTab == IntPtr.Zero)
+            {
+                return null;
+            }
         }
 
         object? shellObject = null;
@@ -139,7 +151,7 @@ public static class ExplorerShell
                 Shell32.FolderItem? self = null;
                 try
                 {
-                    if (browser.HWND != explorerWindow.ToInt64())
+                    if (browser.HWND != explorerWindow.ToInt64() || !MatchesShellTab(browser, activeTab))
                     {
                         continue;
                     }
@@ -529,6 +541,31 @@ public static class ExplorerShell
         return false;
     }
 
+    private static bool MatchesShellTab(IWebBrowserApp browser, IntPtr activeTab)
+    {
+        if (browser is not IComServiceProvider serviceProvider)
+        {
+            return false;
+        }
+
+        var interfaceId = typeof(IShellBrowser).GUID;
+        var result = serviceProvider.QueryService(TopLevelBrowserServiceId, interfaceId, out var shellBrowserObject);
+        try
+        {
+            return result >= 0 &&
+                shellBrowserObject is IShellBrowser shellBrowser &&
+                shellBrowser.GetWindow(out var tabWindow) >= 0 &&
+                tabWindow == activeTab;
+        }
+        finally
+        {
+            ReleaseComObject(shellBrowserObject);
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr childAfter, string className, string? windowName);
+
     private static string NormalizePath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     private static bool TryNormalizePath(string? path, out string normalizedPath)
@@ -556,5 +593,27 @@ public static class ExplorerShell
         {
             Marshal.ReleaseComObject(value);
         }
+    }
+
+    [ComImport]
+    [Guid("6D5140C1-7436-11CE-8034-00AA006009FA")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IComServiceProvider
+    {
+        [PreserveSig]
+        int QueryService(
+            [MarshalAs(UnmanagedType.LPStruct)] Guid serviceId,
+            [MarshalAs(UnmanagedType.LPStruct)] Guid interfaceId,
+            [MarshalAs(UnmanagedType.IUnknown)] out object? service);
+    }
+
+    [ComImport]
+    [Guid("000214E2-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellBrowser
+    {
+        // GetWindow is the first method in the inherited IOleWindow vtable.
+        [PreserveSig]
+        int GetWindow(out IntPtr window);
     }
 }

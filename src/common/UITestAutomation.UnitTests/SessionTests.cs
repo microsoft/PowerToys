@@ -11,6 +11,18 @@ namespace Microsoft.PowerToys.UITestAutomation.UnitTests;
 [TestClass]
 public sealed class SessionTests
 {
+    private static readonly string[] ScopedArchiveSizeSearchArguments =
+        ["ui", "search", "(42 bytes)", "-w", "123", "--json", "--root", "treeitem-file-b415"];
+
+    [TestMethod]
+    public void ArchiveSizeSearchTargetsTheExactRowSubtree()
+    {
+        var session = new Session(PowerToysModule.Runner, 123, string.Empty, 0, string.Empty);
+        var selector = By.Name("(42 bytes)");
+        CollectionAssert.AreEqual(ScopedArchiveSizeSearchArguments, session.BuildSearchArguments(selector, "treeitem-file-b415"));
+        CollectionAssert.DoesNotContain(session.BuildSearchArguments(selector), "--root");
+    }
+
     [TestMethod]
     public void SlugInspectionReturnsOnlySelectedRootIncludingUnnamedElements()
     {

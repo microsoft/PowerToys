@@ -100,16 +100,21 @@ public partial class PeekFilePreviewTests
         using var stream = assembly.GetManifestResourceStream(resource);
         using var expected = new Bitmap(stream!);
 
-        // Retain all original image-preview pixels; exclude only the title/frame.
-        // No scaling, rebaseline, dependency decoder assertions or title-only pass.
-        var region = new Rectangle(1, 49, expected.Width - 2, expected.Height - 50);
         var path = Path.Combine(TestContext.TestResultsDirectory ?? Path.GetTempPath(), $"Peek-image-{fixture}.png");
-        window.ScreenshotVisibleWindow(path);
+
+        // Loaded can precede decoding/composition. Retry observation only, never the navigation or hotkey.
+        var result = PeekImageCue.WaitForMatch(
+            expected,
+            () =>
+            {
+                window.ScreenshotVisibleWindow(path);
+                return new Bitmap(path);
+            },
+            (size, score) => TestContext.WriteLine(
+                $"Image {fixture}: frame={size}, whole preview-body similarity={score?.ToString("F2", CultureInfo.InvariantCulture) ?? "region not yet available"}."),
+            timeoutMS: 15_000);
         TestContext.AddResultFile(path);
-        using var actual = new Bitmap(path);
-        var score = VisualAssert.CalculateRegionSimilarity(expected, region, actual, region);
-        TestContext.WriteLine($"Image {fixture}: whole preview-body similarity={score:F2}%, region={region}.");
-        Assert.IsTrue(score >= 95, $"Actual image {fixture} preview-body pixels differ from the unchanged golden: {score:F2}%.");
+        Assert.IsTrue(result, $"Actual image {fixture} preview-body did not reach 95% similarity to the unchanged golden.");
     }
 
     private void AssertCodeContentRegion(Session window)
@@ -190,7 +195,9 @@ public partial class PeekFilePreviewTests
             Assert.AreEqual(entry.Name, item.Name);
             AssertVisible(item);
             var bytes = $"({entry.Length.ToString("N0", CultureInfo.CurrentCulture)} bytes)";
-            AssertVisible(item.Find<TextBlock>(By.Name(bytes)));
+            var size = window.FindWithin<TextBlock>(item, By.Name(bytes));
+            Assert.AreEqual(bytes, size.Name, $"Expected the exact size on archive row '{entry.Name}'.");
+            AssertVisible(size);
         }
 
         AssertVisible(window.Find<TextBlock>(By.Name("1 directories")));
