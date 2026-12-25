@@ -735,6 +735,13 @@ nav,.controls,#filter-status { display:none!important; } body { background:white
             }
         }
     }
+    foreach ($evt in @(Get-Field $State 'Events')) {
+        if ($null -eq $evt -or $evt.Type -ne 'ArtifactAdded' -or $null -eq $evt.Data -or $null -eq $evt.Data.File) { continue }
+        $af = $evt.Data.File
+        if ($af.Kind -eq 'Video' -and $af.Path) {
+            & $registerVideo ([string]$af.Path) ([string]$af.Description) | Out-Null
+        }
+    }
     $hasVisualSection = $sections.ContainsKey('PR video coverage') -or $videoOrder.Count -gt 0 -or $suppScreens.Count -gt 0
 
     $navVisual = if ($hasVisualSection) { '<a href="#video-coverage">Visual evidence</a>' } else { '' }

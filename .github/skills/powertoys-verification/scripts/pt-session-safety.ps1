@@ -382,17 +382,15 @@ function Close-PtOwnedProcessWindow {
                 $closedAny = $true
             }
         }
-        if (-not $closedAny) {
-            $visibleIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
-                if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
-                    try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
-                }
-            })
-            foreach ($id in $visibleIds) {
-                if (& $isWindowClosed $id) { continue }
-                Close-PtTrackedWindow -Identity $id | Out-Null
-                $closedAny = $true
+        $visibleIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
+            if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
+                try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
             }
+        })
+        foreach ($id in $visibleIds) {
+            if (& $isWindowClosed $id) { continue }
+            Close-PtTrackedWindow -Identity $id | Out-Null
+            $closedAny = $true
         }
         if (-not $closedAny) {
             $allIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId)) {

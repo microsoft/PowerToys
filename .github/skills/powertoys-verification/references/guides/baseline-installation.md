@@ -172,12 +172,13 @@ and finishes with verified cleanup/recovery:
 ```powershell
 . "$skill\scripts\pt-baseline-installation.ps1"
 $installed = Get-PtBaselineInstallation
-$scope = if ($installed.Installed) { $installed.Scope } else { 'PerUser' }
-$arch  = if ($installed.Installed) { $installed.Architecture } else { 'x64' }
+$scope  = if ($installed.Installed) { $installed.Scope } else { 'PerUser' }
+$arch   = if ($installed.Installed) { $installed.Architecture } else { [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() }
+$prefix = if ($scope -eq 'PerUser') { 'PowerToysUserSetup' } else { 'PowerToysSetup' }
 
 $baseline = Resolve-PtBaselineRelease -Version '0.103.3551' -Architecture $arch -Scope $scope
 $target   = Resolve-PtLocalReleaseInstaller `
-    -Path '<run directory>\assets\PowerToysUserSetup-0.104.3561.0-x64.exe' `
+    -Path "<run directory>\assets\$prefix-0.104.3561.0-$arch.exe" `
     -Version '0.104.3561.0' -Tag 'v0.104.3561' -Commit '<40-char SHA>' -BuildId '168920916' `
     -ExpectedSha256 '<64-char SHA-256 from assets-manifest.json>' `
     -Architecture $arch -Scope $scope

@@ -1094,6 +1094,12 @@ function Complete-PtReleaseComparison {
         }
 
         $keepTarget = ($session.Plan.PostRunAction -eq 'KeepTarget') -and $session.TargetReady -and $session.TargetCompleted
+        if (-not $keepTarget -and $session.Plan.PostRunAction -eq 'KeepTarget' -and $session.TargetReady -and -not $session.CredentialPreservationAuthorized) {
+            # If target installation succeeded and was confirmed ready, do not attempt a rollback uninstall
+            # that would be blocked by unpreserved PasswordVault credentials; retain target and still restore user state.
+            $liveVaultCheck = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
+            if ($liveVaultCheck.Count -gt 0) { $keepTarget = $true }
+        }
         if ($keepTarget) {
             if (-not (Test-PtBaselineInstallationMatch (Get-PtBaselineInstallation) $session.Plan.Target)) { throw 'Target installation does not match the selected target.' }
             & $Quiesce $session | Out-Null
@@ -1265,6 +1271,13 @@ function Invoke-PtReleaseComparison {
             }
             else {
                 $result.TargetError = 'Session requires reboot or recovery before target upgrade.'
+            }
+        }
+        else {
+            $result.TargetError = if ($result.BaselineError) {
+                "Target transition skipped because baseline preparation failed: $($result.BaselineError)"
+            } else {
+                'Target transition skipped because baseline installation was not established.'
             }
         }
     }
