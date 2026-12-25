@@ -235,8 +235,9 @@ public static class PtMouseUtilsNative {
 
     public static int[] GetArrowCursorStats() {
         IntPtr hCur = LoadCursorW(IntPtr.Zero, new IntPtr(32512)); // IDC_ARROW
+        if (hCur == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         ICONINFO ii;
-        if (!GetIconInfo(hCur, out ii)) return new int[] { -1, -1, -1, -1, 0 };
+        if (!GetIconInfo(hCur, out ii)) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
             int nonFFAnd = 0, nonZeroXor = 0, totalMask = 0, nonZeroColor = 0, totalColor = 0;
             bool isMonochrome = (ii.hbmColor == IntPtr.Zero);
@@ -326,7 +327,8 @@ function Invoke-PtMouseUtilsButton {
     param(
         [Parameter(Mandatory)][ValidateSet('Left', 'Right', 'Middle')][string]$Button,
         [Parameter(Mandatory)][ValidateSet('Down', 'Up', 'Click')][string]$Action,
-        [ValidateRange(0, 5000)][int]$HoldMs = 40
+        [ValidateRange(0, 5000)][int]$HoldMs = 40,
+        [switch]$AllowHeld
     )
     Initialize-PtMouseUtilsNative
     $downFlag = switch ($Button) {
@@ -338,6 +340,17 @@ function Invoke-PtMouseUtilsButton {
         'Left'   { [PtMouseUtilsNative]::MOUSEEVENTF_LEFTUP }
         'Right'  { [PtMouseUtilsNative]::MOUSEEVENTF_RIGHTUP }
         'Middle' { [PtMouseUtilsNative]::MOUSEEVENTF_MIDDLEUP }
+    }
+    if (($Action -eq 'Down' -or $Action -eq 'Click') -and -not $AllowHeld) {
+        $curState = Get-PtMouseUtilsButtonLockState
+        $alreadyDown = switch ($Button) {
+            'Left'   { $curState.LeftDown }
+            'Right'  { $curState.RightDown }
+            'Middle' { $curState.MiddleDown }
+        }
+        if ($alreadyDown) {
+            throw "Mouse $Button button is already held; ordinary $Action aborted (pass -AllowHeld only for intentional Mouse Button Lock recovery)."
+        }
     }
     $sent = 0
     if ($Action -eq 'Down') {
@@ -620,9 +633,13 @@ function Invoke-PtMouseUtilsEdgeCross {
         $originalError = $null
         try {
             if ($HoldLeftButton) {
-                $hitNow = [PtMouseUtilsNative]::GetRootWindowAtPoint($start[0], $start[1])
+                $curPos = Get-PtMouseUtilsCursor
+                if ([Math]::Abs($curPos.X - $start[0]) -gt 2 -or [Math]::Abs($curPos.Y - $start[1]) -gt 2) {
+                    throw "Actual cursor position ($($curPos.X),$($curPos.Y)) does not match intended drag start ($($start[0]),$($start[1])); aborting button-down."
+                }
+                $hitNow = [PtMouseUtilsNative]::GetRootWindowAtPoint($curPos.X, $curPos.Y)
                 if ($hitNow -ne $OwnedSurfaceHwnd) {
-                    throw "Drag start point ($($start[0]),$($start[1])) changed to root HWND $hitNow before button-down."
+                    throw "Actual cursor point ($($curPos.X),$($curPos.Y)) hit root HWND $hitNow instead of owned surface $OwnedSurfaceHwnd before button-down."
                 }
                 $null = Invoke-PtMouseUtilsButton -Button Left -Action Down
                 $leftDown = $true
@@ -666,9 +683,7 @@ function Invoke-PtMouseUtilsEdgeCross {
     }
 
     if ($HeldVk -ne 0) {
-        $result = $null
-        Invoke-PtHeldKeys -Keys @($HeldVk) -KeyDownDelayMilliseconds 40 -Action { $result = & $performCross }
-        return $result
+        return (Invoke-PtHeldKeys -Keys @($HeldVk) -KeyDownDelayMilliseconds 40 -Action $performCross)
     }
     return (& $performCross)
 }
@@ -812,6 +827,8 @@ function Test-PtMouseUtilsSettingsBaseline {
             $meta = $Baseline.EnabledMeta[$m]
             if ([bool]$meta.Present -ne $hasKey) {
                 $mismatches.Add("enabled.$m key presence expected=$($meta.Present) actual=$hasKey")
+            } elseif ($hasKey -and ([bool]$gen.enabled.$m -ne [bool]$meta.Explicit)) {
+                $mismatches.Add("enabled.$m explicit preference expected=$($meta.Explicit) actual=$([bool]$gen.enabled.$m)")
             }
         }
         $snap = $Baseline.FileSnapshots[$m]
