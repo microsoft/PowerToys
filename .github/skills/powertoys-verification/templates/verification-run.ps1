@@ -49,6 +49,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'colorpicker'{'color-picker'} 'workspaces'{'workspaces'} 'shortcutguide'{'shortcut-guide'}
     'environmentvariables'{'environment-variables'} 'quickaccent'{'quick-accent'}
     'keyboardmanager'{'keyboard-manager'} 'powerdisplay'{'power-display'}
+    'lightswitch'{'light-switch'}
     'fancyzones'{'fancyzones'} 'fz'{'fancyzones'}
     'textextractor'{'text-extractor'} 'powerocr'{'text-extractor'}
     'registrypreview'{'registry-preview'}
