@@ -85,9 +85,10 @@ public sealed class EnvironmentVariableMonitorTests
     public async Task ShellLaunchedChildInheritsRefreshedVariable()
     {
         var name = $"CMDPAL_ENV_TEST_{Guid.NewGuid():N}";
-        var after = Snapshot();
+        var path = Environment.GetEnvironmentVariable("Path")!;
+        var after = Snapshot(path);
         after[name] = "fresh";
-        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), after, Snapshot()]);
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(path), after, Snapshot(path)]);
         var monitor = new EnvironmentVariableMonitor(
             snapshots.Dequeue,
             Environment.GetEnvironmentVariable,
@@ -128,6 +129,85 @@ public sealed class EnvironmentVariableMonitorTests
         await Notify(monitor);
 
         Assert.AreEqual("local", _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task FailedStartupReadRecoversPathOnFirstNotification(bool throws)
+    {
+        _process["Path"] = @"C:\Base;C:\User";
+        const string added = @"C:\Base;C:\Tool;C:\User";
+        var reads = 0;
+        var monitor = CreateMonitor(() => ++reads switch
+        {
+            1 when throws => throw new IOException("Startup read failed"),
+            1 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            2 => Snapshot(added),
+            _ => Snapshot(@"C:\Base;C:\User"),
+        });
+
+        await Notify(monitor);
+        Assert.AreEqual(added, _process["Path"]);
+
+        await Notify(monitor);
+        Assert.AreEqual(@"C:\Base;C:\User", _process["Path"]);
+        Assert.HasCount(2, _observedPaths);
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\Base;C:\Tool", @"C:\Base;C:\Tool", true)]
+    [DataRow(@"C:\Base;C:\First", @"C:\Base;C:\First;C:\Second", true)]
+    [DataRow(@"C:\Registry", @"C:\Registry", false)]
+    [DataRow(@"C:\BaseOther;C:\Tool", @"C:\BaseOther;C:\Tool", false)]
+    public async Task BroadcastDuringStartupOnlyRecoversPathAdditions(string initial, string latest, bool shouldUpdate)
+    {
+        const string inherited = @"C:\Base";
+        _process["Path"] = inherited;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        var monitor = CreateMonitor(() =>
+        {
+            if (++reads == 1)
+            {
+                entered.SetResult();
+                release.Wait(TimeSpan.FromSeconds(10));
+                return Snapshot(initial);
+            }
+
+            var changed = Snapshot(latest);
+            changed["Other"] = "updated";
+            return changed;
+        });
+
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var refresh = Notify(monitor);
+        release.Set();
+        await refresh;
+
+        Assert.AreEqual(2, reads);
+        Assert.AreEqual("updated", _process["Other"]);
+        Assert.AreEqual(shouldUpdate ? latest : inherited, _process["Path"]);
+        Assert.HasCount(shouldUpdate ? 1 : 0, _observedPaths);
+    }
+
+    [TestMethod]
+    public async Task MatchingRegistryValuesDoNotTakeOwnershipOfProcessOverrides()
+    {
+        _process["Path"] = "local";
+        _process["OnlyHere"] = "local";
+        var matching = Snapshot("local");
+        matching["ONLYHERE"] = "local";
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), matching, Snapshot("updated")]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await Notify(monitor);
+        await Notify(monitor);
+
+        Assert.AreEqual("local", _process["Path"]);
+        Assert.AreEqual("local", _process["OnlyHere"]);
         Assert.IsEmpty(_observedPaths);
     }
 

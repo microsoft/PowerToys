@@ -16,7 +16,14 @@ internal sealed class EnvironmentVariableMonitor
     private readonly Func<string, string?> _get;
     private readonly Action<string, string?> _set;
     private readonly IMessenger _messenger;
+    private readonly HashSet<string> _processOverrides = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Program.Main deliberately clears the WinAppSDK override.
+        "MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY",
+    };
+
     private Dictionary<string, string>? _previous;
+    private string? _startupPath;
     private Task _worker;
     private bool _queued;
 
@@ -38,7 +45,8 @@ internal sealed class EnvironmentVariableMonitor
 
         // Capture the baseline before the first notification so deletions can be distinguished
         // from variables that only exist in this process. Keep registry IO off the UI thread.
-        _worker = Task.Run(Refresh);
+        _startupPath = get("Path");
+        _worker = Task.Run(() => Refresh(isStartup: true));
     }
 
     internal static Func<Dictionary<string, string>> SelectReader() =>
@@ -68,7 +76,7 @@ internal sealed class EnvironmentVariableMonitor
                             _queued = false;
                         }
 
-                        Refresh();
+                        Refresh(isStartup: false);
                     },
                     TaskScheduler.Default);
             }
@@ -77,7 +85,7 @@ internal sealed class EnvironmentVariableMonitor
         }
     }
 
-    private void Refresh()
+    private void Refresh(bool isStartup)
     {
         try
         {
@@ -88,44 +96,22 @@ internal sealed class EnvironmentVariableMonitor
                 return;
             }
 
-            var pathChanged = false;
-            if (_previous is not null)
+            if (isStartup)
             {
-                foreach (var name in _previous.Keys.Union(next.Keys, StringComparer.OrdinalIgnoreCase).ToArray())
+                _previous = next;
+                lock (_gate)
                 {
-                    var before = _previous.GetValueOrDefault(name);
-                    var after = next.GetValueOrDefault(name);
-
-                    // Respect process overrides, including the WinAppSDK variable cleared by Program.Main.
-                    if (before == after ||
-                        name.Equals("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", StringComparison.OrdinalIgnoreCase) ||
-                        _get(name) != before)
+                    if (!_queued)
                     {
-                        continue;
-                    }
-
-                    try
-                    {
-                        _set(name, after);
-                        pathChanged |= name.Equals("Path", StringComparison.OrdinalIgnoreCase);
-                    }
-                    catch (Exception ex)
-                    {
-                        // Only advance the baseline for successful writes. Retry this one on the next broadcast.
-                        if (before is null)
-                        {
-                            next.Remove(name);
-                        }
-                        else
-                        {
-                            next[name] = before;
-                        }
-
-                        Logger.LogError("Failed to update a process environment variable", ex);
+                        _startupPath = null;
                     }
                 }
+
+                return;
             }
 
+            var pathChanged = ApplyChanges(next);
+            _startupPath = null;
             _previous = next;
             if (pathChanged)
             {
@@ -136,5 +122,82 @@ internal sealed class EnvironmentVariableMonitor
         {
             Logger.LogError("Failed to refresh the Command Palette environment", ex);
         }
+    }
+
+    private bool ApplyChanges(Dictionary<string, string> next)
+    {
+        var pathChanged = false;
+        var previous = _previous ?? next;
+
+        // A failed startup read or one racing a broadcast can miss the old PATH.
+        // Without a reliable baseline, only accept additions that preserve the inherited search order.
+        var recoverPath = _startupPath is not null && previous["Path"] != _startupPath && IsPathExtension(_startupPath, next["Path"]);
+
+        foreach (var name in previous.Keys.Union(next.Keys, StringComparer.OrdinalIgnoreCase).ToArray())
+        {
+            var isPath = name.Equals("Path", StringComparison.OrdinalIgnoreCase);
+            var before = isPath && recoverPath ? _startupPath : previous.GetValueOrDefault(name);
+            var after = next.GetValueOrDefault(name);
+
+            if (before == after || _processOverrides.Contains(name))
+            {
+                continue;
+            }
+
+            if (_get(name) != before)
+            {
+                // A future registry value may happen to match this process-only override.
+                _processOverrides.Add(name);
+                continue;
+            }
+
+            try
+            {
+                _set(name, after);
+                pathChanged |= isPath;
+            }
+            catch (Exception ex)
+            {
+                // Only advance the baseline for successful writes. Retry this one on the next broadcast.
+                if (before is null)
+                {
+                    next.Remove(name);
+                }
+                else
+                {
+                    next[name] = before;
+                }
+
+                Logger.LogError("Failed to update a process environment variable", ex);
+            }
+        }
+
+        return pathChanged;
+    }
+
+    private static bool IsPathExtension(string inherited, string updated)
+    {
+        var original = inherited.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var entries = updated.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        if (original.Length == 0 || entries.Length <= original.Length)
+        {
+            return false;
+        }
+
+        // Machine PATH additions can appear between existing machine and user entries.
+        var matched = 0;
+        foreach (var entry in entries)
+        {
+            if (entry.Equals(original[matched], StringComparison.OrdinalIgnoreCase))
+            {
+                matched++;
+                if (matched == original.Length)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }
