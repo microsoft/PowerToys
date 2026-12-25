@@ -1386,7 +1386,7 @@ public sealed partial class DockWindow : WindowEx,
         var isHorizontal = side is DockSide.Top or DockSide.Bottom;
         var thicknessDips = isHorizontal ? DockSettingsToViews.HeightForSize(size) : DockSettingsToViews.WidthForSize(size);
         var thicknessPixels = (int)(thicknessDips * scaleFactor);
-        var isAutoHide = _appBarMode == DockAppBarMode.AutoHide || GetDesiredAppBarMode() == DockAppBarMode.AutoHide;
+        var isAutoHide = _appBarMode == DockAppBarMode.AutoHide;
 
         RECT bounds;
         RECT workArea;
