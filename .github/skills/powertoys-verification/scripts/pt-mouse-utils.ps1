@@ -11,7 +11,6 @@ terminates unowned processes.
 #>
 
 if (-not (Get-Command Read-PtSharedFileBytes -ErrorAction Ignore)) { . "$PSScriptRoot\pt-file-io.ps1" }
-if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore))     { . "$PSScriptRoot\pt-desktop.ps1" }
 if (-not (Get-Command Get-PtFileSnapshot -ErrorAction Ignore))     { . "$PSScriptRoot\pt-state-snapshot.ps1" }
 
 function Initialize-PtMouseUtilsNative {
@@ -124,10 +123,14 @@ public static class PtMouseUtilsNative {
         return WithPerMonitorV2(() => {
             int vx = GetSystemMetrics(76);
             int vy = GetSystemMetrics(77);
-            int vw = Math.Max(1, GetSystemMetrics(78) - 1);
-            int vh = Math.Max(1, GetSystemMetrics(79) - 1);
-            int nx = (int)Math.Round(((x - vx) * 65535.0) / vw);
-            int ny = (int)Math.Round(((y - vy) * 65535.0) / vh);
+            int vw = GetSystemMetrics(78);
+            int vh = GetSystemMetrics(79);
+            if (vw <= 0 || vh <= 0) throw new InvalidOperationException("Virtual screen dimensions are unavailable.");
+            if (x < vx || x >= (vx + vw) || y < vy || y >= (vy + vh)) {
+                throw new ArgumentOutOfRangeException(string.Format("Target ({0},{1}) is outside virtual desktop [{2}..{3}, {4}..{5}].", x, y, vx, vx + vw - 1, vy, vy + vh - 1));
+            }
+            int nx = (int)Math.Round(((x - vx) * 65535.0) / Math.Max(1, vw - 1));
+            int ny = (int)Math.Round(((y - vy) * 65535.0) / Math.Max(1, vh - 1));
             var inp = new INPUT[1];
             inp[0].type = INPUT_MOUSE;
             inp[0].u.mi.dx = nx;
@@ -196,7 +199,8 @@ public static class PtMouseUtilsNative {
     public static bool IsCloaked(long hwnd) {
         int cloaked = 0;
         int hr = DwmGetWindowAttribute(new IntPtr(hwnd), 14, out cloaked, sizeof(int));
-        return hr == 0 && cloaked != 0;
+        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+        return cloaked != 0;
     }
 
     public static int[] GetRect(long hwnd) {
@@ -243,10 +247,15 @@ public static class PtMouseUtilsNative {
             bool isMonochrome = (ii.hbmColor == IntPtr.Zero);
             if (ii.hbmMask != IntPtr.Zero) {
                 BITMAP bm;
-                GetObjectW(ii.hbmMask, Marshal.SizeOf<BITMAP>(), out bm);
+                if (GetObjectW(ii.hbmMask, Marshal.SizeOf<BITMAP>(), out bm) <= 0 || bm.bmWidthBytes <= 0 || bm.bmHeight <= 0) {
+                    throw new InvalidOperationException("GetObjectW failed to read cursor mask bitmap metadata.");
+                }
                 totalMask = bm.bmWidthBytes * bm.bmHeight;
                 byte[] buf = new byte[totalMask];
-                GetBitmapBits(ii.hbmMask, totalMask, buf);
+                int readMask = GetBitmapBits(ii.hbmMask, totalMask, buf);
+                if (readMask != totalMask) {
+                    throw new InvalidOperationException(string.Format("GetBitmapBits returned {0}/{1} mask bytes.", readMask, totalMask));
+                }
                 if (isMonochrome) {
                     int half = totalMask / 2;
                     for (int i = 0; i < half; i++) if (buf[i] != 0xFF) nonFFAnd++;
@@ -257,10 +266,15 @@ public static class PtMouseUtilsNative {
             }
             if (!isMonochrome) {
                 BITMAP bm;
-                GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), out bm);
+                if (GetObjectW(ii.hbmColor, Marshal.SizeOf<BITMAP>(), out bm) <= 0 || bm.bmWidthBytes <= 0 || bm.bmHeight <= 0) {
+                    throw new InvalidOperationException("GetObjectW failed to read cursor color bitmap metadata.");
+                }
                 totalColor = bm.bmWidthBytes * bm.bmHeight;
                 byte[] buf = new byte[totalColor];
-                GetBitmapBits(ii.hbmColor, totalColor, buf);
+                int readColor = GetBitmapBits(ii.hbmColor, totalColor, buf);
+                if (readColor != totalColor) {
+                    throw new InvalidOperationException(string.Format("GetBitmapBits returned {0}/{1} color bytes.", readColor, totalColor));
+                }
                 for (int i = 0; i < buf.Length; i++) if (buf[i] != 0) nonZeroColor++;
             }
             int hidden = (isMonochrome && totalMask > 0 && nonFFAnd == 0 && nonZeroXor == 0) ? 1 : 0;
@@ -403,6 +417,9 @@ function Send-PtMouseUtilsKeyAction {
         [long]$Hwnd
     )
     if (-not (Get-Command Send-PtChord -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
+    if ($PSBoundParameters.ContainsKey('Hwnd') -and -not (Get-Command Assert-PtForegroundOrAbort -ErrorAction Ignore)) {
+        . "$PSScriptRoot\pt-foreground-guard.ps1"
+    }
     $hwndArgs = if ($PSBoundParameters.ContainsKey('Hwnd')) { @{ Hwnd = $Hwnd } } else { @{} }
     $sent = 0
     if ($PSCmdlet.ParameterSetName -eq 'Tap') {
@@ -472,26 +489,27 @@ function Get-PtMouseUtilsOverlayState {
         [Parameter(Mandatory)][ValidateSet('FindMyMouse', 'MouseHighlighter', 'MousePointerCrosshairs', 'MouseJump')][string]$SubModule,
         [string]$InstallDirectory
     )
+    if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore)) { . "$PSScriptRoot\pt-desktop.ps1" }
     Initialize-PtMouseUtilsNative
     $currentSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
     if ($SubModule -eq 'MouseJump') {
         $resolvedRoot = $InstallDirectory
         if ([string]::IsNullOrWhiteSpace($resolvedRoot)) {
             $runner = @(Get-Process 'PowerToys' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSession })
-            if ($runner.Count -eq 1 -and $runner[0].Path) {
-                $resolvedRoot = Split-Path -Path $runner[0].Path -Parent
+            if ($runner.Count -ne 1) {
+                throw "Cannot resolve PowerToys installation directory for MouseJump (found $($runner.Count) PowerToys.exe processes in session $currentSession); pass -InstallDirectory explicitly."
             }
+            $runnerPath = try { $runner[0].Path } catch { $null }
+            if ([string]::IsNullOrWhiteSpace($runnerPath)) {
+                throw "Cannot read PowerToys.exe path for PID $($runner[0].Id); pass -InstallDirectory explicitly."
+            }
+            $resolvedRoot = Split-Path -Path $runnerPath -Parent
         }
-        $expectedExe = if (-not [string]::IsNullOrWhiteSpace($resolvedRoot)) {
-            [IO.Path]::GetFullPath((Join-Path $resolvedRoot 'WinUI3Apps\PowerToys.MouseJump.WinUI3.exe'))
-        } else { $null }
+        $expectedExe = [IO.Path]::GetFullPath((Join-Path $resolvedRoot 'WinUI3Apps\PowerToys.MouseJump.WinUI3.exe'))
         $procs = @(Get-Process 'PowerToys.MouseJump.WinUI3' -ErrorAction SilentlyContinue | Where-Object {
             if ($_.SessionId -ne $currentSession) { return $false }
-            if ($expectedExe) {
-                $pPath = try { $_.Path } catch { $null }
-                return ($pPath -and ([IO.Path]::GetFullPath($pPath) -ieq $expectedExe))
-            }
-            return $true
+            $pPath = try { $_.Path } catch { $null }
+            return ($pPath -and ([IO.Path]::GetFullPath($pPath) -ieq $expectedExe))
         })
         $wins = @()
         foreach ($p in $procs) {
@@ -616,10 +634,16 @@ function Invoke-PtMouseUtilsEdgeCross {
             'Top'    { @($cx, 0) }
             'Bottom' { @($cx, ($scr.PrimaryHeight - 1)) }
         }
-        foreach ($pt in @($start, $edgePoint)) {
+        $oppositePoint = switch ($Edge) {
+            'Left'   { @(($scr.PrimaryWidth - 1), $cy) }
+            'Right'  { @(0, $cy) }
+            'Top'    { @($cx, ($scr.PrimaryHeight - 1)) }
+            'Bottom' { @($cx, 0) }
+        }
+        foreach ($pt in @($start, $edgePoint, $oppositePoint)) {
             $hit = [PtMouseUtilsNative]::GetRootWindowAtPoint($pt[0], $pt[1])
             if ($hit -ne $OwnedSurfaceHwnd) {
-                throw "Drag path point ($($pt[0]),$($pt[1])) hit root HWND $hit instead of owned surface $OwnedSurfaceHwnd."
+                throw "Drag path/landing point ($($pt[0]),$($pt[1])) hit root HWND $hit instead of owned surface $OwnedSurfaceHwnd."
             }
         }
     }
@@ -734,15 +758,21 @@ function Get-PtMouseUtilsPolicyOverride {
     param([Parameter(Mandatory)][string]$SubModule)
     $policyPaths = @('HKLM:\SOFTWARE\Policies\PowerToys', 'HKCU:\SOFTWARE\Policies\PowerToys')
     foreach ($valueName in @("ConfigureEnabledUtility$SubModule", 'ConfigureGlobalUtilityEnabledState')) {
+        $foundInScope = $false
         foreach ($regPath in $policyPaths) {
             if (-not (Test-Path -LiteralPath $regPath)) { continue }
             $item = Get-ItemProperty -LiteralPath $regPath -Name $valueName -ErrorAction SilentlyContinue
             if ($null -ne $item -and $null -ne $item.PSObject.Properties[$valueName]) {
+                $foundInScope = $true
                 $v = $item.$valueName
                 if ($v -eq 0) { return [pscustomobject]@{ Configured = $true; Enabled = $false; Source = "$regPath\$valueName" } }
                 if ($v -eq 1) { return [pscustomobject]@{ Configured = $true; Enabled = $true;  Source = "$regPath\$valueName" } }
+                # Match src/common/utils/gpo.h: once HKLM has a readable value, do not consult HKCU for the same policy;
+                # an unsupported value falls through to the next fallback (global policy or settings).
+                break
             }
         }
+        if ($foundInScope) { continue }
     }
     return [pscustomobject]@{ Configured = $false; Enabled = $null; Source = $null }
 }

@@ -146,7 +146,8 @@
   - **MU-CW-GUARDS.drag-suppression**: With Disable wrap during drag enabled, holding the left mouse button while crossing an edge prevents wrapping; releasing restores wrapping.
   - **MU-CW-GUARDS.single-monitor-suppression**: On a single-monitor host, enabling Disable on single monitor suppresses edge wrapping on all edges.
   - **MU-CW-GUARDS.auto-activate**: Enabling Automatically activate starts Cursor Wrap active upon module enable without pressing the activation shortcut.
-  - **MU-CW-GUARDS.game-mode**: Toggling Disable in Game Mode persists to `CursorWrap\settings.json`; live suppression during a native fullscreen D3D game requires a fullscreen game fixture.
+  - **MU-CW-GUARDS.game-mode-setting**: Toggling Disable in Game Mode persists to `CursorWrap\settings.json`.
+  - **MU-CW-GUARDS.game-mode-suppression**: With Disable in Game Mode enabled and an exclusive-fullscreen Direct3D fixture active (such as `PtAotD3DFixture` verified via `Get-PtAlwaysOnTopGameMode`), Cursor Wrap suppresses wrapping while the fullscreen surface is active.
 
 - [ ] **Cursor Wrap multi-monitor operation** [ID: MU-CW-MULTIMON] [ADMIN: NO]
   Requires a multi-monitor setup (2+ displays). Enable Cursor Wrap and cross the outer perimeter edges across multiple monitors, verifying wrapping works cleanly without cursor trapping or errors.
