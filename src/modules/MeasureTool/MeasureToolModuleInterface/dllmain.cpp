@@ -1,6 +1,5 @@
 #include "pch.h"
 
-#include "ActivationShortcut.h"
 #include <interface/powertoy_module_interface.h>
 #include <common/SettingsAPI/settings_objects.h>
 #include "trace.h"
@@ -34,13 +33,13 @@ const static wchar_t* MODULE_DESC = L"Measure your screen contents";
 
 namespace
 {
-    const wchar_t JSON_KEY_PROPERTIES[] = L"properties";
-    const wchar_t JSON_KEY_WIN[] = L"win";
-    const wchar_t JSON_KEY_ALT[] = L"alt";
-    const wchar_t JSON_KEY_CTRL[] = L"ctrl";
-    const wchar_t JSON_KEY_SHIFT[] = L"shift";
-    const wchar_t JSON_KEY_CODE[] = L"code";
-    const wchar_t JSON_KEY_ACTIVATION_SHORTCUT[] = L"ActivationShortcut";
+    constexpr wchar_t JSON_KEY_ACTIVATION_SHORTCUT[] = L"ActivationShortcut";
+    constexpr PowerToysSettings::ActivationShortcut DEFAULT_ACTIVATION_SHORTCUT{
+        .win = true,
+        .ctrl = true,
+        .shift = true,
+        .key_code = 'M',
+    };
 }
 
 class MeasureTool : public PowertoyModuleIface
@@ -55,46 +54,23 @@ private:
     HANDLE triggerEvent;
     EventWaiter triggerEventWaiter;
 
-    void parse_hotkey(PowerToysSettings::PowerToyValues& settings)
+    void parse_hotkey(const PowerToysSettings::PowerToyValues& settings)
     {
-        std::optional<Hotkey> parsedHotkey;
-        auto settingsObject = settings.get_raw_json();
-        if (settingsObject.GetView().Size())
+        const auto shortcut = settings.get_activation_shortcut(JSON_KEY_ACTIVATION_SHORTCUT, DEFAULT_ACTIVATION_SHORTCUT);
+        if (shortcut)
         {
-            try
-            {
-                auto jsonHotkeyObject = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES).GetNamedObject(JSON_KEY_ACTIVATION_SHORTCUT);
-                unsigned char keyCode = 0;
-                if (MeasureToolHotkey::TryParseKeyCode(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE), keyCode))
-                {
-                    Hotkey candidate{};
-                    candidate.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
-                    candidate.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
-                    candidate.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
-                    candidate.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
-                    candidate.key = keyCode;
-                    parsedHotkey = candidate;
-                }
-            }
-            catch (...)
-            {
-                Logger::error("Failed to initialize Measure Tool start shortcut");
-            }
+            m_hotkey = {
+                .win = shortcut->win,
+                .ctrl = shortcut->ctrl,
+                .shift = shortcut->shift,
+                .alt = shortcut->alt,
+                .key = shortcut->key_code,
+            };
         }
         else
         {
-            Logger::info("MeasureTool settings are empty");
+            m_hotkey = {};
         }
-
-        // Preserve explicitly cleared shortcuts (code == 0 with no modifiers),
-        // while keeping the default fallback for missing, invalid, or modifier-only shortcuts.
-        const auto resolved = MeasureToolHotkey::ResolveActivationShortcut(parsedHotkey);
-        if (resolved.usedDefault)
-        {
-            Logger::info("MeasureTool is going to use default shortcut");
-        }
-
-        m_hotkey = resolved.hotkey;
     }
 
     bool is_process_running()

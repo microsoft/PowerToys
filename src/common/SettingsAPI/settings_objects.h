@@ -66,6 +66,17 @@ namespace PowerToysSettings
         std::wstring get_resource(UINT resource_id);
     };
 
+    struct ActivationShortcut
+    {
+        bool win = false;
+        bool ctrl = false;
+        bool shift = false;
+        bool alt = false;
+        unsigned char key_code = 0;
+
+        bool operator==(const ActivationShortcut&) const = default;
+    };
+
     class PowerToyValues
     {
     public:
@@ -86,6 +97,13 @@ namespace PowerToysSettings
         std::optional<unsigned int> get_uint_value(std::wstring_view property_name) const;
         std::optional<std::wstring> get_string_value(std::wstring_view property_name) const;
         std::optional<json::JsonObject> get_json(std::wstring_view property_name) const;
+
+        // Resolves a shortcut stored directly under properties without modifying settings.
+        // A zero key code with all modifiers false returns nullopt (no binding).
+        // Missing or invalid values, including modifier-only shortcuts, use default_shortcut.
+        [[nodiscard]] std::optional<ActivationShortcut> get_activation_shortcut(
+            std::wstring_view property_name, std::optional<ActivationShortcut> default_shortcut) const;
+
         json::JsonObject get_raw_json();
 
         std::wstring serialize();
