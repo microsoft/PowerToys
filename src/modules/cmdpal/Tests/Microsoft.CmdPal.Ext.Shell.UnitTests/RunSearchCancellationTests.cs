@@ -12,7 +12,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Run;
+using Microsoft.CmdPal.Ext.Shell.Helpers;
+using Microsoft.CmdPal.Ext.Shell.Properties;
 using Microsoft.CmdPal.Ext.UnitTestBase;
+using Microsoft.CommandPalette.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -401,9 +404,13 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     [DataRow(true, false)]
     public async Task SlowDirectory_PublishesCurrentCommandAndHistoryBeforeSuggestions(bool supersede, bool withArguments)
     {
-        const string folder = @"C:\Tools\";
-        const string nextFolder = @"C:\Next\";
-        const string file = folder + "example.exe";
+        var root = Directory.CreateTempSubdirectory();
+        using var cleanup = new ScopeExit(() => root.Delete(recursive: true));
+        var folder = root.CreateSubdirectory(@"Tools\").FullName;
+        var nextFolder = root.CreateSubdirectory(@"Next\").FullName;
+        var otherFolder = root.CreateSubdirectory(@"Other\").FullName;
+        var file = Path.Combine(folder, "example.exe");
+        var otherFile = Path.Combine(folder, "other.exe");
         var historyItem = withArguments ? file + " --arg" : file;
         var history = RunPageTests.CreateMockHistoryService([historyItem, "unrelated.exe"]);
         UseLiteralPaths(history);
@@ -416,13 +423,13 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
             if (path == folder)
             {
                 release.Task.WaitAsync(wait).GetAwaiter().GetResult();
-                return [path + "example.exe", path + "other.exe"];
+                return [file, otherFile];
             }
 
-            return [path + "example.exe"];
+            return [Path.Combine(path, "example.exe")];
         });
         _ = page.GetItems();
-        await UpdatePageAndWaitForItems(page, () => page.SearchText = @"C:\Other\").WaitAsync(wait);
+        await UpdatePageAndWaitForItems(page, () => page.SearchText = otherFolder).WaitAsync(wait);
         await page.CurrentSearchTask.WaitAsync(wait);
 
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -437,7 +444,8 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
 
         page.SearchText = folder;
         var listing = page.CurrentSearchTask;
-        RunExeItem visibleHistory;
+        IListItem visibleCommand;
+        RunCommandLineItem visibleHistory;
         try
         {
             await first.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -445,8 +453,10 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
             AssertRunCommand(page, folder);
             var items = page.GetItems();
             Assert.HasCount(2, items);
-            visibleHistory = Assert.IsInstanceOfType<RunExeItem>(items[1]);
+            visibleCommand = items[0];
+            visibleHistory = Assert.IsInstanceOfType<RunCommandLineItem>(items[1]);
             Assert.AreEqual(historyItem, visibleHistory.Title);
+            page.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
             if (supersede)
             {
                 // A later folder search is queued behind the first one on the same worker.
@@ -466,21 +476,26 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
         var activeFolder = supersede ? nextFolder : folder;
         AssertRunCommand(page, activeFolder);
         var finalItems = page.GetItems();
+        Assert.AreEqual(Resources.run_directly, finalItems[0].Command.Name);
+        var shellAction = Assert.IsInstanceOfType<ICommandContextItem>(finalItems[0].MoreCommands[0]);
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, shellAction.Command.Name);
         if (supersede)
         {
             Assert.HasCount(2, finalItems);
-            Assert.AreEqual(nextFolder + "example.exe", finalItems[1].TextToSuggest);
+            Assert.AreEqual(Path.Combine(nextFolder, "example.exe"), finalItems[1].TextToSuggest);
         }
         else
         {
             Assert.HasCount(withArguments ? 4 : 3, finalItems);
+            Assert.AreSame(visibleCommand, finalItems[0]);
             Assert.AreSame(visibleHistory, finalItems[1]);
+            Assert.AreEqual(Resources.run_command_in_powershell_seven, visibleHistory.Command?.Name);
             if (withArguments)
             {
                 Assert.AreEqual(file, finalItems[2].TextToSuggest);
             }
 
-            Assert.AreEqual(folder + "other.exe", finalItems[^1].TextToSuggest);
+            Assert.AreEqual(otherFile, finalItems[^1].TextToSuggest);
         }
     }
 
@@ -631,7 +646,8 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
         var firstUpdate = UpdatePageAndWaitForItems(page, () => page.SearchText = query);
         await Task.WhenAll(firstUpdate, timeout).WaitAsync(wait);
         AssertRunCommand(page, query);
-        var visibleHistory = page.GetItems()[1];
+        var visibleHistory = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems()[1]);
+        page.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
         Assert.AreEqual(historyItem, visibleHistory.Title);
         Assert.AreEqual(0, listings);
 
@@ -644,6 +660,8 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
 
         var items = page.GetItems();
         Assert.AreSame(visibleHistory, items[1]);
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, items[0].Command.Name);
+        Assert.AreEqual(Resources.run_command_in_powershell_seven, visibleHistory.Command?.Name);
         Assert.AreEqual(isFile ? 0 : 1, listings);
         Assert.HasCount(isFile ? 2 : 3, items);
         if (!isFile)
@@ -736,7 +754,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
     private static void AssertRunCommand(RunListPage page, string input, string? expectedPath = null)
     {
         var command = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems().FirstOrDefault());
-        Assert.IsInstanceOfType<RunCommandCommand>(command.Command);
+        Assert.IsInstanceOfType<IInvokableCommand>(command.Command);
         Assert.AreEqual(expectedPath ?? input, command.FullPath);
         Assert.AreEqual(input, command.TextToSuggest);
         Assert.AreEqual(input, command.Subtitle);

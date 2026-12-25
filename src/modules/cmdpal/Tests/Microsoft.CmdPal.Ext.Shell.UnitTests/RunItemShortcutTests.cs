@@ -22,19 +22,20 @@ public class RunItemShortcutTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void RunItem_RequestsAdministratorShortcut(bool commandLine)
+    public void RunItem_RequestsBothRunAsShortcuts(bool commandLine)
     {
         var path = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var item = commandLine
-            ? (ListItem)new RunCommandLineItem(path, "cmd /c echo test", (_, _) => true)
+            ? (ListItem)new RunCommandLineItem("cmd /c echo test", new ParseCommandlineResult { FilePath = path }, default, Mock.Of<IRunHistoryService>(), null, RunCommandSource.RunPage)
             : new RunExeItem("cmd", "/c echo test", path, null);
 
-        Assert.HasCount(1, item.MoreCommands.OfType<CommandContextItem>().Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
-        Assert.AreEqual(WellKnownKeyChords.RunAsAdministrator, ((CommandContextItem)item.MoreCommands[0]).RequestedShortcut);
+        var commands = item.MoreCommands.OfType<CommandContextItem>();
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser));
     }
 
     [TestMethod]
-    public void HistoryItem_RequestsAdministratorShortcut()
+    public void HistoryItem_RequestsBothRunAsShortcuts()
     {
         var result = new ParseCommandlineResult
         {
@@ -43,14 +44,16 @@ public class RunItemShortcutTests
             Arguments = "/c echo test",
         };
 
-        var item = RunDialogHelpers.CreateListItemForCommandResult(result);
+        var item = RunDialogHelpers.CreateListItemForCommandResult("cmd /c echo test", result, default, Mock.Of<IRunHistoryService>(), null);
 
         Assert.IsNotNull(item);
-        Assert.AreEqual(WellKnownKeyChords.RunAsAdministrator, ((CommandContextItem)item.MoreCommands[0]).RequestedShortcut);
+        var commands = item.MoreCommands.OfType<CommandContextItem>();
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser));
     }
 
     [TestMethod]
-    public void FallbackItem_RequestsAdministratorShortcut()
+    public void FallbackItem_RequestsBothRunAsShortcuts()
     {
         var historyService = new Mock<IRunHistoryService>();
         historyService.Setup(service => service.ParseCommandline("cmd /c echo test", string.Empty)).Returns(new ParseCommandlineResult
@@ -63,6 +66,8 @@ public class RunItemShortcutTests
 
         item.UpdateQuery("cmd /c echo test");
 
-        Assert.AreEqual(WellKnownKeyChords.RunAsAdministrator, ((CommandContextItem)item.MoreCommands[0]).RequestedShortcut);
+        var commands = item.MoreCommands.OfType<CommandContextItem>();
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator));
+        Assert.HasCount(1, commands.Where(command => command.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser));
     }
 }

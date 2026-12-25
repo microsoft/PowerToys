@@ -59,6 +59,7 @@ public static class IntegratedCommandExecutionTests
         // Interestingly enough, the `cmd C:\Temp\file.txt` case here _will_
         // qualify the CWD to system32, because of the \ in the arguments
         [TestMethod]
+        [DataRow("cmd /K ping", "C:\\Users\\TestUser", "C:\\Windows\\System32\\cmd.exe", "/K ping", "C:\\Users\\TestUser")]
         [DataRow("cmd /c dir", "C:\\Users\\TestUser", "C:\\Windows\\System32\\cmd.exe", "/c dir", "C:\\Users\\TestUser")]
         [DataRow("cmd C:\\Temp\\file.txt", "C:\\Users\\TestUser", "C:\\Windows\\System32\\cmd.exe", "C:\\Temp\\file.txt", "C:\\Windows\\System32")]
         [DataRow("ping google.com", "C:\\Users\\TestUser", "C:\\Windows\\System32\\ping.exe", "google.com", "C:\\Users\\TestUser")]

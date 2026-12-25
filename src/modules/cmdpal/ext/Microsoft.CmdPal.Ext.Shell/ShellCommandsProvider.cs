@@ -17,7 +17,7 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
 
     private readonly SettingsManager _settingsManager = new();
     private readonly RunListPage _runListPage;
-    private readonly FallbackCommandItem _fallbackItem;
+    private readonly FallbackExecuteItem _fallbackItem;
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService _telemetryService;
 
@@ -34,6 +34,8 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         _runListPage = new RunListPage(runHistoryService, telemetryService, true);
 
         _fallbackItem = new FallbackExecuteItem(_historyService, _telemetryService, _runListPage.AddToHistory);
+        ApplySettings();
+        _settingsManager.Settings.SettingsChanged += (sender, args) => ApplySettings();
 
         _shellPageItem = new CommandItem(_runListPage)
         {
@@ -43,6 +45,13 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
                 new CommandContextItem(Settings.SettingsPage),
             ],
         };
+    }
+
+    private void ApplySettings()
+    {
+        var settings = _settingsManager.GetRunSettings();
+        _runListPage.UpdateSettings(settings);
+        _fallbackItem.UpdateSettings(settings);
     }
 
     public override ICommandItem[] TopLevelCommands() => [_shellPageItem];
@@ -56,5 +65,6 @@ public partial class ShellCommandsProvider : CommandProvider, IDisposable
         GC.SuppressFinalize(this);
         base.Dispose();
         _runListPage.Dispose();
+        _fallbackItem.Dispose();
     }
 }

@@ -26,8 +26,6 @@ internal sealed partial class RunExeItem : FileItem
 
     private string _args = string.Empty;
 
-    internal bool HasArguments => !string.IsNullOrEmpty(_args);
-
     private string FullString => string.IsNullOrEmpty(_args) ? Exe : $"{Exe} {_args}";
 
     // We're using a lazy to populate the commands once, only once they're
@@ -77,7 +75,8 @@ internal sealed partial class RunExeItem : FileItem
                 {
                     Name = ResourceLoaderInstance.GetString("Run_run_as_user"),
                     Icon = Icons.UserIcon,
-                });
+                },
+                showRunAs: !Directory.Exists(FullExePath));
         });
     }
 
@@ -122,31 +121,16 @@ internal sealed partial class RunExeItem : FileItem
 
     internal static IContextItem[] BuildContextMenu(
         string fullExePath,
-        ICommand? runAsAdminCommand,
-        ICommand? runAsOtherUserCommand)
+        ICommand runAsAdminCommand,
+        ICommand runAsOtherUserCommand,
+        bool showRunAs)
     {
         List<IContextItem> items = new();
-
-        // danger: filesystem access is potentially slow
-        var isDir = Directory.Exists(fullExePath);
-
-        // Add runas commands only for files, not dirs
-        if (!isDir)
+        if (showRunAs)
         {
-            if (runAsAdminCommand is not null)
-            {
-                items.Add(new CommandContextItem(runAsAdminCommand) { RequestedShortcut = WellKnownKeyChords.RunAsAdministrator });
-            }
-
-            if (runAsOtherUserCommand is not null)
-            {
-                items.Add(new CommandContextItem(runAsOtherUserCommand));
-            }
-
-            if (runAsAdminCommand is not null || runAsOtherUserCommand is not null)
-            {
-                items.Add(new Separator());
-            }
+            items.Add(new CommandContextItem(runAsAdminCommand) { RequestedShortcut = WellKnownKeyChords.RunAsAdministrator });
+            items.Add(new CommandContextItem(runAsOtherUserCommand) { RequestedShortcut = WellKnownKeyChords.RunAsDifferentUser });
+            items.Add(new Separator());
         }
 
         items.Add(new CommandContextItem(new OpenWithCommand(fullExePath)));
@@ -158,81 +142,3 @@ internal sealed partial class RunExeItem : FileItem
         return items.ToArray();
     }
 }
-
-#pragma warning disable SA1402 // File may only contain a single type
-internal sealed partial class RunCommandCommand : InvokableCommand
-{
-    private readonly string _commandline;
-    private readonly ShellRunAsType _runAs;
-    private readonly Func<string, bool, bool> _runCommand;
-    private readonly ITelemetryService? _telemetryService;
-
-    public RunCommandCommand(
-        string commandline,
-        ShellRunAsType runAs,
-        Func<string, bool, bool> runCommand,
-        ITelemetryService? telemetryService = null)
-    {
-        _commandline = commandline;
-        _runAs = runAs;
-        _runCommand = runCommand;
-        _telemetryService = telemetryService;
-
-        Name = runAs switch
-        {
-            ShellRunAsType.None => ResourceLoaderInstance.GetString("generic_run_command"),
-            ShellRunAsType.Administrator => ResourceLoaderInstance.GetString("Run_run_as_administrator"),
-            ShellRunAsType.OtherUser => ResourceLoaderInstance.GetString("Run_run_as_user"),
-            _ => throw new InvalidOperationException(),
-        };
-        if (runAs == ShellRunAsType.Administrator)
-        {
-            Icon = Icons.AdminIcon;
-        }
-        else if (runAs == ShellRunAsType.OtherUser)
-        {
-            Icon = Icons.UserIcon;
-        }
-
-        // normal will be set on us by our owner
-    }
-
-    public override ICommandResult Invoke()
-    {
-        var success = _runCommand(_commandline, _runAs == ShellRunAsType.Administrator);
-        _telemetryService?.LogRunCommand(RunCommandSource.RunPage, _runAs, success);
-        return CommandResult.Dismiss();
-    }
-}
-
-internal sealed partial class RunCommandLineItem : FileItem
-{
-    private readonly Lazy<IContextItem[]> _lazyMoreCommands;
-
-    public override IContextItem[] MoreCommands => _lazyMoreCommands.Value;
-
-    public RunCommandLineItem(
-        string fullExePath,
-        string commandline,
-        Func<string, bool, bool> runCommand,
-        ITelemetryService? telemetryService = null)
-        : base(fullPath: fullExePath, isDirectory: null)
-    {
-        Title = ResourceLoaderInstance.GetString("Run_command_line_command_title");
-        Subtitle = commandline;
-        TextToSuggest = commandline;
-
-        Command = new RunCommandCommand(commandline, ShellRunAsType.None, runCommand, telemetryService);
-
-        // Use a lazy to populate the MoreCommands for Run items
-        _lazyMoreCommands = new Lazy<IContextItem[]>(() =>
-        {
-            return RunExeItem.BuildContextMenu(
-                fullExePath,
-                new RunCommandCommand(commandline, ShellRunAsType.Administrator, runCommand, telemetryService),
-                null);
-        });
-    }
-}
-
-#pragma warning restore SA1402 // File may only contain a single type

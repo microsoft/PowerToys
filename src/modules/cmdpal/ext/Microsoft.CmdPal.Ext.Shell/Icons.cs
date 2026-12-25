@@ -10,6 +10,8 @@ internal sealed class Icons
 {
     internal static IconInfo RunV2Icon { get; } = IconHelpers.FromRelativePath("Assets\\Run.svg");
 
+    internal static IconInfo ShellIcon { get; } = new IconInfo("\uE756"); // CommandPrompt
+
     internal static IconInfo FolderIcon { get; } = new IconInfo("📁");
 
     internal static IconInfo AdminIcon { get; } = new IconInfo("\xE7EF"); // Admin Icon

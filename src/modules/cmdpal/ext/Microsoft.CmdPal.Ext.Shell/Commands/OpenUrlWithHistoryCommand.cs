@@ -23,9 +23,12 @@ internal sealed partial class OpenUrlWithHistoryCommand : OpenUrlCommand
 
     public override CommandResult Invoke()
     {
-        _addToHistory?.Invoke(_url);
-
         var success = ShellHelpers.OpenInShell(_url);
+        if (success)
+        {
+            _addToHistory?.Invoke(_url);
+        }
+
         var isWebUrl = false;
 
         if (Uri.TryCreate(_url, UriKind.Absolute, out var uri))
