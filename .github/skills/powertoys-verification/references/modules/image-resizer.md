@@ -44,8 +44,12 @@ drives the input page and resize engine without proving Explorer registration
 or selection transport. Use the control index below for dialog behavior.
 
 ### Explorer menu and Settings
-For one image, use `Open-PtExplorerContextMenu -ExplorerHwnd <hwnd> -FileName <img>`.
-For a batch, that helper would replace the selection with one file. Use the
+On Windows 11, open the modern menu for one image with
+`Open-PtExplorerContextMenu -ExplorerHwnd <hwnd> -FileName <img>`.
+On Windows 10, select the image and open its normal file context menu
+directly; inspect the resulting classic `#32768` menu. The modern opener
+does not find it.
+For a batch on either OS, use the
 [batch selection recipe](#open-a-batch-menu-without-changing-selection) instead. Both routes use the
 selected-file menu, not the folder-background menu.
 When validating a candidate build, verify the registered menu provider's

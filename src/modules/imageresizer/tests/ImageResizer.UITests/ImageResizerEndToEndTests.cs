@@ -105,15 +105,21 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         var landscape = CreateImageFixture(folder, "landscape.png", 400, 200);
         var portrait = CreateImageFixture(folder, "portrait.png", 200, 400);
         AssertMenuEnablement(landscape);
-        ConfigureResizeSettings(DefaultPreset);
-        ClickResizeAndWait(OpenResizeDialog(landscape, portrait));
+        ConfigureResizeSettings(new ResizePreset("UITest", ResizeFitMode.Fit, 120, 80, ResizeUnitMode.Pixel));
+        var dialog = OpenResizeDialog(landscape, portrait);
+        var ignoreOrientation = FindExact<CheckBox>(dialog, "Ignore the orientation of pictures");
+        Assert.IsNotNull(ignoreOrientation);
+        Assert.IsTrue(ignoreOrientation.IsChecked, "The seeded orientation setting should be enabled.");
+        ignoreOrientation.SetCheck(false);
+        Assert.IsFalse(ignoreOrientation.IsChecked, "The orientation checkbox should be unchecked before resizing.");
+        ClickResizeAndWait(dialog);
 
         CollectionAssert.AreEquivalent(
             ExpectedExplorerBatchFiles,
             Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)).ToArray(),
             "The Explorer selection must produce exactly one named copy per source.");
-        AssertOutputDimensions(Path.Combine(folder, "landscape (UITest).png"), 100, 50);
-        AssertOutputDimensions(Path.Combine(folder, "portrait (UITest).png"), 50, 100);
+        AssertOutputDimensions(Path.Combine(folder, "landscape (UITest).png"), 120, 60);
+        AssertOutputDimensions(Path.Combine(folder, "portrait (UITest).png"), 40, 80);
     }
 
     private static void AssertOutputDimensions(string path, int width, int height)
