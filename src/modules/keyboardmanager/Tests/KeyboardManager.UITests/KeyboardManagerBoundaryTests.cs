@@ -53,13 +53,13 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         AssertUiProcessIdentity(dialog, KeyboardManagerTestConstants.EditorProcessName);
         Assert.IsTrue(dialog.WaitForElement(By.AccessibilityId("TriggerKeyToggleBtn"), timeoutMS: 10_000));
         Record(dialog, "TriggerKeyToggleBtn", Key.A);
-        PickPasteTarget(dialog);
+        PickChordTarget(dialog);
         var save = dialog.Find<Button>(By.AccessibilityId("PrimaryButton"));
         Assert.IsTrue(save.IsEnabled, "A complete key-to-shortcut draft did not enable Save.");
         save.Invoke(msPostAction: 0);
         Assert.IsTrue(
             editor.WaitFor(
-                () => HasSavedPasteMapping() &&
+                () => HasSavedChordMapping() &&
                     (KeyboardManagerSettings.ReadEditorSettings()["ShortcutSettingsDictionary"] as JsonObject)?.Count == 1,
                 timeoutMS: 10_000),
             "The real dialog did not commit the mapping to both stores.");
@@ -73,9 +73,6 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         Assert.IsTrue(JsonNode.DeepEquals(metadata, KeyboardManagerSettings.ReadEditorSettings()), "Reopen changed the mapping UUID or metadata.");
         Assert.IsTrue(CloseEditor(), "Recording/editor capture must be gone before exercising the real engine hook.");
 
-        // The entire clipboard is an owned, disposable resource in the isolated UI-test guest.
-        // This suite must never run on a borrowed user desktop.
-        const string replacement = "keyboard-boundary";
         using var input = new NotepadInputWindow();
         using var recorder = new KeyboardEventRecorder();
         AssertCompatibleIntegrity(input);
@@ -92,34 +89,37 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         AssertCompatibleIntegrity(input);
         Assert.IsTrue(JsonNode.DeepEquals(profile, KeyboardManagerSettings.ReadProfile()), "Settings lifecycle changed the saved profile.");
         Assert.IsTrue(JsonNode.DeepEquals(metadata, KeyboardManagerSettings.ReadEditorSettings()), "Settings lifecycle changed saved metadata.");
-        Assert.IsTrue(ClipboardHelper.SetText(replacement), "The owned clipboard fixture was unavailable.");
-        try
-        {
-            Assert.IsTrue(input.FocusInput());
-            KeyboardHelper.SendKey(Key.A);
-            Assert.IsTrue(
-                recorder.WaitForSequence(
-                    KeyboardManagerTestConstants.SingleKeyInjectedFlag,
-                    5_000,
-                    new ExpectedKeyboardEvent(Control, true),
-                    new ExpectedKeyboardEvent((int)Key.V, true),
-                    new ExpectedKeyboardEvent((int)Key.V, false),
-                    new ExpectedKeyboardEvent(Control, false)),
-                $"The installed hook did not emit/release the saved chord: {recorder.DescribeGeneratedEvents()}");
-            Assert.IsTrue(input.WaitForText("a" + replacement, 5_000), "Real paste did not replace the re-enabled source key.");
-            KeyboardHelper.SendKey(Key.C);
-            Assert.IsTrue(input.WaitForText("a" + replacement + "c", 5_000), "Ordinary typing remained modified after the remap.");
-        }
-        finally
-        {
-            Assert.IsTrue(WaitFor(ClipboardHelper.Clear, 3_000), "The owned disposable clipboard could not be cleared.");
-        }
+
+        // Ctrl+B is observed through the real hook without reading or changing the
+        // system clipboard. Actual paste remains a separate qualification.
+        Assert.IsTrue(input.FocusInput());
+        recorder.Clear();
+        KeyboardHelper.SendKey(Key.A);
+        Assert.IsTrue(
+            recorder.WaitForSequence(
+                KeyboardManagerTestConstants.SingleKeyInjectedFlag,
+                5_000,
+                new ExpectedKeyboardEvent(Control, true),
+                new ExpectedKeyboardEvent((int)Key.B, true),
+                new ExpectedKeyboardEvent((int)Key.B, false),
+                new ExpectedKeyboardEvent(Control, false)),
+            $"The installed hook did not emit/release the saved chord: {recorder.DescribeGeneratedEvents()}");
+        Assert.IsFalse(KeyboardHelper.IsKeyDown((Key)Control), "The saved chord stranded target Ctrl.");
+        Assert.IsFalse(KeyboardHelper.IsKeyDown(Key.B), "The saved chord stranded its target key.");
+        KeyboardHelper.SendKey(Key.C);
+        Assert.IsTrue(input.WaitForText("ac", 5_000), "The source was not suppressed or ordinary typing remained modified after the remap.");
     }
 
     [TestMethod(DisplayName = "KeyboardManager.Boundary.ForegroundLifetimeAndScope")]
     [TestCategory("Keyboard Manager")]
     public void ScopedShortcutSurvivesActualForegroundChangeAndClosure()
     {
+        if (IsHostRun)
+        {
+            NavigateToKeyboardManagerSettings();
+            Assert.IsTrue(WaitFor(() => EngineProcessCount() == 1, 10_000), "The host fixture did not enable its actual engine.");
+        }
+
         using var input = new NotepadInputWindow();
         using var other = new CalculatorInputWindow();
         using var recorder = new KeyboardEventRecorder();
@@ -207,10 +207,10 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         return false;
     }
 
-    private static bool HasSavedPasteMapping() =>
+    private static bool HasSavedChordMapping() =>
         (KeyboardManagerSettings.ReadProfile()["remapKeys"]?["inProcess"] as JsonArray)?.Any(
             row => row?["originalKeys"]?.GetValue<string>() == "65" &&
-                row?["newRemapKeys"]?.GetValue<string>() == $"{Control};{(int)Key.V}") == true;
+                row?["newRemapKeys"]?.GetValue<string>() == $"{Control};{(int)Key.B}") == true;
 
     private void AssertCompatibleIntegrity(IKeyboardInputWindow input, bool focus = true)
     {
@@ -315,7 +315,7 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         }
     }
 
-    private static void PickPasteTarget(Session dialog)
+    private static void PickChordTarget(Session dialog)
     {
         var firstSlot = ActionSlots(dialog).Single();
         firstSlot.MouseClick(msPostAction: 0);
@@ -333,7 +333,7 @@ public sealed class KeyboardManagerBoundaryTests : KeyboardManagerTestBase
         lastSlot.Focus();
         KeyboardHelper.SendKey(Key.Enter);
         Assert.IsTrue(dialog.WaitForElement(By.AccessibilityId("KeySearchBox"), timeoutMS: 5_000));
-        KeyboardHelper.SendKeySequence(Key.V, Key.Enter);
+        KeyboardHelper.SendKeySequence(Key.B, Key.Enter);
         Assert.IsTrue(dialog.WaitFor(
             () => !dialog.Has(By.AccessibilityId("KeyListView"), timeoutMS: 100),
             timeoutMS: 5_000));

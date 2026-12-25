@@ -7,10 +7,27 @@ namespace Microsoft.PowerToys.KeyboardManager.UITests;
 internal sealed class KeyboardManagerSettingsScope : IDisposable
 {
     private readonly Dictionary<string, FileSnapshot> snapshots;
+    private readonly bool originalModuleEnabled;
     private bool disposed;
 
     public KeyboardManagerSettingsScope()
     {
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            using var runner = System.Diagnostics.Process.GetProcessesByName("PowerToys").Single();
+            using var settings = System.Diagnostics.Process.GetProcessesByName("PowerToys.Settings").Single();
+            if (runner.SessionId != System.Diagnostics.Process.GetCurrentProcess().SessionId ||
+                settings.SessionId != runner.SessionId ||
+                System.Diagnostics.Process.GetProcessesByName(KeyboardManagerTestConstants.EditorProcessName).Length != 0)
+            {
+                throw new InvalidOperationException("Host execution requires an existing same-session Runner/Settings and no borrowed editor.");
+            }
+
+            var globalPath = Path.Combine(Microsoft.PowerToys.UITest.SettingsConfigHelper.PowerToysSettingsRoot, "settings.json");
+            var global = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(globalPath));
+            originalModuleEnabled = global?["enabled"]?[KeyboardManagerTestConstants.ModuleName]?.GetValue<bool>() == true;
+        }
+
         snapshots = KeyboardManagerSettings.ManagedPaths.ToDictionary(path => path, FileSnapshot.Capture);
         try
         {
@@ -47,7 +64,18 @@ internal sealed class KeyboardManagerSettingsScope : IDisposable
             throw new InvalidOperationException("The Keyboard Manager editor process survived class cleanup; settings were not restored to avoid a write race.");
         }
 
-        RestoreSettings();
+        try
+        {
+            if (KeyboardManagerTestBase.IsHostRun)
+            {
+                var settings = Microsoft.PowerToys.UITest.Session.FromProcess("PowerToys.Settings");
+                settings.Find<Microsoft.PowerToys.UITest.ToggleSwitch>(Microsoft.PowerToys.UITest.By.Name(KeyboardManagerTestConstants.ModuleName)).Toggle(originalModuleEnabled);
+            }
+        }
+        finally
+        {
+            RestoreSettings();
+        }
     }
 
     private void RestoreSettings()

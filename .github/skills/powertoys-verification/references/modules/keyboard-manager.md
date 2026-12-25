@@ -162,6 +162,20 @@ production tests; retain every remaining OS/adapter claim in the acceptance ledg
 qualification inventory. A compiled but unexecuted boundary remains unproved. Neither moving
 a recipe out of the routine checklist nor excluding legacy scope establishes coverage.
 
+**Explicitly authorized host runs.** Only after human authorization, set
+`KEYBOARD_MANAGER_HOST_RUN=1` for this module's two-test harness. This disables
+desktop-wide hygiene/all-module seeding and borrows the existing same-session
+Runner/Settings without terminating them. Require no borrowed editor/engine/Calculator,
+owned fixture HWNDs and identity-bound cleanup, plus exact-byte settings and engine
+restoration in an outer controller. `KEYBOARD_MANAGER_HOST_EDITOR` may point to a
+private coherent candidate payload: the harness prelaunches/minimizes it and verifies
+real Settings activation of that same singleton, not fresh installed launch. Never read
+or clear an occupied clipboard; the editor witness uses Ctrl+B hook observations and
+ordinary text instead, leaving actual paste in the qualification ledger.
+These flags alone are not a safe deployment controller or authorization for other suites.
+Report whole test outcomes separately from observed pre-gate assertions and retain all
+unproved qualifications; one Windows 11 host run is not the multi-OS/resource matrix.
+
 - General enablement is `enabled["Keyboard Manager"]`. Module `properties.useNewEditor`
   is a raw Boolean, not `.value`; `EditorShortcut` is a hotkey object.
   `activeConfiguration.value` names the profile; reject traversal/separators/non-leaf filenames.

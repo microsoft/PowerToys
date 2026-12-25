@@ -20,7 +20,15 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
 
     public CalculatorInputWindow()
     {
-        Assert.IsTrue(CloseCalculatorWindows(timeoutMS: 5_000), "A stale Calculator window could not be closed before launch.");
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            Assert.IsFalse(WindowsFinder.ListAll().Any(IsCalculatorWindow), "A borrowed Calculator window exists; host execution will not close it.");
+        }
+        else
+        {
+            Assert.IsTrue(CloseCalculatorWindows(timeoutMS: 5_000), "A stale Calculator window could not be closed before launch.");
+        }
+
         Session? launchedWindow = null;
         try
         {
@@ -75,7 +83,18 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
         catch
         {
-            CloseCalculatorWindows(timeoutMS: 3_000);
+            if (KeyboardManagerTestBase.IsHostRun)
+            {
+                if (launchedWindow is not null)
+                {
+                    WindowControl.TryCloseWindow(launchedWindow.WindowHandle, timeoutMS: 3_000);
+                }
+            }
+            else
+            {
+                CloseCalculatorWindows(timeoutMS: 3_000);
+            }
+
             throw;
         }
     }
@@ -98,7 +117,14 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
 
         disposed = true;
-        CloseCalculatorWindows(timeoutMS: 3_000);
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            WindowControl.TryCloseWindow(window.WindowHandle, timeoutMS: 3_000);
+        }
+        else
+        {
+            CloseCalculatorWindows(timeoutMS: 3_000);
+        }
     }
 
     private static bool CloseCalculatorWindows(int timeoutMS)

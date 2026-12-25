@@ -17,7 +17,10 @@ accepted desktop retirement or same-or-more total coverage. The historical audit
 distinguishes those obligations. Deterministic picker-list, eligibility and inline-error
 rules are now production-shared headless tests, not reasons for additional desktop cases.
 
-Use only an owned isolated desktop and fixtures, preserve both stores and Settings,
+Use an owned isolated desktop by default. An explicitly human-authorized host run
+must use the Keyboard Manager opt-in host harness, owned windows and exact-byte
+settings/binary restoration; it must not clear or read an occupied clipboard.
+Preserve both stores and Settings,
 release owned input in `finally`, and apply the module
 [verification profile](../../../../.github/skills/powertoys-verification/references/modules/keyboard-manager.md).
 Elevation and different-user execution require their own explicit authorization.
@@ -42,7 +45,7 @@ statuses for full sign-off; a passing routine-only report cannot stand for this 
   Observe actual trigger/action recording toggles, canonical display, foreign-foreground exclusion and forward/backward physical focus exit with Tab/Shift+Tab. Stopping an empty capture restores the visible baseline. Shared capture/navigation decisions are tested separately. Original claims: KM-RECORDING.*.
 
 - [ ] **Key-picker view adapters** [ID: KM-Q.picker] [ADMIN: NO]
-  Observe mouse and keyboard popup selection, media-key/empty-slot rendering, search/Enter/no-match/reset binding, and rejected-choice reversion followed by a working next selection. Native-zero exclusion, trimmed case-insensitive filtering, submitted-query first-result selection and accepted/rejected-choice policies are headless tests, not OS-only qualifications. The first routine witness uses both mouse and keyboard target selection, but is unexecuted. Original claims: KM-DROPDOWNS.*.
+  Observe mouse and keyboard popup selection, media-key/empty-slot rendering, search/Enter/no-match/reset binding, and rejected-choice reversion followed by a working next selection. Native-zero exclusion, trimmed case-insensitive filtering, submitted-query first-result selection and accepted/rejected-choice policies are headless tests, not OS-only qualifications. The first routine witness has live mouse modifier and keyboard key/Enter selection evidence; the other popup/view obligations remain unproved. Original claims: KM-DROPDOWNS.*.
 
 - [ ] **Validation and cancellation presentation** [ID: KM-Q.validation-view] [ADMIN: NO]
   Observe one duplicate/error/disabled-Save adapter and cancelled add/edit without changed stores; use dropdowns only for native-forbidden-chord presentation. Native legality, condition identity and modifier-side permutations are headless tests, never physically injected lock gestures. Original claims: KM-DRAFT.new-cancel, new-invalid; KM-VALIDATION.*.
@@ -60,7 +63,7 @@ statuses for full sign-off; a passing routine-only report cannot stand for this 
   With separately authorized elevated engine/Terminal, read actual token labels and observe real scoped receipt versus unrelated foreground. Standard-user token compatibility and synthetic process names do not prove UIPI. Original claim: KM-APP-SCOPE.terminal-admin.
 
 - [ ] **Actual text and chat receipt** [ID: KM-Q.text-receipt] [ADMIN: NO]
-  Observe actual Unicode, whitespace, multiline and repeated text in owned text/chat fixtures, including no accidental submission/menu/Start and restored ordinary input after held modifiers. Native UTF-16/newline batching is tested separately. Original claims: KM-TEXT.*; actual select/paste portions of KM-MODIFIER-CHAIN.*.
+  Observe actual Unicode, whitespace, multiline and repeated text in owned text/chat fixtures, including no accidental submission/menu/Start and restored ordinary input after held modifiers. Actual clipboard paste for KM-KEY-SHORTCUT and KM-SHORTCUT-SHORTCUT also remains unproved: the routine witness observes Ctrl+B hook delivery/source suppression, not paste. Native UTF-16/newline batching is tested separately. Original claims: KM-TEXT.*; actual select/paste portions of KM-MODIFIER-CHAIN.*; paste portions of KM-KEY-SHORTCUT.* and KM-SHORTCUT-SHORTCUT.*.
 
 - [ ] **Process and Shell launch receipt** [ID: KM-Q.launch] [ADMIN: NO]
   An owned process receipt establishes actual executable/arguments/working directory and visibility/lifetime. Qualify relevant Shell alias/shortcut/folder handling and picker ownership/cancellation. Mocked launch callbacks and persisted fields do not establish process creation. Original claims: KM-PROGRAM.normal, shell-targets, directories, hidden.
@@ -90,21 +93,26 @@ statuses for full sign-off; a passing routine-only report cannot stand for this 
   Read-only installed resource get/export/schema/manifest/test agree with the installed binary and both saved stores; preserve private entries. Do not run default-path resource mutation tests on a shared host. Original claim: KM-DSC.read.
 
 - [ ] **Running-engine lifecycle adoption** [ID: KM-Q.lifecycle] [ADMIN: NO]
-  The first routine witness now includes real module-level Settings disable/enable, actual engine exit/start, ordinary source input while disabled, and saved-remap receipt after enable. It remains unexecuted. Category enable/disable/delete and immediate action adoption remain unproved beyond the shared transaction, real-file and callback/event tests. Original claims: KM-ENABLEMENT.*.
+  The first routine witness has live real module-level Settings disable/enable, actual engine exit/start, ordinary source input while disabled, unchanged-store evidence, and saved Ctrl+B hook delivery/source suppression after enable. Category enable/disable/delete and immediate action adoption remain unproved beyond the shared transaction, real-file and callback/event tests. Original claims: KM-ENABLEMENT.*.
 
 ## Historical audit: not twenty new OS-only exceptions
 
-Every group above is currently **UNEXECUTED**, both for this candidate's wiring and
-for any claimed before/after live comparison. “Old automated” below identifies source
+No group above has full live sign-off or a before/after live comparison. Authorized
+Windows 11 host execution observed part of entry, recording, picker and module lifecycle;
+both routine witnesses passed in the final full two-test run without clipboard access.
+The editor witness observes complete Ctrl+B hook release, source suppression and ordinary
+C text after release; actual paste is still an explicit text-receipt qualification. Private coherent
+editor staging plus the real Settings single-instance activation path is not proof of
+a fresh installed candidate launch. “Old automated” below identifies source
 assertions that existed, not a successful historical run. Each ID's full content is
 the checklist item above; the parser appends `.behavior` for its implicit assertion.
 
 | Stable ID | Before status and source | Changed or unchanged boundary still needing evidence |
 |---|---|---|
-| `KM-Q.entry` | Original manual entry/preference; old editor tests launched through Settings only. `.instance` became explicit in partial e37bb568, not upstream. | New instance/domain seams tested; physical binding, Dashboard and visible activation not executed. |
+| `KM-Q.entry` | Original manual entry/preference; old editor tests launched through Settings only. `.instance` became explicit in partial e37bb568, not upstream. | New instance/domain seams tested; real Settings activates the privately staged candidate singleton. Physical binding, Dashboard and fresh installed candidate launch remain unproved. |
 | `KM-Q.unavailable` | Existing product behavior; `.service-down` first made explicit in e37bb568. | New mutation guards tested, but banner, disabled controls and actual recovery wiring not executed. |
-| `KM-Q.recording` | Original manual recording/focus assertions and part of old `DialogSupportsRecordingDropdownsKeyboardAndValidation`. | New shared capture policy tested; real callback, focus and foreign-window adapter remain unexecuted. |
-| `KM-Q.picker` | Original manual assertions and old mouse/keyboard/media picker automation, now deleted. | Newly extracted list/selection policies proved, including compiled faults; actual popup/field adapters unexecuted. |
+| `KM-Q.recording` | Original manual recording/focus assertions and part of old `DialogSupportsRecordingDropdownsKeyboardAndValidation`. | Shared capture policy tested; live source A recording observed. Remaining focus/callback permutations and foreign-window adapter unproved. |
+| `KM-Q.picker` | Original manual assertions and old mouse/keyboard/media picker automation, now deleted. | Shared policies proved, including compiled faults; live mouse LeftCtrl and keyboard B/Enter target construction observed. Media/empty/no-match/reset/reversion bindings unproved. |
 | `KM-Q.validation-view` | Original manual and old input/validation plus partial-candidate rejection/cancel tests. | New draft/inline policy tests prove decisions, not actual dialog presentation/cancel bindings. |
 | `KM-Q.query-selection-view` | Original manual and two old automated filter/bulk workflows, now deleted. | New shared projection/selection/transaction/storage tests prove core behavior; actual XAML bindings unexecuted. |
 | `KM-Q.shell` | Original manual; some old disable/Win automation checked effects. | Shell APIs unchanged, production dispatch seam new; real Start/Quick Settings/Feedback Hub effects not executed. |
@@ -120,7 +128,7 @@ the checklist item above; the parser appends `.behavior` for its implicit assert
 | `KM-Q.normal-key-message` | Original manual Backspace-versus-system-key obligation. | Native flags/order proved, unchanged Windows message/visible-menu boundary unexecuted. |
 | `KM-Q.appearance` | Original manual theme pixels; no old automated pixel witness identified. | Rendering unchanged; actual client/caption pixels unexecuted. |
 | `KM-Q.installed-dsc` | Original manual installed resource agreement; default-path mutation suite unsafe on shared host. | Installed DSC implementation unchanged; no installed readback agreement claimed. |
-| `KM-Q.lifecycle` | Original manual Settings/category action effects and partial old create/edit/toggle/delete/storage workflow. | New command/store wiring and enhanced module Settings witness unexecuted; category runtime effects also unproved. |
+| `KM-Q.lifecycle` | Original manual Settings/category action effects and partial old create/edit/toggle/delete/storage workflow. | Shared command/store tests and live module Settings exit/start/ordinary-input/unchanged-store/saved-chord evidence. Category runtime effects unproved; actual paste remains in text-receipt. |
 
 This audit deliberately does not certify full retirement. An actual foreground HWND/PID
 lookup cannot be replaced by a synthetic process string. Conversely, simple foreground

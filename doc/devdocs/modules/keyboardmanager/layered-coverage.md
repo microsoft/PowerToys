@@ -88,7 +88,7 @@ claims that either desktop candidate executed.
 
 | Retired file | Methods / expanded cases | Shared replacement | Real remainder |
 |---|---:|---|---|
-| `KeyboardManagerRemappingTests.cs` | 9 / 29 | Native `RemappingSequenceTests`, `DispatchBoundaryTests` and existing key/shortcut/Alone tests execute production dispatch, generated events, repeat/release state, priority and synthetic scope | Actual delivery/paste and foreground lifetime are the two retained witnesses; Shell, named-host and other integrity effects remain explicit qualifications |
+| `KeyboardManagerRemappingTests.cs` | 9 / 29 | Native `RemappingSequenceTests`, `DispatchBoundaryTests` and existing key/shortcut/Alone tests execute production dispatch, generated events, repeat/release state, priority and synthetic scope | Actual target-chord delivery/source suppression and foreground lifetime are the two retained witnesses; actual paste, Shell, named-host and other integrity effects remain explicit qualifications |
 | `KeyboardManagerEditorTests.cs` | 4 / 4 | `EditorDraftSessionTests`, `KeyInputPolicyTests`, `MappingTransactionTests`, `EditorSettingsStoreTests`, `SingleInstanceProcessTests` | Actual record/Save/reopen is retained; individual view bindings, focus, errors and service UI remain qualifications |
 | `KeyboardManagerSearchFilterTests.cs` | 2 / 2 | `MappingSearchTests`, shared selected-ID/confirmation orchestration, real-file UUID/index/survivor round trips | Actual ListView selection, filter bindings and confirmation wiring remain qualifications |
 
@@ -103,8 +103,9 @@ OS/view observations are not silently retired or assigned PASS by that deletion.
 1. `EditorSaveReloadReachesRealHook`: Settings launch, real source recording and mouse/
    keyboard target picker construction, Save, both-store readback and editor close/reopen.
    Real Settings disable must stop the engine and allow ordinary source input; enable
-   must start the engine and restore the same saved remap. Actual paste and ordinary
-   input after release then cross the installed hook. Release CI uses the existing
+   must start the engine and restore the same saved remap. Actual Ctrl+B target delivery,
+   complete release, source suppression and ordinary C text then cross the installed hook
+   without clipboard access. Actual paste remains a separate qualification. Release CI uses the existing
    authenticated Settings IPC companion-signing path, not a settings-file fallback.
 2. `ScopedShortcutSurvivesActualForegroundChangeAndClosure`: real matching versus unrelated
    foreground processes, global fallback, release after a remapped task switch, and release/
@@ -127,9 +128,17 @@ checklist does not make it pass. The [qualification inventory](desktop-qualifica
 counts **20 mixed outstanding qualification groups**. Several retain original routine UI
 assertions and newly refactored adapter wiring; they are not20 inherently irreducible OS
 boundaries. Moving them out of the routine inventory is not accepted equivalent coverage.
-Report their unexecuted status alongside the two routine witnesses and the historical
+Report each group's partial/unproved status alongside the two routine witnesses and the historical
 audit in that document. Parser completeness proves ID accounting, not same-or-more coverage.
 Keep exact fixture ownership and applicable authorization.
+
+Explicitly authorized host execution uses opt-in owned-window lifecycle and reversible
+settings/binary staging, not the default desktop-wide hygiene. A private coherent editor
+payload can be activated through the real Settings single-instance launch path when the
+installed shared runtime differs; this does not prove fresh installed candidate launch.
+Live host evidence proves both complete routine witnesses, including editor recording,
+mouse/keyboard target selection, Save/reopen, module disable/enable, target chord release,
+source suppression and ordinary input. Actual paste and full qualification sign-off remain open.
 
 See the module [verification profile](../../../../.github/skills/powertoys-verification/references/modules/keyboard-manager.md)
 for current UIA routes, observers and restoration. Candidate-specific build/test/mutation

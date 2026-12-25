@@ -44,6 +44,40 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
         File.WriteAllText(FilePath, initialText);
 
         Session? launchedWindow = null;
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            var borrowedHandles = WindowsFinder.ListByApp(ProcessName).Select(item => item.Hwnd).ToHashSet();
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "notepad.exe",
+                UseShellExecute = true,
+            });
+            Assert.IsNotNull(process);
+            var owned = WindowsFinder.WaitForWindowByApp(
+                ProcessName,
+                candidate => !borrowedHandles.Contains(candidate.Hwnd) &&
+                    candidate.Title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase),
+                timeoutMS: 20_000);
+            Assert.IsNotNull(owned, "Notepad did not create a new owned window; no borrowed document was targeted.");
+            owned!.EnsureForeground();
+            Assert.IsTrue(WindowControl.WaitForForeground(new IntPtr(owned.WindowHandle), timeoutMS: 5_000, requiredConsecutiveMatches: 2));
+            SendControlChord(Key.O);
+            var picker = WindowsFinder.WaitForWindowByApp(
+                owned.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                candidate => candidate.ClassName == "#32770" &&
+                    GetWindow(new IntPtr(candidate.Hwnd), 4) == new IntPtr(owned.WindowHandle),
+                timeoutMS: 10_000);
+            Assert.IsNotNull(picker, "The file picker did not belong to the exact owned Notepad window.");
+            Assert.IsTrue(picker!.WaitForElement(By.AccessibilityId("1148"), timeoutMS: 10_000));
+            picker.Find<TextBox>(By.AccessibilityId("1148")).SetText(FilePath);
+            KeyboardHelper.SendKey(Key.Enter);
+            launchedWindow = WindowsFinder.WaitForWindowByApp(
+                ProcessName,
+                candidate => !borrowedHandles.Contains(candidate.Hwnd) && IsDocumentWindow(candidate),
+                timeoutMS: 20_000);
+            Assert.IsNotNull(launchedWindow, "The owned Notepad window did not open the disposable fixture file.");
+        }
+
         for (var attempt = 1; attempt <= 2 && launchedWindow is null; attempt++)
         {
             using var process = Process.Start(new ProcessStartInfo
@@ -141,6 +175,11 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
 
         if (!IsOpen)
         {
+            if (KeyboardManagerTestBase.IsHostRun)
+            {
+                WindowControl.TryCloseWindow(window.WindowHandle, timeoutMS: 3_000);
+            }
+
             try
             {
                 Directory.Delete(rootDirectory, recursive: true);
@@ -399,6 +438,9 @@ internal sealed class NotepadInputWindow : IKeyboardInputWindow, IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(IntPtr window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
 }
 
 internal interface IKeyboardInputWindow
