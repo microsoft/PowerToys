@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -16,7 +17,8 @@
 //  - a profile whose switch failed a moment ago is left alone for a while. Without that pause every
 //    second key-down on its keyboard would try again, and each try costs file access, up to half a
 //    second of waiting and error lines in the log.
-// Not thread safe: the engine uses it from the keyboard tracker's thread only.
+// Not thread safe: the engine uses it from the keyboard tracker's thread only, except for
+// OnWatchingStarted.
 class AutoSwitchPolicy
 {
 public:
@@ -34,6 +36,11 @@ public:
     // times come from. Returns true when a switch to `target` should be requested now.
     bool OnKeyDown(const std::wstring& target, const std::wstring& heading, const uint64_t nowMs)
     {
+        if (m_startCountAgain.exchange(false))
+        {
+            ForgetKeyDowns();
+        }
+
         // Nothing to do. This also drops the requests a keyboard would repeat while its switch is in
         // flight. Typing on the live profile's keyboard while a switch away from it is pending does
         // not match, so it counts towards a switch back like any other.
@@ -70,12 +77,23 @@ public:
     }
 
     // A key-down (not a modifier, not injected) from a keyboard that has no profile assigned, or from
-    // one that could not be identified, or any such key-down while the feature is off. It asks for no
+    // one that could not be identified, or one that was still on its way when the feature was turned
+    // off (later ones do not get here: see OnWatchingStarted). It asks for no
     // switch, but it ends the run of key-downs counted so far: the key-downs that request a switch
     // have to come in a row, with no typing on another keyboard in between.
     void OnKeyDownWithoutProfile() noexcept
     {
         ForgetKeyDowns();
+    }
+
+    // The engine starts watching key-downs again, after auto-switch was off or no keyboard had an
+    // assignment. No key-down reached this class while that lasted, so none could end the run counted
+    // before. The next key-down ends it instead: a key-down counted before the stop and the first one
+    // after it are not two in a row. This is the one function that may be called from another thread
+    // (the settings thread).
+    void OnWatchingStarted() noexcept
+    {
+        m_startCountAgain.store(true);
     }
 
     // A switch to `profile` failed at `failedAtMs`: it could not be saved, the profile's file is gone,
@@ -188,6 +206,9 @@ private:
     // The profile the last key-downs in a row asked for, and how many of them there were.
     std::wstring m_countedTarget;
     int m_count = 0;
+
+    // Set by OnWatchingStarted, taken by the next OnKeyDown, which then starts the count again.
+    std::atomic_bool m_startCountAgain{ false };
 
     // The profiles a switch failed for lately, one entry for each.
     std::vector<Failure> m_failures;

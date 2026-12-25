@@ -151,8 +151,11 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         break;
     }
 
-    // Nothing below runs, and nothing is logged, while the feature is off. Key-downs counted before
-    // it was turned off do not count towards a switch after it is turned on again.
+    // Nothing below runs, and nothing is logged, while the feature is off. The tracker drops the
+    // messages then, so only a key-down that was already on its way when the feature was turned off
+    // gets here. LoadDeviceProfiles is what keeps key-downs counted before the tracker stopped (the
+    // feature turned off, or no keyboard assigned) from counting towards a switch after it starts
+    // again: see AutoSwitchPolicy::OnWatchingStarted.
     if (!autoSwitchEnabled.load())
     {
         autoSwitchPolicy.OnKeyDownWithoutProfile();
@@ -373,10 +376,20 @@ void KeyboardManager::LoadDeviceProfiles()
 
     autoSwitchEnabled.store(enabled);
 
+    // While the tracker dropped the messages no key-down reached the policy, so none could end the
+    // run it had counted before. Told before the tracker is started, so that the first key-down it
+    // passes on already starts the count again.
+    if (trackKeys && !trackingKeys)
+    {
+        autoSwitchPolicy.OnWatchingStarted();
+    }
+
     if (rawInputTracker)
     {
         rawInputTracker->SetActive(trackKeys);
     }
+
+    trackingKeys = trackKeys;
 
     if (profileCycleHotkey)
     {

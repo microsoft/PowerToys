@@ -138,6 +138,10 @@ private:
     // Used by LoadDeviceProfiles only: the constructor, then the settings thread.
     bool cycleHotkeyRefusalLogged = false;
 
+    // Whether the last LoadDeviceProfiles left the tracker reading key-downs (auto-switch on and at
+    // least one keyboard assigned). Used by LoadDeviceProfiles only, like the flag above.
+    bool trackingKeys = false;
+
     // Serializes profile switches (tracker thread and hotkey thread both call SwitchActiveProfile).
     std::mutex switchProfileMutex;
 

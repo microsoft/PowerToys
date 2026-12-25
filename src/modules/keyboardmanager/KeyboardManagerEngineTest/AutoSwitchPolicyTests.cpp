@@ -78,6 +78,29 @@ namespace RemappingLogicTests
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1004));
         }
 
+        // Copilot review: auto-switch is turned off after one key-down on Work's keyboard and turned on
+        // again later. No key-down reaches the policy in between, so the engine tells it when it
+        // starts watching again. The first key-down after that is not the second in a row.
+        TEST_METHOD (WatchingStartedAgain_StartsTheCountAgain)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1000));
+            policy.OnWatchingStarted();
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 9000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 9001));
+
+            // It is taken once: the key-downs after it count as usual.
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 9002));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 9003));
+
+            // Told twice with nothing in between is the same as once, and with nothing counted it
+            // changes nothing.
+            policy.OnWatchingStarted();
+            policy.OnWatchingStarted();
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 9004));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 9005));
+        }
+
         // While the switch to Work is in flight the engine is heading to Work: Work's keyboard asks
         // for nothing more, and the live profile's keyboard can ask for the switch back.
         TEST_METHOD (WhileASwitchIsInFlight_OnlyTheOtherKeyboardCanRequest)
