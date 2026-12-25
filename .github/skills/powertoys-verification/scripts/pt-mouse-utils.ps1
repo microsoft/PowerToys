@@ -119,18 +119,22 @@ public static class PtMouseUtilsNative {
         });
     }
 
+    private static int NormalizePixel(int coordinate, int origin, int extent) {
+        long offset = (long)coordinate - origin;
+        if (extent < 1 || extent > 65536 || offset < 0 || offset >= extent) {
+            throw new ArgumentOutOfRangeException("coordinate", string.Format("Target coordinate {0} is outside addressable virtual desktop [{1}..{2}].", coordinate, origin, origin + extent - 1));
+        }
+        return (int)((offset * 65536L + 32768L) / extent);
+    }
+
     public static uint MoveAbsolute(int x, int y) {
         return WithPerMonitorV2(() => {
             int vx = GetSystemMetrics(76);
             int vy = GetSystemMetrics(77);
             int vw = GetSystemMetrics(78);
             int vh = GetSystemMetrics(79);
-            if (vw <= 0 || vh <= 0) throw new InvalidOperationException("Virtual screen dimensions are unavailable.");
-            if (x < vx || x >= (vx + vw) || y < vy || y >= (vy + vh)) {
-                throw new ArgumentOutOfRangeException(string.Format("Target ({0},{1}) is outside virtual desktop [{2}..{3}, {4}..{5}].", x, y, vx, vx + vw - 1, vy, vy + vh - 1));
-            }
-            int nx = (int)Math.Round(((x - vx) * 65535.0) / Math.Max(1, vw - 1));
-            int ny = (int)Math.Round(((y - vy) * 65535.0) / Math.Max(1, vh - 1));
+            int nx = NormalizePixel(x, vx, vw);
+            int ny = NormalizePixel(y, vy, vh);
             var inp = new INPUT[1];
             inp[0].type = INPUT_MOUSE;
             inp[0].u.mi.dx = nx;
@@ -825,6 +829,19 @@ function Get-PtMouseUtilsSettingsBaseline {
     }
 }
 
+function Get-PtMouseUtilsMapEntry {
+    [CmdletBinding()]
+    param($Map, [Parameter(Mandatory)][string]$Key)
+    if ($null -eq $Map) { return [pscustomobject]@{ Found = $false; Value = $null } }
+    if ($Map -is [System.Collections.IDictionary]) {
+        if ($Map.Contains($Key)) { return [pscustomobject]@{ Found = $true; Value = $Map[$Key] } }
+        return [pscustomobject]@{ Found = $false; Value = $null }
+    }
+    $prop = $Map.PSObject.Properties[$Key]
+    if ($null -ne $prop) { return [pscustomobject]@{ Found = $true; Value = $prop.Value } }
+    return [pscustomobject]@{ Found = $false; Value = $null }
+}
+
 function Test-PtMouseUtilsSettingsBaseline {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Baseline)
@@ -849,19 +866,30 @@ function Test-PtMouseUtilsSettingsBaseline {
         $gpo = Get-PtMouseUtilsPolicyOverride -SubModule $m
         $hasKey = ($null -ne $gen) -and ($null -ne $gen.enabled) -and ($null -ne $gen.enabled.PSObject.Properties[$m])
         $curEff = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { [bool]$gen.enabled.$m } else { [bool]$shippedDefaults[$m] }
-        $wantEff = [bool]$Baseline.OriginalEnabled[$m]
-        if ($curEff -ne $wantEff) {
-            $mismatches.Add("enabled.$m effective expected=$wantEff actual=$curEff (present=$hasKey gpo=$($gpo.Configured))")
+        $origEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.OriginalEnabled -Key $m
+        if (-not $origEntry.Found) {
+            $mismatches.Add("Baseline is missing OriginalEnabled entry for $m")
+        } else {
+            $wantEff = [bool]$origEntry.Value
+            if ($curEff -ne $wantEff) {
+                $mismatches.Add("enabled.$m effective expected=$wantEff actual=$curEff (present=$hasKey gpo=$($gpo.Configured))")
+            }
         }
-        if ($Baseline.PSObject.Properties['EnabledMeta'] -and $Baseline.EnabledMeta -and $Baseline.EnabledMeta.ContainsKey($m)) {
-            $meta = $Baseline.EnabledMeta[$m]
+        $metaEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.EnabledMeta -Key $m
+        if ($metaEntry.Found -and $null -ne $metaEntry.Value) {
+            $meta = $metaEntry.Value
             if ([bool]$meta.Present -ne $hasKey) {
                 $mismatches.Add("enabled.$m key presence expected=$($meta.Present) actual=$hasKey")
             } elseif ($hasKey -and ([bool]$gen.enabled.$m -ne [bool]$meta.Explicit)) {
                 $mismatches.Add("enabled.$m explicit preference expected=$($meta.Explicit) actual=$([bool]$gen.enabled.$m)")
             }
         }
-        $snap = $Baseline.FileSnapshots[$m]
+        $snapEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.FileSnapshots -Key $m
+        if (-not $snapEntry.Found -or $null -eq $snapEntry.Value) {
+            $mismatches.Add("Baseline is missing FileSnapshots entry for $m")
+            continue
+        }
+        $snap = $snapEntry.Value
         $p = $snap.path
         $existsNow = [IO.File]::Exists($p)
         if ($existsNow -ne [bool]$snap.exists) {

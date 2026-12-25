@@ -11,7 +11,7 @@
 
 - Preserve the general `settings.json` enabled states for all seven Mouse Utilities sub-modules (`AutoHideCursor`, `CursorWrap`, `FindMyMouse`, `MouseButtonLock`, `MouseHighlighter`, `MouseJump`, `MousePointerCrosshairs`), each sub-module's `settings.json` under `%LOCALAPPDATA%\Microsoft\PowerToys\<SubModule>\`, borrowed Settings UI navigation/placement, cursor position, and Windows client-area animation state (`SPI_GETCLIENTAREAANIMATION`) before mutation; restore and verify all baselines afterward.
 - Close only test-owned windows (such as an owned Notepad fixture for exclusion or focus-loss checks); never close pre-existing user or Settings windows.
-- Restore all configured shortcuts, toggles, colors, and system cursors (`SPI_SETCURSORS`) on exit and failure.
+- Restore all configured shortcuts, toggles, and colors on exit and failure. Restore system cursors (`SPI_SETCURSORS`) **only** when the run actually mutated system cursors via `AutoHideCursor` (after stopping its worker via a permitted route and verifying a safe cursor-restoration plan); never reset untouched system cursors.
 - Distinguish physical input delivery (chords, mouse clicks/drags, edge crossings, held buttons) from Named Event downstream triggers; never substitute a Named Event for a hotkey-binding or physical-gesture assertion.
 - Conditional hardware or environment prerequisites (multi-monitor topology, display scaling/reordering, native fullscreen Game Mode, physical non-injected keyboard input) are scoped per assertion so unavailable conditions do not obscure independent standard-user coverage.
 - Use the [module profile](../modules/mouse-utils.md) for interaction, observation, and restoration mechanics.
@@ -98,7 +98,7 @@
 - [ ] **Mouse Pointer Crosshairs orientation, fixed length, auto-hide, and auto-activate** [ID: MU-MPC-OPTIONS] [ADMIN: NO]
   Configure Orientation (Both, Vertical only, Horizontal only), Fixed length toggle and length, Auto-hide when cursor is hidden, and Automatically activate on startup through Settings and verify each setting's persistence and observable rendering behavior.
   - **MU-MPC-OPTIONS.orientation-and-fixed-length**: Horizontal-only and vertical-only orientations render only the selected axis, and enabling Fixed length constrains arm reach to the configured pixel length.
-  - **MU-MPC-OPTIONS.auto-hide-and-auto-activate**: Enabling Auto-hide persists to settings, and enabling Automatically activate starts crosshairs visible upon module enable without pressing the shortcut.
+  - **MU-MPC-OPTIONS.auto-hide-and-auto-activate**: Enabling Auto-hide persists to settings and hides/restores the crosshairs when the cursor hides and reappears, and enabling Automatically activate starts crosshairs visible upon module enable without pressing the shortcut.
 
 - [ ] **Gliding Cursor activation, motion, speed settings, and Escape cancellation** [ID: MU-MPC-GLIDING] [ADMIN: NO]
   With Mouse Pointer Crosshairs enabled, activate Gliding Cursor via its shortcut (`Win+Alt+.`), confirm crosshairs appear and the cursor glides automatically across the axis, press Escape to cancel and verify the overlay hides and cursor stops moving, and confirm Travel speed and Delay speed settings persist.
@@ -118,8 +118,8 @@
   - **MU-MJ-SHORTCUT.rebind**: The changed shortcut opens the Mouse Jump preview and the old shortcut no longer triggers it.
 
 - [ ] **Mouse Jump thumbnail size and customizable appearance** [ID: MU-MJ-APPEARANCE] [ADMIN: NO]
-  Edit Maximum thumbnail size (width/height) via the Thumbnail size edit flyout and verify the preview window bounds respect the configured dimensions and display aspect ratio without restarting the Mouse Jump process. Switch Preview type across Compact, Bezelled, and Custom, configure custom background, border, and bezel colors/thicknesses, and verify the live preview renders the configured colors.
-  - **MU-MJ-APPEARANCE.thumbnail-size**: Updating maximum thumbnail width and height resizes the rendered preview window proportionally while preserving display aspect ratio and keeping the existing process alive.
+  Edit Maximum thumbnail size (width/height) via the Thumbnail size edit flyout and verify the preview window bounds match the style-aware expected outer dimensions (scaled monitor content plus fixed borders/padding) without restarting the Mouse Jump process. Switch Preview type across Compact, Bezelled, and Custom, configure custom background, border, and bezel colors/thicknesses, and verify the live preview renders the configured colors.
+  - **MU-MJ-APPEARANCE.thumbnail-size**: Updating maximum thumbnail width and height resizes the rendered preview window to the style-aware expected outer bounds (accounting for fixed preview borders and padding around scaled monitor content) while keeping the existing process alive.
   - **MU-MJ-APPEARANCE.preview-style-colors**: Selecting Custom preview type and configuring background, border, and bezel colors renders those configured colors in the live preview window.
 
 - [ ] **Mouse Jump multi-monitor, scaling, and display topology changes** [ID: MU-MJ-DISPLAY] [ADMIN: NO]

@@ -24,7 +24,7 @@ run; do not load helpers from another worktree to fill an unresolved dependency.
 | Stable assertions | `pt-verification-report.ps1` | [Inline checklist assertion IDs](../release-checklist/index.md), not run-local child generation. |
 
 Module-specific adapters stay scoped to their own profiles (`pt-environment-variables.ps1`,
-`pt-fancyzones.ps1`, `pt-shortcut-guide.ps1`, `pt-quick-accent.ps1`, `pt-power-display.ps1`,
+`pt-fancyzones.ps1`, `pt-mouse-utils.ps1`, `pt-shortcut-guide.ps1`, `pt-quick-accent.ps1`, `pt-power-display.ps1`,
 `pt-text-extractor-state.ps1`, `pt-always-on-top.ps1`, `pt-awake.ps1`, `pt-registry-preview-state.ps1`,
 `pt-workspaces-fixtures.ps1`).
 
