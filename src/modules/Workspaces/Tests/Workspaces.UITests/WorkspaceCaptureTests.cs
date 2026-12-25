@@ -78,6 +78,10 @@ namespace Microsoft.Workspaces.UITests
             }
 
             // Retain only the three owned captured fixtures before relaunching so unrelated windows are never started.
+            // Snapshot capture leaves command-line arguments empty, so restore each unpackaged fixture's --title argument
+            // while keeping the captured geometry, state, and IDs intact.
+            ownedApps[0]["command-line-arguments"] = $"--title \"{firstTitle}\"";
+            ownedApps[1]["command-line-arguments"] = $"--title \"{minimizedTitle}\"";
             var ownedSaved = saved.DeepClone().AsObject();
             ownedSaved["applications"] = new JsonArray(ownedApps.Select(app => (JsonNode)app).ToArray());
             State.WriteProjects(ownedSaved);
