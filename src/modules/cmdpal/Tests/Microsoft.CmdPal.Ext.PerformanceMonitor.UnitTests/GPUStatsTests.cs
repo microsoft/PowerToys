@@ -254,6 +254,21 @@ public class GPUStatsTests
     }
 
     [TestMethod]
+    [DataRow(44.4f, 44.4)]
+    [DataRow(0f, 0.0)]
+    [DataRow(105f, 100.0)]
+    public void GetGPUTemperaturePercent_FillsTheBarOnAZeroToOneHundredDegreeScale(float temperature, double expected)
+    {
+        using var stats = new GPUStats(new() { [1] = new("NVIDIA GeForce RTX 4090", IsSoftware: false) }, [1], _ => temperature);
+
+        stats.RequestDetails(true);
+        stats.UpdateTemperatures();
+
+        Assert.AreEqual(expected, stats.GetGPUTemperaturePercent(0), 1e-4);
+        Assert.AreEqual(0.0, stats.GetGPUTemperaturePercent(1));
+    }
+
+    [TestMethod]
     public void GetGPUTemperature_AdapterWithoutATemperatureShowsUnavailable()
     {
         using var stats = new GPUStats(new() { [1] = new("Microsoft Basic Render Driver", IsSoftware: true) }, [1], _ => 0f);
