@@ -20,17 +20,19 @@
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
 - See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
 - The profile's layered-coverage table maps each stable assertion to the smallest trustworthy
-  tests and its remaining live boundary. Run `Peek.Common.UnitTests`, `Peek.UI.UnitTests` and
-  `Peek.FilePreviewer.UnitTests` before desktop verification. Headless routing/placement requests
+  tests and its remaining live boundary. Run `Peek.Common.UnitTests`, `Peek.UI.UnitTests`,
+  `Peek.FilePreviewer.UnitTests`, and `UITestAutomation.UnitTests` before desktop verification.
+  Headless routing/placement requests
   do not prove rendered content, actual pin/placement, Shell selection, focus or hotkeys.
   All 18 live assertions remain required in 16 scenarios. Avoid two redundant launches: verify
   `PEEK-IMAGE.behavior` in the initial unpinned preview of `PEEK-PIN-SWITCH`, and
   `PEEK-CLI.behavior` in the first of the three `PEEK-CONCURRENT` launches. These are required
   observations in executions already needed, not optional/on-demand checks. Do not count an
   unavailable desktop as a pass.
-- The previewer suite also verifies actual generated C++/Markdown content, published URI/modes
-  and source-linked code/image-cue rejection controls. Use the matching product revision and archive
-  the TRX. These contracts are not routing-only evidence. The desktop journey retains one shipped
+- The previewer suite verifies actual generated C++/Markdown content and published URI/modes.
+  The shared UI automation suite verifies the code/image-cue rejection controls. Use the matching
+  product revision and archive the TRX from both suites. These contracts are not routing-only
+  evidence. The desktop journey retains one shipped
   code WebView witness, image pixels and actual archive-tree observations; lower tests own
   Markdown preprocessing/HTML/mode contracts rather than repeating dependency rendering.
   The manual PDF/HTML assertions below remain independent and required.
