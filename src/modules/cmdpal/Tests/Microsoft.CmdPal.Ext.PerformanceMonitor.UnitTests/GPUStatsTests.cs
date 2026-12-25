@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
 using CoreWidgetProvider.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -231,6 +232,28 @@ public class GPUStatsTests
         stats.UpdateTemperatures();
 
         Assert.AreEqual("44 °C", stats.GetGPUTemperature(0));
+        Assert.AreEqual("56 °C", stats.GetGPUTemperature(1));
+    }
+
+    [TestMethod]
+    public void GetGPUTemperature_OneAdapterFailingDoesNotHideTheOthers()
+    {
+        var failing = false;
+        using var stats = new GPUStats(
+            new()
+            {
+                [1] = new("NVIDIA GeForce RTX 4090", IsSoftware: false),
+                [2] = new("AMD Radeon(TM) Graphics", IsSoftware: false),
+            },
+            [1, 2],
+            luid => luid == 1 && failing ? throw new InvalidOperationException("Driver call failed.") : luid == 1 ? 44.4f : 56f);
+
+        stats.RequestDetails(true);
+        stats.UpdateTemperatures();
+        failing = true;
+        stats.UpdateTemperatures();
+
+        Assert.AreEqual("--", stats.GetGPUTemperature(0));
         Assert.AreEqual("56 °C", stats.GetGPUTemperature(1));
     }
 
