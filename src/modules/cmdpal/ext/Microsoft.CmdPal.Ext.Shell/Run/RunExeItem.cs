@@ -26,6 +26,8 @@ internal sealed partial class RunExeItem : FileItem
 
     private string _args = string.Empty;
 
+    internal bool HasArguments => !string.IsNullOrEmpty(_args);
+
     private string FullString => string.IsNullOrEmpty(_args) ? Exe : $"{Exe} {_args}";
 
     // We're using a lazy to populate the commands once, only once they're

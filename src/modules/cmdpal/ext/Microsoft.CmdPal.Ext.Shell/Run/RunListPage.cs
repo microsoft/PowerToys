@@ -18,26 +18,8 @@ using Windows.Win32.UI.Shell;
 namespace Microsoft.CmdPal.Ext.Run;
 
 /// <summary>
-/// This page powers the Run Dialog. It provides a list of items based on what
-/// the user is typing, including history items and file system items. It's a
-/// heavily trimmed version of what's in the ShellListPage, which is what powers
-/// the PowerToys shell plugin.
-///
-/// Because the run dialog doesn't actually need to select an item to run, this
-/// page is a bit different than other dynamic list pages. The items it returns
-/// _don't do anything_. They just have icons and titles to display in the
-/// suggestions list. They also have TextToSuggest set, so that if the user
-/// arrow-keys through the list, the text in the input box updates to match.
-///
-/// The list of results we return is made up of:
-///  * The history items that match what the user is typing
-///  * The files in the "current directory" that match what the user is typing.
-///    E.g. if the user types "C:\Win", we'll show files in C:\ that match "Win"
-///  * A notable difference: we don't have an "exe" item for exactly what the
-///    user typed.
-///
-/// When the user actually clicks the Run button, whatever is in the input box
-/// is what gets executed, regardless of what item is selected in the list.
+/// Shows a Run command for the current input, matching history entries and
+/// file system suggestions. Selecting a suggestion updates the input text.
 ///
 /// This class uses the AsyncDynamicListPage base class to handle all the
 /// cancellation and task management for async searches. We're just building
@@ -55,9 +37,11 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
     private readonly IRunHistoryService _historyService;
     private readonly ITelemetryService? _telemetryService;
+    private readonly Func<string, string[]> _getSuggestionsForPath;
 
-    private readonly Dictionary<string, RunExeItem> _currentPathItems = new();
-    private readonly List<ListItem> _pathItems = [];
+    private Dictionary<string, RunExeItem> _currentPathItems = [];
+    private bool _currentPathUsesTilde;
+    private List<ListItem> _pathItems = [];
     private ListItem? _exeItem;
 
     private bool _loadedInitialHistory;
@@ -68,6 +52,14 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         IRunHistoryService runHistoryService,
         ITelemetryService? telemetryService,
         bool suppressUriFallback = false)
+        : this(runHistoryService, telemetryService, GetSuggestionsForPath)
+    {
+    }
+
+    internal RunListPage(
+        IRunHistoryService runHistoryService,
+        ITelemetryService? telemetryService,
+        Func<string, string[]> getSuggestionsForPath)
     {
         Icon = Icons.RunV2Icon;
         Id = BuiltInCommandIds.Run;
@@ -78,6 +70,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         _historyService = runHistoryService;
         _telemetryService = telemetryService;
+        _getSuggestionsForPath = getSuggestionsForPath;
     }
 
     protected async override Task BuildListItemsForSearchAsync(string newSearch, CancellationToken cancellationToken)
@@ -128,55 +121,51 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         var couldResolvePath = false;
         var isFile = false;
+        var canBrowse = false;
         ParseCommandlineResult? parseResult = null;
+        int hr;
 
-        // Create a timeout for file system operations (200ms)
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-        var timeoutToken = combinedCts.Token;
-
-        // Use Task.Run with timeout - this will actually timeout even if the
-        // sync operations don't respond to cancellation
-        var pathResolutionTask = Task.Run(
-            () =>
-            {
-                parseResult = _historyService.ParseCommandline(expanded, string.Empty);
-                if (parseResult is ParseCommandlineResult res && res.Result == 0)
-                {
-                    isFile = File.Exists(res.FilePath);
-                }
-
-                couldResolvePath = true;
-            },
-            CancellationToken.None); // Use None here since we're handling timeout differently
-
-        int hr = HRESULT.E_FAIL;
+        // Both operations share one deadline. Only the awaiting search can
+        // publish a result, even if a synchronous operation finishes late.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(200));
+        var token = deadline.Token;
         try
         {
-            // Wait for either completion or timeout
-            await pathResolutionTask.WaitAsync(timeoutToken);
-            if (parseResult is ParseCommandlineResult r)
+            var parsed = await Task.Run(() => _historyService.ParseCommandline(expanded, string.Empty), token).WaitAsync(token);
+            parseResult = parsed;
+            if (parsed.Success && parsed.IsUri)
             {
-                hr = r.Result;
+                canBrowse = correctedSearchText.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+                            correctedSearchText.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
             }
+            else if (parsed.Success)
+            {
+                isFile = await Task.Run(() => File.Exists(parsed.FilePath), token).WaitAsync(token);
+
+                // Only trust the argument split for a resolved file. A folder name can also contain spaces.
+                canBrowse = !isFile || string.IsNullOrEmpty(parsed.Arguments);
+            }
+
+            couldResolvePath = true;
+            hr = parsed.Result;
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Timeout occurred
-            couldResolvePath = false;
-            hr = (HRESULT)(-2147024638);  // 0x80070102 = E_WAITTIMEOUT
+            return;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Timeout occurred (from WaitAsync)
-            couldResolvePath = false;
-            hr = (HRESULT)(-2147023673);  // 0x800704C7 = E_CANCELLED
+            hr = RunDialogHelpers.E_WAITTIMEOUT;
         }
         catch (Exception)
         {
-            // Handle any other exceptions that might bubble up
-            couldResolvePath = false;
             hr = HRESULT.E_UNEXPECTED;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
 
         var pathResolutionTime = timer.ElapsedMilliseconds;
@@ -194,83 +183,140 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        if (parseResult is ParseCommandlineResult result)
-        {
-            if (couldResolvePath && result.Success && !isFile)
-            {
-                await CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
-            }
+        // Resolution supplies the icon and context menu. Run always executes the original input.
+        var filePath = parseResult?.FilePath;
+        var command = new RunCommandLineItem(
+            string.IsNullOrEmpty(filePath) ? correctedSearchText : filePath,
+            newSearch,
+            _historyService.AddRunHistoryItem,
+            _telemetryService);
 
-            _exeItem = new RunCommandLineItem(result.FilePath, newSearch, (s) => _historyService.AddRunHistoryItem(s), _telemetryService);
+        void SetResults(List<ListItem> suggestions)
+        {
+            _exeItem = command;
+            _pathItems = suggestions;
+            FilterHistoryItems(newSearch, searchText);
         }
 
-        FilterHistoryItems(newSearch, searchText);
-    }
-
-    private async Task CreatePathItemsAsync(
-        string searchText,
-        bool withLeadingTilde,
-        CancellationToken cancellationToken)
-    {
-        // The way AutoComplete handles "expanding" paths means passing the
-        // entire string up to the last slash as the query to autocomplete on.
-        //
-        // we'll replicate that here
-        var lastSlash = searchText.LastIndexOfAny(['\\', '/']);
-
-        // If the search text has no path separator (e.g. bare "c:"), there's
-        // nothing to browse — RunDlg only enumerates directory contents when
-        // there is at least one backslash in the input.
-        if (lastSlash < 0)
+        var timedOut = hr == RunDialogHelpers.E_WAITTIMEOUT;
+        if (!timedOut && !canBrowse)
         {
-            _pathItems.Clear();
+            SetResults([]);
             return;
         }
 
-        var directoryPath = searchText.Substring(0, lastSlash);
-
-        // AutoComplete is crazy, and will just append the child items to a full
-        // path, without inserting a \. So you'll get things like
-        // "C:\windows\system32cmd.exe" for "C:\windows\system32"
-        //
-        // To mitigate: always make sure we've got a slash there.
-        if (!directoryPath.EndsWith(Path.DirectorySeparatorChar))
+        // A resolved file can still be a prefix of a cached suggestion, e.g. "notepad.exe"
+        // for "notepad". Never delay the Run command to enumerate its parent folder.
+        var listing = CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cacheOnly: timedOut || isFile, cancellationToken);
+        var publishedHistory = false;
+        if (!listing.IsCompleted)
         {
-            directoryPath += Path.DirectorySeparatorChar;
+            // A slow share can block the shared Shell worker. Give fast listings time
+            // to finish in a single update, then show the command and history first.
+            await Task.WhenAny(listing, Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken));
+            if (!listing.IsCompleted && !cancellationToken.IsCancellationRequested)
+            {
+                SetResults([]);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    publishedHistory = true;
+                    RaiseItemsChanged();
+                }
+            }
         }
 
-        // Check for cancellation before file system enumeration
+        var suggestions = await listing;
         if (cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
-        // If the directory we're in changed, then first rebuild the cache
-        // of all the items in the directory, _then_ filter them below.
-        if (!_currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase))
+        if (publishedHistory && _currentHistoryItems.Count > 0)
         {
-            var succeededWithoutBeingCancelled = await ChangeDirectory(directoryPath, withLeadingTilde, cancellationToken);
-            if (!succeededWithoutBeingCancelled)
-            {
-                return;
-            }
+            // Keep visible history items in place so a late suggestion cannot replace the selection.
+            var visiblePaths = _currentHistoryItems.Select(GetHistoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            suggestions.RemoveAll(item => item is IFileItem file && visiblePaths.Contains(file.FullPath));
         }
 
-        // Filter using the original input so a trailing dot remains part of the filter.
-        var newMatchedPathItems = FilterCurrentDirectoryFiles(
+        SetResults(suggestions);
+    }
+
+    private async Task<List<ListItem>> CreatePathItemsAsync(
+        string searchText,
+        bool withLeadingTilde,
+        bool cacheOnly,
+        CancellationToken cancellationToken)
+    {
+        // AutoComplete expands the part of the input up to the last slash.
+        var lastSlash = searchText.LastIndexOfAny(['\\', '/']);
+
+        // RunDlg does not enumerate a directory for a bare drive like "C:".
+        if (lastSlash < 0)
+        {
+            return [];
+        }
+
+        var directoryPath = searchText[..lastSlash];
+
+        // While typing "\\" or "\\server", there is no server to browse yet.
+        // Expanding the network root would block the shared Shell worker.
+        if (directoryPath.Length > 0 && !directoryPath.AsSpan().ContainsAnyExcept('\\', '/'))
+        {
+            return [];
+        }
+
+        // AutoComplete appends child names directly to the directory path.
+        // Without a trailing slash it would return "C:\WindowsSystem32".
+        if (!directoryPath.EndsWith(Path.DirectorySeparatorChar))
+        {
+            directoryPath += Path.DirectorySeparatorChar;
+        }
+
+        var sameDirectory = _currentSubdir.Equals(directoryPath, StringComparison.OrdinalIgnoreCase);
+        if (cacheOnly && !sameDirectory)
+        {
+            return [];
+        }
+
+        var pathTelemetry = cacheOnly ? null : _telemetryService;
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+
+        if (!sameDirectory && !await ChangeDirectory(directoryPath, withLeadingTilde, cancellationToken))
+        {
+            return [];
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+
+        if (_currentPathUsesTilde != withLeadingTilde)
+        {
+            // The folder is unchanged. Reformat the cached paths without asking the Shell again.
+            _currentPathItems = CreateDirectoryItems(_currentPathItems.Values.Select(item => item.FullPath).ToArray(), withLeadingTilde, _telemetryService);
+            _currentPathUsesTilde = withLeadingTilde;
+        }
+
+        // Filter by the typed text. ParseCommandline can resolve "." and ".."
+        // or complete a filename, losing the prefix the user is still typing.
+        return FilterCurrentDirectoryFiles(
             searchText,
             directoryPath,
             _currentPathItems.AsReadOnly(),
-            _telemetryService);
-
-        ListHelpers.InPlaceUpdateList(_pathItems, newMatchedPathItems);
+            pathTelemetry,
+            cacheOnly);
     }
 
     internal static List<ListItem> FilterCurrentDirectoryFiles(
         string fullFilePath,
         string directoryPath,
         IReadOnlyDictionary<string, RunExeItem> currentPathItems,
-        ITelemetryService? telemetryService)
+        ITelemetryService? telemetryService,
+        bool cacheOnly = false)
     {
         // Filter the items from this directory
         // Add one to the length of directoryPath - if there's no trailing
@@ -298,7 +344,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         {
             foreach (var kv in currentPathItems)
             {
-                if (MatchesFilter(fuzzyString, kv.Key, kv.Value.FullPath))
+                if (MatchesFilter(fuzzyString, kv.Key, kv.Value.FullPath, cacheOnly))
                 {
                     newMatchedPathItems.Add(kv.Value);
                 }
@@ -322,14 +368,12 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// If the needle is an exact match for the haystack, then we only want to
     /// include this result if the file path is a directory, not a file.
     /// </summary>
-    private static bool MatchesFilter(string needle, string haystack, string fullPath)
+    private static bool MatchesFilter(string needle, string haystack, string fullPath, bool cacheOnly)
     {
         if (haystack.Equals(needle, StringComparison.OrdinalIgnoreCase))
         {
-            // if it was an exact match, we only want it in the results if this
-            // is a directory. That's what RunDlg does. This behavior is
-            // somewhere around `CACLIShellFolder::_PassesFilter`
-            return Directory.Exists(fullPath);
+            // Filtering cached entries must not start another file system check.
+            return !cacheOnly && Directory.Exists(fullPath);
         }
 
         return haystack.StartsWith(needle, StringComparison.InvariantCultureIgnoreCase);
@@ -341,16 +385,15 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// and set it to all the ListItems corresponding to the files in that path.
     /// It will also update _currentSubdir to the new path.
     ///
-    /// Returns true if the directory change was successful, false if it was cancelled.
-    /// <param name="directoryPath">The path of the directory to change to.</param>
-    /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
+    /// Returns true when the listing is cached, including an empty result.
+    /// Returns false if the search is canceled or the listing provider throws.
     /// </summary>
     private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, CancellationToken cancellationToken)
     {
         var newPathItems = await BuildItemsForDirectory(
             directoryPath,
             withLeadingTilde,
-            _historyService,
+            _getSuggestionsForPath,
             _telemetryService,
             cancellationToken);
 
@@ -365,76 +408,99 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return false;
         }
 
-        // Add the commands to the list
-        _pathItems.Clear();
         _currentSubdir = directoryPath;
-        _currentPathItems.Clear();
-        foreach ((var k, var v) in newPathItems)
-        {
-            _currentPathItems[k] = v;
-        }
+        _currentPathUsesTilde = withLeadingTilde;
+        _currentPathItems = newPathItems;
 
         return true;
     }
 
     /// <summary>
-    /// Builds a dictionary of ListItems for all files in the specified
-    /// directory. Returns null if the operation was cancelled.
-    ///
-    /// To populate the list of items in the directory, we're using the Shell's
-    /// ACListISF API, which is what powers the AutoComplete in RunDlg.
+    /// Returns null on cancellation or if the listing provider throws.
+    /// GetSuggestionsForPath returns an empty listing for Shell expansion errors, which is cached.
     /// </summary>
-    /// <param name="directoryPath">The path of the directory to build items for.</param>
-    /// <param name="telemetryService">An optional telemetry service for logging events.</param>
-    /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
-    /// <returns>A dictionary mapping file names to ListItems, or null if cancelled.</returns>
     internal static async Task<Dictionary<string, RunExeItem>?> BuildItemsForDirectory(
         string directoryPath,
         bool withLeadingTilde,
-        IRunHistoryService historyService,
+        Func<string, string[]> getSuggestionsForPath,
         ITelemetryService? telemetryService,
         CancellationToken cancellationToken)
     {
-        // Get all the files in the directory.
-        // Run this on the OLE STA thread, because GetSuggestions needs OLE to work.
-        var files = await StaHelperService.RunOnStaAsync(() => GetSuggestionsForPath(directoryPath), cancellationToken) ?? [];
+        string[]? files;
+        try
+        {
+            // The Shell autocomplete API requires an OLE-initialized STA thread.
+            files = await StaHelperService.RunOnStaAsync(() => getSuggestionsForPath(directoryPath), cancellationToken);
+        }
+        catch (Exception)
+        {
+            // A Shell provider failure must not prevent the user from running the command.
+            return null;
+        }
+
+        if (files is null || cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
 
         telemetryService?.LogEvent("BuildItemsForDirectory", new PropertySet()
         {
             { "fileCount", files.Length },
         });
 
-        // Check for cancellation after file enumeration
-        if (cancellationToken.IsCancellationRequested)
+        return CreateDirectoryItems(files, withLeadingTilde, telemetryService);
+    }
+
+    private static Dictionary<string, RunExeItem> CreateDirectoryItems(string[] files, bool withLeadingTilde, ITelemetryService? telemetryService)
+    {
+        var userProfile = withLeadingTilde ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : null;
+        var items = new Dictionary<string, RunExeItem>(files.Length);
+        foreach (var file in files)
+        {
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                continue;
+            }
+
+            var textToSuggest = file;
+            if (!string.IsNullOrEmpty(userProfile) && file.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase))
+            {
+                textToSuggest = string.Concat("~", file.AsSpan(userProfile.Length));
+            }
+
+            var name = Path.GetFileName(file);
+            if (string.IsNullOrEmpty(name))
+            {
+                // Path.GetFileName treats a UNC share as a root. Filter by the share name
+                // while leaving drive roots such as C:\ intact.
+                var path = file.AsSpan().TrimEnd(['\\', '/']);
+                var lastSlash = path.LastIndexOfAny('\\', '/');
+                name = lastSlash < 0 ? file : path[(lastSlash + 1)..].ToString();
+            }
+
+            var item = new RunExeItem(file, string.Empty, file, null, telemetryService)
+            {
+                Source = RunCommandSource.PathSuggestion,
+                Title = name,
+                TextToSuggest = textToSuggest,
+            };
+
+            // Merged Shell folders can return the same name from several locations.
+            items.TryAdd(item.Title, item);
+        }
+
+        return items;
+    }
+
+    private static string? GetHistoryPath(ListItem item)
+    {
+        // A file suggestion cannot replace a command that passes arguments to the same executable.
+        if (item is RunExeItem { HasArguments: true })
         {
             return null;
         }
 
-        // Create a list of commands for each file
-        var newPathItems = new Dictionary<string, RunExeItem>(files.Length);
-        foreach (var f in files)
-        {
-            var textToSuggest = f;
-            if (withLeadingTilde)
-            {
-                var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                if (textToSuggest.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase))
-                {
-                    textToSuggest = string.Concat("~", textToSuggest.AsSpan(userProfile.Length));
-                }
-            }
-
-            var item = new RunExeItem(f, string.Empty, f, null, telemetryService)
-            {
-                Source = RunCommandSource.PathSuggestion,
-                Title = Path.GetFileName(f),
-                TextToSuggest = textToSuggest,
-            };
-
-            newPathItems.Add(item.Title, item); // matches ToDictionary behavior (throws on duplicate keys)
-        }
-
-        return newPathItems;
+        return item is IFileItem file ? file.FullPath : item.Title;
     }
 
     private void FilterHistoryItems(string newSearch, string searchText)
@@ -457,12 +523,11 @@ public sealed partial class RunListPage : AsyncDynamicListPage
                 continue;
             }
 
-            var historyItem = kv.Value;
-            var historyPath = historyItem is IFileItem file ? file.FullPath : historyItem.Title;
+            var historyPath = GetHistoryPath(kv.Value);
             var found = false;
             foreach (var item in itemsToRemove)
             {
-                if (historyPath.Equals(item, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(historyPath, item, StringComparison.OrdinalIgnoreCase))
                 {
                     found = true;
                     break;

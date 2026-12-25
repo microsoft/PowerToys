@@ -25,14 +25,15 @@ public class RunTelemetryTests : CommandPaletteUnitTestBase
     [TestMethod]
     public async Task PathSearch_ReportsOnlyCountsAndResolutionMetrics()
     {
-        var query = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "sys");
+        const string query = @"C:\Private\sys";
         var history = RunPageTests.CreateMockHistoryService();
         history.Setup(service => service.ParseCommandline(query, string.Empty))
             .Returns(new ParseCommandlineResult { FilePath = query, Arguments = string.Empty });
         var telemetry = new Mock<ITelemetryService>();
-        using var page = new RunListPage(history.Object, telemetry.Object);
+        using var page = new RunListPage(history.Object, telemetry.Object, _ => [@"C:\Private\System32"]);
 
-        await UpdatePageAndWaitForItems(page, () => page.SearchText = query).WaitAsync(TimeSpan.FromSeconds(10));
+        page.SearchText = query;
+        await page.CurrentSearchTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         var suggestions = page.GetItems().OfType<RunExeItem>().ToArray();
         Assert.IsNotEmpty(suggestions);
