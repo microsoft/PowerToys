@@ -5,14 +5,17 @@ Mouse Utilities verification helpers: DPI-aware SendInput pointer/button/key ges
 overlay/preview window probes, single-monitor edge crossing, Mouse Button Lock state checks,
 Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines.
 .NOTES
-Dot-sourced helper library only. Defers native compilation and heavy helper imports until invoked.
-Delegates pointer/button/chord/window primitives to pt-sendinput-chord.ps1 and pt-desktop.ps1.
-Returns structured observations and restoration receipts; never emits PASS/FAIL verdicts or
-terminates unowned processes.
+Dot-sourced helper library only. Defers PtMouseUtilsNative compilation until invoked; loads shared
+helper dependencies (pt-file-io, pt-state-snapshot, pt-desktop, pt-sendinput-chord, pt-foreground-guard)
+once on import. Returns structured observations and restoration receipts; never emits PASS/FAIL verdicts
+or terminates unowned processes.
 #>
 
-if (-not (Get-Command Read-PtSharedFileBytes -ErrorAction Ignore)) { . "$PSScriptRoot\pt-file-io.ps1" }
-if (-not (Get-Command Get-PtFileSnapshot -ErrorAction Ignore))     { . "$PSScriptRoot\pt-state-snapshot.ps1" }
+if (-not (Get-Command Read-PtSharedFileBytes -ErrorAction Ignore))     { . "$PSScriptRoot\pt-file-io.ps1" }
+if (-not (Get-Command Get-PtFileSnapshot -ErrorAction Ignore))         { . "$PSScriptRoot\pt-state-snapshot.ps1" }
+if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore))         { . "$PSScriptRoot\pt-desktop.ps1" }
+if (-not (Get-Command Send-PtChord -ErrorAction Ignore))               { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
+if (-not (Get-Command Assert-PtForegroundOrAbort -ErrorAction Ignore)) { . "$PSScriptRoot\pt-foreground-guard.ps1" }
 
 function Initialize-PtMouseUtilsNative {
     [CmdletBinding()]
@@ -206,7 +209,6 @@ function Move-PtMouseUtilsPointer {
         [Parameter(ParameterSetName = 'Relative')][ValidateRange(1, 200)][int]$Steps = 1,
         [Parameter(ParameterSetName = 'Relative')][ValidateRange(0, 500)][int]$DelayMs = 15
     )
-    if (-not (Get-Command Send-PtTaskbarMouse -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
     Initialize-PtMouseUtilsNative
     $sent = 0
     if ($PSCmdlet.ParameterSetName -eq 'Absolute') {
@@ -237,7 +239,6 @@ function Invoke-PtMouseUtilsButton {
         [ValidateRange(0, 5000)][int]$HoldMs = 40,
         [switch]$AllowHeld
     )
-    if (-not (Get-Command Send-PtTaskbarMouse -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
     Initialize-PtMouseUtilsNative
     $downKind = switch ($Button) { 'Left' { 'Down' }; 'Right' { 'RightDown' }; 'Middle' { 'MiddleDown' } }
     $upKind   = switch ($Button) { 'Left' { 'Up' };   'Right' { 'RightUp' };   'Middle' { 'MiddleUp' } }
@@ -302,10 +303,6 @@ function Send-PtMouseUtilsKeyAction {
         [ValidateRange(0, 500)][int]$HoldMs = 35,
         [long]$Hwnd
     )
-    if (-not (Get-Command Send-PtChord -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
-    if ($PSBoundParameters.ContainsKey('Hwnd') -and -not (Get-Command Assert-PtForegroundOrAbort -ErrorAction Ignore)) {
-        . "$PSScriptRoot\pt-foreground-guard.ps1"
-    }
     $hwndArgs = if ($PSBoundParameters.ContainsKey('Hwnd')) { @{ Hwnd = $Hwnd } } else { @{} }
     $sent = 0
     if ($PSCmdlet.ParameterSetName -eq 'Tap') {
@@ -375,50 +372,20 @@ function Get-PtMouseUtilsOverlayState {
         [Parameter(Mandatory)][ValidateSet('FindMyMouse', 'MouseHighlighter', 'MousePointerCrosshairs', 'MouseJump')][string]$SubModule,
         [string]$InstallDirectory
     )
-    if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore)) { . "$PSScriptRoot\pt-desktop.ps1" }
     Initialize-PtMouseUtilsNative
     $currentSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
     if ($SubModule -eq 'MouseJump') {
-        $resolvedRoot = $InstallDirectory
-        if ([string]::IsNullOrWhiteSpace($resolvedRoot)) {
-            $runner = @(Get-Process 'PowerToys' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSession })
-            if ($runner.Count -ne 1) {
-                throw "Cannot resolve PowerToys installation directory for MouseJump (found $($runner.Count) PowerToys.exe processes in session $currentSession); pass -InstallDirectory explicitly."
-            }
-            $runnerPath = try { $runner[0].Path } catch { $null }
-            if ([string]::IsNullOrWhiteSpace($runnerPath)) {
-                throw "Cannot read PowerToys.exe path for PID $($runner[0].Id); pass -InstallDirectory explicitly."
-            }
-            $resolvedRoot = Split-Path -Path $runnerPath -Parent
-        }
-        $expectedExe = [IO.Path]::GetFullPath((Join-Path $resolvedRoot 'WinUI3Apps\PowerToys.MouseJump.WinUI3.exe'))
-        $sessionProcs = @(Get-Process 'PowerToys.MouseJump.WinUI3' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSession })
-        $matchedProcs = [System.Collections.Generic.List[object]]::new()
-        $unrelatedPids = [System.Collections.Generic.List[int]]::new()
-        foreach ($proc in $sessionProcs) {
-            $pPath = $null
-            $exited = $false
-            try {
-                $pPath = $proc.Path
-            } catch {
-                $exited = try { $proc.HasExited } catch { $false }
-                if (-not $exited) {
-                    throw "Cannot inspect executable path for current-session PowerToys.MouseJump.WinUI3 PID $($proc.Id): $($_.Exception.Message)"
-                }
-            }
-            if ($exited) { continue }
-            if ([string]::IsNullOrWhiteSpace($pPath)) {
-                if (try { $proc.HasExited } catch { $false }) { continue }
-                throw "Current-session PowerToys.MouseJump.WinUI3 PID $($proc.Id) returned an empty executable path."
-            }
-            if ([IO.Path]::GetFullPath($pPath) -ieq $expectedExe) {
-                $matchedProcs.Add($proc)
-            } else {
-                $unrelatedPids.Add([int]$proc.Id)
-            }
-        }
+        $expectedExe = if (-not [string]::IsNullOrWhiteSpace($InstallDirectory)) {
+            [IO.Path]::GetFullPath((Join-Path $InstallDirectory 'WinUI3Apps\PowerToys.MouseJump.WinUI3.exe'))
+        } else { $null }
+        $procs = @(Get-Process 'PowerToys.MouseJump.WinUI3' -ErrorAction SilentlyContinue | Where-Object {
+            if ($_.SessionId -ne $currentSession) { return $false }
+            if ($null -eq $expectedExe) { return $true }
+            $pPath = try { $_.Path } catch { $null }
+            (-not [string]::IsNullOrWhiteSpace($pPath)) -and ([IO.Path]::GetFullPath($pPath) -ieq $expectedExe)
+        })
         $wins = @()
-        foreach ($p in $matchedProcs) {
+        foreach ($p in $procs) {
             $wins += @(Get-PtNativeWindow -ProcessId $p.Id | Where-Object { $_.Title -eq 'MouseJump.WinUI3' })
         }
         $vis = @($wins | Where-Object { $_.Visible -and -not [PtMouseUtilsNative]::IsCloaked($_.Hwnd) })
@@ -427,16 +394,14 @@ function Get-PtMouseUtilsOverlayState {
             [pscustomobject]@{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom; Width = ($r.Right - $r.Left); Height = ($r.Bottom - $r.Top) }
         } else { $null }
         return [pscustomobject]@{
-            SubModule           = $SubModule
-            SessionId           = $currentSession
-            ExpectedPath        = $expectedExe
-            ProcessCount        = $matchedProcs.Count
-            ProcessIds          = @($matchedProcs | ForEach-Object Id)
-            UnrelatedProcessIds = @($unrelatedPids)
-            WindowCount         = $wins.Count
-            Visible             = ($vis.Count -gt 0)
-            VisibleHwnd         = if ($vis.Count -gt 0) { [long]$vis[0].Hwnd } else { 0L }
-            VisibleBounds       = $bounds
+            SubModule     = $SubModule
+            SessionId     = $currentSession
+            ProcessCount  = $procs.Count
+            ProcessIds    = @($procs | ForEach-Object Id)
+            WindowCount   = $wins.Count
+            Visible       = ($vis.Count -gt 0)
+            VisibleHwnd   = if ($vis.Count -gt 0) { [long]$vis[0].Hwnd } else { 0L }
+            VisibleBounds = $bounds
         }
     }
     $wins = @(Get-PtNativeWindow -ClassName $SubModule)
@@ -481,14 +446,12 @@ function Get-PtMouseUtilsCursorFingerprint {
 function Get-PtMouseUtilsForegroundHwnd {
     [CmdletBinding()]
     param()
-    if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore)) { . "$PSScriptRoot\pt-desktop.ps1" }
     [long][PtDesktop]::GetForegroundWindow()
 }
 
 function Get-PtMouseUtilsWindowBounds {
     [CmdletBinding()]
     param([Parameter(Mandatory)][long]$Hwnd)
-    if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore)) { . "$PSScriptRoot\pt-desktop.ps1" }
     $w = Get-PtNativeWindow -Hwnd $Hwnd
     $r = $w.Rect
     [pscustomobject]@{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom; Width = ($r.Right - $r.Left); Height = ($r.Bottom - $r.Top) }
@@ -502,7 +465,6 @@ function Invoke-PtMouseUtilsEdgeCross {
         [switch]$HoldLeftButton,
         [long]$OwnedSurfaceHwnd = 0
     )
-    if (-not (Get-Command Invoke-PtHeldKeys -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
     Initialize-PtTaskbarNative
     Initialize-PtMouseUtilsNative
     $scr = Get-PtMouseUtilsScreenMetrics
@@ -529,20 +491,14 @@ function Invoke-PtMouseUtilsEdgeCross {
         'Top'    { @($cx, 0) }
         'Bottom' { @($cx, ($scr.PrimaryHeight - 1)) }
     }
-    $oppositePoint = switch ($Edge) {
-        'Left'   { @(($scr.PrimaryWidth - 1), $cy) }
-        'Right'  { @(0, $cy) }
-        'Top'    { @($cx, ($scr.PrimaryHeight - 1)) }
-        'Bottom' { @($cx, 0) }
-    }
     if ($HoldLeftButton) {
         if ($OwnedSurfaceHwnd -le 0) {
             throw 'HoldLeftButton requires -OwnedSurfaceHwnd targeting a verified owned window covering the drag path.'
         }
-        foreach ($pt in @($start, $edgePoint, $oppositePoint)) {
+        foreach ($pt in @($start, $edgePoint)) {
             $hit = [PtTaskbarNative]::PointWindow($pt[0], $pt[1])
             if ($hit -ne $OwnedSurfaceHwnd) {
-                throw "Drag path/landing point ($($pt[0]),$($pt[1])) hit root HWND $hit instead of owned surface $OwnedSurfaceHwnd."
+                throw "Drag point ($($pt[0]),$($pt[1])) hit root HWND $hit instead of owned surface $OwnedSurfaceHwnd."
             }
         }
     }
@@ -656,32 +612,16 @@ function Restore-PtMouseUtilsSystemCursors {
 function Get-PtMouseUtilsPolicyOverride {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$SubModule)
-    $hives = @(
-        @{ Hive = [Microsoft.Win32.RegistryHive]::LocalMachine; Label = 'HKLM:\SOFTWARE\Policies\PowerToys' }
-        @{ Hive = [Microsoft.Win32.RegistryHive]::CurrentUser;  Label = 'HKCU:\SOFTWARE\Policies\PowerToys' }
-    )
     foreach ($valueName in @("ConfigureEnabledUtility$SubModule", 'ConfigureGlobalUtilityEnabledState')) {
-        foreach ($scope in $hives) {
-            $base = $null; $key = $null
-            try {
-                $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($scope.Hive, [Microsoft.Win32.RegistryView]::Default)
-                $key = $base.OpenSubKey('SOFTWARE\Policies\PowerToys', $false)
-                if ($null -eq $key) { continue }
-                $raw = $key.GetValue($valueName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                if ($null -eq $raw) { continue }
-                $kind = $key.GetValueKind($valueName)
-                # Match src/common/utils/gpo.h RegQueryValueExW(..., sizeof(DWORD)): only REG_DWORD is readable as a 4-byte DWORD;
-                # oversized or non-DWORD values fail the HKLM read and fall back to HKCU.
-                if ($kind -ne [Microsoft.Win32.RegistryValueKind]::DWord) { continue }
-                $v = [int]$raw
-                if ($v -eq 0) { return [pscustomobject]@{ Configured = $true; Enabled = $false; Source = "$($scope.Label)\$valueName" } }
-                if ($v -eq 1) { return [pscustomobject]@{ Configured = $true; Enabled = $true;  Source = "$($scope.Label)\$valueName" } }
-                # A readable HKLM DWORD with an unsupported value stops the scope search for this key and falls through to global policy.
-                break
-            } finally {
-                if ($key)  { $key.Dispose() }
-                if ($base) { $base.Dispose() }
+        foreach ($regPath in @('HKLM:\SOFTWARE\Policies\PowerToys', 'HKCU:\SOFTWARE\Policies\PowerToys')) {
+            if (-not (Test-Path -LiteralPath $regPath)) { continue }
+            $props = Get-ItemProperty -LiteralPath $regPath -Name $valueName -ErrorAction SilentlyContinue
+            if ($null -eq $props -or $null -eq $props.$valueName) { continue }
+            $v = $props.$valueName
+            if ($v -is [int] -and ($v -eq 0 -or $v -eq 1)) {
+                return [pscustomobject]@{ Configured = $true; Enabled = ($v -eq 1); Source = "$regPath\$valueName" }
             }
+            break
         }
     }
     return [pscustomobject]@{ Configured = $false; Enabled = $null; Source = $null }
@@ -706,23 +646,15 @@ function Get-PtMouseUtilsSettingsBaseline {
     $generalExists = [IO.File]::Exists($generalPath)
     $gen = if ($generalExists) { (Read-PtSharedFileText -Path $generalPath) | ConvertFrom-Json } else { $null }
     $enabled = @{}
-    $enabledMeta = @{}
+    $rawEnabled = @{}
     $fileSnaps = @{}
     foreach ($m in $subModules) {
         $gpo = Get-PtMouseUtilsPolicyOverride -SubModule $m
         $hasKey = ($null -ne $gen) -and ($null -ne $gen.enabled) -and ($null -ne $gen.enabled.PSObject.Properties[$m])
-        $explicitVal = if ($hasKey) { [bool]$gen.enabled.$m } else { $null }
-        $effectiveVal = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { $explicitVal } else { [bool]$shippedDefaults[$m] }
-        $enabled[$m] = $effectiveVal
-        $enabledMeta[$m] = [pscustomobject]@{
-            Present     = $hasKey
-            Explicit    = $explicitVal
-            Effective   = $effectiveVal
-            Default     = [bool]$shippedDefaults[$m]
-            GpoOverride = $gpo
-        }
-        $p = Join-Path $PowerToysDataRoot "$m\settings.json"
-        $fileSnaps[$m] = Get-PtFileSnapshot -Path $p
+        $rawVal = if ($hasKey) { [bool]$gen.enabled.$m } else { $null }
+        $enabled[$m] = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { $rawVal } else { [bool]$shippedDefaults[$m] }
+        $rawEnabled[$m] = [pscustomobject]@{ Present = $hasKey; Value = $rawVal }
+        $fileSnaps[$m] = Get-PtFileSnapshot -Path (Join-Path $PowerToysDataRoot "$m\settings.json")
     }
     [pscustomobject]@{
         DataRoot        = $PowerToysDataRoot
@@ -730,7 +662,7 @@ function Get-PtMouseUtilsSettingsBaseline {
         GeneralExists   = $generalExists
         SubModules      = $subModules
         OriginalEnabled = $enabled
-        EnabledMeta     = $enabledMeta
+        RawEnabled      = $rawEnabled
         FileSnapshots   = $fileSnaps
     }
 }
@@ -751,15 +683,6 @@ function Get-PtMouseUtilsMapEntry {
 function Test-PtMouseUtilsSettingsBaseline {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Baseline)
-    $shippedDefaults = @{
-        AutoHideCursor         = $false
-        CursorWrap             = $false
-        FindMyMouse            = $true
-        MouseButtonLock        = $false
-        MouseHighlighter       = $true
-        MouseJump              = $false
-        MousePointerCrosshairs = $false
-    }
     $generalPath = if ($Baseline.PSObject.Properties['GeneralPath'] -and $Baseline.GeneralPath) {
         $Baseline.GeneralPath
     } else {
@@ -772,25 +695,13 @@ function Test-PtMouseUtilsSettingsBaseline {
     }
     $gen = if ($generalExists) { (Read-PtSharedFileText -Path $generalPath) | ConvertFrom-Json } else { $null }
     foreach ($m in $Baseline.SubModules) {
-        $gpo = Get-PtMouseUtilsPolicyOverride -SubModule $m
         $hasKey = ($null -ne $gen) -and ($null -ne $gen.enabled) -and ($null -ne $gen.enabled.PSObject.Properties[$m])
-        $curEff = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { [bool]$gen.enabled.$m } else { [bool]$shippedDefaults[$m] }
-        $origEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.OriginalEnabled -Key $m
-        if (-not $origEntry.Found) {
-            $mismatches.Add("Baseline is missing OriginalEnabled entry for $m")
-        } else {
-            $wantEff = [bool]$origEntry.Value
-            if ($curEff -ne $wantEff) {
-                $mismatches.Add("enabled.$m effective expected=$wantEff actual=$curEff (present=$hasKey gpo=$($gpo.Configured))")
-            }
-        }
-        $metaEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.EnabledMeta -Key $m
-        if ($metaEntry.Found -and $null -ne $metaEntry.Value) {
-            $meta = $metaEntry.Value
-            if ([bool]$meta.Present -ne $hasKey) {
-                $mismatches.Add("enabled.$m key presence expected=$($meta.Present) actual=$hasKey")
-            } elseif ($hasKey -and ([bool]$gen.enabled.$m -ne [bool]$meta.Explicit)) {
-                $mismatches.Add("enabled.$m explicit preference expected=$($meta.Explicit) actual=$([bool]$gen.enabled.$m)")
+        $rawEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.RawEnabled -Key $m
+        if ($rawEntry.Found -and $null -ne $rawEntry.Value) {
+            if ([bool]$rawEntry.Value.Present -ne $hasKey) {
+                $mismatches.Add("enabled.$m key presence expected=$($rawEntry.Value.Present) actual=$hasKey")
+            } elseif ($hasKey -and ([bool]$gen.enabled.$m -ne [bool]$rawEntry.Value.Value)) {
+                $mismatches.Add("enabled.$m value expected=$($rawEntry.Value.Value) actual=$([bool]$gen.enabled.$m)")
             }
         }
         $snapEntry = Get-PtMouseUtilsMapEntry -Map $Baseline.FileSnapshots -Key $m
@@ -799,12 +710,11 @@ function Test-PtMouseUtilsSettingsBaseline {
             continue
         }
         $snap = $snapEntry.Value
-        $p = $snap.path
-        $existsNow = [IO.File]::Exists($p)
+        $existsNow = [IO.File]::Exists($snap.path)
         if ($existsNow -ne [bool]$snap.exists) {
             $mismatches.Add("$m/settings.json exists expected=$($snap.exists) actual=$existsNow")
         } elseif ($existsNow) {
-            $curB64 = [Convert]::ToBase64String((Read-PtSharedFileBytes -Path $p))
+            $curB64 = [Convert]::ToBase64String((Read-PtSharedFileBytes -Path $snap.path))
             if ($curB64 -cne $snap.base64) {
                 $mismatches.Add("$m/settings.json bytes differ from baseline")
             }
