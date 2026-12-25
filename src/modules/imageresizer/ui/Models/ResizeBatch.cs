@@ -29,13 +29,21 @@ namespace ImageResizer.Models
         private readonly List<ResizeError> _inputErrors = [];
         private readonly HashSet<string> _resolvedInputPaths = new(StringComparer.Ordinal);
         private static IAISuperResolutionService _aiSuperResolutionService;
+        private static CompositeFormat _savedAsCopyDetailFormat;
+        private ConcurrentBag<ResizeCopyNotice> _savedAsCopies = [];
         private bool _rejectFormatChangeOnReplace;
+
+        private static CompositeFormat SavedAsCopyDetailFormat =>
+            _savedAsCopyDetailFormat ??= CompositeFormat.Parse(Resources.Results_SavedAsCopyDetail);
 
         public string DestinationDirectory { get; set; }
 
         public ICollection<string> Files { get; } = new List<string>();
 
         internal IReadOnlyList<ResizeError> InputErrors => _inputErrors;
+
+        internal IReadOnlyList<ResizeCopyNotice> SavedAsCopies =>
+            _savedAsCopies.OrderBy(notice => notice.File, StringComparer.OrdinalIgnoreCase).ToList();
 
         public static void SetAiSuperResolutionService(IAISuperResolutionService service)
         {
@@ -404,6 +412,7 @@ namespace ImageResizer.Models
             double total = Files.Count;
             int completed = 0;
             var processingErrors = new ConcurrentBag<ResizeError>();
+            _savedAsCopies = [];
 
             await Parallel.ForEachAsync(
                 Files,
@@ -446,7 +455,15 @@ namespace ImageResizer.Models
         protected virtual async Task ExecuteAsync(string file, Settings settings)
         {
             var aiService = _aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
-            await new ResizeOperation(file, DestinationDirectory, settings, aiService, _rejectFormatChangeOnReplace).ExecuteAsync();
+            var operation = new ResizeOperation(file, DestinationDirectory, settings, aiService, _rejectFormatChangeOnReplace);
+            await operation.ExecuteAsync();
+            if (!string.IsNullOrEmpty(operation.SavedCopyPath))
+            {
+                var sourceName = _fileSystem.Path.GetFileName(file);
+                var copyName = _fileSystem.Path.GetFileName(operation.SavedCopyPath);
+                var message = string.Format(CultureInfo.CurrentCulture, SavedAsCopyDetailFormat, copyName);
+                _savedAsCopies.Add(new ResizeCopyNotice(sourceName, message));
+            }
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

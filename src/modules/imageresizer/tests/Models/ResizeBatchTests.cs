@@ -16,6 +16,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using ImageResizer.Properties;
 using ImageResizer.Utilities;
+using ImageResizer.ViewModels;
+using ImageResizer.Views;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32.SafeHandles;
 using Moq;
@@ -136,6 +138,35 @@ namespace ImageResizer.Models
                 CancellationToken.None);
 
             Assert.AreEqual(2, calls.Count);
+        }
+
+        [TestMethod]
+        public async Task ProcessRecordsSavedCopyNoticeWhenOverwriteFallsBackToNewFormat()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var pngFile = CopyTestFile(directory, "Test.png", "photo.png");
+
+            var settings = new Settings
+            {
+                SelectedSizeIndex = 0,
+                Replace = true,
+                FallbackEncoder = new Guid("19e4a5aa-5662-4fc5-a0c0-1758028e1057"), // JPEG
+            };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 64, 64, ResizeUnit.Pixel));
+
+            var batch = ResizeBatch.FromCliOptions(null, Options(icoFile, pngFile));
+            var errors = (await batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None)).ToList();
+
+            Assert.AreEqual(0, errors.Count);
+            Assert.AreEqual(1, batch.SavedAsCopies.Count);
+            Assert.AreEqual("icon.ico", batch.SavedAsCopies[0].File);
+            StringAssert.Contains(batch.SavedAsCopies[0].Message, "icon (Small).jpg");
+
+            var resultsViewModel = new ResultsViewModel(new Mock<IMainView>().Object, errors, batch.SavedAsCopies);
+            Assert.IsFalse(resultsViewModel.HasErrors);
+            Assert.IsTrue(resultsViewModel.HasSavedCopies);
         }
 
         [TestMethod]

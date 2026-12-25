@@ -23,6 +23,7 @@ namespace ManagedCommon
         private const uint MutexModifyState = 0x00000001;
         private const uint WaitObject0 = 0x00000000;
         private const uint WaitAbandoned = 0x00000080;
+        private const uint WaitTimeout = 0x00000102;
         private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
         /// <summary>
@@ -43,7 +44,9 @@ namespace ManagedCommon
 
         /// <summary>
         /// Executes <paramref name="action"/> while holding the cross-process mutex associated with
-        /// <paramref name="filePath"/>.
+        /// <paramref name="filePath"/>. Throws <see cref="TimeoutException"/> if the lock cannot be
+        /// acquired within <paramref name="timeout"/> or <see cref="IOException"/> if the mutex
+        /// cannot be created or waited on.
         /// </summary>
         public static void ExecuteLocked(string filePath, Action action, TimeSpan? timeout = null)
         {
@@ -61,19 +64,22 @@ namespace ManagedCommon
 
         /// <summary>
         /// Executes <paramref name="func"/> while holding the cross-process mutex associated with
-        /// <paramref name="filePath"/> and returns its result.
+        /// <paramref name="filePath"/> and returns its result. Throws <see cref="TimeoutException"/>
+        /// if the lock cannot be acquired within <paramref name="timeout"/> or <see cref="IOException"/>
+        /// if the mutex cannot be created or waited on.
         /// </summary>
         public static T ExecuteLocked<T>(string filePath, Func<T> func, TimeSpan? timeout = null)
         {
             ArgumentNullException.ThrowIfNull(func);
 
+            var effectiveTimeout = timeout ?? DefaultTimeout;
             var mutexName = GetMutexNameForPath(filePath);
-            var waitTimeoutMs = (uint)Math.Clamp((long)(timeout ?? DefaultTimeout).TotalMilliseconds, 0, int.MaxValue);
+            var waitTimeoutMs = (uint)Math.Clamp((long)effectiveTimeout.TotalMilliseconds, 0, int.MaxValue);
 
-            using var handle = OpenOrCreateCrossElevationMutex(mutexName);
+            using var handle = OpenOrCreateCrossElevationMutex(mutexName, out int openError);
             if (handle == null || handle.IsInvalid)
             {
-                return func();
+                throw new IOException($"Failed to open or create settings mutex '{mutexName}' (Win32 error {openError}).");
             }
 
             bool acquired = false;
@@ -84,9 +90,14 @@ namespace ManagedCommon
                 {
                     acquired = true;
                 }
+                else if (waitResult == WaitTimeout)
+                {
+                    throw new TimeoutException($"Timed out waiting for settings mutex '{mutexName}' after {effectiveTimeout}.");
+                }
                 else
                 {
-                    Logger.LogWarning($"Timed out waiting for settings mutex '{mutexName}' (result={waitResult}).");
+                    int waitError = Marshal.GetLastWin32Error();
+                    throw new IOException($"Failed waiting for settings mutex '{mutexName}' (result=0x{waitResult:X8}, Win32 error {waitError}).");
                 }
 
                 return func();
@@ -100,8 +111,77 @@ namespace ManagedCommon
             }
         }
 
-        private static SafeWaitHandle OpenOrCreateCrossElevationMutex(string mutexName)
+        /// <summary>
+        /// Attempts to acquire the cross-process mutex for <paramref name="filePath"/> and execute
+        /// <paramref name="action"/>. Returns <c>false</c> without executing <paramref name="action"/>
+        /// if the lock times out or cannot be opened.
+        /// </summary>
+        public static bool TryExecuteLocked(string filePath, Action action, TimeSpan? timeout = null)
         {
+            ArgumentNullException.ThrowIfNull(action);
+
+            return TryExecuteLocked(
+                filePath,
+                () =>
+                {
+                    action();
+                    return true;
+                },
+                out _,
+                timeout);
+        }
+
+        /// <summary>
+        /// Attempts to acquire the cross-process mutex for <paramref name="filePath"/> and execute
+        /// <paramref name="func"/>. Returns <c>false</c> without executing <paramref name="func"/>
+        /// if the lock times out or cannot be opened.
+        /// </summary>
+        public static bool TryExecuteLocked<T>(string filePath, Func<T> func, out T result, TimeSpan? timeout = null)
+        {
+            ArgumentNullException.ThrowIfNull(func);
+
+            var effectiveTimeout = timeout ?? DefaultTimeout;
+            var mutexName = GetMutexNameForPath(filePath);
+            var waitTimeoutMs = (uint)Math.Clamp((long)effectiveTimeout.TotalMilliseconds, 0, int.MaxValue);
+
+            using var handle = OpenOrCreateCrossElevationMutex(mutexName, out int openError);
+            if (handle == null || handle.IsInvalid)
+            {
+                Logger.LogError($"Failed to open or create settings mutex '{mutexName}' (Win32 error {openError}).");
+                result = default;
+                return false;
+            }
+
+            bool acquired = false;
+            try
+            {
+                uint waitResult = WaitForSingleObject(handle, waitTimeoutMs);
+                if (waitResult == WaitObject0 || waitResult == WaitAbandoned)
+                {
+                    acquired = true;
+                }
+                else
+                {
+                    Logger.LogWarning($"Could not acquire settings mutex '{mutexName}' within {effectiveTimeout} (result=0x{waitResult:X8}).");
+                    result = default;
+                    return false;
+                }
+
+                result = func();
+                return true;
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    ReleaseMutex(handle);
+                }
+            }
+        }
+
+        private static SafeWaitHandle OpenOrCreateCrossElevationMutex(string mutexName, out int lastError)
+        {
+            lastError = 0;
             IntPtr securityDescriptor = IntPtr.Zero;
             try
             {
@@ -126,6 +206,7 @@ namespace ManagedCommon
                             return handle;
                         }
 
+                        lastError = Marshal.GetLastWin32Error();
                         handle.Dispose();
                     }
                 }
@@ -148,6 +229,7 @@ namespace ManagedCommon
                 return opened;
             }
 
+            lastError = Marshal.GetLastWin32Error();
             opened.Dispose();
 
             var fallback = CreateMutexW(IntPtr.Zero, false, mutexName);
@@ -156,6 +238,7 @@ namespace ManagedCommon
                 return fallback;
             }
 
+            lastError = Marshal.GetLastWin32Error();
             fallback.Dispose();
             return null;
         }

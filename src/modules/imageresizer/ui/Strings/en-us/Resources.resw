@@ -239,6 +239,12 @@
   <data name="Results_MainInstruction.Text" xml:space="preserve">
     <value>Can't resize the following pictures</value>
   </data>
+  <data name="Results_SavedAsCopiesInstruction.Text" xml:space="preserve">
+    <value>Saved as copies instead of overwriting</value>
+  </data>
+  <data name="Results_SavedAsCopyDetail" xml:space="preserve">
+    <value>Saved as '{0}' because this file format cannot be overwritten in place.</value>
+  </data>
   <data name="Results_Close.Text" xml:space="preserve">
     <value>Close</value>
   </data>

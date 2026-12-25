@@ -71,8 +71,11 @@ namespace ImageResizer.Models
             _rejectFormatChangeOnReplace = rejectFormatChangeOnReplace;
         }
 
+        internal string SavedCopyPath { get; private set; }
+
         public async Task ExecuteAsync()
         {
+            SavedCopyPath = null;
             var originalLastWriteTimeUtc = _settings.KeepDateModified
                 ? _fileSystem.File.GetLastWriteTimeUtc(_file)
                 : (DateTime?)null;
@@ -195,6 +198,10 @@ namespace ImageResizer.Models
                 backup = GetBackupPath();
                 _fileSystem.File.Replace(path, _file, backup, ignoreMetadataErrors: true);
                 path = _file;
+            }
+            else if (_settings.Replace)
+            {
+                SavedCopyPath = path;
             }
 
             if (originalLastWriteTimeUtc.HasValue)

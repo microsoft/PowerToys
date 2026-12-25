@@ -391,6 +391,7 @@ namespace ImageResizer.Models
 
             // Resized fallback copy uses the fallback format's extension and bytes.
             var copyPath = Path.Combine(_directory, expectedCopyName);
+            Assert.AreEqual(copyPath, operation.SavedCopyPath);
             Assert.AreEqual(expectedDateModified, File.GetLastWriteTimeUtc(copyPath));
             await AssertEx.ImageAsync(
                 copyPath,

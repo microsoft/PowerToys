@@ -697,5 +697,119 @@ namespace ViewModelTests
             Assert.AreEqual(1, finalSettings.Properties.ImageresizerPngInterlaceOption.Value);
             Assert.IsFalse(finalSettings.Properties.ImageresizerRemoveMetadata.Value);
         }
+
+        [TestMethod]
+        public void DeletingPresetRemapsDialogSavedSelectionIndexByPresetId()
+        {
+            // Arrange - Settings page loads Small(0), Medium(1), Large(2) with selection at 0.
+            var fileSystemMock = new MockFileSystem();
+            var settingsUtils = new SettingsUtils(fileSystemMock);
+            var settingsPath = settingsUtils.GetSettingsFilePath(ImageResizerSettings.ModuleName);
+            const string initialJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_selectedSizeIndex": { "value": 0 },
+                    "imageresizer_sizes": {
+                      "value": [
+                        { "Id": 0, "name": "Small", "fit": 1, "width": 854, "height": 480, "unit": 3 },
+                        { "Id": 1, "name": "Medium", "fit": 1, "width": 1366, "height": 768, "unit": 3 },
+                        { "Id": 2, "name": "Large", "fit": 1, "width": 1920, "height": 1080, "unit": 3 }
+                      ]
+                    }
+                  }
+                }
+                """;
+            fileSystemMock.AddFile(settingsPath, new MockFileData(initialJson));
+            Func<string, int> sendMockIPCConfigMSG = msg => 0;
+            var viewModel = new ImageResizerViewModel(
+                settingsUtils,
+                SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object),
+                sendMockIPCConfigMSG,
+                name => name);
+
+            // Simulate the resize dialog saving Medium (index 1, Id 1) after Settings opened.
+            var dialogSaved = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            dialogSaved.Properties.ImageresizerSelectedSizeIndex.Value = 1;
+            settingsUtils.SaveSettings(dialogSaved.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            // Act 1 - delete Small (Id 0) in Settings -> Medium (Id 1) shifts from index 1 to index 0.
+            viewModel.DeleteImageSize(0);
+
+            var afterDeleteFirst = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(2, afterDeleteFirst.Properties.ImageresizerSizes.Value.Count);
+            Assert.AreEqual("Medium", afterDeleteFirst.Properties.ImageresizerSizes.Value[0].Name);
+            Assert.AreEqual(0, afterDeleteFirst.Properties.ImageresizerSelectedSizeIndex.Value, "Selection should remap to Medium (index 0), not stay at index 1 (Large).");
+
+            // Act 2 - delete Medium (Id 1) itself -> selection falls back to CustomSize (Sizes.Count == 1).
+            viewModel.DeleteImageSize(1);
+
+            var afterDeleteSelected = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(1, afterDeleteSelected.Properties.ImageresizerSizes.Value.Count);
+            Assert.AreEqual(1, afterDeleteSelected.Properties.ImageresizerSelectedSizeIndex.Value, "Deleting the selected preset should remap selection to CustomSize.");
+
+            // Act 3 - add a preset while CustomSize is selected -> CustomSize index shifts from 1 to 2.
+            viewModel.AddImageSize("Extra");
+
+            var afterAddWithCustomSelected = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(2, afterAddWithCustomSelected.Properties.ImageresizerSizes.Value.Count);
+            Assert.AreEqual(2, afterAddWithCustomSelected.Properties.ImageresizerSelectedSizeIndex.Value, "Adding a preset while CustomSize is selected should keep CustomSize selected.");
+        }
+
+        [TestMethod]
+        public async Task SaveSettingsSkipsWriteWhenSharedSettingsFileMutexTimesOut()
+        {
+            var fileSystemMock = new MockFileSystem();
+            var settingsUtils = new SettingsUtils(fileSystemMock);
+            var settingsPath = settingsUtils.GetSettingsFilePath(ImageResizerSettings.ModuleName);
+            var initialSettings = new ImageResizerSettings();
+            initialSettings.Properties.ImageresizerRemoveMetadata.Value = true;
+            initialSettings.Properties.ImageresizerPngInterlaceOption.Value = 0;
+            settingsUtils.SaveSettings(initialSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            Func<string, int> sendMockIPCConfigMSG = msg => 0;
+            var viewModel = new ImageResizerViewModel(
+                settingsUtils,
+                SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object),
+                sendMockIPCConfigMSG,
+                name => name)
+            {
+                SettingsLockTimeout = TimeSpan.FromMilliseconds(50),
+            };
+
+            using var lockAcquired = new ManualResetEventSlim(false);
+            using var releaseLock = new ManualResetEventSlim(false);
+
+            var holder = Task.Run(() =>
+            {
+                SettingsFileMutex.ExecuteLocked(settingsPath, () =>
+                {
+                    lockAcquired.Set();
+                    Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+
+                    var dialogSettings = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+                    dialogSettings.Properties.ImageresizerRemoveMetadata.Value = false;
+                    settingsUtils.SaveSettings(dialogSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+                });
+            });
+
+            Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+            try
+            {
+                // Act - attempt to save while the other process holds the lock past the timeout.
+                viewModel.PngInterlaceOption = 1;
+            }
+            finally
+            {
+                releaseLock.Set();
+                await holder;
+            }
+
+            // Assert - timed-out Settings save did NOT race unlocked or overwrite dialog's RemoveMetadata=false.
+            var diskAfter = settingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.IsFalse(diskAfter.Properties.ImageresizerRemoveMetadata.Value);
+            Assert.AreEqual(0, diskAfter.Properties.ImageresizerPngInterlaceOption.Value);
+        }
     }
 }

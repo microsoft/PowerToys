@@ -74,4 +74,46 @@ public sealed class SettingsFileMutexTests
 
         Assert.AreEqual(42, result);
     }
+
+    [TestMethod]
+    public async Task ExecuteLockedThrowsAndTryExecuteLockedReturnsFalseWithoutRunningActionOnTimeout()
+    {
+        var testPath = Path.Combine(Path.GetTempPath(), $"pt-mutex-timeout-{Guid.NewGuid():N}", "settings.json");
+        using var lockAcquired = new ManualResetEventSlim(false);
+        using var releaseLock = new ManualResetEventSlim(false);
+
+        var holder = Task.Run(() =>
+        {
+            SettingsFileMutex.ExecuteLocked(testPath, () =>
+            {
+                lockAcquired.Set();
+                Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+            });
+        });
+
+        Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+        try
+        {
+            bool executedOnThrow = false;
+            Assert.ThrowsExactly<TimeoutException>(() =>
+                SettingsFileMutex.ExecuteLocked(
+                    testPath,
+                    () => executedOnThrow = true,
+                    TimeSpan.FromMilliseconds(50)));
+            Assert.IsFalse(executedOnThrow, "ExecuteLocked must not invoke the delegate when the mutex wait times out.");
+
+            bool executedOnTry = false;
+            bool acquired = SettingsFileMutex.TryExecuteLocked(
+                testPath,
+                () => executedOnTry = true,
+                TimeSpan.FromMilliseconds(50));
+            Assert.IsFalse(acquired);
+            Assert.IsFalse(executedOnTry, "TryExecuteLocked must not invoke the delegate when the mutex wait times out.");
+        }
+        finally
+        {
+            releaseLock.Set();
+            await holder;
+        }
+    }
 }

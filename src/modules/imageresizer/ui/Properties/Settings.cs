@@ -13,6 +13,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -131,6 +132,8 @@ namespace ImageResizer.Properties
         }
 
         public static string SettingsPath { get => _settingsPath; set => _settingsPath = value; }
+
+        internal static TimeSpan SettingsLockTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
         /// <summary>
         /// Initializes the UI DispatcherQueue for cross-thread property change notifications.
@@ -763,9 +766,18 @@ namespace ImageResizer.Properties
         {
             lock (_jsonSyncLock)
             {
-                SettingsFileMutex.ExecuteLocked(SettingsPath, SaveCore);
+                if (!SettingsFileMutex.TryExecuteLocked(SettingsPath, SaveCore, SettingsLockTimeout))
+                {
+                    Logger.LogError("Skipped saving Image Resizer settings because the shared settings lock could not be acquired.");
+                }
             }
         }
+
+        private static bool IsValidDiskSnapshot(Settings diskSettings)
+            => diskSettings != null
+                && diskSettings.Sizes != null
+                && !diskSettings.Sizes.Any(size => size == null)
+                && !string.IsNullOrWhiteSpace(diskSettings.FileName);
 
         /// <summary>
         /// Writes dialog-owned settings to disk while preserving Settings-UI-owned fields
@@ -782,7 +794,7 @@ namespace ImageResizer.Properties
                 {
                     string existingJson = _fileSystem.File.ReadAllText(SettingsPath);
                     var diskSettings = JsonSerializer.Deserialize<SettingsWrapper>(existingJson, _jsonSerializerOptions)?.Properties;
-                    if (diskSettings != null)
+                    if (IsValidDiskSnapshot(diskSettings))
                     {
                         if (diskSettings.Sizes.Count > 0)
                         {
@@ -807,8 +819,12 @@ namespace ImageResizer.Properties
 
                         settingsToWrite = diskSettings;
                     }
+                    else
+                    {
+                        Logger.LogWarning("Existing settings snapshot on disk is incomplete or invalid; writing current dialog settings instead.");
+                    }
                 }
-                catch (JsonException ex)
+                catch (Exception ex) when (ex is JsonException or ArgumentException)
                 {
                     Logger.LogError($"Failed to parse existing settings JSON before saving, writing current settings: {ex.Message}");
                 }
@@ -836,28 +852,39 @@ namespace ImageResizer.Properties
             // Read and deserialize under lock; ReloadCore runs outside the lock
             // because jsonSettings is an in-memory snapshot with no file I/O.
             Settings jsonSettings;
+            bool lockAcquired;
             lock (_jsonSyncLock)
             {
-                jsonSettings = SettingsFileMutex.ExecuteLocked(SettingsPath, () =>
-                {
-                    if (!_fileSystem.File.Exists(SettingsPath))
+                lockAcquired = SettingsFileMutex.TryExecuteLocked(
+                    SettingsPath,
+                    () =>
                     {
-                        SaveCore();
-                        _isFirstLoad = false;
-                        return null;
-                    }
+                        if (!_fileSystem.File.Exists(SettingsPath))
+                        {
+                            SaveCore();
+                            _isFirstLoad = false;
+                            return null;
+                        }
 
-                    string jsonData = _fileSystem.File.ReadAllText(SettingsPath);
-                    try
-                    {
-                        return JsonSerializer.Deserialize<SettingsWrapper>(jsonData, _jsonSerializerOptions)?.Properties ?? new Settings();
-                    }
-                    catch (JsonException ex)
-                    {
-                        Logger.LogError($"Failed to parse settings JSON, using defaults: {ex.Message}");
-                        return new Settings();
-                    }
-                });
+                        string jsonData = _fileSystem.File.ReadAllText(SettingsPath);
+                        try
+                        {
+                            return JsonSerializer.Deserialize<SettingsWrapper>(jsonData, _jsonSerializerOptions)?.Properties ?? new Settings();
+                        }
+                        catch (Exception ex) when (ex is JsonException or ArgumentException)
+                        {
+                            Logger.LogError($"Failed to parse settings JSON, using defaults: {ex.Message}");
+                            return new Settings();
+                        }
+                    },
+                    out jsonSettings,
+                    SettingsLockTimeout);
+            }
+
+            if (!lockAcquired)
+            {
+                Logger.LogWarning("Skipped reloading Image Resizer settings because the shared settings lock could not be acquired.");
+                return;
             }
 
             if (jsonSettings == null)
@@ -889,6 +916,11 @@ namespace ImageResizer.Properties
 
         private void ReloadCore(Settings jsonSettings)
         {
+            if (jsonSettings == null)
+            {
+                return;
+            }
+
             bool isFirstLoad = _isFirstLoad;
             _isReloading = true;
             try
@@ -916,15 +948,23 @@ namespace ImageResizer.Properties
                 JpegQualityLevel = jsonSettings.JpegQualityLevel;
                 PngInterlaceOption = jsonSettings.PngInterlaceOption;
                 TiffCompressOption = jsonSettings.TiffCompressOption;
-                FileName = jsonSettings.FileName;
+                if (!string.IsNullOrWhiteSpace(jsonSettings.FileName))
+                {
+                    FileName = jsonSettings.FileName;
+                }
+
                 KeepDateModified = jsonSettings.KeepDateModified;
                 FallbackEncoder = jsonSettings.FallbackEncoder;
 
+                // Keep the existing valid preset list if the on-disk snapshot had a null list.
+                var reloadedSizes = jsonSettings.Sizes?.Where(size => size != null).ToList();
+                var effectiveSizes = reloadedSizes ?? Sizes.ToList();
+
                 // Recover invalid IDs before any ID-based matching step. This handles corrupted or
                 // user-edited settings files.
-                if (jsonSettings.Sizes.Count > 0)
+                if (effectiveSizes.Count > 0)
                 {
-                    IdRecoveryHelper.RecoverInvalidIds(jsonSettings.Sizes);
+                    IdRecoveryHelper.RecoverInvalidIds(effectiveSizes);
                 }
 
                 // Remember previous selection to try to preserve it.
@@ -953,24 +993,27 @@ namespace ImageResizer.Properties
                 }
                 else
                 {
-                    targetIndex = ResolveSelectedSizeIndex(wasCustomSize, wasAiSize, selectedId, jsonSettings.Sizes);
+                    targetIndex = ResolveSelectedSizeIndex(wasCustomSize, wasAiSize, selectedId, effectiveSizes);
                 }
 
                 // Validate index. Ensures that if AI is not supported, we don't select an out-of-
                 // range index. Also handles the file value being corrupt or out of range.
                 int maxIndex = App.AiAvailabilityState == AiAvailabilityState.NotSupported
-                    ? jsonSettings.Sizes.Count // CustomSize only
-                    : jsonSettings.Sizes.Count + 1; // CustomSize + AiSize
+                    ? effectiveSizes.Count // CustomSize only
+                    : effectiveSizes.Count + 1; // CustomSize + AiSize
 
                 if (targetIndex > maxIndex || targetIndex < 0)
                 {
-                    targetIndex = jsonSettings.Sizes.Count; // Fall back to CustomSize
+                    targetIndex = effectiveSizes.Count; // Fall back to CustomSize
                 }
 
-                Sizes.Clear();
-                if (jsonSettings.Sizes.Count > 0)
+                if (reloadedSizes != null)
                 {
-                    Sizes.AddRange(jsonSettings.Sizes);
+                    Sizes.Clear();
+                    if (reloadedSizes.Count > 0)
+                    {
+                        Sizes.AddRange(reloadedSizes);
+                    }
                 }
 
                 _selectedSizeIndex = targetIndex;

@@ -124,6 +124,10 @@ namespace ImageResizer.Properties
             "CLI_ErrorReplaceFormatChange",
             "Cannot replace original file in place because resizing requires encoding '{0}' as '{1}'.");
 
+        public static string Results_SavedAsCopyDetail => GetStringOrDefault(
+            "Results_SavedAsCopyDetail",
+            "Saved as '{0}' because this file format cannot be overwritten in place.");
+
         public static string CLI_WarningShrinkOnlyPercent => GetStringOrDefault(
             "CLI_WarningShrinkOnlyPercent",
             "Warning: Shrink-only is ignored for percentage-based sizes.");

@@ -53,6 +53,8 @@ public partial class ImageResizerViewModel : Observable
 
     private const string ModuleName = ImageResizerSettings.ModuleName;
 
+    internal TimeSpan SettingsLockTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     private Func<string, int> SendConfigMSG { get; }
 
     /// <summary>
@@ -74,26 +76,33 @@ public partial class ImageResizerViewModel : Observable
         GeneralSettingsConfig = settingsRepository.SettingsConfig;
 
         var settingsPath = _settingsUtils.GetSettingsFilePath(ModuleName);
-        SettingsFileMutex.ExecuteLocked(settingsPath, () =>
-        {
-            try
+        if (!SettingsFileMutex.TryExecuteLocked(
+            settingsPath,
+            () =>
             {
-                Settings = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName);
-                IdRecoveryHelper.RecoverInvalidIds(Settings.Properties.ImageresizerSizes.Value);
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"Exception encountered while reading {ModuleName} settings.", e);
-#if DEBUG
-                if (e is ArgumentException || e is ArgumentNullException || e is PathTooLongException)
+                try
                 {
-                    throw;
+                    Settings = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName);
+                    IdRecoveryHelper.RecoverInvalidIds(Settings.Properties.ImageresizerSizes.Value);
                 }
+                catch (Exception e)
+                {
+                    Logger.LogError($"Exception encountered while reading {ModuleName} settings.", e);
+#if DEBUG
+                    if (e is ArgumentException || e is ArgumentNullException || e is PathTooLongException)
+                    {
+                        throw;
+                    }
 #endif
-                Settings = new ImageResizerSettings(resourceLoader);
-                _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
-            }
-        });
+                    Settings = new ImageResizerSettings(resourceLoader);
+                    _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+                }
+            },
+            SettingsLockTimeout))
+        {
+            Logger.LogError($"Failed to acquire settings lock while loading {ModuleName} settings; using in-memory defaults without overwriting disk.");
+            Settings = new ImageResizerSettings(resourceLoader);
+        }
 
         // set the callback functions value to handle outgoing IPC message.
         SendConfigMSG = ipcMSGCallBackFunc;
@@ -397,24 +406,35 @@ public partial class ImageResizerViewModel : Observable
     public void SaveImageSizes()
     {
         Settings.Properties.ImageresizerSizes = new ImageResizerSizes(Sizes);
-        _settingsUtils.SaveSettings(Settings.Properties.ImageresizerSizes.ToJsonString(), ModuleName, "sizes.json");
-        SaveSettings();
+        SaveSettings(saveSizesFile: true);
     }
 
-    private void SaveSettings()
+    private void SaveSettings(bool saveSizesFile = false)
     {
         var settingsPath = _settingsUtils.GetSettingsFilePath(ModuleName);
-        SettingsFileMutex.ExecuteLocked(settingsPath, () =>
+        if (!SettingsFileMutex.TryExecuteLocked(
+            settingsPath,
+            () =>
+            {
+                PreserveDialogOwnedSettings();
+                if (saveSizesFile)
+                {
+                    _settingsUtils.SaveSettings(Settings.Properties.ImageresizerSizes.ToJsonString(), ModuleName, "sizes.json");
+                }
+
+                _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+            },
+            SettingsLockTimeout))
         {
-            PreserveDialogOwnedSettings();
-            _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
-        });
+            Logger.LogError($"Skipped saving {ModuleName} settings because the shared settings lock could not be acquired.");
+        }
     }
 
     /// <summary>
     /// Re-reads settings owned by the Image Resizer dialog from disk before saving so that
     /// changing an unrelated setting in an already-open Settings page does not overwrite
-    /// values recently updated in the resize dialog.
+    /// values recently updated in the resize dialog, and remaps the saved selection index
+    /// against the updated preset list by preset ID.
     /// </summary>
     private void PreserveDialogOwnedSettings()
     {
@@ -431,7 +451,11 @@ public partial class ImageResizerViewModel : Observable
 
                 if (latestProperties.ImageresizerSelectedSizeIndex != null)
                 {
-                    Settings.Properties.ImageresizerSelectedSizeIndex = latestProperties.ImageresizerSelectedSizeIndex;
+                    int remappedIndex = RemapSelectedSizeIndex(
+                        latestProperties.ImageresizerSelectedSizeIndex.Value,
+                        latestProperties.ImageresizerSizes?.Value,
+                        Settings.Properties.ImageresizerSizes?.Value);
+                    Settings.Properties.ImageresizerSelectedSizeIndex = new IntProperty(remappedIndex);
                 }
 
                 if (latestProperties.ImageresizerShrinkOnly != null)
@@ -480,6 +504,48 @@ public partial class ImageResizerViewModel : Observable
                 return;
             }
         }
+    }
+
+    private static int RemapSelectedSizeIndex(int savedIndex, IList<ImageSize> previousSizes, IList<ImageSize> updatedSizes)
+    {
+        if (previousSizes == null || updatedSizes == null)
+        {
+            return savedIndex;
+        }
+
+        if (previousSizes.Count > 0)
+        {
+            var nonNullPrevious = previousSizes.Where(size => size != null).ToList();
+            IdRecoveryHelper.RecoverInvalidIds(nonNullPrevious);
+            previousSizes = nonNullPrevious;
+        }
+
+        if (savedIndex >= 0 && savedIndex < previousSizes.Count)
+        {
+            int selectedId = previousSizes[savedIndex].Id;
+            for (int i = 0; i < updatedSizes.Count; i++)
+            {
+                if (updatedSizes[i]?.Id == selectedId)
+                {
+                    return i;
+                }
+            }
+
+            // Selected preset was deleted; fall back to CustomSize, matching ImageResizer reload behavior.
+            return updatedSizes.Count;
+        }
+
+        if (savedIndex == previousSizes.Count)
+        {
+            return updatedSizes.Count;
+        }
+
+        if (savedIndex == previousSizes.Count + 1)
+        {
+            return updatedSizes.Count + 1;
+        }
+
+        return updatedSizes.Count;
     }
 
     public void SizePropertyChanged(object sender, PropertyChangedEventArgs e)
