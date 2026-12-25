@@ -203,8 +203,22 @@ function Get-PtLifecycleProcesses {
 function Get-PtLifecycleConfiguredEnabled {
     param($Profile)
     $path=if($Profile.SettingsPath){$Profile.SettingsPath}else{Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\settings.json'}
-    $settings=ConvertFrom-PtReportJson (Read-PtSharedFileText -Path $path)
-    if($Profile.ModuleKey -cnotin @($settings.enabled.PSObject.Properties.Name) -or $settings.enabled.($Profile.ModuleKey) -isnot [bool]){
+    $settings=$null
+    for($attempt=0;$attempt -lt 5;$attempt++){
+        try{
+            $text=Read-PtSharedFileText -Path $path
+            if([string]::IsNullOrWhiteSpace($text)){
+                if($attempt -lt 4){Start-Sleep -Milliseconds 50;continue}
+            }else{
+                $settings=ConvertFrom-PtReportJson $text
+                break
+            }
+        }catch{
+            if($attempt -lt 4){Start-Sleep -Milliseconds 50;continue}
+            throw
+        }
+    }
+    if(-not $settings -or -not $settings.enabled -or $Profile.ModuleKey -cnotin @($settings.enabled.PSObject.Properties.Name) -or $settings.enabled.($Profile.ModuleKey) -isnot [bool]){
         throw "Missing/non-Boolean enabled.$($Profile.ModuleKey); absence is not disabled."
     }
     $settings.enabled.($Profile.ModuleKey)
