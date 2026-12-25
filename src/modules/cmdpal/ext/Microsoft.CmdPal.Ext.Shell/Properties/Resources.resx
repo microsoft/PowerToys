@@ -408,4 +408,19 @@
     <value>Run command</value>
   </data>
 
+  <data name="run_trust_normal" xml:space="preserve">
+    <value>Allow this shell and terminal?</value>
+  </data>
+  <data name="run_trust_admin" xml:space="preserve">
+    <value>Allow this shell and terminal to run as administrator?</value>
+  </data>
+  <data name="run_trust_user" xml:space="preserve">
+    <value>Allow this shell and terminal to run as a different user?</value>
+  </data>
+  <data name="run_trust_description" xml:space="preserve">
+    <value>Check the paths and any custom arguments before continuing. Command Palette will remember this choice for this action until it exits.</value>
+  </data>
+  <data name="run_trust_accept" xml:space="preserve">
+    <value>Allow and run</value>
+  </data>
 </root>

@@ -360,6 +360,11 @@ internal sealed record RunShellCatalog(IReadOnlyList<RunShell> Shells, IReadOnly
         }
     }
 
+    internal static string? ExpectedFamily(RunTerminal host)
+    {
+        return host.PackageFamily ?? LegacyHosts.FirstOrDefault(entry => entry.Kind == host.Kind).Family;
+    }
+
     private static string? PackageAlias(string windowsApps, string family, string alias, Func<string, bool> exists)
     {
         var executable = Path.Combine(windowsApps, family, alias);

@@ -39,7 +39,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
 
     private static readonly string UserProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    private static readonly string[] TerminalCmdArguments = ["cmd.exe", "/s", "/c", "echo \"a b\\;c\" && dir"];
+    private static readonly string[] TerminalCmdArguments = [RunShell.CommandPrompt.Executable, "/s", "/c", "echo \"a b\\;c\" && dir"];
 
     private static readonly ParseCommandlineResult Parsed = new()
     {
@@ -48,27 +48,30 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
     };
 
     [TestMethod]
-    [DataRow(ExecutionShell.Cmd, false, false, "cmd.exe", "/s /c \"Get-Date\"")]
-    [DataRow(ExecutionShell.Cmd, false, true, "cmd.exe", "/s /k \"Get-Date\"")]
-    [DataRow(ExecutionShell.Powershell, false, false, "powershell.exe", "-Command Get-Date")]
-    [DataRow(ExecutionShell.Powershell, false, true, "powershell.exe", "-NoExit -Command Get-Date")]
-    [DataRow(ExecutionShell.PowerShellSeven, false, false, "pwsh.exe", "-Command Get-Date")]
-    [DataRow(ExecutionShell.PowerShellSeven, false, true, "pwsh.exe", "-NoExit -Command Get-Date")]
-    [DataRow(ExecutionShell.Cmd, true, false, "wt.exe", "cmd.exe /s /c Get-Date")]
-    [DataRow(ExecutionShell.Cmd, true, true, "wt.exe", "cmd.exe /s /k Get-Date")]
-    [DataRow(ExecutionShell.Powershell, true, false, "wt.exe", "powershell.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
-    [DataRow(ExecutionShell.Powershell, true, true, "wt.exe", "powershell.exe -NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
-    [DataRow(ExecutionShell.PowerShellSeven, true, false, "wt.exe", "pwsh.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
-    [DataRow(ExecutionShell.PowerShellSeven, true, true, "wt.exe", "pwsh.exe -NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
-    public void ShellAction_UsesSelectedHostAndKeepOpen(ExecutionShell shell, bool useTerminal, bool keepOpen, string file, string arguments)
+    [DataRow(ExecutionShell.Cmd, false, false, "/s /c \"Get-Date\"")]
+    [DataRow(ExecutionShell.Cmd, false, true, "/s /k \"Get-Date\"")]
+    [DataRow(ExecutionShell.Powershell, false, false, "-Command Get-Date")]
+    [DataRow(ExecutionShell.Powershell, false, true, "-NoExit -Command Get-Date")]
+    [DataRow(ExecutionShell.PowerShellSeven, false, false, "-Command Get-Date")]
+    [DataRow(ExecutionShell.PowerShellSeven, false, true, "-NoExit -Command Get-Date")]
+    [DataRow(ExecutionShell.Cmd, true, false, "/s /c Get-Date")]
+    [DataRow(ExecutionShell.Cmd, true, true, "/s /k Get-Date")]
+    [DataRow(ExecutionShell.Powershell, true, false, "-EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.Powershell, true, true, "-NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.PowerShellSeven, true, false, "-EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    [DataRow(ExecutionShell.PowerShellSeven, true, true, "-NoExit -EncodedCommand RwBlAHQALQBEAGEAdABlAA==")]
+    public void ShellAction_UsesSelectedHostAndKeepOpen(ExecutionShell shell, bool useTerminal, bool keepOpen, string arguments)
     {
         var settings = new RunSettings(Catalog.Shells.Single(s => s.Kind == shell), true, keepOpen, useTerminal ? Terminal : default);
         var item = new RunCommandLineItem("Get-Date", Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info =>
             {
-                Assert.AreEqual(file, info.FileName);
-                Assert.AreEqual(arguments, info.Arguments);
+                var executable = settings.Shell.Executable;
+                var prefix = useTerminal ? ShellArgumentBuilder.BuildArguments(executable) + " " : string.Empty;
+                Assert.AreEqual(useTerminal ? Terminal.Executable : executable, info.FileName);
+                Assert.AreEqual(prefix + arguments, info.Arguments);
                 Assert.IsTrue(info.UseShellExecute);
                 Assert.AreEqual(string.Empty, info.Verb);
                 Assert.AreEqual(UserProfile, info.WorkingDirectory);
@@ -87,6 +90,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var launches = new List<(string File, string Arguments, string Verb)>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, new RunSettings(PowerShellSeven, useShell, true), history.Object, null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
         };
 
@@ -117,6 +121,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var settings = new RunSettings(PowerShellSeven, false, true, Terminal);
         var item = new RunCommandLineItem(ShellQuery, Parsed, settings, history.Object, telemetry.Object, RunCommandSource.History)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info =>
             {
                 Assert.AreEqual("wt.exe", info.FileName);
@@ -140,6 +145,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         const string query = "echo \"a b;c\" && dir";
         var item = new RunCommandLineItem(query, Parsed, new RunSettings(RunShell.CommandPrompt, true, false, Terminal), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => CollectionAssert.AreEqual(TerminalCmdArguments, CommandLineParser.ParseArguments(info.Arguments)),
         };
 
@@ -256,6 +262,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var launches = new List<(string File, string Arguments, string Verb)>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
         };
 
@@ -292,9 +299,17 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
             }
 
             launches.Clear();
-            Invoke(normal);
-            Invoke(admin);
-            Invoke(otherUser);
+            foreach (var command in new[] { normal, admin, otherUser })
+            {
+                var result = Invoke(command);
+                if (shell == custom)
+                {
+                    result = RunExecutableTrustTests.Accept(result);
+                }
+
+                Assert.AreEqual(CommandResultKind.Dismiss, result.Kind);
+            }
+
             var expected = RunShellLauncher.CreateStartInfo(shell, Terminal, ShellQuery, false);
             Assert.IsNotNull(expected);
             Assert.HasCount(3, launches);
@@ -382,6 +397,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var launches = new List<string>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, manager.GetRunSettings(), Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add(info.Verb),
         };
 
@@ -452,6 +468,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var launches = new List<(string File, string Arguments, string Verb)>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add((info.FileName, info.Arguments, info.Verb)),
         };
 
@@ -475,9 +492,9 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var arguments = launches[0].Arguments;
         CollectionAssert.AreEqual(new[] { "-NoExit", "-Command", ShellQuery }, CommandLineParser.ParseArguments(arguments));
         Assert.AreEqual(("pwsh.exe", arguments, string.Empty), launches[0]);
-        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", "RunAs"), launches[1]);
-        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", "RunAsUser"), launches[2]);
-        Assert.AreEqual(("cmd.exe", $"/s /k \"{ShellQuery}\"", string.Empty), launches[3]);
+        Assert.AreEqual((RunShell.CommandPrompt.Executable, $"/s /k \"{ShellQuery}\"", "RunAs"), launches[1]);
+        Assert.AreEqual((RunShell.CommandPrompt.Executable, $"/s /k \"{ShellQuery}\"", "RunAsUser"), launches[2]);
+        Assert.AreEqual((RunShell.CommandPrompt.Executable, $"/s /k \"{ShellQuery}\"", string.Empty), launches[3]);
         Assert.AreEqual((Parsed.FilePath, Parsed.Arguments, string.Empty), launches[4]);
     }
 
@@ -492,6 +509,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var shells = new List<string>();
         var item = new RunCommandLineItem(target, parsed, settings, history.Object, null, RunCommandSource.RunPage, isDirectory: !isUri)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => shells.Add(info.FileName),
         };
 
@@ -507,7 +525,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         Assert.AreEqual("pwsh.exe", shells.Single());
         var submenu = actions.Single(action => action.Title == Resources.run_with);
         Invoke(submenu.Command);
-        Assert.AreEqual("cmd.exe", shells[1]);
+        Assert.AreEqual(RunShell.CommandPrompt.Executable, shells[1]);
     }
 
     [TestMethod]
@@ -569,6 +587,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var launches = new List<string>();
         var item = new RunCommandLineItem(uri, null, new RunSettings(RunShell.CommandPrompt, false, false), history.Object, null, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add(info.FileName),
         };
 
@@ -593,6 +612,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var settings = new RunSettings(RunShell.CommandPrompt, true, false);
         var item = new RunCommandLineItem(ShellQuery, null, settings, history.Object, null, RunCommandSource.RunPage)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info => launches.Add((Path.GetFileName(info.FileName), info.Arguments)),
         };
 
@@ -739,6 +759,7 @@ public class RunCommandLineItemTests : CommandPaletteUnitTestBase
         var telemetry = new Mock<ITelemetryService>();
         var item = new RunCommandLineItem(ShellQuery, Parsed, new RunSettings(RunShell.CommandPrompt, true, false), history.Object, telemetry.Object, RunCommandSource.Fallback)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = info =>
             {
                 Assert.AreEqual("RunAs", info.Verb);

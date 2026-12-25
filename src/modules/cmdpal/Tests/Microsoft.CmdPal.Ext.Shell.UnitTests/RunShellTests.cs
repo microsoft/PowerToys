@@ -71,6 +71,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
         var launches = new List<ProcessStartInfo>();
         var item = new RunCommandLineItem(TestCommand, new ParseCommandlineResult { FilePath = "tool.exe" }, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = launches.Add,
         };
 
@@ -84,9 +85,9 @@ public class RunShellTests : CommandPaletteUnitTestBase
         Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
         Assert.AreEqual(1, lookups);
         Assert.AreEqual("tool.exe", launches[1].FileName);
-        Assert.AreEqual("powershell.exe", launches[2].FileName);
+        Assert.AreEqual(RunShell.WindowsPowerShell.Executable, launches[2].FileName);
         Assert.AreEqual("RunAs", launches[2].Verb);
-        Assert.AreEqual("powershell.exe", launches[3].FileName);
+        Assert.AreEqual(RunShell.WindowsPowerShell.Executable, launches[3].FileName);
         Assert.AreEqual("RunAsUser", launches[3].Verb);
 
         current = new RunTerminal(TerminalHost.TerminalPreview, "preview.exe");
@@ -94,7 +95,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
         Assert.AreEqual("preview.exe", launches.Last().FileName);
         current = default;
         Invoke(item.Command);
-        Assert.AreEqual("powershell.exe", launches.Last().FileName);
+        Assert.AreEqual(RunShell.WindowsPowerShell.Executable, launches.Last().FileName);
         Assert.AreEqual(3, lookups);
 
         item.UpdateSettings(settings with { Host = new RunTerminal(TerminalHost.ConsoleHost, "conhost.exe") });
@@ -181,9 +182,9 @@ public class RunShellTests : CommandPaletteUnitTestBase
         Assert.IsNotNull(script);
         Assert.AreEqual(Path.Combine(windowsApps, alias), command.FileName);
         Assert.AreEqual(command.FileName, script.FileName);
-        Assert.AreEqual(@"cmd.exe /s /c ""echo a\;b""", command.Arguments);
+        Assert.AreEqual(ShellArgumentBuilder.BuildArguments(ExampleExe) + @" /s /c ""echo a\;b""", command.Arguments);
         CollectionAssert.AreEqual(
-            new[] { "powershell.exe", "-NoExit", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(TestCommand)) },
+            new[] { RunShell.WindowsPowerShell.Executable, "-NoExit", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(TestCommand)) },
             CommandLineParser.ParseArguments(script.Arguments));
     }
 
@@ -278,7 +279,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
         var host = new RunTerminal(TerminalHost.ConsoleHost, Path.Combine(Environment.SystemDirectory, "conhost.exe"));
         var launch = RunShellLauncher.CreateStartInfo(RunShell.CommandPrompt, host, command, keepOpen);
         Assert.IsNotNull(launch);
-        Assert.AreEqual($"-- cmd.exe {option} {command}", launch.Arguments);
+        Assert.AreEqual($"-- {ShellArgumentBuilder.BuildArguments(ExampleExe)} {option} {command}", launch.Arguments);
     }
 
     [TestMethod]
@@ -341,18 +342,19 @@ public class RunShellTests : CommandPaletteUnitTestBase
         var launches = new List<ProcessStartInfo>();
         var item = new RunCommandLineItem(TestCommand, new ParseCommandlineResult { FilePath = "tool.exe" }, settings, Mock.Of<IRunHistoryService>(), null, RunCommandSource.History)
         {
+            Trust = RunExecutableTrustTests.InstalledTools(),
             Launch = launches.Add,
         };
 
-        Invoke(item.Command);
+        RunExecutableTrustTests.Accept(Invoke(item.Command));
         var actions = item.MoreCommands.OfType<CommandContextItem>().ToArray();
-        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command);
-        Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command);
+        RunExecutableTrustTests.Accept(Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsAdministrator).Command));
+        RunExecutableTrustTests.Accept(Invoke(actions.Single(action => action.RequestedShortcut == WellKnownKeyChords.RunAsDifferentUser).Command));
         var submenu = actions.Single(action => action.Title == Resources.run_with);
         var choices = submenu.MoreCommands.OfType<CommandContextItem>().Select(action => action.Command).Prepend(submenu.Command).ToArray();
         Assert.HasCount(4, choices);
-        Invoke(choices.Single(command => command?.Name == "Dev"));
-        Invoke(choices.Single(command => command?.Name == RunShell.CommandPrompt.Name));
+        RunExecutableTrustTests.Accept(Invoke(choices.Single(command => command?.Name == "Dev")));
+        RunExecutableTrustTests.Accept(Invoke(choices.Single(command => command?.Name == RunShell.CommandPrompt.Name)));
 
         CollectionAssert.AreEqual(new[] { string.Empty, "RunAs", "RunAsUser", string.Empty, string.Empty }, launches.Select(info => info.Verb).ToArray());
         foreach (var launch in launches.Take(4))
@@ -361,7 +363,7 @@ public class RunShellTests : CommandPaletteUnitTestBase
             CollectionAssert.AreEqual(new[] { "-e", ExampleExe, "--profile", "dev mode", "-c", TestCommand }, CommandLineParser.ParseArguments(launch.Arguments));
         }
 
-        CollectionAssert.AreEqual(new[] { "-e", "cmd.exe", "/s", "/c", TestCommand }, CommandLineParser.ParseArguments(launches[4].Arguments));
+        CollectionAssert.AreEqual(new[] { "-e", ExampleExe, "/s", "/c", TestCommand }, CommandLineParser.ParseArguments(launches[4].Arguments));
         Assert.AreEqual("QA", settings.Primary?.Name);
     }
 

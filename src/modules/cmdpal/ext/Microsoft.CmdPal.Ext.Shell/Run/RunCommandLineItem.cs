@@ -25,10 +25,11 @@ internal sealed partial class RunCommandLineItem : FileItem
     private readonly ITelemetryService? _telemetryService;
     private readonly RunCommandSource _source;
     private readonly Action<string> _addToHistory;
-    private RunSettings _settings;
-    private Lazy<IContextItem[]> _lazyMoreCommands;
+    private volatile CommandMenu _menu;
 
-    public override IContextItem[] MoreCommands => _lazyMoreCommands.Value;
+    internal RunExecutableTrust Trust { get; init; } = RunExecutableTrust.Session;
+
+    public override IContextItem[] MoreCommands => _menu.Items.Value;
 
     internal RunCommandLineItem(
         string commandLine,
@@ -52,9 +53,8 @@ internal sealed partial class RunCommandLineItem : FileItem
         Subtitle = commandLine;
         TextToSuggest = commandLine;
 
-        _settings = settings;
+        _menu = new CommandMenu(this, settings);
         Command = CreatePrimaryCommand(settings);
-        _lazyMoreCommands = new Lazy<IContextItem[]>(() => BuildContextMenu(settings));
     }
 
     internal bool HasArguments => !string.IsNullOrEmpty(_parsed?.Arguments);
@@ -75,15 +75,28 @@ internal sealed partial class RunCommandLineItem : FileItem
 
     internal void UpdateSettings(RunSettings settings)
     {
-        if (_settings == settings)
+        if (_menu.Settings == settings)
         {
             return;
         }
 
-        _settings = settings;
-        _lazyMoreCommands = new Lazy<IContextItem[]>(() => BuildContextMenu(settings));
+        _menu = new CommandMenu(this, settings);
         Command = CreatePrimaryCommand(settings);
         OnPropertyChanged(nameof(MoreCommands));
+    }
+
+    // Discovery publishes new choices from a worker thread. Read the settings and menu as one snapshot.
+    private sealed class CommandMenu
+    {
+        internal CommandMenu(RunCommandLineItem owner, RunSettings settings)
+        {
+            Settings = settings;
+            Items = new Lazy<IContextItem[]>(() => owner.BuildContextMenu(settings));
+        }
+
+        internal RunSettings Settings { get; }
+
+        internal Lazy<IContextItem[]> Items { get; }
     }
 
     private RunCommand CreatePrimaryCommand(RunSettings settings)
@@ -171,73 +184,108 @@ internal sealed partial class RunCommandLineItem : FileItem
         }
     }
 
-    private ICommandResult Execute(RunShell? shell, ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
+    private ICommandResult ExecuteDirect(ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
     {
-        // A different account might not have access to the caller's profile.
-        var workingDirectory = shell is null && runAs == ShellRunAsType.OtherUser
-            ? string.Empty
-            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
-        var success = false;
-        var showError = false;
-        if (shell is null && _source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
+        if (_source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
         {
             // Windows owns the Run dialog's error UI, including a canceled elevation prompt.
-            success = _historyService.RunCommand(_commandLine, workingDirectory, runAs == ShellRunAsType.Administrator, 0) == 0;
+            var directory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var success = _historyService.RunCommand(_commandLine, directory, runAs == ShellRunAsType.Administrator, 0) == 0;
+            return Complete(runAs, success, false);
         }
-        else
+
+        if ((resolvedTarget ?? ResolveTarget()) is not { } target)
         {
-            ProcessStartInfo startInfo;
-            if (shell is null)
-            {
-                if ((resolvedTarget ?? ResolveTarget()) is not { } target)
-                {
-                    _telemetryService?.LogRunCommand(_source, runAs, false);
-                    return CommandResult.ShowToast(Resources.cmd_command_failed);
-                }
-
-                startInfo = new ProcessStartInfo(target.FilePath, target.Arguments ?? string.Empty);
-            }
-            else
-            {
-                // A shell needs the original text to interpret built-ins, aliases and quoting.
-                var settings = _settings;
-                var host = settings.Host;
-                if (host.Kind == TerminalHost.System && runAs == ShellRunAsType.None && settings.ResolveSystemHost is { } resolve)
-                {
-                    host = resolve();
-                }
-
-                var launch = RunShellLauncher.CreateStartInfo(shell, host, _commandLine, settings.LeaveShellOpen);
-                if (launch is null)
-                {
-                    _telemetryService?.LogRunCommand(_source, runAs, false);
-                    return CommandResult.ShowToast(Resources.shell_launch_unavailable);
-                }
-
-                startInfo = launch;
-            }
-
-            startInfo.WorkingDirectory = workingDirectory;
-            startInfo.UseShellExecute = true;
-            startInfo.Verb = runAs switch
-            {
-                ShellRunAsType.Administrator => "RunAs",
-                ShellRunAsType.OtherUser => "RunAsUser",
-                _ => string.Empty,
-            };
-
-            try
-            {
-                Launch(startInfo);
-                success = true;
-            }
-            catch (Win32Exception ex)
-            {
-                showError = ex.NativeErrorCode != ErrorCancelled;
-            }
+            return Complete(runAs, false, true);
         }
 
+        return Start(new ProcessStartInfo(target.FilePath, target.Arguments ?? string.Empty), runAs, direct: true);
+    }
+
+    private ICommandResult ExecuteShell(RunSettings settings, RunShell shell, ShellRunAsType runAs, bool isShellChoice, RunApproval? confirmed = null)
+    {
+        var host = settings.Host;
+        if (host.Kind == TerminalHost.System && runAs == ShellRunAsType.None && settings.ResolveSystemHost is { } resolve)
+        {
+            host = resolve();
+        }
+
+        using var shellFile = Trust.OpenShell(shell);
+        using var hostFile = host.Kind == TerminalHost.System ? null : Trust.OpenHost(host);
+        if (shellFile is null || (host.Kind != TerminalHost.System && hostFile is null))
+        {
+            return Unavailable();
+        }
+
+        var request = RunApproval.Create(shell, host, shellFile.Identity, hostFile?.Identity, runAs);
+        if (confirmed is not null)
+        {
+            // Reopen both targets on acceptance. Never apply consent to a replacement.
+            if (request != confirmed)
+            {
+                return Unavailable();
+            }
+
+            Trust.Approve(request);
+        }
+        else if (!Trust.IsApproved(request))
+        {
+            return request.Confirm(() =>
+            {
+                // A catalog refresh rebuilds the choices and templates even if the selected pair did not change.
+                var latest = _menu.Settings;
+                var current = isShellChoice ? latest.Choices.FirstOrDefault(choice => choice.Id == shell.Id) : latest.Shell;
+                if (current is null || latest.LeaveShellOpen != settings.LeaveShellOpen ||
+                    (!isShellChoice && latest.UseShellByDefault != settings.UseShellByDefault))
+                {
+                    return Unavailable();
+                }
+
+                return ExecuteShell(latest, current, runAs, isShellChoice, request);
+            });
+        }
+
+        // Pass only the checked paths to the launcher, including the shell argument to a host.
+        var resolvedShell = shell with { Executable = request.Shell.LaunchPath };
+        var resolvedHost = host with { Executable = request.Host?.LaunchPath };
+        var startInfo = RunShellLauncher.CreateStartInfo(resolvedShell, resolvedHost, _commandLine, settings.LeaveShellOpen);
+        return startInfo is null ? Unavailable() : Start(startInfo, runAs, direct: false);
+
+        ICommandResult Unavailable()
+        {
+            _telemetryService?.LogRunCommand(_source, runAs, false);
+            return CommandResult.ShowToast(Resources.shell_launch_unavailable);
+        }
+    }
+
+    private ICommandResult Start(ProcessStartInfo startInfo, ShellRunAsType runAs, bool direct)
+    {
+        // A different account might not have access to the caller's profile.
+        startInfo.WorkingDirectory = direct && runAs == ShellRunAsType.OtherUser
+            ? string.Empty
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        startInfo.UseShellExecute = true;
+        startInfo.Verb = runAs switch
+        {
+            ShellRunAsType.Administrator => "RunAs",
+            ShellRunAsType.OtherUser => "RunAsUser",
+            _ => string.Empty,
+        };
+
+        try
+        {
+            Launch(startInfo);
+        }
+        catch (Win32Exception ex)
+        {
+            return Complete(runAs, false, ex.NativeErrorCode != ErrorCancelled);
+        }
+
+        return Complete(runAs, true, false);
+    }
+
+    private ICommandResult Complete(ShellRunAsType runAs, bool success, bool showError)
+    {
         if (success)
         {
             _addToHistory(_commandLine);
@@ -258,12 +306,14 @@ internal sealed partial class RunCommandLineItem : FileItem
         private readonly RunCommandLineItem _item;
         private readonly RunShell? _shell;
         private readonly ShellRunAsType _runAs;
+        private readonly bool _isShellChoice;
 
         internal RunCommand(RunCommandLineItem item, RunShell? shell, ShellRunAsType runAs, bool isShellChoice = false)
         {
             _item = item;
             _shell = shell;
             _runAs = runAs;
+            _isShellChoice = isShellChoice;
 
             Icon = runAs switch
             {
@@ -305,10 +355,12 @@ internal sealed partial class RunCommandLineItem : FileItem
             if (RecheckTarget && _item.ResolveTarget() is { Success: true } target &&
                 string.IsNullOrEmpty(target.Arguments) && (target.IsUri || Directory.Exists(target.FilePath)))
             {
-                return _item.Execute(null, _runAs, target);
+                return _item.ExecuteDirect(_runAs, target);
             }
 
-            return _item.Execute(_shell, _runAs);
+            return _shell is null
+                ? _item.ExecuteDirect(_runAs)
+                : _item.ExecuteShell(_item._menu.Settings, _shell, _runAs, _isShellChoice);
         }
     }
 }

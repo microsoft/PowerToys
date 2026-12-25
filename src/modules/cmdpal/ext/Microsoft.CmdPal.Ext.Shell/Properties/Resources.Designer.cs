@@ -761,5 +761,50 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
                 return ResourceManager.GetString("shell_command_name", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Allow this shell and terminal?.
+        /// </summary>
+        public static string run_trust_normal {
+            get {
+                return ResourceManager.GetString("run_trust_normal", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Allow this shell and terminal to run as administrator?.
+        /// </summary>
+        public static string run_trust_admin {
+            get {
+                return ResourceManager.GetString("run_trust_admin", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Allow this shell and terminal to run as a different user?.
+        /// </summary>
+        public static string run_trust_user {
+            get {
+                return ResourceManager.GetString("run_trust_user", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Check the paths and any custom arguments before continuing. Command Palette will remember this choice for this action until it exits.
+        /// </summary>
+        public static string run_trust_description {
+            get {
+                return ResourceManager.GetString("run_trust_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Allow and run.
+        /// </summary>
+        public static string run_trust_accept {
+            get {
+                return ResourceManager.GetString("run_trust_accept", resourceCulture);
+            }
+        }
     }
 }
