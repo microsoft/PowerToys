@@ -153,6 +153,20 @@
   <data name="run_command_in_powershell" xml:space="preserve">
     <value>Run in Windows PowerShell</value>
   </data>
+  <data name="show_admin_in_run_with" xml:space="preserve">
+    <value>Show “Run as administrator” in “Run with…”</value>
+  </data>
+  <data name="show_different_user_in_run_with" xml:space="preserve">
+    <value>Show “Run as different user” in “Run with…”</value>
+  </data>
+  <data name="shell_choice_as_admin" xml:space="preserve">
+    <value>{0} (as admin)</value>
+    <comment>{0} is the shell name, for example PowerShell 7.</comment>
+  </data>
+  <data name="shell_choice_as_user" xml:space="preserve">
+    <value>{0} (as different user)</value>
+    <comment>{0} is the shell name, for example PowerShell 7.</comment>
+  </data>
   <data name="run_with" xml:space="preserve">
     <value>Run with…</value>
   </data>
@@ -185,21 +199,152 @@
   <data name="run_command_in_powershell_seven" xml:space="preserve">
     <value>Run in PowerShell 7</value>
   </data>
-  <data name="run_command_in_windows_terminal_cmd" xml:space="preserve">
-    <value>Terminal · Command Prompt</value>
+  <data name="shell_command_prompt" xml:space="preserve">
+    <value>Command Prompt</value>
   </data>
-  <data name="run_command_in_windows_terminal_powershell" xml:space="preserve">
-    <value>Terminal · Windows PowerShell</value>
+  <data name="shell_windows_powershell" xml:space="preserve">
+    <value>Windows PowerShell</value>
   </data>
-  <data name="run_command_in_windows_terminal_powershell_seven" xml:space="preserve">
-    <value>Terminal · PowerShell 7</value>
+  <data name="shell_powershell_seven" xml:space="preserve">
+    <value>PowerShell 7</value>
+  </data>
+  <data name="shell_git_bash" xml:space="preserve">
+    <value>Git Bash</value>
+  </data>
+  <data name="shell_wsl" xml:space="preserve">
+    <value>WSL (default distribution)</value>
+  </data>
+  <data name="shell_nushell" xml:space="preserve">
+    <value>Nushell</value>
+  </data>
+  <data name="run_in_named_shell" xml:space="preserve">
+    <value>Run in {0}</value>
+    <comment>{0} is the name of the shell.</comment>
+  </data>
+  <data name="shell_unavailable" xml:space="preserve">
+    <value>Unavailable shell</value>
+  </data>
+  <data name="host_unavailable" xml:space="preserve">
+    <value>Unavailable terminal</value>
+  </data>
+  <data name="shell_launch_unavailable" xml:space="preserve">
+    <value>The selected shell or terminal is unavailable. Check Run settings.</value>
+  </data>
+  <data name="unavailable_choice" xml:space="preserve">
+    <value>{0} (unavailable)</value>
+    <comment>{0} is a shell or terminal name.</comment>
+  </data>
+  <data name="terminal_host" xml:space="preserve">
+    <value>Terminal host</value>
+  </data>
+  <data name="terminal_host_description" xml:space="preserve">
+    <value>Terminal host for the selected shell and Run with…</value>
+  </data>
+  <data name="host_system" xml:space="preserve">
+    <value>System default</value>
+  </data>
+  <data name="host_console" xml:space="preserve">
+    <value>Windows Console Host (conhost.exe)</value>
+  </data>
+  <data name="host_terminal_standalone" xml:space="preserve">
+    <value>Terminal (standalone)</value>
+  </data>
+  <data name="host_wezterm_alias" xml:space="preserve">
+    <value>WezTerm (app execution alias)</value>
+  </data>
+  <data name="host_alacritty_alias" xml:space="preserve">
+    <value>Alacritty (app execution alias)</value>
+  </data>
+  <data name="host_terminal_alias" xml:space="preserve">
+    <value>Terminal (wt.exe alias)</value>
+  </data>
+  <data name="discovery_searching" xml:space="preserve">
+    <value>Looking for shells and terminal hosts… Some saved choices may be temporarily unavailable.</value>
+  </data>
+  <data name="discovery_partial" xml:space="preserve">
+    <value>Some shells or terminal hosts couldn’t be detected. Save or reopen Run settings to see the choices found so far.</value>
+  </data>
+  <data name="discovery_timeout" xml:space="preserve">
+    <value>Discovery timed out. You can still use the available shells and terminal hosts.</value>
+  </data>
+  <data name="discovery_failed" xml:space="preserve">
+    <value>Couldn’t check for shells and terminal hosts. Your saved choices are still here.</value>
+  </data>
+  <data name="discovery_ready" xml:space="preserve">
+    <value>Discovery finished. Save or reopen Run settings to refresh the choices.</value>
+  </data>
+  <data name="discovery_current" xml:space="preserve">
+    <value>Shell and terminal choices are up to date.</value>
+  </data>
+  <data name="discovery_retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="host_terminal" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="host_terminal_preview" xml:space="preserve">
+    <value>Terminal Preview</value>
+  </data>
+  <data name="host_terminal_canary" xml:space="preserve">
+    <value>Terminal Canary</value>
+  </data>
+  <data name="host_intelligent_terminal" xml:space="preserve">
+    <value>Intelligent Terminal</value>
+  </data>
+  <data name="terminal_template_hint" xml:space="preserve">
+    <value>Add a custom launch template to use {0}.</value>
+  </data>
+  <data name="host_wezterm" xml:space="preserve">
+    <value>WezTerm</value>
+  </data>
+  <data name="host_alacritty" xml:space="preserve">
+    <value>Alacritty</value>
+  </data>
+  <data name="custom_shells" xml:space="preserve">
+    <value>Custom shells</value>
+  </data>
+  <data name="custom_shells_description" xml:space="preserve">
+    <value>Enter a name and a full executable path with arguments ending in {command}. Quote paths with spaces. Save to add the shell to the list. The template controls whether it stays open.</value>
+    <comment>Keep the literal placeholders {command} unchanged.</comment>
+  </data>
+  <data name="custom_shell_placeholder" xml:space="preserve">
+    <value>"C:\Tools\My Shell.exe" -c {command}</value>
+    <comment>Keep the literal placeholders {command} unchanged.</comment>
+  </data>
+  <data name="custom_shell_error" xml:space="preserve">
+    <value>Use a full .exe path and end the arguments with {command}.</value>
+    <comment>Keep the literal placeholders {command} unchanged.</comment>
+  </data>
+  <data name="custom_hosts" xml:space="preserve">
+    <value>Custom terminal hosts</value>
+  </data>
+  <data name="custom_hosts_description" xml:space="preserve">
+    <value>Enter a name and a full executable path with arguments ending in {shell} {args}. Quote paths with spaces. Save to add the terminal to the list.</value>
+    <comment>Keep the literal placeholders {shell} and {args} unchanged.</comment>
+  </data>
+  <data name="custom_host_placeholder" xml:space="preserve">
+    <value>"C:\Tools\My Terminal.exe" -e {shell} {args}</value>
+    <comment>Keep the literal placeholders {shell} and {args} unchanged.</comment>
+  </data>
+  <data name="custom_host_error" xml:space="preserve">
+    <value>Use a full .exe path and end the arguments with {shell} {args}.</value>
+    <comment>Keep the literal placeholders {shell} and {args} unchanged.</comment>
+  </data>
+  <data name="custom_name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="custom_name_error" xml:space="preserve">
+    <value>Enter a name without commas or leading or trailing spaces.</value>
+  </data>
+  <data name="custom_duplicate" xml:space="preserve">
+    <value>Choose a different name for each entry.</value>
   </data>
   <data name="run_plugin_cmd_wait_message" xml:space="preserve">
     <value>Press Enter to continue</value>
     <comment>"Enter" means the Enter key on the keyboard.</comment>
   </data>
   <data name="shell_command_execution_description" xml:space="preserve">
-    <value>Choose a shell. Options labeled Terminal override your default terminal app.</value>
+    <value>Shell for commands</value>
   </data>
   <data name="shell_command_name" xml:space="preserve">
     <value>Run commands</value>

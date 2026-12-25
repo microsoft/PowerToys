@@ -142,6 +142,42 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Show “Run as administrator” in “Run with…”.
+        /// </summary>
+        public static string show_admin_in_run_with {
+            get {
+                return ResourceManager.GetString("show_admin_in_run_with", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Show “Run as different user” in “Run with…”.
+        /// </summary>
+        public static string show_different_user_in_run_with {
+            get {
+                return ResourceManager.GetString("show_different_user_in_run_with", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (as admin).
+        /// </summary>
+        public static string shell_choice_as_admin {
+            get {
+                return ResourceManager.GetString("shell_choice_as_admin", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (as different user).
+        /// </summary>
+        public static string shell_choice_as_user {
+            get {
+                return ResourceManager.GetString("shell_choice_as_user", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Run with….
         /// </summary>
         public static string run_with {
@@ -277,32 +313,401 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Terminal · Command Prompt.
+        ///   Looks up a localized string similar to Choose a different name for each entry.
         /// </summary>
-        public static string run_command_in_windows_terminal_cmd {
+        public static string custom_duplicate {
             get {
-                return ResourceManager.GetString("run_command_in_windows_terminal_cmd", resourceCulture);
+                return ResourceManager.GetString("custom_duplicate", resourceCulture);
             }
         }
-        
+
         /// <summary>
-        ///   Looks up a localized string similar to Terminal · Windows PowerShell.
+        ///   Looks up a localized string similar to Use a full .exe path and end the arguments with {shell} {args}.
         /// </summary>
-        public static string run_command_in_windows_terminal_powershell {
+        public static string custom_host_error {
             get {
-                return ResourceManager.GetString("run_command_in_windows_terminal_powershell", resourceCulture);
+                return ResourceManager.GetString("custom_host_error", resourceCulture);
             }
         }
-        
+
         /// <summary>
-        ///   Looks up a localized string similar to Terminal · PowerShell 7.
+        ///   Looks up a localized string similar to "C:\Tools\My Terminal.exe" -e {shell} {args}.
         /// </summary>
-        public static string run_command_in_windows_terminal_powershell_seven {
+        public static string custom_host_placeholder {
             get {
-                return ResourceManager.GetString("run_command_in_windows_terminal_powershell_seven", resourceCulture);
+                return ResourceManager.GetString("custom_host_placeholder", resourceCulture);
             }
         }
-        
+
+        /// <summary>
+        ///   Looks up a localized string similar to Custom terminal hosts.
+        /// </summary>
+        public static string custom_hosts {
+            get {
+                return ResourceManager.GetString("custom_hosts", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a name and a full executable path with arguments ending in {shell} {args}. Quote paths with spaces. Save to add the terminal to the list.
+        /// </summary>
+        public static string custom_hosts_description {
+            get {
+                return ResourceManager.GetString("custom_hosts_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Name.
+        /// </summary>
+        public static string custom_name {
+            get {
+                return ResourceManager.GetString("custom_name", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a name without commas or leading or trailing spaces.
+        /// </summary>
+        public static string custom_name_error {
+            get {
+                return ResourceManager.GetString("custom_name_error", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Use a full .exe path and end the arguments with {command}.
+        /// </summary>
+        public static string custom_shell_error {
+            get {
+                return ResourceManager.GetString("custom_shell_error", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to "C:\Tools\My Shell.exe" -c {command}.
+        /// </summary>
+        public static string custom_shell_placeholder {
+            get {
+                return ResourceManager.GetString("custom_shell_placeholder", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Custom shells.
+        /// </summary>
+        public static string custom_shells {
+            get {
+                return ResourceManager.GetString("custom_shells", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a name and a full executable path with arguments ending in {command}. Quote paths with spaces. Save to add the shell to the list. The template controls whether it stays open.
+        /// </summary>
+        public static string custom_shells_description {
+            get {
+                return ResourceManager.GetString("custom_shells_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Alacritty.
+        /// </summary>
+        public static string host_alacritty {
+            get {
+                return ResourceManager.GetString("host_alacritty", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to System default.
+        /// </summary>
+        public static string host_system {
+            get {
+                return ResourceManager.GetString("host_system", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Windows Console Host (conhost.exe).
+        /// </summary>
+        public static string host_console {
+            get {
+                return ResourceManager.GetString("host_console", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Shell and terminal choices are up to date.
+        /// </summary>
+        public static string discovery_current {
+            get {
+                return ResourceManager.GetString("discovery_current", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Couldn’t check for shells and terminal hosts. Your saved choices are still here.
+        /// </summary>
+        public static string discovery_failed {
+            get {
+                return ResourceManager.GetString("discovery_failed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Some shells or terminal hosts couldn’t be detected. Save or reopen Run settings to see the choices found so far.
+        /// </summary>
+        public static string discovery_partial {
+            get {
+                return ResourceManager.GetString("discovery_partial", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Discovery finished. Save or reopen Run settings to refresh the choices.
+        /// </summary>
+        public static string discovery_ready {
+            get {
+                return ResourceManager.GetString("discovery_ready", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Retry.
+        /// </summary>
+        public static string discovery_retry {
+            get {
+                return ResourceManager.GetString("discovery_retry", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Looking for shells and terminal hosts… Some saved choices may be temporarily unavailable.
+        /// </summary>
+        public static string discovery_searching {
+            get {
+                return ResourceManager.GetString("discovery_searching", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Discovery timed out. You can still use the available shells and terminal hosts.
+        /// </summary>
+        public static string discovery_timeout {
+            get {
+                return ResourceManager.GetString("discovery_timeout", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Alacritty (app execution alias).
+        /// </summary>
+        public static string host_alacritty_alias {
+            get {
+                return ResourceManager.GetString("host_alacritty_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal (standalone).
+        /// </summary>
+        public static string host_terminal_standalone {
+            get {
+                return ResourceManager.GetString("host_terminal_standalone", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to WezTerm (app execution alias).
+        /// </summary>
+        public static string host_wezterm_alias {
+            get {
+                return ResourceManager.GetString("host_wezterm_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal (wt.exe alias).
+        /// </summary>
+        public static string host_terminal_alias {
+            get {
+                return ResourceManager.GetString("host_terminal_alias", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal.
+        /// </summary>
+        public static string host_terminal {
+            get {
+                return ResourceManager.GetString("host_terminal", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Unavailable terminal.
+        /// </summary>
+        public static string host_unavailable {
+            get {
+                return ResourceManager.GetString("host_unavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal Preview.
+        /// </summary>
+        public static string host_terminal_preview {
+            get {
+                return ResourceManager.GetString("host_terminal_preview", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal Canary.
+        /// </summary>
+        public static string host_terminal_canary {
+            get {
+                return ResourceManager.GetString("host_terminal_canary", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Intelligent Terminal.
+        /// </summary>
+        public static string host_intelligent_terminal {
+            get {
+                return ResourceManager.GetString("host_intelligent_terminal", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Add a custom launch template to use {0}.
+        /// </summary>
+        public static string terminal_template_hint {
+            get {
+                return ResourceManager.GetString("terminal_template_hint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to WezTerm.
+        /// </summary>
+        public static string host_wezterm {
+            get {
+                return ResourceManager.GetString("host_wezterm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Run in {0}.
+        /// </summary>
+        public static string run_in_named_shell {
+            get {
+                return ResourceManager.GetString("run_in_named_shell", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Command Prompt.
+        /// </summary>
+        public static string shell_command_prompt {
+            get {
+                return ResourceManager.GetString("shell_command_prompt", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Git Bash.
+        /// </summary>
+        public static string shell_git_bash {
+            get {
+                return ResourceManager.GetString("shell_git_bash", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The selected shell or terminal is unavailable. Check Run settings.
+        /// </summary>
+        public static string shell_launch_unavailable {
+            get {
+                return ResourceManager.GetString("shell_launch_unavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Nushell.
+        /// </summary>
+        public static string shell_nushell {
+            get {
+                return ResourceManager.GetString("shell_nushell", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to PowerShell 7.
+        /// </summary>
+        public static string shell_powershell_seven {
+            get {
+                return ResourceManager.GetString("shell_powershell_seven", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Unavailable shell.
+        /// </summary>
+        public static string shell_unavailable {
+            get {
+                return ResourceManager.GetString("shell_unavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Windows PowerShell.
+        /// </summary>
+        public static string shell_windows_powershell {
+            get {
+                return ResourceManager.GetString("shell_windows_powershell", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to WSL (default distribution).
+        /// </summary>
+        public static string shell_wsl {
+            get {
+                return ResourceManager.GetString("shell_wsl", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal host.
+        /// </summary>
+        public static string terminal_host {
+            get {
+                return ResourceManager.GetString("terminal_host", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Terminal host for the selected shell and Run with….
+        /// </summary>
+        public static string terminal_host_description {
+            get {
+                return ResourceManager.GetString("terminal_host_description", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (unavailable).
+        /// </summary>
+        public static string unavailable_choice {
+            get {
+                return ResourceManager.GetString("unavailable_choice", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Press Enter to continue.
         /// </summary>
@@ -340,7 +745,7 @@ namespace Microsoft.CmdPal.Ext.Shell.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Choose a shell. Options labeled Terminal override your default terminal app.
+        ///   Looks up a localized string similar to Shell for commands.
         /// </summary>
         public static string shell_command_execution_description {
             get {

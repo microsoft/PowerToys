@@ -456,7 +456,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
             visibleCommand = items[0];
             visibleHistory = Assert.IsInstanceOfType<RunCommandLineItem>(items[1]);
             Assert.AreEqual(historyItem, visibleHistory.Title);
-            page.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
+            page.UpdateSettings(new RunSettings(new RunShell(ExecutionShell.PowerShellSeven, "pwsh.exe"), true, false));
             if (supersede)
             {
                 // A later folder search is queued behind the first one on the same worker.
@@ -647,7 +647,7 @@ public class RunSearchCancellationTests : CommandPaletteUnitTestBase
         await Task.WhenAll(firstUpdate, timeout).WaitAsync(wait);
         AssertRunCommand(page, query);
         var visibleHistory = Assert.IsInstanceOfType<RunCommandLineItem>(page.GetItems()[1]);
-        page.UpdateSettings(new RunSettings(ExecutionShell.PowerShellSeven, true, false));
+        page.UpdateSettings(new RunSettings(new RunShell(ExecutionShell.PowerShellSeven, "pwsh.exe"), true, false));
         Assert.AreEqual(historyItem, visibleHistory.Title);
         Assert.AreEqual(0, listings);
 

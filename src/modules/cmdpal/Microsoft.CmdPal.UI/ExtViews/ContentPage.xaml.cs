@@ -51,14 +51,21 @@ public sealed partial class ContentPage : Page, IPageInteractionTarget
         base.OnNavigatedFrom(e);
 
         var viewModel = ViewModel;
-        Bindings.StopTracking();
-        ViewModel = null;
-        CleanupHelper.ClearItemsSources(this);
+        DetachViewModel();
 
         if (e.NavigationMode != NavigationMode.New)
         {
             _ = viewModel?.CleanupAsync();
         }
+    }
+
+    // Embedded settings pages do not receive OnNavigatedFrom. Their owner must also
+    // detach the repeater on the UI thread before background cleanup clears its collection.
+    internal void DetachViewModel()
+    {
+        Bindings.StopTracking();
+        ViewModel = null;
+        CleanupHelper.ClearItemsSources(this);
     }
 
     public void NavigatePrevious()

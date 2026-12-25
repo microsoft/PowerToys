@@ -24,6 +24,8 @@ public sealed partial class ExtensionPage : Page, IDisposable
 
     public void Dispose()
     {
+        Bindings.StopTracking();
+        SettingsContent?.DetachViewModel();
         ViewModel?.Dispose();
         FallbackRankerDialog?.Dispose();
     }

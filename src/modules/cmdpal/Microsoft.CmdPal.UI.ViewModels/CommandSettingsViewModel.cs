@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CmdPal.Common;
+using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
@@ -20,6 +21,16 @@ public partial class CommandSettingsViewModel(ICommandSettings? _unsafeSettings,
     public bool HasSettings =>
         _model.Unsafe is not null && // We have a settings model AND
         (!Initialized || SettingsPage is not null); // we weren't initialized, OR we were, and we do have a settings page
+
+    internal CommandSettingsViewModel? CreateForVisit()
+    {
+        if (!provider.IsExtension && _model.Unsafe is IDynamicCommandSettings { RefreshOnOpen: true } dynamicSettings)
+        {
+            return new CommandSettingsViewModel(dynamicSettings, provider, mainThread);
+        }
+
+        return null;
+    }
 
     private void UnsafeInitializeProperties()
     {

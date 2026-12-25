@@ -6,10 +6,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Ext.Shell;
-using Microsoft.CmdPal.Ext.Shell.Helpers;
 using Microsoft.CmdPal.Ext.Shell.Properties;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -90,10 +88,10 @@ internal sealed partial class RunCommandLineItem : FileItem
 
     private RunCommand CreatePrimaryCommand(RunSettings settings)
     {
-        var shell = IsStandaloneFolderOrUri ? ExecutionShell.RunCommand : settings.Primary;
+        var shell = IsStandaloneFolderOrUri ? null : settings.Primary;
         return new RunCommand(this, shell, ShellRunAsType.None)
         {
-            RecheckTarget = shell != ExecutionShell.RunCommand && (_parsed is null || IsDirectory is null),
+            RecheckTarget = shell is not null && (_parsed is null || IsDirectory is null),
         };
     }
 
@@ -103,7 +101,7 @@ internal sealed partial class RunCommandLineItem : FileItem
         return
         [
             new CommandContextItem(CreateCommand(IsStandaloneFolderOrUri ? settings.Shell : settings.Secondary, ShellRunAsType.None)),
-            CreateRunWithMenu(),
+            CreateRunWithMenu(settings),
             .. RunExeItem.BuildContextMenu(
                 FullPath,
                 CreateCommand(settings.Primary, ShellRunAsType.Administrator),
@@ -112,24 +110,44 @@ internal sealed partial class RunCommandLineItem : FileItem
         ];
     }
 
-    private CommandContextItem CreateRunWithMenu()
+    private CommandContextItem CreateRunWithMenu(RunSettings settings)
     {
-        // CmdPal shows the parent command as the first entry inside its submenu.
-        var choices = RunSettings.Choices;
+        // CmdPal presents the parent command as the first shell in the submenu.
+        var choices = settings.Choices;
+        var items = new List<IContextItem>();
+        for (var i = 0; i < choices.Count; i++)
+        {
+            var shell = choices[i];
+            if (i > 0)
+            {
+                items.Add(new CommandContextItem(CreateChoice(shell)));
+            }
+
+            if (settings.ShowAdminInRunWith)
+            {
+                items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.Administrator)));
+            }
+
+            if (settings.ShowDifferentUserInRunWith)
+            {
+                items.Add(new CommandContextItem(CreateChoice(shell, ShellRunAsType.OtherUser)));
+            }
+        }
+
         return new CommandContextItem(CreateChoice(choices[0]))
         {
             Title = Resources.run_with,
             Icon = Icons.ShellIcon,
-            MoreCommands = choices.Skip(1).Select(choice => new CommandContextItem(CreateChoice(choice))).ToArray(),
+            MoreCommands = items.ToArray(),
         };
 
-        RunCommand CreateChoice((ExecutionShell Shell, string Title) choice)
+        RunCommand CreateChoice(RunShell shell, ShellRunAsType runAs = ShellRunAsType.None)
         {
-            return new RunCommand(this, choice.Shell, ShellRunAsType.None) { Name = choice.Title };
+            return new RunCommand(this, shell, runAs, isShellChoice: true);
         }
     }
 
-    private ICommand CreateCommand(ExecutionShell shell, ShellRunAsType runAs)
+    private ICommand CreateCommand(RunShell? shell, ShellRunAsType runAs)
     {
         return new RunCommand(this, shell, runAs);
     }
@@ -153,16 +171,16 @@ internal sealed partial class RunCommandLineItem : FileItem
         }
     }
 
-    private ICommandResult Execute(ExecutionShell shell, ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
+    private ICommandResult Execute(RunShell? shell, ShellRunAsType runAs, ParseCommandlineResult? resolvedTarget = null)
     {
         // A different account might not have access to the caller's profile.
-        var workingDirectory = shell == ExecutionShell.RunCommand && runAs == ShellRunAsType.OtherUser
+        var workingDirectory = shell is null && runAs == ShellRunAsType.OtherUser
             ? string.Empty
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         var success = false;
         var showError = false;
-        if (shell == ExecutionShell.RunCommand && _source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
+        if (shell is null && _source == RunCommandSource.RunPage && runAs != ShellRunAsType.OtherUser)
         {
             // Windows owns the Run dialog's error UI, including a canceled elevation prompt.
             success = _historyService.RunCommand(_commandLine, workingDirectory, runAs == ShellRunAsType.Administrator, 0) == 0;
@@ -170,7 +188,7 @@ internal sealed partial class RunCommandLineItem : FileItem
         else
         {
             ProcessStartInfo startInfo;
-            if (shell == ExecutionShell.RunCommand)
+            if (shell is null)
             {
                 if ((resolvedTarget ?? ResolveTarget()) is not { } target)
                 {
@@ -183,8 +201,21 @@ internal sealed partial class RunCommandLineItem : FileItem
             else
             {
                 // A shell needs the original text to interpret built-ins, aliases and quoting.
-                var (file, arguments) = GetLaunchArguments(shell, _commandLine, _settings.LeaveShellOpen);
-                startInfo = new ProcessStartInfo(file, arguments);
+                var settings = _settings;
+                var host = settings.Host;
+                if (host.Kind == TerminalHost.System && runAs == ShellRunAsType.None && settings.ResolveSystemHost is { } resolve)
+                {
+                    host = resolve();
+                }
+
+                var launch = RunShellLauncher.CreateStartInfo(shell, host, _commandLine, settings.LeaveShellOpen);
+                if (launch is null)
+                {
+                    _telemetryService?.LogRunCommand(_source, runAs, false);
+                    return CommandResult.ShowToast(Resources.shell_launch_unavailable);
+                }
+
+                startInfo = launch;
             }
 
             startInfo.WorkingDirectory = workingDirectory;
@@ -216,71 +247,53 @@ internal sealed partial class RunCommandLineItem : FileItem
         return showError ? CommandResult.ShowToast(Resources.cmd_command_failed) : CommandResult.Dismiss();
     }
 
-    private static (string File, string Arguments) GetLaunchArguments(ExecutionShell shell, string commandLine, bool keepOpen)
-    {
-        var useTerminal = shell is ExecutionShell.WindowsTerminalCmd or ExecutionShell.WindowsTerminalPowerShell or ExecutionShell.WindowsTerminalPowerShellSeven;
-        if (shell is ExecutionShell.Cmd or ExecutionShell.WindowsTerminalCmd)
-        {
-            // /s strips the outer quotes and leaves quotes inside the command intact.
-            var switches = keepOpen ? "/s /k" : "/s /c";
-            if (useTerminal)
-            {
-                // Terminal splits commands on unescaped semicolons and re-quotes arguments with spaces.
-                var argument = ShellArgumentBuilder.BuildArguments(commandLine.Replace(";", @"\;", StringComparison.Ordinal));
-                return ("wt.exe", $"cmd.exe {switches} {argument}");
-            }
-
-            return ("cmd.exe", $"{switches} \"{commandLine}\"");
-        }
-
-        var executable = shell is ExecutionShell.PowerShellSeven or ExecutionShell.WindowsTerminalPowerShellSeven ? "pwsh.exe" : "powershell.exe";
-        var noExit = keepOpen ? "-NoExit " : string.Empty;
-        if (useTerminal)
-        {
-            // Pass the script as one argument so Terminal cannot reinterpret its quotes or semicolons.
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(commandLine));
-            return ("wt.exe", $"{executable} {noExit}-EncodedCommand {encoded}");
-        }
-
-        return (executable, $"{noExit}-Command {ShellArgumentBuilder.BuildArguments(commandLine)}");
-    }
-
     private sealed partial class RunCommand : InvokableCommand
     {
         private static readonly CompositeFormat AsAdminFormat = CompositeFormat.Parse(Resources.run_in_shell_as_admin);
         private static readonly CompositeFormat AsUserFormat = CompositeFormat.Parse(Resources.run_in_shell_as_user);
 
+        private static readonly CompositeFormat ShellAsAdminFormat = CompositeFormat.Parse(Resources.shell_choice_as_admin);
+        private static readonly CompositeFormat ShellAsUserFormat = CompositeFormat.Parse(Resources.shell_choice_as_user);
+
         private readonly RunCommandLineItem _item;
-        private readonly ExecutionShell _shell;
+        private readonly RunShell? _shell;
         private readonly ShellRunAsType _runAs;
 
-        internal RunCommand(RunCommandLineItem item, ExecutionShell shell, ShellRunAsType runAs)
+        internal RunCommand(RunCommandLineItem item, RunShell? shell, ShellRunAsType runAs, bool isShellChoice = false)
         {
             _item = item;
             _shell = shell;
             _runAs = runAs;
 
-            var action = shell switch
+            Icon = runAs switch
             {
-                ExecutionShell.Cmd or ExecutionShell.WindowsTerminalCmd => Resources.run_command_in_command_prompt,
-                ExecutionShell.Powershell or ExecutionShell.WindowsTerminalPowerShell => Resources.run_command_in_powershell,
-                ExecutionShell.PowerShellSeven or ExecutionShell.WindowsTerminalPowerShellSeven => Resources.run_command_in_powershell_seven,
-                _ => Resources.run_directly,
+                ShellRunAsType.Administrator or ShellRunAsType.OtherUser when isShellChoice && shell is not null => ShellIconWithBadge.For(shell, runAs),
+                ShellRunAsType.Administrator => Icons.AdminIcon,
+                ShellRunAsType.OtherUser => Icons.UserIcon,
+                _ => shell is null ? Icons.RunV2Icon : Icons.ForShell(shell),
             };
+
+            if (isShellChoice && shell is not null)
+            {
+                Name = runAs switch
+                {
+                    ShellRunAsType.Administrator => string.Format(CultureInfo.CurrentCulture, ShellAsAdminFormat, shell.Name),
+                    ShellRunAsType.OtherUser => string.Format(CultureInfo.CurrentCulture, ShellAsUserFormat, shell.Name),
+                    _ => shell.Name,
+                };
+
+                return;
+            }
+
+            var action = shell?.ActionName ?? Resources.run_directly;
 
             Name = runAs switch
             {
-                ShellRunAsType.Administrator when shell == ExecutionShell.RunCommand => Resources.cmd_run_as_administrator,
-                ShellRunAsType.OtherUser when shell == ExecutionShell.RunCommand => Resources.cmd_run_as_user,
+                ShellRunAsType.Administrator when shell is null => Resources.cmd_run_as_administrator,
+                ShellRunAsType.OtherUser when shell is null => Resources.cmd_run_as_user,
                 ShellRunAsType.Administrator => string.Format(CultureInfo.CurrentCulture, AsAdminFormat, action),
                 ShellRunAsType.OtherUser => string.Format(CultureInfo.CurrentCulture, AsUserFormat, action),
                 _ => action,
-            };
-            Icon = runAs switch
-            {
-                ShellRunAsType.Administrator => Icons.AdminIcon,
-                ShellRunAsType.OtherUser => Icons.UserIcon,
-                _ => shell == ExecutionShell.RunCommand ? Icons.RunV2Icon : Icons.ShellIcon,
             };
         }
 
@@ -292,7 +305,7 @@ internal sealed partial class RunCommandLineItem : FileItem
             if (RecheckTarget && _item.ResolveTarget() is { Success: true } target &&
                 string.IsNullOrEmpty(target.Arguments) && (target.IsUri || Directory.Exists(target.FilePath)))
             {
-                return _item.Execute(ExecutionShell.RunCommand, _runAs, target);
+                return _item.Execute(null, _runAs, target);
             }
 
             return _item.Execute(_shell, _runAs);
