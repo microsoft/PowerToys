@@ -42,6 +42,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Hosts File Editor | [hosts-file-editor.md](modules/hosts-file-editor.md) | Owned entries and conflict-aware file restoration |
 | Image Resizer | [image-resizer.md](modules/image-resizer.md) | Explorer selection, options and output files |
 | Keyboard Manager | [keyboard-manager.md](modules/keyboard-manager.md) | Editors, input fixtures and dual-store restoration |
+| Light Switch | [light-switch.md](modules/light-switch.md) | Schedule modes, timeline, location dialog, physical/Quick Access/CLI theme toggles and theme registry restoration |
 | New+ | [new-plus.md](modules/new-plus.md) | Menu registration, templates and creation |
 | Peek | [peek.md](modules/peek.md) | Explorer activation and preview surfaces |
 | Power Display | [power-display.md](modules/power-display.md) | Monitor identity, independent hardware readings and profiles |

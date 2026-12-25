@@ -12,9 +12,11 @@
   registry values (`SystemUsesLightTheme`, `AppsUseLightTheme`, and `ColorPrevalence` under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, including absence and value kind),
   PowerDisplay enablement if touched, Settings window navigation/placement, foreground, and pointer.
-  Use the shared [session safety](../guides/session-safety.md) and
-  [paired snapshots](../guides/helper-workflow.md). Never overwrite user settings with a seeded
-  UI-test configuration or kill PowerToys processes as routine cleanup.
+  Use the shared [session safety](../guides/session-safety.md),
+  [paired snapshots](../guides/helper-workflow.md), and the
+  [Light Switch module profile](../modules/light-switch.md) for interaction and restoration details.
+  Never overwrite user settings with a seeded UI-test configuration or kill PowerToys processes as
+  routine cleanup.
 - Light Switch broadcasts synchronous Windows theme notifications (`WM_SETTINGCHANGE`, `WM_THEMECHANGED`,
   and `WM_DWMCOLORIZATIONCOLORCHANGED` when setting System to light); allow sufficient observation time
   for theme writes and debounced (~3 s) settings reload without re-sending inputs.
