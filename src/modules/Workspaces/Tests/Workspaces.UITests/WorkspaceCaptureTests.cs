@@ -19,7 +19,17 @@ namespace Microsoft.Workspaces.UITests
             var firstTitle = State.Prefix + "-normal";
             var minimizedTitle = State.Prefix + "-minimized";
             var first = State.Fixture.OpenUnpackaged(firstTitle, TestContext);
-            var firstBounds = NormalizedOuterBounds(new IntPtr(first.WindowHandle));
+            var firstHandle = new IntPtr(first.WindowHandle);
+            var initialFirstBounds = WindowHelper.GetWindowBounds(firstHandle);
+            WindowHelper.MoveWindow(firstHandle, initialFirstBounds.Left + 140, initialFirstBounds.Top + 90);
+            Assert.IsTrue(
+                WaitHelper.WaitForStable(
+                    () => WindowHelper.GetWindowBounds(firstHandle),
+                    bounds => Math.Abs(bounds.Left - initialFirstBounds.Left) >= 100 && Math.Abs(bounds.Top - initialFirstBounds.Top) >= 60,
+                    10_000,
+                    requiredConsecutiveMatches: 2).Succeeded,
+                "The restored fixture did not move away from its default startup bounds before capture.");
+            var firstBounds = NormalizedOuterBounds(firstHandle);
             var minimized = State.Fixture.OpenUnpackaged(minimizedTitle, TestContext);
             WindowHelper.MinimizeWindow(new IntPtr(minimized.WindowHandle));
             Assert.IsTrue(

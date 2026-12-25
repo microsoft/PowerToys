@@ -409,8 +409,19 @@ namespace WorkspacesLibUnitTests
 
         TEST_METHOD (LauncherContract_ReadEditorDraftRejectsMissingWrongIdAndMalformedTokens)
         {
-            const auto tempDir = std::filesystem::temp_directory_path() / L"PowerToys-LauncherContractTests";
+            GUID runId{};
+            Assert::IsTrue(SUCCEEDED(CoCreateGuid(&runId)));
+            const auto tempDir = std::filesystem::temp_directory_path() / (L"PowerToys-LauncherContractTests-" + GuidToString(runId));
             std::filesystem::create_directories(tempDir);
+            struct TempDirGuard
+            {
+                std::filesystem::path dir;
+                ~TempDirGuard()
+                {
+                    std::error_code ec;
+                    std::filesystem::remove_all(dir, ec);
+                }
+            } cleanup{ tempDir };
             const auto basePath = (tempDir / L"temp-workspaces.json").wstring();
             const std::wstring token = L"{49330ECB-5917-4DF3-B70A-1F2D7FE4899B}";
             const auto draftFile = basePath + L"." + token;
@@ -433,8 +444,6 @@ namespace WorkspacesLibUnitTests
             Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(L"{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", token, basePath).has_value());
             Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(project.id, L"49330ECB-5917-4DF3-B70A-1F2D7FE4899B", basePath).has_value());
             Assert::IsFalse(WorkspacesLauncherContract::ReadEditorDraft(project.id, L"{not-a-guid}", basePath).has_value());
-
-            std::filesystem::remove_all(tempDir);
         }
 
         TEST_METHOD (LauncherContract_ExitCodeForResultDistinguishesRecaptureFromNormalLaunch)
