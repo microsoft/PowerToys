@@ -774,6 +774,42 @@ namespace PowerRenamePlanningTests
         }
 #endif
 
+        TEST_METHOD (DateAndEnumerationPreviewPreservesExtension)
+        {
+            const struct
+            {
+                PCWSTR search;
+                PCWSTR replacement;
+                PCWSTR first;
+                PCWSTR second;
+            } cases[] = {
+                { L"^.*$", L"$YYYY-$MM-$DD_${}", L"2026-12-15_0.JPG", L"2026-12-16_1.JPG" },
+                { L"^(.*)$", L"$YYYY_$MM_$DD_$1_${start=5}", L"2026_12_15_img1_5.JPG", L"2026_12_16_img2_6.JPG" },
+            };
+            constexpr DWORD flags = UseRegularExpressions | NameOnly | EnumerateItems;
+            constexpr PCWSTR originals[] = { L"img1.JPG", L"img2.JPG" };
+            for (const bool useBoost : { false, true })
+            {
+                for (const auto& testCase : cases)
+                {
+                    auto engine = MakeEngine(useBoost, flags, testCase.search, testCase.replacement);
+                    unsigned long index = 0;
+                    const PCWSTR expected[] = { testCase.first, testCase.second };
+                    for (unsigned long row = 0; row < ARRAYSIZE(expected); ++row)
+                    {
+                        const SYSTEMTIME creationTime{ 2026, 12, 0, static_cast<WORD>(15 + row), 12, 0, 0, 0 };
+                        const std::wstring path = std::wstring(L"C:\\fixtures\\") + originals[row];
+                        CComPtr<IPowerRenameItem> item;
+                        Assert::AreEqual(S_OK, CMockPowerRenameItem::CreateInstance(path.c_str(), originals[row], 0, false, creationTime, &item));
+                        Assert::AreEqual(S_OK, item->PutNewName(L"stale-candidate.JPG"));
+                        Assert::IsTrue(DoRename(engine, index, item), testCase.replacement);
+                        AssertItem(item, flags, expected[row], Status::ShouldRename, true, expected[row]);
+                        Assert::AreEqual(row + 1, index);
+                    }
+                }
+            }
+        }
+
         TEST_METHOD (AdvancedEnumerationPreviewRetainsIndexAcrossNoMatch)
         {
             struct EnumerationPreviewCase

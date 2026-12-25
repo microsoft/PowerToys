@@ -561,6 +561,66 @@ TEST_METHOD (VerifySuppliedTimeTokensResetBetweenItems)
     }
 }
 
+TEST_METHOD (VerifyFileTimeAndEnumerationSlots)
+{
+    CComPtr<IPowerRenameRegEx> renameRegEx;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &renameRegEx));
+    constexpr SYSTEMTIME time{ 2026, 12, 2, 15, 12, 0, 0, 0 };
+    Assert::AreEqual(S_OK, renameRegEx->PutFileTime(time));
+
+    wchar_t month[MAX_PATH]{};
+    Assert::AreEqual(S_OK, GetDatedFileName(month, ARRAYSIZE(month), L"$MMMM", time));
+    const std::wstring monthThenCounter = std::wstring(month) + L"_5";
+    const struct
+    {
+        DWORD flags;
+        PCWSTR search;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { UseRegularExpressions, L"^.*$", L"$YYYY-$MM-$DD_${padding=3}_tail", L"2026-12-15_000_tail" },
+        { UseRegularExpressions, L"^(.*)$", L"${start=10}-$MM-${}${start=5}-$1", L"10-12-05-photo" },
+        { RandomizeItems, L"photo", L"$M${rstringalpha=0}M", L"12M" },
+        { 0, L"photo", L"$MMMM_${start=5}", monthThenCounter.c_str() },
+    };
+    for (const auto& testCase : cases)
+    {
+        Assert::AreEqual(S_OK, renameRegEx->PutFlags(testCase.flags | EnumerateItems));
+        Assert::AreEqual(S_OK, renameRegEx->PutSearchTerm(testCase.search));
+        Assert::AreEqual(S_OK, renameRegEx->PutReplaceTerm(testCase.replacement));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, renameRegEx->Replace(L"photo", &result, index), testCase.replacement);
+        Assert::AreEqual(testCase.expected, static_cast<PCWSTR>(result), testCase.replacement);
+        Assert::AreEqual(1UL, index, testCase.replacement);
+    }
+}
+
+TEST_METHOD (VerifyFileTimeAndMetadataWithRandomizerAndCounter)
+{
+    CComPtr<IPowerRenameRegEx> renameRegEx;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &renameRegEx));
+    Assert::AreEqual(S_OK, renameRegEx->PutFlags(UseRegularExpressions | EnumerateItems | RandomizeItems));
+    Assert::AreEqual(S_OK, renameRegEx->PutSearchTerm(L"^.*$"));
+    Assert::AreEqual(S_OK, renameRegEx->PutReplaceTerm(L"$YYYY-$MM-$DD_$CAMERA_MAKE_${rstringdigit=2}${padding=3}_tail"));
+    Assert::AreEqual(S_OK, renameRegEx->PutFileTime({ 2026, 12, 2, 15, 12, 0, 0, 0 }));
+    Assert::AreEqual(S_OK, renameRegEx->PutMetadataPatterns({ { L"CAMERA_MAKE", L"Canon" } }));
+
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, renameRegEx->Replace(L"photo", &result, index));
+    Assert::IsNotNull(static_cast<PCWSTR>(result));
+    const std::wstring output(static_cast<PCWSTR>(result));
+    const std::wstring prefix(L"2026-12-15_Canon_");
+    const std::wstring suffix(L"000_tail");
+    Assert::AreEqual(prefix.size() + 2 + suffix.size(), output.size());
+    Assert::IsTrue(output.starts_with(prefix));
+    Assert::IsTrue(output.ends_with(suffix));
+    Assert::IsTrue(output[prefix.size()] >= L'0' && output[prefix.size()] <= L'9');
+    Assert::IsTrue(output[prefix.size() + 1] >= L'0' && output[prefix.size() + 1] <= L'9');
+    Assert::AreEqual(1UL, index);
+}
+
 TEST_METHOD (VerifySuppliedMetadataResetAndReactivation)
 {
     const PowerRenameLib::MetadataPatternMap patterns{ { L"CAMERA_MAKE", L"Canon" } };
