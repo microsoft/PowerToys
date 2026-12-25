@@ -198,6 +198,18 @@ namespace ImageResizer.Tests.Cli
         }
 
         [TestMethod]
+        public void Apply_ResetsOutputFormatToKeepOriginal()
+        {
+            var options = new CliOptions();
+            var settings = CreateDefaultSettings();
+            settings.OutputFormat = OutputFormat.Jpeg;
+
+            CliSettingsApplier.Apply(options, settings);
+
+            Assert.AreEqual(OutputFormat.KeepOriginal, settings.OutputFormat);
+        }
+
+        [TestMethod]
         public void Apply_WithJpegQualityLevel_SetsJpegQualityLevel()
         {
             var options = new CliOptions { JpegQualityLevel = 85 };

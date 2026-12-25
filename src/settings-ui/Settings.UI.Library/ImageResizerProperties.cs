@@ -19,6 +19,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ImageresizerShrinkOnly = new BoolProperty(false);
             ImageresizerReplace = new BoolProperty(false);
             ImageresizerIgnoreOrientation = new BoolProperty(true);
+            ImageresizerOutputFormat = new IntProperty(0);
             ImageresizerJpegQualityLevel = new IntProperty(90);
             ImageresizerPngInterlaceOption = new IntProperty();
             ImageresizerTiffCompressOption = new IntProperty();
@@ -57,6 +58,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("imageresizer_ignoreOrientation")]
         public BoolProperty ImageresizerIgnoreOrientation { get; set; }
+
+        [JsonPropertyName("imageresizer_outputFormat")]
+        [CmdConfigureIgnoreAttribute]
+        public IntProperty ImageresizerOutputFormat { get; set; }
 
         [JsonPropertyName("imageresizer_jpegQualityLevel")]
         public IntProperty ImageresizerJpegQualityLevel { get; set; }

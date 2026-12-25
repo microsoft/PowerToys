@@ -396,13 +396,20 @@ namespace ImageResizer.Models
 
         public Task<IEnumerable<ResizeError>> ProcessAsync(Action<int, double> reportProgress, CancellationToken cancellationToken)
         {
-            // NOTE: Settings.Default is captured once before parallel processing.
-            // Any changes to settings on disk during this batch will NOT be reflected until the next batch.
-            // This improves performance and predictability by avoiding repeated mutex acquisition and behaviour change results in a batch.
-            return ProcessAsync(reportProgress, Settings.Default, cancellationToken);
+            // NOTE: Settings.Default and its output format are captured once before parallel processing.
+            // Any changes to settings on disk during this batch will NOT switch the output format mid-batch.
+            var settings = Settings.Default;
+            return ProcessAsync(reportProgress, settings, settings.OutputFormat, cancellationToken);
         }
 
-        public async Task<IEnumerable<ResizeError>> ProcessAsync(Action<int, double> reportProgress, Settings settings, CancellationToken cancellationToken)
+        public Task<IEnumerable<ResizeError>> ProcessAsync(Action<int, double> reportProgress, Settings settings, CancellationToken cancellationToken)
+            => ProcessAsync(reportProgress, settings, settings.OutputFormat, cancellationToken);
+
+        public async Task<IEnumerable<ResizeError>> ProcessAsync(
+            Action<int, double> reportProgress,
+            Settings settings,
+            OutputFormat outputFormat,
+            CancellationToken cancellationToken)
         {
             double total = Files.Count;
             int completed = 0;
@@ -418,7 +425,7 @@ namespace ImageResizer.Models
                 {
                     try
                     {
-                        await ExecuteAsync(file, settings);
+                        await ExecuteAsync(file, settings, outputFormat);
                     }
                     catch (Exception ex)
                     {
@@ -446,10 +453,13 @@ namespace ImageResizer.Models
                 exception.HResult);
         }
 
-        protected virtual async Task ExecuteAsync(string file, Settings settings)
+        protected virtual Task ExecuteAsync(string file, Settings settings)
+            => ExecuteAsync(file, settings, settings.OutputFormat);
+
+        protected virtual async Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat)
         {
             var aiService = _aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
-            await new ResizeOperation(file, DestinationDirectory, settings, aiService).ExecuteAsync();
+            await new ResizeOperation(file, DestinationDirectory, settings, aiService, outputFormat).ExecuteAsync();
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

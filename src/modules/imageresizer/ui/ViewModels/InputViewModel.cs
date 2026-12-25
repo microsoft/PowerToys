@@ -145,8 +145,9 @@ namespace ImageResizer.ViewModels
         [RelayCommand(CanExecute = nameof(CanResize))]
         public void Resize()
         {
+            var outputFormat = Settings.OutputFormat;
             Settings.Save();
-            _mainViewModel.CurrentPage = new ProgressViewModel(_batch, _mainViewModel, _mainView);
+            _mainViewModel.CurrentPage = new ProgressViewModel(_batch, _mainViewModel, _mainView, outputFormat);
         }
 
         [RelayCommand]

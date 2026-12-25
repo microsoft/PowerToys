@@ -15,10 +15,12 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ImageResizer.Properties;
+using ImageResizer.Test;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32.SafeHandles;
 using Moq;
 using Moq.Protected;
+using Windows.Graphics.Imaging;
 
 namespace ImageResizer.Models
 {
@@ -26,6 +28,9 @@ namespace ImageResizer.Models
     public class ResizeBatchTests
     {
         private static readonly string EOL = Environment.NewLine;
+        private static readonly OutputFormat[] ExpectedCapturedFormats = new[] { OutputFormat.Jpeg, OutputFormat.Jpeg };
+        private static readonly string[] ExpectedCapturedOutputFiles = new[] { "first (Test).jpg", "second (Test).jpg" };
+        private static readonly string[] ExpectedCollidingBatchOutputFiles = new[] { "photo (Test) (1).jpg", "photo (Test) (2).jpg", "photo (Test).jpg" };
 
         [TestMethod]
         public void FromCommandLineWorks()
@@ -315,18 +320,130 @@ namespace ImageResizer.Models
             StringAssert.Contains(result, "0x88982F60");
         }
 
+        [TestMethod]
+        public async Task ProcessCapturesOutputFormatWhenBatchStarts()
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var sourceDir = Path.GetDirectoryName(typeof(ResizeBatchTests).Assembly.Location);
+            var first = Path.Combine(sourceDirectory, "first.png");
+            var second = Path.Combine(sourceDirectory, "second.png");
+            File.Copy(Path.Combine(sourceDir, "Test.png"), first);
+            File.Copy(Path.Combine(sourceDir, "Test.png"), second);
+
+            var settings = CreateImageSettings(OutputFormat.Jpeg);
+            var observedFormats = new ConcurrentBag<OutputFormat>();
+            var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var settingsMutated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var invocationCount = 0;
+
+            var batch = new InterceptingResizeBatch(async (file, batchSettings, outputFormat, executeBase) =>
+            {
+                if (Interlocked.Increment(ref invocationCount) == 1)
+                {
+                    firstStarted.SetResult();
+                    await settingsMutated.Task;
+                }
+                else
+                {
+                    await firstStarted.Task;
+                    batchSettings.OutputFormat = OutputFormat.Png;
+                    settingsMutated.SetResult();
+                }
+
+                observedFormats.Add(outputFormat);
+                await executeBase(file, batchSettings, outputFormat);
+            })
+            {
+                DestinationDirectory = outputDirectory,
+            };
+            batch.Files.Add(first);
+            batch.Files.Add(second);
+
+            var errors = (await batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None)).ToList();
+
+            Assert.AreEqual(0, errors.Count);
+            CollectionAssert.AreEqual(ExpectedCapturedFormats, observedFormats.ToArray());
+            var outputFiles = outputDirectory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            CollectionAssert.AreEqual(ExpectedCapturedOutputFiles, outputFiles);
+        }
+
+        [TestMethod]
+        public async Task ProcessHandlesOutputNameCollisionsWhenConvertingDifferentFormats()
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var sourceDir = Path.GetDirectoryName(typeof(ResizeBatchTests).Assembly.Location);
+            var pngFile = Path.Combine(sourceDirectory, "photo.png");
+            var gifFile = Path.Combine(sourceDirectory, "photo.gif");
+            var tifFile = Path.Combine(sourceDirectory, "photo.tif");
+            File.Copy(Path.Combine(sourceDir, "Test.png"), pngFile);
+            File.Copy(Path.Combine(sourceDir, "Test.gif"), gifFile);
+            await WriteSolidTiffAsync(tifFile);
+
+            var settings = CreateImageSettings(OutputFormat.Jpeg);
+            var batch = new ResizeBatch { DestinationDirectory = outputDirectory };
+            batch.Files.Add(pngFile);
+            batch.Files.Add(gifFile);
+            batch.Files.Add(tifFile);
+
+            var errors = (await batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None)).ToList();
+
+            Assert.AreEqual(0, errors.Count);
+            var outputFiles = outputDirectory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            CollectionAssert.AreEqual(ExpectedCollidingBatchOutputFiles, outputFiles);
+            foreach (var fileName in outputFiles)
+            {
+                await AssertEx.ImageAsync(
+                    Path.Combine(outputDirectory, fileName),
+                    decoder => Assert.AreEqual(BitmapDecoder.JpegDecoderId, decoder.DecoderInformation.CodecId));
+            }
+        }
+
         private static ResizeBatch CreateBatch(Action<string> executeAction)
         {
             var mock = new Mock<ResizeBatch> { CallBase = true };
             mock.Protected()
-                .Setup<Task>("ExecuteAsync", ItExpr.IsAny<string>(), ItExpr.IsAny<Settings>())
-                .Returns((string file, Settings settings) =>
+                .Setup<Task>("ExecuteAsync", ItExpr.IsAny<string>(), ItExpr.IsAny<Settings>(), ItExpr.IsAny<OutputFormat>())
+                .Returns((string file, Settings settings, OutputFormat outputFormat) =>
                 {
                     executeAction(file);
                     return Task.CompletedTask;
                 });
 
             return mock.Object;
+        }
+
+        private static Settings CreateImageSettings(OutputFormat outputFormat)
+        {
+            var settings = new Settings
+            {
+                SelectedSizeIndex = 0,
+                OutputFormat = outputFormat,
+            };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize
+            {
+                Name = "Test",
+                Width = 96,
+                Height = 96,
+            });
+            return settings;
+        }
+
+        private static async Task WriteSolidTiffAsync(string path)
+        {
+            using var stream = File.Create(path);
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.TiffEncoderId, stream.AsRandomAccessStream());
+            var pixels = new byte[32 * 16 * 4];
+            for (var offset = 0; offset < pixels.Length; offset += 4)
+            {
+                pixels[offset + 2] = 255;
+                pixels[offset + 3] = 255;
+            }
+
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, 32, 16, 96, 96, pixels);
+            await encoder.FlushAsync();
         }
 
         private static CliOptions Options(params string[] files)
@@ -422,6 +539,19 @@ namespace ImageResizer.Models
             FileInfoByHandleClass fileInformationClass,
             ref FileCaseSensitiveInfo fileInformation,
             uint bufferSize);
+
+        private sealed class InterceptingResizeBatch : ResizeBatch
+        {
+            private readonly Func<string, Settings, OutputFormat, Func<string, Settings, OutputFormat, Task>, Task> _handler;
+
+            public InterceptingResizeBatch(Func<string, Settings, OutputFormat, Func<string, Settings, OutputFormat, Task>, Task> handler)
+            {
+                _handler = handler;
+            }
+
+            protected override Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat)
+                => _handler(file, settings, outputFormat, (f, s, o) => base.ExecuteAsync(f, s, o));
+        }
 
         private sealed class EmptyMessageException : Exception
         {

@@ -153,6 +153,7 @@ namespace ImageResizer.Cli
                     }
                 },
                 settings,
+                OutputFormat.KeepOriginal,
                 CancellationToken.None);
 
             if (!useLineBasedProgress)
