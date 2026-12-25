@@ -500,18 +500,20 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
             }
         }
 
+        // Each adapter is read on its own, so one that fails doesn't hide the others. One that fails
+        // shows as unavailable rather than keeping an old reading.
         var temperatures = new Dictionary<long, float>(luids.Length);
-        try
+        foreach (var luid in luids)
         {
-            foreach (var luid in luids)
+            try
             {
                 temperatures[luid] = _readTemperature(luid);
             }
-        }
-        catch (Exception ex)
-        {
-            LogFailureOnce(ref _temperatureReadFailureLogged, "Failed while reading GPU temperatures.", ex);
-            return;
+            catch (Exception ex)
+            {
+                LogFailureOnce(ref _temperatureReadFailureLogged, "Failed while reading GPU temperatures.", ex);
+                temperatures[luid] = 0;
+            }
         }
 
         lock (_statsLock)
