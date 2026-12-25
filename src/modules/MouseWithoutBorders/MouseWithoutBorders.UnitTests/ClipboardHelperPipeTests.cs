@@ -85,18 +85,53 @@ public sealed class ClipboardHelperPipeTests
         }
     }
 
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task MatchedAppAndHelperExchangeSyntheticDataThroughNtfsJunction(bool launchServerThroughJunction, bool launchClientThroughJunction)
+    {
+        string fixtureDirectory = Path.Combine(AppContext.BaseDirectory, "ClipboardHelper.PipeTestHost");
+        string junctionRoot = Path.Combine(AppContext.BaseDirectory, $"ClipboardHelperJunction-{Guid.NewGuid():N}");
+        try
+        {
+            await CreateDirectoryJunctionAsync(junctionRoot, fixtureDirectory);
+            var result = await RunPairAsync(
+                "PowerToys.MouseWithoutBorders.exe",
+                "PowerToys.MouseWithoutBordersHelper.exe",
+                serverLaunchDirectory: launchServerThroughJunction ? junctionRoot : fixtureDirectory,
+                clientLaunchDirectory: launchClientThroughJunction ? junctionRoot : fixtureDirectory);
+
+            Assert.AreEqual(0, result.ServerExit, result.ServerOutput);
+            Assert.AreEqual(0, result.ClientExit, result.ClientOutput);
+            StringAssert.Contains(result.ServerOutput, "accepted;calls:1");
+            StringAssert.Contains(result.ClientOutput, "synthetic-handoff");
+        }
+        finally
+        {
+            if (Directory.Exists(junctionRoot))
+            {
+                Directory.Delete(junctionRoot, recursive: false);
+            }
+        }
+    }
+
     private static async Task<(int ServerExit, string ServerOutput, int ClientExit, string ClientOutput)> RunPairAsync(
         string serverName,
         string clientName,
         string? user = null,
         string? session = null,
         bool capture = false,
-        bool startClientBeforeServer = false)
+        bool startClientBeforeServer = false,
+        string? serverLaunchDirectory = null,
+        string? clientLaunchDirectory = null)
     {
         string fixtureDirectory = Path.Combine(AppContext.BaseDirectory, "ClipboardHelper.PipeTestHost");
         string executable = Path.Combine(fixtureDirectory, "ClipboardHelper.PipeTestHost.exe");
         string serverExecutable = Path.Combine(fixtureDirectory, serverName);
         string clientExecutable = Path.Combine(fixtureDirectory, clientName);
+        string serverLaunchExecutable = Path.Combine(serverLaunchDirectory ?? fixtureDirectory, serverName);
+        string clientLaunchExecutable = Path.Combine(clientLaunchDirectory ?? fixtureDirectory, clientName);
         File.Copy(executable, serverExecutable, true);
         File.Copy(executable, clientExecutable, true);
         string pipe = $"PowerToys.ClipboardFixture.{Guid.NewGuid():N}";
@@ -108,19 +143,19 @@ public sealed class ClipboardHelperPipeTests
         {
             if (startClientBeforeServer)
             {
-                client = StartFixture(clientExecutable, "client", pipe);
+                client = StartFixture(clientLaunchExecutable, "client", pipe);
                 Assert.AreEqual("connecting", await client.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
                 await Task.Delay(TimeSpan.FromSeconds(6));
             }
 
             server = StartFixture(
-                serverExecutable,
+                serverLaunchExecutable,
                 capture ? "capture" : "server",
                 pipe,
                 user ?? identity.User!.Value,
                 session ?? currentProcess.SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Assert.AreEqual("ready", await server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
-            client ??= StartFixture(clientExecutable, "client", pipe);
+            client ??= StartFixture(clientLaunchExecutable, "client", pipe);
             var clientOutput = client.StandardOutput.ReadToEndAsync();
             var serverOutput = server.StandardOutput.ReadToEndAsync();
             await Task.WhenAll(server.WaitForExitAsync(), client.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(20));
@@ -135,6 +170,42 @@ public sealed class ClipboardHelperPipeTests
             File.Delete(serverExecutable);
             File.Delete(clientExecutable);
         }
+    }
+
+    private static async Task CreateDirectoryJunctionAsync(string junctionPath, string targetPath)
+    {
+        var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add("/c");
+        startInfo.ArgumentList.Add("mklink");
+        startInfo.ArgumentList.Add("/J");
+        startInfo.ArgumentList.Add(junctionPath);
+        startInfo.ArgumentList.Add(targetPath);
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("cmd.exe did not start.");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(3000);
+            }
+
+            Assert.Fail("mklink /J did not complete within timeout.");
+        }
+
+        Assert.AreEqual(0, process.ExitCode, $"mklink /J failed: {await stdoutTask} {await stderrTask}");
     }
 
     private static Process StartFixture(string executable, params string[] arguments)

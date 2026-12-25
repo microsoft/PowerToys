@@ -241,9 +241,21 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
         private static string ResolveCanonicalPath(string path)
         {
             var fullPath = Path.GetFullPath(path);
-            return NativeMethods.TryGetFinalPathName(fullPath, out var finalPath)
-                ? Path.GetFullPath(finalPath)
-                : fullPath;
+            if (!NativeMethods.TryGetFinalPathName(fullPath, out var finalPath))
+            {
+                return ToNativeAccessiblePath(fullPath);
+            }
+
+            return ToNativeAccessiblePath(Path.GetFullPath(finalPath));
+        }
+
+        private static string ToNativeAccessiblePath(string fullPath)
+        {
+            const int LegacyMaxPath = 260;
+            var strippedPath = NativeMethods.StripExtendedPathPrefix(fullPath);
+            return strippedPath.Length >= LegacyMaxPath
+                ? NativeMethods.ToExtendedLengthPath(strippedPath)
+                : strippedPath;
         }
 
         private static bool HaveEqualOrNestedDirectories(string firstDirectory, string secondDirectory)
@@ -258,7 +270,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
 
         private static string NormalizeDirectoryPath(string directoryPath)
         {
-            return ResolveCanonicalPath(directoryPath)
+            return NativeMethods.StripExtendedPathPrefix(ResolveCanonicalPath(directoryPath))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
@@ -779,7 +791,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                 finalPath = string.Empty;
 
                 using var handle = CreateFile(
-                    path,
+                    ToExtendedLengthPath(path),
                     0,
                     FileShareReadWriteDelete,
                     IntPtr.Zero,
@@ -808,11 +820,31 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
                     }
                 }
 
-                finalPath = StripExtendedPathPrefix(new string(buffer, 0, unchecked((int)length)));
+                finalPath = new string(buffer, 0, unchecked((int)length));
                 return !string.IsNullOrEmpty(finalPath);
             }
 
-            private static string StripExtendedPathPrefix(string path)
+            internal static string ToExtendedLengthPath(string fullPath)
+            {
+                const string ExtendedPrefix = @"\\?\";
+                const string DevicePrefix = @"\\.\";
+                if (fullPath.StartsWith(ExtendedPrefix, StringComparison.Ordinal) ||
+                    fullPath.StartsWith(DevicePrefix, StringComparison.Ordinal))
+                {
+                    return fullPath;
+                }
+
+                if (fullPath.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    return string.Concat(@"\\?\UNC\", fullPath.AsSpan(2));
+                }
+
+                return Path.IsPathFullyQualified(fullPath)
+                    ? string.Concat(ExtendedPrefix, fullPath)
+                    : fullPath;
+            }
+
+            internal static string StripExtendedPathPrefix(string path)
             {
                 const string UncPrefix = @"\\?\UNC\";
                 if (path.StartsWith(UncPrefix, StringComparison.OrdinalIgnoreCase))
