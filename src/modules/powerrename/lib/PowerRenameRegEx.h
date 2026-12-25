@@ -29,7 +29,7 @@ public:
     IFACEMETHODIMP PutReplaceTerm(_In_ PCWSTR replaceTerm, bool forceRenaming);
     IFACEMETHODIMP GetFlags(_Out_ DWORD* flags);
     IFACEMETHODIMP PutFlags(_In_ DWORD flags);
-    IFACEMETHODIMP PutFileTime(_In_ SYSTEMTIME fileTime);
+    IFACEMETHODIMP PutFileTime(_In_ SYSTEMTIME fileTime, _In_ FILETIME utcFileTime);
     IFACEMETHODIMP ResetFileTime();
     IFACEMETHODIMP PutMetadataPatterns(_In_ const PowerRenameLib::MetadataPatternMap& patterns);
     IFACEMETHODIMP ResetMetadata();
@@ -62,6 +62,7 @@ protected:
     std::wstring m_RawReplaceTerm; 
 
     SYSTEMTIME m_fileTime = { 0 };
+    FILETIME m_utcFileTime = { 0 };
     bool m_useFileTime = false;
 
     PowerRenameLib::MetadataPatternMap m_metadataPatterns;

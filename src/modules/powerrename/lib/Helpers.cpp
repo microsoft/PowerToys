@@ -390,7 +390,7 @@ bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataTyp
     return false;
 }
 
-HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SYSTEMTIME fileTime)
+HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SYSTEMTIME fileTime, _In_opt_ const FILETIME* utcFileTime)
 {
     std::locale::global(std::locale(""));
     HRESULT hr = E_INVALIDARG;
@@ -504,12 +504,10 @@ HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SY
         StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMilliseconds / 100);
         res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$f"), replaceTerm);
 
-        // Unix timestamp. fileTime holds local time, so convert it back to UTC first.
-        SYSTEMTIME utcTime;
-        FILETIME utcFileTime;
-        if (TzSpecificLocalTimeToSystemTime(NULL, &fileTime, &utcTime) && SystemTimeToFileTime(&utcTime, &utcFileTime))
+        // Unix timestamp. Uses the original UTC time, because local time is ambiguous when clocks go back.
+        if (utcFileTime)
         {
-            ULARGE_INTEGER ticks = { utcFileTime.dwLowDateTime, utcFileTime.dwHighDateTime };
+            ULARGE_INTEGER ticks = { utcFileTime->dwLowDateTime, utcFileTime->dwHighDateTime };
             const LONGLONG unixMilliseconds = (static_cast<LONGLONG>(ticks.QuadPart) - 116444736000000000LL) / 10000;
 
             StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%lld"), L"$01", unixMilliseconds);

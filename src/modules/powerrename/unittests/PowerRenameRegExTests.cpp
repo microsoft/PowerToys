@@ -182,6 +182,31 @@ TEST_METHOD (VerifyFileAttributesMonthAndDayNames)
     }
 }
 
+TEST_METHOD (VerifyUnixTimestampWhenClocksGoBack)
+{
+    CComPtr<IPowerRenameRegEx> renameRegEx;
+    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(&renameRegEx) == S_OK);
+    Assert::IsTrue(renameRegEx->PutSearchTerm(L"foo") == S_OK);
+    Assert::IsTrue(renameRegEx->PutReplaceTerm(L"$hh-$mm_$TS_$TSMS") == S_OK);
+
+    // In US Eastern time, 1:30 AM on 2024-11-03 occurred twice: at 05:30 UTC and at 06:30 UTC.
+    SYSTEMTIME localTime = { 2024, 11, 0, 3, 1, 30, 0, 0 };
+    SYSTEMTIME utcTimes[] = { { 2024, 11, 0, 3, 5, 30, 0, 0 }, { 2024, 11, 0, 3, 6, 30, 0, 0 } };
+    PCWSTR expected[] = { L"01-30_1730611800_1730611800000", L"01-30_1730615400_1730615400000" };
+
+    for (int i = 0; i < ARRAYSIZE(utcTimes); i++)
+    {
+        FILETIME utcFileTime = { 0 };
+        PWSTR result = nullptr;
+        Assert::IsTrue(SystemTimeToFileTime(&utcTimes[i], &utcFileTime));
+        Assert::IsTrue(renameRegEx->PutFileTime(localTime, utcFileTime) == S_OK);
+        unsigned long index = {};
+        Assert::IsTrue(renameRegEx->Replace(L"foo", &result, index) == S_OK);
+        Assert::AreEqual(expected[i], result);
+        CoTaskMemFree(result);
+    }
+}
+
 TEST_METHOD(VerifyLookbehindFails)
 {
     // Standard Library Regex Engine does not support lookbehind, thus test should fail.

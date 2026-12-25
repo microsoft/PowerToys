@@ -124,11 +124,12 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     SYSTEMTIME fileTime = { 0 };
+    FILETIME utcFileTime = { 0 };
 
     if (useFileTime)
     {
-        winrt::check_hresult(spItem->GetTime(flags, &fileTime));
-        winrt::check_hresult(spRenameRegEx->PutFileTime(fileTime));
+        winrt::check_hresult(spItem->GetTime(flags, &fileTime, &utcFileTime));
+        winrt::check_hresult(spRenameRegEx->PutFileTime(fileTime, utcFileTime));
     }
 
     if (useMetadata)
