@@ -19,6 +19,7 @@ public class TestShortcutActivation : UITestBase
     };
 
     private IDisposable? moduleSettingsSnapshot;
+    private IDisposable? logSettingsSnapshot;
 
     public TestShortcutActivation()
         : base(PowerToysModule.PowerToysSettings, WindowSize.Large, enableModules: new[] { TestHelper.ModuleSettingsKey })
@@ -38,6 +39,13 @@ public class TestShortcutActivation : UITestBase
         moduleSettingsSnapshot = SettingsConfigHelper.PreserveModuleSettings(TestHelper.ModuleSettingsKey);
         if (string.Equals(TestContext.TestName, nameof(TestClearedActivationShortcutPersistsAcrossRunnerRestart), StringComparison.Ordinal))
         {
+            var logSettingsPath = Path.Combine(
+                SettingsConfigHelper.PowerToysSettingsRoot,
+                "log_settings.json");
+            logSettingsSnapshot = SettingsConfigHelper.PreserveFile(logSettingsPath);
+            Directory.CreateDirectory(SettingsConfigHelper.PowerToysSettingsRoot);
+            File.WriteAllText(logSettingsPath, "{\"logLevel\":\"trace\"}");
+
             var settingsPath = Path.Combine(
                 SettingsConfigHelper.PowerToysSettingsRoot,
                 TestHelper.ModuleSettingsKey,
@@ -61,7 +69,7 @@ public class TestShortcutActivation : UITestBase
             try
             {
                 TestHelper.CloseScreenRulerUI(this);
-                if (moduleSettingsSnapshot is not null)
+                if (moduleSettingsSnapshot is not null || logSettingsSnapshot is not null)
                 {
                     foreach (var processName in CleanupProcessNames)
                     {
@@ -71,8 +79,16 @@ public class TestShortcutActivation : UITestBase
             }
             finally
             {
-                moduleSettingsSnapshot?.Dispose();
-                moduleSettingsSnapshot = null;
+                try
+                {
+                    moduleSettingsSnapshot?.Dispose();
+                    moduleSettingsSnapshot = null;
+                }
+                finally
+                {
+                    logSettingsSnapshot?.Dispose();
+                    logSettingsSnapshot = null;
+                }
             }
         }
     }
@@ -128,19 +144,14 @@ public class TestShortcutActivation : UITestBase
     [TestCategory("Activation")]
     public void TestClearedActivationShortcutPersistsAcrossRunnerRestart()
     {
-        var activationKeys = TestHelper.InitializeTest(this, "cleared activation shortcut test");
+        TestHelper.InitializeSettingsPage(this, "cleared activation shortcut test");
 
         try
         {
-            CollectionAssert.AreEquivalent(
-                DefaultActivationKeys,
-                activationKeys,
-                $"Expected default Screen Ruler activation shortcut before clearing, but read: {string.Join(" + ", activationKeys)}");
-
-            // Confirm the default shortcut activates Screen Ruler while enabled before clearing it.
+            // Confirm the default virtual-key chord activates Screen Ruler while enabled before clearing it.
             Assert.IsTrue(
-                TestHelper.SendShortcutUntilVisible(this, activationKeys),
-                $"ScreenRulerUI should appear before clearing the shortcut: {string.Join(" + ", activationKeys)}");
+                TestHelper.SendChordUntilVisible(this, DefaultActivationKeys),
+                $"ScreenRulerUI should appear before clearing the shortcut: {string.Join(" + ", DefaultActivationKeys)}");
             TestHelper.CloseScreenRulerUI(this);
             Assert.IsTrue(
                 TestHelper.WaitForScreenRulerUIToDisappear(this, 3000),
@@ -153,7 +164,7 @@ public class TestShortcutActivation : UITestBase
                 "Clearing the activation shortcut should not disable Screen Ruler.");
 
             // Immediately after clearing, pressing the default chord with Screen Ruler still enabled must not open it.
-            AssertDefaultShortcutDoesNotActivate(activationKeys, "immediately after clearing the shortcut");
+            AssertDefaultShortcutDoesNotActivate(DefaultActivationKeys, "immediately after clearing the shortcut");
 
             // Restart Runner (and Settings) with Screen Ruler still enabled, then verify the cleared binding persists.
             RestartScope();
@@ -169,7 +180,7 @@ public class TestShortcutActivation : UITestBase
 
             // Wait for Runner to finish arming its global keyboard hook before sending the default chord.
             Thread.Sleep(1500);
-            AssertDefaultShortcutDoesNotActivate(activationKeys, "after restarting Runner");
+            AssertDefaultShortcutDoesNotActivate(DefaultActivationKeys, "after restarting Runner");
 
             // Confirm the module itself remained enabled and can still be activated without a hotkey binding.
             Assert.IsTrue(
@@ -193,7 +204,7 @@ public class TestShortcutActivation : UITestBase
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            KeyboardHelper.SendKeys(activationKeys);
+            KeyboardHelper.SendChord(activationKeys);
             Assert.IsFalse(
                 TestHelper.WaitForScreenRulerUI(this, 1500),
                 $"ScreenRulerUI should not open from the default shortcut ({string.Join(" + ", activationKeys)}) while enabled {stage}.");

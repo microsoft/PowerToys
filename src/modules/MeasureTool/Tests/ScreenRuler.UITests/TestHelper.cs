@@ -64,17 +64,23 @@ public static class TestHelper
     /// <summary>Append a verbose, timestamped step to the current test's execution log.</summary>
     private static void Log(string message) => log?.Step(message);
 
-    /// <summary>Navigate to the Screen Ruler settings page, enable the toggle, and read the shortcut.</summary>
-    public static Key[] InitializeTest(UITestBase testBase, string testName)
+    /// <summary>Navigate to the Screen Ruler settings page and enable the toggle without reading localized HelpText.</summary>
+    public static void InitializeSettingsPage(UITestBase testBase, string testName)
     {
         log = new DiagnosticLogger(testBase, testName);
 
-        Log("InitializeTest: navigating to the Screen Ruler settings page");
+        Log("InitializeSettingsPage: navigating to the Screen Ruler settings page");
         LaunchFromSetting(testBase);
 
-        Log("InitializeTest: enabling the Screen Ruler toggle");
+        Log("InitializeSettingsPage: enabling the Screen Ruler toggle");
         var toggleSwitch = SetScreenRulerToggle(testBase, enable: true);
         Assert.IsTrue(toggleSwitch.IsOn, $"Screen Ruler toggle switch should be ON for {testName}");
+    }
+
+    /// <summary>Navigate to the Screen Ruler settings page, enable the toggle, and read the shortcut.</summary>
+    public static Key[] InitializeTest(UITestBase testBase, string testName)
+    {
+        InitializeSettingsPage(testBase, testName);
 
         var activationKeys = ReadActivationShortcut(testBase);
         Assert.IsNotNull(activationKeys, "Should be able to read activation shortcut");
@@ -557,22 +563,32 @@ public static class TestHelper
     /// (skill Recipe 4). An initial settle gives the just-enabled module time to register its
     /// hotkey before the first send. Returns true once a Measure Tool window is visible.
     /// </summary>
-    public static bool SendShortcutUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000)
+    public static bool SendShortcutUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000) =>
+        SendUntilVisible(testBase, () => KeyboardHelper.SendKeys(activationKeys), nameof(SendShortcutUntilVisible), attempts, perAttemptMs);
+
+    /// <summary>
+    /// Send the activation virtual-key chord directly via <see cref="KeyboardHelper.SendChord"/>,
+    /// independent of the active keyboard layout, retrying until the Measure Tool UI appears.
+    /// </summary>
+    public static bool SendChordUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000) =>
+        SendUntilVisible(testBase, () => KeyboardHelper.SendChord(activationKeys), nameof(SendChordUntilVisible), attempts, perAttemptMs);
+
+    private static bool SendUntilVisible(UITestBase testBase, Action sendAction, string callerName, int attempts, int perAttemptMs)
     {
         // Let the runner finish wiring the global hotkey after the module was just toggled on.
         Thread.Sleep(1500);
 
         for (int i = 0; i < attempts; i++)
         {
-            Log($"SendShortcutUntilVisible: attempt {i + 1}/{attempts} — sending the activation chord");
-            KeyboardHelper.SendKeys(activationKeys);
+            Log($"{callerName}: attempt {i + 1}/{attempts} — sending the activation chord");
+            sendAction();
             if (WaitForScreenRulerUI(testBase, perAttemptMs))
             {
-                Log($"SendShortcutUntilVisible: MeasureToolUI process detected on attempt {i + 1}");
+                Log($"{callerName}: MeasureToolUI process detected on attempt {i + 1}");
                 return true;
             }
 
-            Log($"SendShortcutUntilVisible: still not visible after attempt {i + 1}");
+            Log($"{callerName}: still not visible after attempt {i + 1}");
         }
 
         return false;
