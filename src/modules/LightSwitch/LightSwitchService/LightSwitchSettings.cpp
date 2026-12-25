@@ -3,6 +3,7 @@
 #include <common/utils/json.h>
 #include <common/SettingsAPI/settings_helpers.h>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <climits>
 #include <stdexcept>
@@ -19,10 +20,64 @@ namespace
     constexpr int MinutesPerDay = 24 * 60;
     constexpr int DefaultFixedLightTime = 8 * 60;
     constexpr int DefaultFixedDarkTime = 20 * 60;
+    constexpr int UnsetFixedTime = -1;
 
     constexpr bool IsValidScheduleMinutes(int minutes)
     {
         return minutes >= 0 && minutes < MinutesPerDay;
+    }
+
+    bool TryParseCoordinate(const std::wstring& text, double& value)
+    {
+        std::string ascii;
+        ascii.reserve(text.size());
+        for (const wchar_t ch : text)
+        {
+            if (ch > 0x7f)
+            {
+                return false;
+            }
+            ascii.push_back(static_cast<char>(ch));
+        }
+
+        const char* begin = ascii.data();
+        const char* end = begin + ascii.size();
+        while (begin < end && (*begin == ' ' || *begin == '\t'))
+        {
+            ++begin;
+        }
+        while (end > begin && (end[-1] == ' ' || end[-1] == '\t'))
+        {
+            --end;
+        }
+        if (begin == end)
+        {
+            return false;
+        }
+        if (*begin == '+')
+        {
+            ++begin;
+        }
+
+        const auto [ptr, ec] = std::from_chars(begin, end, value);
+        return ec == std::errc{} && ptr == end && std::isfinite(value);
+    }
+
+    bool HasValidCoordinates(const std::wstring& lat, const std::wstring& lon)
+    {
+        double latitude = 0;
+        double longitude = 0;
+        return TryParseCoordinate(lat, latitude) &&
+               TryParseCoordinate(lon, longitude) &&
+               !(latitude == 0 && longitude == 0) &&
+               latitude >= -90 && latitude <= 90 &&
+               longitude >= -180 && longitude <= 180;
+    }
+
+    bool HasSolarCache(const LightSwitchConfig& config)
+    {
+        return config.scheduleMode == ScheduleMode::SunsetToSunrise &&
+               HasValidCoordinates(config.latitude, config.longitude);
     }
 
     std::pair<int, int> ResolveFixedTimes(const LightSwitchConfig& current)
@@ -34,7 +89,7 @@ namespace
             return { *current.fixedLightTime, *current.fixedDarkTime };
         }
 
-        const bool allowLegacyFallback = current.scheduleMode != ScheduleMode::SunsetToSunrise &&
+        const bool allowLegacyFallback = !HasSolarCache(current) &&
                                          !(IsValidScheduleMinutes(current.lightTime) && IsValidScheduleMinutes(current.darkTime) &&
                                            current.lightTime == current.darkTime);
 
@@ -535,6 +590,17 @@ bool TryPatchLightSwitchScheduleMode(const std::wstring& path, ScheduleMode mode
             properties.SetNamedValue(name, property);
         };
 
+        const auto markMissingFixedTimesUnset = [&]() {
+            if (!current.fixedLightTime.has_value() || !IsValidScheduleMinutes(*current.fixedLightTime))
+            {
+                updateTime(L"fixedLightTime", UnsetFixedTime);
+            }
+            if (!current.fixedDarkTime.has_value() || !IsValidScheduleMinutes(*current.fixedDarkTime))
+            {
+                updateTime(L"fixedDarkTime", UnsetFixedTime);
+            }
+        };
+
         if (mode == ScheduleMode::FixedHours)
         {
             const auto [fixedLight, fixedDark] = ResolveFixedTimes(current);
@@ -549,16 +615,52 @@ bool TryPatchLightSwitchScheduleMode(const std::wstring& path, ScheduleMode mode
             {
                 updateTime(L"fixedLightTime", current.lightTime);
             }
+            else if (mode == ScheduleMode::SunsetToSunrise)
+            {
+                updateTime(L"fixedLightTime", UnsetFixedTime);
+            }
+
             if (IsValidScheduleMinutes(current.darkTime))
             {
                 updateTime(L"fixedDarkTime", current.darkTime);
             }
+            else if (mode == ScheduleMode::SunsetToSunrise)
+            {
+                updateTime(L"fixedDarkTime", UnsetFixedTime);
+            }
         }
-        else if (current.scheduleMode == ScheduleMode::SunsetToSunrise || mode == ScheduleMode::SunsetToSunrise)
+        else if (current.scheduleMode == ScheduleMode::SunsetToSunrise)
         {
-            const auto [fixedLight, fixedDark] = ResolveFixedTimes(current);
-            updateTime(L"fixedLightTime", fixedLight);
-            updateTime(L"fixedDarkTime", fixedDark);
+            // Only mark missing manual times unset when a valid location could have
+            // populated lightTime/darkTime with a solar cache; otherwise preserve legacy
+            // manual hours untouched for a later switch back to FixedHours.
+            if (HasSolarCache(current))
+            {
+                markMissingFixedTimesUnset();
+            }
+        }
+        else if (mode == ScheduleMode::SunsetToSunrise)
+        {
+            const bool allowLegacyCapture = !(IsValidScheduleMinutes(current.lightTime) &&
+                                              IsValidScheduleMinutes(current.darkTime) &&
+                                              current.lightTime == current.darkTime);
+            if (!current.fixedLightTime.has_value())
+            {
+                updateTime(L"fixedLightTime", allowLegacyCapture && IsValidScheduleMinutes(current.lightTime) ? current.lightTime : UnsetFixedTime);
+            }
+            else if (!IsValidScheduleMinutes(*current.fixedLightTime))
+            {
+                updateTime(L"fixedLightTime", UnsetFixedTime);
+            }
+
+            if (!current.fixedDarkTime.has_value())
+            {
+                updateTime(L"fixedDarkTime", allowLegacyCapture && IsValidScheduleMinutes(current.darkTime) ? current.darkTime : UnsetFixedTime);
+            }
+            else if (!IsValidScheduleMinutes(*current.fixedDarkTime))
+            {
+                updateTime(L"fixedDarkTime", UnsetFixedTime);
+            }
         }
 
         auto property = properties.GetNamedObject(L"scheduleMode");

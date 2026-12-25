@@ -169,7 +169,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 LightSwitchScheduleHelper.ApplyScheduleModeTransition(properties, previousMode, value);
 
                 if (value == LightSwitchScheduleHelper.SunsetToSunriseMode &&
-                    TryParseValidCoordinates(properties.Latitude.Value, properties.Longitude.Value, out double lat, out double lon))
+                    LightSwitchScheduleHelper.TryParseValidCoordinates(properties.Latitude.Value, properties.Longitude.Value, out double lat, out double lon))
                 {
                     UpdateSunTimes(lat, lon, "n/a", forceSave: true);
                     return;
@@ -180,7 +180,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        private bool HasValidLocation => TryParseValidCoordinates(Latitude, Longitude, out _, out _);
+        private bool HasValidLocation => LightSwitchScheduleHelper.TryParseValidCoordinates(Latitude, Longitude, out _, out _);
 
         public bool ShowLocationWarning => ScheduleMode == "SunsetToSunrise" && !HasValidLocation;
 
@@ -423,30 +423,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     OnPropertyChanged(nameof(SunsetOffsetMax));
                 }
             }
-        }
-
-        private static bool TryParseValidCoordinates(string? latitudeText, string? longitudeText, out double latitude, out double longitude)
-        {
-            latitude = 0;
-            longitude = 0;
-
-            if (!double.TryParse(latitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedLatitude) ||
-                !double.TryParse(longitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedLongitude))
-            {
-                return false;
-            }
-
-            if (!double.IsFinite(parsedLatitude) || !double.IsFinite(parsedLongitude) ||
-                (parsedLatitude == 0 && parsedLongitude == 0) ||
-                parsedLatitude < -90 || parsedLatitude > 90 ||
-                parsedLongitude < -180 || parsedLongitude > 180)
-            {
-                return false;
-            }
-
-            latitude = parsedLatitude;
-            longitude = parsedLongitude;
-            return true;
         }
 
         // === Picker values (TwoWay binding targets for TimePickers) ===
@@ -873,7 +849,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _sunsetTimeSpan = sunSchedule ? TimeSpan.FromMinutes(DarkTime) : null;
 
             _selectedSearchLocation = null;
-            if (TryParseValidCoordinates(Latitude, Longitude, out double savedLat, out double savedLng))
+            if (LightSwitchScheduleHelper.TryParseValidCoordinates(Latitude, Longitude, out double savedLat, out double savedLng))
             {
                 _selectedSearchLocation = SearchLocations.FirstOrDefault(c =>
                     Math.Abs(c.Latitude - savedLat) < 0.0001 &&
@@ -919,10 +895,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
 
             var properties = ModuleSettings.Properties;
+            bool sunSchedule = properties.ScheduleMode.Value == LightSwitchScheduleHelper.SunsetToSunriseMode;
             string latitudeText = latitude.ToString(CultureInfo.InvariantCulture);
             string longitudeText = longitude.ToString(CultureInfo.InvariantCulture);
             int sunriseOffset = properties.SunriseOffset.Value;
             int sunsetOffset = properties.SunsetOffset.Value;
+            int nextLightMinutes = sunSchedule ? lightMinutes : properties.LightTime.Value;
+            int nextDarkMinutes = sunSchedule ? darkMinutes : properties.DarkTime.Value;
 
             if (LightSwitchScheduleHelper.IsValidScheduleMinutes(lightMinutes) &&
                 LightSwitchScheduleHelper.IsValidScheduleMinutes(darkMinutes))
@@ -936,15 +915,18 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
 
             bool changed = properties.Latitude.Value != latitudeText || properties.Longitude.Value != longitudeText ||
-                properties.LightTime.Value != lightMinutes || properties.DarkTime.Value != darkMinutes ||
+                properties.LightTime.Value != nextLightMinutes || properties.DarkTime.Value != nextDarkMinutes ||
                 properties.SunriseOffset.Value != sunriseOffset || properties.SunsetOffset.Value != sunsetOffset;
 
             // Publish all source values before any binding or persistence callback
             // can observe the new location. A partial pair can clamp a valid offset.
+            // Only overwrite active lightTime/darkTime while SunsetToSunrise is selected;
+            // if the CLI switched to FixedHours while the location dialog stayed open,
+            // saving coordinates must leave the active manual times untouched.
             properties.Latitude.Value = latitudeText;
             properties.Longitude.Value = longitudeText;
-            properties.LightTime.Value = lightMinutes;
-            properties.DarkTime.Value = darkMinutes;
+            properties.LightTime.Value = nextLightMinutes;
+            properties.DarkTime.Value = nextDarkMinutes;
             properties.SunriseOffset.Value = sunriseOffset;
             properties.SunsetOffset.Value = sunsetOffset;
             RefreshModuleSettings(calculateSunTimes: false, locationName: city == "n/a" ? null : city);

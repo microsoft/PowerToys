@@ -33,8 +33,7 @@ public class LightSwitchSettingsCommandLineTests
     [DataRow("Off")]
     [DataRow("FollowNightLight")]
     [DataRow("FixedHours")]
-    [DataRow("SunsetToSunrise")]
-    public void SetLightAndDarkTimeKeepsSavedManualTimesInSync(string initialMode)
+    public void SetLightAndDarkTimeOutsideSolarModeKeepsSavedManualTimesInSync(string initialMode)
     {
         var initial = new LightSwitchSettings();
         initial.Properties.ScheduleMode.Value = initialMode;
@@ -69,6 +68,34 @@ public class LightSwitchSettingsCommandLineTests
     }
 
     [TestMethod]
+    public void SolarModeDscCacheReplayDoesNotOverwriteExistingManualSchedule()
+    {
+        var sun = new LightSwitchSettings();
+        sun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        sun.Properties.Latitude.Value = "22.3";
+        sun.Properties.Longitude.Value = "114.2";
+        sun.Properties.LightTime.Value = 367;
+        sun.Properties.DarkTime.Value = 1105;
+        sun.Properties.FixedLightTime = new IntProperty(450);
+        sun.Properties.FixedDarkTime = new IntProperty(1185);
+        Seed(sun);
+
+        // Legacy DSC reapplies active solar times without fixedLightTime/fixedDarkTime.
+        SetSettingCommandLineCommand.Execute("LightSwitch.LightTime", "366", _settingsUtils);
+        SetSettingCommandLineCommand.Execute("LightSwitch.DarkTime", "1106", _settingsUtils);
+        var afterReplay = ReadSaved();
+        Assert.AreEqual(366, afterReplay.Properties.LightTime.Value);
+        Assert.AreEqual(1106, afterReplay.Properties.DarkTime.Value);
+        Assert.AreEqual(450, afterReplay.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(1185, afterReplay.Properties.FixedDarkTime?.Value);
+
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+        var restored = ReadSaved();
+        Assert.AreEqual(450, restored.Properties.LightTime.Value);
+        Assert.AreEqual(1185, restored.Properties.DarkTime.Value);
+    }
+
+    [TestMethod]
     public void SetOutOfRangeActiveTimeClearsStaleManualTimeSoFixedHoursFallsBackToDefault()
     {
         var initial = new LightSwitchSettings();
@@ -92,7 +119,7 @@ public class LightSwitchSettingsCommandLineTests
     }
 
     [TestMethod]
-    public void SetFixedTimesSyncsActiveTimesExceptInSunsetToSunrise()
+    public void SetFixedTimesSyncsActiveTimesOnlyInFixedHours()
     {
         var initial = new LightSwitchSettings();
         initial.Properties.ScheduleMode.Value = "FixedHours";
@@ -108,25 +135,30 @@ public class LightSwitchSettingsCommandLineTests
         Assert.AreEqual(510, fixedSaved.Properties.FixedLightTime?.Value);
         Assert.AreEqual(1230, fixedSaved.Properties.FixedDarkTime?.Value);
 
-        var sun = new LightSwitchSettings();
-        sun.Properties.ScheduleMode.Value = "SunsetToSunrise";
-        sun.Properties.LightTime.Value = 367;
-        sun.Properties.DarkTime.Value = 1105;
-        sun.Properties.FixedLightTime = new IntProperty(450);
-        sun.Properties.FixedDarkTime = new IntProperty(1185);
-        Seed(sun);
+        foreach (string inactiveMode in new[] { "FollowNightLight", "Off", "SunsetToSunrise" })
+        {
+            var other = new LightSwitchSettings();
+            other.Properties.ScheduleMode.Value = inactiveMode;
+            other.Properties.Latitude.Value = "22.3";
+            other.Properties.Longitude.Value = "114.2";
+            other.Properties.LightTime.Value = 367;
+            other.Properties.DarkTime.Value = 1105;
+            other.Properties.FixedLightTime = new IntProperty(450);
+            other.Properties.FixedDarkTime = new IntProperty(1185);
+            Seed(other);
 
-        SetSettingCommandLineCommand.Execute("LightSwitch.FixedLightTime", "520", _settingsUtils);
-        var sunSaved = ReadSaved();
-        Assert.AreEqual(367, sunSaved.Properties.LightTime.Value);
-        Assert.AreEqual(1105, sunSaved.Properties.DarkTime.Value);
-        Assert.AreEqual(520, sunSaved.Properties.FixedLightTime?.Value);
-        Assert.AreEqual(1185, sunSaved.Properties.FixedDarkTime?.Value);
+            SetSettingCommandLineCommand.Execute("LightSwitch.FixedLightTime", "520", _settingsUtils);
+            var saved = ReadSaved();
+            Assert.AreEqual(367, saved.Properties.LightTime.Value, $"Mode {inactiveMode} must leave active lightTime untouched.");
+            Assert.AreEqual(1105, saved.Properties.DarkTime.Value, $"Mode {inactiveMode} must leave active darkTime untouched.");
+            Assert.AreEqual(520, saved.Properties.FixedLightTime?.Value);
+            Assert.AreEqual(1185, saved.Properties.FixedDarkTime?.Value);
 
-        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
-        var restored = ReadSaved();
-        Assert.AreEqual(520, restored.Properties.LightTime.Value);
-        Assert.AreEqual(1185, restored.Properties.DarkTime.Value);
+            SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+            var restored = ReadSaved();
+            Assert.AreEqual(520, restored.Properties.LightTime.Value);
+            Assert.AreEqual(1185, restored.Properties.DarkTime.Value);
+        }
     }
 
     [TestMethod]
@@ -135,6 +167,8 @@ public class LightSwitchSettingsCommandLineTests
         // Legacy FixedHours -> SunsetToSunrise (polar equal cache) -> FixedHours restores manual times.
         var legacyFixed = new LightSwitchSettings();
         legacyFixed.Properties.ScheduleMode.Value = "FixedHours";
+        legacyFixed.Properties.Latitude.Value = "85";
+        legacyFixed.Properties.Longitude.Value = "0";
         legacyFixed.Properties.LightTime.Value = 450;
         legacyFixed.Properties.DarkTime.Value = 1185;
         Seed(legacyFixed);
@@ -155,17 +189,20 @@ public class LightSwitchSettingsCommandLineTests
         Assert.AreEqual(450, restored.Properties.LightTime.Value);
         Assert.AreEqual(1185, restored.Properties.DarkTime.Value);
 
-        // Legacy SunsetToSunrise (no fixed*) -> Off -> FixedHours falls back to defaults instead of solar cache.
+        // Legacy SunsetToSunrise with valid location (no fixed*) -> Off marks fixed* unset (-1)
+        // rather than saving fake 480/1200, then FixedHours falls back to defaults instead of solar cache.
         var legacySun = new LightSwitchSettings();
         legacySun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        legacySun.Properties.Latitude.Value = "22.3";
+        legacySun.Properties.Longitude.Value = "114.2";
         legacySun.Properties.LightTime.Value = 420;
         legacySun.Properties.DarkTime.Value = 420;
         Seed(legacySun);
 
         SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "Off", _settingsUtils);
         var afterOff = ReadSaved();
-        Assert.AreEqual(LightSwitchProperties.DefaultLightTime, afterOff.Properties.FixedLightTime?.Value);
-        Assert.AreEqual(LightSwitchProperties.DefaultDarkTime, afterOff.Properties.FixedDarkTime?.Value);
+        Assert.AreEqual(LightSwitchScheduleHelper.UnsetFixedTime, afterOff.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(LightSwitchScheduleHelper.UnsetFixedTime, afterOff.Properties.FixedDarkTime?.Value);
 
         SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
         var defaulted = ReadSaved();
@@ -176,6 +213,35 @@ public class LightSwitchSettingsCommandLineTests
     [TestMethod]
     [DataRow("LightSwitch.DarkTime", LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
     [DataRow("LightSwitch.LightTime", LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    public void DisablingLegacySolarThenSettingOneBoundaryKeepsExplicitTimeWithoutEqualCollision(
+        string settingName,
+        int explicitMinutes,
+        int expectedLightMinutes,
+        int expectedDarkMinutes)
+    {
+        var legacySun = new LightSwitchSettings();
+        legacySun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        legacySun.Properties.Latitude.Value = "22.3";
+        legacySun.Properties.Longitude.Value = "114.2";
+        legacySun.Properties.LightTime.Value = 367;
+        legacySun.Properties.DarkTime.Value = 1105;
+        Seed(legacySun);
+
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "Off", _settingsUtils);
+        SetSettingCommandLineCommand.Execute(settingName, explicitMinutes.ToString(CultureInfo.InvariantCulture), _settingsUtils);
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+
+        var enabled = ReadSaved();
+        Assert.AreEqual("FixedHours", enabled.Properties.ScheduleMode.Value);
+        Assert.AreEqual(expectedLightMinutes, enabled.Properties.LightTime.Value);
+        Assert.AreEqual(expectedDarkMinutes, enabled.Properties.DarkTime.Value);
+        Assert.AreEqual(expectedLightMinutes, enabled.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(expectedDarkMinutes, enabled.Properties.FixedDarkTime?.Value);
+    }
+
+    [TestMethod]
+    [DataRow("LightSwitch.FixedDarkTime", LightSwitchProperties.DefaultLightTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
+    [DataRow("LightSwitch.FixedLightTime", LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultDarkTime, LightSwitchProperties.DefaultLightTime)]
     public void LegacySolarConfigPreservesExplicitManualBoundaryWhenMissingBoundaryFallbackCollides(
         string settingName,
         int explicitMinutes,
@@ -184,6 +250,8 @@ public class LightSwitchSettingsCommandLineTests
     {
         var legacySun = new LightSwitchSettings();
         legacySun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        legacySun.Properties.Latitude.Value = "22.3";
+        legacySun.Properties.Longitude.Value = "114.2";
         legacySun.Properties.LightTime.Value = 367;
         legacySun.Properties.DarkTime.Value = 1105;
         Seed(legacySun);
@@ -197,6 +265,32 @@ public class LightSwitchSettingsCommandLineTests
         Assert.AreEqual(expectedDarkMinutes, enabled.Properties.DarkTime.Value);
         Assert.AreEqual(expectedLightMinutes, enabled.Properties.FixedLightTime?.Value);
         Assert.AreEqual(expectedDarkMinutes, enabled.Properties.FixedDarkTime?.Value);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("Off")]
+    public void LegacySunsetToSunriseWithoutLocationPreservesValidManualHours(string intermediateMode)
+    {
+        var legacyUnlocatedSun = new LightSwitchSettings();
+        legacyUnlocatedSun.Properties.ScheduleMode.Value = "SunsetToSunrise";
+        legacyUnlocatedSun.Properties.Latitude.Value = "0.0";
+        legacyUnlocatedSun.Properties.Longitude.Value = "0.0";
+        legacyUnlocatedSun.Properties.LightTime.Value = 450;
+        legacyUnlocatedSun.Properties.DarkTime.Value = 1185;
+        Seed(legacyUnlocatedSun);
+
+        if (intermediateMode is not null)
+        {
+            SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", intermediateMode, _settingsUtils);
+        }
+
+        SetSettingCommandLineCommand.Execute("LightSwitch.ScheduleMode", "FixedHours", _settingsUtils);
+        var restored = ReadSaved();
+        Assert.AreEqual(450, restored.Properties.LightTime.Value);
+        Assert.AreEqual(1185, restored.Properties.DarkTime.Value);
+        Assert.AreEqual(450, restored.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(1185, restored.Properties.FixedDarkTime?.Value);
     }
 
     [TestMethod]

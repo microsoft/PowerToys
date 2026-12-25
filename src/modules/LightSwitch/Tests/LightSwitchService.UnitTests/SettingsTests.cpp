@@ -646,8 +646,8 @@ namespace LightSwitchServiceUnitTests
                     if (throughOff)
                     {
                         Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::Off, saved, error), error.c_str());
-                        Assert::IsTrue(saved.fixedLightTime == std::optional<int>(480));
-                        Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1200));
+                        Assert::IsTrue(saved.fixedLightTime == std::optional<int>(-1));
+                        Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(-1));
                     }
 
                     Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::FixedHours, saved, error), error.c_str());
@@ -741,6 +741,68 @@ namespace LightSwitchServiceUnitTests
             Assert::AreEqual(1185, saved.darkTime);
             Assert::IsTrue(saved.fixedLightTime == std::optional<int>(480));
             Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1185));
+        }
+
+        TEST_METHOD (LegacySunsetToSunriseWithoutLocationPreservesValidManualHours)
+        {
+            Apartment apartment;
+            for (const bool throughOff : { false, true })
+            {
+                TemporarySettings file;
+                auto document = SunSettings();
+                const auto properties = document.GetNamedObject(L"properties");
+                properties.GetNamedObject(L"latitude").SetNamedValue(L"value", json::value(L"0.0"));
+                properties.GetNamedObject(L"longitude").SetNamedValue(L"value", json::value(L"0.0"));
+                properties.GetNamedObject(L"lightTime").SetNamedValue(L"value", json::value(450));
+                properties.GetNamedObject(L"darkTime").SetNamedValue(L"value", json::value(1185));
+                file.Write(document.Stringify().c_str());
+
+                LightSwitchConfig saved;
+                std::wstring error;
+                if (throughOff)
+                {
+                    Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::Off, saved, error), error.c_str());
+                    Assert::IsFalse(saved.fixedLightTime.has_value());
+                    Assert::IsFalse(saved.fixedDarkTime.has_value());
+                }
+
+                Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::FixedHours, saved, error), error.c_str());
+                Assert::AreEqual(450, saved.lightTime);
+                Assert::AreEqual(1185, saved.darkTime);
+                Assert::IsTrue(saved.fixedLightTime == std::optional<int>(450));
+                Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(1185));
+            }
+        }
+
+        TEST_METHOD (DisablingLegacySolarKeepsUnsetFallbackDistinguishableForOneSidedEdit)
+        {
+            Apartment apartment;
+            TemporarySettings file;
+            auto document = SunSettings();
+            const auto properties = document.GetNamedObject(L"properties");
+            properties.GetNamedObject(L"lightTime").SetNamedValue(L"value", json::value(367));
+            properties.GetNamedObject(L"darkTime").SetNamedValue(L"value", json::value(1105));
+            file.Write(document.Stringify().c_str());
+
+            LightSwitchConfig saved;
+            std::wstring error;
+            Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::Off, saved, error), error.c_str());
+            Assert::IsTrue(saved.fixedLightTime == std::optional<int>(-1));
+            Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(-1));
+
+            // Simulate user setting only the dark boundary to 08:00 (480) while Off.
+            auto afterOff = json::from_file(file.path);
+            Assert::IsTrue(afterOff.has_value());
+            const auto afterProps = afterOff->GetNamedObject(L"properties");
+            afterProps.GetNamedObject(L"darkTime").SetNamedValue(L"value", json::value(480));
+            afterProps.GetNamedObject(L"fixedDarkTime").SetNamedValue(L"value", json::value(480));
+            file.Write(afterOff->Stringify().c_str());
+
+            Assert::IsTrue(TryPatchLightSwitchScheduleMode(file.path, ScheduleMode::FixedHours, saved, error), error.c_str());
+            Assert::AreEqual(1200, saved.lightTime);
+            Assert::AreEqual(480, saved.darkTime);
+            Assert::IsTrue(saved.fixedLightTime == std::optional<int>(1200));
+            Assert::IsTrue(saved.fixedDarkTime == std::optional<int>(480));
         }
     };
 }

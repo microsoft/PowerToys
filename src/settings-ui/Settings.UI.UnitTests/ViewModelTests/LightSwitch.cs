@@ -958,8 +958,8 @@ public class LightSwitch
         if (intermediateMode is not null)
         {
             viewModel.ScheduleMode = intermediateMode;
-            Assert.AreEqual(LightSwitchProperties.DefaultLightTime, settings.Properties.FixedLightTime?.Value);
-            Assert.AreEqual(LightSwitchProperties.DefaultDarkTime, settings.Properties.FixedDarkTime?.Value);
+            Assert.AreEqual(LightSwitchScheduleHelper.UnsetFixedTime, settings.Properties.FixedLightTime?.Value);
+            Assert.AreEqual(LightSwitchScheduleHelper.UnsetFixedTime, settings.Properties.FixedDarkTime?.Value);
             AssertCompleteSavedSettings(viewModel, messages);
             messages.Clear();
             notifications.Clear();
@@ -1065,6 +1065,81 @@ public class LightSwitch
         Assert.AreEqual(expectedLightMinutes, settings.Properties.FixedLightTime?.Value);
         Assert.AreEqual(expectedDarkMinutes, settings.Properties.FixedDarkTime?.Value);
         AssertCompleteSavedSettings(viewModel, messages);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("Off")]
+    [DataRow("FollowNightLight")]
+    public void LegacySunsetToSunriseWithoutLocationPreservesValidManualTimes(string intermediateMode)
+    {
+        var settings = CreateSunSettings(450, 1185, 15, -20);
+        settings.Properties.Latitude.Value = "0.0";
+        settings.Properties.Longitude.Value = "0.0";
+        var messages = new List<string>();
+        using var viewModel = CreateViewModel(settings, message =>
+        {
+            messages.Add(message);
+            return 0;
+        });
+        viewModel.RefreshModuleSettings();
+
+        if (intermediateMode is not null)
+        {
+            viewModel.ScheduleMode = intermediateMode;
+            AssertCompleteSavedSettings(viewModel, messages);
+            messages.Clear();
+        }
+
+        viewModel.ScheduleMode = "FixedHours";
+
+        Assert.AreEqual("FixedHours", viewModel.ScheduleMode);
+        Assert.AreEqual(450, viewModel.LightTime);
+        Assert.AreEqual(1185, viewModel.DarkTime);
+        Assert.AreEqual(450, settings.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(1185, settings.Properties.FixedDarkTime?.Value);
+        AssertCompleteSavedSettings(viewModel, messages);
+    }
+
+    [TestMethod]
+    [DataRow("FixedHours")]
+    [DataRow("Off")]
+    [DataRow("FollowNightLight")]
+    public void ApplyingLocationOutsideSunsetToSunriseSavesCoordinatesWithoutOverwritingActiveOrManualTimes(string mode)
+    {
+        var settings = new LightSwitchSettings();
+        settings.Properties.ScheduleMode.Value = mode;
+        settings.Properties.LightTime.Value = 450;
+        settings.Properties.DarkTime.Value = 1185;
+        settings.Properties.FixedLightTime = new IntProperty(450);
+        settings.Properties.FixedDarkTime = new IntProperty(1185);
+        var messages = new List<string>();
+        using var viewModel = CreateViewModel(settings, message =>
+        {
+            messages.Add(message);
+            return 0;
+        });
+        viewModel.RefreshModuleSettings();
+
+        // Simulate LocationDialog Save firing after CLI switched away from SunsetToSunrise.
+        viewModel.ApplyLocation(22.3, 114.2, 367, 1105);
+
+        Assert.AreEqual("22.3", viewModel.Latitude);
+        Assert.AreEqual("114.2", viewModel.Longitude);
+        Assert.AreEqual(450, viewModel.LightTime);
+        Assert.AreEqual(1185, viewModel.DarkTime);
+        Assert.AreEqual(450, settings.Properties.FixedLightTime?.Value);
+        Assert.AreEqual(1185, settings.Properties.FixedDarkTime?.Value);
+        AssertCompleteSavedSettings(viewModel, messages);
+
+        if (mode == "FixedHours")
+        {
+            messages.Clear();
+            viewModel.ScheduleMode = "Off";
+            Assert.AreEqual(450, settings.Properties.FixedLightTime?.Value);
+            Assert.AreEqual(1185, settings.Properties.FixedDarkTime?.Value);
+            AssertCompleteSavedSettings(viewModel, messages);
+        }
     }
 
     [TestMethod]

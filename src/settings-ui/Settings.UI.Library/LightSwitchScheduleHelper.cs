@@ -5,6 +5,7 @@
 #nullable enable
 
 using System;
+using System.Globalization;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
@@ -13,11 +14,48 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public const string FixedHoursMode = "FixedHours";
         public const string SunsetToSunriseMode = "SunsetToSunrise";
 
+        /// <summary>
+        /// Sentinel stored in <see cref="LightSwitchProperties.FixedLightTime"/> or
+        /// <see cref="LightSwitchProperties.FixedDarkTime"/> when leaving or entering a solar-cached
+        /// schedule without a user-chosen manual time, so a later switch to Fixed Hours neither
+        /// adopts the solar cache nor mistakes a generated fallback for a user edit.
+        /// </summary>
+        public const int UnsetFixedTime = -1;
+
         public static bool IsValidScheduleMinutes(int minutes) =>
             minutes is >= 0 and < 1440;
 
+        public static bool TryParseValidCoordinates(string? latitudeText, string? longitudeText, out double latitude, out double longitude)
+        {
+            latitude = 0;
+            longitude = 0;
+
+            if (!double.TryParse(latitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedLatitude) ||
+                !double.TryParse(longitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedLongitude))
+            {
+                return false;
+            }
+
+            if (!double.IsFinite(parsedLatitude) || !double.IsFinite(parsedLongitude) ||
+                (parsedLatitude == 0 && parsedLongitude == 0) ||
+                parsedLatitude < -90 || parsedLatitude > 90 ||
+                parsedLongitude < -180 || parsedLongitude > 180)
+            {
+                return false;
+            }
+
+            latitude = parsedLatitude;
+            longitude = parsedLongitude;
+            return true;
+        }
+
+        public static bool HasSolarCache(string? mode, string? latitudeText, string? longitudeText) =>
+            mode == SunsetToSunriseMode && TryParseValidCoordinates(latitudeText, longitudeText, out _, out _);
+
         public static (int LightMinutes, int DarkMinutes) ResolveFixedTimes(
             string? previousMode,
+            string? latitudeText,
+            string? longitudeText,
             int currentLight,
             int currentDark,
             int? storedFixedLight,
@@ -31,9 +69,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
 
             // Legacy files without fixedLightTime/fixedDarkTime can adopt lightTime/darkTime
-            // unless they came from SunsetToSunrise (where those fields hold the solar cache)
-            // or hold an identical polar-cache pair that would never schedule dark mode.
-            bool allowLegacyFallback = previousMode != SunsetToSunriseMode &&
+            // when no solar cache was generated (including SunsetToSunrise with no valid location)
+            // and the pair isn't an identical polar-cache value that would never schedule dark mode.
+            bool allowLegacyFallback = !HasSolarCache(previousMode, latitudeText, longitudeText) &&
                 !(IsValidScheduleMinutes(currentLight) && IsValidScheduleMinutes(currentDark) && currentLight == currentDark);
 
             int resolvedLight;
@@ -116,6 +154,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 var (fixedLight, fixedDark) = ResolveFixedTimes(
                     previousMode,
+                    properties.Latitude?.Value,
+                    properties.Longitude?.Value,
                     properties.LightTime.Value,
                     properties.DarkTime.Value,
                     properties.FixedLightTime?.Value,
@@ -129,16 +169,58 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             if (previousMode == FixedHoursMode)
             {
                 CaptureCurrentFixedTimes(properties);
+                if (nextMode == SunsetToSunriseMode)
+                {
+                    MarkMissingFixedTimesUnset(properties);
+                }
+
+                return;
             }
-            else if (previousMode == SunsetToSunriseMode || nextMode == SunsetToSunriseMode)
+
+            if (previousMode == SunsetToSunriseMode)
             {
-                var (fixedLight, fixedDark) = ResolveFixedTimes(
-                    previousMode,
-                    properties.LightTime.Value,
-                    properties.DarkTime.Value,
-                    properties.FixedLightTime?.Value,
-                    properties.FixedDarkTime?.Value);
-                SetFixedTimes(properties, fixedLight, fixedDark);
+                // Only mark missing manual times unset when a valid location could have
+                // populated lightTime/darkTime with a solar cache; otherwise leave legacy
+                // manual hours untouched for a future switch back to FixedHours.
+                if (HasSolarCache(previousMode, properties.Latitude?.Value, properties.Longitude?.Value))
+                {
+                    MarkMissingFixedTimesUnset(properties);
+                }
+
+                return;
+            }
+
+            if (nextMode == SunsetToSunriseMode)
+            {
+                // Preserve valid legacy manual hours before solar mode overwrites lightTime/darkTime,
+                // marking any missing/invalid boundary as unset rather than inventing a saved edit.
+                bool allowLegacyCapture = !(IsValidScheduleMinutes(properties.LightTime.Value) &&
+                    IsValidScheduleMinutes(properties.DarkTime.Value) &&
+                    properties.LightTime.Value == properties.DarkTime.Value);
+
+                if (properties.FixedLightTime is null)
+                {
+                    int preservedLight = allowLegacyCapture && IsValidScheduleMinutes(properties.LightTime.Value)
+                        ? properties.LightTime.Value
+                        : UnsetFixedTime;
+                    SetFixedLightTime(properties, preservedLight);
+                }
+                else if (!IsValidScheduleMinutes(properties.FixedLightTime.Value))
+                {
+                    properties.FixedLightTime.Value = UnsetFixedTime;
+                }
+
+                if (properties.FixedDarkTime is null)
+                {
+                    int preservedDark = allowLegacyCapture && IsValidScheduleMinutes(properties.DarkTime.Value)
+                        ? properties.DarkTime.Value
+                        : UnsetFixedTime;
+                    SetFixedDarkTime(properties, preservedDark);
+                }
+                else if (!IsValidScheduleMinutes(properties.FixedDarkTime.Value))
+                {
+                    properties.FixedDarkTime.Value = UnsetFixedTime;
+                }
             }
         }
 
@@ -183,6 +265,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private static void SyncManualTimeFromActive(LightSwitchProperties properties, bool isLight)
         {
             string? currentMode = properties.ScheduleMode?.Value;
+            if (currentMode == SunsetToSunriseMode)
+            {
+                // In solar mode, lightTime/darkTime carry the solar cache. A legacy DSC
+                // read/reapply of active solar times must not overwrite saved manual hours.
+                return;
+            }
+
             if (isLight)
             {
                 int minutes = properties.LightTime.Value;
@@ -223,7 +312,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         private static void SyncActiveTimeFromManual(LightSwitchProperties properties, bool isLight)
         {
-            if (properties.ScheduleMode?.Value == SunsetToSunriseMode)
+            // Only FixedHours uses lightTime/darkTime as its active manual schedule.
+            // Touching them in FollowNightLight/Off/SunsetToSunrise would invalidate
+            // effective settings (clearing Night Light overrides) or disturb cached solar times.
+            if (properties.ScheduleMode?.Value != FixedHoursMode)
             {
                 return;
             }
@@ -241,6 +333,19 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 {
                     properties.DarkTime.Value = properties.FixedDarkTime.Value;
                 }
+            }
+        }
+
+        private static void MarkMissingFixedTimesUnset(LightSwitchProperties properties)
+        {
+            if (properties.FixedLightTime is null || !IsValidScheduleMinutes(properties.FixedLightTime.Value))
+            {
+                SetFixedLightTime(properties, UnsetFixedTime);
+            }
+
+            if (properties.FixedDarkTime is null || !IsValidScheduleMinutes(properties.FixedDarkTime.Value))
+            {
+                SetFixedDarkTime(properties, UnsetFixedTime);
             }
         }
 

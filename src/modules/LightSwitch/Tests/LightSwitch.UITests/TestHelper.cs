@@ -152,7 +152,11 @@ internal sealed class TestHelper
         Assert.IsNotNull(process, $"Failed to start '{cliPath}'.");
         Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
         Task<string> stderrTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30_000))
+
+        // The service schedule queue allows 55s and the CLI client allows 60s; wait past
+        // the full command budget so the test captures the CLI's own result or timeout JSON.
+        const int CliCommandTimeoutMs = 75_000;
+        if (!process.WaitForExit(CliCommandTimeoutMs))
         {
             try
             {
@@ -163,7 +167,7 @@ internal sealed class TestHelper
                 // Process exited before Kill ran.
             }
 
-            Assert.Fail($"'{cliPath}' did not exit within 30 seconds.");
+            Assert.Fail($"'{cliPath}' did not exit within {CliCommandTimeoutMs / 1000} seconds.");
         }
 
         string stdout = stdoutTask.GetAwaiter().GetResult();
