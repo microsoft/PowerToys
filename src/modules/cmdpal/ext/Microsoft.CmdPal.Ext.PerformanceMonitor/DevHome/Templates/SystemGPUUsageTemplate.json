@@ -221,6 +221,13 @@
                       "size": "large",
                       "spacing": "none",
                       "text": "${gpuTemp}"
+                    },
+                    {
+                      "type": "ProgressBar",
+                      "spacing": "small",
+                      "value": "${gpuTempPercent}",
+                      "color": "good",
+                      "fallback": "drop"
                     }
                   ]
                 }

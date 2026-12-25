@@ -47,6 +47,10 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
     private const string GpuNamePrefix = "GPU ";
     private const string TemperatureUnavailable = "--";
 
+    // The card's temperature bar runs from 0 to this many degrees Celsius. GPUs throttle at roughly
+    // 83 to 95 degrees, so a full bar means about as hot as a GPU gets.
+    private const float TemperatureBarMaxCelsius = 100f;
+
     // Batch read via category - single kernel transition per tick
     private readonly PerformanceCounterCategory? _gpuEngineCategory;
     private readonly PerformanceCounterCategory? _gpuAdapterMemoryCategory;
@@ -778,6 +782,23 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
             }
 
             return string.Format(CultureInfo.InvariantCulture, TemperatureFormat.Format, temperature);
+        }
+    }
+
+    /// <summary>
+    /// Returns how full the card's temperature bar is, from 0 to 100, on a scale of 0 to 100 degrees Celsius.
+    /// It's 0 when the temperature isn't available.
+    /// </summary>
+    internal double GetGPUTemperaturePercent(int gpuActiveIndex)
+    {
+        lock (_statsLock)
+        {
+            if (gpuActiveIndex < 0 || _stats.Count <= gpuActiveIndex)
+            {
+                return 0;
+            }
+
+            return Math.Clamp(_stats[gpuActiveIndex].Temperature / TemperatureBarMaxCelsius * 100, 0, 100);
         }
     }
 

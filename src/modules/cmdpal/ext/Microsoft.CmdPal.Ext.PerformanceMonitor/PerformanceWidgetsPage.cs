@@ -1522,6 +1522,7 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
             ContentData["gpuName"] = _gpuDisplayInfo.Name;
             ContentData["gpuShortName"] = _gpuDisplayInfo.ShortName;
             ContentData["gpuTemp"] = stats.GetGPUTemperature(_gpuActiveIndex);
+            ContentData["gpuTempPercent"] = stats.GetGPUTemperaturePercent(_gpuActiveIndex);
             ContentData["gpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
                 Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
                 PerformanceChartData.GpuColor,

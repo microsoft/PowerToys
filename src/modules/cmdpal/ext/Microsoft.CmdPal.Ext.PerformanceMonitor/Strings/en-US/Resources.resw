@@ -350,12 +350,12 @@
     <value>Temperature</value>
   </data>
   <data name="GPUUsage_Widget_Template.Dedicated_Memory" xml:space="preserve">
-    <value>Dedicated GPU memory</value>
-    <comment>Label for memory that belongs to the graphics card, as in Task Manager</comment>
+    <value>Dedicated memory</value>
+    <comment>Label for memory that belongs to the graphics card. Task Manager calls it dedicated GPU memory; GPU is left out because the card is already about a GPU</comment>
   </data>
   <data name="GPUUsage_Widget_Template.Shared_Memory" xml:space="preserve">
-    <value>Shared GPU memory</value>
-    <comment>Label for system memory that the graphics card can use, as in Task Manager</comment>
+    <value>Shared memory</value>
+    <comment>Label for system memory that the graphics card can use. Task Manager calls it shared GPU memory; GPU is left out because the card is already about a GPU</comment>
   </data>
   <data name="GPUUsage_Widget_Template.Engine_3D" xml:space="preserve">
     <value>3D</value>
