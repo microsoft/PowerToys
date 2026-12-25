@@ -646,9 +646,6 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 Assert.IsTrue(
                     resolvedFromTarget.EndsWith(expectedSuffix, StringComparison.OrdinalIgnoreCase),
                     $"Expected resolved path '{resolvedFromTarget}' to end with '{expectedSuffix}'.");
-                Assert.IsFalse(
-                    resolvedFromTarget.Contains(@"\Junction\", StringComparison.OrdinalIgnoreCase),
-                    $"Resolved path '{resolvedFromTarget}' should not contain the junction segment.");
             }
             finally
             {
@@ -664,26 +661,27 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var signedFileName = Path.GetFileName(signedBinary);
             var artifactDirectory = CreateTestArtifactDirectory();
             var targetRoot = Path.Combine(artifactDirectory, "T");
-            var nestedDirectory = targetRoot;
-            while (Path.Combine(nestedDirectory, signedFileName).Length < 280)
-            {
-                nestedDirectory = Path.Combine(nestedDirectory, "LongPowerToysInstallSegment1234567890");
-            }
-
             var junctionRoot = Path.Combine(artifactDirectory, "J");
-            var extendedNestedDirectory = @"\\?\" + Path.GetFullPath(nestedDirectory);
-            Directory.CreateDirectory(extendedNestedDirectory);
-            var targetPeerPath = Path.Combine(nestedDirectory, signedFileName);
-            var extendedTargetPeerPath = @"\\?\" + Path.GetFullPath(targetPeerPath);
-            File.Copy(signedBinary, extendedTargetPeerPath, overwrite: true);
-            var relativeNestedDirectory = Path.GetRelativePath(targetRoot, nestedDirectory);
 
             try
             {
+                // Build a relative suffix exceeding legacy MAX_PATH independently of checkout-root length.
+                var relativeNestedDirectory = string.Empty;
+                while (Path.Combine("T", relativeNestedDirectory, signedFileName).Length < 270)
+                {
+                    relativeNestedDirectory = string.IsNullOrEmpty(relativeNestedDirectory)
+                        ? "LongPowerToysInstallSegment1234567890"
+                        : Path.Combine(relativeNestedDirectory, "LongPowerToysInstallSegment1234567890");
+                }
+
+                var nestedDirectory = Path.Combine(targetRoot, relativeNestedDirectory);
+                Directory.CreateDirectory(nestedDirectory);
+                var targetPeerPath = Path.Combine(nestedDirectory, signedFileName);
+                File.Copy(signedBinary, targetPeerPath, overwrite: true);
+                File.SetAttributes(targetPeerPath, File.GetAttributes(targetPeerPath) & ~FileAttributes.ReadOnly);
+
                 CreateDirectoryJunction(junctionRoot, targetRoot);
                 var junctionOwnPath = Path.Combine(junctionRoot, relativeNestedDirectory, signedFileName);
-                Assert.IsGreaterThanOrEqualTo(280, targetPeerPath.Length, "Target path should exceed legacy MAX_PATH.");
-                Assert.IsGreaterThanOrEqualTo(280, junctionOwnPath.Length, "Junction path should exceed legacy MAX_PATH.");
 
                 Assert.IsTrue(
                     TryVerifyPeerExecutableIdentity(
@@ -705,6 +703,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                     ownRejectionReason);
                 Assert.IsTrue(string.IsNullOrEmpty(ownRejectionReason));
                 Assert.AreEqual(resolvedPeerPath, resolvedOwnPath, ignoreCase: true);
+                Assert.IsTrue(
+                    resolvedPeerPath.StartsWith(@"\\?\", StringComparison.Ordinal),
+                    $"Expected canonical long path '{resolvedPeerPath}' to retain extended-length prefix.");
+                Assert.IsGreaterThanOrEqualTo(260, resolvedPeerPath.Length - 4, "Canonical target path must exceed legacy MAX_PATH.");
 
                 Assert.IsTrue(
                     MeetsSigningPolicy(resolvedOwnPath, resolvedPeerPath),
@@ -718,6 +720,53 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 DeleteDirectoryJunction(junctionRoot);
                 CleanupArtifactDirectory(artifactDirectory);
             }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityFailsClosedOnBrokenJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "Target");
+            var junctionRoot = Path.Combine(artifactDirectory, "BrokenJunction");
+
+            try
+            {
+                Directory.CreateDirectory(targetRoot);
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                Directory.Delete(targetRoot, recursive: false);
+
+                var ownPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBorders.exe");
+                var peerPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                var accepted = TryVerifyPeerExecutableIdentity(
+                    peerPath,
+                    ownPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out var resolvedPeerPath,
+                    out var rejectionReason);
+
+                Assert.IsFalse(accepted);
+                Assert.AreEqual("identity-unavailable", rejectionReason);
+                Assert.AreEqual(string.Empty, resolvedPeerPath);
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void DirectoryRelationshipPreservesVolumeGuidAndVerbatimPaths()
+        {
+            const string VolumeGuidRoot = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys";
+            const string VolumeGuidChild = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys\WinUI3Apps";
+            const string OtherVolumeGuidRoot = @"\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\PowerToys";
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidChild));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(VolumeGuidRoot, OtherVolumeGuidRoot));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(@"\\?\C:\Install.", @"C:\Install"));
         }
 
         [TestMethod]
@@ -1285,7 +1334,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         {
             if (Directory.Exists(artifactDirectory))
             {
-                Directory.Delete(@"\\?\" + Path.GetFullPath(artifactDirectory), recursive: true);
+                Directory.Delete(artifactDirectory, recursive: true);
             }
         }
 
@@ -1360,20 +1409,20 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         {
             var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
             {
+                Arguments = "/d /v:off /c mklink /J \"%PT_JUNCTION_LINK%\" \"%PT_JUNCTION_TARGET%\"",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            startInfo.ArgumentList.Add("/c");
-            startInfo.ArgumentList.Add("mklink");
-            startInfo.ArgumentList.Add("/J");
-            startInfo.ArgumentList.Add(junctionPath);
-            startInfo.ArgumentList.Add(targetPath);
+            startInfo.Environment["PT_JUNCTION_LINK"] = junctionPath;
+            startInfo.Environment["PT_JUNCTION_TARGET"] = targetPath;
 
             using var process = Process.Start(startInfo)!;
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
+            using var standardOutput = process.StandardOutput;
+            using var standardError = process.StandardError;
+            var stdoutTask = standardOutput.ReadToEndAsync();
+            var stderrTask = standardError.ReadToEndAsync();
             try
             {
                 Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync())

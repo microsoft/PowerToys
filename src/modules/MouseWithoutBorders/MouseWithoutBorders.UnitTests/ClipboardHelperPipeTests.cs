@@ -92,7 +92,7 @@ public sealed class ClipboardHelperPipeTests
     public async Task MatchedAppAndHelperExchangeSyntheticDataThroughNtfsJunction(bool launchServerThroughJunction, bool launchClientThroughJunction)
     {
         string fixtureDirectory = Path.Combine(AppContext.BaseDirectory, "ClipboardHelper.PipeTestHost");
-        string junctionRoot = Path.Combine(AppContext.BaseDirectory, $"ClipboardHelperJunction-{Guid.NewGuid():N}");
+        string junctionRoot = Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName());
         try
         {
             await CreateDirectoryJunctionAsync(junctionRoot, fixtureDirectory);
@@ -176,20 +176,20 @@ public sealed class ClipboardHelperPipeTests
     {
         var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
         {
+            Arguments = "/d /v:off /c mklink /J \"%PT_JUNCTION_LINK%\" \"%PT_JUNCTION_TARGET%\"",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        startInfo.ArgumentList.Add("/c");
-        startInfo.ArgumentList.Add("mklink");
-        startInfo.ArgumentList.Add("/J");
-        startInfo.ArgumentList.Add(junctionPath);
-        startInfo.ArgumentList.Add(targetPath);
+        startInfo.Environment["PT_JUNCTION_LINK"] = junctionPath;
+        startInfo.Environment["PT_JUNCTION_TARGET"] = targetPath;
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("cmd.exe did not start.");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var standardOutput = process.StandardOutput;
+        using var standardError = process.StandardError;
+        var stdoutTask = standardOutput.ReadToEndAsync();
+        var stderrTask = standardError.ReadToEndAsync();
         try
         {
             await Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(10));
