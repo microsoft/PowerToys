@@ -147,7 +147,7 @@ public partial class UWP
     {
         var appsBag = new ConcurrentBag<UWPApplication>();
 
-        Parallel.ForEach(CurrentUserPackages(), p =>
+        Parallel.ForEach(CurrentUserPackages(), new ParallelOptions { MaxDegreeOfParallelism = 4 }, p =>
         {
             try
             {
