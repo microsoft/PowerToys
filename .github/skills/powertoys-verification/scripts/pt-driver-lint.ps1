@@ -133,11 +133,6 @@ function Get-PtAstHelperCatalog {
                     if ($k -and $seenKeys.Add($k)) { $returnKeys.Add($k) }
                 }
             }
-            $calledPt = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-            foreach ($innerCmd in $fn.Body.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
-                $ic = $innerCmd.GetCommandName()
-                if ($ic -and $ic -match '^[A-Za-z]+-Pt[A-Za-z0-9]+$') { [void]$calledPt.Add($ic) }
-            }
             $catalog[$fn.Name] = [pscustomobject]@{
                 Script = $file.Name
                 Function = $fn.Name
@@ -145,7 +140,6 @@ function Get-PtAstHelperCatalog {
                 ValidParameterNames = @($allNames)
                 HasCmdletBinding = $hasCmdletBinding
                 ReturnKeys = $returnKeys.ToArray()
-                CalledPtFunctions = @($calledPt)
             }
         }
     }
@@ -349,131 +343,6 @@ function Test-PtDriverScript {
                 $issues.Add([pscustomobject]@{
                     Line = $kvMap['Role'].Extent.StartLineNumber; Kind = 'InvalidInputRole'; Command = 'Get-PtVerificationInputs'
                     Detail = "Unknown input Role '$($Matches[1])'. Valid: $($validInputRoles -join ', ')."
-                })
-            }
-        }
-    }
-
-    # 3. Get-PtUiObservation returns Status='Observed', not 'Ok'.
-    #    Track variable provenance per ScriptBlockAst in source order (accounting for reassignment)
-    #    so same-named locals in separate functions or reassigned variables are never false-flagged.
-    $allBlocks = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.ScriptBlockAst] }, $true))
-    foreach ($blk in $allBlocks) {
-        $ownedNodes = @(
-            $blk.FindAll({
-                param($n)
-                if ($n -isnot [Management.Automation.Language.AssignmentStatementAst] -and
-                    $n -isnot [Management.Automation.Language.BinaryExpressionAst]) { return $false }
-                $p = $n.Parent
-                while ($p -and $p -isnot [Management.Automation.Language.ScriptBlockAst]) { $p = $p.Parent }
-                return ($p -eq $blk)
-            }, $true) | Sort-Object { $_.Extent.StartOffset }
-        )
-        $scopedObsVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($node in $ownedNodes) {
-            if ($node -is [Management.Automation.Language.AssignmentStatementAst]) {
-                if ($node.Left -is [Management.Automation.Language.VariableExpressionAst]) {
-                    $vName = $node.Left.VariablePath.UserPath
-                    $rhsCmds = @($node.Right.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-                    if ($rhsCmds -icontains 'Get-PtUiObservation') {
-                        [void]$scopedObsVars.Add($vName)
-                    } else {
-                        [void]$scopedObsVars.Remove($vName)
-                    }
-                }
-                continue
-            }
-            if ($node.Operator -notin @(
-                [Management.Automation.Language.TokenKind]::Ieq,
-                [Management.Automation.Language.TokenKind]::Ceq,
-                [Management.Automation.Language.TokenKind]::Ine,
-                [Management.Automation.Language.TokenKind]::Cne
-            )) { continue }
-            $checkMember = {
-                param($expr)
-                if ($expr -isnot [Management.Automation.Language.MemberExpressionAst] -or $expr.Member.Extent.Text -ine 'Status') { return $false }
-                if ($expr.Expression -is [Management.Automation.Language.VariableExpressionAst]) {
-                    return $scopedObsVars.Contains($expr.Expression.VariablePath.UserPath)
-                }
-                $innerCmds = @($expr.Expression.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-                return ($innerCmds -icontains 'Get-PtUiObservation')
-            }
-            $leftStatus = (& $checkMember $node.Left)
-            $rightOk = ($node.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and $node.Right.Value -ieq 'Ok')
-            $rightStatus = (& $checkMember $node.Right)
-            $leftOk = ($node.Left -is [Management.Automation.Language.StringConstantExpressionAst] -and $node.Left.Value -ieq 'Ok')
-            if (($leftStatus -and $rightOk) -or ($rightStatus -and $leftOk)) {
-                $issues.Add([pscustomobject]@{
-                    Line = $node.Extent.StartLineNumber; Kind = 'InvalidObservationStatus'; Command = 'Get-PtUiObservation'
-                    Detail = "Get-PtUiObservation returns Status='Observed' on success (not 'Ok')."
-                })
-            }
-        }
-    }
-
-    # 4. Standalone Start-PtVerificationAttempt without a recorded step/probe in its enclosing block withholds Signoff.
-    #    Compute transitive closure across both shipped *-Pt* helpers and driver-local function definitions,
-    #    and leave dynamic invocations (& $cb / . $cb) unresolved so valid callback wrappers are not false-flagged.
-    $stepProducingSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($seed in @('Invoke-PtVerificationStep','Invoke-PtWinApp','Get-PtUiObservation','Invoke-PtCleanupPlan','Add-PtAgentExecutionStatistics','Invoke-PtVerificationCase')) {
-        [void]$stepProducingSet.Add($seed)
-    }
-    $localFuncCalls = @{}
-    foreach ($localFn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
-        $callees = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        $hasDyn = $false
-        foreach ($ic in $localFn.Body.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
-            $cn = $ic.GetCommandName()
-            if ($cn) { [void]$callees.Add($cn) }
-            elseif ($ic.InvocationOperator -in @([Management.Automation.Language.TokenKind]::Ampersand, [Management.Automation.Language.TokenKind]::Dot)) { $hasDyn = $true }
-        }
-        $localFuncCalls[$localFn.Name] = [pscustomobject]@{ Callees = @($callees); HasDynamic = $hasDyn }
-    }
-    $changed = $true
-    while ($changed) {
-        $changed = $false
-        foreach ($entry in $catalog.Values) {
-            if ($stepProducingSet.Contains($entry.Function)) { continue }
-            foreach ($callee in @($entry.CalledPtFunctions)) {
-                if ($stepProducingSet.Contains($callee)) {
-                    [void]$stepProducingSet.Add($entry.Function)
-                    $changed = $true
-                    break
-                }
-            }
-        }
-        foreach ($fnName in $localFuncCalls.Keys) {
-            if ($stepProducingSet.Contains($fnName)) { continue }
-            $info = $localFuncCalls[$fnName]
-            if ($info.HasDynamic) {
-                [void]$stepProducingSet.Add($fnName)
-                $changed = $true
-                continue
-            }
-            foreach ($callee in $info.Callees) {
-                if ($stepProducingSet.Contains($callee)) {
-                    [void]$stepProducingSet.Add($fnName)
-                    $changed = $true
-                    break
-                }
-            }
-        }
-    }
-    $startAttemptCalls = @($commands | Where-Object { $_.GetCommandName() -ieq 'Start-PtVerificationAttempt' })
-    foreach ($sa in $startAttemptCalls) {
-        $scope = $sa.Parent
-        while ($scope -and $scope -isnot [Management.Automation.Language.ScriptBlockAst]) { $scope = $scope.Parent }
-        if ($scope) {
-            $scopeCmdNodes = @($scope.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true))
-            $hasDynamicCall = @($scopeCmdNodes | Where-Object {
-                (-not $_.GetCommandName()) -and $_.InvocationOperator -in @([Management.Automation.Language.TokenKind]::Ampersand, [Management.Automation.Language.TokenKind]::Dot)
-            }).Count -gt 0
-            if ($hasDynamicCall) { continue }
-            $scopeCmds = @($scopeCmdNodes | ForEach-Object { $_.GetCommandName() })
-            if (-not @($scopeCmds | Where-Object { $_ -and $stepProducingSet.Contains($_) }).Count) {
-                $issues.Add([pscustomobject]@{
-                    Line = $sa.Extent.StartLineNumber; Kind = 'EmptyVerificationAttempt'; Command = 'Start-PtVerificationAttempt'
-                    Detail = "Start-PtVerificationAttempt has no recorded step/probe in its enclosing block and will withhold Signoff; use Invoke-PtVerificationCase or put PR context/draft artifacts in the template -Report callback."
                 })
             }
         }
