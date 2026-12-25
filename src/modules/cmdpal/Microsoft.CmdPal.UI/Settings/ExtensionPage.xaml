@@ -107,8 +107,10 @@
                                     <TextBlock x:Uid="ExtensionCommandsHeader" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
                                     <ItemsRepeater
                                         x:Name="CommandSettingsRepeater"
-                                        ItemsSource="{x:Bind ViewModel.TopLevelCommands, Mode=OneWay}"
-                                        Layout="{StaticResource VerticalStackLayout}">
+                                        ItemsSource="{x:Bind ViewModel.TopLevelCommands, Mode=OneWay}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout Orientation="Vertical" Spacing="{StaticResource SettingsCardSpacing}" />
+                                        </ItemsRepeater.Layout>
                                         <ItemsRepeater.ItemTemplate>
                                             <DataTemplate x:DataType="viewModels:TopLevelViewModel">
                                                 <controls:SettingsExpander
@@ -189,8 +191,11 @@
                                     </Grid>
 
                                     <ItemsRepeater
-                                        ItemsSource="{x:Bind ViewModel.FallbackCommands, Mode=OneWay}"
-                                        Layout="{StaticResource VerticalStackLayout}">
+                                        x:Name="FallbackCommandsRepeater"
+                                        ItemsSource="{x:Bind ViewModel.FallbackCommands, Mode=OneWay}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout Orientation="Vertical" Spacing="{StaticResource SettingsCardSpacing}" />
+                                        </ItemsRepeater.Layout>
                                         <ItemsRepeater.ItemTemplate>
                                             <DataTemplate x:DataType="viewModels:FallbackSettingsViewModel">
                                                 <controls:SettingsExpander

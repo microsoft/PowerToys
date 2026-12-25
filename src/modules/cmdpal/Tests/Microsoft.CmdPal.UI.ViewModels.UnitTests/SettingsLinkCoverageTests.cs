@@ -225,6 +225,48 @@ public class SettingsLinkCoverageTests
         Assert.AreEqual(expectedControl, target.Name.LocalName);
     }
 
+    private static readonly string[] ExtensionsVisibilityPanelNames = ["NoResultsPanel", "ProvidersRepeater"];
+    private static readonly string[] ExtensionsPageRepeaterNames = ["ProvidersRepeater"];
+    private static readonly string[] ExtensionPageRepeaterNames = ["CommandSettingsRepeater", "FallbackCommandsRepeater"];
+
+    [TestMethod]
+    public void ExtensionsSettingsPages_UsePerRepeaterLayoutAndVisibilityInsteadOfDynamicLoad()
+    {
+        var extensionsDoc = LoadPage(SettingsPages.Single(page => page.FileName == "ExtensionsPage.xaml"));
+        var extensionDoc = LoadPage(SettingsPages.Single(page => page.FileName == "ExtensionPage.xaml"));
+
+        foreach (var elementName in ExtensionsVisibilityPanelNames)
+        {
+            var element = extensionsDoc.Descendants().Single(e =>
+                string.Equals((string?)e.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")), elementName, StringComparison.Ordinal));
+            Assert.IsNull(
+                element.Attribute(XName.Get("Load", "http://schemas.microsoft.com/winfx/2006/xaml")),
+                $"ExtensionsPage.xaml '{elementName}' must not use x:Load.");
+            Assert.IsNotNull(
+                element.Attribute("Visibility"),
+                $"ExtensionsPage.xaml '{elementName}' must toggle visibility instead of x:Load.");
+        }
+
+        foreach (var (fileName, doc, expectedNames) in new[]
+        {
+            ("ExtensionsPage.xaml", extensionsDoc, ExtensionsPageRepeaterNames),
+            ("ExtensionPage.xaml", extensionDoc, ExtensionPageRepeaterNames),
+        })
+        {
+            var repeaters = doc.Descendants().Where(e => e.Name.LocalName == "ItemsRepeater").ToArray();
+            Assert.AreEqual(expectedNames.Length, repeaters.Length, $"{fileName} repeater count changed.");
+            foreach (var repeater in repeaters)
+            {
+                var name = (string?)repeater.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"));
+                CollectionAssert.Contains(expectedNames, name);
+                Assert.IsNull(repeater.Attribute("Layout"), $"{fileName} '{name}' must not share a StaticResource Layout.");
+                var inlineLayout = repeater.Element(repeater.Name.Namespace + "ItemsRepeater.Layout");
+                Assert.IsNotNull(inlineLayout, $"{fileName} '{name}' must define an inline ItemsRepeater.Layout.");
+                Assert.IsNotNull(inlineLayout.Element(repeater.Name.Namespace + "StackLayout"));
+            }
+        }
+    }
+
     private static bool BelongsToPage(SettingsLinkDestination destination, SettingsPageDefinition page) =>
         string.Equals(destination.PageTag, page.PageTag, StringComparison.Ordinal) &&
         destination.RequiresExtensionProvider == page.RequiresExtensionProvider;

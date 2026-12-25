@@ -5,6 +5,7 @@
 using ManagedCommon;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Common.Services.Reports;
+using Microsoft.UI.Dispatching;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -21,6 +22,8 @@ internal sealed partial class GlobalErrorHandler : IDisposable
     private ErrorReportBuilder? _errorReportBuilder;
     private Options? _options;
     private App? _app;
+    private DispatcherQueue? _dispatcherQueue;
+    private MainThreadExceptionCoordinator? _mainThreadExceptionCoordinator;
 
     // GlobalErrorHandler is designed to be self-contained; it can be registered and invoked before a service provider is available.
     internal void Register(App app, Options options, IApplicationInfoService? appInfoService = null)
@@ -28,9 +31,25 @@ internal sealed partial class GlobalErrorHandler : IDisposable
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
 
+        Dispose();
+
         _options = options;
         _app = app;
         _errorReportBuilder = new ErrorReportBuilder(appInfoService);
+        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        _mainThreadExceptionCoordinator = new MainThreadExceptionCoordinator(
+            logError: static (message, ex) => Logger.LogError(message, ex),
+            persistReport: PersistMainThreadReport,
+            getLocalizedString: static resourceId => ResourceLoaderInstance.GetString(resourceId),
+            tryEnqueue: _dispatcherQueue is { } dispatcherQueue
+                ? action => dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () => action())
+                : null,
+            showMessageBox: static (message, caption) => PInvoke.MessageBox(
+                HWND.Null,
+                message,
+                caption,
+                MESSAGEBOX_STYLE.MB_ICONERROR),
+            exitProcess: static exitCode => Environment.Exit(exitCode));
 
         _app.UnhandledException += App_UnhandledException;
         TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
@@ -40,9 +59,9 @@ internal sealed partial class GlobalErrorHandler : IDisposable
     private void App_UnhandledException(object sender, XamlUnhandledExceptionEventArgs e)
     {
         // Exceptions thrown on the main UI thread are handled here.
-        if (e.Exception != null)
+        if (e.Exception is not null && _mainThreadExceptionCoordinator is not null)
         {
-            HandleException(e.Exception, Context.MainThreadException);
+            e.Handled = _mainThreadExceptionCoordinator.Handle(e.Exception);
         }
     }
 
@@ -64,37 +83,24 @@ internal sealed partial class GlobalErrorHandler : IDisposable
         HandleException(e.Exception, Context.UnobservedTaskException);
     }
 
-    private void HandleException(Exception ex, Context context)
-    {
+    private static void HandleException(Exception ex, Context context) =>
         Logger.LogError($"Unhandled exception detected ({context})", ex);
 
-        if (context == Context.MainThreadException)
+    private void PersistMainThreadReport(Exception ex)
+    {
+        var errorReportBuilder = _errorReportBuilder;
+        if (errorReportBuilder is null)
         {
-            var report = _errorReportBuilder!.BuildReport(ex, context.ToString(), _options?.RedactPii ?? true);
-
-            StoreReport(report, storeOnDesktop: _options?.StoreReportOnUserDesktop == true);
-
-            string message;
-            string caption;
-            try
-            {
-                message = ResourceLoaderInstance.GetString("GlobalErrorHandler_CrashMessageBox_Message");
-                caption = ResourceLoaderInstance.GetString("GlobalErrorHandler_CrashMessageBox_Caption");
-            }
-            catch
-            {
-                // The resource loader may not be available if the exception occurred during startup.
-                // Fall back to hardcoded strings in that case.
-                message = "Command Palette has encountered a fatal error and must close.";
-                caption = "Command Palette - Fatal error";
-            }
-
-            PInvoke.MessageBox(
-                HWND.Null,
-                message,
-                caption,
-                MESSAGEBOX_STYLE.MB_ICONERROR);
+            return;
         }
+
+        var options = _options;
+        var report = errorReportBuilder.BuildReport(
+            ex,
+            Context.MainThreadException.ToString(),
+            options?.RedactPii ?? true);
+
+        StoreReport(report, storeOnDesktop: options?.StoreReportOnUserDesktop == true);
     }
 
     private static string? StoreReport(string report, bool storeOnDesktop)
@@ -144,9 +150,19 @@ internal sealed partial class GlobalErrorHandler : IDisposable
 
     public void Dispose()
     {
-        _app?.UnhandledException -= App_UnhandledException;
+        if (_app is not null)
+        {
+            _app.UnhandledException -= App_UnhandledException;
+        }
+
         TaskScheduler.UnobservedTaskException -= TaskScheduler_UnobservedTaskException;
         AppDomain.CurrentDomain.UnhandledException -= CurrentDomain_UnhandledException;
+
+        _app = null;
+        _options = null;
+        _errorReportBuilder = null;
+        _dispatcherQueue = null;
+        _mainThreadExceptionCoordinator = null;
     }
 
     private enum Context

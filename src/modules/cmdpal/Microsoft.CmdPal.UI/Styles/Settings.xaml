@@ -17,11 +17,6 @@
         </Style.Setters>
     </Style>
 
-    <StackLayout
-        x:Name="VerticalStackLayout"
-        Orientation="Vertical"
-        Spacing="{StaticResource SettingsCardSpacing}" />
-
     <Style x:Key="NewInfoBadge" TargetType="InfoBadge">
         <Setter Property="Padding" Value="5,1,5,2" />
         <Setter Property="Template">

@@ -759,6 +759,7 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         _disposed = true;
         _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
         WeakReferenceMessenger.Default.UnregisterAll(this);
+        Extensions?.Dispose();
         foreach (var provider in CommandProviders)
         {
             provider.Dispose();

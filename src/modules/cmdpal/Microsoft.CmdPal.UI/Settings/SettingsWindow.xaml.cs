@@ -586,42 +586,49 @@ public sealed partial class SettingsWindow : WindowEx,
 
     private void OpenExtensionSettings(string providerId, string? settingsTarget, string settingsLinkId, SettingsLinkFallback fallback, bool focusPage)
     {
-        if (NavFrame.Content is ExtensionPage extensionPage)
+        if (NavFrame.Content is ExtensionPage extensionPage &&
+            string.Equals(extensionPage.ViewModel?.ProviderId, providerId, StringComparison.Ordinal))
         {
-            if (string.Equals(extensionPage.ViewModel?.ProviderId, providerId, StringComparison.Ordinal))
-            {
-                NavigateToSettingsTarget(settingsTarget, settingsLinkId: settingsLinkId, focusPage: focusPage);
-                ShowSettingsLinkFallback(fallback);
-                return;
-            }
-
-            _ = TryReturnToExtensionsPage();
-        }
-
-        if (NavFrame.Content is not ExtensionsPage)
-        {
-            NavFrame.Navigate(typeof(ExtensionsPage));
-        }
-
-        if (NavFrame.Content is not ExtensionsPage extensionsPage)
-        {
-            Logger.LogWarning($"Could not open the Extensions page for provider '{providerId}'.");
+            NavigateToSettingsTarget(settingsTarget, settingsLinkId: settingsLinkId, focusPage: focusPage);
+            ShowSettingsLinkFallback(fallback);
             return;
         }
 
-        var extension = extensionsPage.FindProvider(providerId);
-        if (extension is null)
+        var provider = _topLevelCommandManager.LookupProvider(providerId);
+        if (provider is null)
         {
             Logger.LogWarning($"Unknown extension settings provider '{providerId}'.");
+            if (!TryReturnToExtensionsPage() &&
+                NavFrame.Content is not ExtensionsPage &&
+                !NavFrame.Navigate(typeof(ExtensionsPage)))
+            {
+                Logger.LogWarning($"Could not open the Extensions page for provider '{providerId}'.");
+                return;
+            }
+
             NavigateToSettingsTarget(null, focusPage: focusPage);
             ShowSettingsLinkFallback(SettingsLinkFallback.UnknownProvider);
             return;
         }
 
-        if (!NavFrame.Navigate(typeof(ExtensionPage), extension.Provider))
+        var wasOnExtensionPage = NavFrame.Content is ExtensionPage;
+        if (!NavFrame.Navigate(typeof(ExtensionPage), provider))
         {
             Logger.LogWarning($"Could not open the settings page for provider '{providerId}'.");
             return;
+        }
+
+        if (wasOnExtensionPage &&
+            NavFrame.BackStack.Count > 0 &&
+            NavFrame.BackStack[^1].SourcePageType == typeof(ExtensionPage))
+        {
+            NavFrame.BackStack.RemoveAt(NavFrame.BackStack.Count - 1);
+        }
+
+        if (NavFrame.BackStack.Count == 0 ||
+            NavFrame.BackStack[^1].SourcePageType != typeof(ExtensionsPage))
+        {
+            NavFrame.BackStack.Add(new PageStackEntry(typeof(ExtensionsPage), null, null));
         }
 
         NavigateToSettingsTarget(settingsTarget, settingsLinkId: settingsLinkId, focusPage: focusPage);

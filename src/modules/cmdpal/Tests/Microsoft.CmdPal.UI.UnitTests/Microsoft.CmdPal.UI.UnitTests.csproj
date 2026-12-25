@@ -42,6 +42,7 @@
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\GlobalKeyboardHook.cs" Link="Helpers\GlobalKeyboardHook.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\IGlobalKeyboardHook.cs" Link="Helpers\IGlobalKeyboardHook.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\WindowsRunHistory.cs" Link="Helpers\WindowsRunHistory.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\MainThreadExceptionCoordinator.cs" Link="Helpers\MainThreadExceptionCoordinator.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\DockFocusNavigation.cs" Link="Helpers\DockFocusNavigation.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\DockItemActions.cs" Link="Helpers\DockItemActions.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockAutoHideRevealArea.cs" Link="Dock\DockAutoHideRevealArea.cs" />

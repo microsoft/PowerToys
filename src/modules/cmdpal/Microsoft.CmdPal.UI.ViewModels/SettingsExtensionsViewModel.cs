@@ -18,7 +18,7 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 /// Provides filtering over the list of provider settings view models.
 /// Intended to be used by the UI to bind a TextBox (SearchText) and an ItemsRepeater (FilteredProviders).
 /// </summary>
-public partial class SettingsExtensionsViewModel : ObservableObject
+public partial class SettingsExtensionsViewModel : ObservableObject, IDisposable
 {
     private static readonly CompositeFormat LabelNumberExtensionFound
         = CompositeFormat.Parse(Properties.Resources.builtin_settings_extension_n_extensions_found!);
@@ -28,6 +28,8 @@ public partial class SettingsExtensionsViewModel : ObservableObject
 
     private readonly ObservableCollection<ProviderSettingsViewModel> _source;
     private readonly TaskScheduler _uiScheduler;
+    private readonly SynchronizationContext? _uiSyncContext;
+    private bool _disposed;
 
     public ObservableCollection<ProviderSettingsViewModel> FilteredProviders { get; } = [];
 
@@ -81,6 +83,7 @@ public partial class SettingsExtensionsViewModel : ObservableObject
     {
         _source = source;
         _uiScheduler = uiScheduler;
+        _uiSyncContext = SynchronizationContext.Current;
         _source.CollectionChanged += Source_CollectionChanged;
         ApplyFilter();
 
@@ -88,17 +91,73 @@ public partial class SettingsExtensionsViewModel : ObservableObject
 
         WeakReferenceMessenger.Default.Register<ReloadFinishedMessage>(this, (_, _) =>
         {
-            Task.Factory.StartNew(() => ShowManualReloadOverlay = false, CancellationToken.None, TaskCreationOptions.None, _uiScheduler);
+            if (_disposed)
+            {
+                return;
+            }
+
+            _ = Task.Factory.StartNew(
+                () =>
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    ShowManualReloadOverlay = false;
+                },
+                CancellationToken.None,
+                TaskCreationOptions.None,
+                _uiScheduler);
         });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _source.CollectionChanged -= Source_CollectionChanged;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+        GC.SuppressFinalize(this);
     }
 
     private void Source_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        ApplyFilter();
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_uiSyncContext is not null && ReferenceEquals(SynchronizationContext.Current, _uiSyncContext))
+        {
+            ApplyFilter();
+            return;
+        }
+
+        _ = Task.Factory.StartNew(
+            () =>
+            {
+                if (!_disposed)
+                {
+                    ApplyFilter();
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            _uiScheduler);
     }
 
     private void ApplyFilter()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var query = _searchText;
         var filtered = ListHelpers.FilterList(_source, query, Matches);
         ListHelpers.InPlaceUpdateList(FilteredProviders, filtered);

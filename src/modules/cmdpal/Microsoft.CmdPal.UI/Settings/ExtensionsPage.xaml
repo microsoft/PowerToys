@@ -112,8 +112,8 @@
                     <Grid
                         x:Name="NoResultsPanel"
                         Padding="48"
-                        x:Load="{x:Bind viewModel.Extensions.ShowNoResultsPanel, Mode=OneWay}"
-                        CornerRadius="4">
+                        CornerRadius="4"
+                        Visibility="{x:Bind viewModel.Extensions.ShowNoResultsPanel, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <StackPanel
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -130,10 +130,12 @@
                     </Grid>
                     <ItemsRepeater
                         x:Name="ProvidersRepeater"
-                        x:Load="{x:Bind viewModel.Extensions.HasResults, Mode=OneWay}"
-                        ItemsSource="{x:Bind viewModel.Extensions.FilteredProviders, Mode=OneWay}"
                         local:SettingsPageTarget.Id="providers"
-                        Layout="{StaticResource VerticalStackLayout}">
+                        ItemsSource="{x:Bind viewModel.Extensions.FilteredProviders, Mode=OneWay}"
+                        Visibility="{x:Bind viewModel.Extensions.HasResults, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Orientation="Vertical" Spacing="{StaticResource SettingsCardSpacing}" />
+                        </ItemsRepeater.Layout>
                         <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="viewModels:ProviderSettingsViewModel">
                                 <controls:SettingsCard

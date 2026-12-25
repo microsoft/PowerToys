@@ -35,9 +35,6 @@ public sealed partial class ExtensionsPage : Page, IDisposable
         viewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, themeService, settingsService, languageService);
     }
 
-    internal ProviderSettingsViewModel? FindProvider(string providerId) =>
-        viewModel.FindOrAddCommandProvider(providerId);
-
     internal async Task ShowFallbackOrderDialogAsync()
     {
         try
@@ -52,6 +49,8 @@ public sealed partial class ExtensionsPage : Page, IDisposable
 
     public void Dispose()
     {
+        Bindings?.StopTracking();
+
         // ProviderSettingsViewModel subscribes to its CommandProviderWrapper (owned by the
         // singleton TopLevelCommandManager), so a live VM roots this page through the
         // PropertyChanged handler below. Drain any VMs still hooked when the page is torn
