@@ -214,7 +214,7 @@ src\modules\Workspaces\<project>` (restore missing assets with the same script p
 & .\x64\Debug\tests\WorkspacesEditor.Tests\PowerToys.WorkspacesEditor.Tests.exe --report-trx --results-directory <owned-results>
 & .\x64\Debug\tests\WorkspacesLauncherUI.Tests\PowerToys.WorkspacesLauncherUI.Tests.exe --report-trx --results-directory <owned-results>
 & .\x64\Debug\tests\WorkspacesCsharpLibrary.UnitTests\WorkspacesCsharpLibrary.UnitTests.exe --report-trx --results-directory <owned-results>
-& .\Debug\x64\tests\SettingsTests\Settings.UI.UnitTests.exe --filter "FullyQualifiedName~ViewModelTests.Workspaces" --report-trx --results-directory <owned-results>
+& .\Debug\x64\tests\SettingsTests\net11.0-windows10.0.26100.0\Settings.UI.UnitTests.exe --filter "FullyQualifiedName~ViewModelTests.Workspaces" --report-trx --results-directory <owned-results>
 & '<VS>\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe' .\x64\Debug\tests\Workspaces\Workspaces.Lib.UnitTests.dll /Platform:x64 /Logger:trx /ResultsDirectory:<owned-results>
 ```
 
@@ -233,8 +233,7 @@ and `CancelLaunchStopsPendingAppsAndPreservesOpenedWindows` for multi-process La
 and **2 currently `[Ignore(WinUiMigrationIgnoreReason)]`** pending live WinUI validation
 (`CaptureIncludesPackagedUnpackagedAndMinimizedWindows` for capture/save/relaunch + packaged identity,
 and `MoveExistingWindowsReusesTheOriginalProcessAndWindow` for exact PID/HWND reuse) —
-plus 1 active native fixture (`WorkspaceExistingWindowTests`) and 15 active non-UI harness tests (19 rows). Launcher CLI
-argument/mutex/tagged-draft/exit-code contracts (`WorkspacesLib/LauncherContract.h`),
+plus 1 active native fixture (`WorkspaceExistingWindowTests`) and 15 active non-UI harness tests (19 rows). Launcher CLI argument, tagged-draft, and busy/canceled/policy/recapture exit-code mapping (`WorkspacesLib/LauncherContract.h`),
 disconnected-monitor/DPI placement math (`WorkspacesLib/PlacementCalculation.h`),
 real temp-folder `.lnk` shortcut lifecycle (`WorkspaceShortcutRegressionTests`),
 window-placement storage (`MainWindowConstraintTests`), Settings ViewModel IPC/hotkey
