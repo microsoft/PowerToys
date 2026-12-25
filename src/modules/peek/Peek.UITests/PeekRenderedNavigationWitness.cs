@@ -195,9 +195,13 @@ public partial class PeekFilePreviewTests
             Assert.AreEqual("TreeItem", item.ControlType);
             Assert.AreEqual(entry.Name, item.Name);
             AssertVisible(item);
-            var bytes = $"({entry.Length.ToString("N0", CultureInfo.CurrentCulture)} bytes)";
+
+            // The shipped label has a readable size before the exact byte count.
+            var bytes = PeekArchiveSizeCue.GetByteCountSuffix(entry.Length, CultureInfo.CurrentCulture);
             var size = window.FindWithin<TextBlock>(item, By.Name(bytes));
-            Assert.AreEqual(bytes, size.Name, $"Expected the exact size on archive row '{entry.Name}'.");
+            Assert.IsTrue(
+                PeekArchiveSizeCue.HasByteCountSuffix(size.Name, bytes),
+                $"Expected a readable size ending with '{bytes}' on archive row '{entry.Name}', but found '{size.Name}'.");
             AssertVisible(size);
         }
 
