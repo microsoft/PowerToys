@@ -584,8 +584,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
 
     public ObservableCollection<DockMonitorConfigViewModel> MonitorConfigs { get; } = new();
 
-    public SettingsExtensionsViewModel Extensions { get; }
-
     public SettingsViewModel(
         TopLevelCommandManager topLevelCommandManager,
         TaskScheduler scheduler,
@@ -617,6 +615,11 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
 
         foreach (var item in activeProviders)
         {
+            if (string.IsNullOrWhiteSpace(item.ProviderId))
+            {
+                continue;
+            }
+
             var (newModel, providerSettings) = currentSettingsModel.GetProviderSettings(item);
             currentSettingsModel = newModel;
 
@@ -672,7 +675,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         }
 
         FallbackRankings = new ObservableCollection<FallbackSettingsViewModel>(fallbackRankings.OrderBy(o => o.Score).Select(fr => fr.Item));
-        Extensions = new SettingsExtensionsViewModel(CommandProviders, scheduler);
 
         if (needsSave)
         {
@@ -759,7 +761,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         _disposed = true;
         _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
         WeakReferenceMessenger.Default.UnregisterAll(this);
-        Extensions?.Dispose();
         foreach (var provider in CommandProviders)
         {
             provider.Dispose();

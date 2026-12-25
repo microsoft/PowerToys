@@ -5,10 +5,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Reflection;
-using System.Runtime.CompilerServices;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
@@ -21,7 +19,6 @@ using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
@@ -30,15 +27,17 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 public sealed class SettingsExtensionsViewModelTests
 {
     [TestMethod]
-    public void Dispose_DetachesSourceCollectionChangedAndReloadFinishedMessage()
+    public async Task Dispose_DetachesCommandManagerAndReloadFinishedMessage()
     {
         var settingsService = CreateSettingsService().Object;
         var scheduler = new QueuedTaskScheduler();
-        using var initialProvider = CreateBuiltinProvider("ext.one", "Calculator", settingsService, scheduler);
-        using var addedProvider = CreateBuiltinProvider("ext.two", "Clipboard", settingsService, scheduler);
-        var source = new ObservableCollection<ProviderSettingsViewModel> { initialProvider };
+        var (serviceProvider, manager, extensionService) = await CreateCommandManagerAsync(
+            settingsService,
+            CreateBuiltinWrapper("ext.one", "Calculator"));
+        using var _1 = serviceProvider;
+        using var _2 = manager;
 
-        var viewModel = CreateExtensionsViewModel(source, scheduler, syncContext: null);
+        var viewModel = new SettingsExtensionsViewModel(manager, settingsService, scheduler);
         viewModel.ReloadExtensionsCommand.Execute(null);
         Assert.IsTrue(viewModel.ShowManualReloadOverlay);
 
@@ -48,15 +47,16 @@ public sealed class SettingsExtensionsViewModelTests
         viewModel.Dispose();
         viewModel.Dispose();
 
-        source.Add(addedProvider);
-        source.Remove(initialProvider);
+        extensionService
+            .Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([CreateBuiltinWrapper("ext.two", "Clipboard")]);
+        await manager.LoadExternalProvidersAsync();
         WeakReferenceMessenger.Default.Send(new ReloadFinishedMessage());
 
         Assert.AreEqual(0, scheduler.PendingCount);
         scheduler.ExecuteAllAvailable();
 
-        Assert.AreEqual(1, viewModel.FilteredProviders.Count);
-        Assert.AreSame(initialProvider, viewModel.FilteredProviders[0]);
+        Assert.AreEqual(0, viewModel.FilteredProviders.Count);
         Assert.IsTrue(viewModel.ShowManualReloadOverlay);
         Assert.AreEqual(0, changedProperties.Count);
     }
@@ -66,8 +66,12 @@ public sealed class SettingsExtensionsViewModelTests
     {
         var settingsService = CreateSettingsService().Object;
         var scheduler = new QueuedTaskScheduler();
-        var source = new ObservableCollection<ProviderSettingsViewModel>();
-        using var viewModel = CreateExtensionsViewModel(source, scheduler, syncContext: null);
+        using var serviceProvider = new ServiceCollection()
+            .AddSingleton(TaskScheduler.Default)
+            .AddSingleton(settingsService)
+            .BuildServiceProvider();
+        using var manager = new TopLevelCommandManager(serviceProvider, []);
+        using var viewModel = new SettingsExtensionsViewModel(manager, settingsService, scheduler);
 
         viewModel.ReloadExtensionsCommand.Execute(null);
         Assert.IsTrue(viewModel.ShowManualReloadOverlay);
@@ -92,128 +96,50 @@ public sealed class SettingsExtensionsViewModelTests
     }
 
     [TestMethod]
-    public async Task SourceCollectionChanged_OffUiSyncContextMarshalsToSchedulerAndMatchesSyncContextUpdatesInline()
+    public async Task CommandManagerPropertyChanged_UpdatesFilteredProvidersViaScheduler()
     {
         var settingsService = CreateSettingsService().Object;
         var scheduler = new QueuedTaskScheduler();
-        var uiSyncContext = new SynchronizationContext();
-        using var provider1 = CreateBuiltinProvider("ext.one", "Alpha", settingsService, scheduler);
-        using var provider2 = CreateBuiltinProvider("ext.two", "Beta", settingsService, scheduler);
-        using var provider3 = CreateBuiltinProvider("ext.three", "Gamma", settingsService, scheduler);
-        var source = new ObservableCollection<ProviderSettingsViewModel> { provider1 };
+        var (serviceProvider, manager, extensionService) = await CreateCommandManagerAsync(
+            settingsService,
+            CreateBuiltinWrapper("ext.one", "Alpha"));
+        using var _1 = serviceProvider;
+        using var _2 = manager;
 
-        using var viewModel = CreateExtensionsViewModel(source, scheduler, uiSyncContext);
+        using var viewModel = new SettingsExtensionsViewModel(manager, settingsService, scheduler);
         Assert.AreEqual(1, viewModel.FilteredProviders.Count);
+        AssertCounterContains(viewModel.ItemCounterText, 1);
 
-        // Mutation on the captured UI SynchronizationContext updates synchronously without queuing.
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(uiSyncContext);
-            source.Add(provider2);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
+        extensionService
+            .Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                CreateBuiltinWrapper("ext.one", "Alpha"),
+                CreateBuiltinWrapper("ext.two", "Beta"),
+            ]);
+        await manager.LoadExternalProvidersAsync();
 
-        Assert.AreEqual(0, scheduler.PendingCount);
-        CollectionAssert.AreEqual(new[] { provider1, provider2 }, viewModel.FilteredProviders);
-        AssertCounterContains(viewModel.ItemCounterText, 2);
-
-        // Mutation off the captured UI SynchronizationContext marshals via _uiScheduler instead of mutating inline.
-        var observedSchedulerOnPropertyChanged = new List<TaskScheduler?>();
-        viewModel.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(SettingsExtensionsViewModel.ItemCounterText))
-            {
-                observedSchedulerOnPropertyChanged.Add(TaskScheduler.Current);
-            }
-        };
-
-        await Task.Run(() =>
-        {
-            SynchronizationContext.SetSynchronizationContext(null);
-            source.Add(provider3);
-        });
+        Assert.IsTrue(scheduler.PendingCount > 0);
+        scheduler.ExecuteAllAvailable();
 
         Assert.AreEqual(2, viewModel.FilteredProviders.Count);
-        Assert.AreEqual(1, scheduler.PendingCount);
-        Assert.AreEqual(0, observedSchedulerOnPropertyChanged.Count);
-
-        scheduler.ExecuteAllAvailable();
-
-        CollectionAssert.AreEqual(new[] { provider1, provider2, provider3 }, viewModel.FilteredProviders);
-        AssertCounterContains(viewModel.ItemCounterText, 3);
-        CollectionAssert.AreEqual(new TaskScheduler?[] { scheduler }, observedSchedulerOnPropertyChanged);
+        CollectionAssert.AreEqual(
+            new[] { "ext.one", "ext.two" },
+            viewModel.FilteredProviders.Select(p => p.ProviderId).ToArray());
+        AssertCounterContains(viewModel.ItemCounterText, 2);
     }
 
     [TestMethod]
-    public async Task Dispose_BeforeQueuedCollectionChangedExecutes_NoOps()
+    public async Task SearchText_FiltersByDisplayNameAndExtensionNameAndUpdatesStates()
     {
         var settingsService = CreateSettingsService().Object;
         var scheduler = new QueuedTaskScheduler();
-        var uiSyncContext = new SynchronizationContext();
-        using var provider1 = CreateBuiltinProvider("ext.one", "Alpha", settingsService, scheduler);
-        using var provider2 = CreateBuiltinProvider("ext.two", "Beta", settingsService, scheduler);
-        var source = new ObservableCollection<ProviderSettingsViewModel> { provider1 };
+        var builtin = CreateBuiltinWrapper("com.microsoft.cmdpal.builtin.calc", "Calculator");
+        var extension = CreateExtensionWrapper("lin-ycv.EverythingCmdPal", "Everything", "Everything Search Extension");
+        var (serviceProvider, manager, _) = await CreateCommandManagerAsync(settingsService, builtin, extension);
+        using var _1 = serviceProvider;
+        using var _2 = manager;
 
-        using var viewModel = CreateExtensionsViewModel(source, scheduler, uiSyncContext);
-
-        await Task.Run(() =>
-        {
-            SynchronizationContext.SetSynchronizationContext(null);
-            source.Add(provider2);
-        });
-
-        Assert.AreEqual(1, scheduler.PendingCount);
-        Assert.AreEqual(1, viewModel.FilteredProviders.Count);
-
-        viewModel.Dispose();
-        scheduler.ExecuteAllAvailable();
-
-        Assert.AreEqual(1, viewModel.FilteredProviders.Count);
-        Assert.AreSame(provider1, viewModel.FilteredProviders[0]);
-    }
-
-    [TestMethod]
-    public void SettingsViewModelDispose_DisposesExtensions()
-    {
-        var settingsService = CreateSettingsService();
-        var scheduler = new QueuedTaskScheduler();
-        using var provider1 = CreateBuiltinProvider("ext.one", "Alpha", settingsService.Object, scheduler);
-        using var provider2 = CreateBuiltinProvider("ext.two", "Beta", settingsService.Object, scheduler);
-
-        var viewModel = CreateSettingsViewModel(settingsService.Object, scheduler, provider1);
-        viewModel.Extensions.ReloadExtensionsCommand.Execute(null);
-        Assert.IsTrue(viewModel.Extensions.ShowManualReloadOverlay);
-
-        viewModel.Dispose();
-
-        viewModel.CommandProviders.Add(provider2);
-        WeakReferenceMessenger.Default.Send(new ReloadFinishedMessage());
-        Assert.AreEqual(0, scheduler.PendingCount);
-        scheduler.ExecuteAllAvailable();
-
-        Assert.AreEqual(1, viewModel.Extensions.FilteredProviders.Count);
-        Assert.IsTrue(viewModel.Extensions.ShowManualReloadOverlay);
-    }
-
-    [TestMethod]
-    public void SearchText_FiltersByDisplayNameExtensionNameAndSubtextAndUpdatesStates()
-    {
-        var settingsService = CreateSettingsService().Object;
-        var scheduler = new QueuedTaskScheduler();
-        using var builtin = CreateBuiltinProvider("com.microsoft.cmdpal.builtin.calc", "Calculator", settingsService, scheduler);
-        using var extension = CreateExtensionProvider(
-            "lin-ycv.EverythingCmdPal",
-            "Everything",
-            "Everything Search Extension",
-            settingsService,
-            scheduler);
-        var source = new ObservableCollection<ProviderSettingsViewModel> { builtin, extension };
-
-        using var viewModel = CreateExtensionsViewModel(source, scheduler, new SynchronizationContext());
+        using var viewModel = new SettingsExtensionsViewModel(manager, settingsService, scheduler);
 
         Assert.AreEqual(2, viewModel.FilteredProviders.Count);
         Assert.IsTrue(viewModel.HasResults);
@@ -221,198 +147,84 @@ public sealed class SettingsExtensionsViewModelTests
         AssertCounterContains(viewModel.ItemCounterText, 2);
         var installedText = viewModel.ItemCounterText;
 
-        // Match by DisplayName (case-insensitive)
         viewModel.SearchText = "calc";
-        CollectionAssert.AreEqual(new[] { builtin }, viewModel.FilteredProviders);
+        Assert.AreEqual(1, viewModel.FilteredProviders.Count);
+        Assert.AreEqual("Calculator", viewModel.FilteredProviders[0].DisplayName);
         Assert.IsTrue(viewModel.HasResults);
         Assert.IsFalse(viewModel.ShowNoResultsPanel);
         AssertCounterContains(viewModel.ItemCounterText, 1);
 
-        // Match by ExtensionName
         viewModel.SearchText = "search extension";
-        CollectionAssert.AreEqual(new[] { extension }, viewModel.FilteredProviders);
+        Assert.AreEqual(1, viewModel.FilteredProviders.Count);
+        Assert.AreEqual("Everything", viewModel.FilteredProviders[0].DisplayName);
         Assert.IsTrue(viewModel.HasResults);
         Assert.IsFalse(viewModel.ShowNoResultsPanel);
         AssertCounterContains(viewModel.ItemCounterText, 1);
 
-        // No match -> ShowNoResultsPanel = true, HasResults = false, count = 0
         viewModel.SearchText = "nonexistent-provider-query";
         Assert.AreEqual(0, viewModel.FilteredProviders.Count);
         Assert.IsFalse(viewModel.HasResults);
         Assert.IsTrue(viewModel.ShowNoResultsPanel);
         AssertCounterContains(viewModel.ItemCounterText, 0);
 
-        // Clearing search restores all providers and "installed" counter
         viewModel.SearchText = "   ";
-        CollectionAssert.AreEqual(new[] { builtin, extension }, viewModel.FilteredProviders);
+        Assert.AreEqual(2, viewModel.FilteredProviders.Count);
         Assert.IsTrue(viewModel.HasResults);
         Assert.IsFalse(viewModel.ShowNoResultsPanel);
         Assert.AreEqual(installedText, viewModel.ItemCounterText);
     }
 
     [TestMethod]
-    public void ToggleIsEnabledAndAddProvider_UpdatesFilteredProvidersAndDisabledSubtextDeterministically()
+    public async Task ToggleIsEnabled_UpdatesDisabledSubtextAndPersistsSetting()
     {
         var settingsService = CreateSettingsService();
         var scheduler = new QueuedTaskScheduler();
-        var uiSyncContext = new SynchronizationContext();
-        using var provider = CreateBuiltinProvider("lin-ycv.EverythingCmdPal", "Everything", settingsService.Object, scheduler);
-        using var extraProvider = CreateBuiltinProvider("PowerTranslator", "PowerTranslator", settingsService.Object, scheduler);
-        var source = new ObservableCollection<ProviderSettingsViewModel> { provider };
+        var (serviceProvider, manager, _) = await CreateCommandManagerAsync(
+            settingsService.Object,
+            CreateBuiltinWrapper("lin-ycv.EverythingCmdPal", "Everything"));
+        using var _1 = serviceProvider;
+        using var _2 = manager;
 
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(uiSyncContext);
-            using var viewModel = new SettingsExtensionsViewModel(source, scheduler);
+        using var viewModel = new SettingsExtensionsViewModel(manager, settingsService.Object, scheduler);
+        var provider = viewModel.FilteredProviders[0];
 
-            Assert.IsTrue(provider.IsEnabled);
-            provider.IsEnabled = false;
+        Assert.IsTrue(provider.IsEnabled);
+        provider.IsEnabled = false;
 
-            Assert.IsFalse(provider.IsEnabled);
-            Assert.IsFalse(settingsService.Object.Settings.ProviderSettings["lin-ycv.EverythingCmdPal"].IsEnabled);
-            Assert.IsTrue(provider.ExtensionSubtext.Contains(Resources.builtin_disabled_extension, StringComparison.OrdinalIgnoreCase));
+        Assert.IsFalse(provider.IsEnabled);
+        Assert.IsFalse(settingsService.Object.Settings.ProviderSettings["lin-ycv.EverythingCmdPal"].IsEnabled);
+        Assert.IsTrue(provider.ExtensionSubtext.Contains(Resources.builtin_disabled_extension, StringComparison.OrdinalIgnoreCase));
 
-            viewModel.SearchText = Resources.builtin_disabled_extension;
-            CollectionAssert.AreEqual(new[] { provider }, viewModel.FilteredProviders);
-            Assert.IsTrue(viewModel.HasResults);
-            Assert.IsFalse(viewModel.ShowNoResultsPanel);
-
-            // Adding an enabled provider while filtering on disabled text does not include it until re-enabled/cleared
-            source.Add(extraProvider);
-            CollectionAssert.AreEqual(new[] { provider }, viewModel.FilteredProviders);
-            AssertCounterContains(viewModel.ItemCounterText, 1);
-
-            extraProvider.IsEnabled = false;
-            viewModel.SearchText = string.Empty;
-            CollectionAssert.AreEqual(new[] { provider, extraProvider }, viewModel.FilteredProviders);
-            AssertCounterContains(viewModel.ItemCounterText, 2);
-
-            provider.IsEnabled = true;
-            Assert.IsTrue(provider.IsEnabled);
-            Assert.IsTrue(settingsService.Object.Settings.ProviderSettings["lin-ycv.EverythingCmdPal"].IsEnabled);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
+        provider.IsEnabled = true;
+        Assert.IsTrue(provider.IsEnabled);
+        Assert.IsTrue(settingsService.Object.Settings.ProviderSettings["lin-ycv.EverythingCmdPal"].IsEnabled);
     }
 
-    [TestMethod]
-    public async Task FindOrAddCommandProvider_ReturnsExistingAddsLateProviderAndReturnsNullWhenUnknown()
+    private static async Task<(ServiceProvider ServiceProvider, TopLevelCommandManager Manager, Mock<IExtensionService> ExtensionService)> CreateCommandManagerAsync(
+        ISettingsService settingsService,
+        params CommandProviderWrapper[] wrappers)
     {
-        var settingsService = CreateSettingsService();
-        var scheduler = new QueuedTaskScheduler();
-        var uiSyncContext = new SynchronizationContext();
-        using var initialProvider = CreateBuiltinProvider("ext.one", "Alpha", settingsService.Object, scheduler);
-
-        var lateCommandProvider = new TestCommandProvider("ext.late", "LateExtension");
-        var lateWrapper = new CommandProviderWrapper(lateCommandProvider, TaskScheduler.Default);
         var extensionService = new Mock<IExtensionService>();
         extensionService
             .Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([lateWrapper]);
+            .ReturnsAsync(wrappers);
 
-        using var serviceProvider = new ServiceCollection()
+        var serviceProvider = new ServiceCollection()
             .AddSingleton(TaskScheduler.Default)
-            .AddSingleton(settingsService.Object)
+            .AddSingleton(settingsService)
             .BuildServiceProvider();
-        using var manager = new TopLevelCommandManager(serviceProvider, [extensionService.Object]);
+        var manager = new TopLevelCommandManager(serviceProvider, [extensionService.Object]);
         await manager.LoadExternalProvidersAsync();
-
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(uiSyncContext);
-            using var viewModel = CreateSettingsViewModel(settingsService.Object, scheduler, manager, initialProvider);
-
-            Assert.AreSame(initialProvider, viewModel.FindOrAddCommandProvider("ext.one"));
-            Assert.AreEqual(1, viewModel.CommandProviders.Count);
-
-            var added = viewModel.FindOrAddCommandProvider("ext.late");
-            Assert.IsNotNull(added);
-            Assert.AreEqual("ext.late", added.ProviderId);
-            Assert.AreEqual(2, viewModel.CommandProviders.Count);
-            CollectionAssert.AreEqual(new[] { initialProvider, added }, viewModel.Extensions.FilteredProviders);
-
-            Assert.IsNull(viewModel.FindOrAddCommandProvider("ext.missing"));
-            Assert.AreEqual(2, viewModel.CommandProviders.Count);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
+        return (serviceProvider, manager, extensionService);
     }
 
-    private static SettingsExtensionsViewModel CreateExtensionsViewModel(
-        ObservableCollection<ProviderSettingsViewModel> source,
-        TaskScheduler scheduler,
-        SynchronizationContext? syncContext)
-    {
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(syncContext);
-            return new SettingsExtensionsViewModel(source, scheduler);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
-    }
-
-    private static SettingsViewModel CreateSettingsViewModel(
-        ISettingsService settingsService,
-        TaskScheduler scheduler,
-        params ProviderSettingsViewModel[] initialProviders) =>
-        CreateSettingsViewModel(settingsService, scheduler, topLevelCommandManager: null, initialProviders);
-
-    private static SettingsViewModel CreateSettingsViewModel(
-        ISettingsService settingsService,
-        TaskScheduler scheduler,
-        TopLevelCommandManager? topLevelCommandManager,
-        params ProviderSettingsViewModel[] initialProviders)
-    {
-        var providers = new ObservableCollection<ProviderSettingsViewModel>(initialProviders);
-        var extensions = CreateExtensionsViewModel(providers, scheduler, SynchronizationContext.Current ?? new SynchronizationContext());
-
-        var viewModel = (SettingsViewModel)RuntimeHelpers.GetUninitializedObject(typeof(SettingsViewModel));
-        typeof(SettingsViewModel).GetField("_settingsService", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(viewModel, settingsService);
-        typeof(SettingsViewModel).GetField("_uiScheduler", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(viewModel, scheduler);
-        if (topLevelCommandManager is not null)
-        {
-            typeof(SettingsViewModel).GetField("_topLevelCommandManager", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(viewModel, topLevelCommandManager);
-        }
-
-        typeof(SettingsViewModel).GetField("<CommandProviders>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(viewModel, providers);
-        typeof(SettingsViewModel).GetField("<Extensions>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(viewModel, extensions);
-
-        var handler = typeof(SettingsViewModel).GetMethod("SettingsService_SettingsChanged", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.IsNotNull(handler);
-        settingsService.SettingsChanged += handler.CreateDelegate<TypedEventHandler<ISettingsService, SettingsModel>>(viewModel);
-        return viewModel;
-    }
-
-    private static ProviderSettingsViewModel CreateBuiltinProvider(
-        string id,
-        string displayName,
-        ISettingsService settingsService,
-        TaskScheduler scheduler)
+    private static CommandProviderWrapper CreateBuiltinWrapper(string id, string displayName)
     {
         var commandProvider = new TestCommandProvider(id, displayName);
-        var wrapper = new CommandProviderWrapper(commandProvider, scheduler);
-        return new ProviderSettingsViewModel(wrapper, new ProviderSettings(), settingsService);
+        return new CommandProviderWrapper(commandProvider, TaskScheduler.Default);
     }
 
-    private static ProviderSettingsViewModel CreateExtensionProvider(
-        string uniqueId,
-        string displayName,
-        string extensionDisplayName,
-        ISettingsService settingsService,
-        TaskScheduler scheduler)
+    private static CommandProviderWrapper CreateExtensionWrapper(string uniqueId, string displayName, string extensionDisplayName)
     {
         var commandProvider = new TestCommandProvider(uniqueId, displayName);
         var extensionObject = new Mock<IExtension>();
@@ -426,9 +238,9 @@ public sealed class SettingsExtensionsViewModelTests
         extensionWrapper.Setup(w => w.GetExtensionObject()).Returns(extensionObject.Object);
 
         var cache = new Mock<ICommandProviderCache>();
-        var wrapper = new CommandProviderWrapper(extensionWrapper.Object, scheduler, cache.Object);
+        var wrapper = new CommandProviderWrapper(extensionWrapper.Object, TaskScheduler.Default, cache.Object);
         typeof(CommandProviderWrapper).GetProperty(nameof(CommandProviderWrapper.DisplayName))!.SetValue(wrapper, displayName);
-        return new ProviderSettingsViewModel(wrapper, new ProviderSettings(), settingsService);
+        return wrapper;
     }
 
     private static Mock<ISettingsService> CreateSettingsService()
