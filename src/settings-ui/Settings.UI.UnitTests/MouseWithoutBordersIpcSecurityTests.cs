@@ -609,15 +609,16 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var targetInstallDirectory = Path.Combine(targetRoot, "PowerToys");
             var junctionRoot = Path.Combine(artifactDirectory, "Junction");
             var junctionInstallDirectory = Path.Combine(junctionRoot, "PowerToys");
-            Directory.CreateDirectory(targetInstallDirectory);
-            var ownTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
-            var peerTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
-            File.WriteAllBytes(ownTargetPath, Array.Empty<byte>());
-            File.WriteAllBytes(peerTargetPath, Array.Empty<byte>());
             var expectedSuffix = Path.Combine(artifactName, "Data", "Target", "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
 
             try
             {
+                Directory.CreateDirectory(targetInstallDirectory);
+                var ownTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownTargetPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerTargetPath, Array.Empty<byte>());
+
                 CreateDirectoryJunction(junctionRoot, targetRoot);
                 var ownJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
                 var peerJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
@@ -762,10 +763,23 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             const string VolumeGuidRoot = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys";
             const string VolumeGuidChild = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys\WinUI3Apps";
             const string OtherVolumeGuidRoot = @"\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\PowerToys";
+            const string VerbatimDotRoot = @"\\?\C:\Install..";
+            const string VerbatimDotChild = @"\\?\C:\Install..\WinUI3Apps";
+            const string VerbatimSpaceRoot = @"\\?\C:\Install ";
+            const string VerbatimSpaceChild = @"\\?\C:\Install \WinUI3Apps";
+
+            Assert.AreEqual(VolumeGuidRoot, NormalizeDirectoryPath(VolumeGuidRoot));
+            Assert.AreEqual(VerbatimDotRoot, NormalizeDirectoryPath(VerbatimDotRoot));
+            Assert.AreEqual(VerbatimSpaceRoot, NormalizeDirectoryPath(VerbatimSpaceRoot));
 
             Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidRoot));
             Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidChild));
             Assert.IsFalse(HaveEqualOrNestedDirectories(VolumeGuidRoot, OtherVolumeGuidRoot));
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotRoot, VerbatimDotChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotChild, VerbatimDotRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceRoot, VerbatimSpaceChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceChild, VerbatimSpaceRoot));
             Assert.IsFalse(HaveEqualOrNestedDirectories(@"\\?\C:\Install.", @"C:\Install"));
         }
 
@@ -778,10 +792,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var targetChildDirectory = Path.Combine(targetInstallDirectory, "WinUI3Apps");
             var junctionRoot = Path.Combine(artifactDirectory, "Programs");
             var junctionChildDirectory = Path.Combine(junctionRoot, "PowerToys", "WinUI3Apps");
-            Directory.CreateDirectory(targetChildDirectory);
 
             try
             {
+                Directory.CreateDirectory(targetChildDirectory);
                 CreateDirectoryJunction(junctionRoot, targetRoot);
 
                 Assert.IsTrue(HaveEqualOrNestedDirectories(junctionChildDirectory, targetInstallDirectory));
@@ -801,15 +815,16 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var installDirectory = Path.Combine(artifactDirectory, "PowerToys");
             var outsideDirectory = Path.Combine(artifactDirectory, "Outside");
             var escapeJunction = Path.Combine(installDirectory, "Escape");
-            Directory.CreateDirectory(installDirectory);
-            Directory.CreateDirectory(outsideDirectory);
-            var ownPath = Path.Combine(installDirectory, "PowerToys.MouseWithoutBorders.exe");
-            var outsidePeerPath = Path.Combine(outsideDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
-            File.WriteAllBytes(ownPath, Array.Empty<byte>());
-            File.WriteAllBytes(outsidePeerPath, Array.Empty<byte>());
 
             try
             {
+                Directory.CreateDirectory(installDirectory);
+                Directory.CreateDirectory(outsideDirectory);
+                var ownPath = Path.Combine(installDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var outsidePeerPath = Path.Combine(outsideDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownPath, Array.Empty<byte>());
+                File.WriteAllBytes(outsidePeerPath, Array.Empty<byte>());
+
                 CreateDirectoryJunction(escapeJunction, outsideDirectory);
                 var escapedPeerPath = Path.Combine(escapeJunction, "PowerToys.MouseWithoutBordersHelper.exe");
 
@@ -1382,6 +1397,13 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var method = typeof(NamedPipePeerVerification).GetMethod("HaveEqualOrNestedDirectories", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
             return (bool)method!.Invoke(null, new object[] { firstDirectory, secondDirectory })!;
+        }
+
+        private static string NormalizeDirectoryPath(string directoryPath)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("NormalizeDirectoryPath", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (string)method!.Invoke(null, new object[] { directoryPath })!;
         }
 
         private static bool TryVerifyPeerExecutableIdentity(

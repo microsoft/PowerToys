@@ -139,12 +139,15 @@ public sealed class ClipboardHelperPipeTests
         using var currentProcess = Process.GetCurrentProcess();
         Process? server = null;
         Process? client = null;
+        StreamReader? serverStdout = null;
+        StreamReader? clientStdout = null;
         try
         {
             if (startClientBeforeServer)
             {
                 client = StartFixture(clientLaunchExecutable, "client", pipe);
-                Assert.AreEqual("connecting", await client.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+                clientStdout = client.StandardOutput;
+                Assert.AreEqual("connecting", await clientStdout.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
                 await Task.Delay(TimeSpan.FromSeconds(6));
             }
 
@@ -154,10 +157,16 @@ public sealed class ClipboardHelperPipeTests
                 pipe,
                 user ?? identity.User!.Value,
                 session ?? currentProcess.SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            Assert.AreEqual("ready", await server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
-            client ??= StartFixture(clientLaunchExecutable, "client", pipe);
-            var clientOutput = client.StandardOutput.ReadToEndAsync();
-            var serverOutput = server.StandardOutput.ReadToEndAsync();
+            serverStdout = server.StandardOutput;
+            Assert.AreEqual("ready", await serverStdout.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+            if (client == null)
+            {
+                client = StartFixture(clientLaunchExecutable, "client", pipe);
+                clientStdout = client.StandardOutput;
+            }
+
+            var clientOutput = clientStdout!.ReadToEndAsync();
+            var serverOutput = serverStdout.ReadToEndAsync();
             await Task.WhenAll(server.WaitForExitAsync(), client.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(20));
             return (server.ExitCode, await serverOutput, client.ExitCode, await clientOutput);
         }
@@ -165,6 +174,8 @@ public sealed class ClipboardHelperPipeTests
         {
             StopFixture(client);
             StopFixture(server);
+            clientStdout?.Dispose();
+            serverStdout?.Dispose();
             client?.Dispose();
             server?.Dispose();
             File.Delete(serverExecutable);

@@ -290,54 +290,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Utilities
             var resolved = TryResolveCanonicalPath(directoryPath, out var canonicalPath)
                 ? canonicalPath
                 : NormalizeInputPath(directoryPath);
-            return NormalizePathForComparison(resolved)
+            return NativeMethods.ToExtendedLengthPath(resolved)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        }
-
-        private static string NormalizePathForComparison(string path)
-        {
-            const string UncPrefix = @"\\?\UNC\";
-            if (path.StartsWith(UncPrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                var uncPath = string.Concat(@"\\", path.AsSpan(UncPrefix.Length));
-                return IsLosslessStandardPath(uncPath) ? uncPath : path;
-            }
-
-            const string ExtendedPrefix = @"\\?\";
-            if (path.StartsWith(ExtendedPrefix, StringComparison.Ordinal) &&
-                path.Length >= ExtendedPrefix.Length + 3 &&
-                char.IsAsciiLetter(path[ExtendedPrefix.Length]) &&
-                path[ExtendedPrefix.Length + 1] == ':' &&
-                path[ExtendedPrefix.Length + 2] == '\\')
-            {
-                var dosPath = path.Substring(ExtendedPrefix.Length);
-                return IsLosslessStandardPath(dosPath) ? dosPath : path;
-            }
-
-            return path;
-        }
-
-        private static bool IsLosslessStandardPath(string candidatePath)
-        {
-            try
-            {
-                return string.Equals(
-                    Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    candidatePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase);
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
-            catch (NotSupportedException)
-            {
-                return false;
-            }
-            catch (PathTooLongException)
-            {
-                return false;
-            }
         }
 
         private static bool IsNestedDirectory(string candidateDirectory, string parentDirectory)
