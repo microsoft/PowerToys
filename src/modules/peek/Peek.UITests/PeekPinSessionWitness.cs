@@ -199,7 +199,7 @@ public partial class PeekFilePreviewTests
             // Read only the original process's visible ToolTip, never infer state
             // from having clicked Pin or from unchanged placement.
             var beforeHover = GetWindowBounds(current);
-            WinappCli.InvokeAssertSuccess("ui", "hover", "--at", $"{beforeHover.Left + 32},{beforeHover.Top + 80}", "-w", current.WindowHandleArg, "--dwell-time", "100", "--json");
+            WinappCli.InvokeAssertSuccess("ui", "hover", "ImagePreview", "-w", current.WindowHandleArg, "--dwell-time", "100", "--json");
             var dismissed = WaitHelper.WaitForStable(
                 () => tooltipScope.FindAll<Element>(By.Name("pin the window"), 0).Count(element => element.ControlType == "ToolTip"),
                 count => count == 0,
