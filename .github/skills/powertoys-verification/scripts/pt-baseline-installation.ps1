@@ -1099,11 +1099,12 @@ function Complete-PtReleaseComparison {
         $keepTarget = ($session.Plan.PostRunAction -eq 'KeepTarget') -and $session.TargetReady -and $session.TargetCompleted
         $targetInstallReceipt = ($null -ne $session.Installer -and $session.Installer.Completed -and $session.Installer.Operation -eq 'Install' -and $session.TargetInstaller -and $session.Installer.Path -ieq $session.TargetInstaller.Path)
         $targetInstalled = $session.TargetReady -or $targetInstallReceipt -or ($session.PSObject.Properties['TargetInstalledBySession'] -and [bool]$session.TargetInstalledBySession)
-        if (-not $keepTarget -and $session.Plan.PostRunAction -eq 'KeepTarget' -and $targetInstalled -and -not $session.CredentialPreservationAuthorized) {
-            # If this session installed the validated target and it remains installed, do not attempt a rollback uninstall
-            # that would be blocked by unpreserved PasswordVault credentials; retain target and still restore user state.
-            $liveVaultCheck = Get-PtBaselineUninstallAtRiskCredentials -VaultReader $VaultReader
-            if ($liveVaultCheck.Count -gt 0 -and (Test-PtBaselineInstallationMatch (Get-PtBaselineInstallation) $session.Plan.Target)) { $keepTarget = $true }
+        if (-not $keepTarget -and $session.Plan.PostRunAction -eq 'KeepTarget' -and $targetInstalled -and
+            (Test-PtBaselineInstallationMatch (Get-PtBaselineInstallation) $session.Plan.Target)) {
+            # If this session installed the validated target and a rollback uninstall would be blocked by
+            # unpreserved or uncovered PasswordVault credentials, retain target and still restore user state.
+            try { Assert-PtBaselineVaultSafeForUninstall -Session $session -VaultReader $VaultReader -Context 'rollback check' | Out-Null }
+            catch { $keepTarget = $true }
         }
         if ($keepTarget) {
             if (-not (Test-PtBaselineInstallationMatch (Get-PtBaselineInstallation) $session.Plan.Target)) { throw 'Target installation does not match the selected target.' }
