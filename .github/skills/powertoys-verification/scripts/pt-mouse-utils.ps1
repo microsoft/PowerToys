@@ -2,12 +2,17 @@
 <#
 .SYNOPSIS
 Mouse Utilities verification helpers: DPI-aware SendInput pointer/button/key gestures, pixel blending,
-overlay/preview window probes, Mouse Button Lock state checks, Auto Hide Cursor bitmap fingerprints,
-and paired client-area animation / settings baselines.
+overlay/preview window probes, single-monitor edge crossing, Mouse Button Lock state checks,
+Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines.
 .NOTES
-Dot-sourced helper library only. Defers Add-Type until invoked. Returns structured observations and
-restoration receipts; never emits PASS/FAIL verdicts or terminates unowned processes.
+Dot-sourced helper library only. Defers dependency loading and Add-Type until invoked.
+Returns structured observations and restoration receipts; never emits PASS/FAIL verdicts or
+terminates unowned processes.
 #>
+
+if (-not (Get-Command Read-PtSharedFileBytes -ErrorAction Ignore)) { . "$PSScriptRoot\pt-file-io.ps1" }
+if (-not (Get-Command Get-PtNativeWindow -ErrorAction Ignore))     { . "$PSScriptRoot\pt-desktop.ps1" }
+if (-not (Get-Command Get-PtFileSnapshot -ErrorAction Ignore))     { . "$PSScriptRoot\pt-state-snapshot.ps1" }
 
 function Initialize-PtMouseUtilsNative {
     [CmdletBinding()]
@@ -15,6 +20,7 @@ function Initialize-PtMouseUtilsNative {
     if ('PtMouseUtilsNative' -as [type]) { return }
     Add-Type -TypeDefinition @'
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -55,24 +61,28 @@ public static class PtMouseUtilsNative {
     public const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
     public const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     public const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
+    private const uint CLR_INVALID = 0xFFFFFFFFu;
+    private const uint GA_ROOT = 2;
 
-    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
-    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
-    [DllImport("user32.dll")] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
     [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr hdc, int nXPos, int nYPos);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
-    [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     public static extern bool GetSpiInt(uint uiAction, uint uiParam, ref int pvParam, uint fWinIni);
-    [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     public static extern bool SetSpiPtr(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
     [DllImport("user32.dll")] public static extern IntPtr LoadCursorW(IntPtr hInst, IntPtr id);
     [DllImport("user32.dll")] public static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO piconinfo);
@@ -80,11 +90,18 @@ public static class PtMouseUtilsNative {
     [DllImport("gdi32.dll")] public static extern int GetBitmapBits(IntPtr hbmp, int cbBuffer, byte[] lpvBits);
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
 
-    public static void EnsurePerMonitorV2() { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+    private static T WithPerMonitorV2<T>(Func<T> action) {
+        IntPtr prev = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (prev == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            return action();
+        } finally {
+            if (SetThreadDpiAwarenessContext(prev) == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
 
     public static int[] GetScreenMetrics() {
-        EnsurePerMonitorV2();
-        return new int[] {
+        return WithPerMonitorV2(() => new int[] {
             GetSystemMetrics(0),  // CXSCREEN
             GetSystemMetrics(1),  // CYSCREEN
             GetSystemMetrics(76), // XVIRTUALSCREEN
@@ -92,60 +109,66 @@ public static class PtMouseUtilsNative {
             GetSystemMetrics(78), // CXVIRTUALSCREEN
             GetSystemMetrics(79), // CYVIRTUALSCREEN
             GetSystemMetrics(80)  // CMONITORS
-        };
+        });
     }
 
     public static int[] GetCursor() {
-        EnsurePerMonitorV2();
-        POINT p;
-        GetCursorPos(out p);
-        return new int[] { p.X, p.Y };
+        return WithPerMonitorV2(() => {
+            POINT p;
+            if (!GetCursorPos(out p)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return new int[] { p.X, p.Y };
+        });
     }
 
     public static uint MoveAbsolute(int x, int y) {
-        EnsurePerMonitorV2();
-        int vx = GetSystemMetrics(76);
-        int vy = GetSystemMetrics(77);
-        int vw = Math.Max(1, GetSystemMetrics(78) - 1);
-        int vh = Math.Max(1, GetSystemMetrics(79) - 1);
-        int nx = (int)Math.Round(((x - vx) * 65535.0) / vw);
-        int ny = (int)Math.Round(((y - vy) * 65535.0) / vh);
-        var inp = new INPUT[1];
-        inp[0].type = INPUT_MOUSE;
-        inp[0].u.mi.dx = nx;
-        inp[0].u.mi.dy = ny;
-        inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-        return SendInput(1, inp, Marshal.SizeOf<INPUT>());
+        return WithPerMonitorV2(() => {
+            int vx = GetSystemMetrics(76);
+            int vy = GetSystemMetrics(77);
+            int vw = Math.Max(1, GetSystemMetrics(78) - 1);
+            int vh = Math.Max(1, GetSystemMetrics(79) - 1);
+            int nx = (int)Math.Round(((x - vx) * 65535.0) / vw);
+            int ny = (int)Math.Round(((y - vy) * 65535.0) / vh);
+            var inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].u.mi.dx = nx;
+            inp[0].u.mi.dy = ny;
+            inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+            return SendInput(1, inp, Marshal.SizeOf<INPUT>());
+        });
     }
 
     public static uint MoveRelative(int dx, int dy, int steps, int delayMs) {
-        EnsurePerMonitorV2();
-        if (steps < 1) steps = 1;
-        uint sent = 0;
-        int accX = 0, accY = 0;
-        for (int i = 1; i <= steps; i++) {
-            int tx = (int)Math.Round((double)dx * i / steps);
-            int ty = (int)Math.Round((double)dy * i / steps);
-            int sx = tx - accX;
-            int sy = ty - accY;
-            accX = tx; accY = ty;
-            var inp = new INPUT[1];
-            inp[0].type = INPUT_MOUSE;
-            inp[0].u.mi.dx = sx;
-            inp[0].u.mi.dy = sy;
-            inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE;
-            sent += SendInput(1, inp, Marshal.SizeOf<INPUT>());
-            if (delayMs > 0 && i < steps) Thread.Sleep(delayMs);
-        }
-        return sent;
+        return WithPerMonitorV2(() => {
+            if (steps < 1) steps = 1;
+            uint sent = 0;
+            int accX = 0, accY = 0;
+            for (int i = 1; i <= steps; i++) {
+                int tx = (int)Math.Round((double)dx * i / steps);
+                int ty = (int)Math.Round((double)dy * i / steps);
+                int sx = tx - accX;
+                int sy = ty - accY;
+                accX = tx; accY = ty;
+                var inp = new INPUT[1];
+                inp[0].type = INPUT_MOUSE;
+                inp[0].u.mi.dx = sx;
+                inp[0].u.mi.dy = sy;
+                inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE;
+                uint n = SendInput(1, inp, Marshal.SizeOf<INPUT>());
+                sent += n;
+                if (n != 1) break;
+                if (delayMs > 0 && i < steps) Thread.Sleep(delayMs);
+            }
+            return sent;
+        });
     }
 
     public static uint SendMouseFlag(uint flag) {
-        EnsurePerMonitorV2();
-        var inp = new INPUT[1];
-        inp[0].type = INPUT_MOUSE;
-        inp[0].u.mi.dwFlags = flag;
-        return SendInput(1, inp, Marshal.SizeOf<INPUT>());
+        return WithPerMonitorV2(() => {
+            var inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].u.mi.dwFlags = flag;
+            return SendInput(1, inp, Marshal.SizeOf<INPUT>());
+        });
     }
 
     public static uint SendKey(ushort vk, bool keyUp, bool extended) {
@@ -156,22 +179,18 @@ public static class PtMouseUtilsNative {
         return SendInput(1, inp, Marshal.SizeOf<INPUT>());
     }
 
-    public static uint TapKey(ushort vk, bool extended, int holdMs) {
-        uint s = SendKey(vk, false, extended);
-        if (holdMs > 0) Thread.Sleep(holdMs);
-        s += SendKey(vk, true, extended);
-        return s;
-    }
-
     public static int[] GetPixelRgb(int x, int y) {
-        EnsurePerMonitorV2();
-        IntPtr hdc = GetDC(IntPtr.Zero);
-        try {
-            uint c = GetPixel(hdc, x, y);
-            return new int[] { (int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF) };
-        } finally {
-            ReleaseDC(IntPtr.Zero, hdc);
-        }
+        return WithPerMonitorV2(() => {
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero) throw new InvalidOperationException("GetDC(NULL) returned zero; desktop DC is unavailable.");
+            try {
+                uint c = GetPixel(hdc, x, y);
+                if (c == CLR_INVALID) throw new InvalidOperationException(string.Format("GetPixel({0}, {1}) returned CLR_INVALID (0xFFFFFFFF).", x, y));
+                return new int[] { (int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF) };
+            } finally {
+                ReleaseDC(IntPtr.Zero, hdc);
+            }
+        });
     }
 
     public static bool IsCloaked(long hwnd) {
@@ -181,17 +200,28 @@ public static class PtMouseUtilsNative {
     }
 
     public static int[] GetRect(long hwnd) {
-        EnsurePerMonitorV2();
-        RECT r;
-        GetWindowRect(new IntPtr(hwnd), out r);
-        return new int[] { r.Left, r.Top, r.Right, r.Bottom };
+        return WithPerMonitorV2(() => {
+            RECT r;
+            if (!GetWindowRect(new IntPtr(hwnd), out r)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return new int[] { r.Left, r.Top, r.Right, r.Bottom };
+        });
+    }
+
+    public static long GetRootWindowAtPoint(int x, int y) {
+        return WithPerMonitorV2(() => {
+            IntPtr hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+            if (hwnd == IntPtr.Zero) return 0L;
+            IntPtr root = GetAncestor(hwnd, GA_ROOT);
+            return (root != IntPtr.Zero ? root : hwnd).ToInt64();
+        });
     }
 
     public static bool IsKeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    public static bool AreMouseButtonsSwapped() { return GetSystemMetrics(23) != 0; }
 
     public static int GetClientAreaAnimation() {
         int val = 0;
-        if (!GetSpiInt(0x1042, 0, ref val, 0)) throw new InvalidOperationException("SPI_GETCLIENTAREAANIMATION failed.");
+        if (!GetSpiInt(0x1042, 0, ref val, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return val;
     }
 
@@ -278,10 +308,14 @@ function Move-PtMouseUtilsPointer {
         [Parameter(ParameterSetName = 'Relative')][ValidateRange(0, 500)][int]$DelayMs = 15
     )
     Initialize-PtMouseUtilsNative
+    $expected = if ($PSCmdlet.ParameterSetName -eq 'Absolute') { 1 } else { $Steps }
     $sent = if ($PSCmdlet.ParameterSetName -eq 'Absolute') {
         [PtMouseUtilsNative]::MoveAbsolute($X, $Y)
     } else {
         [PtMouseUtilsNative]::MoveRelative($DeltaX, $DeltaY, $Steps, $DelayMs)
+    }
+    if ([int]$sent -ne $expected) {
+        throw "Pointer SendInput ($($PSCmdlet.ParameterSetName)) delivered $sent/$expected events."
     }
     $pos = [PtMouseUtilsNative]::GetCursor()
     [pscustomobject]@{ Sent = [int]$sent; X = $pos[0]; Y = $pos[1] }
@@ -307,13 +341,37 @@ function Invoke-PtMouseUtilsButton {
     }
     $sent = 0
     if ($Action -eq 'Down') {
-        $sent = [PtMouseUtilsNative]::SendMouseFlag($downFlag)
+        $n = [PtMouseUtilsNative]::SendMouseFlag($downFlag)
+        if ($n -ne 1) { throw "Mouse $Button Down SendInput failed (sent=$n)." }
+        $sent = 1
     } elseif ($Action -eq 'Up') {
-        $sent = [PtMouseUtilsNative]::SendMouseFlag($upFlag)
+        $n = [PtMouseUtilsNative]::SendMouseFlag($upFlag)
+        if ($n -ne 1) { throw "Mouse $Button Up SendInput failed (sent=$n)." }
+        $sent = 1
     } else {
-        $sent = [PtMouseUtilsNative]::SendMouseFlag($downFlag)
-        if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
-        $sent += [PtMouseUtilsNative]::SendMouseFlag($upFlag)
+        $pressed = $false
+        $originalError = $null
+        try {
+            $nDown = [PtMouseUtilsNative]::SendMouseFlag($downFlag)
+            if ($nDown -ne 1) { throw "Mouse $Button Click Down SendInput failed (sent=$nDown)." }
+            $pressed = $true
+            $sent += 1
+            if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
+        } catch {
+            $originalError = $_
+            throw
+        } finally {
+            if ($pressed) {
+                $nUp = [PtMouseUtilsNative]::SendMouseFlag($upFlag)
+                if ($nUp -ne 1) {
+                    $msg = "Mouse $Button Click Up SendInput failed during cleanup (sent=$nUp)."
+                    if ($originalError) { $originalError.Exception.Data['MouseUpCleanupFailure'] = $msg }
+                    else { throw $msg }
+                } else {
+                    $sent += 1
+                }
+            }
+        }
     }
     [pscustomobject]@{ Button = $Button; Action = $Action; Sent = [int]$sent }
 }
@@ -324,40 +382,24 @@ function Send-PtMouseUtilsKeyAction {
         [Parameter(Mandatory, ParameterSetName = 'Tap')]
         [Parameter(Mandatory, ParameterSetName = 'DoubleTap')]
         [Parameter(Mandatory, ParameterSetName = 'Chord')]
-        [uint16]$Key,
-        [Parameter(ParameterSetName = 'Tap')]
-        [Parameter(ParameterSetName = 'DoubleTap')]
-        [switch]$Extended,
+        [ValidateRange(1, 254)][uint16]$Key,
         [Parameter(Mandatory, ParameterSetName = 'DoubleTap')][switch]$DoubleTap,
         [Parameter(ParameterSetName = 'DoubleTap')][ValidateRange(20, 1000)][int]$GapMs = 120,
         [Parameter(Mandatory, ParameterSetName = 'Chord')][uint16[]]$Modifiers,
-        [ValidateRange(10, 500)][int]$HoldMs = 35
+        [ValidateRange(0, 500)][int]$HoldMs = 35,
+        [long]$Hwnd
     )
-    Initialize-PtMouseUtilsNative
+    if (-not (Get-Command Send-PtChord -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
+    $hwndArgs = if ($PSBoundParameters.ContainsKey('Hwnd')) { @{ Hwnd = $Hwnd } } else { @{} }
     $sent = 0
     if ($PSCmdlet.ParameterSetName -eq 'Tap') {
-        $sent = [PtMouseUtilsNative]::TapKey($Key, $Extended.IsPresent, $HoldMs)
+        $sent = [int](Send-PtChord -Key $Key -KeyDownMilliseconds $HoldMs @hwndArgs)
     } elseif ($PSCmdlet.ParameterSetName -eq 'DoubleTap') {
-        $sent = [PtMouseUtilsNative]::TapKey($Key, $Extended.IsPresent, $HoldMs)
+        $sent = [int](Send-PtChord -Key $Key -KeyDownMilliseconds $HoldMs @hwndArgs)
         Start-Sleep -Milliseconds $GapMs
-        $sent += [PtMouseUtilsNative]::TapKey($Key, $Extended.IsPresent, $HoldMs)
+        $sent += [int](Send-PtChord -Key $Key -KeyDownMilliseconds $HoldMs @hwndArgs)
     } else {
-        foreach ($m in $Modifiers) {
-            $ext = ($m -eq 0x5B -or $m -eq 0x5C -or $m -eq 0xA3 -or $m -eq 0xA5)
-            $sent += [PtMouseUtilsNative]::SendKey($m, $false, $ext)
-            Start-Sleep -Milliseconds 25
-        }
-        try {
-            $sent += [PtMouseUtilsNative]::TapKey($Key, $false, $HoldMs)
-            Start-Sleep -Milliseconds 25
-        } finally {
-            for ($i = $Modifiers.Count - 1; $i -ge 0; $i--) {
-                $m = $Modifiers[$i]
-                $ext = ($m -eq 0x5B -or $m -eq 0x5C -or $m -eq 0xA3 -or $m -eq 0xA5)
-                $sent += [PtMouseUtilsNative]::SendKey($m, $true, $ext)
-                Start-Sleep -Milliseconds 20
-            }
-        }
+        $sent = [int](Send-PtChord -Mods $Modifiers -Key $Key -KeyDownMilliseconds $HoldMs -ModifierDelayMilliseconds 25 @hwndArgs)
     }
     [pscustomobject]@{ Mode = $PSCmdlet.ParameterSetName; Key = $Key; Sent = [int]$sent }
 }
@@ -414,11 +456,30 @@ function Test-PtMouseUtilsColorNear {
 function Get-PtMouseUtilsOverlayState {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][ValidateSet('FindMyMouse', 'MouseHighlighter', 'MousePointerCrosshairs', 'MouseJump')][string]$SubModule
+        [Parameter(Mandatory)][ValidateSet('FindMyMouse', 'MouseHighlighter', 'MousePointerCrosshairs', 'MouseJump')][string]$SubModule,
+        [string]$InstallDirectory
     )
     Initialize-PtMouseUtilsNative
+    $currentSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
     if ($SubModule -eq 'MouseJump') {
-        $procs = @(Get-Process 'PowerToys.MouseJump.WinUI3' -ErrorAction SilentlyContinue)
+        $resolvedRoot = $InstallDirectory
+        if ([string]::IsNullOrWhiteSpace($resolvedRoot)) {
+            $runner = @(Get-Process 'PowerToys' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSession })
+            if ($runner.Count -eq 1 -and $runner[0].Path) {
+                $resolvedRoot = Split-Path -Path $runner[0].Path -Parent
+            }
+        }
+        $expectedExe = if (-not [string]::IsNullOrWhiteSpace($resolvedRoot)) {
+            [IO.Path]::GetFullPath((Join-Path $resolvedRoot 'WinUI3Apps\PowerToys.MouseJump.WinUI3.exe'))
+        } else { $null }
+        $procs = @(Get-Process 'PowerToys.MouseJump.WinUI3' -ErrorAction SilentlyContinue | Where-Object {
+            if ($_.SessionId -ne $currentSession) { return $false }
+            if ($expectedExe) {
+                $pPath = try { $_.Path } catch { $null }
+                return ($pPath -and ([IO.Path]::GetFullPath($pPath) -ieq $expectedExe))
+            }
+            return $true
+        })
         $wins = @()
         foreach ($p in $procs) {
             $wins += @(Get-PtNativeWindow -ProcessId $p.Id | Where-Object { $_.title -eq 'MouseJump.WinUI3' })
@@ -431,13 +492,15 @@ function Get-PtMouseUtilsOverlayState {
             [pscustomobject]@{ Left = $r[0]; Top = $r[1]; Right = $r[2]; Bottom = $r[3]; Width = ($r[2] - $r[0]); Height = ($r[3] - $r[1]) }
         } else { $null }
         return [pscustomobject]@{
-            SubModule      = $SubModule
-            ProcessCount   = $procs.Count
-            ProcessIds     = @($procs | ForEach-Object Id)
-            WindowCount    = $wins.Count
-            Visible        = ($vis.Count -gt 0)
-            VisibleHwnd    = if ($vis.Count -gt 0) { [long]$vis[0].hwnd } else { 0L }
-            VisibleBounds  = $bounds
+            SubModule     = $SubModule
+            SessionId     = $currentSession
+            ExpectedPath  = $expectedExe
+            ProcessCount  = $procs.Count
+            ProcessIds    = @($procs | ForEach-Object Id)
+            WindowCount   = $wins.Count
+            Visible       = ($vis.Count -gt 0)
+            VisibleHwnd   = if ($vis.Count -gt 0) { [long]$vis[0].hwnd } else { 0L }
+            VisibleBounds = $bounds
         }
     }
     $wins = @(Get-PtNativeWindow -ClassName $SubModule)
@@ -445,10 +508,10 @@ function Get-PtMouseUtilsOverlayState {
         [PtMouseUtilsNative]::IsWindowVisible([IntPtr]$_.hwnd) -and -not [PtMouseUtilsNative]::IsCloaked($_.hwnd)
     })
     [pscustomobject]@{
-        SubModule    = $SubModule
-        WindowCount  = $wins.Count
-        Visible      = ($vis.Count -gt 0)
-        VisibleHwnd  = if ($vis.Count -gt 0) { [long]$vis[0].hwnd } else { 0L }
+        SubModule   = $SubModule
+        WindowCount = $wins.Count
+        Visible     = ($vis.Count -gt 0)
+        VisibleHwnd = if ($vis.Count -gt 0) { [long]$vis[0].hwnd } else { 0L }
     }
 }
 
@@ -456,10 +519,14 @@ function Get-PtMouseUtilsButtonLockState {
     [CmdletBinding()]
     param()
     Initialize-PtMouseUtilsNative
+    $swapped = [PtMouseUtilsNative]::AreMouseButtonsSwapped()
+    $leftVk  = if ($swapped) { 0x02 } else { 0x01 }
+    $rightVk = if ($swapped) { 0x01 } else { 0x02 }
     [pscustomobject]@{
-        LeftDown   = [PtMouseUtilsNative]::IsKeyDown(0x01)
-        RightDown  = [PtMouseUtilsNative]::IsKeyDown(0x02)
-        MiddleDown = [PtMouseUtilsNative]::IsKeyDown(0x04)
+        ButtonsSwapped = $swapped
+        LeftDown       = [PtMouseUtilsNative]::IsKeyDown($leftVk)
+        RightDown      = [PtMouseUtilsNative]::IsKeyDown($rightVk)
+        MiddleDown     = [PtMouseUtilsNative]::IsKeyDown(0x04)
     }
 }
 
@@ -496,15 +563,18 @@ function Invoke-PtMouseUtilsEdgeCross {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][ValidateSet('Left', 'Right', 'Top', 'Bottom')][string]$Edge,
-        [uint16]$HeldVk = 0,
-        [switch]$HoldLeftButton
+        [ValidateRange(0, 254)][uint16]$HeldVk = 0,
+        [switch]$HoldLeftButton,
+        [long]$OwnedSurfaceHwnd = 0
     )
+    if (-not (Get-Command Invoke-PtHeldKeys -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
     Initialize-PtMouseUtilsNative
     $scr = Get-PtMouseUtilsScreenMetrics
+    if ($scr.MonitorCount -gt 1) {
+        throw "Invoke-PtMouseUtilsEdgeCross supports single-monitor topologies only (detected MonitorCount=$($scr.MonitorCount)); use topology-aware outer-edge coordinates for multi-monitor runs."
+    }
     $cx = [int]($scr.PrimaryWidth / 2)
     $cy = [int]($scr.PrimaryHeight / 2)
-    $null = Move-PtMouseUtilsPointer -X $cx -Y $cy
-    Start-Sleep -Milliseconds 35
     $start = switch ($Edge) {
         'Left'   { @(120, $cy) }
         'Right'  { @(($scr.PrimaryWidth - 121), $cy) }
@@ -523,44 +593,84 @@ function Invoke-PtMouseUtilsEdgeCross {
         'Top'    { @(0, -500) }
         'Bottom' { @(0, 500) }
     }
+    if ($HoldLeftButton) {
+        if ($OwnedSurfaceHwnd -le 0) {
+            throw 'HoldLeftButton requires -OwnedSurfaceHwnd targeting a verified owned window covering the drag path.'
+        }
+        $edgePoint = switch ($Edge) {
+            'Left'   { @(0, $cy) }
+            'Right'  { @(($scr.PrimaryWidth - 1), $cy) }
+            'Top'    { @($cx, 0) }
+            'Bottom' { @($cx, ($scr.PrimaryHeight - 1)) }
+        }
+        foreach ($pt in @($start, $edgePoint)) {
+            $hit = [PtMouseUtilsNative]::GetRootWindowAtPoint($pt[0], $pt[1])
+            if ($hit -ne $OwnedSurfaceHwnd) {
+                throw "Drag path point ($($pt[0]),$($pt[1])) hit root HWND $hit instead of owned surface $OwnedSurfaceHwnd."
+            }
+        }
+    }
+    $null = Move-PtMouseUtilsPointer -X $cx -Y $cy
+    Start-Sleep -Milliseconds 35
     $null = Move-PtMouseUtilsPointer -X $start[0] -Y $start[1]
     Start-Sleep -Milliseconds 35
+
+    $performCross = {
+        $leftDown = $false
+        $originalError = $null
+        try {
+            if ($HoldLeftButton) {
+                $hitNow = [PtMouseUtilsNative]::GetRootWindowAtPoint($start[0], $start[1])
+                if ($hitNow -ne $OwnedSurfaceHwnd) {
+                    throw "Drag start point ($($start[0]),$($start[1])) changed to root HWND $hitNow before button-down."
+                }
+                $null = Invoke-PtMouseUtilsButton -Button Left -Action Down
+                $leftDown = $true
+                Start-Sleep -Milliseconds 40
+            }
+            $null = Move-PtMouseUtilsPointer -DeltaX $inward[0] -DeltaY $inward[1] -Steps 1 -DelayMs 0
+            Start-Sleep -Milliseconds 30
+            # Capture the immediate post-SendInput cursor position before RDP cursor-sync can echo/snap back.
+            $res = Move-PtMouseUtilsPointer -DeltaX $outward[0] -DeltaY $outward[1] -Steps 1 -DelayMs 0
+            $wrapped = switch ($Edge) {
+                'Left'   { $res.X -ge ($scr.PrimaryWidth - 30) }
+                'Right'  { $res.X -le 30 }
+                'Top'    { $res.Y -ge ($scr.PrimaryHeight - 30) }
+                'Bottom' { $res.Y -le 30 }
+            }
+            $clamped = switch ($Edge) {
+                'Left'   { $res.X -le 30 }
+                'Right'  { $res.X -ge ($scr.PrimaryWidth - 30) }
+                'Top'    { $res.Y -le 30 }
+                'Bottom' { $res.Y -ge ($scr.PrimaryHeight - 30) }
+            }
+            return [pscustomobject]@{
+                Edge    = $Edge
+                X       = $res.X
+                Y       = $res.Y
+                Wrapped = $wrapped
+                Clamped = $clamped
+            }
+        } catch {
+            $originalError = $_
+            throw
+        } finally {
+            if ($leftDown) {
+                try { $null = Invoke-PtMouseUtilsButton -Button Left -Action Up; Start-Sleep -Milliseconds 30 }
+                catch {
+                    if ($originalError) { $originalError.Exception.Data['DragUpCleanupFailure'] = $_.Exception.Message }
+                    else { throw }
+                }
+            }
+        }
+    }
+
     if ($HeldVk -ne 0) {
-        [void][PtMouseUtilsNative]::SendKey($HeldVk, $false, $false)
-        Start-Sleep -Milliseconds 40
+        $result = $null
+        Invoke-PtHeldKeys -Keys @($HeldVk) -KeyDownDelayMilliseconds 40 -Action { $result = & $performCross }
+        return $result
     }
-    if ($HoldLeftButton) {
-        $null = Invoke-PtMouseUtilsButton -Button Left -Action Down
-        Start-Sleep -Milliseconds 40
-    }
-    try {
-        $null = Move-PtMouseUtilsPointer -DeltaX $inward[0] -DeltaY $inward[1] -Steps 1 -DelayMs 0
-        Start-Sleep -Milliseconds 30
-        # Capture the immediate post-SendInput cursor position before RDP cursor-sync can echo/snap back.
-        $res = Move-PtMouseUtilsPointer -DeltaX $outward[0] -DeltaY $outward[1] -Steps 1 -DelayMs 0
-        $wrapped = switch ($Edge) {
-            'Left'   { $res.X -ge ($scr.PrimaryWidth - 30) }
-            'Right'  { $res.X -le 30 }
-            'Top'    { $res.Y -ge ($scr.PrimaryHeight - 30) }
-            'Bottom' { $res.Y -le 30 }
-        }
-        $clamped = switch ($Edge) {
-            'Left'   { $res.X -le 30 }
-            'Right'  { $res.X -ge ($scr.PrimaryWidth - 30) }
-            'Top'    { $res.Y -le 30 }
-            'Bottom' { $res.Y -ge ($scr.PrimaryHeight - 30) }
-        }
-        [pscustomobject]@{
-            Edge    = $Edge
-            X       = $res.X
-            Y       = $res.Y
-            Wrapped = $wrapped
-            Clamped = $clamped
-        }
-    } finally {
-        if ($HoldLeftButton) { $null = Invoke-PtMouseUtilsButton -Button Left -Action Up; Start-Sleep -Milliseconds 30 }
-        if ($HeldVk -ne 0) { [void][PtMouseUtilsNative]::SendKey($HeldVk, $true, $false); Start-Sleep -Milliseconds 30 }
-    }
+    return (& $performCross)
 }
 
 function Get-PtClientAreaAnimationSnapshot {
@@ -569,6 +679,7 @@ function Get-PtClientAreaAnimationSnapshot {
     Initialize-PtMouseUtilsNative
     $val = [PtMouseUtilsNative]::GetClientAreaAnimation()
     [pscustomobject]@{
+        RawValue      = $val
         OriginalValue = $val
         Enabled       = ($val -ne 0)
     }
@@ -603,24 +714,68 @@ function Restore-PtMouseUtilsSystemCursors {
     [pscustomobject]@{ ApiOk = $ok; Fingerprint = $fp }
 }
 
+function Get-PtMouseUtilsPolicyOverride {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$SubModule)
+    $policyPaths = @('HKLM:\SOFTWARE\Policies\PowerToys', 'HKCU:\SOFTWARE\Policies\PowerToys')
+    foreach ($valueName in @("ConfigureEnabledUtility$SubModule", 'ConfigureGlobalUtilityEnabledState')) {
+        foreach ($regPath in $policyPaths) {
+            if (-not (Test-Path -LiteralPath $regPath)) { continue }
+            $item = Get-ItemProperty -LiteralPath $regPath -Name $valueName -ErrorAction SilentlyContinue
+            if ($null -ne $item -and $null -ne $item.PSObject.Properties[$valueName]) {
+                $v = $item.$valueName
+                if ($v -eq 0) { return [pscustomobject]@{ Configured = $true; Enabled = $false; Source = "$regPath\$valueName" } }
+                if ($v -eq 1) { return [pscustomobject]@{ Configured = $true; Enabled = $true;  Source = "$regPath\$valueName" } }
+            }
+        }
+    }
+    return [pscustomobject]@{ Configured = $false; Enabled = $null; Source = $null }
+}
+
 function Get-PtMouseUtilsSettingsBaseline {
     [CmdletBinding()]
     param(
         [string]$PowerToysDataRoot = "$env:LOCALAPPDATA\Microsoft\PowerToys"
     )
     $subModules = @('AutoHideCursor','CursorWrap','FindMyMouse','MouseButtonLock','MouseHighlighter','MouseJump','MousePointerCrosshairs')
-    $gen = Get-PtSettings
+    $shippedDefaults = @{
+        AutoHideCursor         = $false
+        CursorWrap             = $false
+        FindMyMouse            = $true
+        MouseButtonLock        = $false
+        MouseHighlighter       = $true
+        MouseJump              = $false
+        MousePointerCrosshairs = $false
+    }
+    $generalPath = Join-Path $PowerToysDataRoot 'settings.json'
+    $generalExists = [IO.File]::Exists($generalPath)
+    $gen = if ($generalExists) { (Read-PtSharedFileText -Path $generalPath) | ConvertFrom-Json } else { $null }
     $enabled = @{}
+    $enabledMeta = @{}
     $fileSnaps = @{}
     foreach ($m in $subModules) {
-        $enabled[$m] = [bool]$gen.enabled.$m
+        $gpo = Get-PtMouseUtilsPolicyOverride -SubModule $m
+        $hasKey = ($null -ne $gen) -and ($null -ne $gen.enabled) -and ($null -ne $gen.enabled.PSObject.Properties[$m])
+        $explicitVal = if ($hasKey) { [bool]$gen.enabled.$m } else { $null }
+        $effectiveVal = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { $explicitVal } else { [bool]$shippedDefaults[$m] }
+        $enabled[$m] = $effectiveVal
+        $enabledMeta[$m] = [pscustomobject]@{
+            Present     = $hasKey
+            Explicit    = $explicitVal
+            Effective   = $effectiveVal
+            Default     = [bool]$shippedDefaults[$m]
+            GpoOverride = $gpo
+        }
         $p = Join-Path $PowerToysDataRoot "$m\settings.json"
         $fileSnaps[$m] = Get-PtFileSnapshot -Path $p
     }
     [pscustomobject]@{
         DataRoot        = $PowerToysDataRoot
+        GeneralPath     = $generalPath
+        GeneralExists   = $generalExists
         SubModules      = $subModules
         OriginalEnabled = $enabled
+        EnabledMeta     = $enabledMeta
         FileSnapshots   = $fileSnaps
     }
 }
@@ -628,13 +783,36 @@ function Get-PtMouseUtilsSettingsBaseline {
 function Test-PtMouseUtilsSettingsBaseline {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Baseline)
-    $gen = Get-PtSettings
+    $shippedDefaults = @{
+        AutoHideCursor         = $false
+        CursorWrap             = $false
+        FindMyMouse            = $true
+        MouseButtonLock        = $false
+        MouseHighlighter       = $true
+        MouseJump              = $false
+        MousePointerCrosshairs = $false
+    }
+    $generalPath = if ($Baseline.PSObject.Properties['GeneralPath'] -and $Baseline.GeneralPath) {
+        $Baseline.GeneralPath
+    } else {
+        Join-Path $Baseline.DataRoot 'settings.json'
+    }
+    $generalExists = [IO.File]::Exists($generalPath)
+    $gen = if ($generalExists) { (Read-PtSharedFileText -Path $generalPath) | ConvertFrom-Json } else { $null }
     $mismatches = [System.Collections.Generic.List[string]]::new()
     foreach ($m in $Baseline.SubModules) {
-        $curEn = [bool]$gen.enabled.$m
-        $wantEn = [bool]$Baseline.OriginalEnabled[$m]
-        if ($curEn -ne $wantEn) {
-            $mismatches.Add("enabled.$m expected=$wantEn actual=$curEn")
+        $gpo = Get-PtMouseUtilsPolicyOverride -SubModule $m
+        $hasKey = ($null -ne $gen) -and ($null -ne $gen.enabled) -and ($null -ne $gen.enabled.PSObject.Properties[$m])
+        $curEff = if ($gpo.Configured) { [bool]$gpo.Enabled } elseif ($hasKey) { [bool]$gen.enabled.$m } else { [bool]$shippedDefaults[$m] }
+        $wantEff = [bool]$Baseline.OriginalEnabled[$m]
+        if ($curEff -ne $wantEff) {
+            $mismatches.Add("enabled.$m effective expected=$wantEff actual=$curEff (present=$hasKey gpo=$($gpo.Configured))")
+        }
+        if ($Baseline.PSObject.Properties['EnabledMeta'] -and $Baseline.EnabledMeta -and $Baseline.EnabledMeta.ContainsKey($m)) {
+            $meta = $Baseline.EnabledMeta[$m]
+            if ([bool]$meta.Present -ne $hasKey) {
+                $mismatches.Add("enabled.$m key presence expected=$($meta.Present) actual=$hasKey")
+            }
         }
         $snap = $Baseline.FileSnapshots[$m]
         $p = $snap.path
