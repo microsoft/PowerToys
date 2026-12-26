@@ -28,7 +28,6 @@ namespace ImageResizer.Models
     public class ResizeBatchTests
     {
         private static readonly string EOL = Environment.NewLine;
-        private static readonly OutputFormat[] ExpectedCapturedFormats = new[] { OutputFormat.Jpeg, OutputFormat.Jpeg };
         private static readonly string[] ExpectedCapturedOutputFiles = new[] { "first (Test).jpg", "second (Test).jpg" };
         private static readonly string[] ExpectedCollidingBatchOutputFiles = new[] { "photo (Test) (1).jpg", "photo (Test) (2).jpg", "photo (Test).jpg" };
 
@@ -321,7 +320,7 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
-        public async Task ProcessCapturesOutputFormatWhenBatchStarts()
+        public async Task ProcessCapturesOutputFormatAndReplaceWhenBatchStarts()
         {
             using var sourceDirectory = new TestDirectory();
             using var outputDirectory = new TestDirectory();
@@ -332,38 +331,43 @@ namespace ImageResizer.Models
             File.Copy(Path.Combine(sourceDir, "Test.png"), second);
 
             var settings = CreateImageSettings(OutputFormat.Jpeg);
-            var observedFormats = new ConcurrentBag<OutputFormat>();
-            var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var settingsMutated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var invocationCount = 0;
-
-            var batch = new InterceptingResizeBatch(async (file, batchSettings, outputFormat, executeBase) =>
-            {
-                if (Interlocked.Increment(ref invocationCount) == 1)
-                {
-                    firstStarted.SetResult();
-                    await settingsMutated.Task;
-                }
-                else
-                {
-                    await firstStarted.Task;
-                    batchSettings.OutputFormat = OutputFormat.Png;
-                    settingsMutated.SetResult();
-                }
-
-                observedFormats.Add(outputFormat);
-                await executeBase(file, batchSettings, outputFormat);
-            })
+            var timeout = TimeSpan.FromSeconds(10);
+            var batch = new PausedResizeBatch
             {
                 DestinationDirectory = outputDirectory,
             };
             batch.Files.Add(first);
+
+            // Occupy the remaining Parallel.ForEachAsync slots so the second image
+            // cannot be dispatched until the test changes the settings.
+            for (int i = 1; i < Environment.ProcessorCount; i++)
+            {
+                batch.Files.Add(PausedResizeBatch.Placeholder);
+            }
+
             batch.Files.Add(second);
 
-            var errors = (await batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None)).ToList();
+            var processing = batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None);
+            try
+            {
+                await batch.Started.Task.WaitAsync(timeout);
+                settings.OutputFormat = OutputFormat.Png;
+                settings.Replace = true;
+                Assert.IsFalse(batch.Observed.ContainsKey(second), "The second image must start after the settings change.");
+            }
+            finally
+            {
+                batch.Resume.SetResult();
+            }
+
+            var errors = (await processing.WaitAsync(timeout)).ToList();
 
             Assert.AreEqual(0, errors.Count);
-            CollectionAssert.AreEqual(ExpectedCapturedFormats, observedFormats.ToArray());
+            Assert.AreEqual((OutputFormat.Jpeg, false), batch.Observed[first]);
+            Assert.AreEqual((OutputFormat.Jpeg, false), batch.Observed[second]);
+            var original = File.ReadAllBytes(Path.Combine(sourceDir, "Test.png"));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(first));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(second));
             var outputFiles = outputDirectory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
             CollectionAssert.AreEqual(ExpectedCapturedOutputFiles, outputFiles);
         }
@@ -404,8 +408,8 @@ namespace ImageResizer.Models
         {
             var mock = new Mock<ResizeBatch> { CallBase = true };
             mock.Protected()
-                .Setup<Task>("ExecuteAsync", ItExpr.IsAny<string>(), ItExpr.IsAny<Settings>(), ItExpr.IsAny<OutputFormat>())
-                .Returns((string file, Settings settings, OutputFormat outputFormat) =>
+                .Setup<Task>("ExecuteAsync", ItExpr.IsAny<string>(), ItExpr.IsAny<Settings>(), ItExpr.IsAny<OutputFormat>(), ItExpr.IsAny<bool>())
+                .Returns((string file, Settings settings, OutputFormat outputFormat, bool replace) =>
                 {
                     executeAction(file);
                     return Task.CompletedTask;
@@ -540,17 +544,29 @@ namespace ImageResizer.Models
             ref FileCaseSensitiveInfo fileInformation,
             uint bufferSize);
 
-        private sealed class InterceptingResizeBatch : ResizeBatch
+        private sealed class PausedResizeBatch : ResizeBatch
         {
-            private readonly Func<string, Settings, OutputFormat, Func<string, Settings, OutputFormat, Task>, Task> _handler;
+            public const string Placeholder = "pending.png";
 
-            public InterceptingResizeBatch(Func<string, Settings, OutputFormat, Func<string, Settings, OutputFormat, Task>, Task> handler)
+            public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public ConcurrentDictionary<string, (OutputFormat Format, bool Replace)> Observed { get; } = new();
+
+            protected override async Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat, bool replace)
             {
-                _handler = handler;
-            }
+                if (file == Placeholder)
+                {
+                    await Resume.Task;
+                    return;
+                }
 
-            protected override Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat)
-                => _handler(file, settings, outputFormat, (f, s, o) => base.ExecuteAsync(f, s, o));
+                Observed[file] = (outputFormat, replace);
+                Started.TrySetResult();
+                await Resume.Task;
+                await base.ExecuteAsync(file, settings, outputFormat, replace);
+            }
         }
 
         private sealed class EmptyMessageException : Exception

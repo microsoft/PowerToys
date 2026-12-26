@@ -9,6 +9,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -32,6 +33,7 @@ namespace ImageResizer.Models
         private readonly Settings _settings;
         private readonly IAISuperResolutionService _aiSuperResolutionService;
         private readonly OutputFormat _outputFormat;
+        private readonly bool _replace;
 
         // Cache CompositeFormat for AI error message formatting (CA1863)
         private static CompositeFormat _aiErrorFormat;
@@ -59,6 +61,7 @@ namespace ImageResizer.Models
             Settings settings,
             IAISuperResolutionService aiSuperResolutionService = null,
             OutputFormat? outputFormat = null,
+            bool? replace = null,
             IFileSystem fileSystem = null)
         {
             _file = file;
@@ -66,6 +69,7 @@ namespace ImageResizer.Models
             _settings = settings;
             _aiSuperResolutionService = aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
             _outputFormat = outputFormat ?? settings.OutputFormat;
+            _replace = replace ?? settings.Replace;
             _fileSystem = fileSystem ?? new System.IO.Abstractions.FileSystem();
         }
 
@@ -160,7 +164,7 @@ namespace ImageResizer.Models
             }
 
             string backup = null;
-            if (_settings.Replace && !droppedFrames && !string.Equals(_fileSystem.Path.GetExtension(path), _fileSystem.Path.GetExtension(_file), StringComparison.OrdinalIgnoreCase))
+            if (_replace && !droppedFrames && !string.Equals(_fileSystem.Path.GetExtension(path), _fileSystem.Path.GetExtension(_file), StringComparison.OrdinalIgnoreCase))
             {
                 // Converted to another format: give the new file the original's name, then recycle the original.
                 // If a different file with the target name already exists, keep both it and the original.
@@ -187,7 +191,7 @@ namespace ImageResizer.Models
                     }
                 }
             }
-            else if (_settings.Replace && !droppedFrames)
+            else if (_replace && !droppedFrames)
             {
                 backup = GetBackupPath();
                 _fileSystem.File.Replace(path, _file, backup, ignoreMetadataErrors: true);
@@ -241,7 +245,15 @@ namespace ImageResizer.Models
                         forceFresh: true,
                         async (encoder, _) =>
                         {
-                            encoder.SetSoftwareBitmap(aiResult);
+                            if (encoderGuid == BitmapEncoder.JpegEncoderId && aiResult.BitmapAlphaMode != BitmapAlphaMode.Ignore)
+                            {
+                                SetJpegPixelData(encoder, aiResult);
+                            }
+                            else
+                            {
+                                encoder.SetSoftwareBitmap(aiResult);
+                            }
+
                             await CopyFrameMetadataAsync(() => decoder.BitmapProperties, encoder, encoderGuid);
                         });
                 }
@@ -398,28 +410,12 @@ namespace ImageResizer.Models
                 var pixels = pixelData.DetachPixelData();
                 if (encoderGuid == BitmapEncoder.JpegEncoderId && frame.BitmapAlphaMode != BitmapAlphaMode.Ignore)
                 {
-                    // JPEG has no alpha channel. Flatten premultiplied pixels onto white so
-                    // transparent areas don't turn black.
-                    for (int p = 0; p < pixels.Length; p += 4)
-                    {
-                        byte inverseAlpha = (byte)(255 - pixels[p + 3]);
-                        pixels[p] = (byte)Math.Min(255, pixels[p] + inverseAlpha);
-                        pixels[p + 1] = (byte)Math.Min(255, pixels[p + 1] + inverseAlpha);
-                        pixels[p + 2] = (byte)Math.Min(255, pixels[p + 2] + inverseAlpha);
-                        pixels[p + 3] = 255;
-                    }
-
-                    alphaMode = BitmapAlphaMode.Ignore;
+                    SetJpegPixelData(encoder, pixels, outWidth, outHeight, frame.DpiX, frame.DpiY);
                 }
-
-                encoder.SetPixelData(
-                    pixelFormat,
-                    alphaMode,
-                    outWidth,
-                    outHeight,
-                    frame.DpiX,
-                    frame.DpiY,
-                    pixels);
+                else
+                {
+                    encoder.SetPixelData(pixelFormat, alphaMode, outWidth, outHeight, frame.DpiX, frame.DpiY, pixels);
+                }
 
                 // GoToNextFrameAsync commits the current frame, so copy its metadata
                 // before advancing rather than copying the first frame onto the last.
@@ -429,6 +425,31 @@ namespace ImageResizer.Models
                     encoderGuid,
                     copyNativeMetadata: CodecHelper.GetEncoderIdForDecoder(decoder) == encoderGuid);
             }
+        }
+
+        private static void SetJpegPixelData(BitmapEncoder encoder, SoftwareBitmap bitmap)
+        {
+            using var converted = bitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8 && bitmap.BitmapAlphaMode == BitmapAlphaMode.Premultiplied
+                ? null
+                : SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+            var pixels = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
+            (converted ?? bitmap).CopyToBuffer(pixels.AsBuffer());
+            SetJpegPixelData(encoder, pixels, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, bitmap.DpiX, bitmap.DpiY);
+        }
+
+        private static void SetJpegPixelData(BitmapEncoder encoder, byte[] pixels, uint width, uint height, double dpiX, double dpiY)
+        {
+            // JPEG has no alpha channel. Flatten premultiplied BGRA pixels onto white.
+            for (int p = 0; p < pixels.Length; p += 4)
+            {
+                byte inverseAlpha = (byte)(255 - pixels[p + 3]);
+                pixels[p] = (byte)Math.Min(255, pixels[p] + inverseAlpha);
+                pixels[p + 1] = (byte)Math.Min(255, pixels[p + 1] + inverseAlpha);
+                pixels[p + 2] = (byte)Math.Min(255, pixels[p + 2] + inverseAlpha);
+                pixels[p + 3] = 255;
+            }
+
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, width, height, dpiX, dpiY, pixels);
         }
 
         private static readonly string[] KnownMetadataProperties =

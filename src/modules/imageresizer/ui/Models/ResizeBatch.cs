@@ -395,20 +395,16 @@ namespace ImageResizer.Models
         }
 
         public Task<IEnumerable<ResizeError>> ProcessAsync(Action<int, double> reportProgress, CancellationToken cancellationToken)
-        {
-            // NOTE: Settings.Default and its output format are captured once before parallel processing.
-            // Any changes to settings on disk during this batch will NOT switch the output format mid-batch.
-            var settings = Settings.Default;
-            return ProcessAsync(reportProgress, settings, settings.OutputFormat, cancellationToken);
-        }
+            => ProcessAsync(reportProgress, Settings.Default, cancellationToken);
 
         public Task<IEnumerable<ResizeError>> ProcessAsync(Action<int, double> reportProgress, Settings settings, CancellationToken cancellationToken)
-            => ProcessAsync(reportProgress, settings, settings.OutputFormat, cancellationToken);
+            => ProcessAsync(reportProgress, settings, settings.OutputFormat, settings.Replace, cancellationToken);
 
         public async Task<IEnumerable<ResizeError>> ProcessAsync(
             Action<int, double> reportProgress,
             Settings settings,
             OutputFormat outputFormat,
+            bool replace,
             CancellationToken cancellationToken)
         {
             double total = Files.Count;
@@ -425,7 +421,7 @@ namespace ImageResizer.Models
                 {
                     try
                     {
-                        await ExecuteAsync(file, settings, outputFormat);
+                        await ExecuteAsync(file, settings, outputFormat, replace);
                     }
                     catch (Exception ex)
                     {
@@ -454,12 +450,12 @@ namespace ImageResizer.Models
         }
 
         protected virtual Task ExecuteAsync(string file, Settings settings)
-            => ExecuteAsync(file, settings, settings.OutputFormat);
+            => ExecuteAsync(file, settings, settings.OutputFormat, settings.Replace);
 
-        protected virtual async Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat)
+        protected virtual async Task ExecuteAsync(string file, Settings settings, OutputFormat outputFormat, bool replace)
         {
             var aiService = _aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
-            await new ResizeOperation(file, DestinationDirectory, settings, aiService, outputFormat).ExecuteAsync();
+            await new ResizeOperation(file, DestinationDirectory, settings, aiService, outputFormat, replace).ExecuteAsync();
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

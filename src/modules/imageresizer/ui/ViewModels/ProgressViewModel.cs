@@ -26,6 +26,7 @@ namespace ImageResizer.ViewModels
         private readonly ResizeBatch _batch;
         private readonly IMainView _mainView;
         private readonly OutputFormat _outputFormat;
+        private readonly bool _replace;
         private readonly Stopwatch _stopwatch = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
         private readonly DispatcherQueue _dispatcherQueue;
@@ -61,12 +62,14 @@ namespace ImageResizer.ViewModels
             ResizeBatch batch,
             MainViewModel mainViewModel,
             IMainView mainView,
-            OutputFormat? outputFormat = null)
+            OutputFormat outputFormat,
+            bool replace)
         {
             _batch = batch;
             _mainViewModel = mainViewModel;
             _mainView = mainView;
-            _outputFormat = outputFormat ?? Settings.Default.OutputFormat;
+            _outputFormat = outputFormat;
+            _replace = replace;
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         }
 
@@ -92,6 +95,7 @@ namespace ImageResizer.ViewModels
                     },
                     Settings.Default,
                     _outputFormat,
+                    _replace,
                     _cancellationTokenSource.Token);
 
                 // After await we are back on the UI thread (SynchronizationContext),

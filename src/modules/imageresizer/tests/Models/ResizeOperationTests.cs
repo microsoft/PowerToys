@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 using ImageResizer.Properties;
+using ImageResizer.Services;
 using ImageResizer.Test;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32.SafeHandles;
@@ -489,24 +490,30 @@ namespace ImageResizer.Models
         }
 
         [TestMethod]
-        public async Task ExecuteFlattensTransparencyOntoWhiteWhenConvertingToJpeg()
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task ExecuteFlattensTransparencyOntoWhiteWhenConvertingToJpeg(bool useAi)
         {
             using var inputDirectory = new TestDirectory();
             var pngPath = Path.Combine(inputDirectory, "transparent.png");
             await WriteTransparentPngAsync(pngPath);
 
-            var operation = new ResizeOperation(
-                pngPath,
-                _directory,
-                Settings(
-                    s =>
-                    {
-                        s.OutputFormat = OutputFormat.Jpeg;
-                        s.JpegQualityLevel = 100;
-                        s.SelectedSize.Fit = ResizeFit.Fit;
-                        s.SelectedSize.Width = 32;
-                        s.SelectedSize.Height = 16;
-                    }));
+            var settings = Settings();
+            settings.OutputFormat = OutputFormat.Jpeg;
+            settings.JpegQualityLevel = 100;
+            if (useAi)
+            {
+                // Exercise the AI path without requiring a model or changing global AI availability.
+                settings.Sizes[0] = settings.AiSize;
+            }
+            else
+            {
+                settings.SelectedSize.Fit = ResizeFit.Fit;
+                settings.SelectedSize.Width = 32;
+                settings.SelectedSize.Height = 16;
+            }
+
+            var operation = new ResizeOperation(pngPath, _directory, settings, NoOpAiSuperResolutionService.Instance);
 
             await operation.ExecuteAsync();
 

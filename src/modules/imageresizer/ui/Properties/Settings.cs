@@ -663,6 +663,7 @@ namespace ImageResizer.Properties
                 if (!_fileSystem.File.Exists(SettingsPath))
                 {
                     SaveCore();
+                    _isFirstLoad = false;
                     return;
                 }
 
@@ -706,7 +707,6 @@ namespace ImageResizer.Properties
             Replace = jsonSettings.Replace;
             IgnoreOrientation = jsonSettings.IgnoreOrientation;
             RemoveMetadata = jsonSettings.RemoveMetadata;
-            OutputFormat = jsonSettings.OutputFormat;
             JpegQualityLevel = jsonSettings.JpegQualityLevel;
             PngInterlaceOption = jsonSettings.PngInterlaceOption;
             TiffCompressOption = jsonSettings.TiffCompressOption;
@@ -735,6 +735,8 @@ namespace ImageResizer.Properties
 
             if (_isFirstLoad)
             {
+                // Later watcher reloads must preserve the dialog's unsaved format selection.
+                OutputFormat = jsonSettings.OutputFormat;
                 _isFirstLoad = false;
             }
             else
