@@ -209,7 +209,7 @@ function Get-PtLifecycleConfiguredEnabled {
         $text=Read-PtSharedFileText -Path $path
         if([string]::IsNullOrWhiteSpace($text)){
             if($attempt -lt $maxAttempts){Start-Sleep -Milliseconds 50;continue}
-            break
+            throw "Settings file '$path' remained empty after $maxAttempts attempts."
         }
         try{
             $settings=ConvertFrom-PtReportJson $text
