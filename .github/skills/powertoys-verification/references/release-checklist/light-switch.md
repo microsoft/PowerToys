@@ -134,9 +134,9 @@
 
 - [ ] **Shortcut while schedule is Off and schedule resume** [ID: LS-OFF-AND-RESUME] [ADMIN: NO]
   Set schedule mode to `Off` while Light Switch is enabled and press the physical shortcut: verify the
-  Windows theme toggles immediately without setting a schedule override. Then switch schedule mode back to
-  an active schedule (`Fixed hours`): verify the schedule immediately resumes and applies the expected
-  scheduled theme for the current time.
+  Windows theme toggles immediately. Then switch schedule mode back to an active schedule (`Fixed hours`):
+  verify any prior override clears on mode change and the schedule immediately resumes and applies the
+  expected scheduled theme for the current time.
   - **LS-OFF-AND-RESUME.shortcut-when-off**: With mode set to `Off`, the physical shortcut toggles the configured Windows themes.
   - **LS-OFF-AND-RESUME.resume-schedule**: Re-enabling an active schedule mode resumes scheduled theme evaluation and aligns Windows themes with the current time window.
 
