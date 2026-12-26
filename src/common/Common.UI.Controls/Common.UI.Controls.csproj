@@ -27,4 +27,8 @@
     <ProjectReference Include="..\ManagedCommon\ManagedCommon.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Settings.UI.UnitTests" />
+  </ItemGroup>
+
 </Project>

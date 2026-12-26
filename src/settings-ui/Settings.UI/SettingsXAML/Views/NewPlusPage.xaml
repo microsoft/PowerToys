@@ -102,16 +102,9 @@
                                     IsOn="{x:Bind ViewModel.ReplaceVariables, Mode=TwoWay}" />
                                 <Button
                                     x:Uid="FileCreationButton"
-                                    Width="28"
-                                    Height="40"
-                                    Margin="0,0,-4,0"
-                                    Padding="0"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    Background="Transparent"
-                                    BorderBrush="Transparent"
                                     Content="&#xE946;"
-                                    FontFamily="{ThemeResource SymbolThemeFontFamily}">
+                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                    Style="{StaticResource SubtleButtonStyle}">
                                     <Button.Flyout>
                                         <Flyout x:Name="VariableExamplesFlyout" ShouldConstrainToRootBounds="False">
                                             <Grid>
