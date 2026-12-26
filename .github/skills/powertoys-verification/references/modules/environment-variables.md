@@ -187,7 +187,7 @@ child bounds, never the full panel.
 ### Private baselines
 
 Before mutation, use `New-PtEnvJournal` from `scripts\pt-environment-variables.ps1`
-in a unique local TEMP directory **outside the archive**. Keep this current-user DPAPI
+in a unique local TEMP directory **outside the archive**. Keep this recovery
 journal private. Use `Add-PtEnvTrackedResource` once per resource and save the initial
 ID, existence and fingerprint receipts. Resume with the original journal and resource plan.
 

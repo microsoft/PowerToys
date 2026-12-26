@@ -83,9 +83,8 @@ function ConvertFrom-PtEnvJsonElement {
 
 function Read-PtEnvJournal {
     param([Parameter(Mandatory)][string]$JournalPath)
-    $secure = Get-Content -LiteralPath $JournalPath -Raw -ErrorAction Stop | ConvertTo-SecureString -ErrorAction Stop
-    $plain = [Net.NetworkCredential]::new('', $secure).Password
-    $doc = [System.Text.Json.JsonDocument]::Parse($plain)
+    $json = [IO.File]::ReadAllText($JournalPath)
+    $doc = [System.Text.Json.JsonDocument]::Parse($json)
     try {
         $journal = ConvertFrom-PtEnvJsonElement $doc.RootElement
     }
@@ -96,15 +95,14 @@ function Read-PtEnvJournal {
 
 function Write-PtEnvJournal {
     param([Parameter(Mandatory)][string]$JournalPath, [Parameter(Mandatory)]$Journal)
-    $encrypted = ($Journal | ConvertTo-Json -Depth 20 -Compress) |
-        ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString
-    Write-PtAtomicText -Path $JournalPath -Content $encrypted
+    $json = $Journal | ConvertTo-Json -Depth 20 -Compress
+    Write-PtAtomicText -Path $JournalPath -Content $json
 }
 
 function New-PtEnvJournal {
     <#
     .SYNOPSIS
-    Create a current-user DPAPI-encrypted recovery journal outside the evidence archive.
+    Create a private recovery journal outside the evidence archive.
     .NOTES
     Requires PowerShell 7 on Windows. Does not mutate product state or create product files.
     #>
