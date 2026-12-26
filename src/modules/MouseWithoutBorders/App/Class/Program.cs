@@ -75,8 +75,7 @@ namespace MouseWithoutBorders.Class
             Thread.CurrentThread.Name = Application.ProductName + " main thread";
             Common.BinaryName = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
 
-            using WindowsIdentity currentUser = WindowsIdentity.GetCurrent();
-            bool runningAsSystem = Launch.IsLocalSystemSid(currentUser.User);
+            bool runningAsSystem = Launch.IsLocalSystemSid(Launch.GetCurrentProcessUserSid());
             Common.RunWithNoAdminRight = !runningAsSystem;
             try
             {

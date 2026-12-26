@@ -462,9 +462,8 @@ internal static class Helper
     {
         if (string.IsNullOrEmpty(Setting.Values.Username) && !Common.RunOnLogonDesktop)
         {
-            using WindowsIdentity currentIdentity = WindowsIdentity.GetCurrent();
             Setting.Values.Username = ResolveUserName(
-                currentIdentity.User,
+                Launch.GetCurrentProcessUserSid(),
                 Program.User,
                 () =>
                 {
@@ -472,22 +471,37 @@ internal static class Helper
                     _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
                     {
                         // See: https://stackoverflow.com/questions/19487541/how-to-get-windows-user-name-from-sessionid
-                        static string GetUsernameBySessionId(int sessionId)
+                        static string QueryWtsString(int sessionId, NativeMethods.WTSInfoClass infoClass)
                         {
-                            string username = "SYSTEM";
-                            if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSUserName, out nint buffer, out int strLen) && strLen > 1)
+                            nint buffer = IntPtr.Zero;
+                            try
                             {
-                                username = Marshal.PtrToStringAnsi(buffer);
-                                NativeMethods.WTSFreeMemory(buffer);
-
-                                if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSDomainName, out buffer, out strLen) && strLen > 1)
+                                if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out buffer, out int byteLen) && buffer != IntPtr.Zero && byteLen > sizeof(char))
                                 {
-                                    username = @$"{Marshal.PtrToStringAnsi(buffer)}\{username}";
+                                    return Marshal.PtrToStringUni(buffer) ?? string.Empty;
+                                }
+
+                                return string.Empty;
+                            }
+                            finally
+                            {
+                                if (buffer != IntPtr.Zero)
+                                {
                                     NativeMethods.WTSFreeMemory(buffer);
                                 }
                             }
+                        }
 
-                            return username;
+                        static string GetUsernameBySessionId(int sessionId)
+                        {
+                            string username = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSUserName);
+                            if (string.IsNullOrEmpty(username))
+                            {
+                                return string.Empty;
+                            }
+
+                            string domain = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSDomainName);
+                            return string.IsNullOrEmpty(domain) ? username : $@"{domain}\{username}";
                         }
 
                         // The most direct way to fetch the username is WindowsIdentity.GetCurrent(true).Name

@@ -75,7 +75,8 @@ namespace MouseWithoutBorders.Class
         [DllImport("kernel32.dll")]
         internal static extern uint WTSGetActiveConsoleSessionId();
 
-        [DllImport("Wtsapi32.dll")]
+        [DllImport("Wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool WTSQuerySessionInformation(IntPtr hServer, int sessionId, WTSInfoClass infoClass, out IntPtr ppBuffer, out int pBytesReturned);
 
         [DllImport("Wtsapi32.dll")]
@@ -234,7 +235,7 @@ namespace MouseWithoutBorders.Class
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool DuplicateToken(IntPtr ExistingTokenHandle, int SECURITY_IMPERSONATION_LEVEL, ref IntPtr DuplicateTokenHandle);
 
-        [DllImport("advapi32.dll", EntryPoint = "DuplicateTokenEx")]
+        [DllImport("advapi32.dll", EntryPoint = "DuplicateTokenEx", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool DuplicateTokenEx(
             IntPtr ExistingTokenHandle,
@@ -248,20 +249,22 @@ namespace MouseWithoutBorders.Class
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool ConvertStringSidToSid(string StringSid, out IntPtr ptrSid);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern IntPtr LocalFree(IntPtr hMem);
+
+        [DllImport("kernel32.dll")]
+        internal static extern IntPtr GetCurrentProcess();
+
         [DllImport("advapi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetTokenInformation(IntPtr TokenHandle, TOKEN_INFORMATION_CLASS TokenInformationClass, ref TOKEN_MANDATORY_LABEL TokenInformation, uint TokenInformationLength);
 
-        // [DllImport("advapi32.dll", SetLastError = true)]
-        // [return: MarshalAs(UnmanagedType.Bool)]
-        // internal static extern bool SetTokenInformation(IntPtr TokenHandle, TOKEN_INFORMATION_CLASS TokenInformationClass, IntPtr TokenInformation, UInt32 TokenInformationLength);
-        [SuppressMessage("Microsoft.Globalization", "CA2101:SpecifyMarshalingForPInvokeStringArguments", Justification = "Dotnet port with style preservation")]
-        [DllImport("advapi32.dll", EntryPoint = "CreateProcessAsUser", SetLastError = true, CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
+        [DllImport("advapi32.dll", EntryPoint = "CreateProcessAsUserW", SetLastError = true, CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool CreateProcessAsUser(
             IntPtr hToken,
             string lpApplicationName,
-            string lpCommandLine,
+            StringBuilder lpCommandLine,
             ref SECURITY_ATTRIBUTES lpProcessAttributes,
             ref SECURITY_ATTRIBUTES lpThreadAttributes,
             [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
@@ -768,7 +771,7 @@ namespace MouseWithoutBorders.Class
             internal uint dwThreadId;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal struct STARTUPINFO
         {
             internal int cb;
@@ -887,6 +890,10 @@ namespace MouseWithoutBorders.Class
         [DllImport("userenv.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool CreateEnvironmentBlock(ref IntPtr lpEnvironment, IntPtr hToken, [MarshalAs(UnmanagedType.Bool)] bool bInherit);
+
+        [DllImport("userenv.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool DestroyEnvironmentBlock(IntPtr lpEnvironment);
 
         [DllImport("advapi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
