@@ -257,6 +257,7 @@
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="ClipboardPayload.cpp" />
+    <ClCompile Include="RecordingClipboard.cpp" />
     <ClCompile Include="PasteChaperone.cpp" />
     <ClCompile Include="DictationBadge.cpp" />
     <ClCompile Include="DictationSession.cpp" />
@@ -521,6 +522,7 @@
     <ClInclude Include="AudioSamplePacer.h" />
     <ClInclude Include="AudioQueueLimits.h" />
     <ClInclude Include="ClipboardPayload.h" />
+    <ClInclude Include="RecordingClipboard.h" />
     <ClInclude Include="PasteChaperone.h" />
     <ClInclude Include="DictationBadge.h" />
     <ClInclude Include="DictationFinalization.h" />
