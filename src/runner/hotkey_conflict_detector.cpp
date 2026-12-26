@@ -57,6 +57,16 @@ namespace HotkeyConflictDetector
     HotkeyConflictManager* HotkeyConflictManager::instance = nullptr;
     std::mutex HotkeyConflictManager::instanceMutex;
 
+    HotkeyConflictManager::HotkeyConflictManager()
+        : systemHotkeyProbe(DefaultSystemHotkeyProbe)
+    {
+    }
+
+    HotkeyConflictManager::HotkeyConflictManager(SystemHotkeyProbe probe)
+        : systemHotkeyProbe(probe ? std::move(probe) : DefaultSystemHotkeyProbe)
+    {
+    }
+
     HotkeyConflictManager& HotkeyConflictManager::GetInstance()
     {
         std::lock_guard<std::mutex> lock(instanceMutex);
@@ -142,12 +152,16 @@ namespace HotkeyConflictDetector
         return HotkeyConflictType::InAppConflict;
     }
 
-    // This function should only be called when a conflict has already been identified. 
-    // It returns a list of all conflicting shortcuts.
+    // Returns a list of all conflicting shortcuts, or an empty vector if no conflict exists.
     std::vector<HotkeyConflictInfo> HotkeyConflictManager::GetAllConflicts(Hotkey const& _hotkey)
     {
         std::vector<HotkeyConflictInfo> conflicts;
         uint16_t handle = GetHotkeyHandle(_hotkey);
+
+        if (handle == 0)
+        {
+            return conflicts;
+        }
 
         // Check in-app conflicts first
         auto inAppIt = inAppConflictHotkeyMap.find(handle);
@@ -185,12 +199,15 @@ namespace HotkeyConflictDetector
             return conflicts;
         }
 
-        // If all the above conditions are ruled out, a system-level conflict is the only remaining explanation.
-        HotkeyConflictInfo systemConflict;
-        systemConflict.hotkey = _hotkey;
-        systemConflict.moduleName = L"System";
-        systemConflict.hotkeyID = 0;
-        conflicts.push_back(systemConflict);
+        // Check if the hotkey conflicts with a system-reserved shortcut.
+        if (HasConflictWithSystemHotkey(_hotkey))
+        {
+            HotkeyConflictInfo systemConflict;
+            systemConflict.hotkey = _hotkey;
+            systemConflict.moduleName = L"System";
+            systemConflict.hotkeyID = 0;
+            conflicts.push_back(systemConflict);
+        }
 
         return conflicts;
     }
@@ -400,11 +417,16 @@ namespace HotkeyConflictDetector
             return false;
         }
 
+        return systemHotkeyProbe(modifiers, hotkey.key);
+    }
+
+    bool HotkeyConflictManager::DefaultSystemHotkeyProbe(UINT modifiers, UINT key)
+    {
         // Use a unique ID for this test registration
         const int hotkeyId = 0x0FFF; // Arbitrary ID for temporary registration
 
         // Try to register the hotkey with Windows, using nullptr instead of a window handle
-        if (!RegisterHotKey(nullptr, hotkeyId, modifiers, hotkey.key))
+        if (!RegisterHotKey(nullptr, hotkeyId, modifiers, key))
         {
             // If registration fails with ERROR_HOTKEY_ALREADY_REGISTERED, it means the hotkey
             // is already in use by the system or another application
