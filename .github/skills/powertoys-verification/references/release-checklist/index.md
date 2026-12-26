@@ -19,6 +19,7 @@ One file per module; a verification run loads only its module's file.
 | Hosts File Editor | 18 / 45 | `hosts-file-editor.md` |
 | Image Resizer | 12 / 18 | `image-resizer.md` |
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
+| Mouse Utilities | 25 / 56 | `mouse-utils.md` |
 | New+ | 9 / 9 | `new-plus.md` |
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
