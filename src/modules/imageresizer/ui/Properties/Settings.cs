@@ -82,6 +82,7 @@ namespace ImageResizer.Properties
         private bool _replace;
         private bool _ignoreOrientation;
         private bool _removeMetadata;
+        private OutputFormat _outputFormat;
         private int _jpegQualityLevel;
         private PngInterlaceOption _pngInterlaceOption;
         private TiffCompressOption _tiffCompressOption;
@@ -98,6 +99,7 @@ namespace ImageResizer.Properties
             Replace = false;
             IgnoreOrientation = true;
             RemoveMetadata = false;
+            OutputFormat = Models.OutputFormat.KeepOriginal;
             JpegQualityLevel = 90;
             PngInterlaceOption = Models.PngInterlaceOption.Default;
             TiffCompressOption = Models.TiffCompressOption.Default;
@@ -497,6 +499,18 @@ namespace ImageResizer.Properties
         }
 
         [JsonConverter(typeof(WrappedJsonValueConverter))]
+        [JsonPropertyName("imageresizer_outputFormat")]
+        public OutputFormat OutputFormat
+        {
+            get => _outputFormat;
+            set
+            {
+                _outputFormat = value;
+                NotifyPropertyChanged();
+            }
+        }
+
+        [JsonConverter(typeof(WrappedJsonValueConverter))]
         [JsonPropertyName("imageresizer_jpegQualityLevel")]
         public int JpegQualityLevel
         {
@@ -649,6 +663,7 @@ namespace ImageResizer.Properties
                 if (!_fileSystem.File.Exists(SettingsPath))
                 {
                     SaveCore();
+                    _isFirstLoad = false;
                     return;
                 }
 
@@ -720,6 +735,8 @@ namespace ImageResizer.Properties
 
             if (_isFirstLoad)
             {
+                // Later watcher reloads must preserve the dialog's unsaved format selection.
+                OutputFormat = jsonSettings.OutputFormat;
                 _isFirstLoad = false;
             }
             else

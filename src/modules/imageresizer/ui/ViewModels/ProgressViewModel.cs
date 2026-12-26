@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ImageResizer.Helpers;
 using ImageResizer.Models;
+using ImageResizer.Properties;
 using ImageResizer.Views;
 using Microsoft.UI.Dispatching;
 
@@ -24,6 +25,8 @@ namespace ImageResizer.ViewModels
         private readonly MainViewModel _mainViewModel;
         private readonly ResizeBatch _batch;
         private readonly IMainView _mainView;
+        private readonly OutputFormat _outputFormat;
+        private readonly bool _replace;
         private readonly Stopwatch _stopwatch = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
         private readonly DispatcherQueue _dispatcherQueue;
@@ -58,11 +61,15 @@ namespace ImageResizer.ViewModels
         public ProgressViewModel(
             ResizeBatch batch,
             MainViewModel mainViewModel,
-            IMainView mainView)
+            IMainView mainView,
+            OutputFormat outputFormat,
+            bool replace)
         {
             _batch = batch;
             _mainViewModel = mainViewModel;
             _mainView = mainView;
+            _outputFormat = outputFormat;
+            _replace = replace;
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         }
 
@@ -86,6 +93,9 @@ namespace ImageResizer.ViewModels
                             TimeRemaining = timeRemaining;
                         });
                     },
+                    Settings.Default,
+                    _outputFormat,
+                    _replace,
                     _cancellationTokenSource.Token);
 
                 // After await we are back on the UI thread (SynchronizationContext),

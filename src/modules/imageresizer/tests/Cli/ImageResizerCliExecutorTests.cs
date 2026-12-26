@@ -11,7 +11,9 @@ using System.Threading.Tasks;
 
 using ImageResizer.Models;
 using ImageResizer.Properties;
+using ImageResizer.Test;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Windows.Graphics.Imaging;
 
 namespace ImageResizer.Cli
 {
@@ -308,6 +310,30 @@ namespace ImageResizer.Cli
             Assert.AreEqual("resize", executor.CommandName);
             CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
             Assert.AreEqual(1, outputDirectory.FileNames.Count());
+        }
+
+        [TestMethod]
+        public async Task Run_IgnoresPersistedOutputFormatAndKeepsOriginalFormat()
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.OutputFormat = OutputFormat.Jpeg;
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run(["--width", "50", "--height", "50", "-d", outputDirectory, source]);
+
+            Assert.AreEqual(0, exitCode);
+            Assert.AreEqual("resize", executor.CommandName);
+            Assert.AreEqual(OutputFormat.KeepOriginal, settings.OutputFormat);
+            var outputFileName = outputDirectory.FileNames.Single();
+            Assert.AreEqual(".png", Path.GetExtension(outputFileName), ignoreCase: true);
+            await AssertEx.ImageAsync(
+                outputDirectory.File(),
+                decoder => Assert.AreEqual(BitmapDecoder.PngDecoderId, decoder.DecoderInformation.CodecId));
         }
 
         [TestMethod]

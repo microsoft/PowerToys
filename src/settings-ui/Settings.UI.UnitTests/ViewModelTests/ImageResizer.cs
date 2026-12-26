@@ -110,6 +110,50 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ChangingJpegQualityShouldPreserveOutputFormat()
+        {
+            // arrange
+            var fileSystemMock = new MockFileSystem();
+            var mockSettingsUtils = new SettingsUtils(fileSystemMock);
+            var initialSettings = new ImageResizerSettings();
+            initialSettings.Properties.ImageresizerOutputFormat = new IntProperty(2);
+            mockSettingsUtils.SaveSettings(initialSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+            Func<string, int> sendMockIPCConfigMSG = msg => { return 0; };
+            ImageResizerViewModel viewModel = new ImageResizerViewModel(mockSettingsUtils, SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object), sendMockIPCConfigMSG, (string name) => name);
+
+            // act
+            viewModel.JPEGQualityLevel = 80;
+
+            // assert
+            var savedSettings = mockSettingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(80, savedSettings.Properties.ImageresizerJpegQualityLevel.Value);
+            Assert.AreEqual(2, savedSettings.Properties.ImageresizerOutputFormat.Value);
+        }
+
+        [TestMethod]
+        public void ChangingJpegQualityShouldPreserveExternalOutputFormatUpdate()
+        {
+            // arrange
+            var fileSystemMock = new MockFileSystem();
+            var mockSettingsUtils = new SettingsUtils(fileSystemMock);
+            Func<string, int> sendMockIPCConfigMSG = msg => { return 0; };
+            ImageResizerViewModel viewModel = new ImageResizerViewModel(mockSettingsUtils, SettingsRepository<GeneralSettings>.GetInstance(_mockGeneralSettingsUtils.Object), sendMockIPCConfigMSG, (string name) => name);
+
+            // Simulate the Image Resizer dialog updating outputFormat on disk while Settings is open.
+            var externalSettings = mockSettingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            externalSettings.Properties.ImageresizerOutputFormat = new IntProperty(2);
+            mockSettingsUtils.SaveSettings(externalSettings.ToJsonString(), ImageResizerSettings.ModuleName);
+
+            // act
+            viewModel.JPEGQualityLevel = 75;
+
+            // assert
+            var savedSettings = mockSettingsUtils.GetSettings<ImageResizerSettings>(ImageResizerSettings.ModuleName);
+            Assert.AreEqual(75, savedSettings.Properties.ImageresizerJpegQualityLevel.Value);
+            Assert.AreEqual(2, savedSettings.Properties.ImageresizerOutputFormat.Value);
+        }
+
+        [TestMethod]
         public void PngInterlaceOptionShouldSetValueToTenWhenSuccessful()
         {
             // arrange

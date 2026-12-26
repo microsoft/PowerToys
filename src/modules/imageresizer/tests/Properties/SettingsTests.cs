@@ -441,6 +441,38 @@ namespace ImageResizer.Properties
         }
 
         [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void ReloadPreservesUnsavedOutputFormatWhenJpegQualityChanges(bool settingsFileExists)
+        {
+            if (settingsFileExists)
+            {
+                new Settings { OutputFormat = OutputFormat.Png }.Save();
+            }
+
+            var dialog = new Settings();
+            dialog.Reload();
+            Assert.AreEqual(settingsFileExists ? OutputFormat.Png : OutputFormat.KeepOriginal, dialog.OutputFormat);
+            dialog.OutputFormat = OutputFormat.Jpeg;
+
+            // PowerToys Settings saves the previous format before the user clicks Resize.
+            var external = new Settings();
+            external.Reload();
+            external.JpegQualityLevel = 75;
+            external.Save();
+            dialog.Reload();
+
+            Assert.AreEqual(75, dialog.JpegQualityLevel);
+            Assert.AreEqual(OutputFormat.Jpeg, dialog.OutputFormat);
+
+            dialog.Save();
+            var nextDialog = new Settings();
+            nextDialog.Reload();
+            Assert.AreEqual(OutputFormat.Jpeg, nextDialog.OutputFormat);
+            Assert.AreEqual(75, nextDialog.JpegQualityLevel);
+        }
+
+        [TestMethod]
         public void ReloadPreservesSelectionByIdWhenPresetEdited()
         {
             var settings = new Settings();
