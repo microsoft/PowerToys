@@ -502,11 +502,15 @@ public partial class MainViewModel
                 (MonitorIdentity.IsLegacyId(m.Id) ? legacyEntries : retentionInput).Add(m);
             }
 
+            // Use the original discovery candidates (kept separate from the live monitor list) so
+            // a topology reorder or monitor drop during startup refresh cannot swap or delete saved
+            // preferences during one-shot legacy ID migration.
+            var migrationCandidates = _monitorManager.DiscoveryMigrationCandidates;
+            var migratedRetainedIds = new HashSet<string>(MonitorIdComparer.Instance);
+
             foreach (var legacy in legacyEntries)
             {
-                var newId = MonitorIdMigrator.MatchNewId(
-                    legacy.Id,
-                    monitors.Select(m => (m.Id, m.MonitorNumber)));
+                var newId = MonitorIdMigrator.MatchNewId(legacy.Id, migrationCandidates);
                 if (newId is null)
                 {
                     Logger.LogWarning(
@@ -528,6 +532,16 @@ public partial class MainViewModel
                 {
                     CopyUserFlags(target, legacy);
                 }
+                else if (migratedRetainedIds.Add(newId))
+                {
+                    // The monitor was discovered during startup but dropped before SaveMonitorsToSettings
+                    // ran; migrate its preferences under the stable DevicePath Id into retentionInput so
+                    // settings.json preserves them instead of dropping the legacy entry.
+                    legacy.Id = newId;
+                    legacy.MonitorNumber = 0;
+                    legacy.LastSeenUtc = _clock.UtcNow;
+                    retentionInput.Add(legacy);
+                }
             }
 
             // Replace the manually-built `monitors` list with the rebuilt list that
@@ -537,6 +551,12 @@ public partial class MainViewModel
                 existing: retentionInput,
                 clock: _clock,
                 retentionDays: PowerDisplaySettings.MonitorEntryRetentionDays);
+
+            // Refresh MonitorNumber across both visible and hidden active monitors by ID without
+            // altering user visibility/feature flags, and clear colliding numbers on inactive retained rows.
+            MonitorSettingsRebuilder.SyncMonitorNumbers(
+                monitors,
+                _monitorManager.Monitors.Select(m => (m.Id, m.MonitorNumber)));
 
             // Update monitors list
             settings.Properties.Monitors.Clear();

@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ManagedCommon;
 using Windows.Win32.Foundation;
 using static PowerDisplay.Common.Drivers.NativeConstants;
@@ -30,6 +31,25 @@ namespace PowerDisplay.Common.Drivers
         {
             TryGetAllMonitorDisplayInfo(out var monitorInfo);
             return monitorInfo;
+        }
+
+        /// <summary>
+        /// Groups positive monitor numbers by GDI display source name from a single
+        /// <see cref="MonitorDisplayInfo"/> snapshot. In duplicate/mirror mode, multiple
+        /// targets share one GDI source and their sorted distinct numbers are combined.
+        /// </summary>
+        public static Dictionary<string, List<int>> BuildMonitorNumbersByGdiDeviceName(
+            IEnumerable<MonitorDisplayInfo> displays)
+        {
+            ArgumentNullException.ThrowIfNull(displays);
+
+            return displays
+                .Where(info => !string.IsNullOrEmpty(info.GdiDeviceName) && info.MonitorNumber > 0)
+                .GroupBy(info => info.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(info => info.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
+                    StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -81,8 +101,9 @@ namespace PowerDisplay.Common.Drivers
                     }
                 }
 
-                // Get information for each path
-                // The path index corresponds to Windows Display Settings "Identify" number
+                // Get information for each active path.
+                // MonitorNumber is the 1-based QueryDisplayConfig active path index (path priority order),
+                // not guaranteed to match Windows Settings -> System -> Display -> "Identify" numbering.
                 for (int i = 0; i < pathCount; i++)
                 {
                     var path = paths[i];
@@ -110,7 +131,7 @@ namespace PowerDisplay.Common.Drivers
                         DevicePath = devicePath,
                         GdiDeviceName = gdiDeviceName,
                         FriendlyName = friendlyName ?? string.Empty,
-                        MonitorNumber = i + 1, // 1-based, matches Windows Display Settings
+                        MonitorNumber = i + 1, // 1-based QueryDisplayConfig path index
                         RefreshRate = path.TargetInfo.RefreshRate.Denominator != 0
                             ? (double)path.TargetInfo.RefreshRate.Numerator / path.TargetInfo.RefreshRate.Denominator
                             : 0,

@@ -136,6 +136,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                     Capabilities = MonitorCapabilities.DdcCi,
                     CommunicationMethod = "DDC/CI",
                     MonitorNumber = monitorInfo.MonitorNumber,
+                    DiscoveryMonitorNumber = monitorInfo.MonitorNumber,
                     GdiDeviceName = monitorInfo.GdiDeviceName ?? string.Empty,
                     Orientation = DmdoDefault, // Orientation will be set separately if needed
                 };
