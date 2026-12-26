@@ -36,7 +36,7 @@
   through the same toggle: the service process exits cleanly, `enabled.LightSwitch` persists as `false`,
   and behavior controls become disabled. Other modules' enabled flags remain unchanged.
   - **LS-ENABLE.on**: Enabling through Settings starts one `PowerToys.LightSwitchService.exe` instance, persists `enabled.LightSwitch=true`, and enables page controls.
-  - **LS-ENABLE.off**: Disabling through Settings terminates `PowerToys.LightSwitchService.exe`, persists `enabled.LightSwitch=false`, and disables page controls.
+  - **LS-ENABLE.off**: Disabling through Settings produces a clean worker exit (`Worker thread exiting cleanly.` in the service log with no new ModuleInterface forced-termination warning), leaves zero `PowerToys.LightSwitchService.exe` processes running, persists `enabled.LightSwitch=false`, and disables page controls.
   - **LS-ENABLE.isolation**: Both enablement transitions leave unrelated modules' `enabled` values unchanged.
 
 - [ ] **Schedule mode switching and mode-specific UI** [ID: LS-MODES] [ADMIN: NO]
@@ -52,7 +52,7 @@
   disable Light Switch through Settings until `PowerToys.LightSwitchService.exe` exits, then re-enable it
   through Settings. Verify settings are not reset and the restarted service honors the persisted state.
   - **LS-RESTART.settings-preserved**: Disabling and re-enabling Light Switch preserves configured `LightSwitch\settings.json` values without resetting them to defaults.
-  - **LS-RESTART.service-behavior**: Exactly one restarted `PowerToys.LightSwitchService.exe` instance runs and fresh `PowerToys.LightSwitch.Cli.exe status --json` fields (`scheduleMode`, `changeSystem`, `changeApps`, and theme state) match the preserved configuration.
+  - **LS-RESTART.service-behavior**: Exactly one restarted `PowerToys.LightSwitchService.exe` instance runs; fresh `PowerToys.LightSwitch.Cli.exe status --json` configuration fields (`scheduleMode`, `changeSystem`, `changeApps`) match preserved settings, reported theme fields (`systemTheme`, `appsTheme`) match the live `HKCU\...\Themes\Personalize` registry values, and when an active schedule is configured, enabled theme targets align with that schedule.
 
 ### Fixed hours and solar schedule
 

@@ -208,14 +208,22 @@ function Get-PtLifecycleConfiguredEnabled {
     for($attempt=1;$attempt -le $maxAttempts;$attempt++){
         $text=Read-PtSharedFileText -Path $path
         if([string]::IsNullOrWhiteSpace($text)){
-            if($attempt -lt $maxAttempts){Start-Sleep -Milliseconds 50;continue}
+            if($attempt -lt $maxAttempts){
+                Write-Warning "Settings file '$path' was empty on attempt $attempt/$maxAttempts; retrying."
+                Start-Sleep -Milliseconds 50
+                continue
+            }
             throw "Settings file '$path' remained empty after $maxAttempts attempts."
         }
         try{
             $settings=ConvertFrom-PtReportJson $text
             break
         }catch [ArgumentException],[System.Text.Json.JsonException]{
-            if($attempt -lt $maxAttempts){Start-Sleep -Milliseconds 50;continue}
+            if($attempt -lt $maxAttempts){
+                Write-Warning "Settings file '$path' returned malformed JSON on attempt $attempt/$maxAttempts; retrying."
+                Start-Sleep -Milliseconds 50
+                continue
+            }
             throw
         }
     }
