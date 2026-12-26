@@ -25,12 +25,15 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
     private readonly TaskScheduler _taskScheduler;
 
     private readonly ICommandProviderCache? _commandProviderCache;
+    private int _commandsVersion;
 
     public TopLevelViewModel[] TopLevelItems { get; private set; } = [];
 
     public TopLevelViewModel[] FallbackItems { get; private set; } = [];
 
     public TopLevelViewModel[] DockBandItems { get; private set; } = [];
+
+    internal int CommandsVersion => Volatile.Read(ref _commandsVersion);
 
     public string DisplayName { get; private set; } = string.Empty;
 
@@ -394,7 +397,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
                     if (commandItem is not null)
                     {
                         Logger.LogDebug($"Found pinned dock band command {commandId} for provider {providerId} through ICommandProvider4 API");
-                        var bandVm = make(commandItem, TopLevelType.DockBand);
+                        var bandVm = make(commandItem, TopLevelType.NestedDockPin);
                         bands.Add(bandVm);
                     }
                     else
@@ -414,6 +417,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         }
 
         DockBandItems = bands.ToArray();
+        Interlocked.Increment(ref _commandsVersion);
     }
 
     internal TopLevelViewModel? ResolveCommandItem(string commandId, IServiceProvider serviceProvider)

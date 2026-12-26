@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.UI.ViewModels.Services;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +45,30 @@ public partial class TopLevelCommandManagerTests
         var waitTask = manager.WaitForCurrentLoadAsync();
 
         Assert.IsTrue(waitTask.IsCompletedSuccessfully);
+    }
+
+    [TestMethod]
+    [DataRow(false, false, 0, 0)]
+    [DataRow(true, false, 1, 0)]
+    [DataRow(false, true, 1, 1)]
+    public async Task LoadDockBands_Dock2GoPinsDoNotChangeDesktopCatalog(bool advertised, bool desktopPin, int expectedBands, int expectedLookups)
+    {
+        using var services = CreateServices();
+        var provider = new TestCommandProvider(TestCommandProvider.NestedCommandId) { IncludeDockBand = advertised };
+        var band = new DockBandSettings { ProviderId = provider.Id, CommandId = TestCommandProvider.NestedCommandId };
+        services.GetRequiredService<ISettingsService>().UpdateSettings(settings => settings with
+        {
+            DockSettings = new DockSettings { StartBands = desktopPin ? [band] : [] },
+            Dock2GoPins = [band],
+        });
+        var wrapper = new CommandProviderWrapper(provider, TaskScheduler.Default);
+        using var manager = new TopLevelCommandManager(services, [CreateExtensionService(wrapper).Object]);
+
+        await manager.LoadExternalProvidersAsync();
+
+        Assert.AreEqual(expectedBands, wrapper.DockBandItems.Length);
+        Assert.HasCount(expectedBands, manager.DockBands);
+        Assert.AreEqual(expectedLookups, provider.LookupCount);
     }
 
     [TestMethod]
@@ -315,6 +340,8 @@ public partial class TopLevelCommandManagerTests
 
         public bool IncludeTopLevelCommand { get; init; }
 
+        public bool IncludeDockBand { get; init; }
+
         public Action? OnLookup { get; set; }
 
         public TestCommandProvider(string resolvedCommandId, ICommandItem? resolvedItem = null)
@@ -329,6 +356,11 @@ public partial class TopLevelCommandManagerTests
         }
 
         public override ICommandItem[] TopLevelCommands() => IncludeTopLevelCommand ? [_resolvedItem] : [];
+
+        public override ICommandItem[] GetDockBands()
+        {
+            return IncludeDockBand ? [_resolvedItem] : [];
+        }
 
         public override ICommandItem? GetCommandItem(string id)
         {

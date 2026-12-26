@@ -49,6 +49,9 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
 
     internal event EventHandler? PinnedCommandsChanged;
 
+    // Nested commands can change without either observable collection changing.
+    public event EventHandler<CommandProviderWrapper>? ProviderCommandsLoaded;
+
     public TopLevelCommandManager(IServiceProvider serviceProvider, IEnumerable<IExtensionService> extensionServices)
     {
         _serviceProvider = serviceProvider;
@@ -175,6 +178,10 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     private async Task UpdateCommandsForProvider(CommandProviderWrapper sender, IItemsChangedEventArgs args)
     {
         await sender.LoadTopLevelCommands(_serviceProvider);
+        if (!sender.IsActive || !IsProviderEnabled(sender.ProviderId))
+        {
+            return;
+        }
 
         List<TopLevelViewModel> newItems = [.. sender.TopLevelItems];
         foreach (var i in sender.FallbackItems)
@@ -235,6 +242,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
             item.Cleanup();
         }
 
+        ProviderCommandsLoaded?.Invoke(this, sender);
         return;
 
         static int FindIndexForFirstProviderItem(List<TopLevelViewModel> topLevelItems, string providerId)
@@ -445,6 +453,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
                         var existingIds = DockBands.Select(b => b.Id).ToHashSet();
                         DockBands.AddRange(provider.DockBandItems.Where(band => existingIds.Add(band.Id)));
                     }
+
+                    ProviderCommandsLoaded?.Invoke(this, provider);
                 }
                 else
                 {
@@ -521,6 +531,14 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
             DockBands.AddRange(dockBandsToAdd);
         }
 
+        foreach (var result in loadResults)
+        {
+            if (result.IsLoaded)
+            {
+                ProviderCommandsLoaded?.Invoke(this, result.Wrapper);
+            }
+        }
+
         // Fire background continuations for timed-out loads outside the lock
         foreach (var r in timedOut)
         {
@@ -593,6 +611,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
                 }
             }
 
+            ProviderCommandsLoaded?.Invoke(this, wrapper);
             Logger.LogInfo($"Late-loaded {commands?.Count ?? 0} command(s) and {dockBands?.Count ?? 0} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException)
@@ -818,7 +837,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         return null;
     }
 
-    private TopLevelViewModel? LookupDockBand(string providerId, string commandId)
+    public TopLevelViewModel? LookupDockBand(string providerId, string commandId)
     {
         lock (_dockBandsLock)
         {

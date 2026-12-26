@@ -3,10 +3,13 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -20,6 +23,41 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 [TestClass]
 public partial class TrayPaletteViewModelTests
 {
+    private sealed class QueuedTaskScheduler : TaskScheduler
+    {
+        private readonly ConcurrentQueue<Task> _tasks = [];
+
+        protected override IEnumerable<Task> GetScheduledTasks()
+        {
+            return _tasks.ToArray();
+        }
+
+        protected override void QueueTask(Task task)
+        {
+            _tasks.Enqueue(task);
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued)
+        {
+            return false;
+        }
+
+        public bool TryExecuteNext(TimeSpan timeout)
+        {
+            return SpinWait.SpinUntil(() => !_tasks.IsEmpty, timeout) &&
+                _tasks.TryDequeue(out var task) &&
+                TryExecuteTask(task);
+        }
+    }
+
+    private sealed partial class NestedPage : ListPage
+    {
+        public override IListItem[] GetItems()
+        {
+            return [new ListItem(new NoOpCommand { Id = "child", Name = "Child action" })];
+        }
+    }
+
     private sealed partial class TestProvider : CommandProvider
     {
         public TestProvider(string id)
@@ -32,11 +70,16 @@ public partial class TrayPaletteViewModelTests
             Title = "Quick action",
         };
 
-        public bool IncludeTopLevelCommand { get; init; }
+        public bool IncludeTopLevelCommand { get; set; }
 
         public Func<string, ICommandItem?>? Lookup { get; init; }
 
         public int LookupCount { get; private set; }
+
+        public void RefreshCommands()
+        {
+            RaiseItemsChanged();
+        }
 
         public override ICommandItem[] TopLevelCommands() => IncludeTopLevelCommand ? [Item] : [];
 
@@ -112,6 +155,320 @@ public partial class TrayPaletteViewModelTests
         await model.RefreshAsync();
         Assert.HasCount(1, model.Items);
         Assert.AreEqual("second", model.Items[0].Pin.ProviderId);
+    }
+
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task Dock2GoResolvesAndReleasesANestedCommand(bool useTrayPins, bool promoteToTopLevel)
+    {
+        using var cleanupFinished = new SemaphoreSlim(0);
+        var item = new Mock<ICommandItem>();
+        item.SetupGet(i => i.Command).Returns(new NoOpCommand { Id = "command", Name = "Tray action" });
+        item.SetupRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback<TypedEventHandler<object, IPropChangedEventArgs>>(_ => cleanupFinished.Release());
+        var provider = new TestProvider("provider") { Item = item.Object };
+        var pin = new PinnedCommandSettings("provider", "command");
+        var settings = new SettingsModel { EnableDock2Go = true, UseTrayPinsForDock2Go = useTrayPins }.WithDock2GoPin(pin, pin: true);
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(() => settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider], TaskScheduler.Default)]);
+        await manager.LoadBuiltInProvidersAsync();
+
+        var scheduler = new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        var loaded = WaitForFirstDockItemAsync(model);
+
+        await Task.Factory.StartNew(() => model.UpdatePins(settings), CancellationToken.None, TaskCreationOptions.None, scheduler);
+        var dockItem = await loaded;
+        Assert.AreEqual(pin, dockItem.Dock2GoPin);
+        Assert.AreSame(item.Object, dockItem.Model.Unsafe);
+        Assert.AreEqual(1, provider.LookupCount);
+        var presented = model.Bands[0];
+        model.RetainBand(presented);
+
+        if (promoteToTopLevel)
+        {
+            var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            manager.ProviderCommandsLoaded += (_, _) => refreshed.TrySetResult();
+            provider.IncludeTopLevelCommand = true;
+            provider.RefreshCommands();
+            await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Factory.StartNew(() => Assert.HasCount(1, model.Bands), CancellationToken.None, TaskCreationOptions.None, scheduler);
+            Assert.AreEqual(1, provider.LookupCount);
+        }
+        else
+        {
+            settings = settings.WithDock2GoPin(pin, pin: false);
+            await Task.Factory.StartNew(() => model.UpdatePins(settings), CancellationToken.None, TaskCreationOptions.None, scheduler);
+            Assert.IsEmpty(model.Bands);
+        }
+
+        Assert.IsFalse(await cleanupFinished.WaitAsync(TimeSpan.FromMilliseconds(200)), "The tile is still in the visual tree.");
+        await Task.Factory.StartNew(() => model.ReleaseBand(presented), CancellationToken.None, TaskCreationOptions.None, scheduler);
+        Assert.IsTrue(await cleanupFinished.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(await cleanupFinished.WaitAsync(TimeSpan.FromSeconds(5)), "The owned command resolution must also be released.");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Dock2GoDraftKeepsItsSaveListAfterTraySharingChanges(bool startWithTrayPins)
+    {
+        var trayPin = new PinnedCommandSettings("provider", "tray-pin");
+        var privatePin = new PinnedCommandSettings("provider", "private-pin");
+        var settings = new SettingsModel { TrayPalette = new() { Commands = [trayPin] } }
+            .WithDock2GoPin(privatePin, pin: true) with { UseTrayPinsForDock2Go = startWithTrayPins };
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(() => settings);
+        service.Setup(s => s.UpdateSettings(It.IsAny<Func<SettingsModel, SettingsModel>>(), It.IsAny<bool>()))
+            .Callback<Func<SettingsModel, SettingsModel>, bool>((update, _) => settings = update(settings));
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, []);
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, TaskScheduler.Default);
+
+        model.UpdatePins(settings);
+        model.BeginEditing();
+        model.SetDraftPin(startWithTrayPins ? trayPin : privatePin, pin: false);
+        settings = settings with { UseTrayPinsForDock2Go = !startWithTrayPins };
+        model.UpdatePins(settings);
+
+        Assert.IsTrue(model.IsEditing);
+        Assert.AreEqual(startWithTrayPins, model.IsEditingTrayPins);
+        Assert.IsEmpty(model.DisplayedPins);
+
+        model.EndEditing(save: true);
+
+        Assert.IsFalse(model.IsEditing);
+        Assert.HasCount(1, model.DisplayedPins);
+        Assert.IsFalse(settings.IsDock2GoPinned(startWithTrayPins ? trayPin : privatePin));
+        Assert.IsTrue(settings.IsDock2GoPinned(startWithTrayPins ? privatePin : trayPin));
+        var originalList = settings with { UseTrayPinsForDock2Go = startWithTrayPins };
+        Assert.IsEmpty(originalList.GetActiveDock2GoPins());
+    }
+
+    [TestMethod]
+    public async Task Dock2GoResolvesALateProviderWithoutShadowingTheDesktopBand()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var provider = new TestProvider("private");
+        var desktop = new TestProvider("desktop");
+        var pin = new PinnedCommandSettings(provider.Id, "command");
+        var settings = new SettingsModel
+        {
+            EnableDock2Go = true,
+            DockSettings = new() { StartBands = [new() { ProviderId = desktop.Id, CommandId = pin.CommandId }] },
+        }.WithDock2GoPin(pin, pin: true);
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider, desktop], TaskScheduler.Default)]);
+        var scheduler = new QueuedTaskScheduler();
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        model.UpdatePins(settings);
+        Assert.IsEmpty(model.Bands);
+
+        await manager.LoadBuiltInProvidersAsync();
+        await manager.LoadExternalProvidersAsync();
+        while (model.Bands.Count == 0)
+        {
+            Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        }
+
+        Assert.AreEqual(desktop.Id, manager.LookupDockBand(pin.CommandId)?.CommandProviderId);
+        Assert.IsNull(manager.LookupDockBand(provider.Id, pin.CommandId));
+        Assert.AreEqual(pin, model.Bands[0].Dock2GoPin);
+        Assert.AreEqual(1, provider.LookupCount);
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task Dock2GoNestedPagePresentationIsIndependentOfDesktopPins(bool useTrayPins, bool onDesktop)
+    {
+        var page = new NestedPage { Id = "command", Name = "Page" };
+        var provider = new TestProvider("provider") { Item = new CommandItem(page) };
+        var pin = new PinnedCommandSettings(provider.Id, page.Id);
+        var settings = new SettingsModel
+        {
+            EnableDock2Go = true,
+            UseTrayPinsForDock2Go = useTrayPins,
+            DockSettings = new() { StartBands = onDesktop ? [new() { ProviderId = provider.Id, CommandId = page.Id }] : [] },
+        }.WithDock2GoPin(pin, pin: true);
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider], TaskScheduler.Default)]);
+        await manager.LoadBuiltInProvidersAsync();
+        await manager.LoadExternalProvidersAsync();
+        Assert.AreEqual(onDesktop, manager.LookupDockBand(provider.Id, page.Id) is not null);
+        var scheduler = new QueuedTaskScheduler();
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        var loaded = WaitForFirstDockItemAsync(model);
+
+        model.UpdatePins(settings);
+        if (!onDesktop)
+        {
+            Assert.IsTrue(scheduler.TryExecuteNext(TimeSpan.FromSeconds(5)));
+        }
+
+        var displayed = await loaded;
+        Assert.AreEqual(useTrayPins ? page.Id : "child", displayed.Command.Model.Unsafe?.Id);
+    }
+
+    private static Task<DockItemViewModel> WaitForFirstDockItemAsync(Dock2GoViewModel model)
+    {
+        var loaded = new TaskCompletionSource<DockItemViewModel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.Bands.CollectionChanged += (_, e) =>
+        {
+            if (e.NewItems?[0] is DockBandViewModel band)
+            {
+                band.Items.CollectionChanged += (_, items) =>
+                {
+                    if (items.NewItems?[0] is DockItemViewModel command)
+                    {
+                        loaded.TrySetResult(command);
+                    }
+                };
+            }
+        };
+
+        return loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [TestMethod]
+    public async Task Dock2GoOnlyRefreshesNestedPinsOfTheChangedProvider()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        ICommandItem? current = new CommandItem(new NoOpCommand { Id = "command", Name = "First" });
+        var provider = new TestProvider("provider") { Lookup = _ => current };
+        var other = new TestProvider("other");
+        var settings = new SettingsModel
+        {
+            EnableDock2Go = true,
+            UseTrayPinsForDock2Go = true,
+            TrayPalette = new() { Commands = [new("provider", "command"), new("other", "command")] },
+        };
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider, other], TaskScheduler.Default)]);
+        await manager.LoadBuiltInProvidersAsync();
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        model.UpdatePins(settings);
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.HasCount(2, model.Bands);
+        var first = model.Bands[0];
+        var unaffected = model.Bands[1];
+
+        current = new CommandItem(new NoOpCommand { Id = "command", Name = "Updated" });
+        provider.RefreshCommands();
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.HasCount(2, model.Bands);
+        Assert.AreSame(first, model.Bands[0], "Keep the old band until the replacement lookup completes.");
+        Assert.AreEqual(0, model.PendingPinCount);
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.HasCount(2, model.Bands);
+        Assert.AreNotSame(first, model.Bands[0]);
+        Assert.AreSame(unaffected, model.Bands[1]);
+
+        current = null;
+        provider.RefreshCommands();
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.HasCount(2, model.Bands);
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.HasCount(1, model.Bands);
+        Assert.AreSame(unaffected, model.Bands[0]);
+        Assert.AreEqual(3, provider.LookupCount);
+        Assert.AreEqual(1, other.LookupCount);
+    }
+
+    [TestMethod]
+    public async Task Dock2GoRetriesALookupThatMissesAfterLoadingFinished()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var provider = new TestProvider("provider")
+        {
+            Lookup = id =>
+            {
+                if (!started.IsSet)
+                {
+                    started.Set();
+                    release.Wait(timeout);
+                    return null;
+                }
+
+                return new CommandItem(new NoOpCommand { Id = id, Name = "Available" });
+            },
+        };
+        var settings = new SettingsModel { EnableDock2Go = true }.WithDock2GoPin(new("provider", "command"), pin: true);
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider], TaskScheduler.Default)]);
+        await manager.LoadBuiltInProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        model.UpdatePins(settings);
+        try
+        {
+            Assert.IsTrue(started.Wait(timeout));
+            await manager.LoadExternalProvidersAsync();
+            Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+            Assert.AreEqual(1, provider.LookupCount);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.AreEqual(2, provider.LookupCount);
+        Assert.HasCount(1, model.Bands);
+    }
+
+    [TestMethod]
+    public async Task Dock2GoRetriesMissingTrayPinsWhenLoadingFinishes()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var provider = new TestProvider("provider") { Lookup = _ => null };
+        var settings = new SettingsModel
+        {
+            EnableDock2Go = true,
+            UseTrayPinsForDock2Go = true,
+            TrayPalette = new() { Commands = [new("provider", "missing")] },
+        };
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(settings);
+        using var services = CreateServices(service.Object);
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([provider], TaskScheduler.Default)]);
+        await manager.LoadBuiltInProvidersAsync();
+
+        var scheduler = new QueuedTaskScheduler();
+        using var model = new Dock2GoViewModel(manager, service.Object, DefaultContextMenuFactory.Instance, scheduler);
+        model.UpdatePins(settings);
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.AreEqual(1, provider.LookupCount);
+
+        manager.TopLevelCommands.Clear();
+        manager.DockBands.Clear();
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.IsFalse(scheduler.TryExecuteNext(TimeSpan.FromMilliseconds(500)), "Collection changes must not restart a missing pin lookup.");
+
+        await manager.LoadExternalProvidersAsync();
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.IsTrue(scheduler.TryExecuteNext(timeout));
+        Assert.AreEqual(2, provider.LookupCount);
     }
 
     [TestMethod]
