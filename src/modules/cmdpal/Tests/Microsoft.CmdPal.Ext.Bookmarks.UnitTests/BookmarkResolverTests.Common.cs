@@ -276,7 +276,7 @@ public partial class BookmarkResolverTests
                     ExpectedIsPlaceholder: false)
             ],
 #if CMDPAL_ENABLE_UNSAFE_TESTS
-            It's not really a good idea blindly write to directory out of user profile
+            // It's not really a good idea blindly write to directory out of user profile
             [
                 new PlaceholderClassificationCase(
                     Name: "Unquoted relative parent path",
