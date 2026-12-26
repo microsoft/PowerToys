@@ -203,18 +203,19 @@ function Get-PtLifecycleProcesses {
 function Get-PtLifecycleConfiguredEnabled {
     param($Profile)
     $path=if($Profile.SettingsPath){$Profile.SettingsPath}else{Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\settings.json'}
+    $maxAttempts=5
     $settings=$null
-    for($attempt=0;$attempt -lt 5;$attempt++){
+    for($attempt=1;$attempt -le $maxAttempts;$attempt++){
+        $text=Read-PtSharedFileText -Path $path
+        if([string]::IsNullOrWhiteSpace($text)){
+            if($attempt -lt $maxAttempts){Start-Sleep -Milliseconds 50;continue}
+            break
+        }
         try{
-            $text=Read-PtSharedFileText -Path $path
-            if([string]::IsNullOrWhiteSpace($text)){
-                if($attempt -lt 4){Start-Sleep -Milliseconds 50;continue}
-            }else{
-                $settings=ConvertFrom-PtReportJson $text
-                break
-            }
-        }catch{
-            if($attempt -lt 4){Start-Sleep -Milliseconds 50;continue}
+            $settings=ConvertFrom-PtReportJson $text
+            break
+        }catch [ArgumentException],[System.Text.Json.JsonException]{
+            if($attempt -lt $maxAttempts){Start-Sleep -Milliseconds 50;continue}
             throw
         }
     }

@@ -44,7 +44,7 @@
   `Sunset to sunrise`, and `Follow Night Light`) and observe both persisted `scheduleMode` and visible cards.
   - **LS-MODES.off**: Selecting `Off` persists `scheduleMode="Off"`, displays the scheduling-off informational card, and hides time, location, offset, timeline, and Night Light cards.
   - **LS-MODES.fixed-hours**: Selecting `Fixed hours` persists `scheduleMode="FixedHours"`, shows `Turn on dark mode`, `Turn off dark mode`, and the timeline chart, and hides location, offset, off, and Night Light cards.
-  - **LS-MODES.sunset-to-sunrise**: Selecting `Sunset to sunrise` persists `scheduleMode="SunsetToSunrise"`, shows `Location` and `Offset (in minutes)` cards, and displays either the timeline chart (with valid saved coordinates) or the location-required warning bar (at `0.0, 0.0`).
+  - **LS-MODES.sunset-to-sunrise**: Selecting `Sunset to sunrise` persists `scheduleMode="SunsetToSunrise"`, shows `Location` and `Offset (in minutes)` cards, and displays the timeline chart when both saved coordinate strings differ from `"0.0"` or the location-required warning bar when either `latitude` or `longitude` is `"0.0"`.
   - **LS-MODES.follow-night-light**: Selecting `Follow Night Light` persists `scheduleMode="FollowNightLight"`, shows the Night Light informational card with its Windows settings link, and hides time, location, offset, off, and timeline cards.
 
 - [ ] **Stop and restart module persistence** [ID: LS-RESTART] [ADMIN: NO]
@@ -78,19 +78,22 @@
   In `Sunset to sunrise` mode, open `Select a location` and confirm no Windows location consent prompt
   appears merely from opening the dialog. Then invoke `Detect location` (`SyncLocationButton_LightSwitch`).
   When Windows location services and a provider are available, verify coordinates and accurate sunrise/sunset
-  times populate and save; when machine/user location services are disabled or unavailable, verify the
-  dialog stays responsive and displays the unavailable/timeout error message.
+  times populate and save; when machine/user location services are disabled, denied, or time out, verify
+  the dialog stays responsive and displays the unavailable/timeout error message.
   - **LS-LOCATION-GEO.no-premature-prompt**: Opening the location dialog does not trigger Windows location consent or start geolocation before `Detect location` is invoked.
   - **LS-LOCATION-GEO.detect**: With available Windows location services, `Detect location` populates valid coordinates and sunrise/sunset times that save to settings and timeline (requires enabled OS location provider).
+  - **LS-LOCATION-GEO.unavailable-error**: When Windows location services are unavailable, consent is denied, or detection times out, the dialog stays responsive and displays the corresponding unavailable/timeout error message without crashing Settings.
 
 - [ ] **Sunrise and sunset offsets and dynamic bounds** [ID: LS-SUN-OFFSETS] [ADMIN: NO]
   In `Sunset to sunrise` mode with valid coordinates saved, modify `SunriseOffset_LightSwitch` and
   `SunsetOffset_LightSwitch` independently. Verify each offset persists (`sunrise_offset`, `sunset_offset`)
   and shifts only its corresponding timeline boundary (`Start` or `End`) without moving the base solar
-  markers. Verify dynamic min/max bounds prevent sunrise from crossing midnight or overlapping adjusted
+  markers. Reset both offsets to `0` before testing normal dynamic edit bounds (because saved out-of-range
+  offsets from prior solar dates are intentionally retained without auto-rewriting until edited back into
+  range), then verify dynamic min/max bounds prevent sunrise from crossing midnight or overlapping adjusted
   sunset, and prevent sunset from overlapping adjusted sunrise or crossing `23:59`.
   - **LS-SUN-OFFSETS.update**: Changing sunrise and sunset offsets persists each value and moves only the matching timeline start/end boundary.
-  - **LS-SUN-OFFSETS.bounds**: Dynamic offset bounds clamp sunrise/sunset offsets against midnight (`00:00`/`23:59`) and against crossing each other.
+  - **LS-SUN-OFFSETS.bounds**: Starting from both offsets at `0`, dynamic offset bounds clamp sunrise/sunset offsets against midnight (`00:00`/`23:59`) and against crossing each other, while saved out-of-range offsets are not auto-rewritten on load.
 
 ### Theme targets, shortcut and Quick Access
 
@@ -164,11 +167,12 @@
 ### Command-line interface
 
 - [ ] **CLI local help, version and argument validation** [ID: LS-CLI-LOCAL] [ADMIN: NO]
-  Run `PowerToys.LightSwitch.Cli.exe` (and the `bin\PowerToys.LightSwitch.CLI.exe` shim) with `--help`,
-  `-h`, `-?`, `--version`, `--help --json`, and `--version --json` without requiring the service. Also run
-  invalid commands and unknown schedule modes (plain and `--json`). Confirm expected exit codes and envelopes.
-  - **LS-CLI-LOCAL.help-version**: Help and version flags succeed with exit code 0 in both text and `--json` formats without requiring Light Switch to be enabled.
-  - **LS-CLI-LOCAL.invalid-args**: Missing/unknown commands and invalid `--mode` values return nonzero with `INVALID_ARGUMENT` errors in text and `--json` output.
+  Run `PowerToys.LightSwitch.Cli.exe` (and the `bin\PowerToys.LightSwitch.CLI.exe` shim) with no arguments,
+  `--json` alone, `--help`, `-h`, `-?`, `--version`, `--help --json`, and `--version --json` without
+  requiring the service. Also run unknown or incomplete commands (such as `bogus` or `schedule` without a
+  subcommand) and unknown schedule modes (plain and `--json`). Confirm expected exit codes and envelopes.
+  - **LS-CLI-LOCAL.help-version**: Empty input (no arguments or `--json` alone), help flags, and version flags succeed with exit code 0 in both text and `--json` formats without requiring Light Switch to be enabled.
+  - **LS-CLI-LOCAL.invalid-args**: Unknown or incomplete commands (such as `schedule` without a subcommand) and invalid `--mode` values return nonzero with `INVALID_ARGUMENT` errors in text and `--json` output.
 
 - [ ] **CLI service status, theme, schedule and error handling** [ID: LS-CLI-CONTROL] [ADMIN: NO]
   With Light Switch enabled, run `status`, `light`, `dark`, `toggle`, `schedule enable --mode fixed-hours`,
@@ -192,7 +196,9 @@
   - **LS-HIBERNATE.override-flush**: After waking from hibernation past a boundary with a prior manual override, the override is flushed and the schedule resumes.
 
 - [ ] **Group Policy (GPO) enforcement** [ID: LS-GPO] [ADMIN: YES]
-  On an authorized elevated policy fixture, verify Light Switch GPO enforcement across `Enabled`, `Disabled`,
-  and `Not configured` states. Do not modify system policy keys on an unauthorized shared host.
+  On an authorized elevated policy fixture, capture the original HKLM/HKCU `Software\Policies\PowerToys`
+  Light Switch values (including existence and value kind), then verify GPO enforcement across `Enabled`,
+  `Disabled`, and `Not configured` states. Restore the original policy values before lifecycle cleanup and
+  verify the original effective policy afterward. Do not modify system policy keys on an unauthorized shared host.
   - **LS-GPO.enabled-disabled**: GPO `Enabled` forces Light Switch on with the policy notice while allowing settings edits; GPO `Disabled` forces it off with the policy notice and prevents starting the service or editing settings.
-  - **LS-GPO.not-configured**: GPO `Not configured` removes the policy notice and restores full user control over the enable switch.
+  - **LS-GPO.not-configured**: GPO `Not configured` removes the policy notice and restores full user control over the enable switch, with original policy values restored and verified afterward.
