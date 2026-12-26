@@ -39,7 +39,7 @@
                     Width="32"
                     Height="32"
                     VerticalAlignment="Stretch"
-                    Background="{Binding ColorBrush}"
+                    Background="{x:Bind ViewModel.ColorBrush, Mode=OneWay}"
                     BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="{ThemeResource ControlCornerRadius}" />
@@ -53,13 +53,13 @@
                         x:Name="ColorTextBlock"
                         AutomationProperties.LiveSetting="Assertive"
                         FontWeight="SemiBold"
-                        Text="{Binding ColorText}" />
+                        Text="{x:Bind ViewModel.ColorText, Mode=OneWay}" />
                     <TextBlock
                         x:Name="ColorNameTextBlock"
                         AutomationProperties.AccessibilityView="Raw"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{Binding ColorName}"
-                        Visibility="{Binding ShowColorName, Converter={StaticResource BoolToVisibilityConverter}}" />
+                        Text="{x:Bind ViewModel.ColorName, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.ShowColorName, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                 </StackPanel>
             </Grid>
         </Grid>
