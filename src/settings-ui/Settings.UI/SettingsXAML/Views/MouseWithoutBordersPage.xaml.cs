@@ -63,7 +63,15 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
                 await ViewModel.LoadPairingKeyAsync();
             };
-            Unloaded += (s, e) => ClearPairingUI();
+            Unloaded += (s, e) =>
+            {
+                ClearPairingUI();
+
+                // Stop the settings-sync status polling while the page is not visible.
+                // The ViewModel is intentionally not disposed: Settings may reuse this
+                // page, and OnPageLoaded restarts polling when it becomes visible again.
+                ViewModel.StopMachineStatusPolling();
+            };
         }
 
         private void OnConfigFileUpdate()
