@@ -20,6 +20,7 @@ One file per module; a verification run loads only its module's file.
 | Image Resizer | 12 / 18 | `image-resizer.md` |
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
 | Light Switch | 18 / 46 | `light-switch.md` |
+| Mouse Utilities | 25 / 56 | `mouse-utils.md` |
 | New+ | 9 / 9 | `new-plus.md` |
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
