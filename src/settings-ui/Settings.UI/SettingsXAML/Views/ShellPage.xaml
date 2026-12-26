@@ -9,7 +9,6 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:helpers="using:Microsoft.PowerToys.Settings.UI.Helpers"
     xmlns:i="using:Microsoft.Xaml.Interactivity"
-    xmlns:ic="using:Microsoft.Xaml.Interactions.Core"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:Microsoft.PowerToys.Settings.UI.ViewModels"
     xmlns:tkconverters="using:CommunityToolkit.WinUI.Converters"
@@ -81,9 +80,9 @@
         </DataTemplate>
     </UserControl.Resources>
     <i:Interaction.Behaviors>
-        <ic:EventTriggerBehavior EventName="Loaded">
-            <ic:InvokeCommandAction Command="{x:Bind ViewModel.LoadedCommand}" />
-        </ic:EventTriggerBehavior>
+        <i:EventTriggerBehavior EventName="Loaded">
+            <i:InvokeCommandAction Command="{x:Bind ViewModel.LoadedCommand}" />
+        </i:EventTriggerBehavior>
     </i:Interaction.Behaviors>
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
@@ -460,9 +459,9 @@
                 </StackPanel>
             </NavigationView.PaneFooter>
             <i:Interaction.Behaviors>
-                <ic:EventTriggerBehavior EventName="ItemInvoked">
-                    <ic:InvokeCommandAction Command="{x:Bind ViewModel.ItemInvokedCommand}" />
-                </ic:EventTriggerBehavior>
+                <i:EventTriggerBehavior EventName="ItemInvoked">
+                    <i:InvokeCommandAction Command="{x:Bind ViewModel.ItemInvokedCommand}" />
+                </i:EventTriggerBehavior>
             </i:Interaction.Behaviors>
             <Frame x:Name="shellFrame" />
         </NavigationView>

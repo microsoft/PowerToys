@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converters="using:PowerToys.FileLocksmithUI.Converters"
-    xmlns:core="using:Microsoft.Xaml.Interactions.Core"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:interop="using:PowerToys.FileLocksmithLib.Interop"
@@ -30,9 +29,9 @@
     </Page.Resources>
 
     <interactivity:Interaction.Behaviors>
-        <core:EventTriggerBehavior EventName="Loaded">
-            <core:InvokeCommandAction Command="{x:Bind ViewModel.LoadProcessesCommand}" />
-        </core:EventTriggerBehavior>
+        <interactivity:EventTriggerBehavior EventName="Loaded">
+            <interactivity:InvokeCommandAction Command="{x:Bind ViewModel.LoadProcessesCommand}" />
+        </interactivity:EventTriggerBehavior>
     </interactivity:Interaction.Behaviors>
 
     <Grid RowSpacing="8">
