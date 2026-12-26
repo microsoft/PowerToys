@@ -195,7 +195,7 @@
                         x:Uid="LanguageRestartInfo"
                         IsClosable="False"
                         IsOpen="{x:Bind Mode=OneWay, Path=ViewModel.LanguageChanged}"
-                        IsTabStop="True"
+                        IsTabStop="{x:Bind Mode=OneWay, Path=ViewModel.LanguageChanged}"
                         Severity="Informational">
                         <InfoBar.ActionButton>
                             <Button x:Uid="LanguageRestartInfoButton" Click="Click_LanguageRestart" />
