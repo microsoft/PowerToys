@@ -52,7 +52,7 @@
   disable Light Switch through Settings until `PowerToys.LightSwitchService.exe` exits, then re-enable it
   through Settings. Verify settings are not reset and the restarted service honors the persisted state.
   - **LS-RESTART.settings-preserved**: Disabling and re-enabling Light Switch preserves configured `LightSwitch\settings.json` values without resetting them to defaults.
-  - **LS-RESTART.service-behavior**: The restarted `PowerToys.LightSwitchService.exe` loads the preserved configuration and reports/applies it accurately.
+  - **LS-RESTART.service-behavior**: Exactly one restarted `PowerToys.LightSwitchService.exe` instance runs and fresh `PowerToys.LightSwitch.Cli.exe status --json` fields (`scheduleMode`, `changeSystem`, `changeApps`, and theme state) match the preserved configuration.
 
 ### Fixed hours and solar schedule
 
@@ -106,7 +106,7 @@
   - **LS-SHORTCUT.toggle-both**: Physical shortcut toggles both `SystemUsesLightTheme` and `AppsUseLightTheme` when both target checkboxes are checked.
   - **LS-SHORTCUT.targets**: Enabling only `System` or only `Apps` causes a toggle to change exclusively the checked Windows theme target.
   - **LS-SHORTCUT.no-targets**: Unchecking both `System` and `Apps` leaves both Windows themes unchanged on shortcut press while keeping the service running.
-  - **LS-SHORTCUT.custom-binding**: Saving a custom binding through `Shortcut_LightSwitch` persists it and makes the new physical chord toggle the theme while the old chord no longer triggers it.
+  - **LS-SHORTCUT.custom-binding**: After re-enabling at least one theme target (`System` and/or `Apps`) and waiting for the service to reload settings, saving a custom binding through `Shortcut_LightSwitch` persists it and makes the new physical chord toggle the enabled theme target(s) while the old chord no longer triggers a toggle.
 
 - [ ] **Quick Access button visibility and theme toggle** [ID: LS-QUICK-ACCESS] [ADMIN: NO]
   Inspect the Settings Dashboard / Quick Access surface with Light Switch enabled and disabled. Confirm the
@@ -118,14 +118,15 @@
 ### Schedule overrides, Night Light and PowerDisplay
 
 - [ ] **Shortcut manual override, boundary clearance and schedule resume** [ID: LS-OVERRIDE-SHORTCUT] [ADMIN: NO]
-  Configure `Fixed hours` so a scheduled theme boundary occurs 2 minutes in the future and confirm the
-  current scheduled theme is applied. Trigger the physical toggle shortcut to flip away from the schedule:
-  verify `manualOverride` becomes active and the first subsequent minute tick does not revert the theme.
-  Allow the second minute boundary to pass: verify `manualOverride` clears automatically and the schedule
-  resumes applying the new boundary's theme.
+  Configure `Fixed hours` with two nearby future boundaries (for example, dark boundary at `+2 minutes`
+  and light boundary at `+3 minutes`) and confirm the current scheduled theme is applied. Trigger the
+  physical toggle shortcut to flip away from the schedule: verify `manualOverride` becomes active and the
+  first subsequent minute tick (`+1 minute`) does not revert the theme. Allow the first boundary (`+2 minutes`)
+  to pass: verify `manualOverride` clears to `false`. Then allow the second boundary (`+3 minutes`) to pass
+  without another manual input or settings edit: verify the schedule automatically applies the new theme.
   - **LS-OVERRIDE-SHORTCUT.block**: Pressing the shortcut during an active schedule flips the theme, sets `manualOverride=true`, and holds through the next non-boundary minute tick.
-  - **LS-OVERRIDE-SHORTCUT.boundary-clear**: Crossing the scheduled boundary clears `manualOverride` to `false`.
-  - **LS-OVERRIDE-SHORTCUT.resume**: Once the boundary clears the override, the service applies the new scheduled theme automatically.
+  - **LS-OVERRIDE-SHORTCUT.boundary-clear**: Crossing the first scheduled boundary clears `manualOverride` to `false`.
+  - **LS-OVERRIDE-SHORTCUT.resume**: At a subsequent scheduled boundary without manual input or settings edits, the service automatically transitions the enabled Windows theme target(s) to the new scheduled theme.
 
 - [ ] **External Windows theme change triggers manual override** [ID: LS-OVERRIDE-EXTERNAL] [ADMIN: NO]
   With an active `Fixed hours` schedule and no manual override (well away from a boundary), change the
@@ -141,15 +142,15 @@
   verify any prior override clears on mode change and the schedule immediately resumes and applies the
   expected scheduled theme for the current time.
   - **LS-OFF-AND-RESUME.shortcut-when-off**: With mode set to `Off`, the physical shortcut toggles the configured Windows themes.
-  - **LS-OFF-AND-RESUME.resume-schedule**: Re-enabling an active schedule mode resumes scheduled theme evaluation and aligns Windows themes with the current time window.
+  - **LS-OFF-AND-RESUME.resume-schedule**: Starting from an active override established in `Off` mode (via physical shortcut) and a theme diverging from the target schedule, re-enabling `Fixed hours` clears `manualOverride` to `false` in fresh CLI status and aligns Windows themes with the current time window.
 
 - [ ] **Follow Night Light mode synchronization and link** [ID: LS-NIGHT-LIGHT] [ADMIN: NO]
   Select `Follow Night Light` mode. Verify the Night Light settings link opens Windows Night Light settings
-  (or invokes its URI cleanly). Confirm Light Switch aligns enabled theme targets with the current Windows
+  (or dispatches its URI cleanly). Confirm Light Switch aligns enabled theme targets with the current Windows
   Night Light state (Night Light off -> light theme, Night Light on -> dark theme). Where Night Light state
   can be safely toggled and restored, verify manual override holds until a real Night Light state transition
   occurs and then clears and follows the new state.
-  - **LS-NIGHT-LIGHT.settings-link**: The `Personalize your Night Light settings.` link in the Follow Night Light card is visible and invokable.
+  - **LS-NIGHT-LIGHT.settings-link**: Invoking the `Personalize your Night Light settings.` link in the Follow Night Light card opens the Windows Settings Night Light window (or produces an independently observed URI launch outcome).
   - **LS-NIGHT-LIGHT.sync**: Entering `Follow Night Light` aligns enabled theme targets with the live Windows Night Light registry state (light when inactive, dark when active).
   - **LS-NIGHT-LIGHT.override-and-transition**: A manual theme override persists until Windows Night Light actually transitions state, at which point Light Switch clears the override and applies the matching theme.
 
