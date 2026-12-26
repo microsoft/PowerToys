@@ -4,6 +4,7 @@
 
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -64,6 +65,7 @@ public partial class TransparentWindow : WinUIEx.WindowEx
     private const uint DwmwcpDoNotRound = 1;
 
     private const int GwlpHwndParent = -8;
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
     private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
@@ -79,12 +81,18 @@ public partial class TransparentWindow : WinUIEx.WindowEx
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpNoOwnerZOrder = 0x0200;
 
     private readonly nint _hwnd;
 
     private Microsoft.UI.Xaml.Window? _hiddenOwnerWindow;
     private bool _inputHooked;
     private bool _seenActivated;
+
+    // Show and Hide can come from different threads. Number requests before dispatch
+    // so the latest call wins even when the callbacks run out of order.
+    private long _visibilityRequest;
+
     private bool _cloakWhenHidden;
     private bool _cloaked;
 
@@ -106,9 +114,8 @@ public partial class TransparentWindow : WinUIEx.WindowEx
     /// <summary>
     /// Applies (or re-applies) the baseline transparent chrome: strips the
     /// native frame, disables the Win11 DWM border color and corner rounding,
-    /// and marks the window as a tool window. Idempotent and safe to call again
-    /// after a cross-monitor move — a DPI change can reset some of these
-    /// attributes, so consumers that reposition across monitors may re-invoke it.
+    /// and marks the window as a tool window. A DPI change can reset these
+    /// attributes, so callers can safely reapply them after moving between monitors.
     /// </summary>
     protected void ApplyTransparentChrome()
     {
@@ -117,7 +124,18 @@ public partial class TransparentWindow : WinUIEx.WindowEx
             return;
         }
 
-        HwndExtensions.ToggleWindowStyle(_hwnd, false, WindowStyle.TiledWindow);
+        // WinUIEx's ToggleWindowStyle can steal focus when it refreshes the frame.
+        // SWP_NOACTIVATE applies only to this refresh. Overlays such as Shortcut Guide
+        // can still explicitly activate their window when they open.
+        nint style = GetWindowLongPtr(_hwnd, GwlStyle);
+        nint previousStyle = SetWindowLongPtr(_hwnd, GwlStyle, style & ~(nint)WindowStyle.TiledWindow);
+
+        // SetWindowLongPtr also returns zero on success when the previous style was zero.
+        if (previousStyle != 0 || Marshal.GetLastPInvokeError() == 0)
+        {
+            const uint frameFlags = SwpFrameChanged | SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoOwnerZOrder | SwpNoActivate;
+            _ = SetWindowPos(_hwnd, 0, 0, 0, 0, 0, frameFlags);
+        }
 
         uint borderColor = DwmwaColorNone;
         _ = DwmSetWindowAttribute(_hwnd, DwmwaBorderColor, ref borderColor, sizeof(uint));
@@ -215,6 +233,8 @@ public partial class TransparentWindow : WinUIEx.WindowEx
 
     private void RaiseShow(Transition? transition)
     {
+        var request = Interlocked.Increment(ref _visibilityRequest);
+
         // A new show can interrupt a deferred hide. In that case HideCore never runs, so the
         // previous Reveal left the HWND uncloaked. Cloak synchronously before the caller returns to
         // the dispatcher; otherwise content rebuilt for this summon can render at the old bounds.
@@ -230,6 +250,11 @@ public partial class TransparentWindow : WinUIEx.WindowEx
             DispatcherQueuePriority.Low,
             () =>
             {
+                if (request != Volatile.Read(ref _visibilityRequest))
+                {
+                    return;
+                }
+
                 _seenActivated = false;
 
                 // Also cover callers that entered Show from another thread.
@@ -247,20 +272,37 @@ public partial class TransparentWindow : WinUIEx.WindowEx
     }
 
     /// <summary>
-    /// Raises <see cref="Hiding"/> so subscribed content animates out, then hides
-    /// the underlying <see cref="Microsoft.UI.Windowing.AppWindow"/> - or cloaks the
-    /// window when <see cref="EnableCloakedHide"/> was called - once every deferral
-    /// taken by a handler has completed (immediately if none were taken).
+    /// Raises <see cref="Hiding"/> so content can animate out. Once all deferrals
+    /// complete, the dispatcher hides the window or cloaks it if <see cref="EnableCloakedHide"/>
+    /// was called. A newer visibility request supersedes a pending hide.
     /// </summary>
     public void Hide()
     {
+        var request = Interlocked.Increment(ref _visibilityRequest);
         DispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.Low,
             () =>
             {
+                if (request != Volatile.Read(ref _visibilityRequest))
+                {
+                    return;
+                }
+
+                // Ignore focus loss during the exit animation. HideCore clears this again
+                // in case the window regained focus while a handler held a deferral.
+                _seenActivated = false;
                 var args = new HidingEventArgs();
                 Hiding?.Invoke(this, args);
-                args.RunWhenComplete(HideCore);
+
+                // A deferral can complete off the UI thread. Recheck on the dispatcher
+                // so an old animation cannot hide a window that has since reopened.
+                args.RunWhenComplete(() => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (request == Volatile.Read(ref _visibilityRequest))
+                    {
+                        HideCore();
+                    }
+                }));
             });
     }
 
@@ -323,6 +365,7 @@ public partial class TransparentWindow : WinUIEx.WindowEx
 
     private void HideCore()
     {
+        _seenActivated = false;
         if (_cloakWhenHidden)
         {
             CloakAndKeepShown();
@@ -447,7 +490,7 @@ public partial class TransparentWindow : WinUIEx.WindowEx
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static partial nint GetWindowLongPtr(nint hWnd, int nIndex);
 
-    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static partial nint SetWindowLongPtr(nint hWnd, int nIndex, nint dwNewLong);
 
     [LibraryImport("user32.dll")]
