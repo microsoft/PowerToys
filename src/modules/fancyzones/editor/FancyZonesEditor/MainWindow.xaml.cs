@@ -34,8 +34,12 @@ namespace FancyZonesEditor
 
         private readonly MainWindowSettingsModel _settings = ((App)Application.Current).MainWindowSettings;
 
+        private readonly EscapeKeyTracker _escapeKeyTracker = new EscapeKeyTracker();
+
         private ContentDialog _openedDialog;
         private TextBlock _createLayoutAnnounce;
+        private UIElement _editDialogTriggerElement;
+        private bool _restoreFocusAfterEditDialog;
 
         private bool haveTriedToGetFocusAlready;
 
@@ -53,6 +57,8 @@ namespace FancyZonesEditor
 
             KeyUp += MainWindow_KeyUp;
             PreviewKeyDown += MainWindow_PreviewKeyDown;
+            AddHandler(Keyboard.KeyDownEvent, new KeyEventHandler(MainWindow_KeyDown), handledEventsToo: true);
+            Deactivated += MainWindow_Deactivated;
 
             if (spanZonesAcrossMonitors)
             {
@@ -115,17 +121,37 @@ namespace FancyZonesEditor
             DataContext = _settings;
         }
 
+        private void MainWindow_Deactivated(object sender, EventArgs e)
+        {
+            _escapeKeyTracker.Reset();
+        }
+
         private void MainWindow_KeyUp(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
             {
-                CloseDialog(sender);
+                switch (_escapeKeyTracker.OnEscapeKeyUp(_openedDialog != null))
+                {
+                    case EscapeKeyTracker.EscapeKeyAction.HideDialog:
+                        _openedDialog?.Hide();
+                        break;
+                    case EscapeKeyTracker.EscapeKeyAction.CloseWindow:
+                        OnClosing(sender, null);
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 
         // Prevent closing the dialog with enter
         private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && !e.IsRepeat)
+            {
+                _escapeKeyTracker.Reset();
+            }
+
             if (e.Key == Key.Enter && _openedDialog != null && _openedDialog.IsVisible)
             {
                 if (e.OriginalSource is RadioButton source && source.IsChecked != true)
@@ -133,6 +159,14 @@ namespace FancyZonesEditor
                     source.IsChecked = true;
                     e.Handled = true;
                 }
+            }
+        }
+
+        private void MainWindow_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                _escapeKeyTracker.OnEscapeKeyDown(_openedDialog != null, e.IsRepeat, e.Handled);
             }
         }
 
@@ -326,8 +360,16 @@ namespace FancyZonesEditor
         private void DeleteLayout_Click(object sender, RoutedEventArgs e)
         {
             Logger.LogTrace();
-            EditLayoutDialog.Hide();
-            DeleteLayout((FrameworkElement)sender);
+
+            UIElement editTrigger = null;
+            if (_openedDialog == EditLayoutDialog)
+            {
+                editTrigger = DialogFocusHelper.ResolveHandoffTrigger(sender, EditLayoutDialog, _editDialogTriggerElement);
+                _restoreFocusAfterEditDialog = false;
+                EditLayoutDialog.Hide();
+            }
+
+            DeleteLayout(sender as FrameworkElement, editTrigger);
         }
 
         private async void EditLayout_Click(object sender, RoutedEventArgs e)
@@ -340,19 +382,56 @@ namespace FancyZonesEditor
                 return;
             }
 
-            var dataContext = ((FrameworkElement)sender).DataContext;
-            Select((LayoutModel)dataContext);
+            if (!DialogFocusHelper.TryGetDataContext(sender, out LayoutModel model))
+            {
+                return;
+            }
+
+            UIElement triggerElement = DialogFocusHelper.ResolveTriggerElement(
+                sender,
+                Keyboard.FocusedElement,
+                () => DialogFocusHelper.FindLayoutFocusTarget(this, model, preferEditButton: false));
+
+            Select(model);
 
             App.Overlay.StartEditing(_settings.SelectedModel);
 
-            Keyboard.ClearFocus();
-            EditLayoutDialogTitle.Text = string.Format(CultureInfo.CurrentCulture, EditTemplate, ((LayoutModel)dataContext).Name);
-            await EditLayoutDialog.ShowAsync();
+            _editDialogTriggerElement = triggerElement;
+            _restoreFocusAfterEditDialog = true;
+            _openedDialog = EditLayoutDialog;
+            EditLayoutDialog.Owner = this;
+            EditLayoutDialogTitle.Text = string.Format(CultureInfo.CurrentCulture, EditTemplate, model.Name);
+            try
+            {
+                await DialogFocusHelper.ShowDialogWithFocusRestoreAsync(
+                    EditLayoutDialog,
+                    triggerElement,
+                    () => _restoreFocusAfterEditDialog && IsVisible && _openedDialog == null,
+                    () => DialogFocusHelper.FindLayoutFocusTarget(
+                        this,
+                        model,
+                        preferEditButton: triggerElement is Button,
+                        defaultFallback: NewLayoutButton));
+            }
+            finally
+            {
+                if (_openedDialog == EditLayoutDialog)
+                {
+                    _openedDialog = null;
+                }
+
+                if (ReferenceEquals(_editDialogTriggerElement, triggerElement))
+                {
+                    _editDialogTriggerElement = null;
+                    _restoreFocusAfterEditDialog = false;
+                }
+            }
         }
 
         private void EditZones_Click(object sender, RoutedEventArgs e)
         {
             Logger.LogTrace();
+            _restoreFocusAfterEditDialog = false;
             var dataContext = ((FrameworkElement)sender).DataContext;
             Select((LayoutModel)dataContext);
             EditLayoutDialog.Hide();
@@ -456,24 +535,63 @@ namespace FancyZonesEditor
             Select(_settings.AppliedModel);
         }
 
-        private async void DeleteLayout(FrameworkElement element)
+        private async void DeleteLayout(FrameworkElement element, UIElement editDialogTrigger = null)
         {
             Logger.LogTrace();
 
+            if (_openedDialog != null && _openedDialog != EditLayoutDialog)
+            {
+                return;
+            }
+
+            if (!DialogFocusHelper.TryGetDataContext(element, out LayoutModel model))
+            {
+                return;
+            }
+
+            UIElement triggerElement = editDialogTrigger ?? DialogFocusHelper.ResolveTriggerElement(
+                element,
+                Keyboard.FocusedElement,
+                () => DialogFocusHelper.FindLayoutFocusTarget(this, model, preferEditButton: false));
+
+            if (editDialogTrigger == null
+                && DialogFocusHelper.CanReceiveKeyboardFocus(triggerElement)
+                && !ReferenceEquals(Keyboard.FocusedElement, triggerElement))
+            {
+                DialogFocusHelper.TryRestoreFocus(triggerElement);
+            }
+
             var dialog = new ContentDialog()
             {
+                Owner = this,
                 Title = Properties.Resources.Are_You_Sure,
                 Content = Properties.Resources.Are_You_Sure_Description,
                 PrimaryButtonText = Properties.Resources.Delete,
                 SecondaryButtonText = Properties.Resources.Cancel,
             };
 
+            dialog.Closed += Dialog_Closed;
+            _openedDialog = dialog;
+
             Announce(FancyZonesEditor.Properties.Resources.Delete_Layout_Dialog_Announce, dialog.Content.ToString());
-            var result = await dialog.ShowAsync();
+            ContentDialogResult result;
+            try
+            {
+                result = await dialog.ShowAsync();
+            }
+            finally
+            {
+                dialog.Closed -= Dialog_Closed;
+                if (_openedDialog == dialog)
+                {
+                    _openedDialog = null;
+                }
+            }
 
             if (result == ContentDialogResult.Primary)
             {
-                LayoutModel model = element.DataContext as LayoutModel;
+                UIElement externalFocusBeforeRemoval = DialogFocusHelper.GetExternalFocusedControl(dialog, triggerElement);
+                int deletedIndex = MainWindowSettingsModel.CustomModels.IndexOf(model);
                 MainWindowSettingsModel.DefaultLayouts.Reset(model.Uuid);
 
                 if (model == _settings.AppliedModel)
@@ -496,6 +614,30 @@ namespace FancyZonesEditor
                 App.FancyZonesEditorIO.SerializeDefaultLayouts();
                 App.FancyZonesEditorIO.SerializeLayoutHotkeys();
                 App.FancyZonesEditorIO.SerializeLayoutTemplates();
+
+                if (IsVisible && _openedDialog == null)
+                {
+                    LayoutModel adjacentModel = DialogFocusHelper.GetAdjacentItemAfterRemoval(MainWindowSettingsModel.CustomModels, deletedIndex);
+                    DialogFocusHelper.TryRestoreFocusAfterItemRemoval(
+                        externalFocusBeforeRemoval,
+                        fallbackResolver: () => DialogFocusHelper.FindLayoutFocusTarget(
+                            this,
+                            adjacentModel,
+                            preferEditButton: false,
+                            defaultFallback: NewLayoutButton));
+                }
+            }
+            else if (IsVisible && _openedDialog == null)
+            {
+                DialogFocusHelper.TryRestoreFocusAfterDialogClose(
+                    dialog,
+                    originalTrigger: triggerElement,
+                    primaryRestoreTarget: triggerElement,
+                    fallbackResolver: () => DialogFocusHelper.FindLayoutFocusTarget(
+                        this,
+                        model,
+                        preferEditButton: triggerElement is Button,
+                        defaultFallback: NewLayoutButton));
             }
         }
 
@@ -507,7 +649,10 @@ namespace FancyZonesEditor
 
         private void Dialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
         {
-            _openedDialog = null;
+            if (_openedDialog == sender)
+            {
+                _openedDialog = null;
+            }
         }
 
         private void EditDialogNumberBox_KeyDown(object sender, KeyEventArgs e)

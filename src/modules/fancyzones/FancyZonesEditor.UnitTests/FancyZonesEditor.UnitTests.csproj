@@ -9,6 +9,7 @@
 
     <IsTestProject>true</IsTestProject>
     <OutputType>Library</OutputType>
+    <UseWPF>true</UseWPF>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
