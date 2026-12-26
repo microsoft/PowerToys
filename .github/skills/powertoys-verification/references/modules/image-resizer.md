@@ -2,21 +2,16 @@
 
 ## Module facts
 
-**PT module**: `Image Resizer` (resize images via Explorer right-click; WinUI 3 GUI + headless CLI)
-**Source**: `<PT-repo>\src\modules\imageresizer\` (PT repo)
-**Settings file**: `%LOCALAPPDATA%\Microsoft\PowerToys\Image Resizer\settings.json` (PowerToys-wrapper shape: `{ "properties": { "imageresizer_*": { "value": … } }, "name": "Image Resizer", "version": "1" }`). A legacy `sizes.json` mirrors `imageresizer_sizes`; `image-resizer-settings.json` is `{}` (unused).
-**Enable flag**: `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` → `enabled."Image Resizer"` (runner-owned; **read-only for verification** — flip enable/disable via the Settings-UI toggle).
-**Logs**: `%LOCALAPPDATA%\Microsoft\PowerToys\Image Resizer\Logs\…`
-**Exes**: GUI = `%LOCALAPPDATA%\PowerToys\WinUI3Apps\PowerToys.ImageResizer.exe`; **CLI = `%LOCALAPPDATA%\PowerToys\WinUI3Apps\PowerToys.ImageResizerCLI.exe`**.
-**Context menu**: Win11 packaged `IExplorerCommand` (sparse pkg `ImageResizerContextMenuPackage.msix`, dllmain.cpp) + legacy classic `ImageResizerExt.dll` (`dll/ContextMenuHandler.cpp`). **Shipped caption = "Resize with Image Resizer"** (`IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY`.
-**No global hotkey / no Named Event / no DSC for the engine** — entry is the Explorer menu (or direct exe launch).
+Start with the [control index](#control-locator-and-interaction-index) or the
+[release checklist](../release-checklist/image-resizer.md) for the routine smoke.
+
+- **Module:** `Image Resizer`, an on-demand GUI and CLI. Source: `src\modules\imageresizer`.
+- **Executables:** `PowerToys.ImageResizer.exe` and `PowerToys.ImageResizerCLI.exe` under the install's `WinUI3Apps` directory.
+- **Module data:** `%LOCALAPPDATA%\Microsoft\PowerToys\Image Resizer`. In `settings.json`, each `imageresizer_*` option under `properties` has a `value` field. `sizes.json` mirrors the preset list; logs are under `Logs`.
+- **Enablement:** Read `enabled."Image Resizer"` in the Runner's `settings.json`; change it through Settings.
+- **Explorer providers:** Win11 packaged `ImageResizerContextMenuPackage.msix` and classic `PowerToys.ImageResizerExt.dll`.
 
 ## Entry paths
-
-**Context-menu routing (Image Resizer-specific):** appears **only on a selected image file** — NOT on
-the folder-background menu, and NOT on non-image files. Select an image first (`Select-PtExplorerFiles`,
-Shell COM) then open the file menu with `Open-PtExplorerContextMenu -FileName <img>` (see
-`references/guides/explorer-context-menu-flow.md`). Verified caption **`Resize with Image Resizer`**.
 
 ### `PowerToys.ImageResizerCLI.exe` — engine checks without Explorer
 Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` → `ResizeOperation.ExecuteAsync` engine as the GUI (`ui/Cli/ImageResizerCliExecutor.cs:76-108`, `App.xaml.cs:102`). Reads live `Image Resizer\settings.json` then applies CLI overrides (`CliSettingsApplier.cs`).
@@ -26,26 +21,50 @@ Shares the exact `ResizeBatch.FromCliOptions` → `ResizeBatch.ProcessAsync` →
 --quality/-q  --keep-date-modified  --filename/-n "<%1..%6>"  --destination/-d <dir>
 --show-config  --help   <files…>     (also accepts \\.\pipe\<name> and stdin file list)
 ```
-`--show-config` dumps the effective settings (great pre/post check). `-d <dir>` keeps outputs isolated. Assert output dimensions with `[System.Drawing.Image]::FromFile(p)`.
-**Caveat**: `--ignore-orientation`/`--shrink-only`/`--replace`/`--keep-date-modified`/`--remove-metadata` are *flags* — they can only set the value **true**. Establish the original/effective settings before using them. Drive Settings claims through the UI; direct JSON changes require an explicitly authorized configuration fixture and backup/restoration, and do not prove UI binding.
+Use `--show-config` to read effective settings. For copy-mode checks, pass
+`--replace=false --destination <ownedDir>` and decode the output. Supply
+dimensions with `--unit`; a unit without width or height does not select
+custom sizing. Example arguments for an owned landscape source:
+
+```text
+--width 10 --height 5 --unit Centimeter --fit Stretch --ignore-orientation=false --shrink-only=false
+--width 4 --height 3 --unit Inch --fit Stretch --ignore-orientation=false --shrink-only=false
+--width 50 --unit Percent --fit Fit
+--width 500 --height 300 --unit Pixel --fit Stretch --ignore-orientation=false --shrink-only=false
+```
+
+Use `--size <presetIndex>` for a preset and `--filename` to exercise filename
+tokens without the desktop.
+**Boolean overrides:** Bare `--ignore-orientation`, `--shrink-only`, `--replace`, `--keep-date-modified`, and `--remove-metadata` set the option to true. Use `--option=false` for an explicit false control; omission preserves the saved setting. Drive Settings claims through the UI; CLI overrides do not prove UI binding.
 
 ### Direct GUI launch — for UI content and controls
-`Start-Process PowerToys.ImageResizer.exe "<file>"` opens the window pre-loaded (argv/stdin via `ResizeBatch.FromCommandLine`). Behaviorally identical to the context-menu launch (`dllmain.cpp:219-245` just writes a pipe + launches the same exe). Then use the control index below; inspect GIF-warning content through [How to observe the results](#how-to-observe-the-results).
+Launch the intended `PowerToys.ImageResizer.exe` with one quoted path argument
+per owned input and wait for `SizeComboBox` in the launched process. This
+drives the input page and resize engine without proving Explorer registration
+or selection transport. Use the control index below for dialog behavior.
 
 ### Explorer menu and Settings
-For menu presence or menu-to-GUI launch, use the selected-image route described above and
-the [shared Explorer flow](../guides/explorer-context-menu-flow.md). Direct launch cannot prove it.
-For enablement or preset changes, open the Image Resizer Settings page and preserve the
-original settings/preset list before acting. Use
+On Windows 11, open the modern menu for one image with
+`Open-PtExplorerContextMenu -ExplorerHwnd <hwnd> -FileName <img>`.
+On Windows 10, select the image and open its normal file context menu
+directly; inspect the resulting classic `#32768` menu. The modern opener
+does not find it.
+For a batch on either OS, use the
+[batch selection recipe](#open-a-batch-menu-without-changing-selection) instead. Both routes use the
+selected-file menu, not the folder-background menu.
+When validating a candidate build, verify the registered menu provider's
+package or DLL path and the launched executable path independently. Switching
+the Runner to Debug does not switch an existing Explorer registration.
+For enablement or preset changes, open the Image Resizer Settings page. If
+the module navigation item is hidden, open `FileManagementNavItem`, select
+`ImageResizerNavItem`, then wait for `AddSizeButton`. For enablement, use
 `Set-PtModuleEnabledViaSettingsUI -PageTag ImageResizer -EnabledKey 'Image Resizer' -Enabled <bool>`
 for the enable switch, restoring the original value rather than assuming enabled.
 
 ## UI state-transition map
 
-Source-derived GUI routes for owned images and preset dialogs. **Closed** refers only
-to the resize window, not module enablement. **Settings page** and its dialogs are a
-separate surface from the resize window; they can coexist. The headless CLI does not
-pass through these UI states.
+**Closed** refers to the resize window, not module enablement. Settings dialogs
+are separate from the resize window.
 
 | Current state | Trigger / condition | Next state | State landmarks |
 |---|---|---|---|
@@ -63,99 +82,137 @@ pass through these UI states.
 | Delete confirmation | Yes | Settings page | Confirmation dismissed; preset list available. |
 | Delete confirmation | No | Settings page | Confirmation absent; Settings preset list available. |
 
-Source: `src\modules\imageresizer\ui\ViewModels\MainViewModel.cs` (`LoadAsync`),
-`InputViewModel.cs` (`Resize`, `Cancel`), `ProgressViewModel.cs` (`StartAsync`, `Stop`),
-`ResultsViewModel.cs` (`Close`), and the matching `ImageResizerXAML\Views` pages.
-Preset routes: `src\settings-ui\Settings.UI\SettingsXAML\Views\ImageResizerPage.xaml.cs`
-(`AddSizeButton_Click`, `Add`, `DeleteCustomSize`) and `ImageResizerPage.xaml`
-(`EditSizeDialog`). Observe each destination; window closure is not proof that resize
-content, timestamps or preset persistence met the checklist.
-
 ## Control locator and interaction index
 
-English labels/purposes identify controls for the reader; match the current localized
-Name, type, parent and supported UIA pattern in the exact HWND using `Invoke-PtWinApp`.
-Source card names and `x:Name` values are anchors/candidates to confirm at runtime;
-`x:Uid` is not an AutomationId. `>` describes scope, not executable CSS.
-Re-resolve generated element IDs after each launch, popup or list change.
-CLI flags remain in Entry paths; output interpretation remains in Engine facts and [How to observe the results](#how-to-observe-the-results).
-
-**Settings window.** Open Image Resizer, enable dependent controls if required and
-authorized, and scroll the desired section into view. Match preset rows by their actual
-name/contents, not an old list index; preserve the original preset list.
+Scope `Invoke-PtWinApp` to the window's HWND. Use the listed `AutomationId`
+where available; otherwise match the scoped `ControlType` and current localized
+`Name`. XAML `x:Name` and `x:Uid` alone do not verify an automation ID.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Image Resizer - enable switch | Image Resizer page > enable card (source anchor `ImageResizerEnableToggle`) > its toggle. | Use the Settings enablement helper in Entry paths. Read current state first; menu observation is separate. |
-| Add new size | Presets card > `AddSizeButton`; current `EditSizeDialog` > label-scoped Name, Fit, dimensions and unit fields. | Invoke, fill the draft using supported Value/Selection patterns, then Save to add or Cancel to discard. Re-query height visibility after unit changes. |
-| Remove preset | `ImagesSizesListView` > name-matched preset row > More options Button > current flyout's Remove item. | Invoke Remove; confirm the preset name in its dialog. Yes deletes, No cancels. Preserve the original preset list for restoration. |
+| Image Resizer enablement | Settings → Image Resizer page → enable `ToggleSwitch` | Use the Settings enablement helper above. Observe the actual Explorer menu separately. |
+| Add a preset | Settings → Image Resizer page → `AutomationId=AddSizeButton`; in the opened dialog, `ControlType=Edit`, `Name="Name"` and `ControlType=Button`, `Name="Save"` | Invoke Add, enter the name and desired size, then Save. Compare the saved list with the selector in a fresh resize window. |
+| Delete a preset | Settings → preset list → named `SettingsCard` → **More options** → **Delete** | Use [Open a preset row menu](#open-a-preset-row-menu), then confirm **Yes** in the dialog for that preset. |
+| Filename format | Settings → **Filename format** card → `Edit` | Enter the format and leave the field. Read back the saved value before checking the output filename. |
+| File modified date | Settings → file modified date card → `ComboBox` | Select **Original file timestamp** or **Timestamp of resize action**. For in-place resize, compare the timestamp at the same path before and after. |
+| Resize with Image Resizer | Selected-file Explorer menu HWND → `ControlType=MenuItem`, `Name="Resize with Image Resizer"` | Invoke using `Invoke-PtContextMenuItem` after checking the selection. For absence, use [Check disabled Explorer menus](#check-disabled-explorer-menus). |
+| Size selector | Image Resizer → Input page → `AutomationId=SizeComboBox` (`ComboBox`) | Expand and select a current `ListItem` by name, such as **Small** or **Custom**. Re-resolve the popup items after opening. |
+| Width and height | Image Resizer → Custom editor → number fields; source anchors `WidthNumberBox` and `HeightNumberBox` | Set the visible fields and read back the values before resizing. |
+| Fit mode | Image Resizer → Custom editor → fit `ComboBox` | Select **Fill**, **Fit**, or **Stretch** in its popup and read back the selection. |
+| Unit | Image Resizer → Custom editor → unit `ComboBox` | Select centimeters, inches, percent, or pixels and read it back. Recheck height visibility after changing units. |
+| Make pictures smaller but not larger | Image Resizer → Input page → `CheckBox` with that name | Set and read back the toggle. Use a larger target to check that a small image does not grow. |
+| Overwrite files | Image Resizer → Input page → `CheckBox`, `Name="Overwrite files"` | Set and read back the toggle. Use only a disposable input for overwrite; check the original path and absence of an extra copy. |
+| Ignore the orientation of pictures | Image Resizer → Input page → `CheckBox` with that name | Read back both settings on separate runs; keep fit and unit constant. Stretch exposes the swapped versus unswapped target directly. |
+| GIF warning | Image Resizer → Input page opened on a `.gif` → visible `InfoBar` or child `Text` | Read “Gif files with animations may not be correctly resized.” This is not an interactive control. |
+| Resize, Cancel, Stop, Close | Image Resizer → current Input, Progress, or Results page → `Button` with the corresponding name | Invoke and observe the next state. For Resize, check each output, not just the number of files or window closure. |
 
-**Image Resizer window.** Load owned input images and resolve the Input page.
-The existing CLI entry covers engine options; it does not prove GUI binding.
+### Recipes
 
-| Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
-|---|---|---|
-| Size selector | Input page > ComboBox `SizeComboBox`. | Expand and select a preset by its current Name. Runtime `itm-<name>-…` identifiers are not stable. |
+#### Open a preset row menu
 
-**Explorer menu.**
+With `$settingsHwnd` set to the current Settings
+window and `$presetName` set to an owned preset, resolve the card before
+opening its menu. Searching by the row label alone also finds its containing
+`ListViewItem`; using that label as the root is ambiguous.
 
-| Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
-|---|---|---|
-| Resize with Image Resizer | Fresh selected-image Explorer menu HWND > MenuItem with the observed localized caption. | Invoke through `Invoke-PtContextMenuItem`; inspect the launched GUI. Keep modern and classic menu observations separate. |
+```powershell
+$label = "Edit the $presetName preset" # English UI; use the observed localized Name otherwise.
+$tree = Invoke-PtWinApp -Arguments @('search', $label, '-w', "$settingsHwnd", '--json') | ConvertFrom-Json
+$cards = @($tree.matches | Where-Object { $_.name -ceq $label -and $_.className -eq 'SettingsCard' })
+if ($tree.hasMore -ne $false -or $cards.Count -ne 1 -or !$cards[0].selector) { throw 'Expected one preset SettingsCard.' }
+$menu = Invoke-PtWinApp -Arguments @('search', 'More options', '--root', $cards[0].selector, '--type', 'Button', '-w', "$settingsHwnd", '--json') | ConvertFrom-Json
+$buttons = @($menu.matches | Where-Object { $_.name -ceq 'More options' -and $_.type -ceq 'Button' })
+if ($menu.hasMore -ne $false -or $buttons.Count -ne 1 -or !$buttons[0].selector) { throw 'Expected one More options button in the preset card.' }
+Invoke-PtWinApp -Arguments @('invoke', $buttons[0].selector, '-w', "$settingsHwnd")
+```
+
+Resolve **Delete** in the newly opened flyout, not in the original row.
+Then confirm **Yes**. Re-resolve the card's runtime selector after any list edit.
+
+#### Open a batch menu without changing selection
+
+In the owned Explorer window, select all requested files with
+`Select-PtExplorerFiles -ExplorerWindow $window -FileNames $fileNames`.
+Compare the full paths from `$window.Document.SelectedItems()` with the exact
+fixture paths: same count and same paths, not just a nonempty selection.
+Guard the owned Explorer HWND with `Assert-PtForegroundOrAbort`. Resolve one
+selected file's `ListItem` under **Items View** using its unique visible name.
+Use `winapp ui focus` on that row's current selector, not a click or
+single-file selection helper. Immediately before Shift+F10, check
+`winapp ui get-focused` for that same file row in the owned window and
+compare the full Shell selection again. If focus or selection differs, stop.
+Send guarded Shift+F10 (`Send-PtChord -Mods 0x10 -Key 0x79 -Hwnd $window.HWND`).
+Identify the opened file context menu using the
+[Explorer flow guide](../guides/explorer-context-menu-flow.md), verify the same
+selection again, and invoke **Resize with Image Resizer** in that menu. If
+the selection or menu is wrong, stop rather than exercising a single file.
+
+#### Check disabled Explorer menus
+
+Before disabling Image Resizer, establish a positive control with the same
+image and each menu route you will inspect: verify the command is present in
+the modern file menu and in **Show more options** on Win11, or the classic
+file menu on Win10. If it is already missing on a surface, absence there
+cannot prove disablement. Then disable Image Resizer in Settings and open
+fresh menus for the comparisons below. Restore the original enablement when done.
+
+On Win11, open the modern selected-file menu and use `Get-PtContextMenuItems`
+on its HWND. Built-in verbs alone do not establish readiness. Poll the same
+menu until a known enabled packaged sibling command is visible. Re-read the
+menu after the packaged entries settle and require the sibling to remain
+visible and Image Resizer to be absent on those observations. If the sibling
+never appears, report modern-menu absence as unverified, not a pass.
+Then use `Open-PtShowMoreOptionsMenu -MenuHwnd <modernHwnd>` and inspect the
+returned classic HWND separately. Require the expected sibling controls and
+Image Resizer absence there too. On Win10, inspect the classic file menu directly.
 
 ## How to observe the results
 
-- **Menu integration:** `Get-PtContextMenuItems` reads the actual selected-image menu.
-  Menu absence/presence and GUI launch are separate observations; a CLI result cannot
-  establish either. A locked desktop blocks the UI route, not independent engine work.
-- **Presets:** read the saved `imageresizer_sizes` and the next GUI's `SizeComboBox`
-  contents independently after adding/removing a preset. JSON Ids must be integers;
-  the CLI `--size` argument is a preset index, not a UI locator.
-- **GIF warning:** query the actual InfoBar/Text with message
-  `Gif files with animations may not be correctly resized.` It is bound to
-  `ViewModel.HasGifFiles`, based on a `.gif` input extension; it is not an interactive control.
-- **Resize output:** for single/multi-file batches, inspect each output's actual dimensions,
-  shape, filename and metadata. Use the source-backed fit/unit/token rules below and the
-  fixture's measured DPI, not the configured dimensions alone.
-- **File effects:** compare source/output modification times for keep-date behavior,
-  content/dimensions for shrink-only, and both original and destination files for replacement.
-  CLI exit or GUI closure alone is not completion evidence.
-- **Orientation:** record effective `IgnoreOrientation`, fit/unit and source/output dimensions;
-  CLI true-only flags cannot establish the false control condition.
-
-Test values and expected outcomes come from the checklist. Keep new discoveries in
-run artifacts instead of changing this profile during verification.
-
-### Engine facts (verified from source — cite these for the resize items)
-
-- `ResizeFit`: **Fill=0, Fit=1, Stretch=2** (`ResizeFit.cs`). Fit=`min(scaleX,scaleY)`; Fill=`max`+centered-crop; Stretch=independent (`ResizeOperation.cs:449-498`).
-- `ResizeUnit`: **Centimeter=0, Inch=1, Percent=2, Pixel=3** (`ResizeUnit.cs`). Inch=`v*dpi`; cm=`v*dpi/2.54`; Percent=`v/100*orig`; Pixel=`v` (`ResizeSize.cs:109-123`). **Outputs depend on image DPI** — read actual DPI and compute expectations from it (a 120-DPI fixture gives 10cm→472px, 4in→480px).
-- Filename `%1..%6` → original-name, size-name, selected-W, selected-H, **output**-W, **output**-H (`Settings.cs:229-239`, `ResizeOperation.cs:593-601`).
-- ShrinkOnly: if target scale>1, returns `noTransformNeeded` (file copied unchanged) (`ResizeOperation.cs:462-475`).
-- KeepDateModified: `SetLastWriteTimeUtc(out, GetLastWriteTimeUtc(src))` (`ResizeOperation.cs:146-149`).
-- Replace: `File.Replace(out, src, backup)` then recycle backup — no copy left (`ResizeOperation.cs:151-156`).
-- IgnoreOrientation swap: gated by `IgnoreOrientation && !HasAuto && Unit != Percent` (`ResizeOperation.cs:419-444`).
+- **Preset edits:** After **Save** or **Yes**, compare the Settings row and
+  saved `imageresizer_sizes`. Open a fresh resize window and expand `SizeComboBox`.
+  Find the added `ListItem` before checking that the removed one is absent from
+  the same open list. The CLI `--size` argument is a preset index.
+- **Resize:** Check the actual files; closing the window or getting a CLI exit
+  code does not establish output, timestamps or source preservation. After
+  **Stop**, inspect any files already created.
+- **Geometry:** Fit uses the smaller scale and does not crop. Fill uses the
+  larger scale and crops the center. Stretch scales each axis independently.
+  Use an asymmetric image with distinguishable edge bands to tell Fill from
+  Stretch when both return the same dimensions.
+- **Units:** Read horizontal and vertical DPI from the saved fixture. Inches
+  use `value × DPI`; centimeters divide that by `2.54`. Percent uses source
+  pixels; pixels uses the requested value.
+- **Filename:** `%1`–`%6` are basename, preset, requested width and height,
+  then actual output width and height.
+- **Options:** Shrink Only prevents enlargement for non-percent sizes; do not
+  infer byte identity from unchanged dimensions. Orientation swaps a mismatched
+  target only with fixed, non-percent sizes. Compare modified times and file
+  paths directly when checking keep-date or replacement.
 
 ## Troubleshooting
-- **Don't mark the resize-behavior items BLOCKED for "needs a real right-click".** The CLI drives the shared engine; retain the Explorer-menu route for menu-to-launch wiring.
-- **PowerShell `ConvertTo-Json` writes computed numbers as doubles (`"Id": 3.0`)** → `System.Text.Json` rejects `imageresizer_sizes` and the app silently falls back to the 4 built-in default presets (Small/Medium/Large/Phone). Cast Ids to `[int]` in authorized configuration fixtures. The Settings preset controls avoid bypassing the add/remove UI.
-- **cm/inch outputs depend on the fixture's DPI, not 96.** System.Drawing saves at the session display DPI (here 120). Compute expectations from the actual DPI.
-- **Idle auto-lock = BLK-ENV for menu-presence items** (synthetic right-click needs foreground). See `references/guides/environment-setup.md` for session prerequisites.
-- Don't expect `Shell.Application.Verbs()` to list the entry — Win11 packaged command (`CoCreate` → `REGDB_E_CLASSNOTREGISTERED`). Restore the original enablement through the Settings toggle, not an assumed **on** value; restore `settings.json`/`sizes.json` and preset changes, then close only owned windows.
+- **Preset list unexpectedly resets:** In authorized JSON fixtures, write preset `Id` as an integer, not `3.0`. A rejected preset list falls back to built-in presets.
+- **Explorer menu not reachable:** Check the [interactive desktop prerequisites](../guides/environment-setup.md). `Shell.Application.Verbs()` does not enumerate the packaged Win11 command; use the actual menu.
 
 ## Fixtures and restoration
 
+| Resource | Ownership | Restore or clean up |
+|---|---|---|
+| Input and output images | Owned, one disposable directory per scenario | Verify the output set and source state before deleting only owned files. Use a disposable input for in-place replacement. |
+| Global enablement and module presets/options | Borrowed from the test profile | Capture the original enablement and values before testing. Restore through Settings for user-facing flows. If separately authorized to seed a data fixture, restore the original `settings.json` and `sizes.json` bytes, or restore absence if the files did not exist. |
+| Settings, Image Resizer and Explorer windows | Close only windows opened by the run | Identify the exact PID or HWND before interacting or closing. Restore any explicitly stopped installed Runner and verify that the installed path is running again. |
+
 ### Fixture files
 
-None pre-canned. Generate with `System.Drawing`: a landscape (e.g. 1200×800) and portrait (800×1200) JPEG, a small (100×100) PNG, a square (400×400) PNG, a `.gif` (single frame is fine — the warning is extension-based), and 3 identical images for the multi-file batch.
+Generate only the owned files the scenario needs: landscape and portrait
+images for orientation and batches, a small image for shrink-only, or a
+single-frame GIF for the extension-based warning. For an authorized preset
+JSON fixture, Fit values are Fill `0`, Fit `1`, Stretch `2`; unit values
+are Centimeter `0`, Inch `1`, Percent `2`, Pixel `3`.
 
 ## References
-- `src\settings-ui\Settings.UI\SettingsXAML\Views\ImageResizerPage.xaml` and `.xaml.cs` — preset row scopes, cloned drafts, Save/Update and delete confirmation.
-- `ui\ImageResizerXAML\Views\InputPage.xaml` and `ui\Strings\en-us\Resources.resw` — input controls, localized option labels and GIF warning.
-- `ui/Cli/ImageResizerCliExecutor.cs`, `ui/Models/CliOptions.cs`, `ui/Cli/CliSettingsApplier.cs`, `ui/Cli/Commands/ImageResizerRootCommand.cs` — CLI surface + engine reuse.
-- `ui/Models/ResizeOperation.cs:419-501,572-617,146-156` — dimension math, filename, keep-date, replace.
-- `ui/Models/ResizeSize.cs:78-124`, `ResizeFit.cs`, `ResizeUnit.cs` — unit/fit math + enum order.
-- `ui/Properties/Settings.cs:65,105-111,229-239,431-552` — paths, defaults, JSON property names, FileNameFormat.
-- `ImageResizerContextMenu/dllmain.cpp:49,79-133,219-245,284` — modern menu title, enable+image gate, launch, caption.
-- `dll/ContextMenuHandler.cpp:21,46-48,70-71,383-385` — classic menu caption + enable gate.
-- `ui/ViewModels/InputViewModel.cs:76,143`, `ImageResizerXAML/Views/InputPage.xaml:293-299`, `Strings/en-us/Resources.resw:148-149` — gif warning.
+
+Paths are relative to `src\modules\imageresizer` unless noted.
+
+- **Controls:** `ui\ImageResizerXAML\Views\InputPage.xaml`, `ui\Strings\en-us\Resources.resw`, and `src\settings-ui\Settings.UI\SettingsXAML\Views\ImageResizerPage.xaml`.
+- **Resize and persisted options:** `ui\Models\ResizeOperation.cs` (`CalculateDimensions`, `ExecuteAsync`), `ui\Models\ResizeSize.cs`, and `ui\Properties\Settings.cs`.
+- **Explorer:** `ImageResizerContextMenu\dllmain.cpp` and `dll\ContextMenuHandler.cpp`.
