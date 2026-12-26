@@ -94,6 +94,7 @@
                 <TextBlock
                     Grid.Column="0"
                     VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="ArchiveDirectoryCount"
                     IsTextSelectionEnabled="True"
                     Text="{x:Bind DirectoryCount, Mode=OneWay}"
                     TextWrapping="Wrap" />
@@ -104,6 +105,7 @@
                 <TextBlock
                     Grid.Column="2"
                     VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="ArchiveFileCount"
                     IsTextSelectionEnabled="True"
                     Text="{x:Bind FileCount, Mode=OneWay}"
                     TextWrapping="Wrap" />

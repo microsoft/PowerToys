@@ -14,18 +14,32 @@
   can confirm the *content* rendered (not just that a pane appeared): an **image** (PNG), a **source/text**
   file (e.g. `.cs`), a **markdown** file (H1 + bold + bullet list), a **PDF** with known marker text, an
   **HTML** file with an `<h1>` marker, a **`.zip`** containing ≥1 file, and an **unsupported** file
-  (e.g. `.xyz` of random bytes). For the pin/position items also prepare **3 differently-sized images**
-  (e.g. 320×240, 800×600, 1920×1080).
+  (e.g. `.xyz` of random bytes). For the pin/position items prepare **3 differently-sized images**:
+  reuse the 200×150 PNG image fixture first, plus e.g. 800×600 and 1920×1080 images.
 - Preserve module settings, shortcut, pin/placement state and original windows. Track owned Peek,
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
 - See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
+- The profile's layered-coverage table maps each stable assertion to the smallest trustworthy
+  tests and its remaining live boundary. Run `Peek.Common.UnitTests`, `Peek.UI.UnitTests`,
+  `Peek.FilePreviewer.UnitTests`, and `UITestAutomation.UnitTests` before desktop verification.
+  Headless routing/placement requests
+  do not prove rendered content, actual pin/placement, Shell selection, focus or hotkeys.
+  All 18 live assertions remain required in 16 scenarios. Avoid two redundant launches: verify
+  `PEEK-IMAGE.behavior` in the initial unpinned preview of `PEEK-PIN-SWITCH`, and
+  `PEEK-CLI.behavior` in the first of the three `PEEK-CONCURRENT` launches. These are required
+  observations in executions already needed, not optional/on-demand checks. Do not count an
+  unavailable desktop as a pass.
+- The previewer suite verifies actual generated C++/Markdown content and published URI/modes.
+  The shared UI automation suite verifies the code/image-cue rejection controls. Use the matching
+  product revision and archive the TRX from both suites. These contracts are not routing-only
+  evidence. The desktop journey retains one shipped
+  code WebView witness, image pixels and actual archive-tree observations; lower tests own
+  Markdown preprocessing/HTML/mode contracts rather than repeating dependency rendering.
+  The manual PDF/HTML assertions below remain independent and required.
 
-## Peek (18 items)
+## Peek (16 items)
 
 ### Previewers
-
-- [ ] **Image preview** [ID: PEEK-IMAGE] [ADMIN: NO]
-  **Image** — Peek an image (e.g. `small-image.png`, 200×150). Confirm the **image previewer** renders the bitmap, sized to the source, with the pin + "Open with" buttons visible.
 
 - [ ] **Syntax-highlighted text preview** [ID: PEEK-TEXT] [ADMIN: NO]
   **Text or dev file** — Peek a source file (e.g. `Program.cs`). Confirm the **developer/text previewer** renders the code with **syntax highlighting and line numbers** (not raw plain text, not blank).
@@ -48,13 +62,22 @@
 ### Pinning and window placement
 
 - [ ] **Pinned placement across files** [ID: PEEK-PIN-SWITCH] [ADMIN: NO]
-  **Pin, switch between different-sized images** — Open Peek on the 3-image selection, **pin** the window (pin toggle), move it to a known position/size, then switch between the images. Confirm the window stays at the **same position and size** across every switch (does not re-center/resize to each image).
+  Open the 3-image selection on the 200×150 PNG, initially **unpinned**. Read the bitmap and
+  title controls before pinning or moving it. Then pin, move to a known position/size and switch
+  between every image. Reuse this first preview for the image-render assertion; do not launch
+  another window just to inspect the same PNG.
+  - **PEEK-IMAGE.behavior**: The image previewer renders the 200×150 bitmap, sized to the source, with the pin and "Open with" buttons visible.
+  - **PEEK-PIN-SWITCH.behavior**: After pinning and moving, the same resident window stays at the same position and size across every different-sized image switch; it does not re-center or resize to each image.
 
 - [ ] **Pinned placement after reopen** [ID: PEEK-PIN-REOPEN] [ADMIN: NO]
   **Pin, close and reopen** — With the window pinned at a known place/size, close Peek (`Esc`) and reopen it on the same selection. Confirm the new window opens at the **same pinned place and size**.
 
-- [ ] **Unpinned placement across files** [ID: PEEK-UNPIN-SWITCH] [ADMIN: NO]
-  **Unpin, switch file** — From the pinned window, **unpin**, then switch to a different file. Confirm the window **moves to the default placement** (leaves the pinned coordinates and re-centers/sizes to the new file).
+- [ ] **Unpinned placement across files** [ID: PEEK-UNPIN-SWITCH] [ADMIN: NO] [CLARITY: REWRITTEN]
+  **Unpin, switch file** — From the pinned window, **unpin**, then switch within that same
+  resident window to a different-sized image. Confirm it **resizes for the new preview**, rather
+  than retaining the pinned size. With Peek in foreground, resizing keeps its current center
+  where possible, clamped inside the monitor work area; it does not unconditionally recenter.
+  Record native bounds before/after, the foreground HWND and the monitor work area.
 
 - [ ] **Unpinned placement after reopen** [ID: PEEK-UNPIN-REOPEN] [ADMIN: NO]
   **Unpin, close and reopen** — With the window unpinned, close (`Esc`) and reopen Peek. Confirm the new window opens at the **default place/size**, not the previously-pinned coordinates.
@@ -69,11 +92,13 @@
 
 ### Activation and sessions
 
-- [ ] **Command-line entry** [ID: PEEK-CLI] [ADMIN: NO]
-  **Peek via command** — Run `PowerToys.Peek.UI.exe <file>`. Confirm it opens a `<file> - Peek` window previewing that file (the CLI accepts a file-path argument and shows the previewer).
-
 - [ ] **Multiple open sessions** [ID: PEEK-CONCURRENT] [ADMIN: NO]
-  **Peek works while a session is already on** — Open several Peek sessions on different files, leaving prior windows open. Confirm each launch opens its own window and previews correctly with the others still open (no crash/hang, no fatal errors in `Peek\Logs`).
+  Use three owned marker-bearing files. Launch the **first** directly with
+  `PowerToys.Peek.UI.exe "<file1>"` and verify its title and rendered file marker. Keep it open,
+  launch `<file2>` and `<file3>` the same way, and retain every owned PID/HWND. The first launch
+  is also the required CLI-entry witness; omit a separate preliminary CLI launch.
+  - **PEEK-CLI.behavior**: The first direct file-path argument opens a `<file1> - Peek` window previewing that file.
+  - **PEEK-CONCURRENT.behavior**: Each later launch opens its own window and previews the correct file while all prior windows remain open and correct, with no crash/hang or fatal errors in `Peek\Logs`.
 
 - [ ] **Change the activation shortcut** [ID: PEEK-REBIND] [ADMIN: NO]
   **Change the activation shortcut** — In Settings → Peek, change the activation shortcut (e.g. `Ctrl+Space` → `Ctrl+Shift+Space`). After the change takes effect (the runner re-registers the hook — it is **not** hot-reloaded), confirm the **new** chord opens Peek and the **old** chord no longer does. Restore the original shortcut afterward.

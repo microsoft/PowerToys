@@ -149,6 +149,51 @@ public sealed class VisualAssertTests
     }
 
     [TestMethod]
+    public void ExplicitContentRegionsIgnoreDifferentFramesWithoutRescalingContent()
+    {
+        using var expected = CreateSolid(64, 48, Color.Red);
+        using var actual = CreateSolid(96, 80, Color.Blue);
+        using var content = CreatePattern(32, 24);
+        using (var graphics = Graphics.FromImage(expected))
+        {
+            graphics.DrawImageUnscaled(content, 2, 4);
+        }
+
+        using (var graphics = Graphics.FromImage(actual))
+        {
+            graphics.DrawImageUnscaled(content, 20, 30);
+        }
+
+        var similarity = VisualAssert.CalculateRegionSimilarity(
+            expected, new Rectangle(2, 4, 32, 24), actual, new Rectangle(20, 30, 32, 24));
+        Assert.AreEqual(100d, similarity, 0.000001);
+    }
+
+    [TestMethod]
+    public void ExplicitContentRegionStillRejectsMissingContent()
+    {
+        using var expected = CreatePattern(32, 24);
+        using var actual = CreateSolid(96, 80, Color.White);
+
+        Assert.IsFalse(VisualAssert.IsSimilar(VisualAssert.CalculateRegionSimilarity(
+            expected, new Rectangle(0, 0, 32, 24), actual, new Rectangle(20, 30, 32, 24))));
+    }
+
+    [TestMethod]
+    [DataRow(-1, 0, 32, 24)]
+    [DataRow(0, 0, 33, 24)]
+    [DataRow(0, 0, 32, 25)]
+    [DataRow(0, 0, 0, 24)]
+    public void ExplicitContentRegionsRejectInvalidBoundsOrDifferentDimensions(int x, int y, int width, int height)
+    {
+        using var expected = CreatePattern(32, 24);
+        using var actual = CreatePattern(64, 48);
+
+        Assert.ThrowsExactly<ArgumentException>(() => VisualAssert.CalculateRegionSimilarity(
+            expected, new Rectangle(x, y, width, height), actual, new Rectangle(0, 0, 32, 24)));
+    }
+
+    [TestMethod]
     public void PixelFormatAndStridePaddingDoNotChangeTheComparison()
     {
         using var baseline = new Bitmap(19, 11, PixelFormat.Format24bppRgb);

@@ -201,11 +201,30 @@ public sealed class Session
     public bool HasOne<T>(By by, int timeoutMS = 1000)
         where T : Element, new() => FindAll<T>(by, timeoutMS).Count == 1;
 
+    /// <summary>Find an element within the UI Automation subtree of a root from this session.</summary>
+    public T FindWithin<T>(Element root, By by, int timeoutMS = 5000)
+        where T : Element, new()
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentException.ThrowIfNullOrEmpty(root.Selector);
+        if (root.Owner != this)
+        {
+            throw new ArgumentException("The root element must belong to this session.", nameof(root));
+        }
+
+        var matches = FindAll<T>(by, timeoutMS, root.Selector);
+        Assert.IsTrue(matches.Count > 0, $"UI-Element({typeof(T).Name}) not found using selector: {by} within {root.Selector}");
+        return matches[0];
+    }
+
     /// <summary>
     /// All elements matching <paramref name="by"/> on this session's window, optionally polling
     /// for up to <paramref name="timeoutMS"/> if none are present initially.
     /// </summary>
     public ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS = 5000)
+        where T : Element, new() => FindAll<T>(by, timeoutMS, rootSelector: null);
+
+    private ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS, string? rootSelector)
         where T : Element, new()
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
@@ -215,7 +234,8 @@ public sealed class Session
             List<SearchHit> matches;
             try
             {
-                matches = ExecuteSearch(by);
+                var result = WinappCli.InvokeJson(BuildSearchArguments(by, rootSelector));
+                matches = ParseSearchResult(result, fromInspection: UsesInspection(by, rootSelector));
             }
             catch (AssertFailedException ex) when (
                 DateTime.UtcNow < deadline &&
@@ -448,20 +468,25 @@ public sealed class Session
         // Stateless — nothing to release on the wire.
     }
 
-    private List<SearchHit> ExecuteSearch(By by)
+    internal string[] BuildSearchArguments(By by, string? rootSelector = null)
     {
-        if (by.Selector == By.Kind.Slug)
+        var inspect = UsesInspection(by, rootSelector);
+        var args = new List<string> { "ui", inspect ? "inspect" : "search", by.Value, TargetFlag, TargetValue, "--json" };
+        if (inspect)
         {
-            // search matches Name/AutomationId text, not semantic slugs. inspect resolves a slug
-            // directly, including unnamed containers and repeated controls in a scoped subtree.
-            var inspected = WinappCli.InvokeJson("ui", "inspect", by.Value, TargetFlag, TargetValue, "--json", "-d", "1");
-            return ParseSearchResult(inspected, fromInspection: true);
+            args.AddRange(["-d", "1"]);
         }
 
-        // winappcli accepts the selector text directly as the first positional argument.
-        var root = WinappCli.InvokeJson("ui", "search", by.Value, TargetFlag, TargetValue, "--json");
-        return ParseSearchResult(root, fromInspection: false);
+        if (rootSelector is not null)
+        {
+            args.AddRange(["--root", rootSelector]);
+        }
+
+        return args.ToArray();
     }
+
+    // Only search accepts --root; it can also resolve a semantic slug within that subtree.
+    private static bool UsesInspection(By by, string? rootSelector) => by.Selector == By.Kind.Slug && rootSelector is null;
 
     internal static List<SearchHit> ParseSearchResult(JsonElement root, bool fromInspection)
     {
