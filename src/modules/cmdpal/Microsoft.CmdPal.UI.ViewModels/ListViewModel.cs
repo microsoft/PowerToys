@@ -460,8 +460,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
             List<ListItemViewModel> newViewModels = new(newItems.Length);
             var currentCache = ReadVmCache();
             var nextCache = new Dictionary<IListItem, ListItemViewModel>(newItems.Length, VmCacheComparer);
-            var showsTitle = GridProperties?.ShowTitle ?? true;
-            var showsSubtitle = GridProperties?.ShowSubtitle ?? true;
+            var textLayout = new ListItemTextLayout(GridProperties?.ShowTitle ?? true, GridProperties?.ShowSubtitle ?? true);
             var imageStretch = (GridProperties as GalleryGridPropertiesViewModel)?.ImageStretch ?? Stretch.UniformToFill;
             var created = 0;
             var reused = 0;
@@ -478,8 +477,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
                     if (nextCache.TryGetValue(item, out var existing) || currentCache.TryGetValue(item, out existing))
                     {
-                        existing.LayoutShowsTitle = showsTitle;
-                        existing.LayoutShowsSubtitle = showsSubtitle;
+                        existing.TextLayout = textLayout;
                         existing.LayoutImageStretch = imageStretch;
                         newViewModels.Add(existing);
                         nextCache[item] = existing;
@@ -492,8 +490,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     // If an item fails to load, silently ignore it.
                     if (viewModel.SafeFastInit())
                     {
-                        viewModel.LayoutShowsTitle = showsTitle;
-                        viewModel.LayoutShowsSubtitle = showsSubtitle;
+                        viewModel.TextLayout = textLayout;
                         viewModel.LayoutImageStretch = imageStretch;
 
                         newViewModels.Add(viewModel);
@@ -1491,14 +1488,12 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         lock (_listLock)
         {
-            var showsTitle = GridProperties?.ShowTitle ?? true;
-            var showsSubtitle = GridProperties?.ShowSubtitle ?? true;
+            var textLayout = new ListItemTextLayout(GridProperties?.ShowTitle ?? true, GridProperties?.ShowSubtitle ?? true);
             var imageStretch = (GridProperties as GalleryGridPropertiesViewModel)?.ImageStretch ?? Stretch.UniformToFill;
 
             foreach (var item in Items)
             {
-                item.LayoutShowsTitle = showsTitle;
-                item.LayoutShowsSubtitle = showsSubtitle;
+                item.TextLayout = textLayout;
                 item.LayoutImageStretch = imageStretch;
             }
         }
