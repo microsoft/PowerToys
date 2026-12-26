@@ -16,8 +16,9 @@ API.
 3. Re-fetch mergeability a few
    times when GitHub still reports it as unknown so a conflicting PR is never
    treated as ready by default.
-4. Deterministically validate closing issue references, merge conflicts, and
-   whether visual evidence is present.
+4. Deterministically validate closing issue references, merge conflicts,
+   whether visual evidence is present, and whether the author wrote the
+   **What and why** and **How I verified it** sections.
 5. Require visual evidence only when the changed paths touch product UI files.
 6. Keep a single canonical comment in sync and manage the `Ready for review`
    and `Needs-Author-Feedback` lifecycle labels.
@@ -34,7 +35,8 @@ label. Draft pull requests receive product labels but skip readiness checks.
   short all-clear note.
 - If the PR is clean and no intake comment exists, nothing is posted.
 
-Missing issue references are advisory. Explicitly invalid references, merge
+Missing issue references and empty author sections are advisory.
+Explicitly invalid references, merge
 conflicts, unknown mergeability, and missing required visual evidence block
 readiness. Draft PR events run deterministic path labeling, remove intake
 lifecycle labels, delete trusted canonical intake comments, and then stop.
@@ -44,8 +46,22 @@ The existing resource-management policy closes PRs that retain
 `Needs-Author-Feedback` for seven inactive days. PR synchronization is handled
 by this workflow rather than the legacy policy responder.
 
+## Author sections reminder
+
+The PR template asks the author to write **What and why** and **How I verified
+it** in their own words. An AI tool may fill only **What's new**,
+**Screenshots**, **Linked issues**, and the **PR checklist**. Intake recommends
+writing each author section that has no visible text. The template's
+`_Author: replace this line ..._` placeholder, HTML comments, and collapsed
+`<details>` blocks don't count. A section whose heading is missing (an older
+template or a free-form body) is not checked. The reminder never blocks
+readiness, and intake does not check the **Ownership** checkbox.
+
 ## Robustness limits
 
+- Section headings longer than `MAX_SECTION_TITLE_LENGTH` are ignored, and
+  `<details>` tags are scanned in one pass, so a crafted body cannot cause slow
+  matching.
 - Closing references parsed from the untrusted PR body are capped
   (`MAX_CLOSING_REFERENCES`) and verified with bounded concurrency
   (`CLOSING_VERIFY_CONCURRENCY`) so a crafted body cannot exhaust the API rate
