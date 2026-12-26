@@ -571,7 +571,7 @@ namespace MouseWithoutBorders.Class
             SCANCODE = 0x0008,
         }
 
-        // http://msdn.microsoft.com/en-us/library/ms646273(VS.85).aspx
+        // https://msdn.microsoft.com/en-us/library/ms646273(VS.85).aspx
         [StructLayout(LayoutKind.Sequential)]
         internal struct MOUSEINPUT
         {
