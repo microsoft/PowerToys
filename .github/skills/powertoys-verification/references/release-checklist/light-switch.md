@@ -157,13 +157,15 @@
 - [ ] **PowerDisplay monitor profile integration** [ID: LS-POWERDISPLAY] [ADMIN: NO]
   Inspect the `Apply monitor settings to` section on the Light Switch Settings page. With PowerDisplay
   disabled, verify the informational warning bar and `Open PowerDisplay settings` link appear and profile
-  controls are disabled. With PowerDisplay enabled and at least one assigned profile available, verify
-  dark/light profile checkboxes and ComboBoxes are enabled, persist `enableDarkModeProfile`,
-  `enableLightModeProfile`, `darkModeProfileId`, and `lightModeProfileId`, and that every theme toggle
-  signals the corresponding Light/Dark theme event to PowerDisplay (including consecutive toggles).
+  controls are disabled. With PowerDisplay enabled and two distinct owned monitor profiles available on a
+  hardware-capable display with safe restoration, verify dark/light profile checkboxes and ComboBoxes are
+  enabled, persist `enableDarkModeProfile`, `enableLightModeProfile`, `darkModeProfileId`, and
+  `lightModeProfileId`, and verify successive light/dark theme transitions signal `LightSwitch.Light` /
+  `LightSwitch.Dark` and apply each selected PowerDisplay profile (confirmed by independent monitor readback;
+  record a hardware block when compatible monitor/profile hardware or safe restoration is unavailable).
   - **LS-POWERDISPLAY.disabled-warning**: When PowerDisplay is disabled, the warning InfoBar and navigation link are visible and profile controls are disabled.
   - **LS-POWERDISPLAY.profile-selection**: When PowerDisplay is enabled with assigned profiles, selecting dark/light profile bindings persists canonical profile IDs and checkboxes.
-  - **LS-POWERDISPLAY.theme-notify**: Consecutive Light Switch theme changes each signal `LightSwitch.Light` / `LightSwitch.Dark` notifications to PowerDisplay.
+  - **LS-POWERDISPLAY.theme-notify**: Consecutive Light Switch light/dark theme transitions signal `LightSwitch.Light` / `LightSwitch.Dark` and, with two distinct owned PowerDisplay profiles on a hardware-capable monitor, apply each bound profile as confirmed by independent monitor readback (otherwise report the missing monitor/profile hardware prerequisite).
 
 ### Command-line interface
 
