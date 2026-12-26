@@ -37,7 +37,6 @@ internal static class TranscodeHelpers
         }
 
         var inputFile = inputFiles.Single() as StorageFile ?? throw new InvalidOperationException($"{nameof(TranscodeMediaAsync)} only supports files");
-        var inputFileNameWithoutExtension = Path.GetFileNameWithoutExtension(inputFile.Path);
 
         var inputProfile = await MediaEncodingProfile.CreateFromFileAsync(inputFile);
         var outputProfile = CreateOutputProfile(inputProfile, baseOutputProfile);
@@ -49,13 +48,19 @@ internal static class TranscodeHelpers
 #endif
 
         var outputFolder = await Task.Run(AdvancedPasteTempFileManager.CreateDirectory, cancellationToken);
-        var outputFileName = StringComparer.OrdinalIgnoreCase.Equals(Path.GetExtension(inputFile.Path), extension) ? inputFileNameWithoutExtension + "_1" : inputFileNameWithoutExtension;
-        var outputFilePath = Path.Combine(outputFolder.FullName, Path.ChangeExtension(outputFileName, extension));
+        var outputFilePath = Path.Combine(outputFolder.FullName, GetOutputFileName(inputFile.Path, extension));
         await File.WriteAllBytesAsync(outputFilePath, [], cancellationToken); // TranscodeAsync seems to require the output file to exist
 
         await TranscodeMediaAsync(inputFile, await StorageFile.GetFileFromPathAsync(outputFilePath), outputProfile, cancellationToken, progress);
 
         return await DataPackageHelpers.CreateFromFileAsync(outputFilePath);
+    }
+
+    internal static string GetOutputFileName(string inputFilePath, string extension)
+    {
+        var inputFileNameWithoutExtension = Path.GetFileNameWithoutExtension(inputFilePath);
+        var outputFileName = StringComparer.OrdinalIgnoreCase.Equals(Path.GetExtension(inputFilePath), extension) ? inputFileNameWithoutExtension + "_1" : inputFileNameWithoutExtension;
+        return outputFileName + extension;
     }
 
     private static MediaEncodingProfile CreateOutputProfile(MediaEncodingProfile inputProfile, MediaEncodingProfile baseOutputProfile)
