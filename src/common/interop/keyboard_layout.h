@@ -8,6 +8,7 @@ class LayoutMap
 {
 public:
     LayoutMap();
+    explicit LayoutMap(HKL layout);
     ~LayoutMap();
     void UpdateLayout();
     std::wstring GetKeyName(DWORD key);

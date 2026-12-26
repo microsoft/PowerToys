@@ -11,6 +11,9 @@ private:
     // Stores mappings for all the virtual key codes to the name of the key
     std::mutex keyboardLayoutMap_mutex;
 
+    // Optional fixed keyboard layout; when nullptr, tracks the calling thread's active layout
+    HKL fixedLayout = nullptr;
+
     // Stores the previous layout
     HKL previousLayout = 0;
 
@@ -32,7 +35,8 @@ public:
     // Update Keyboard layout according to input locale identifier
     void UpdateLayout();
 
-    LayoutMapImpl()
+    explicit LayoutMapImpl(HKL layout = nullptr) :
+        fixedLayout(layout)
     {
         UpdateLayout();
     }
