@@ -86,6 +86,11 @@ public record ProviderSettings
     /// </summary>
     public ProviderSettings WithConnection(CommandProviderWrapper wrapper)
     {
+        return WithConnection(wrapper, wrapper.FallbackItems);
+    }
+
+    internal ProviderSettings WithConnection(CommandProviderWrapper wrapper, TopLevelViewModel[] fallbacks)
+    {
         if (string.IsNullOrWhiteSpace(wrapper.ProviderId))
         {
             throw new ArgumentException("ProviderId must not be null, empty, or whitespace.", nameof(wrapper));
@@ -93,9 +98,9 @@ public record ProviderSettings
 
         var changed = false;
         var builder = FallbackCommands.ToBuilder();
-        if (wrapper.FallbackItems.Length > 0)
+        if (fallbacks.Length > 0)
         {
-            foreach (var fallback in wrapper.FallbackItems)
+            foreach (var fallback in fallbacks)
             {
                 if (!string.IsNullOrEmpty(fallback.Id) && !builder.ContainsKey(fallback.Id))
                 {

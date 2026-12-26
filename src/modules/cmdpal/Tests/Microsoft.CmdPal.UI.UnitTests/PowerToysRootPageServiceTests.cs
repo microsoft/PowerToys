@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.UI.Events;
 using Microsoft.CmdPal.UI.Helpers;
@@ -14,8 +15,113 @@ using Moq;
 namespace Microsoft.CmdPal.UI.UnitTests;
 
 [TestClass]
+[DoNotParallelize]
 public class PowerToysRootPageServiceTests
 {
+    private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(5);
+
+    [TestMethod]
+    public async Task PostLoadRootPageAsync_WaitsForExternalLoad()
+    {
+        using var services = CreateManagerServices();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IEnumerable<CommandProviderWrapper>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extensionService = new Mock<IExtensionService>();
+        extensionService.Setup(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>())).Returns(() =>
+        {
+            started.TrySetResult();
+            return release.Task;
+        });
+        var manager = new TopLevelCommandManager(services, [extensionService.Object]);
+        var events = new List<CmdPalHeartbeat>();
+        using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
+        var service = CreateService(manager, telemetry);
+        try
+        {
+            var postLoad = Task.Run(service.PostLoadRootPageAsync);
+            await started.Task.WaitAsync(LoadTimeout);
+            Assert.IsFalse(postLoad.IsCompleted);
+
+            release.SetResult([]);
+            await postLoad.WaitAsync(LoadTimeout);
+
+            Assert.IsNotNull(manager.LoadExternalProvidersCommand.ExecutionTask);
+            Assert.IsTrue(manager.LoadExternalProvidersCommand.ExecutionTask.IsCompletedSuccessfully);
+            Assert.HasCount(1, events);
+            Assert.AreEqual("ExternalExtensionsLoaded", events[0].Trigger);
+            extensionService.Verify(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            release.TrySetResult([]);
+            await manager.DisposeAsync().AsTask().WaitAsync(LoadTimeout);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PostLoadRootPageAsync_UnsuccessfulLoad_IsObservedAndPreservesCommandOutcome(bool canceled)
+    {
+        using var services = CreateManagerServices();
+        using var output = new StringWriter();
+        using var listener = new TextWriterTraceListener(output);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<IEnumerable<CommandProviderWrapper>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extensionService = new Mock<IExtensionService>();
+        extensionService.Setup(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>())).Returns(() =>
+        {
+            started.TrySetResult();
+            return release.Task;
+        });
+        var manager = new TopLevelCommandManager(services, [extensionService.Object]);
+        var events = new List<CmdPalHeartbeat>();
+        using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
+        var service = CreateService(manager, telemetry);
+        var failure = new InvalidOperationException("External provider startup failed.");
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var postLoad = Task.Run(service.PostLoadRootPageAsync);
+            await started.Task.WaitAsync(LoadTimeout);
+            var disposal = canceled ? manager.DisposeAsync().AsTask() : Task.CompletedTask;
+            if (canceled)
+            {
+                release.SetResult([]);
+            }
+            else
+            {
+                release.SetException(failure);
+            }
+
+            await postLoad.WaitAsync(LoadTimeout);
+            await disposal.WaitAsync(LoadTimeout);
+
+            var executionTask = manager.LoadExternalProvidersCommand.ExecutionTask;
+            Assert.IsNotNull(executionTask);
+            Assert.AreEqual(canceled, executionTask.IsCanceled);
+            Assert.AreEqual(!canceled, executionTask.IsFaulted);
+            Assert.IsEmpty(events);
+            var log = output.ToString();
+            if (canceled)
+            {
+                Assert.AreEqual(string.Empty, log);
+            }
+            else
+            {
+                Assert.AreSame(failure, executionTask.Exception!.InnerException);
+                StringAssert.Contains(log, "Failed to load external command providers");
+                Assert.AreEqual(1, log.Split(failure.Message, StringSplitOptions.None).Length - 1);
+            }
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+            release.TrySetResult([]);
+            await manager.DisposeAsync().AsTask().WaitAsync(LoadTimeout);
+        }
+    }
+
     [TestMethod]
     public async Task LoadingEmitsHeartbeatAfterEachInitialPhaseOnly()
     {
@@ -23,14 +129,10 @@ public class PowerToysRootPageServiceTests
         var externalLoad = new TaskCompletionSource<IEnumerable<CommandProviderWrapper>>();
         var externalService = new Mock<IExtensionService>();
         externalService.Setup(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>())).Returns(externalLoad.Task);
-        var settings = Mock.Of<ISettingsService>(s => s.Settings == new SettingsModel());
-        using var services = new ServiceCollection()
-            .AddSingleton(TaskScheduler.Default)
-            .AddSingleton(settings)
-            .BuildServiceProvider();
+        using var services = CreateManagerServices();
         using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([], TaskScheduler.Default), externalService.Object]);
         using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
-        var service = new PowerToysRootPageService(manager, null!, null!, null!, null!, telemetry);
+        var service = CreateService(manager, telemetry);
 
         await service.PreLoadAsync();
 
@@ -131,5 +233,18 @@ public class PowerToysRootPageServiceTests
         return extension.Object;
     }
 
-    private static PowerToysRootPageService CreateService() => new(null!, null!, null!, null!, null!, null!);
+    private static ServiceProvider CreateManagerServices()
+    {
+        var settingsService = new Mock<ISettingsService>();
+        settingsService.SetupGet(s => s.Settings).Returns(new SettingsModel());
+        return new ServiceCollection()
+            .AddSingleton(TaskScheduler.Default)
+            .AddSingleton(settingsService.Object)
+            .BuildServiceProvider();
+    }
+
+    private static PowerToysRootPageService CreateService(TopLevelCommandManager? manager = null, HeartbeatTelemetry? telemetry = null)
+    {
+        return new(manager!, null!, null!, null!, null!, telemetry!);
+    }
 }

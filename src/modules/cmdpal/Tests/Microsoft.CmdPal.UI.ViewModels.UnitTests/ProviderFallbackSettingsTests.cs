@@ -156,7 +156,7 @@ public partial class ProviderFallbackSettingsTests
 
         await new CommandProviderWrapper(new TestCommandProvider(), TaskScheduler.Default).LoadTopLevelCommands(services);
 
-        // Only the save that happens before the fallbacks are loaded.
+        // The provider connection and fallback defaults share one settings update.
         Assert.AreEqual(writesAfterFirstLoad + 1, settingsService.WriteCount);
     }
 
