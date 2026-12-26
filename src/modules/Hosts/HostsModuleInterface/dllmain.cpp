@@ -12,6 +12,7 @@
 #include <common/utils/resources.h>
 #include <common/utils/winapi_error.h>
 #include <common/SettingsAPI/settings_objects.h>
+#include <atomic>
 #include <string>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -37,6 +38,16 @@ namespace
 {
     // Name of the powertoy module.
     inline const std::wstring ModuleKey = L"Hosts";
+
+    const wchar_t JSON_KEY_PROPERTIES[] = L"properties";
+    const wchar_t JSON_KEY_ACTIVATION_SHORTCUT[] = L"ActivationShortcut";
+    const wchar_t JSON_KEY_LAUNCH_ADMINISTRATOR[] = L"LaunchAdministrator";
+    const wchar_t JSON_KEY_VALUE[] = L"value";
+    const wchar_t JSON_KEY_WIN[] = L"win";
+    const wchar_t JSON_KEY_ALT[] = L"alt";
+    const wchar_t JSON_KEY_CTRL[] = L"ctrl";
+    const wchar_t JSON_KEY_SHIFT[] = L"shift";
+    const wchar_t JSON_KEY_CODE[] = L"code";
 }
 
 class HostsModuleInterface : public PowertoyModuleIface
@@ -56,6 +67,69 @@ private:
     HANDLE m_hShowAdminEvent{};
 
     HANDLE m_hTerminateEvent{};
+
+    // Empty by default: the user has to opt in to a shortcut.
+    Hotkey m_activationHotkey{};
+
+    // Mirrors the default in HostsProperties.cs.
+    std::atomic_bool m_launchAdministrator = true;
+
+    void parse_settings(PowerToysSettings::PowerToyValues& settings)
+    {
+        auto settingsObject = settings.get_raw_json();
+        if (!settingsObject.GetView().Size() || !settingsObject.HasKey(JSON_KEY_PROPERTIES))
+        {
+            return;
+        }
+
+        auto properties = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES);
+
+        try
+        {
+            if (properties.HasKey(JSON_KEY_ACTIVATION_SHORTCUT))
+            {
+                auto jsonHotkeyObject = properties.GetNamedObject(JSON_KEY_ACTIVATION_SHORTCUT);
+                Hotkey hotkey{};
+                hotkey.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
+                hotkey.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
+                hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
+                hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
+                hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
+                m_activationHotkey = hotkey;
+            }
+        }
+        catch (...)
+        {
+            Logger::error("Failed to initialize Hosts activation shortcut from settings. Value will keep unchanged.");
+        }
+
+        try
+        {
+            if (properties.HasKey(JSON_KEY_LAUNCH_ADMINISTRATOR))
+            {
+                m_launchAdministrator = properties.GetNamedObject(JSON_KEY_LAUNCH_ADMINISTRATOR).GetNamedBoolean(JSON_KEY_VALUE);
+            }
+        }
+        catch (...)
+        {
+            Logger::error("Failed to read Hosts launch as administrator setting. Value will keep unchanged.");
+        }
+    }
+
+    void init_settings()
+    {
+        try
+        {
+            PowerToysSettings::PowerToyValues settings =
+                PowerToysSettings::PowerToyValues::load_from_settings_file(get_key());
+
+            parse_settings(settings);
+        }
+        catch (...)
+        {
+            Logger::warn(L"An exception occurred while loading the settings file");
+        }
+    }
 
     bool is_process_running()
     {
@@ -121,6 +195,7 @@ public:
         app_name = GET_RESOURCE_STRING(IDS_HOSTS_NAME);
         app_key = ModuleKey;
         LoggerHelpers::init_logger(app_key, L"ModuleInterface", LogSettings::hostsLoggerName);
+        init_settings();
 
         m_hShowEvent = CreateDefaultEvent(CommonSharedConstants::SHOW_HOSTS_EVENT);
         if (!m_hShowEvent)
@@ -258,8 +333,51 @@ public:
     {
     }
 
-    virtual void set_config(const wchar_t* /*config*/) override
+    virtual void set_config(const wchar_t* config) override
     {
+        try
+        {
+            PowerToysSettings::PowerToyValues values =
+                PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
+
+            parse_settings(values);
+
+            values.save_to_settings_file();
+        }
+        catch (...)
+        {
+            Logger::error(L"Invalid json when trying to parse Hosts settings json.");
+        }
+    }
+
+    virtual size_t get_hotkeys(Hotkey* hotkeys, size_t buffer_size) override
+    {
+        if (hotkeys && buffer_size >= 1)
+        {
+            hotkeys[0] = m_activationHotkey;
+        }
+
+        return 1;
+    }
+
+    virtual bool on_hotkey(size_t /*hotkeyId*/) override
+    {
+        if (!m_enabled)
+        {
+            return false;
+        }
+
+        Logger::trace(L"Hosts activation shortcut pressed");
+
+        // Runs on the keyboard hook thread, so only signal the event and let the waiter thread launch the editor.
+        // Matches the Settings launch button: "runas" from an already elevated runner doesn't prompt again.
+        const HANDLE showEvent = m_launchAdministrator ? m_hShowAdminEvent : m_hShowEvent;
+        if (!showEvent || !SetEvent(showEvent))
+        {
+            Logger::warn(L"Failed to signal Hosts show event. {}", get_last_error_or_default(GetLastError()));
+        }
+
+        return true;
     }
 
     virtual bool is_enabled() override
