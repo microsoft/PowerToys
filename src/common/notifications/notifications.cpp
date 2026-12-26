@@ -18,6 +18,7 @@
 #include <propvarutil.h>
 #include <propkey.h>
 #include <Shobjidl.h>
+#include <algorithm>
 #include <filesystem>
 
 #include <winerror.h>
@@ -143,13 +144,13 @@ void notifications::show_toast(std::wstring message, std::wstring title, toast_p
     show_toast_with_activations(std::move(message), std::move(title), {}, {}, std::move(params));
 }
 
-constexpr inline void xml_escape(std::wstring data)
+static std::wstring xml_escape(std::wstring_view data)
 {
     std::wstring buffer;
     buffer.reserve(data.size());
-    for (size_t pos = 0; pos != data.size(); ++pos)
+    for (const wchar_t c : data)
     {
-        switch (data[pos])
+        switch (c)
         {
         case L'&':
             buffer.append(L"&amp;");
@@ -167,11 +168,101 @@ constexpr inline void xml_escape(std::wstring data)
             buffer.append(L"&gt;");
             break;
         default:
-            buffer.append(&data[pos], 1);
+            buffer.push_back(c);
             break;
         }
     }
-    data.swap(buffer);
+    return buffer;
+}
+
+static std::wstring file_uri_if_exists(const std::wstring& path)
+{
+    std::error_code ec;
+    if (path.empty() || !fs::exists(path, ec))
+    {
+        return {};
+    }
+
+    std::wstring uri = L"file:///";
+    for (const wchar_t c : path)
+    {
+        switch (c)
+        {
+        case L'\\':
+            uri.push_back(L'/');
+            break;
+        case L' ':
+            uri.append(L"%20");
+            break;
+        case L'%':
+            uri.append(L"%25");
+            break;
+        case L'#':
+            uri.append(L"%23");
+            break;
+        default:
+            uri.push_back(c);
+            break;
+        }
+    }
+    return uri;
+}
+
+static std::wstring_view button_style_attribute(notifications::button_style style)
+{
+    switch (style)
+    {
+    case notifications::button_style::success:
+        return LR"(hint-buttonStyle="Success" )";
+    case notifications::button_style::critical:
+        return LR"(hint-buttonStyle="Critical" )";
+    default:
+        return {};
+    }
+}
+
+// Settings assets live in <install root>\WinUI3Apps\Assets\Settings. Toasts can be sent from the root
+// folder or from a module subfolder, so also look one level up.
+static std::wstring find_settings_asset(std::wstring_view relative_path)
+{
+    wchar_t buffer[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length == 0 || length == MAX_PATH)
+    {
+        return {};
+    }
+
+    fs::path folder = fs::path{ buffer }.parent_path();
+    for (int i = 0; i < 2 && folder.has_relative_path(); ++i)
+    {
+        auto candidate = folder / L"WinUI3Apps" / L"Assets" / L"Settings" / relative_path;
+        std::error_code ec;
+        if (fs::exists(candidate, ec))
+        {
+            return candidate.wstring();
+        }
+        folder = folder.parent_path();
+    }
+    return {};
+}
+
+static bool system_uses_light_theme()
+{
+    DWORD value = 1;
+    DWORD size = sizeof(value);
+    RegGetValueW(HKEY_CURRENT_USER,
+                 L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"SystemUsesLightTheme",
+                 RRF_RT_REG_DWORD,
+                 nullptr,
+                 &value,
+                 &size);
+    return value != 0;
+}
+
+std::wstring notifications::powertoys_hero_image_path()
+{
+    return find_settings_asset(system_uses_light_theme() ? L"Modules\\PT.toast.light.png" : L"Modules\\PT.toast.dark.png");
 }
 
 void notifications::show_toast_with_activations(std::wstring message,
@@ -187,26 +278,39 @@ void notifications::show_toast_with_activations(std::wstring message,
     std::wstring toast_xml;
     toast_xml.reserve(2048);
 
+    const bool has_styled_buttons = std::any_of(actions.begin(), actions.end(), [](const action_t& action) {
+        return std::visit(overloaded{
+                              [](const link_button& b) { return b.style != button_style::normal; },
+                              [](const background_activated_button& b) { return b.style != button_style::normal; },
+                              [](const snooze_button&) { return false; } },
+                          action);
+    });
+
     // We must set toast's title and contents immediately, because some of the toasts we send could be snoozed.
     // Windows instantiates the snoozed toast from scratch before showing it again, so all bindings that were set
     // using NotificationData would be empty.
     // Add the launch attribute if launch_uri is provided; otherwise, omit it
-    toast_xml += LR"(<?xml version="1.0"?>)";
+    toast_xml += LR"(<?xml version="1.0"?><toast)";
     if (!launch_uri.empty())
     {
-        toast_xml += LR"(<toast launch=")" + launch_uri + LR"(" activationType="protocol">)"; // Use the launch URI if provided
+        toast_xml += LR"( launch=")" + xml_escape(launch_uri) + LR"(" activationType="protocol")";
     }
-    else
+    if (has_styled_buttons)
     {
-        toast_xml += LR"(<toast>)"; // No launch attribute if empty
+        toast_xml += LR"( useButtonStyle="true")";
     }
+    toast_xml += L">";
 
     toast_xml += LR"(<visual><binding template="ToastGeneric">)";
+    if (const auto hero_uri = file_uri_if_exists(params.hero_image); !hero_uri.empty())
+    {
+        toast_xml += LR"(<image placement="hero" src=")" + xml_escape(hero_uri) + LR"("/>)";
+    }
     toast_xml += LR"(<text id="1">)";
-    toast_xml += std::move(title);
+    toast_xml += xml_escape(title);
     toast_xml += LR"(</text>)";
     toast_xml += LR"(<text id="2">)";
-    toast_xml += std::move(message);
+    toast_xml += xml_escape(message);
     toast_xml += LR"(</text>)";
 
     if (params.progress_bar.has_value())
@@ -231,7 +335,7 @@ void notifications::show_toast_with_activations(std::wstring message,
                                if (!b.snooze_title.empty())
                                {
                                    toast_xml += LR"( title=")";
-                                   toast_xml += b.snooze_title;
+                                   toast_xml += xml_escape(b.snooze_title);
                                    toast_xml += L'"';
                                }
                                toast_xml += L'>';
@@ -240,7 +344,7 @@ void notifications::show_toast_with_activations(std::wstring message,
                                    toast_xml += LR"(<selection id=")";
                                    toast_xml += std::to_wstring(duration.minutes);
                                    toast_xml += LR"(" content=")";
-                                   toast_xml += duration.label;
+                                   toast_xml += xml_escape(duration.label);
                                    toast_xml += LR"("/>)";
                                }
                                toast_xml += LR"(</input>)";
@@ -255,18 +359,20 @@ void notifications::show_toast_with_activations(std::wstring message,
         std::visit(overloaded{
                        [&](const link_button& b) {
                            toast_xml += LR"(<action activationType="protocol" )";
+                           toast_xml += button_style_attribute(b.style);
                            if (b.context_menu)
                            {
                                toast_xml += LR"(placement="contextMenu" )";
                            }
                            toast_xml += LR"(arguments=")";
-                           toast_xml += b.url;
+                           toast_xml += xml_escape(b.url);
                            toast_xml += LR"(" content=")";
-                           toast_xml += b.label;
+                           toast_xml += xml_escape(b.label);
                            toast_xml += LR"(" />)";
                        },
                        [&](const background_activated_button& b) {
                            toast_xml += LR"(<action activationType="background" )";
+                           toast_xml += button_style_attribute(b.style);
                            if (b.context_menu)
                            {
                                toast_xml += LR"(placement="contextMenu" )";
@@ -274,9 +380,9 @@ void notifications::show_toast_with_activations(std::wstring message,
                            toast_xml += LR"(arguments=")";
                            toast_xml += L"button_id=" + std::to_wstring(i); // pass the button ID
                            toast_xml += L"&amp;handler=";
-                           toast_xml += background_handler_id;
+                           toast_xml += xml_escape(background_handler_id);
                            toast_xml += LR"(" content=")";
-                           toast_xml += b.label;
+                           toast_xml += xml_escape(b.label);
                            toast_xml += LR"(" />)";
                        },
                        [&](const snooze_button& b) {
@@ -291,7 +397,7 @@ void notifications::show_toast_with_activations(std::wstring message,
                                toast_xml += '"';
                            }
                            toast_xml += LR"( content=")";
-                           toast_xml += b.snooze_button_title;
+                           toast_xml += xml_escape(b.snooze_button_title);
                            toast_xml += LR"(" />)";
                        } },
                    actions[i]);
@@ -299,7 +405,6 @@ void notifications::show_toast_with_activations(std::wstring message,
     toast_xml += L"</actions></toast>";
 
     XmlDocument toast_xml_doc;
-    xml_escape(toast_xml);
     toast_xml_doc.LoadXml(toast_xml);
     ToastNotification notification{ toast_xml_doc };
     notification.Group(DEFAULT_TOAST_GROUP);

@@ -505,9 +505,11 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
     {
         notifications::remove_toasts_by_tag(notifications::UPDATING_PROCESS_TOAST_TAG);
         notifications::remove_all_scheduled_toasts();
+        notifications::toast_params params{ notifications::UPDATING_PROCESS_TOAST_TAG };
+        params.hero_image = notifications::powertoys_hero_image_path();
         notifications::show_toast(GET_RESOURCE_STRING(IDS_PT_UPDATE_MESSAGE_BOX_TEXT),
                                   L"PowerToys",
-                                  notifications::toast_params{ notifications::UPDATING_PROCESS_TOAST_TAG });
+                                  std::move(params));
         break;
     }
 

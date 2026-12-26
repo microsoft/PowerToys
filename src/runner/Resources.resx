@@ -147,11 +147,12 @@
   <data name="STARTUP_DISABLED_BY_USER" xml:space="preserve">
     <value>This setting has been disabled manually via &lt;a href="https://ms_settings_startupapps" target="_blank"&gt;Startup Settings&lt;/a&gt;.</value>
   </data>
-  <data name="GITHUB_NEW_VERSION_AVAILABLE" xml:space="preserve">
-    <value>An update to PowerToys is available.</value>
+  <data name="UPDATE_TOAST_TITLE" xml:space="preserve">
+    <value>An update is available</value>
   </data>
-  <data name="GITHUB_NEW_PREVIEW_VERSION_AVAILABLE" xml:space="preserve">
-    <value>A PowerToys Preview update is available.</value>
+  <data name="UPDATE_TOAST_VERSION" xml:space="preserve">
+    <value>Version {0}</value>
+    <comment>{0} is the new version number, for example 0.104.0. Don't localize "{0}".</comment>
   </data>
   <data name="GITHUB_NEW_VERSION_UPDATE_NOW" xml:space="preserve">
     <value>Update now</value>
@@ -160,10 +161,7 @@
     <value>An update to PowerToys is available. Visit our GitHub page to update.</value>
   </data>
   <data name="GITHUB_NEW_VERSION_MORE_INFO" xml:space="preserve">
-    <value>More info...</value>
-  </data>
-  <data name="TOAST_TITLE" xml:space="preserve">
-    <value>PowerToys Update</value>
+    <value>More info</value>
   </data>
   <data name="QUICK_ACCESS_MENU_TEXT" xml:space="preserve">
     <value>Quick access\tLeft-click</value>
