@@ -1,0 +1,16 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?include $(sys.CURRENTDIR)\Common.wxi?>
+
+  <Fragment>
+    <ComponentGroup Id="WslPathComponentGroup" Directory="SparsePackagesFolder">
+      <Component Id="WslPathSparsePackage" Guid="0F7CE1F7-8C9E-44DD-A2ED-BED850FAC2AE" Bitness="always64">
+        <RegistryValue Root="$(var.RegistryScope)" Key="Software\Classes\powertoys\components" Type="string" Name="WslPathSparsePackage" Value="" KeyPath="yes" />
+        <File Id="WslPath.msix" Source="$(var.BinDir)SparsePackages\WslPath.msix" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\*\shell\PowerToys.WslPath" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Directory\shell\PowerToys.WslPath" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Directory\Background\shell\PowerToys.WslPath" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\CLSID\{EB90D805-6197-484D-8F9D-A16148D901F7}" Action="removeOnUninstall" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

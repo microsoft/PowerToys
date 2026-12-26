@@ -44,6 +44,7 @@ namespace Microsoft.PowerToys.Settings.UI.SerializationContext;
 [JsonSerializable(typeof(ShortcutGuideSettings))]
 [JsonSerializable(typeof(WINDOWPLACEMENT))]
 [JsonSerializable(typeof(WorkspacesSettings))]
+[JsonSerializable(typeof(WslPathSettings))]
 [JsonSerializable(typeof(GrabAndMoveSettings))]
 [JsonSerializable(typeof(ZoomItSettings))]
 [JsonSerializable(typeof(PasteAIConfiguration))]

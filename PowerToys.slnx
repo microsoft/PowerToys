@@ -1271,6 +1271,14 @@
     </Project>
     <Project Path="src/modules/ShortcutGuide/ShortcutGuideModuleInterface/ShortcutGuideModuleInterface.vcxproj" Id="e487304a-b1fb-4e6b-8e70-014051af5b99" />
   </Folder>
+  <Folder Name="/modules/WslPath/">
+    <Project Path="src/modules/WslPath/WslPath.vcxproj" Id="60ab4cb7-51d7-4db3-8bd7-fd98e85dbac9" />
+    <Project Path="src/modules/WslPath/Tests/WslPath.UnitTests/WslPath.UnitTests.vcxproj" Id="e0aa06db-b7c7-41a1-b9aa-89fedc6043f5" />
+    <Project Path="src/modules/WslPath/Tests/WslPath.FuzzingTest/WslPath.FuzzingTest.vcxproj" Id="41edaa9d-22d9-4783-8205-832900d40de4">
+      <Build Solution="*|*" Project="false" />
+      <Build Solution="Release|x64" Project="true" />
+    </Project>
+  </Folder>
   <Folder Name="/modules/Workspaces/">
     <Project Path="src/modules/Workspaces/WorkspacesCLI/WorkspacesCLI.vcxproj" Id="a3f4cd35-a455-41e7-bc03-1214cb841c9a" />
     <Project Path="src/modules/Workspaces/Workspaces.ModuleServices/Workspaces.ModuleServices.csproj">

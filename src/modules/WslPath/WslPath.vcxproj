@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{60AB4CB7-51D7-4DB3-8BD7-FD98E85DBAC9}</ProjectGuid>
+    <RootNamespace>WslPath</RootNamespace>
+    <Keyword>Win32Proj</Keyword>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CppWinRT" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Windows.ImplementationLibrary" GeneratePathProperty="true" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UsePrecompiledHeaders>false</UsePrecompiledHeaders>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps\</OutDir>
+    <TargetName>PowerToys.WslPath</TargetName>
+    <SparsePackageDir>$(RepoRoot)$(Platform)\$(Configuration)\SparsePackages\</SparsePackageDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(RepoRoot)src;$(MSBuildProjectDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(RepoRoot)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <ModuleDefinitionFile>WslPath.def</ModuleDefinitionFile>
+      <AdditionalDependencies>Advapi32.lib;Ole32.lib;RuntimeObject.lib;Shell32.lib;Shlwapi.lib;User32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="DistributionQuery.cpp" />
+    <ClCompile Include="Distributions.cpp" />
+    <ClCompile Include="ExplorerCommand.cpp" />
+    <ClCompile Include="PathConversion.cpp" />
+    <ClCompile Include="WslPathModule.cpp" />
+    <ClInclude Include="ClassicRegistration.h" />
+    <ClInclude Include="DistributionQuery.h" />
+    <ClInclude Include="Distributions.h" />
+    <ClInclude Include="PathConversion.h" />
+    <ClInclude Include="WslPathResources.h" />
+    <ResourceCompile Include="Generated Files\WslPath.rc" />
+    <None Include="AppxManifest.xml;WslPath.base.rc;resource.base.h;resources.resx;WslPath.def" />
+    <WslPathResource Include="**\*.resx;WslPath.base.rc;resource.base.h;$(RepoRoot)tools\build\convert-resx-to-rc.ps1" />
+    <PackageLogo Include="$(RepoRoot)src\PackageIdentity\Images\StoreLogo.png;$(RepoRoot)src\PackageIdentity\Images\Square150x150Logo.png;$(RepoRoot)src\PackageIdentity\Images\Square44x44Logo.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\common\SettingsAPI\SettingsAPI.vcxproj">
+      <Project>{6955446D-23F7-4023-9BB3-8657F904AF99}</Project>
+    </ProjectReference>
+    <ProjectReference Include="$(RepoRoot)src\common\logger\logger.vcxproj">
+      <Project>{D9B8FC84-322A-4F9F-BBB9-20915C47DDFD}</Project>
+    </ProjectReference>
+    <ProjectReference Include="$(RepoRoot)src\common\version\version.vcxproj">
+      <Project>{CC6E41AC-8174-4E8A-8D22-85DD7F4851DF}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(RepoRoot)deps\spdlog.props" />
+  <Target Name="GenerateWslPathResources" BeforeTargets="PrepareForBuild"
+          Inputs="@(WslPathResource)" Outputs="Generated Files\resource.h;Generated Files\WslPath.rc">
+    <Exec Command="powershell -NonInteractive -ExecutionPolicy Bypass -NoProfile -File &quot;$(RepoRoot)tools\build\convert-resx-to-rc.ps1&quot; &quot;$(MSBuildProjectDirectory)&quot; resource.base.h resource.h WslPath.base.rc WslPath.rc" />
+  </Target>
+  <Target Name="BuildWslPathSparsePackage" AfterTargets="Build"
+          Inputs="$(MSBuildProjectFullPath);AppxManifest.xml;@(PackageLogo)" Outputs="$(SparsePackageDir)WslPath.msix">
+    <MakeDir Directories="$(SparsePackageDir)" />
+    <WriteLinesToFile File="$(IntDir)WslPathPackage.map" Overwrite="true" Encoding="UTF-8"
+                      Lines="[Files];&quot;$(MSBuildProjectDirectory)\AppxManifest.xml&quot; &quot;AppxManifest.xml&quot;;@(PackageLogo->'&quot;%(FullPath)&quot; &quot;Images\%(Filename)%(Extension)&quot;')" />
+    <Exec Command="MakeAppx.exe pack /f &quot;$(IntDir)WslPathPackage.map&quot; /p &quot;$(SparsePackageDir)WslPath.msix&quot; /o /nv" />
+  </Target>
+</Project>

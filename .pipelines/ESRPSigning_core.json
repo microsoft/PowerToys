@@ -219,6 +219,7 @@
             "WinUI3Apps\\PowerToys.NewPlus.ShellExtension.dll",
             "WinUI3Apps\\NewPlusPackage.msix",
             "WinUI3Apps\\PowerToys.NewPlus.ShellExtension.win10.dll",
+            "WinUI3Apps\\PowerToys.WslPath.dll",
 
             "WinUI3Apps\\PowerAccent.Core.dll",
             "WinUI3Apps\\PowerAccent.Common.dll",
@@ -297,7 +298,8 @@
 
             "PowerToysSparse.msix",
             "SparsePackages\\EnvironmentVariables.msix",
-            "SparsePackages\\Hosts.msix"
+            "SparsePackages\\Hosts.msix",
+            "SparsePackages\\WslPath.msix"
           ],
             "SigningInfo": {
                 "Operations": [
