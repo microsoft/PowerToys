@@ -601,6 +601,306 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        public void PeerExecutableIdentityAcceptsSameInstallDirectoryThroughNtfsJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var artifactName = Path.GetFileName(artifactDirectory);
+            var targetRoot = Path.Combine(artifactDirectory, "Data", "Target");
+            var targetInstallDirectory = Path.Combine(targetRoot, "PowerToys");
+            var junctionRoot = Path.Combine(artifactDirectory, "Junction");
+            var junctionInstallDirectory = Path.Combine(junctionRoot, "PowerToys");
+            var expectedSuffix = Path.Combine(artifactName, "Data", "Target", "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
+
+            try
+            {
+                Directory.CreateDirectory(targetInstallDirectory);
+                var ownTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownTargetPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerTargetPath, Array.Empty<byte>());
+
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                var ownJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        peerTargetPath,
+                        ownJunctionPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedFromTarget,
+                        out var rejectionFromTarget),
+                    rejectionFromTarget);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionFromTarget));
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        peerJunctionPath,
+                        ownTargetPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedFromJunction,
+                        out var rejectionFromJunction),
+                    rejectionFromJunction);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionFromJunction));
+
+                Assert.AreEqual(resolvedFromTarget, resolvedFromJunction, ignoreCase: true);
+                Assert.IsTrue(
+                    resolvedFromTarget.EndsWith(expectedSuffix, StringComparison.OrdinalIgnoreCase),
+                    $"Expected resolved path '{resolvedFromTarget}' to end with '{expectedSuffix}'.");
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityAndSigningPolicyAcceptSignedLongPathThroughNtfsJunction()
+        {
+            var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+            var signedFileName = Path.GetFileName(signedBinary);
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "T");
+            var junctionRoot = Path.Combine(artifactDirectory, "J");
+
+            try
+            {
+                // Build a relative suffix exceeding legacy MAX_PATH independently of checkout-root length.
+                var relativeNestedDirectory = string.Empty;
+                while (Path.Combine("T", relativeNestedDirectory, signedFileName).Length < 270)
+                {
+                    relativeNestedDirectory = string.IsNullOrEmpty(relativeNestedDirectory)
+                        ? "LongPowerToysInstallSegment1234567890"
+                        : Path.Combine(relativeNestedDirectory, "LongPowerToysInstallSegment1234567890");
+                }
+
+                var nestedDirectory = Path.Combine(targetRoot, relativeNestedDirectory);
+                Directory.CreateDirectory(nestedDirectory);
+                var targetPeerPath = Path.Combine(nestedDirectory, signedFileName);
+                File.Copy(signedBinary, targetPeerPath, overwrite: true);
+                File.SetAttributes(targetPeerPath, File.GetAttributes(targetPeerPath) & ~FileAttributes.ReadOnly);
+
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                var junctionOwnPath = Path.Combine(junctionRoot, relativeNestedDirectory, signedFileName);
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        targetPeerPath,
+                        junctionOwnPath,
+                        signedFileName,
+                        out var resolvedPeerPath,
+                        out var rejectionReason),
+                    rejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionReason));
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        junctionOwnPath,
+                        targetPeerPath,
+                        signedFileName,
+                        out var resolvedOwnPath,
+                        out var ownRejectionReason),
+                    ownRejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(ownRejectionReason));
+                Assert.AreEqual(resolvedPeerPath, resolvedOwnPath, ignoreCase: true);
+                Assert.IsTrue(
+                    resolvedPeerPath.StartsWith(@"\\?\", StringComparison.Ordinal),
+                    $"Expected canonical long path '{resolvedPeerPath}' to retain extended-length prefix.");
+                Assert.IsGreaterThanOrEqualTo(260, resolvedPeerPath.Length - 4, "Canonical target path must exceed legacy MAX_PATH.");
+
+                Assert.IsTrue(
+                    MeetsSigningPolicy(resolvedOwnPath, resolvedPeerPath),
+                    $"Signing policy rejected canonical long path '{resolvedPeerPath}'.");
+                Assert.IsTrue(
+                    HasExpectedProductIdentity(resolvedOwnPath, resolvedPeerPath, signedFileName),
+                    $"Product identity check rejected canonical long path '{resolvedPeerPath}'.");
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityFailsClosedOnBrokenJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "Target");
+            var junctionRoot = Path.Combine(artifactDirectory, "BrokenJunction");
+
+            try
+            {
+                Directory.CreateDirectory(targetRoot);
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                Directory.Delete(targetRoot, recursive: false);
+
+                var ownPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBorders.exe");
+                var peerPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                var accepted = TryVerifyPeerExecutableIdentity(
+                    peerPath,
+                    ownPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out var resolvedPeerPath,
+                    out var rejectionReason);
+
+                Assert.IsFalse(accepted);
+                Assert.AreEqual("identity-unavailable", rejectionReason);
+                Assert.AreEqual(string.Empty, resolvedPeerPath);
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void DirectoryRelationshipPreservesVolumeGuidAndVerbatimPaths()
+        {
+            const string VolumeGuidRoot = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys";
+            const string VolumeGuidChild = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys\WinUI3Apps";
+            const string OtherVolumeGuidRoot = @"\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\PowerToys";
+            const string VerbatimDotRoot = @"\\?\C:\Install..";
+            const string VerbatimDotChild = @"\\?\C:\Install..\WinUI3Apps";
+            const string VerbatimSpaceRoot = @"\\?\C:\Install ";
+            const string VerbatimSpaceChild = @"\\?\C:\Install \WinUI3Apps";
+
+            Assert.AreEqual(VolumeGuidRoot, NormalizeDirectoryPath(VolumeGuidRoot));
+            Assert.AreEqual(VerbatimDotRoot, NormalizeDirectoryPath(VerbatimDotRoot));
+            Assert.AreEqual(VerbatimSpaceRoot, NormalizeDirectoryPath(VerbatimSpaceRoot));
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidChild));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(VolumeGuidRoot, OtherVolumeGuidRoot));
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotRoot, VerbatimDotChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotChild, VerbatimDotRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceRoot, VerbatimSpaceChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceChild, VerbatimSpaceRoot));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(@"\\?\C:\Install.", @"C:\Install"));
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityPreservesLiteralTrailingDotInUnprefixedPeerPath()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var dottedBase = Path.Combine(artifactDirectory, "Data.");
+            var extendedDottedBase = ToExtendedTestPath(dottedBase);
+            var extendedDottedInstallDirectory = Path.Combine(extendedDottedBase, "PowerToys");
+            var undottedInstallDirectory = Path.Combine(artifactDirectory, "Data", "PowerToys");
+
+            try
+            {
+                Directory.CreateDirectory(extendedDottedInstallDirectory);
+                Directory.CreateDirectory(undottedInstallDirectory);
+
+                var ownExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                var decoyPeerPath = Path.Combine(undottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(decoyPeerPath, Array.Empty<byte>());
+
+                var unprefixedDottedPeerPath = Path.Combine(dottedBase, "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        unprefixedDottedPeerPath,
+                        ownExtendedPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedPeerPath,
+                        out var rejectionReason),
+                    rejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionReason));
+                Assert.IsTrue(
+                    resolvedPeerPath.EndsWith(@"\Data.\PowerToys\PowerToys.MouseWithoutBordersHelper.exe", StringComparison.OrdinalIgnoreCase),
+                    $"Expected canonical path '{resolvedPeerPath}' to preserve the literal trailing dot.");
+
+                var decoyAccepted = TryVerifyPeerExecutableIdentity(
+                    decoyPeerPath,
+                    ownExtendedPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out _,
+                    out var decoyRejection);
+                Assert.IsFalse(decoyAccepted);
+                Assert.AreEqual("wrong-image", decoyRejection);
+            }
+            finally
+            {
+                if (Directory.Exists(extendedDottedBase))
+                {
+                    Directory.Delete(extendedDottedBase, recursive: true);
+                }
+
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void DirectoryRelationshipAcceptsNestedSubdirectoryThroughNtfsJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "Data", "Programs");
+            var targetInstallDirectory = Path.Combine(targetRoot, "PowerToys");
+            var targetChildDirectory = Path.Combine(targetInstallDirectory, "WinUI3Apps");
+            var junctionRoot = Path.Combine(artifactDirectory, "Programs");
+            var junctionChildDirectory = Path.Combine(junctionRoot, "PowerToys", "WinUI3Apps");
+
+            try
+            {
+                Directory.CreateDirectory(targetChildDirectory);
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+
+                Assert.IsTrue(HaveEqualOrNestedDirectories(junctionChildDirectory, targetInstallDirectory));
+                Assert.IsTrue(HaveEqualOrNestedDirectories(targetInstallDirectory, junctionChildDirectory));
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityRejectsJunctionEscapingInstallDirectory()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var installDirectory = Path.Combine(artifactDirectory, "PowerToys");
+            var outsideDirectory = Path.Combine(artifactDirectory, "Outside");
+            var escapeJunction = Path.Combine(installDirectory, "Escape");
+
+            try
+            {
+                Directory.CreateDirectory(installDirectory);
+                Directory.CreateDirectory(outsideDirectory);
+                var ownPath = Path.Combine(installDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var outsidePeerPath = Path.Combine(outsideDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownPath, Array.Empty<byte>());
+                File.WriteAllBytes(outsidePeerPath, Array.Empty<byte>());
+
+                CreateDirectoryJunction(escapeJunction, outsideDirectory);
+                var escapedPeerPath = Path.Combine(escapeJunction, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                var accepted = TryVerifyPeerExecutableIdentity(
+                    escapedPeerPath,
+                    ownPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out _,
+                    out var rejectionReason);
+
+                Assert.IsFalse(accepted);
+                Assert.AreEqual("wrong-image", rejectionReason);
+            }
+            finally
+            {
+                DeleteDirectoryJunction(escapeJunction);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
         public void SettingsSyncPayloadKeepsExistingJsonShape()
         {
             var contract = typeof(MouseWithoutBordersViewModel).GetNestedType("ISettingsSyncHelper", BindingFlags.NonPublic);
@@ -1152,6 +1452,93 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var method = typeof(NamedPipePeerVerification).GetMethod("HaveEqualOrNestedDirectories", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
             return (bool)method!.Invoke(null, new object[] { firstDirectory, secondDirectory })!;
+        }
+
+        private static string NormalizeDirectoryPath(string directoryPath)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("NormalizeDirectoryPath", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (string)method!.Invoke(null, new object[] { directoryPath })!;
+        }
+
+        private static string ToExtendedTestPath(string path)
+        {
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                return path;
+            }
+
+            return path.StartsWith(@"\\", StringComparison.Ordinal)
+                ? string.Concat(@"\\?\UNC\", path.AsSpan(2))
+                : string.Concat(@"\\?\", path);
+        }
+
+        private static bool TryVerifyPeerExecutableIdentity(
+            string peerImagePath,
+            string ownImagePath,
+            string expectedExeName,
+            out string resolvedPeerImagePath,
+            out string rejectionReason)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod(
+                "TryVerifyPeerExecutableIdentity",
+                BindingFlags.NonPublic | BindingFlags.Static,
+                binder: null,
+                types: new[] { typeof(string), typeof(string), typeof(string), typeof(string).MakeByRefType(), typeof(string).MakeByRefType() },
+                modifiers: null);
+            Assert.IsNotNull(method);
+            var arguments = new object[] { peerImagePath, ownImagePath, expectedExeName, string.Empty, string.Empty };
+            var accepted = (bool)method!.Invoke(null, arguments)!;
+            resolvedPeerImagePath = (string)arguments[3];
+            rejectionReason = (string)arguments[4];
+            return accepted;
+        }
+
+        private static void CreateDirectoryJunction(string junctionPath, string targetPath)
+        {
+            var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                Arguments = "/d /v:off /c mklink /J \"%PT_JUNCTION_LINK%\" \"%PT_JUNCTION_TARGET%\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            startInfo.Environment["PT_JUNCTION_LINK"] = junctionPath;
+            startInfo.Environment["PT_JUNCTION_TARGET"] = targetPath;
+
+            using var process = Process.Start(startInfo)!;
+            using var standardOutput = process.StandardOutput;
+            using var standardError = process.StandardError;
+            var stdoutTask = standardOutput.ReadToEndAsync();
+            var stderrTask = standardError.ReadToEndAsync();
+            try
+            {
+                Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync())
+                    .WaitAsync(TimeSpan.FromSeconds(10))
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch (TimeoutException)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(3000);
+                }
+
+                Assert.Fail("mklink /J did not complete within timeout.");
+            }
+
+            Assert.AreEqual(0, process.ExitCode, $"mklink /J failed: {stdoutTask.Result} {stderrTask.Result}");
+        }
+
+        private static void DeleteDirectoryJunction(string junctionPath)
+        {
+            if (Directory.Exists(junctionPath))
+            {
+                Directory.Delete(junctionPath, recursive: false);
+            }
         }
 
         private static X509Chain CreateCodeSigningChain(X509Certificate2 root)
