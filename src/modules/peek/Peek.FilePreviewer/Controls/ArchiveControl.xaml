@@ -49,7 +49,7 @@
                     <TextBlock
                         Grid.Column="2"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{Binding Size, Converter={StaticResource BytesToStringConverter}}" />
+                        Text="{x:Bind Size, Mode=OneWay, Converter={StaticResource BytesToStringConverter}}" />
                 </Grid>
             </TreeViewItem>
         </DataTemplate>
