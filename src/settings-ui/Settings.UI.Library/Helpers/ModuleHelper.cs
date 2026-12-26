@@ -41,6 +41,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 ModuleType.MeasureTool => "ms-appx:///Assets/Settings/Icons/ScreenRuler.png",
                 ModuleType.PowerLauncher => "ms-appx:///Assets/Settings/Icons/PowerToysRun.png",
                 ModuleType.GeneralSettings => "ms-appx:///Assets/Settings/Icons/PowerToys.png",
+                ModuleType.PowerScripts => "ms-appx:///Assets/Settings/Icons/PowerToys.png",
                 _ => $"ms-appx:///Assets/Settings/Icons/{moduleType}.png",
             };
         }
@@ -74,6 +75,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 ModuleType.NewPlus => generalSettingsConfig.Enabled.NewPlus,
                 ModuleType.Peek => generalSettingsConfig.Enabled.Peek,
                 ModuleType.PowerRename => generalSettingsConfig.Enabled.PowerRename,
+                ModuleType.PowerScripts => generalSettingsConfig.Enabled.PowerScripts,
                 ModuleType.PowerLauncher => generalSettingsConfig.Enabled.PowerLauncher,
                 ModuleType.PowerAccent => generalSettingsConfig.Enabled.PowerAccent,
                 ModuleType.RegistryPreview => generalSettingsConfig.Enabled.RegistryPreview,
@@ -118,6 +120,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 case ModuleType.NewPlus: generalSettingsConfig.Enabled.NewPlus = isEnabled; break;
                 case ModuleType.Peek: generalSettingsConfig.Enabled.Peek = isEnabled; break;
                 case ModuleType.PowerRename: generalSettingsConfig.Enabled.PowerRename = isEnabled; break;
+                case ModuleType.PowerScripts: generalSettingsConfig.Enabled.PowerScripts = isEnabled; break;
                 case ModuleType.PowerLauncher: generalSettingsConfig.Enabled.PowerLauncher = isEnabled; break;
                 case ModuleType.PowerAccent: generalSettingsConfig.Enabled.PowerAccent = isEnabled; break;
                 case ModuleType.RegistryPreview: generalSettingsConfig.Enabled.RegistryPreview = isEnabled; break;
@@ -165,6 +168,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 ModuleType.NewPlus => NewPlusSettings.ModuleName,
                 ModuleType.Peek => PeekSettings.ModuleName,
                 ModuleType.PowerRename => PowerRenameSettings.ModuleName,
+                ModuleType.PowerScripts => "PowerScripts", // No dedicated settings class
                 ModuleType.PowerLauncher => PowerLauncherSettings.ModuleName,
                 ModuleType.PowerAccent => PowerAccentSettings.ModuleName,
                 ModuleType.PowerDisplay => PowerDisplaySettings.ModuleName,

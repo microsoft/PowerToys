@@ -89,6 +89,12 @@ namespace PowerToys
             static GpoRuleConfigured GetConfiguredRunAtStartupValue();
             static GpoRuleConfigured GetConfiguredNewPlusReplaceVariablesValue();
             static GpoRuleConfigured GetConfiguredNewPlusHideBuiltInNewContextMenuValue();
+
+            // Keep the existing static interface available to already-built clients.
+            [static_name("IGPOWrapperStatics2"), version(2.0)]
+            {
+                static GpoRuleConfigured GetConfiguredPowerScriptsEnabledValue();
+            }
         }
     }
 }

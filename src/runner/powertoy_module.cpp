@@ -14,6 +14,11 @@ namespace
 
 bool ModuleRegistration::enabled_by_default() const
 {
+    if (defaultEnabledOverride)
+    {
+        return defaultEnabledOverride();
+    }
+
     switch (defaultEnabled)
     {
     case DefaultEnabled::Yes:

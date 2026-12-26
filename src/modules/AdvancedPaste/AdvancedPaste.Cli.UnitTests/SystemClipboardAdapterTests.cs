@@ -17,6 +17,34 @@ namespace AdvancedPaste.Cli.UnitTests;
 public class SystemClipboardAdapterTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ConditionalClipboardWriteChecksSequenceAfterAcquiringOwnership(bool newerItem)
+    {
+        const uint original = 10;
+        var sequence = original;
+        var locked = false;
+        var published = false;
+        var accepted = NativeClipboard.TryPublish(
+            original,
+            () =>
+            {
+                if (newerItem)
+                {
+                    sequence++;
+                }
+
+                return locked = true;
+            },
+            () => locked ? sequence : throw new InvalidOperationException("Sequence checked outside the lock."),
+            () => published = locked,
+            () => locked = false);
+        Assert.AreEqual(!newerItem, accepted);
+        Assert.AreEqual(!newerItem, published);
+        Assert.IsFalse(locked);
+    }
+
+    [TestMethod]
     public async Task ClipboardSnapshotConversion_PreservesRichFormats()
     {
         const string text = "Hello PowerToys \u03a9";
@@ -31,7 +59,7 @@ public class SystemClipboardAdapterTests
             var source = new ClipboardSnapshot(text, html, [path, path + ".deleted", folder.FullName], bitmapBytes);
             var packageView = SystemClipboardAdapter.CreateDataPackageView(source);
             var storageItems = await packageView.GetStorageItemsAsync();
-            var roundTripped = await SystemClipboardAdapter.CreateClipboardSnapshotAsync(packageView);
+            var roundTripped = await ClipboardSnapshot.FromViewAsync(packageView);
 
             Assert.AreEqual(text, roundTripped.Text);
             Assert.AreEqual(html, roundTripped.Html);
@@ -52,7 +80,7 @@ public class SystemClipboardAdapterTests
     {
         var missingPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var packageView = SystemClipboardAdapter.CreateDataPackageView(new ClipboardSnapshot(null, null, [missingPath], null));
-        var roundTripped = await SystemClipboardAdapter.CreateClipboardSnapshotAsync(packageView);
+        var roundTripped = await ClipboardSnapshot.FromViewAsync(packageView);
 
         Assert.IsFalse(packageView.Contains(StandardDataFormats.StorageItems));
         Assert.IsNull(roundTripped.Text);

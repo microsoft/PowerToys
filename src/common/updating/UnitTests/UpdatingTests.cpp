@@ -9,9 +9,11 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <common/updating/configBackup.h>
+#include <common/updating/powerScriptsPayload.h>
 #include <common/updating/updateLifecycle.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -79,6 +81,41 @@ namespace UpdatingUnitTests
 
     private:
         fs::path m_path;
+    };
+
+    TEST_CLASS(PowerScriptsPayloadTests)
+    {
+    public:
+        TEST_METHOD(StandaloneHostAndDaemonBlockReplacementOnlyWhileLoaded)
+        {
+            TempDir dir;
+            const auto payload = dir.path() / L"PowerScripts";
+            Assert::AreEqual<DWORD>(ERROR_SUCCESS, updating::CheckPowerScriptsPayload(dir.path()));
+            fs::create_directory(payload);
+            wchar_t system[MAX_PATH]{};
+            Assert::IsTrue(GetSystemDirectoryW(system, MAX_PATH) != 0);
+            for (const auto name : { L"PowerScripts.Host.exe", L"wxc-wslc-daemon.exe" })
+            {
+                const auto image = payload / name;
+                fs::copy_file(fs::path(system) / L"cmd.exe", image);
+                STARTUPINFOW startup{ sizeof(STARTUPINFOW) };
+                PROCESS_INFORMATION child{};
+                Assert::IsTrue(CreateProcessW(image.c_str(), nullptr, nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child) != FALSE);
+                const auto active = updating::CheckPowerScriptsPayload(dir.path());
+                std::thread ownerExit([child]() {
+                    Sleep(400);
+                    TerminateProcess(child.hProcess, 0);
+                    WaitForSingleObject(child.hProcess, INFINITE);
+                    CloseHandle(child.hThread);
+                    CloseHandle(child.hProcess);
+                });
+                const auto released = updating::WaitForPowerScriptsPayload(dir.path(), 1000);
+                ownerExit.join();
+                Assert::AreEqual<DWORD>(ERROR_SHARING_VIOLATION, active);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, released);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, updating::CheckPowerScriptsPayload(dir.path()));
+            }
+        }
     };
 
     TEST_CLASS(IsJsonFileCorruptedTests)

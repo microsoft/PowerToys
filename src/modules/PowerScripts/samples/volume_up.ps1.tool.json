@@ -1,0 +1,28 @@
+{
+  "name": "volume_up",
+  "title": "Volume Up",
+  "description": "Raise the system volume a few steps.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "x-powerscript": {
+    "capabilities": [
+      "systemControl"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}

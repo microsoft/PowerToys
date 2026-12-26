@@ -92,7 +92,7 @@ public static class TransformHelpers
     {
         Logger.LogTrace();
 
-        var text = await clipboardData.GetTextOrHtmlTextAsync();
+        var text = await clipboardData.GetTextOrHtmlTextAsync(cancellationToken);
         return await CreateDataPackageFromFileContentAsync(text, "txt", cancellationToken);
     }
 

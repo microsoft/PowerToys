@@ -33,6 +33,7 @@ struct ModuleRegistration
     // Runner registers it for the current user only while the module is enabled; see sparse_package_reconcile.h.
     std::wstring_view sparsePackageName{};
     std::wstring_view sparsePackageMsix{};
+    bool (*defaultEnabledOverride)() = nullptr;
 
     bool has_sparse_package() const
     {

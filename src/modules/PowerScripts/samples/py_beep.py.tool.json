@@ -1,0 +1,24 @@
+{
+  "name": "py_beep",
+  "title": "Beep (Python)",
+  "description": "Play a short beep using Windows Python. You can bind this script to a Keyboard Manager hotkey.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "x-powerscript": {
+    "capabilities": [
+      "systemControl"
+    ],
+    "publisher": "PowerToys samples",
+    "version": "1.0.0"
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  }
+}
