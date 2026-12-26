@@ -55,4 +55,20 @@ public class DockAutoHideRevealAreaTests
         Assert.IsFalse(area.Contains(960, 1078));
         Assert.IsFalse(area.Contains(960, 1080));
     }
+
+    [TestMethod]
+    public void GetBounds_RightDockClampedToWorkAreaExcludesBottomTaskbarCorner()
+    {
+        var monitor = new RECT { left = 0, top = 0, right = 1920, bottom = 1080 };
+        var workArea = new RECT { left = 0, top = 0, right = 1920, bottom = 1032 };
+        var dock = DockAutoHideRevealArea.GetDockRect(monitor, workArea, DockSide.Right, thicknessPixels: 60, isAutoHide: true);
+
+        Assert.AreEqual(workArea.bottom, dock.bottom);
+
+        var area = DockAutoHideRevealArea.GetBounds(dock, monitor, DockSide.Right);
+
+        Assert.IsTrue(area.Contains(1919, 500));
+        Assert.IsFalse(area.Contains(1919, 1079));
+        Assert.IsFalse(area.Contains(1919, 1032));
+    }
 }

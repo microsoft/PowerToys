@@ -670,11 +670,16 @@ public sealed partial class DockWindow : WindowEx,
     /// If the monitor is no longer connected we keep the stale reference; the
     /// <see cref="DockWindowManager"/> will close this window shortly.
     /// </summary>
-    private void RefreshTargetMonitor()
+    private void RefreshTargetMonitor(bool forceRefresh = false)
     {
         if (_targetMonitor is null)
         {
             return;
+        }
+
+        if (forceRefresh)
+        {
+            _monitorService.GetMonitors(forceRefresh: true);
         }
 
         var refreshed = _monitorService.GetMonitorByStableId(_targetMonitor.StableId);
@@ -1303,6 +1308,8 @@ public sealed partial class DockWindow : WindowEx,
             return;
         }
 
+        RefreshTargetMonitor(forceRefresh: true);
+
         var desiredMode = GetDesiredAppBarMode();
         var taskbarConflict = desiredMode == DockAppBarMode.AutoHide
             && IsTaskbarAutoHideOnSameEdge(EffectiveSide);
@@ -1371,118 +1378,61 @@ public sealed partial class DockWindow : WindowEx,
     private void UpdateAppBarDataForEdge(DockSide side, DockSize size, double scaleFactor)
     {
         Logger.LogDebug("UpdateAppBarDataForEdge");
-        var horizontalHeightDips = DockSettingsToViews.HeightForSize(size);
-        var verticalWidthDips = DockSettingsToViews.WidthForSize(size);
+        if (side is not (DockSide.Top or DockSide.Bottom or DockSide.Left or DockSide.Right))
+        {
+            return;
+        }
 
-        // Use monitor-specific bounds when available; fall back to primary screen metrics.
-        // In auto-hide mode, use work area on the dock's edge so the dock
-        // positions inward of the taskbar (if the taskbar is on the same edge).
-        int monLeft, monTop, monRight, monBottom;
+        var isHorizontal = side is DockSide.Top or DockSide.Bottom;
+        var thicknessDips = isHorizontal ? DockSettingsToViews.HeightForSize(size) : DockSettingsToViews.WidthForSize(size);
+        var thicknessPixels = (int)(thicknessDips * scaleFactor);
+        var isAutoHide = _appBarMode == DockAppBarMode.AutoHide;
+
+        RECT bounds;
+        RECT workArea;
         if (_targetMonitor is not null)
         {
-            monLeft = _targetMonitor.Bounds.Left;
-            monTop = _targetMonitor.Bounds.Top;
-            monRight = _targetMonitor.Bounds.Right;
-            monBottom = _targetMonitor.Bounds.Bottom;
-
-            if (_appBarMode == DockAppBarMode.AutoHide || GetDesiredAppBarMode() == DockAppBarMode.AutoHide)
+            bounds = new RECT
             {
-                // Use work area edge only on the side where the dock is positioned.
-                // This keeps the dock inward of the taskbar on the shared edge.
-                switch (side)
-                {
-                    case DockSide.Top:
-                        monTop = _targetMonitor.WorkArea.Top;
-                        break;
-                    case DockSide.Bottom:
-                        monBottom = _targetMonitor.WorkArea.Bottom;
-                        break;
-                    case DockSide.Left:
-                        monLeft = _targetMonitor.WorkArea.Left;
-                        break;
-                    case DockSide.Right:
-                        monRight = _targetMonitor.WorkArea.Right;
-                        break;
-                }
-            }
+                left = _targetMonitor.Bounds.Left,
+                top = _targetMonitor.Bounds.Top,
+                right = _targetMonitor.Bounds.Right,
+                bottom = _targetMonitor.Bounds.Bottom,
+            };
+            workArea = new RECT
+            {
+                left = _targetMonitor.WorkArea.Left,
+                top = _targetMonitor.WorkArea.Top,
+                right = _targetMonitor.WorkArea.Right,
+                bottom = _targetMonitor.WorkArea.Bottom,
+            };
         }
         else
         {
-            monLeft = 0;
-            monTop = 0;
-            monRight = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN);
-            monBottom = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN);
-
-            if (_appBarMode == DockAppBarMode.AutoHide || GetDesiredAppBarMode() == DockAppBarMode.AutoHide)
+            bounds = new RECT
             {
-                // For primary monitor without MonitorInfo, use the system work area
+                left = 0,
+                top = 0,
+                right = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN),
+                bottom = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN),
+            };
+            workArea = bounds;
+
+            if (isAutoHide)
+            {
                 unsafe
                 {
-                    RECT workArea = default;
-                    if (PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWORKAREA, 0, &workArea, 0))
+                    RECT systemWorkArea = default;
+                    if (PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWORKAREA, 0, &systemWorkArea, 0))
                     {
-                        switch (side)
-                        {
-                            case DockSide.Top:
-                                monTop = workArea.top;
-                                break;
-                            case DockSide.Bottom:
-                                monBottom = workArea.bottom;
-                                break;
-                            case DockSide.Left:
-                                monLeft = workArea.left;
-                                break;
-                            case DockSide.Right:
-                                monRight = workArea.right;
-                                break;
-                        }
+                        workArea = systemWorkArea;
                     }
                 }
             }
         }
 
-        if (side == DockSide.Top)
-        {
-            _appBarData.uEdge = PInvoke.ABE_TOP;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monTop + (int)(horizontalHeightDips * scaleFactor);
-        }
-        else if (side == DockSide.Bottom)
-        {
-            var heightPixels = (int)(horizontalHeightDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_BOTTOM;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monBottom - heightPixels;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else if (side == DockSide.Left)
-        {
-            var widthPixels = (int)(verticalWidthDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_LEFT;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monLeft + widthPixels;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else if (side == DockSide.Right)
-        {
-            var widthPixels = (int)(verticalWidthDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_RIGHT;
-            _appBarData.rc.left = monRight - widthPixels;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else
-        {
-            return;
-        }
+        _appBarData.uEdge = DockSettingsToViews.GetAppBarEdge(side);
+        _appBarData.rc = DockAutoHideRevealArea.GetDockRect(bounds, workArea, side, thicknessPixels, isAutoHide);
     }
 
     private LRESULT CustomWndProc(HWND hwnd, uint msg, WPARAM wParam, LPARAM lParam)
@@ -1610,6 +1560,7 @@ public sealed partial class DockWindow : WindowEx,
         {
             if (wParam.Value == PInvoke.ABN_POSCHANGED)
             {
+                RefreshTargetMonitor(forceRefresh: true);
                 UpdateWindowPosition();
             }
             else if (wParam.Value == PInvoke.ABN_FULLSCREENAPP)

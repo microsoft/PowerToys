@@ -26,4 +26,21 @@ internal static class DockAutoHideRevealArea
 
         return Rectangle.Intersect(area, Rectangle.FromLTRB(monitor.left, monitor.top, monitor.right, monitor.bottom));
     }
+
+    internal static RECT GetDockRect(RECT monitorBounds, RECT monitorWorkArea, DockSide side, int thicknessPixels, bool isAutoHide)
+    {
+        // In auto-hide mode, use the full work area so the dock and its reveal area stay
+        // clear of the taskbar on both the dock's own edge and perpendicular edges
+        // (for example, the bottom-right Windows "Show Desktop" corner).
+        var area = isAutoHide ? monitorWorkArea : monitorBounds;
+
+        return side switch
+        {
+            DockSide.Top => new RECT { left = area.left, top = area.top, right = area.right, bottom = area.top + thicknessPixels },
+            DockSide.Bottom => new RECT { left = area.left, top = area.bottom - thicknessPixels, right = area.right, bottom = area.bottom },
+            DockSide.Left => new RECT { left = area.left, top = area.top, right = area.left + thicknessPixels, bottom = area.bottom },
+            DockSide.Right => new RECT { left = area.right - thicknessPixels, top = area.top, right = area.right, bottom = area.bottom },
+            _ => default,
+        };
+    }
 }
