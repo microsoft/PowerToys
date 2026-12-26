@@ -195,12 +195,15 @@ internal static class Launch
 
     private static int CreateProcessAsInteractiveSessionUser(string commandLine, string arg, string desktop, short wShowWindow, bool lowIntegrity)
     {
+        const uint StartfUseShowWindow = 0x00000001;
+
         string commandLineWithArg = string.IsNullOrEmpty(arg) ? commandLine : commandLine + " " + arg;
         IntPtr hUserToken = IntPtr.Zero;
         IntPtr hUserTokenDup = IntPtr.Zero;
         IntPtr pIntegritySid = IntPtr.Zero;
         IntPtr pEnv = IntPtr.Zero;
         NativeMethods.PROCESS_INFORMATION pi = default;
+        bool created = false;
 
         Logger.LogDebug("CreateProcessInInputDesktopSession called, launching " + commandLineWithArg + " on " + desktop);
 
@@ -219,6 +222,7 @@ internal static class Launch
             NativeMethods.STARTUPINFO si = default;
             si.cb = Marshal.SizeOf(si);
             si.lpDesktop = "winsta0\\" + desktop;
+            si.dwFlags = StartfUseShowWindow;
             si.wShowWindow = wShowWindow;
 
             NativeMethods.SECURITY_ATTRIBUTES sa = default;
@@ -271,7 +275,7 @@ internal static class Launch
             dwCreationFlags |= NativeMethods.CREATE_UNICODE_ENVIRONMENT;
 
             StringBuilder commandLineBuffer = new(commandLineWithArg);
-            bool created = NativeMethods.CreateProcessAsUser(
+            created = NativeMethods.CreateProcessAsUser(
                 hUserTokenDup,        // client's access token
                 null,                 // file to execute
                 commandLineBuffer,    // writable UTF-16 command line
@@ -301,12 +305,12 @@ internal static class Launch
         }
         finally
         {
-            if (pi.hThread != IntPtr.Zero)
+            if (created && pi.hThread != IntPtr.Zero)
             {
                 _ = NativeMethods.CloseHandle(pi.hThread);
             }
 
-            if (pi.hProcess != IntPtr.Zero)
+            if (created && pi.hProcess != IntPtr.Zero)
             {
                 _ = NativeMethods.CloseHandle(pi.hProcess);
             }

@@ -2,9 +2,11 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Security.Principal;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders.UnitTests.Core;
@@ -42,14 +44,15 @@ public sealed class LaunchIdentityTests
     }
 
     [TestMethod]
-    public void CurrentProcessUserSidMatchesProcessIdentity()
+    public void CurrentProcessUserSidMatchesProcessPrimaryToken()
     {
-        using var identity = WindowsIdentity.GetCurrent();
+        using var primaryToken = Program.OpenProcessTokenForMembership((uint)Environment.ProcessId);
+        using var processIdentity = new WindowsIdentity(primaryToken.DangerousGetHandle());
         var processSid = Launch.GetCurrentProcessUserSid();
 
         Assert.IsNotNull(processSid);
-        Assert.AreEqual(identity.User, processSid);
-        Assert.AreEqual(identity.IsSystem, Launch.IsLocalSystemSid(processSid));
+        Assert.AreEqual(processIdentity.User, processSid);
+        Assert.AreEqual(processIdentity.IsSystem, Launch.IsLocalSystemSid(processSid));
     }
 
     [TestMethod]
