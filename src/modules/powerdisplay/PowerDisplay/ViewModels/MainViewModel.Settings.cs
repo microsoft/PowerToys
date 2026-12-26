@@ -157,9 +157,6 @@ public partial class MainViewModel
             {
                 ApplyFeatureVisibility(monitorVm, settings);
             }
-
-            // Trigger UI refresh
-            UIRefreshRequested?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {

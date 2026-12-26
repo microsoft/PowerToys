@@ -29,4 +29,17 @@ public class TrayIconBoundsTests
         Assert.IsFalse(new TrayIconBounds(10, 20, 30, 20).IsValid);
         Assert.IsFalse(new TrayIconBounds(30, 40, 10, 20).IsValid);
     }
+
+    [TestMethod]
+    public void IntersectsWith_RequiresBothValidAndOverlapping()
+    {
+        var bounds = new TrayIconBounds(10, 20, 30, 40);
+
+        Assert.IsTrue(bounds.IntersectsWith(new TrayIconBounds(10, 20, 30, 40)));
+        Assert.IsTrue(bounds.IntersectsWith(new TrayIconBounds(25, 35, 50, 60)));
+        Assert.IsFalse(bounds.IntersectsWith(new TrayIconBounds(30, 20, 50, 40)));
+        Assert.IsFalse(bounds.IntersectsWith(new TrayIconBounds(10, 40, 30, 60)));
+        Assert.IsFalse(bounds.IntersectsWith(new TrayIconBounds(10, 20, 10, 40)));
+        Assert.IsFalse(new TrayIconBounds(10, 20, 10, 40).IntersectsWith(bounds));
+    }
 }

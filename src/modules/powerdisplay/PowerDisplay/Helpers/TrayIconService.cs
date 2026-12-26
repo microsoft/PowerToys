@@ -4,6 +4,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using ManagedCommon;
@@ -45,6 +46,7 @@ namespace PowerDisplay.Helpers
         private const uint MaxSampleAgeMs = 500;
 
         private readonly SettingsUtils _settingsUtils;
+        private readonly Func<bool> _handleLeftButtonDownAction;
         private readonly Action _toggleWindowAction;
         private readonly Action _exitAction;
         private readonly Action _openSettingsAction;
@@ -67,6 +69,7 @@ namespace PowerDisplay.Helpers
         private bool _mouseWheelListenerConstructionFailed;
         private bool _sampleDispatchFailureLogged;
         private bool _boundsFailureLogged;
+        private bool _suppressNextLeftButtonUp;
 
         /// <summary>
         /// Raised on the UI thread with the signed number of complete wheel notches delivered over
@@ -91,11 +94,13 @@ namespace PowerDisplay.Helpers
 
         public TrayIconService(
             SettingsUtils settingsUtils,
+            Func<bool> handleLeftButtonDownAction,
             Action toggleWindowAction,
             Action exitAction,
             Action openSettingsAction)
         {
             _settingsUtils = settingsUtils;
+            _handleLeftButtonDownAction = handleLeftButtonDownAction;
             _toggleWindowAction = toggleWindowAction;
             _exitAction = exitAction;
             _openSettingsAction = openSettingsAction;
@@ -105,6 +110,50 @@ namespace PowerDisplay.Helpers
             // restarts. We need to know when that happens to be able to bring our
             // notification area icon back
             _wmTaskbarRestart = RegisterWindowMessageNative("TaskbarCreated");
+        }
+
+        internal Rectangle? TryGetTrayIconBounds()
+        {
+            return TryQueryTrayIconBounds(out var bounds)
+                ? Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom)
+                : null;
+        }
+
+        /// <summary>
+        /// Returns the tray icon's screen bounds when the primary mouse button is currently
+        /// held down over the icon (indicating an in-progress click on the PowerDisplay tray icon).
+        /// </summary>
+        internal Rectangle? TryGetActiveTrayPressBounds()
+        {
+            if (!IsPrimaryMouseButtonDown()
+                || !GetCursorPos(out var cursor)
+                || !TryQueryTrayIconBounds(out var bounds)
+                || !bounds.Contains(cursor.X, cursor.Y))
+            {
+                return null;
+            }
+
+            return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        }
+
+        /// <summary>
+        /// Checks whether the pointer is currently over the recorded dismiss bounds or the
+        /// tray icon's live bounds (used on physical button-up to detect a press canceled by
+        /// dragging off the icon).
+        /// </summary>
+        internal bool IsCursorOverTrayDismissBounds(TrayIconBounds? dismissBounds)
+        {
+            if (!GetCursorPos(out var cursor))
+            {
+                return false;
+            }
+
+            if (dismissBounds is { IsValid: true } recorded && recorded.Contains(cursor.X, cursor.Y))
+            {
+                return true;
+            }
+
+            return TryQueryTrayIconBounds(out var current) && current.Contains(cursor.X, cursor.Y);
         }
 
         public void SetupTrayIcon(bool? showSystemTrayIcon = null)
@@ -184,6 +233,7 @@ namespace PowerDisplay.Helpers
 
         public void Destroy()
         {
+            _suppressNextLeftButtonUp = false;
             DisposeMouseWheelListener();
             InvalidateMouseWheelHover(disarm: false);
 
@@ -229,6 +279,12 @@ namespace PowerDisplay.Helpers
             {
                 return "unknown";
             }
+        }
+
+        private static bool IsPrimaryMouseButtonDown()
+        {
+            int primaryButtonVk = GetSystemMetrics(SmSwapButton) != 0 ? VkRButton : VkLButton;
+            return (GetAsyncKeyState(primaryButtonVk) & 0x8000) != 0;
         }
 
         /// <summary>
@@ -574,8 +630,22 @@ namespace PowerDisplay.Helpers
                                 }
 
                                 break;
+                            case PInvoke.WM_LBUTTONDOWN:
+                                // Capture whether this press is dismissing an open/closing flyout so the
+                                // following WM_LBUTTONUP does not immediately reopen it.
+                                _suppressNextLeftButtonUp = _handleLeftButtonDownAction();
+                                break;
                             case PInvoke.WM_LBUTTONUP:
-                                _toggleWindowAction?.Invoke();
+                                if (_suppressNextLeftButtonUp)
+                                {
+                                    _suppressNextLeftButtonUp = false;
+                                }
+                                else
+                                {
+                                    SetForegroundWindow(_hwnd);
+                                    _toggleWindowAction?.Invoke();
+                                }
+
                                 break;
                             case WmMouseMove:
                                 HandleTrayMouseMove();
@@ -601,6 +671,12 @@ namespace PowerDisplay.Helpers
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static partial bool GetCursorPos(out POINT lpPoint);
+
+        [LibraryImport("user32.dll")]
+        private static partial short GetAsyncKeyState(int vKey);
+
+        [LibraryImport("user32.dll")]
+        private static partial int GetSystemMetrics(int nIndex);
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -665,5 +741,8 @@ namespace PowerDisplay.Helpers
         }
 
         private const int GwlWndproc = -4;
+        private const int VkLButton = 0x01;
+        private const int VkRButton = 0x02;
+        private const int SmSwapButton = 23;
     }
 }

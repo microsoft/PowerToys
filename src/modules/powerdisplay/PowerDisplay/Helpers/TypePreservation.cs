@@ -16,6 +16,8 @@ namespace PowerDisplay.Helpers
         // Core WinUI3 Controls used in XAML
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Window))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Application))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.UserControl))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.SystemBackdropElement))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.Grid))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.Border))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.ScrollViewer))]
@@ -71,6 +73,13 @@ namespace PowerDisplay.Helpers
 
         // ToolTip service used in buttons
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.UI.Xaml.Controls.ToolTipService))]
+
+        // DesktopFlyouts types used in XAML and host chrome
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DesktopFlyouts.DesktopFlyout))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DesktopFlyouts.DesktopFlyoutIsland))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DesktopFlyouts.DesktopFlyoutIslandsPanel))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(PowerDisplay.PowerDisplayFlyout))]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(PowerDisplay.PowerDisplayFlyoutContent))]
 
         public static void PreserveTypes()
         {

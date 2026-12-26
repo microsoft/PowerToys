@@ -19,6 +19,8 @@ namespace Microsoft.PowerDisplay.UITests;
 public sealed partial class PowerDisplayEndToEndTests : UITestBase
 {
     private const string ProcessName = "PowerToys.PowerDisplay";
+    private const string FlyoutWindowTitle = "DesktopFlyoutHostWindow";
+    private const string FlyoutWindowClassPrefix = "DesktopFlyoutHostClass.";
     private const string TerminateEvent = @"Local\PowerToysPowerDisplay-TerminateEvent-7b9c2e1f-8a5d-4c3e-9f6b-2a1d8c5e3b7a";
     private const string InitialSettings = """
         {
@@ -124,7 +126,7 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
     {
         await CaptureFailureArtifactsBeforeCleanupAsync();
         virtualMonitors?.Reset();
-        WindowControl.TryCloseByApp(ProcessName, window => window.Title == "Power Display");
+        DismissFlyoutIfVisible();
 
         if (Session is not null)
         {
@@ -340,7 +342,11 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
         Assert.IsTrue(result.Succeeded, $"Expected {(expected ? "one" : "no")} Power Display process, found {result.LastObservation}.");
     }
 
-    private static bool FlyoutVisible() => WindowsFinder.ListByApp(ProcessName).Any(window => window.Title == "Power Display");
+    private static bool IsFlyoutWindow(WindowsFinder.WindowInfo window) =>
+        string.Equals(window.Title, FlyoutWindowTitle, StringComparison.Ordinal) ||
+        window.ClassName.StartsWith(FlyoutWindowClassPrefix, StringComparison.Ordinal);
+
+    private static bool FlyoutVisible() => WindowsFinder.ListByApp(ProcessName).Any(IsFlyoutWindow);
 
     private static JsonElement[] ReadMonitors()
     {
@@ -565,7 +571,7 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
 
     private Session WaitForFlyout()
     {
-        var flyout = WindowsFinder.WaitForWindowByApp(ProcessName, window => window.Title == "Power Display", 10_000);
+        var flyout = WindowsFinder.WaitForWindowByApp(ProcessName, IsFlyoutWindow, 10_000);
         Assert.IsNotNull(flyout, "Power Display's flyout did not appear.");
         return flyout;
     }
@@ -577,8 +583,67 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
         Assert.IsTrue(
             WindowControl.WaitForForeground(new IntPtr(flyout.WindowHandle), 10_000),
             $"Cannot send Escape to the flyout. Foreground: {WindowControl.GetForegroundWindowInfo()}.");
+
+        // DesktopFlyout moves Win32 focus into its XAML island when its opening transition completes.
+        // Retry Escape if an immediate press landed before the opening animation finished.
+        var lastEscape = Stopwatch.StartNew();
         KeyboardHelper.SendKeys(Key.Esc);
-        Assert.IsTrue(WaitHelper.WaitForStable(FlyoutVisible, visible => !visible, 10_000, 2).Succeeded, "Escape did not hide the flyout.");
+        Assert.IsTrue(
+            WaitHelper.WaitForStable(
+                FlyoutVisible,
+                visible => !visible,
+                10_000,
+                2,
+                recover: _ =>
+                {
+                    if (lastEscape.ElapsedMilliseconds >= 500)
+                    {
+                        KeyboardHelper.SendKeys(Key.Esc);
+                        lastEscape.Restart();
+                    }
+                }).Succeeded,
+            "Escape did not hide the flyout.");
+    }
+
+    private static void DismissFlyoutIfVisible()
+    {
+        // Never send WM_CLOSE to DesktopFlyoutHostWindow: DesktopFlyouts' host WndProc lets
+        // DefWindowProc destroy the HWND, breaking subsequent shows in the reused process scope.
+        if (!FlyoutVisible())
+        {
+            return;
+        }
+
+        var flyout = WindowsFinder.ListByApp(ProcessName).FirstOrDefault(IsFlyoutWindow);
+        if (flyout is not null && WindowControl.TryBringToForeground(new IntPtr(flyout.Hwnd)))
+        {
+            var lastEscape = Stopwatch.StartNew();
+            KeyboardHelper.SendKeys(Key.Esc);
+            if (WaitHelper.WaitForStable(
+                FlyoutVisible,
+                visible => !visible,
+                3_000,
+                2,
+                recover: _ =>
+                {
+                    if (lastEscape.ElapsedMilliseconds >= 500)
+                    {
+                        KeyboardHelper.SendKeys(Key.Esc);
+                        lastEscape.Restart();
+                    }
+                }).Succeeded)
+            {
+                return;
+            }
+        }
+
+        // Fall back to shifting focus to Settings so DesktopFlyout light-dismisses cleanly.
+        var settingsWindows = WindowsFinder.ListByApp("PowerToys.Settings");
+        if (settingsWindows.Count > 0)
+        {
+            WindowControl.TryBringToForeground(new IntPtr(settingsWindows[0].Hwnd));
+            WaitHelper.WaitForStable(FlyoutVisible, visible => !visible, 5_000, 2);
+        }
     }
 
     private static bool ShouldRetryInventoryException(Exception exception) =>
