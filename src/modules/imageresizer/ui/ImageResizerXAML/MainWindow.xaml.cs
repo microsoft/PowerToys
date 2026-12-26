@@ -9,6 +9,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using ImageResizer.Helpers;
+using ImageResizer.Utilities;
 using ImageResizer.ViewModels;
 using ImageResizer.Views;
 using ManagedCommon;
@@ -294,10 +295,8 @@ namespace ImageResizer
             var picker = this.CreateOpenFilePicker();
             picker.ViewMode = PickerViewMode.Thumbnail;
             picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
-            string[] imageExtensions = [".bmp", ".dib", ".exif", ".gif", ".jfif", ".jpe",
-                ".jpeg", ".jpg", ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp"];
 
-            foreach (var ext in imageExtensions)
+            foreach (var ext in CodecHelper.GetSupportedInputExtensions())
             {
                 picker.FileTypeFilter.Add(ext);
             }

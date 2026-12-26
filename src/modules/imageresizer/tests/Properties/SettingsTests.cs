@@ -4,6 +4,8 @@
 // See the LICENSE file in the project root for more information.  Code forked from Brice Lambson's https://github.com/bricelam/ImageResizer/
 #pragma warning restore IDE0073
 
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -11,6 +13,8 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 using ImageResizer.Helpers;
 using ImageResizer.Models;
@@ -742,6 +746,374 @@ namespace ImageResizer.Properties
             Assert.AreEqual(0, settings.Sizes[0].Id, "First size should keep its original ID.");
             Assert.AreEqual(1, settings.Sizes[1].Id, "Second size should have been assigned a new unique ID.");
             Assert.AreEqual(0, settings.SelectedSizeIndex, "SelectedSizeIndex should still refer to the first size.");
+        }
+
+        [TestMethod]
+        public void AllSizesImplementsReadOnlyIList()
+        {
+            Assert.AreEqual(AiAvailabilityState.NotSupported, App.AiAvailabilityState);
+
+            var settings = new Settings
+            {
+                CustomSize = new CustomSize(),
+            };
+            settings.Sizes.Clear();
+            var small = new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel);
+            var large = new ResizeSize(1, "Large", ResizeFit.Fit, 1920, 1080, ResizeUnit.Pixel);
+            settings.Sizes.Add(small);
+            settings.Sizes.Add(large);
+
+            var list = settings.AllSizes as IList;
+            Assert.IsNotNull(list, "AllSizes must implement IList so WinUI 3 projects INotifyCollectionChanged to IObservableVector.");
+            Assert.IsTrue(list.IsReadOnly);
+            Assert.IsFalse(list.IsFixedSize);
+            Assert.IsFalse(list.IsSynchronized);
+            Assert.IsNotNull(list.SyncRoot);
+            Assert.AreEqual(3, list.Count);
+            Assert.AreSame(small, list[0]);
+            Assert.AreSame(large, list[1]);
+            Assert.AreSame(settings.CustomSize, list[2]);
+
+            Assert.AreEqual(0, list.IndexOf(small));
+            Assert.AreEqual(1, list.IndexOf(large));
+            Assert.AreEqual(2, list.IndexOf(settings.CustomSize));
+            Assert.AreEqual(-1, list.IndexOf(new ResizeSize()));
+            Assert.AreEqual(-1, list.IndexOf("not a size"));
+            Assert.AreEqual(-1, list.IndexOf(null));
+            Assert.IsTrue(list.Contains(small));
+            Assert.IsTrue(list.Contains(settings.CustomSize));
+            Assert.IsFalse(list.Contains(new ResizeSize()));
+            Assert.IsFalse(list.Contains("not a size"));
+
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _ = list[-1]);
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _ = list[list.Count]);
+
+            var destination = new object[4];
+            list.CopyTo(destination, 1);
+            Assert.IsNull(destination[0]);
+            Assert.AreSame(small, destination[1]);
+            Assert.AreSame(large, destination[2]);
+            Assert.AreSame(settings.CustomSize, destination[3]);
+
+            Assert.ThrowsExactly<ArgumentNullException>(() => list.CopyTo(null, 0));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => list.CopyTo(new object[3], -1));
+            Assert.ThrowsExactly<ArgumentException>(() => list.CopyTo(new object[2], 0));
+            Assert.ThrowsExactly<ArgumentException>(() => list.CopyTo(Array.CreateInstance(typeof(object), 3, 1), 0));
+
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Add(new ResizeSize()));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Clear());
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Insert(0, new ResizeSize()));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.Remove(small));
+            Assert.ThrowsExactly<NotSupportedException>(() => list.RemoveAt(0));
+            Assert.ThrowsExactly<NotSupportedException>(() => list[0] = new ResizeSize());
+        }
+
+        [TestMethod]
+        public void AllSizesIListReflectsHotReloadPresetChangesWithValidNotifications()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.Sizes.Add(new ResizeSize(1, "Medium", ResizeFit.Fit, 1280, 720, ResizeUnit.Pixel));
+            settings.Save();
+            settings.Reload();
+            settings.SelectedSizeIndex = 1;
+
+            var list = (IList)settings.AllSizes;
+            var ncc = (INotifyCollectionChanged)settings.AllSizes;
+            var actions = new List<NotifyCollectionChangedAction>();
+            ncc.CollectionChanged += (_, e) =>
+            {
+                actions.Add(e.Action);
+                if (e.Action == NotifyCollectionChangedAction.Add)
+                {
+                    Assert.IsTrue(e.NewStartingIndex >= 0 && e.NewStartingIndex < list.Count);
+                    Assert.AreSame(e.NewItems[0], list[e.NewStartingIndex]);
+                }
+                else if (e.Action == NotifyCollectionChangedAction.Remove)
+                {
+                    Assert.IsTrue(e.OldStartingIndex >= 0 && e.OldStartingIndex <= list.Count);
+                }
+                else if (e.Action == NotifyCollectionChangedAction.Replace)
+                {
+                    Assert.IsTrue(e.NewStartingIndex >= 0 && e.NewStartingIndex < list.Count);
+                    Assert.AreSame(e.NewItems[0], list[e.NewStartingIndex]);
+                }
+            };
+
+            // Simulate Settings UI removing "Small", renaming "Medium", and adding "Ultra".
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.Sizes.RemoveAt(0);
+            wrapper.Properties.Sizes[0].Name = "Medium-Renamed";
+            wrapper.Properties.Sizes.Add(new ResizeSize(2, "Ultra", ResizeFit.Fit, 3840, 2160, ResizeUnit.Pixel));
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Reload();
+
+            CollectionAssert.Contains(actions, NotifyCollectionChangedAction.Reset);
+            CollectionAssert.Contains(actions, NotifyCollectionChangedAction.Add);
+            Assert.AreEqual(3, list.Count);
+            Assert.AreEqual("Medium-Renamed", ((ResizeSize)list[0]).Name);
+            Assert.AreEqual("Ultra", ((ResizeSize)list[1]).Name);
+            Assert.AreSame(settings.CustomSize, list[2]);
+            Assert.AreEqual(0, settings.SelectedSizeIndex);
+            Assert.AreEqual("Medium-Renamed", settings.SelectedSize.Name);
+        }
+
+        [TestMethod]
+        public void ReloadPreservesUnsavedDialogOptionsWhenSettingsChangeExternally()
+        {
+            var settings = new Settings
+            {
+                RemoveMetadata = true,
+                ShrinkOnly = false,
+                Replace = false,
+                IgnoreOrientation = true,
+                PngInterlaceOption = PngInterlaceOption.Default,
+                JpegQualityLevel = 90,
+            };
+            settings.Save();
+            settings.Reload(); // Initial load transitions _isFirstLoad -> false.
+
+            // Simulate the user editing options in the open resize dialog without clicking Resize yet.
+            settings.RemoveMetadata = false;
+            settings.Replace = true;
+            settings.CustomSize.Width = 777;
+            settings.AiSize.Scale = 4;
+
+            // Simulate PowerToys Settings saving an unrelated change (disk still has RemoveMetadata=true).
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+            wrapper.Properties.JpegQualityLevel = 75;
+            wrapper.Properties.ShrinkOnly = true; // Unedited in dialog -> should reload from disk.
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Reload();
+
+            Assert.AreEqual(PngInterlaceOption.On, settings.PngInterlaceOption);
+            Assert.AreEqual(75, settings.JpegQualityLevel);
+            Assert.IsTrue(settings.ShrinkOnly, "Unedited dialog options should still accept external disk updates.");
+            Assert.IsFalse(settings.RemoveMetadata, "Unsaved RemoveMetadata edit in the open dialog must survive reload.");
+            Assert.IsTrue(settings.Replace, "Unsaved Replace edit in the open dialog must survive reload.");
+            Assert.AreEqual(777, settings.CustomSize.Width, "Unsaved CustomSize edit in the open dialog must survive reload.");
+            Assert.AreEqual(4, settings.AiSize.Scale, "Unsaved AiSize edit in the open dialog must survive reload.");
+
+            // Saving clears dirty flags so later external changes reload normally.
+            settings.Save();
+            var savedJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var savedWrapper = JsonSerializer.Deserialize<SettingsWrapper>(savedJson);
+            savedWrapper.Properties.RemoveMetadata = true;
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(savedWrapper, _serializerOptions));
+
+            settings.Reload();
+            Assert.IsTrue(settings.RemoveMetadata);
+        }
+
+        [TestMethod]
+        public void SaveUpdatesOnlyDialogOwnedFieldsAndPreservesLatestSettingsOwnedFields()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.Sizes.Add(new ResizeSize(1, "Keep Me", ResizeFit.Fit, 1280, 720, ResizeUnit.Pixel));
+            settings.RemoveMetadata = true;
+            settings.PngInterlaceOption = PngInterlaceOption.Default;
+            settings.JpegQualityLevel = 90;
+            settings.Save();
+            settings.Reload();
+
+            settings.SelectedSizeIndex = 1; // Select "Keep Me" (Id 1).
+            settings.RemoveMetadata = false;
+
+            // Simulate PowerToys Settings saving unrelated changes right before the dialog saves.
+            var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+            wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+            wrapper.Properties.JpegQualityLevel = 72;
+            wrapper.Properties.FileName = "%1_custom";
+            wrapper.Properties.Sizes.RemoveAt(0); // Shifts "Keep Me" (Id 1) to index 0.
+            System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+
+            settings.Save();
+
+            var mergedJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var merged = JsonSerializer.Deserialize<SettingsWrapper>(mergedJson).Properties;
+            Assert.IsFalse(merged.RemoveMetadata, "Dialog's RemoveMetadata choice should be persisted.");
+            Assert.AreEqual(0, merged.SelectedSizeIndex, "SelectedSizeIndex should track 'Keep Me' at its updated disk index.");
+            Assert.AreEqual(PngInterlaceOption.On, merged.PngInterlaceOption, "Settings-owned PngInterlaceOption must be preserved.");
+            Assert.AreEqual(72, merged.JpegQualityLevel, "Settings-owned JpegQualityLevel must be preserved.");
+            Assert.AreEqual("%1_custom", merged.FileName, "Settings-owned FileName must be preserved.");
+            Assert.AreEqual(1, merged.Sizes.Count, "Settings-owned Sizes must be preserved.");
+            Assert.AreEqual("Keep Me", merged.Sizes[0].Name);
+        }
+
+        [TestMethod]
+        public async Task SaveWaitsForSharedSettingsFileMutexAndMergesWithoutLostUpdates()
+        {
+            var settings = new Settings
+            {
+                RemoveMetadata = true,
+                PngInterlaceOption = PngInterlaceOption.Default,
+            };
+            settings.Save();
+            settings.Reload();
+            settings.RemoveMetadata = false;
+
+            using var lockAcquired = new ManualResetEventSlim(false);
+            using var releaseLock = new ManualResetEventSlim(false);
+
+            var settingsUiTask = Task.Run(() =>
+            {
+                SettingsFileMutex.ExecuteLocked(Settings.SettingsPath, () =>
+                {
+                    lockAcquired.Set();
+                    Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+
+                    var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+                    var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+                    wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+                    System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+                });
+            });
+
+            Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+
+            var dialogSaveTask = Task.Run(() => settings.Save());
+
+            // Give dialogSaveTask a moment to block on the shared mutex.
+            await Task.Delay(100);
+            Assert.IsFalse(dialogSaveTask.IsCompleted, "Settings.Save should wait for the shared SettingsFileMutex.");
+
+            releaseLock.Set();
+            await Task.WhenAll(settingsUiTask, dialogSaveTask);
+
+            var finalJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var finalProps = JsonSerializer.Deserialize<SettingsWrapper>(finalJson).Properties;
+            Assert.AreEqual(PngInterlaceOption.On, finalProps.PngInterlaceOption);
+            Assert.IsFalse(finalProps.RemoveMetadata);
+        }
+
+        [TestMethod]
+        public void SaveFallsBackToCurrentDialogSettingsWhenDiskPresetListIsNull()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Valid Preset", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.SelectedSizeIndex = 0;
+            settings.Save();
+            settings.Reload();
+
+            settings.RemoveMetadata = true;
+
+            // Simulate a corrupt/incomplete settings.json with null preset list on disk.
+            const string nullSizesJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_sizes": { "value": null },
+                    "imageresizer_removeMetadata": { "value": false }
+                  }
+                }
+                """;
+            System.IO.File.WriteAllText(Settings.SettingsPath, nullSizesJson);
+
+            // Save must not throw NullReferenceException before resizing starts.
+            settings.Save();
+
+            var savedJson = System.IO.File.ReadAllText(Settings.SettingsPath);
+            var saved = JsonSerializer.Deserialize<SettingsWrapper>(savedJson).Properties;
+            Assert.IsNotNull(saved.Sizes);
+            Assert.AreEqual(1, saved.Sizes.Count);
+            Assert.AreEqual("Valid Preset", saved.Sizes[0].Name);
+            Assert.IsTrue(saved.RemoveMetadata);
+        }
+
+        [TestMethod]
+        public void ReloadKeepsExistingPresetListWhenDiskPresetListIsNull()
+        {
+            var settings = new Settings();
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Existing Preset", ResizeFit.Fit, 640, 480, ResizeUnit.Pixel));
+            settings.SelectedSizeIndex = 0;
+            settings.Save();
+            settings.Reload();
+
+            const string nullSizesJson = """
+                {
+                  "name": "Image Resizer",
+                  "version": "1",
+                  "properties": {
+                    "imageresizer_sizes": { "value": null },
+                    "imageresizer_pngInterlaceOption": { "value": 1 }
+                  }
+                }
+                """;
+            System.IO.File.WriteAllText(Settings.SettingsPath, nullSizesJson);
+
+            settings.Reload();
+
+            Assert.AreEqual(PngInterlaceOption.On, settings.PngInterlaceOption);
+            Assert.AreEqual(1, settings.Sizes.Count);
+            Assert.AreEqual("Existing Preset", settings.Sizes[0].Name);
+            Assert.AreEqual(0, settings.SelectedSizeIndex);
+        }
+
+        [TestMethod]
+        public async Task SaveDoesNotOverwriteDiskWhenSharedSettingsFileMutexTimesOut()
+        {
+            var settings = new Settings
+            {
+                RemoveMetadata = true,
+                PngInterlaceOption = PngInterlaceOption.Default,
+            };
+            settings.Save();
+            settings.Reload();
+            settings.RemoveMetadata = false;
+
+            using var lockAcquired = new ManualResetEventSlim(false);
+            using var releaseLock = new ManualResetEventSlim(false);
+
+            var holder = Task.Run(() =>
+            {
+                SettingsFileMutex.ExecuteLocked(Settings.SettingsPath, () =>
+                {
+                    lockAcquired.Set();
+                    Assert.IsTrue(releaseLock.Wait(TimeSpan.FromSeconds(5)));
+
+                    var json = System.IO.File.ReadAllText(Settings.SettingsPath);
+                    var wrapper = JsonSerializer.Deserialize<SettingsWrapper>(json);
+                    wrapper.Properties.PngInterlaceOption = PngInterlaceOption.On;
+                    System.IO.File.WriteAllText(Settings.SettingsPath, JsonSerializer.Serialize(wrapper, _serializerOptions));
+                });
+            });
+
+            Assert.IsTrue(lockAcquired.Wait(TimeSpan.FromSeconds(5)));
+            var originalTimeout = Settings.SettingsLockTimeout;
+            try
+            {
+                Settings.SettingsLockTimeout = TimeSpan.FromMilliseconds(50);
+
+                // Timed-out Save must skip writing rather than racing unlocked against holder.
+                settings.Save();
+            }
+            finally
+            {
+                Settings.SettingsLockTimeout = originalTimeout;
+                releaseLock.Set();
+                await holder;
+            }
+
+            // Disk keeps holder's write untouched, and dialog's unsaved RemoveMetadata edit remains dirty across reload.
+            var diskProps = JsonSerializer.Deserialize<SettingsWrapper>(System.IO.File.ReadAllText(Settings.SettingsPath)).Properties;
+            Assert.AreEqual(PngInterlaceOption.On, diskProps.PngInterlaceOption);
+            Assert.IsTrue(diskProps.RemoveMetadata);
+
+            settings.Reload();
+            Assert.AreEqual(PngInterlaceOption.On, settings.PngInterlaceOption);
+            Assert.IsFalse(settings.RemoveMetadata, "Unsaved RemoveMetadata edit should remain preserved after a skipped save.");
         }
 
         [TestCleanup]

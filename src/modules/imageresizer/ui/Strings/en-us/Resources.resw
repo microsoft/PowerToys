@@ -239,6 +239,12 @@
   <data name="Results_MainInstruction.Text" xml:space="preserve">
     <value>Can't resize the following pictures</value>
   </data>
+  <data name="Results_SavedAsCopiesInstruction.Text" xml:space="preserve">
+    <value>Saved as copies instead of overwriting</value>
+  </data>
+  <data name="Results_SavedAsCopyDetail" xml:space="preserve">
+    <value>Saved as '{0}' because this file format cannot be overwritten in place.</value>
+  </data>
   <data name="Results_Close.Text" xml:space="preserve">
     <value>Close</value>
   </data>
@@ -340,6 +346,9 @@
   </data>
   <data name="CLI_ErrorProcessingFallback" xml:space="preserve">
     <value>Image processing failed with {0} (HRESULT 0x{1:X8}).</value>
+  </data>
+  <data name="CLI_ErrorReplaceFormatChange" xml:space="preserve">
+    <value>Cannot replace original file in place because resizing requires encoding '{0}' as '{1}'.</value>
   </data>
   <data name="CLI_WarningShrinkOnlyPercent" xml:space="preserve">
     <value>Warning: Shrink-only is ignored for percentage-based sizes.</value>
