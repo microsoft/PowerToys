@@ -137,6 +137,23 @@ public sealed class LightSwitchTests : UITestBase
         Assert.AreNotEqual(afterDark.Start, afterLight.Start, "Changing the light TimePicker must move the timeline start.");
         Assert.AreEqual(afterDark.End, afterLight.End, "Changing light time must not move the dark boundary.");
         page.WaitForScheduledTheme();
+        page.WaitForSetting("fixedLightTime", lightAfter);
+        page.WaitForSetting("fixedDarkTime", darkAfter);
+
+        // Switch through the Light Switch CLI so the native service itself replaces
+        // lightTime/darkTime with its solar cache before Settings reloads and switches back.
+        var solar = page.EnableSolarModeViaCliAndWaitForServiceCache(lightAfter, darkAfter);
+        Assert.IsTrue(
+            solar.Start != lightAfter || solar.End != darkAfter,
+            $"Sunset to sunrise must display service-cached solar times distinct from the edited fixed times ({lightAfter}/{darkAfter}), observed {solar.Start}/{solar.End}.");
+
+        page.SelectMode("FixedHours", "ManualCBItem_LightSwitch", "Fixed hours");
+        page.WaitForSetting("lightTime", lightAfter);
+        page.WaitForSetting("darkTime", darkAfter);
+        var restored = page.WaitForTimeline(lightAfter, darkAfter);
+        Assert.AreEqual(afterLight.Start, restored.Start, "Returning from Sunset to sunrise must restore the edited light time.");
+        Assert.AreEqual(afterLight.End, restored.End, "Returning from Sunset to sunrise must restore the edited dark time.");
+        page.WaitForScheduledTheme();
     }
 
     [TestMethod]
