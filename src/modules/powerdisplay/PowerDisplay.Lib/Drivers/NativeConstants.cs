@@ -91,6 +91,17 @@ namespace PowerDisplay.Common.Drivers
         public const uint DisplayconfigDeviceInfoGetTargetName = 2;
 
         /// <summary>
+        /// EnumDisplayDevices flag: return the device interface path (GUID_DEVINTERFACE_MONITOR)
+        /// in DISPLAY_DEVICE.DeviceID so monitor entries can be joined to QueryDisplayConfig targets.
+        /// </summary>
+        public const uint EddGetDeviceInterfaceName = 0x00000001;
+
+        /// <summary>
+        /// DISPLAY_DEVICE.StateFlags bit indicating an active monitor attached to a GDI source.
+        /// </summary>
+        public const uint DisplayDeviceActive = 0x00000001;
+
+        /// <summary>
         /// Retrieve the current settings for the display device.
         /// </summary>
         public const int EnumCurrentSettings = -1;

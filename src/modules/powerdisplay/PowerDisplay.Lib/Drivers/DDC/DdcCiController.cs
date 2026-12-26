@@ -39,6 +39,8 @@ namespace PowerDisplay.Common.Drivers.DDC
         private readonly VcpFeatureProbeService _probeService;
         private readonly ContinuousVcpInitializer _continuousInitializer;
         private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+        private readonly Func<IntPtr, string?> _capabilitiesReader;
+        private readonly Action<IntPtr> _destroyPhysicalMonitor;
 
         private bool _disposed;
 
@@ -66,14 +68,25 @@ namespace PowerDisplay.Common.Drivers.DDC
         /// Pacing delay for the capabilities retry loop and the VCP probe. Injected so tests can
         /// drive the discovery pipeline without waiting out the real inter-transaction intervals.
         /// </param>
+        /// <param name="capabilitiesReader">
+        /// Raw MCCS capabilities reader; defaults to <see cref="DdcCiNative.TryGetCapabilitiesString"/>.
+        /// Injected in tests to simulate duplicated-monitor capabilities responses without I2C calls.
+        /// </param>
+        /// <param name="destroyPhysicalMonitor">
+        /// Handle cleanup callback; defaults to Win32 <c>DestroyPhysicalMonitor</c>.
+        /// </param>
         internal DdcCiController(
             IKnownGoodVcpStore knownGoodStore,
             IVcpFeatureReader reader,
-            Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+            Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+            Func<IntPtr, string?>? capabilitiesReader = null,
+            Action<IntPtr>? destroyPhysicalMonitor = null)
         {
             _knownGoodStore = knownGoodStore;
             _vcpReader = reader;
             _delayAsync = delayAsync ?? Task.Delay;
+            _capabilitiesReader = capabilitiesReader ?? DdcCiNative.TryGetCapabilitiesString;
+            _destroyPhysicalMonitor = destroyPhysicalMonitor ?? (handle => DestroyPhysicalMonitor(handle));
             _probeService = new VcpFeatureProbeService(_vcpReader, _delayAsync);
             _continuousInitializer = new ContinuousVcpInitializer(_vcpReader, _knownGoodStore);
             _discoveryHelper = new MonitorDiscoveryHelper();
@@ -188,16 +201,36 @@ namespace PowerDisplay.Common.Drivers.DDC
         /// <param name="targets">Displays MonitorManager did not claim via WMI (not exposed by WmiMonitorBrightness).</param>
         /// <param name="cancellationToken">Cancellation token.</param>
         /// <returns>List of DDC/CI-managed external monitors.</returns>
-        public async Task<IEnumerable<Monitor>> DiscoverMonitorsAsync(
+        public Task<IEnumerable<Monitor>> DiscoverMonitorsAsync(
             IReadOnlyList<MonitorDisplayInfo> targets,
+            CancellationToken cancellationToken = default)
+        {
+            var descriptors = targets
+                .Select(t => new DdcTargetDescriptor(t, DdcTargetDisposition.Eligible))
+                .ToList();
+
+            // Direct callers via IBasicMonitorController pass pre-filtered external targets without
+            // WMI/blacklisted siblings, so mark topologyComplete=false to keep elimination guards safe.
+            return DiscoverMonitorsAsync(descriptors, topologyComplete: false, cancellationToken);
+        }
+
+        /// <summary>
+        /// Full-topology discovery entry point used by <see cref="MonitorManager"/>. Receiving all
+        /// active targets per GDI source (including WMI-claimed and blacklisted entries) preserves
+        /// exact target cardinality on duplicated displays so physical handles are matched safely.
+        /// </summary>
+        internal async Task<IEnumerable<Monitor>> DiscoverMonitorsAsync(
+            IReadOnlyList<DdcTargetDescriptor> targets,
+            bool topologyComplete,
             CancellationToken cancellationToken = default)
         {
             var stopwatch = Stopwatch.StartNew();
 
             var handles = EnumerateMonitorHandles();
             var targetsByGdi = BuildGdiLookup(targets);
+            var eligibleCount = targets.Count(t => t.Disposition == DdcTargetDisposition.Eligible);
             Logger.LogInfo(
-                $"DDC: Discovery start — {handles.Count} candidate handles, {targets.Count} external targets");
+                $"DDC: Discovery start — {handles.Count} candidate handles, {eligibleCount} external targets ({targets.Count} total)");
 
             if (handles.Count == 0)
             {
@@ -229,7 +262,7 @@ namespace PowerDisplay.Common.Drivers.DDC
             try
             {
                 var pipelines = handles
-                    .Select(h => DiscoverFromHandleAsync(h, targetsByGdi, cancellationToken))
+                    .Select(h => DiscoverFromHandleAsync(h, targetsByGdi, topologyComplete, cancellationToken))
                     .ToList();
                 results = await Task.WhenAll(pipelines);
             }
@@ -275,15 +308,15 @@ namespace PowerDisplay.Common.Drivers.DDC
         }
 
         /// <summary>
-        /// Group external targets by GDI device name (case-insensitive) into a lookup keyed by name.
+        /// Group active targets by GDI device name (case-insensitive) into a lookup keyed by name.
         /// Mirror mode can have multiple targets share one GDI source — hence the value is a List.
         /// </summary>
-        private static Dictionary<string, List<MonitorDisplayInfo>> BuildGdiLookup(
-            IReadOnlyList<MonitorDisplayInfo> externalTargets)
+        private static Dictionary<string, List<DdcTargetDescriptor>> BuildGdiLookup(
+            IReadOnlyList<DdcTargetDescriptor> targets)
         {
-            return externalTargets
-                .Where(t => !string.IsNullOrEmpty(t.GdiDeviceName))
-                .GroupBy(t => t.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
+            return targets
+                .Where(t => !string.IsNullOrEmpty(t.DisplayInfo.GdiDeviceName))
+                .GroupBy(t => t.DisplayInfo.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         }
 
@@ -393,7 +426,7 @@ namespace PowerDisplay.Common.Drivers.DDC
         /// one more — and a discovery runs on every display-topology change, so a docking-station
         /// user accumulates them for the process lifetime.
         /// </remarks>
-        private static void ReleaseAbandonedPhysical(PHYSICAL_MONITOR physical)
+        private void ReleaseAbandonedPhysical(PHYSICAL_MONITOR physical)
         {
             if (physical.HPhysicalMonitor == IntPtr.Zero)
             {
@@ -402,13 +435,44 @@ namespace PowerDisplay.Common.Drivers.DDC
 
             try
             {
-                DestroyPhysicalMonitor(physical.HPhysicalMonitor);
+                _destroyPhysicalMonitor(physical.HPhysicalMonitor);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 Logger.LogWarning(
                     $"DDC: failed to destroy abandoned physical monitor handle 0x{physical.HPhysicalMonitor:X}: {ex.Message}");
             }
+        }
+
+        private void ReleaseAllPhysicals(PHYSICAL_MONITOR[]? physicals)
+        {
+            if (physicals == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < physicals.Length; i++)
+            {
+                ReleaseAbandonedPhysical(physicals[i]);
+            }
+        }
+
+        /// <summary>
+        /// Identity-free result of probing a single physical-monitor handle over DDC/CI.
+        /// Kept separate from <see cref="VcpDiscoveryEvidence"/> so duplicated-display matching can
+        /// inspect the MCCS <c>model(...)</c> field before reading or writing <see cref="_knownGoodStore"/>
+        /// under a resolved <see cref="Monitor.Id"/>.
+        /// </summary>
+        private sealed class RawCapabilityProbeResult
+        {
+            public string CapabilitiesRaw { get; init; } = string.Empty;
+
+            public string? CapabilitiesModel { get; init; }
+
+            public VcpCapabilities? ParsedCapabilities { get; init; }
+
+            public IReadOnlyDictionary<byte, VcpProbeObservation> LiveObservations { get; init; } =
+                new Dictionary<byte, VcpProbeObservation>();
         }
 
         /// <summary>
@@ -423,14 +487,28 @@ namespace PowerDisplay.Common.Drivers.DDC
             string monitorId,
             CancellationToken cancellationToken)
         {
-            const int maxAttempts = 3;
-            const int retryDelayMs = 1000;
-
             // Snapshot the mode once. The property is settable from the UI thread whenever settings
             // are reloaded, and this method awaits several times, so reading it at each decision
             // point could let one monitor's evidence be gathered under one mode and reconciled under
             // the other.
             var maxCompatibility = MaxCompatibilityMode;
+            var rawProbe = await ProbeCapabilitiesRawAsync(hPhysicalMonitor, maxCompatibility, cancellationToken);
+            return ReconcileAndPersistEvidence(hPhysicalMonitor, monitorId, rawProbe, maxCompatibility);
+        }
+
+        /// <summary>
+        /// Performs the identity-free hardware probe for a physical monitor handle: capabilities
+        /// string fetch with retry, MCCS parsing, and (when <paramref name="maxCompatibility"/> is
+        /// enabled and capabilities are unusable) direct VCP probing. Does not read or write
+        /// <see cref="_knownGoodStore"/>.
+        /// </summary>
+        private async Task<RawCapabilityProbeResult> ProbeCapabilitiesRawAsync(
+            IntPtr hPhysicalMonitor,
+            bool maxCompatibility,
+            CancellationToken cancellationToken)
+        {
+            const int maxAttempts = 3;
+            const int retryDelayMs = 1000;
 
             string? capsString = null;
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
@@ -440,7 +518,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                 // The Win32 cap-string fetch is synchronous (~4 s I²C). Dispatch to the
                 // threadpool so the calling pipeline can interleave with siblings.
                 capsString = await Task.Run(
-                    () => DdcCiNative.TryGetCapabilitiesString(hPhysicalMonitor),
+                    () => _capabilitiesReader(hPhysicalMonitor),
                     cancellationToken);
 
                 if (!string.IsNullOrEmpty(capsString))
@@ -458,9 +536,15 @@ namespace PowerDisplay.Common.Drivers.DDC
             }
 
             VcpCapabilities? caps = null;
+            string? parsedModel = null;
             if (!string.IsNullOrEmpty(capsString))
             {
                 var parseResult = MccsCapabilitiesParser.Parse(capsString);
+                if (!string.IsNullOrWhiteSpace(parseResult.Capabilities.Model))
+                {
+                    parsedModel = parseResult.Capabilities.Model.Trim();
+                }
+
                 if (parseResult.Capabilities.SupportedVcpCodes.Count > 0)
                 {
                     caps = parseResult.Capabilities;
@@ -489,13 +573,33 @@ namespace PowerDisplay.Common.Drivers.DDC
                 live = await _probeService.ProbeAsync(hPhysicalMonitor, cancellationToken);
             }
 
+            return new RawCapabilityProbeResult
+            {
+                CapabilitiesRaw = capsString ?? string.Empty,
+                CapabilitiesModel = parsedModel,
+                ParsedCapabilities = caps,
+                LiveObservations = live,
+            };
+        }
+
+        /// <summary>
+        /// Reconciles raw hardware probe observations with the known-good cache for a resolved
+        /// <paramref name="monitorId"/> and persists any live successful readings under that ID.
+        /// </summary>
+        private VcpDiscoveryEvidence ReconcileAndPersistEvidence(
+            IntPtr hPhysicalMonitor,
+            string monitorId,
+            RawCapabilityProbeResult rawProbe,
+            bool maxCompatibility)
+        {
+            var live = rawProbe.LiveObservations;
             var cached = maxCompatibility
                 ? _knownGoodStore.GetKnownGoodFeatures(monitorId)
                 : new Dictionary<byte, KnownGoodVcpFeature>();
 
             var evidence = VcpDiscoveryEvidence.Reconcile(
-                capsString ?? string.Empty,
-                caps,
+                rawProbe.CapabilitiesRaw,
+                rawProbe.ParsedCapabilities,
                 live,
                 cached);
 
@@ -639,25 +743,25 @@ namespace PowerDisplay.Common.Drivers.DDC
         }
 
         /// <summary>
-        /// Get physical monitors with retry logic to handle Windows API occasionally returning NULL handles.
-        /// NULL handles are automatically filtered out by GetPhysicalMonitors; retry if any were filtered.
+        /// Get raw physical monitors (preserving NULL slot positions) with retry logic to handle
+        /// Windows API occasionally returning NULL handles. Any non-NULL handles from a discarded
+        /// retry attempt are destroyed before retrying so handles never leak.
         /// </summary>
         /// <param name="hMonitor">Handle to the monitor</param>
         /// <param name="cancellationToken">Cancellation token</param>
-        /// <returns>Array of valid physical monitors, or null if failed after retries</returns>
-        private async Task<PHYSICAL_MONITOR[]?> GetPhysicalMonitorsWithRetryAsync(
+        /// <returns>Raw array of physical monitors with at least one valid handle, or null if failed after retries</returns>
+        private async Task<PHYSICAL_MONITOR[]?> GetRawPhysicalMonitorsWithRetryAsync(
             IntPtr hMonitor,
             CancellationToken cancellationToken)
         {
             const int maxRetries = 3;
             const int retryDelayMs = 200;
-            PHYSICAL_MONITOR[]? lastResult = null;
 
             for (int attempt = 0; attempt < maxRetries; attempt++)
             {
                 if (attempt > 0)
                 {
-                    await Task.Delay(retryDelayMs, cancellationToken);
+                    await _delayAsync(TimeSpan.FromMilliseconds(retryDelayMs), cancellationToken);
                 }
 
                 // Sync Win32 call wrapped on the threadpool so concurrent callers
@@ -666,7 +770,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                 var (monitors, hasNullHandles) = await Task.Run(
                     () =>
                     {
-                        var m = _discoveryHelper.GetPhysicalMonitors(hMonitor, out bool nulls);
+                        var m = _discoveryHelper.GetRawPhysicalMonitors(hMonitor, out bool nulls);
                         return (m, nulls);
                     },
                     cancellationToken);
@@ -676,46 +780,46 @@ namespace PowerDisplay.Common.Drivers.DDC
                     return monitors;
                 }
 
-                lastResult = monitors;
-
                 if (monitors != null && hasNullHandles && attempt < maxRetries - 1)
                 {
                     Logger.LogWarning($"DDC: Some monitors had NULL handles on attempt {attempt + 1}, will retry");
+                    ReleaseAllPhysicals(monitors);
                     continue;
                 }
 
                 if (monitors == null && attempt < maxRetries - 1)
                 {
-                    Logger.LogWarning($"DDC: GetPhysicalMonitors returned null on attempt {attempt + 1}, will retry");
+                    Logger.LogWarning($"DDC: GetRawPhysicalMonitors returned null on attempt {attempt + 1}, will retry");
                     continue;
                 }
 
                 if (monitors != null && hasNullHandles)
                 {
-                    Logger.LogWarning($"DDC: NULL handles still present after {maxRetries} attempts, using filtered result");
+                    Logger.LogWarning($"DDC: NULL handles still present after {maxRetries} attempts, preserving raw slot positions");
                 }
 
                 return monitors;
             }
 
-            return lastResult;
+            return null;
         }
 
         /// <summary>
-        /// Full per-hMonitor pipeline: GDI-name filter, get physical handles, and for each
-        /// matching physical run <see cref="BuildMonitorFromPhysical"/> on the threadpool.
-        /// Physical monitors that share an hMonitor (mirror mode) process sequentially —
-        /// they share the GDI source and I2C arbitration. Parallelism across hMonitors is
-        /// the caller's job (see <see cref="DiscoverMonitorsAsync"/>'s Task.WhenAll).
+        /// Full per-hMonitor pipeline: GDI-name filter, get physical handles, match handles to
+        /// targets (single-target fast path or two-phase duplicated-display matcher), and build
+        /// Monitor instances. Physical monitors sharing an hMonitor (mirror mode) process
+        /// sequentially — they share the GDI source and I2C arbitration. Parallelism across
+        /// hMonitors is the caller's job (see <see cref="DiscoverMonitorsAsync(IReadOnlyList{DdcTargetDescriptor}, bool, CancellationToken)"/>).
         /// </summary>
         /// <remarks>
         /// Catches all exceptions except <see cref="OperationCanceledException"/> and
         /// <see cref="OutOfMemoryException"/> — those propagate to Task.WhenAll and the
-        /// surrounding MonitorManager.SafeDiscoverAsync wrapper.
+        /// surrounding MonitorManager.SafeDiscoverDdcAsync wrapper.
         /// </remarks>
         private async Task<IReadOnlyList<Monitor>> DiscoverFromHandleAsync(
             IntPtr hMonitor,
-            IReadOnlyDictionary<string, List<MonitorDisplayInfo>> targetsByGdi,
+            IReadOnlyDictionary<string, List<DdcTargetDescriptor>> targetsByGdi,
+            bool topologyComplete,
             CancellationToken cancellationToken)
         {
             try
@@ -729,125 +833,45 @@ namespace PowerDisplay.Common.Drivers.DDC
                     return Array.Empty<Monitor>();
                 }
 
-                if (!targetsByGdi.TryGetValue(gdiName, out var matchingInfos))
+                if (!targetsByGdi.TryGetValue(gdiName, out var sourceTargets) ||
+                    !sourceTargets.Any(t => t.Disposition == DdcTargetDisposition.Eligible))
                 {
-                    // GDI name not in the DDC target list — either a panel already claimed by
-                    // WMI or a target QueryDisplayConfig didn't enumerate. Skip BEFORE the
-                    // expensive GetPhysicalMonitorsFromHMONITOR call.
-                    Logger.LogDebug($"DDC skipping {gdiName}: not in external targets list");
+                    // Either QueryDisplayConfig did not enumerate this source or every target on
+                    // it is WMI-claimed / blacklisted. Skip BEFORE GetPhysicalMonitorsFromHMONITOR.
+                    Logger.LogDebug($"DDC skipping {gdiName}: no eligible external targets on this source");
                     return Array.Empty<Monitor>();
                 }
 
-                var physicals = await GetPhysicalMonitorsWithRetryAsync(hMonitor, cancellationToken);
-                if (physicals == null || physicals.Length == 0)
+                var rawPhysicals = await GetRawPhysicalMonitorsWithRetryAsync(hMonitor, cancellationToken);
+                if (rawPhysicals == null || rawPhysicals.Length == 0)
                 {
                     Logger.LogWarning($"DDC: Failed to get physical monitors for {gdiName} after retries");
                     return Array.Empty<Monitor>();
                 }
 
-                var monitors = new List<Monitor>();
-                for (int i = 0; i < physicals.Length; i++)
+                IReadOnlyList<GdiDisplayDeviceInfo> gdiDevices = Array.Empty<GdiDisplayDeviceInfo>();
+                if (sourceTargets.Count > 1 || rawPhysicals.Length > 1)
                 {
-                    if (i >= matchingInfos.Count)
+                    try
                     {
-                        Logger.LogWarning(
-                            $"DDC: Physical monitor index {i} exceeds available QueryDisplayConfig entries " +
-                            $"({matchingInfos.Count}) for {gdiName}");
-
-                        for (int unmatched = i; unmatched < physicals.Length; unmatched++)
-                        {
-                            ReleaseAbandonedPhysical(physicals[unmatched]);
-                        }
-
-                        break;
+                        gdiDevices = await Task.Run(
+                            () => DisplayConfigInventory.GetActiveDisplayDevicesForSource(gdiName),
+                            cancellationToken);
                     }
-
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var physical = physicals[i];
-                    var info = matchingInfos[i];
-                    var monitorId = DeriveMonitorId(info);
-
-                    // No DevicePath means no stable Id, and every later stage needs one: settings
-                    // persisted under an unstable key would not survive the next reboot, and the
-                    // known-good store rejects an empty key outright. Deciding it here — before any
-                    // I2C traffic — is what keeps that rejection from surfacing as an exception
-                    // mid-pipeline, which the catch below would turn into "drop this hMonitor's
-                    // remaining physicals and leak their handles".
-                    if (string.IsNullOrEmpty(monitorId))
+                    catch
                     {
-                        Logger.LogWarning(
-                            $"DDC: Skipping monitor #{info.MonitorNumber} (name='{info.FriendlyName}') — " +
-                            $"DevicePath unavailable, cannot derive a stable Id");
-                        ReleaseAbandonedPhysical(physical);
-                        continue;
-                    }
-
-#if DEBUG
-                    if (Environment.GetEnvironmentVariable("POWERDISPLAY_SIMULATE_CRASH") == "1")
-                    {
-                        // Debug-only: simulate a hard process kill to test the crash recovery
-                        // pipeline without invoking the kernel BSOD path. FailFast does not run
-                        // finally blocks, so the discovery.lock written by CrashDetectionScope
-                        // survives — just like a real BSOD.
-                        Logger.LogWarning("DEBUG: POWERDISPLAY_SIMULATE_CRASH=1 — invoking FailFast");
-                        Environment.FailFast("Simulated crash for quarantine testing");
-                    }
-#endif
-
-                    // Log identity of the monitor we are about to touch via DDC/CI BEFORE the
-                    // first syscall. If the call triggers a kernel stack-cookie overrun inside
-                    // win32kfull (see GH #47556 / #47968), this is the last log line that
-                    // survives — it has to carry enough to identify the offending hardware:
-                    // EdidId for blacklist matching, plus the human-readable name and full
-                    // DevicePath.
-                    var edidId = MonitorIdentity.EdidIdFromMonitorId(info.DevicePath);
-                    Logger.LogInfo(
-                        $"DDC: probing capabilities [EdidId={edidId}] [FriendlyName='{info.FriendlyName}'] [DevicePath={info.DevicePath}]");
-
-                    // Async caps fetch (retry + max-compat probe). Awaits Task.Delay between
-                    // retries instead of blocking the threadpool.
-                    var evidence = await FetchCapabilitiesWithFallbackAsync(
-                        physical.HPhysicalMonitor,
-                        monitorId,
-                        cancellationToken);
-
-                    if (evidence.IsPhysicalMonitorUnavailable)
-                    {
-                        Logger.LogWarning(
-                            $"DDC: [DevicePath={info.DevicePath}] monitor ignored — physical monitor handle is no longer valid");
-                        ReleaseAbandonedPhysical(physical);
-                        continue;
-                    }
-
-                    if (evidence.Capabilities == null)
-                    {
-                        Logger.LogWarning(
-                            $"DDC: [DevicePath={info.DevicePath}] monitor ignored — capabilities unavailable");
-                        ReleaseAbandonedPhysical(physical);
-                        continue;
-                    }
-
-                    // Heavy sync block (VCP reads on this one I2C bus, minus whatever the probe
-                    // already answered). Dispatch to the threadpool; await before the next physical
-                    // because they share the same hMonitor's I2C arbitration.
-                    var monitor = await Task.Run(
-                        () => BuildMonitorFromPhysical(physical, info, monitorId, evidence),
-                        cancellationToken);
-
-                    if (monitor != null)
-                    {
-                        monitors.Add(monitor);
-                    }
-                    else
-                    {
-                        // Construction failed, threw, or the handle died during continuous VCP
-                        // initialization. Either way this physical never becomes a Monitor, so it
-                        // never reaches the handle manager.
-                        ReleaseAbandonedPhysical(physical);
+                        ReleaseAllPhysicals(rawPhysicals);
+                        throw;
                     }
                 }
 
-                return monitors;
+                return await DiscoverMonitorsForSourceAsync(
+                    gdiName,
+                    rawPhysicals,
+                    sourceTargets,
+                    gdiDevices,
+                    topologyComplete,
+                    cancellationToken);
             }
             catch (Exception ex) when (
                 ex is not OperationCanceledException &&
@@ -856,6 +880,314 @@ namespace PowerDisplay.Common.Drivers.DDC
                 Logger.LogError($"DDC: pipeline exception for hMonitor=0x{hMonitor:X}: {ex.Message}");
                 return Array.Empty<Monitor>();
             }
+        }
+
+        /// <summary>
+        /// Matches and discovers DDC/CI monitors for a single GDI source from already-acquired
+        /// raw physical monitor slots. Exposed internally so unit tests can drive the complete
+        /// duplicated-display matching, blacklist safety gate, delayed cache reconciliation, and
+        /// handle-ownership cleanup without native Win32 handles.
+        /// </summary>
+        internal async Task<IReadOnlyList<Monitor>> DiscoverMonitorsForSourceAsync(
+            string gdiName,
+            PHYSICAL_MONITOR[] rawPhysicals,
+            IReadOnlyList<DdcTargetDescriptor> sourceTargets,
+            IReadOnlyList<GdiDisplayDeviceInfo> gdiDevices,
+            bool topologyComplete,
+            CancellationToken cancellationToken)
+        {
+            var monitors = new List<Monitor>();
+            var retainedSlotIndices = new HashSet<int>();
+
+            try
+            {
+                var maxCompatibility = MaxCompatibilityMode;
+
+                // Fast path for the common Extended-mode case: 1 eligible target, 1 valid handle.
+                if (sourceTargets.Count == 1 &&
+                    rawPhysicals.Length == 1 &&
+                    sourceTargets[0].Disposition == DdcTargetDisposition.Eligible &&
+                    rawPhysicals[0].HPhysicalMonitor != IntPtr.Zero)
+                {
+                    var monitor = await DiscoverSingleMatchedMonitorAsync(
+                        rawPhysicals[0],
+                        sourceTargets[0].DisplayInfo,
+                        rawProbe: null,
+                        matchReason: PhysicalMonitorMatchReason.SingleTargetFastPath,
+                        maxCompatibility,
+                        cancellationToken);
+
+                    if (monitor != null)
+                    {
+                        monitors.Add(monitor);
+                        retainedSlotIndices.Add(0);
+                    }
+
+                    return monitors;
+                }
+
+                var rawSlots = new PhysicalMonitorSlot[rawPhysicals.Length];
+                for (int i = 0; i < rawPhysicals.Length; i++)
+                {
+                    rawSlots[i] = new PhysicalMonitorSlot(
+                        i,
+                        rawPhysicals[i].HPhysicalMonitor,
+                        (rawPhysicals[i].GetDescription() ?? string.Empty).Trim());
+                }
+
+                // Phase A (zero I2C): unique description matching + fail-closed blacklist gate.
+                var preProbe = PhysicalMonitorMatcher.MatchBeforeProbe(
+                    rawSlots,
+                    sourceTargets,
+                    gdiDevices,
+                    topologyComplete);
+
+                if (preProbe.BlockedByUnresolvedBlacklist)
+                {
+                    Logger.LogWarning(
+                        $"DDC: {gdiName} has an unresolved blacklisted display sharing this duplicated source; " +
+                        $"skipping DDC/CI probing for {preProbe.UnmatchedSlotIndices.Count} unmatched physical handle(s) to preserve crash safety");
+                }
+
+                // Phase B (identity-free hardware probe): probe remaining valid handles only when
+                // no blacklisted target is unresolved and at least one eligible target remains.
+                var rawProbesBySlot = new Dictionary<int, RawCapabilityProbeResult>();
+                var probedModelsBySlot = new Dictionary<int, string?>();
+
+                var hasUnmatchedEligibleTargets = preProbe.UnmatchedTargetIndices.Any(
+                    t => sourceTargets[t].Disposition == DdcTargetDisposition.Eligible);
+
+                if (!preProbe.BlockedByUnresolvedBlacklist && hasUnmatchedEligibleTargets)
+                {
+                    var probeOrder = PhysicalMonitorMatcher.OrderSlotsForProbing(
+                        preProbe.UnmatchedSlotIndices,
+                        rawSlots,
+                        sourceTargets,
+                        preProbe.TargetGdiOrderByIndex);
+
+                    if (probeOrder.Count > 0)
+                    {
+                        SimulateCrashIfConfigured();
+
+                        // Log every candidate EdidId / DevicePath BEFORE the first DDC/CI syscall
+                        // so a kernel crash inside win32kfull remains attributable from disk logs.
+                        var candidateSummary = string.Join(
+                            ", ",
+                            preProbe.UnmatchedTargetIndices.Select(t =>
+                            {
+                                var d = sourceTargets[t].DisplayInfo;
+                                var edidId = MonitorIdentity.EdidIdFromMonitorId(d.DevicePath);
+                                return $"[EdidId={edidId} FriendlyName='{d.FriendlyName}' DevicePath={d.DevicePath} Route={sourceTargets[t].Disposition}]";
+                            }));
+                        Logger.LogInfo(
+                            $"DDC: probing duplicated source {gdiName} ({probeOrder.Count} physical handle(s)) for candidate target(s): {candidateSummary}");
+
+                        // When WMI-claimed panels share the source with external DDC/CI monitors and
+                        // topology cardinality is complete, stop probing as soon as every eligible
+                        // external target has been uniquely claimed by its MCCS model(...).
+                        var canEarlyStopForWmi =
+                            topologyComplete &&
+                            rawSlots.Length == sourceTargets.Count &&
+                            preProbe.UnmatchedTargetIndices.Any(t => sourceTargets[t].Disposition == DdcTargetDisposition.WmiClaimed);
+
+                        var remainingEligibleTargets = canEarlyStopForWmi
+                            ? preProbe.UnmatchedTargetIndices
+                                .Where(t => sourceTargets[t].Disposition == DdcTargetDisposition.Eligible)
+                                .ToHashSet()
+                            : null;
+                        var remainingCandidateTargets = canEarlyStopForWmi
+                            ? new List<int>(preProbe.UnmatchedTargetIndices)
+                            : null;
+
+                        foreach (var slotIdx in probeOrder)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+
+                            var rawProbe = await ProbeCapabilitiesRawAsync(
+                                rawPhysicals[slotIdx].HPhysicalMonitor,
+                                maxCompatibility,
+                                cancellationToken);
+
+                            rawProbesBySlot[slotIdx] = rawProbe;
+                            probedModelsBySlot[slotIdx] = rawProbe.CapabilitiesModel;
+
+                            if (canEarlyStopForWmi &&
+                                PhysicalMonitorMatcher.TryMatchUniqueModel(
+                                    rawProbe.CapabilitiesModel,
+                                    remainingCandidateTargets!,
+                                    sourceTargets,
+                                    out var matchedTargetIdx,
+                                    out _))
+                            {
+                                remainingCandidateTargets!.Remove(matchedTargetIdx);
+                                remainingEligibleTargets!.Remove(matchedTargetIdx);
+
+                                if (remainingEligibleTargets.Count == 0)
+                                {
+                                    Logger.LogInfo(
+                                        $"DDC: all eligible DDC/CI target(s) on {gdiName} identified by capabilities model; skipping remaining WMI-claimed physical handle(s)");
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Phase C (post-probe matching): MCCS model(...) -> guarded elimination -> logged fallback.
+                var finalMatch = PhysicalMonitorMatcher.MatchAfterProbe(
+                    preProbe,
+                    rawSlots,
+                    sourceTargets,
+                    probedModelsBySlot,
+                    topologyComplete);
+
+                if (finalMatch.UsedFallbackOrdering)
+                {
+                    Logger.LogWarning(
+                        $"DDC: {gdiName} could not uniquely match all duplicated displays by description or MCCS model; " +
+                        "fell back to display device enumeration order");
+                }
+
+                // Phase D (identity-bound cache reconciliation + monitor construction).
+                foreach (var match in finalMatch.Matches.OrderBy(m => m.SlotIndex))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (!rawSlots[match.SlotIndex].HasValidHandle)
+                    {
+                        continue;
+                    }
+
+                    var descriptor = sourceTargets[match.TargetIndex];
+                    if (descriptor.Disposition != DdcTargetDisposition.Eligible)
+                    {
+                        Logger.LogDebug(
+                            $"DDC: releasing physical handle 0x{rawPhysicals[match.SlotIndex].HPhysicalMonitor:X} (slot {match.SlotIndex}) matched to {descriptor.Disposition} target '{descriptor.DisplayInfo.FriendlyName}' via {match.Reason}");
+                        continue;
+                    }
+
+                    rawProbesBySlot.TryGetValue(match.SlotIndex, out var preFetchedProbe);
+                    var monitor = await DiscoverSingleMatchedMonitorAsync(
+                        rawPhysicals[match.SlotIndex],
+                        descriptor.DisplayInfo,
+                        preFetchedProbe,
+                        match.Reason,
+                        maxCompatibility,
+                        cancellationToken);
+
+                    if (monitor != null)
+                    {
+                        monitors.Add(monitor);
+                        retainedSlotIndices.Add(match.SlotIndex);
+                    }
+                }
+
+                return monitors;
+            }
+            finally
+            {
+                // Every physical handle not handed off to a returned Monitor must be destroyed
+                // here — including handles abandoned on blacklist fail-closed, WMI skip, early
+                // stop, capabilities failure, build failure, or cancellation.
+                for (int i = 0; i < rawPhysicals.Length; i++)
+                {
+                    if (!retainedSlotIndices.Contains(i))
+                    {
+                        ReleaseAbandonedPhysical(rawPhysicals[i]);
+                    }
+                }
+            }
+        }
+
+        private async Task<Monitor?> DiscoverSingleMatchedMonitorAsync(
+            PHYSICAL_MONITOR physical,
+            MonitorDisplayInfo info,
+            RawCapabilityProbeResult? rawProbe,
+            PhysicalMonitorMatchReason matchReason,
+            bool maxCompatibility,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var monitorId = DeriveMonitorId(info);
+
+            // No DevicePath means no stable Id, and every later stage needs one: settings
+            // persisted under an unstable key would not survive the next reboot, and the
+            // known-good store rejects an empty key outright.
+            if (string.IsNullOrEmpty(monitorId))
+            {
+                Logger.LogWarning(
+                    $"DDC: Skipping monitor #{info.MonitorNumber} (name='{info.FriendlyName}') — " +
+                    $"DevicePath unavailable, cannot derive a stable Id");
+                return null;
+            }
+
+            if (rawProbe == null)
+            {
+                SimulateCrashIfConfigured();
+
+                // Log identity of the monitor we are about to touch via DDC/CI BEFORE the
+                // first syscall. If the call triggers a kernel stack-cookie overrun inside
+                // win32kfull (see GH #47556 / #47968), this is the last log line that
+                // survives — it has to carry enough to identify the offending hardware:
+                // EdidId for blacklist matching, plus the human-readable name and full
+                // DevicePath.
+                var edidId = MonitorIdentity.EdidIdFromMonitorId(info.DevicePath);
+                Logger.LogInfo(
+                    $"DDC: probing capabilities [EdidId={edidId}] [FriendlyName='{info.FriendlyName}'] [DevicePath={info.DevicePath}] [Match={matchReason}]");
+
+                rawProbe = await ProbeCapabilitiesRawAsync(
+                    physical.HPhysicalMonitor,
+                    maxCompatibility,
+                    cancellationToken);
+            }
+            else
+            {
+                Logger.LogInfo(
+                    $"DDC: matched physical handle 0x{physical.HPhysicalMonitor:X} -> [FriendlyName='{info.FriendlyName}'] [DevicePath={info.DevicePath}] [Match={matchReason}]");
+            }
+
+            var evidence = ReconcileAndPersistEvidence(
+                physical.HPhysicalMonitor,
+                monitorId,
+                rawProbe,
+                maxCompatibility);
+
+            if (evidence.IsPhysicalMonitorUnavailable)
+            {
+                Logger.LogWarning(
+                    $"DDC: [DevicePath={info.DevicePath}] monitor ignored — physical monitor handle is no longer valid");
+                return null;
+            }
+
+            if (evidence.Capabilities == null)
+            {
+                Logger.LogWarning(
+                    $"DDC: [DevicePath={info.DevicePath}] monitor ignored — capabilities unavailable");
+                return null;
+            }
+
+            // Heavy sync block (VCP reads on this one I2C bus, minus whatever the probe
+            // already answered). Dispatch to the threadpool; await before the next physical
+            // because they share the same hMonitor's I2C arbitration.
+            return await Task.Run(
+                () => BuildMonitorFromPhysical(physical, info, monitorId, evidence),
+                cancellationToken);
+        }
+
+        private static void SimulateCrashIfConfigured()
+        {
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("POWERDISPLAY_SIMULATE_CRASH") == "1")
+            {
+                // Debug-only: simulate a hard process kill to test the crash recovery
+                // pipeline without invoking the kernel BSOD path. FailFast does not run
+                // finally blocks, so the discovery.lock written by CrashDetectionScope
+                // survives — just like a real BSOD.
+                Logger.LogWarning("DEBUG: POWERDISPLAY_SIMULATE_CRASH=1 — invoking FailFast");
+                Environment.FailFast("Simulated crash for quarantine testing");
+            }
+#endif
         }
 
         /// <summary>
