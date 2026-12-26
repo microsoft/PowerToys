@@ -27,6 +27,8 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
     private const string EnableCard = "AdvancedPasteEnableToggleControlHeaderText";
     private const string MainShortcutCard = "AdvancedPasteUIShortcut";
     private const string MainShortcutProperty = "advanced-paste-ui-hotkey";
+    private const string SingleLineShortcutCard = "PasteAsSingleLineShortcut";
+    private const string SingleLineShortcutProperty = "paste-as-single-line-hotkey";
     private const string PreviewCard = "AdvancedPasteEnableClipboardPreview";
     private const string CloseOnBlurCard = "AdvancedPasteCloseAfterLosingFocus";
     private const string ShowAICard = "AdvancedPasteShowAIPasteSettingsCard";
@@ -47,6 +49,7 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
         {
             ("Advanced Paste", ReadShortcut(properties[MainShortcutProperty]!)),
             ("Plain text", ReadShortcut(properties["paste-as-plain-hotkey"]!)),
+            ("Single line", ReadShortcut(properties[SingleLineShortcutProperty]!)),
             ("Markdown", ReadShortcut(properties["paste-as-markdown-hotkey"]!)),
             ("JSON", ReadShortcut(properties["paste-as-json-hotkey"]!)),
         };
@@ -74,7 +77,7 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
 
                 Step("Disabling Advanced Paste through Settings and waiting for the real module process to exit");
                 SetModuleEnabled(false);
-                foreach (var card in new[] { MainShortcutCard, "PasteAsPlainTextShortcut", "PasteAsMarkdownShortcut", "PasteAsJsonShortcut" })
+                foreach (var card in new[] { MainShortcutCard, "PasteAsPlainTextShortcut", SingleLineShortcutCard, "PasteAsMarkdownShortcut", "PasteAsJsonShortcut" })
                 {
                     Assert.IsFalse(ShortcutButton(card).IsEnabled, $"'{card}' remained editable while Advanced Paste was disabled.");
                 }
@@ -140,6 +143,7 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
     [DataRow("PasteAsPlainTextShortcut", "paste-as-plain-hotkey", Key.F2, false)]
     [DataRow("PasteAsMarkdownShortcut", "paste-as-markdown-hotkey", Key.F3, true)]
     [DataRow("PasteAsJsonShortcut", "paste-as-json-hotkey", Key.F4, true)]
+    [DataRow(SingleLineShortcutCard, SingleLineShortcutProperty, Key.F5, true)]
     public Task DirectShortcutsChangeLiveAndOptionalBindingsCanBeCleared(string card, string property, Key key, bool canClear)
     {
         NavigateToSettings();
@@ -184,7 +188,7 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
         const string property = "paste-as-markdown-hotkey";
         NavigateToSettings();
         var original = ReadShortcutFromUI(card);
-        var otherBindings = new[] { MainShortcutProperty, "paste-as-plain-hotkey", "paste-as-json-hotkey" }
+        var otherBindings = new[] { MainShortcutProperty, "paste-as-plain-hotkey", SingleLineShortcutProperty, "paste-as-json-hotkey" }
             .ToDictionary(name => name, name => ReadProperties()[name]!.DeepClone());
 
         return RunAndRestoreAsync(
@@ -774,6 +778,12 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
     private string SetDirectShortcutFixture(string property)
     {
         Target.Clear();
+        if (property == SingleLineShortcutProperty)
+        {
+            SetClipboardText("One\u00A0\r\n\u2003Two");
+            return "One Two";
+        }
+
         if (property == "paste-as-plain-hotkey")
         {
             SetHtmlClipboard($"<p><b>{ShortcutFixtureText}</b></p>", ShortcutFixtureText);

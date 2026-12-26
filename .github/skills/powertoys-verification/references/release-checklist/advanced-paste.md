@@ -20,7 +20,7 @@
   shortcuts and history settings rather than resetting defaults. Verify clipboard cleanup separately.
 - See the [module profile](../modules/advanced-paste.md) for control interaction and restoration mechanics.
 
-## Advanced Paste (29 items)
+## Advanced Paste (32 items)
 
 ### Plain text
 
@@ -39,6 +39,17 @@
 - [ ] **Plain-text in-window shortcut** [ID: AP-PLAIN-KEY] [ADMIN: NO]
   Copy rich text; open AP, press Ctrl+1 - plain text pasted, formatting stripped
 
+### Single Line
+
+- [ ] **Configure and use the Single Line shortcut** [ID: AP-SINGLE-LINE-HOTKEY] [ADMIN: NO]
+  Set the direct shortcut in Settings and confirm the chord is saved in settings.json. Copy multiline text and use the shortcut. Verify that each run of line breaks and surrounding whitespace becomes one space, preserving other internal spaces.
+
+- [ ] **Single Line menu action** [ID: AP-SINGLE-LINE-CLICK] [ADMIN: NO]
+  Copy multiline text, open AP and click "Paste as single line". Confirm the target receives one line.
+
+- [ ] **Single Line in-window shortcut** [ID: AP-SINGLE-LINE-KEY] [ADMIN: NO]
+  Copy multiline text, open AP and press Ctrl+2. Confirm the target receives one line.
+
 ### Markdown and JSON
 
 - [ ] **Configure and use the Markdown shortcut** [ID: AP-MARKDOWN-HOTKEY] [ADMIN: NO]
@@ -50,7 +61,7 @@
   Copy HTML; open AP, click "Paste as markdown" - converted to Markdown
 
 - [ ] **Markdown in-window shortcut** [ID: AP-MARKDOWN-KEY] [ADMIN: NO]
-  Copy HTML; open AP, press Ctrl+2 - converted to Markdown
+  Copy HTML with plain text, open AP and press Ctrl+3 (Ctrl+1 for HTML-only data) - converted to Markdown
 
 - [ ] **Configure and use the JSON shortcut** [ID: AP-JSON-HOTKEY] [ADMIN: NO]
   Configure the Paste-as-JSON direct shortcut in Settings and confirm the chord is saved. Copy valid XML or CSV and use that shortcut; confirm the owned target receives converted JSON.
@@ -61,7 +72,7 @@
   Copy XML or CSV; open AP, click "Paste as JSON" - converted to JSON
 
 - [ ] **JSON in-window shortcut** [ID: AP-JSON-KEY] [ADMIN: NO]
-  Copy XML or CSV; open AP, press Ctrl+3 - converted to JSON
+  Copy XML or CSV as plain text, open AP and press Ctrl+4 - converted to JSON
 
 ### AI providers and custom actions
 

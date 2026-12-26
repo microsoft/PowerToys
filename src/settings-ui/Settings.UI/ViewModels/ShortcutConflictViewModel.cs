@@ -194,7 +194,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         : ResourceLoaderInstance.ResourceLoader.GetString("InAppHotkeyConflictTooltipText");
 
                     // Set header using localization key
-                    module.Header = GetHotkeyLocalizationHeader(module.ModuleName, module.HotkeyID, hotkeyAccessor.LocalizationHeaderKey);
+                    module.Header = hotkeyAccessor.IsHeaderLiteral
+                        ? hotkeyAccessor.LocalizationHeaderKey
+                        : GetHotkeyLocalizationHeader(module.ModuleName, module.HotkeyID, hotkeyAccessor.LocalizationHeaderKey);
                     module.IsSystemConflict = isSystemConflict;
 
                     // Set module display info
@@ -382,13 +384,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private string GetHotkeyLocalizationHeader(string moduleName, int hotkeyID, string headerKey)
         {
-            // Handle AdvancedPaste custom actions
-            if (string.Equals(moduleName, AdvancedPasteSettings.ModuleName, StringComparison.OrdinalIgnoreCase)
-                && hotkeyID > 9)
-            {
-                return headerKey;
-            }
-
             try
             {
                 return resourceLoader.GetString($"{headerKey}/Header");

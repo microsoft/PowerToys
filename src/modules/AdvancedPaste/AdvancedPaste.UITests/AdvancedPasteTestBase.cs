@@ -59,6 +59,7 @@ public abstract class AdvancedPasteTestBase : UITestBase
         settingsSnapshot ??= SettingsConfigHelper.PreserveModuleSettings("AdvancedPaste");
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
         var settings = JsonNode.Parse(File.ReadAllText(FixturePath("settings.json")))!.AsObject();
+        settings["properties"]!["paste-as-single-line-hotkey"] = DirectShortcut(Key.L);
         settings["properties"]!["EnableClipboardPreview"] = new JsonObject { ["value"] = true };
         var additional = settings["properties"]!["additional-actions"]!;
         additional["image-to-text"]!["shortcut"] = DirectShortcut(Key.I);

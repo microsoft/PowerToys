@@ -63,6 +63,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     () => Properties.PasteAsJsonShortcut,
                     value => Properties.PasteAsJsonShortcut = value ?? new HotkeySettings(),
                     "PasteAsJson_Shortcut"),
+                new HotkeyAccessor(
+                    () => Properties.PasteAsSingleLineShortcut,
+                    value => Properties.PasteAsSingleLineShortcut = value ?? new HotkeySettings(),
+                    "PasteAsSingleLine_Shortcut"),
             };
 
             string[] additionalActionHeaderKeys =
@@ -109,7 +113,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 hotkeyAccessors.Add(new HotkeyAccessor(
                     () => customAction.Shortcut,
                     value => customAction.Shortcut = value ?? new HotkeySettings(),
-                    customAction.Name));
+                    customAction.Name)
+                {
+                    IsHeaderLiteral = true,
+                });
             }
 
             return hotkeyAccessors.ToArray();
