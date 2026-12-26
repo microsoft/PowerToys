@@ -19,10 +19,15 @@ public:
     // Load the configuration.
     bool LoadSettings();
 
+    // Internal explicit storage boundary; does not resolve or access the user's active profile.
+    bool LoadSettings(const std::wstring& directory, const std::wstring& configurationName);
+
     bool IsConfigurationNameResolved() const;
 
     // Save the updated configuration.
     bool SaveSettingsToFile();
+
+    bool SaveSettingsToFile(const std::wstring& directory, const std::wstring& settingsEventName);
 
     // Function to clear the OS Level shortcut remapping table
     void ClearOSLevelShortcuts();

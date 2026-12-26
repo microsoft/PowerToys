@@ -20,8 +20,17 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
 
     public CalculatorInputWindow()
     {
-        Assert.IsTrue(CloseCalculatorWindows(timeoutMS: 5_000), "A stale Calculator window could not be closed before launch.");
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            Assert.IsFalse(WindowsFinder.ListAll().Any(IsCalculatorWindow), "A borrowed Calculator window exists; host execution will not close it.");
+        }
+        else
+        {
+            Assert.IsTrue(CloseCalculatorWindows(timeoutMS: 5_000), "A stale Calculator window could not be closed before launch.");
+        }
+
         Session? launchedWindow = null;
+        long? ownedWindowHandle = null;
         try
         {
             using var process = Process.Start(new ProcessStartInfo
@@ -43,6 +52,7 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
                 IsCalculatorWindow,
                 timeoutMS: 15_000);
             window = launchedWindow ?? throw new AssertFailedException("A new Calculator window did not open.");
+            ownedWindowHandle = window.WindowHandle;
 
             // Calculator can briefly show a transient window during startup. Let it settle, then
             // re-resolve to the visible (uncloaked) Calculator window before verifying foreground.
@@ -56,6 +66,7 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
                 if (stableWindow is not null)
                 {
                     window = stableWindow;
+                    ownedWindowHandle = window.WindowHandle;
                 }
 
                 focused = FocusInput(timeoutMS: 5_000);
@@ -75,7 +86,25 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
         catch
         {
-            CloseCalculatorWindows(timeoutMS: 3_000);
+            try
+            {
+                if (KeyboardManagerTestBase.IsHostRun)
+                {
+                    if (ownedWindowHandle is not null)
+                    {
+                        WindowControl.TryCloseWindow(ownedWindowHandle.Value, timeoutMS: 3_000);
+                    }
+                }
+                else
+                {
+                    CloseCalculatorWindows(timeoutMS: 3_000);
+                }
+            }
+            catch
+            {
+                // Cleanup must not replace the original launch or focus failure.
+            }
+
             throw;
         }
     }
@@ -98,7 +127,14 @@ internal sealed class CalculatorInputWindow : IKeyboardInputWindow, IDisposable
         }
 
         disposed = true;
-        CloseCalculatorWindows(timeoutMS: 3_000);
+        if (KeyboardManagerTestBase.IsHostRun)
+        {
+            WindowControl.TryCloseWindow(window.WindowHandle, timeoutMS: 3_000);
+        }
+        else
+        {
+            CloseCalculatorWindows(timeoutMS: 3_000);
+        }
     }
 
     private static bool CloseCalculatorWindows(int timeoutMS)

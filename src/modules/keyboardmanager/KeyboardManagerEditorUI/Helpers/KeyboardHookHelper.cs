@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using KeyboardManagerEditorUI.Domain;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
@@ -124,31 +125,23 @@ namespace KeyboardManagerEditorUI.Helpers
 
         private bool ShouldHandleKeyboardEvent(int key, UIntPtr extraInfo, bool isKeyDown)
         {
-            if (_activeTarget == null)
-            {
-                return false;
-            }
-
-            if (_exitRequested)
-            {
-                return false;
-            }
-
-            var virtualKey = (VirtualKey)key;
-
-            // Only a Tab press exits recording. A Tab release whose press preceded recording (e.g. Tab held
-            // while Space toggled recording on) must not stop it; it falls through to normal key-up handling.
-            if (isKeyDown && IsKeyboardNavigationExit(virtualKey))
+            RecordingEventDecision decision = RecordingKeyPolicy.DecideEvent(
+                _activeTarget is not null,
+                _exitRequested,
+                (VirtualKey)key,
+                isKeyDown,
+                _currentlyPressedKeys,
+                _keyPressOrder,
+                _hasCapturedKeys);
+            if (decision.StopRecording)
             {
                 // Shift was already swallowed by this hook, so the window would see a plain Tab and move
                 // focus forward. Swallow the Tab instead and let the target move focus backward.
-                bool moveFocusBackward = _currentlyPressedKeys.Count > 0;
+                bool moveFocusBackward = decision.MoveFocusBackward;
 
                 // Keep the recorded keys unless nothing was captured, or the only captured key is the
                 // Shift held for Shift+Tab.
-                bool restorePreviousKeys = moveFocusBackward
-                    ? _keyPressOrder.All(IsShiftKey)
-                    : !_hasCapturedKeys;
+                bool restorePreviousKeys = decision.RestorePreviousKeys;
 
                 // Defer cleanup: disposing the hook from inside its own callback is unsafe.
                 _exitRequested = true;
@@ -162,26 +155,9 @@ namespace KeyboardManagerEditorUI.Helpers
                 {
                     CleanupHook(restorePreviousKeys, notifyTarget: true, moveFocusBackward);
                 }
-
-                return moveFocusBackward;
             }
 
-            return true;
-        }
-
-        private bool IsKeyboardNavigationExit(VirtualKey virtualKey)
-        {
-            if (virtualKey != VirtualKey.Tab)
-            {
-                return false;
-            }
-
-            return _currentlyPressedKeys.Count == 0 || _currentlyPressedKeys.All(IsShiftKey);
-        }
-
-        private static bool IsShiftKey(VirtualKey key)
-        {
-            return key == VirtualKey.Shift || key == VirtualKey.LeftShift || key == VirtualKey.RightShift;
+            return decision.HandleEvent;
         }
 
         private void KeyDown(int key)
@@ -193,7 +169,8 @@ namespace KeyboardManagerEditorUI.Helpers
 
             VirtualKey virtualKey = (VirtualKey)key;
 
-            if (_currentlyPressedKeys.Contains(virtualKey))
+            RecordingCaptureDecision capture = RecordingKeyPolicy.DecideCapture(virtualKey, _currentlyPressedKeys, RemappingHelper.IsModifierKey);
+            if (capture == RecordingCaptureDecision.IgnoreRepeat)
             {
                 return;
             }
@@ -205,12 +182,8 @@ namespace KeyboardManagerEditorUI.Helpers
                 _keyPressOrder.Clear();
             }
 
-            // Count current modifiers
-            int modifierCount = _currentlyPressedKeys.Count(k => RemappingHelper.IsModifierKey(k));
-
             // If adding this key would exceed the limits (4 modifiers + 1 action key), don't add it and show notification
-            if ((RemappingHelper.IsModifierKey(virtualKey) && modifierCount >= 4) ||
-                (!RemappingHelper.IsModifierKey(virtualKey) && _currentlyPressedKeys.Count >= 5))
+            if (capture == RecordingCaptureDecision.InputLimit)
             {
                 _activeTarget.OnInputLimitReached();
                 return;
