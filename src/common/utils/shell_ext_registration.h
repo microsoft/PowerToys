@@ -154,7 +154,20 @@ namespace runtime_shell_ext
         inline bool representative_association_exists(const Spec& spec)
         {
             using namespace std::string_literals;
-            if (spec.representativeSystemExt.empty() || spec.systemFileAssocHandlerName.empty())
+            if (spec.systemFileAssocHandlerName.empty())
+                return true;
+            if (!spec.systemFileAssocExtensions.empty())
+            {
+                for (const auto& ext : spec.systemFileAssocExtensions)
+                {
+                    std::wstring keyPath = L"Software\\Classes\\SystemFileAssociations\\"s + ext + L"\\ShellEx\\ContextMenuHandlers\\" + spec.systemFileAssocHandlerName;
+                    unique_hkey key;
+                    if (RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, KEY_READ, key.put()) != ERROR_SUCCESS)
+                        return false;
+                }
+                return true;
+            }
+            if (spec.representativeSystemExt.empty())
                 return true;
             std::wstring keyPath = L"Software\\Classes\\SystemFileAssociations\\"s + spec.representativeSystemExt + L"\\ShellEx\\ContextMenuHandlers\\" + spec.systemFileAssocHandlerName;
             unique_hkey key;

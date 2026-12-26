@@ -295,7 +295,7 @@ namespace ImageResizer
             picker.ViewMode = PickerViewMode.Thumbnail;
             picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
             string[] imageExtensions = [".bmp", ".dib", ".exif", ".gif", ".jfif", ".jpe",
-                ".jpeg", ".jpg", ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp"];
+                ".jpeg", ".jpg", ".jxr", ".png", ".rle", ".tga", ".tif", ".tiff", ".wdp"];
 
             foreach (var ext in imageExtensions)
             {
