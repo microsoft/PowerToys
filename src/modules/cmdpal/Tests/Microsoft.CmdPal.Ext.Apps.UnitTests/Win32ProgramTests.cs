@@ -15,14 +15,15 @@ public class Win32ProgramTests
 {
     [TestMethod]
     [DataRow(null, 0)]
+    [DataRow(null, 0, true)]
     [DataRow("%SystemRoot%\\System32\\shell32.dll", 0)]
     [DataRow("%SystemRoot%\\System32\\shell32.dll", 3)]
     [DataRow("%SystemRoot%\\System32\\shell32.dll", -4)]
     [DataRow("C:\\Icons, custom\\APP.ICO", 0)]
-    public void Shortcut_UsesIconLocationWithoutChangingLaunchPath(string iconPath, int iconIndex)
+    public void Shortcut_UsesIconLocationWithoutChangingLaunchPath(string iconPath, int iconIndex, bool targetIsFolder = false)
     {
         var shortcutPath = Path.Combine(Path.GetTempPath(), $"CmdPal-icon-{Guid.NewGuid():N}.lnk");
-        var targetPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var targetPath = targetIsFolder ? Environment.SystemDirectory : Path.Combine(Environment.SystemDirectory, "cmd.exe");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!);
         dynamic shortcut = shell.CreateShortcut(shortcutPath);
         try
