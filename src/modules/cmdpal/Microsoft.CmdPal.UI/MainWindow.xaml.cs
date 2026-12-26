@@ -1574,11 +1574,6 @@ public sealed partial class MainWindow : WindowEx,
             // If Copilot key fast-path is not registered, external activation (e.g. the Copilot key) must restore search selection and focus.
             Summon(string.Empty);
         }
-
-        if (RootElement is not null)
-        {
-            RootElement.SetIsInputActive(args.WindowActivationState != WindowActivationState.Deactivated);
-        }
     }
 
     public void HandleLaunchNonUI(AppActivationArguments? activatedEventArgs)
