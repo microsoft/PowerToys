@@ -2,6 +2,9 @@
 
 #include <common/utils/json.h>
 #include <common/utils/gpo.h>
+#include <functional>
+#include <optional>
+#include <string>
 #include <utility>
 
 class CSettings
@@ -91,10 +94,24 @@ public:
         return settings.flags;
     }
 
+    inline std::optional<unsigned int> GetPersistedFlags() const
+    {
+        if (!flagsLoaded)
+        {
+            ReadFlags();
+        }
+        if (!hasPersistedFlags)
+        {
+            return std::nullopt;
+        }
+        return settings.flags;
+    }
+
     inline void SetFlags(unsigned int flags)
     {
         settings.flags = flags;
         flagsLoaded = true;
+        hasPersistedFlags = true;
         WriteFlags();
     }
 
@@ -124,6 +141,7 @@ private:
 
     Settings settings;
     mutable bool flagsLoaded{ false };
+    mutable bool hasPersistedFlags{ false };
     std::wstring generalJsonFilePath;
     std::wstring moduleJsonFilePath;
     std::wstring UIFlagsFilePath;
@@ -143,6 +161,29 @@ struct WindowRect
 
 WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept;
 std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept;
+
+struct PowerRenameUIFlagState
+{
+    bool caseSensitive{ false };
+    bool matchAllOccurrences{ false };
+    bool useRegularExpressions{ false };
+    bool enumerateItems{ false };
+    bool randomizeItems{ false };
+    bool includeFiles{ true };
+    bool includeFolders{ true };
+    bool includeSubfolders{ true };
+    int renamePartsIndex{ 0 };
+    bool uppercase{ false };
+    bool lowercase{ false };
+    bool titleCase{ false };
+    bool capitalized{ false };
+    bool sentenceCase{ false };
+    int fileTimePartsIndex{ 0 };
+    int metadataSourceIndex{ 0 };
+};
+
+unsigned int ResolveInitialUIFlags(bool persistState, std::optional<unsigned int> persistedFlags) noexcept;
+PowerRenameUIFlagState FlagsToUIState(unsigned int flags) noexcept;
 
 class LastRunSettings
 {
@@ -201,3 +242,12 @@ private:
 };
 
 LastRunSettings& LastRunSettingsInstance();
+
+bool PersistPowerRenameSettings(
+    CSettings& settings,
+    LastRunSettings& lastRunSettings,
+    unsigned int flags,
+    const std::wstring& searchTerm,
+    const std::wstring& replaceTerm,
+    const std::function<void(const wchar_t*)>& addSearchMRU,
+    const std::function<void(const wchar_t*)>& addReplaceMRU);

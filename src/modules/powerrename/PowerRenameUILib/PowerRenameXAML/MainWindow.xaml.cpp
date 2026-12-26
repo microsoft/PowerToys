@@ -403,7 +403,6 @@ namespace winrt::PowerRenameUI::implementation
         try
         {
             UpdateCounts();
-            SetHandlers();
             ReadSettings();
         }
         catch (std::exception& e)
@@ -411,9 +410,8 @@ namespace winrt::PowerRenameUI::implementation
             Logger::error("Exception thrown during explorer items population: {}", std::string{ e.what() });
         }
 
+        SetHandlers();
         button_rename().IsEnabled(false);
-        toggleButton_enumItems().IsChecked(true);
-        toggleButton_randItems().IsChecked(false);
         InitAutoComplete();
         SearchReplaceChanged();
         InvalidateItemListViewState();
@@ -1122,25 +1120,26 @@ namespace winrt::PowerRenameUI::implementation
     {
         _TRACER_;
 
-        bool persistState{ CSettingsInstance().GetPersistState() };
+        const bool persistState{ CSettingsInstance().GetPersistState() };
         Logger::debug(L"ReadSettings with persistState = {}", persistState);
 
-        // Check if we should read flags from settings
-        // or the defaults from the manager.
-        DWORD flags = 0;
+        // Read persisted flags when PersistState is enabled and flags were saved,
+        // otherwise use the UI default flags.
+        const DWORD flags = ResolveInitialUIFlags(
+            persistState,
+            persistState ? CSettingsInstance().GetPersistedFlags() : std::nullopt);
+
         if (persistState)
         {
-            flags = CSettingsInstance().GetFlags();
-
             textBox_search().Text(LastRunSettingsInstance().GetSearchText().c_str());
             textBox_replace().Text(LastRunSettingsInstance().GetReplaceText().c_str());
         }
-        else
+
+        if (m_prManager)
         {
-            m_prManager->GetFlags(&flags);
+            m_prManager->PutFlags(flags);
         }
 
-        m_prManager->PutFlags(flags);
         SetCheckboxesFromFlags(flags);
 
         return S_OK;
@@ -1150,37 +1149,38 @@ namespace winrt::PowerRenameUI::implementation
     {
         _TRACER_;
 
-        // Check if we should store our settings
-        if (CSettingsInstance().GetPersistState())
+        if (!m_prManager)
         {
-            DWORD flags = 0;
-            m_prManager->GetFlags(&flags);
-            CSettingsInstance().SetFlags(flags);
+            return S_OK;
+        }
 
-            winrt::hstring searchTerm = textBox_search().Text();
-            LastRunSettingsInstance().SetSearchText(std::wstring{ searchTerm });
+        DWORD flags = 0;
+        m_prManager->GetFlags(&flags);
 
-            if (CSettingsInstance().GetMRUEnabled() && m_searchMRU)
-            {
-                CComPtr<IPowerRenameMRU> spSearchMRU;
-                if (SUCCEEDED(m_searchMRU->QueryInterface(IID_PPV_ARGS(&spSearchMRU))))
+        const winrt::hstring searchTerm = textBox_search().Text();
+        const winrt::hstring replaceTerm = textBox_replace().Text();
+
+        const bool statePersisted = PersistPowerRenameSettings(
+            CSettingsInstance(),
+            LastRunSettingsInstance(),
+            flags,
+            std::wstring{ searchTerm },
+            std::wstring{ replaceTerm },
+            [this](const wchar_t* entry) {
+                if (m_searchMRU)
                 {
-                    spSearchMRU->AddMRUString(searchTerm.c_str());
+                    m_searchMRU->AddMRUString(entry);
                 }
-            }
-
-            winrt::hstring replaceTerm = textBox_replace().Text();
-            LastRunSettingsInstance().SetReplaceText(std::wstring{ replaceTerm });
-
-            if (CSettingsInstance().GetMRUEnabled() && m_replaceMRU)
-            {
-                CComPtr<IPowerRenameMRU> spReplaceMRU;
-                if (SUCCEEDED(m_replaceMRU->QueryInterface(IID_PPV_ARGS(&spReplaceMRU))))
+            },
+            [this](const wchar_t* entry) {
+                if (m_replaceMRU)
                 {
-                    spReplaceMRU->AddMRUString(replaceTerm.c_str());
+                    m_replaceMRU->AddMRUString(entry);
                 }
-            }
+            });
 
+        if (statePersisted)
+        {
             Trace::SettingsChanged();
         }
 
@@ -1237,75 +1237,34 @@ namespace winrt::PowerRenameUI::implementation
 
     void MainWindow::SetCheckboxesFromFlags(DWORD flags)
     {
-        if (flags & CaseSensitive)
-        {
-            checkBox_case().IsChecked(true);
-        }
-        if (flags & MatchAllOccurrences)
-        {
-            checkBox_matchAll().IsChecked(true);
-        }
-        if (flags & UseRegularExpressions)
-        {
-            checkBox_regex().IsChecked(true);
-        }
-        if (flags & EnumerateItems)
-        {
-            toggleButton_enumItems().IsChecked(true);
-        }
-        if (flags & RandomizeItems)
-        {
-            toggleButton_randItems().IsChecked(true);
-        }
-        if (flags & ExcludeFiles)
-        {
-            toggleButton_includeFiles().IsChecked(false);
-        }
-        if (flags & ExcludeFolders)
-        {
-            toggleButton_includeFolders().IsChecked(false);
-        }
-        if (flags & ExcludeSubfolders)
-        {
-            toggleButton_includeSubfolders().IsChecked(false);
-        }
-        if (flags & NameOnly)
-        {
-            comboBox_renameParts().SelectedIndex(1);
-        }
-        else if (flags & ExtensionOnly)
-        {
-            comboBox_renameParts().SelectedIndex(2);
-        }
-        if (flags & Uppercase)
-        {
-            toggleButton_upperCase().IsChecked(true);
-        }
-        else if (flags & Lowercase)
-        {
-            toggleButton_lowerCase().IsChecked(true);
-        }
-        else if (flags & TitleCase)
-        {
-            toggleButton_titleCase().IsChecked(true);
-        }
-        else if (flags & Capitalized)
-        {
-            toggleButton_capitalize().IsChecked(true);
-        }
-        else if (flags & SentenceCase)
-        {
-            toggleButton_sentenceCase().IsChecked(true);
-        }
+        const PowerRenameUIFlagState state = FlagsToUIState(flags);
 
-        int metadataIndex = (flags & MetadataSourceXMP) ? 1 : 0;
-        if (comboBox_metadataSource().SelectedIndex() != metadataIndex)
-        {
-            comboBox_metadataSource().SelectedIndex(metadataIndex);
-        }
+        checkBox_case().IsChecked(state.caseSensitive);
+        checkBox_matchAll().IsChecked(state.matchAllOccurrences);
+        checkBox_regex().IsChecked(state.useRegularExpressions);
+        toggleButton_enumItems().IsChecked(state.enumerateItems);
+        toggleButton_randItems().IsChecked(state.randomizeItems);
+        toggleButton_includeFiles().IsChecked(state.includeFiles);
+        toggleButton_includeFolders().IsChecked(state.includeFolders);
+        toggleButton_includeSubfolders().IsChecked(state.includeSubfolders);
+        comboBox_renameParts().SelectedIndex(state.renamePartsIndex);
+        toggleButton_upperCase().IsChecked(state.uppercase);
+        toggleButton_lowerCase().IsChecked(state.lowercase);
+        toggleButton_titleCase().IsChecked(state.titleCase);
+        toggleButton_capitalize().IsChecked(state.capitalized);
+        toggleButton_sentenceCase().IsChecked(state.sentenceCase);
+        comboBox_fileTimeParts().SelectedIndex(state.fileTimePartsIndex);
 
-        auto metadataType = metadataIndex == 1 ? PowerRenameLib::MetadataType::XMP : PowerRenameLib::MetadataType::EXIF;
-        UpdateMetadataShortcuts(metadataType);
+        if (comboBox_metadataSource().SelectedIndex() != state.metadataSourceIndex)
+        {
+            // Changing SelectedIndex triggers MetadataSourceComboBox_SelectionChanged, which updates metadata shortcuts.
+            comboBox_metadataSource().SelectedIndex(state.metadataSourceIndex);
+        }
+        else
+        {
+            const auto metadataType = state.metadataSourceIndex == 1 ? PowerRenameLib::MetadataType::XMP : PowerRenameLib::MetadataType::EXIF;
+            UpdateMetadataShortcuts(metadataType);
+        }
     }
 
     void MainWindow::UpdateCounts()
@@ -1607,15 +1566,15 @@ namespace winrt::PowerRenameUI::implementation
 
     void MainWindow::UpdateMetadataSourceFlags(int selectedIndex)
     {
-        // Clear all metadata source flags first
-        UpdateFlag(MetadataSourceEXIF, UpdateFlagCommand::Reset);
-        UpdateFlag(MetadataSourceXMP, UpdateFlagCommand::Reset);
-        
-        // Set the appropriate metadata source flag based on selection
-        switch(selectedIndex) {
-            case 0: UpdateFlag(MetadataSourceEXIF, UpdateFlagCommand::Set); break;
-            case 1: UpdateFlag(MetadataSourceXMP, UpdateFlagCommand::Set); break;
-            default: UpdateFlag(MetadataSourceEXIF, UpdateFlagCommand::Set); break; // Default to EXIF
+        if (selectedIndex == 1)
+        {
+            UpdateFlag(MetadataSourceEXIF, UpdateFlagCommand::Reset);
+            UpdateFlag(MetadataSourceXMP, UpdateFlagCommand::Set);
+        }
+        else
+        {
+            UpdateFlag(MetadataSourceXMP, UpdateFlagCommand::Reset);
+            UpdateFlag(MetadataSourceEXIF, UpdateFlagCommand::Set);
         }
     }
 

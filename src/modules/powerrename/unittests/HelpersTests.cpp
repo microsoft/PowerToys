@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "Enumerating.h"
 #include "Helpers.h"
+#include "MRUListHandler.h"
+#include "PowerRenameInterfaces.h"
 #include "Settings.h"
 #include "MetadataPatternExtractor.h"
 #include "MetadataTypes.h"
@@ -1397,6 +1399,409 @@ namespace HelpersTests
 
             CSettings settings(generalPath.wstring(), moduleDir.wstring());
             Assert::AreEqual(0u, settings.GetFlags());
+            Assert::IsFalse(settings.GetPersistedFlags().has_value());
+        }
+
+        TEST_METHOD(GetPersistedFlagsDistinguishesMissingCorruptAndExplicitZero)
+        {
+            ScopedTempDir temp(L"PRSettingsPersistedFlags");
+            auto generalPath = temp.dir / L"settings.json";
+            auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            auto flagsPath = moduleDir / L"power-rename-ui-flags";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            // Missing file: no persisted flags.
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            Assert::IsFalse(settings.GetPersistedFlags().has_value());
+            Assert::AreEqual(0u, settings.GetFlags());
+
+            // Explicit "0" (with or without surrounding whitespace) on disk: persisted flags exist and equal 0.
+            WriteTextFile(flagsPath, "0");
+            settings.Load();
+            const auto zeroFlags = settings.GetPersistedFlags();
+            Assert::IsTrue(zeroFlags.has_value());
+            Assert::AreEqual(0u, *zeroFlags);
+
+            WriteTextFile(flagsPath, "  0\r\n");
+            settings.Load();
+            const auto paddedZeroFlags = settings.GetPersistedFlags();
+            Assert::IsTrue(paddedZeroFlags.has_value());
+            Assert::AreEqual(0u, *paddedZeroFlags);
+
+            // Empty, negative, trailing-garbage, multi-token, or overflowing files: treated as no persisted flags.
+            WriteTextFile(flagsPath, "123");
+            settings.Load();
+            Assert::AreEqual(123u, settings.GetFlags());
+            Assert::IsTrue(settings.GetPersistedFlags().has_value());
+
+            for (const char* invalidContent : { "", "not-a-number", "-1", "123abc", "0x10", "8 9", "4294967296" })
+            {
+                WriteTextFile(flagsPath, invalidContent);
+                settings.Load();
+                Assert::IsFalse(settings.GetPersistedFlags().has_value());
+                Assert::AreEqual(0u, settings.GetFlags());
+            }
+
+            // SetFlags(0) round-trips as an explicit persisted 0.
+            settings.SetFlags(0u);
+            const auto afterSetZero = settings.GetPersistedFlags();
+            Assert::IsTrue(afterSetZero.has_value());
+            Assert::AreEqual(0u, *afterSetZero);
+
+            CSettings reader(generalPath.wstring(), moduleDir.wstring());
+            const auto reloadedZero = reader.GetPersistedFlags();
+            Assert::IsTrue(reloadedZero.has_value());
+            Assert::AreEqual(0u, *reloadedZero);
+
+            // Large flags (>= 1000) round-trip as plain decimal digits even under user locale.
+            const std::locale previousLocale = std::locale::global(std::locale(""));
+            try
+            {
+                const unsigned int largeFlags = static_cast<unsigned int>(RandomizeItems | ModificationTime | MetadataSourceXMP);
+                settings.SetFlags(largeFlags);
+
+                std::ifstream rawFile(flagsPath, std::ios::binary);
+                std::string rawText((std::istreambuf_iterator<char>(rawFile)), std::istreambuf_iterator<char>());
+                Assert::AreEqual(std::to_string(largeFlags), rawText);
+
+                CSettings largeReader(generalPath.wstring(), moduleDir.wstring());
+                const auto reloadedLarge = largeReader.GetPersistedFlags();
+                Assert::IsTrue(reloadedLarge.has_value());
+                Assert::AreEqual(largeFlags, *reloadedLarge);
+            }
+            catch (...)
+            {
+                std::locale::global(previousLocale);
+                throw;
+            }
+            std::locale::global(previousLocale);
+
+            // Deleting the flags file and reloading clears stale state.
+            Assert::IsTrue(std::filesystem::remove(flagsPath));
+            reader.Load();
+            Assert::IsFalse(reader.GetPersistedFlags().has_value());
+            Assert::AreEqual(0u, reader.GetFlags());
+        }
+    };
+
+    TEST_CLASS(FlagPersistenceAndUIStateTests)
+    {
+    public:
+        TEST_METHOD(ResolveInitialUIFlags_HonorsPersistStateAndExplicitZero)
+        {
+            const unsigned int defaultFlags = static_cast<unsigned int>(EnumerateItems);
+
+            // When PersistState is disabled, always use default UI flags (EnumerateItems on).
+            Assert::AreEqual(defaultFlags, ResolveInitialUIFlags(false, std::nullopt));
+            Assert::AreEqual(defaultFlags, ResolveInitialUIFlags(false, 0u));
+            Assert::AreEqual(defaultFlags, ResolveInitialUIFlags(false, static_cast<unsigned int>(RandomizeItems | CaseSensitive)));
+
+            // When PersistState is enabled but no flags have been persisted yet, use defaults.
+            Assert::AreEqual(defaultFlags, ResolveInitialUIFlags(true, std::nullopt));
+
+            // When PersistState is enabled and flags were persisted (including explicit 0), restore them verbatim.
+            Assert::AreEqual(0u, ResolveInitialUIFlags(true, 0u));
+            Assert::AreEqual(static_cast<unsigned int>(RandomizeItems), ResolveInitialUIFlags(true, static_cast<unsigned int>(RandomizeItems)));
+            const unsigned int customFlags = static_cast<unsigned int>(CaseSensitive | RandomizeItems | ExcludeFiles | ModificationTime | MetadataSourceXMP);
+            Assert::AreEqual(customFlags, ResolveInitialUIFlags(true, customFlags));
+        }
+
+        TEST_METHOD(FlagsToUIState_ZeroFlagsClearsPositiveFlagsAndEnablesInclusions)
+        {
+            const PowerRenameUIFlagState state = FlagsToUIState(0u);
+
+            Assert::IsFalse(state.caseSensitive);
+            Assert::IsFalse(state.matchAllOccurrences);
+            Assert::IsFalse(state.useRegularExpressions);
+            Assert::IsFalse(state.enumerateItems);
+            Assert::IsFalse(state.randomizeItems);
+            Assert::IsTrue(state.includeFiles);
+            Assert::IsTrue(state.includeFolders);
+            Assert::IsTrue(state.includeSubfolders);
+            Assert::AreEqual(0, state.renamePartsIndex);
+            Assert::IsFalse(state.uppercase);
+            Assert::IsFalse(state.lowercase);
+            Assert::IsFalse(state.titleCase);
+            Assert::IsFalse(state.capitalized);
+            Assert::IsFalse(state.sentenceCase);
+            Assert::AreEqual(0, state.fileTimePartsIndex);
+            Assert::AreEqual(0, state.metadataSourceIndex);
+        }
+
+        TEST_METHOD(FlagsToUIState_MapsIndependentAndInvertedFlags)
+        {
+            const unsigned int flags = static_cast<unsigned int>(
+                CaseSensitive |
+                MatchAllOccurrences |
+                UseRegularExpressions |
+                RandomizeItems |
+                ExcludeFiles |
+                ExcludeFolders |
+                ExcludeSubfolders);
+
+            const PowerRenameUIFlagState state = FlagsToUIState(flags);
+            Assert::IsTrue(state.caseSensitive);
+            Assert::IsTrue(state.matchAllOccurrences);
+            Assert::IsTrue(state.useRegularExpressions);
+            Assert::IsFalse(state.enumerateItems);
+            Assert::IsTrue(state.randomizeItems);
+            Assert::IsFalse(state.includeFiles);
+            Assert::IsFalse(state.includeFolders);
+            Assert::IsFalse(state.includeSubfolders);
+
+            const PowerRenameUIFlagState enumOnly = FlagsToUIState(static_cast<unsigned int>(EnumerateItems));
+            Assert::IsTrue(enumOnly.enumerateItems);
+            Assert::IsFalse(enumOnly.randomizeItems);
+            Assert::IsTrue(enumOnly.includeFiles);
+            Assert::IsTrue(enumOnly.includeFolders);
+            Assert::IsTrue(enumOnly.includeSubfolders);
+        }
+
+        TEST_METHOD(FlagsToUIState_MapsMutuallyExclusiveControlsAndPriorities)
+        {
+            // Rename parts ComboBox
+            Assert::AreEqual(0, FlagsToUIState(0u).renamePartsIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(NameOnly)).renamePartsIndex);
+            Assert::AreEqual(2, FlagsToUIState(static_cast<unsigned int>(ExtensionOnly)).renamePartsIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(NameOnly | ExtensionOnly)).renamePartsIndex);
+
+            // Casing ToggleButtons
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(Uppercase));
+                Assert::IsTrue(state.uppercase);
+                Assert::IsFalse(state.lowercase || state.titleCase || state.capitalized || state.sentenceCase);
+            }
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(Lowercase));
+                Assert::IsTrue(state.lowercase);
+                Assert::IsFalse(state.uppercase || state.titleCase || state.capitalized || state.sentenceCase);
+            }
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(TitleCase));
+                Assert::IsTrue(state.titleCase);
+                Assert::IsFalse(state.uppercase || state.lowercase || state.capitalized || state.sentenceCase);
+            }
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(Capitalized));
+                Assert::IsTrue(state.capitalized);
+                Assert::IsFalse(state.uppercase || state.lowercase || state.titleCase || state.sentenceCase);
+            }
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(SentenceCase));
+                Assert::IsTrue(state.sentenceCase);
+                Assert::IsFalse(state.uppercase || state.lowercase || state.titleCase || state.capitalized);
+            }
+            {
+                const auto state = FlagsToUIState(static_cast<unsigned int>(Lowercase | SentenceCase));
+                Assert::IsTrue(state.lowercase);
+                Assert::IsFalse(state.sentenceCase);
+            }
+
+            // File time ComboBox
+            Assert::AreEqual(0, FlagsToUIState(0u).fileTimePartsIndex);
+            Assert::AreEqual(0, FlagsToUIState(static_cast<unsigned int>(CreationTime)).fileTimePartsIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(ModificationTime)).fileTimePartsIndex);
+            Assert::AreEqual(2, FlagsToUIState(static_cast<unsigned int>(AccessTime)).fileTimePartsIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(ModificationTime | AccessTime)).fileTimePartsIndex);
+
+            // Metadata source ComboBox
+            Assert::AreEqual(0, FlagsToUIState(0u).metadataSourceIndex);
+            Assert::AreEqual(0, FlagsToUIState(static_cast<unsigned int>(MetadataSourceEXIF)).metadataSourceIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(MetadataSourceXMP)).metadataSourceIndex);
+            Assert::AreEqual(1, FlagsToUIState(static_cast<unsigned int>(MetadataSourceEXIF | MetadataSourceXMP)).metadataSourceIndex);
+        }
+    };
+
+    TEST_CLASS(PersistSettingsAndMRUTests)
+    {
+    public:
+        TEST_METHOD(PersistStateFalse_MRUEnabledTrue_WritesMRUWithoutPersistingState)
+        {
+            ScopedTempDir temp(L"PRPersistMRUOnly");
+            const auto generalPath = temp.dir / L"settings.json";
+            const auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            const auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            const auto flagsPath = moduleDir / L"power-rename-ui-flags";
+            const auto lastRunPath = moduleDir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":false,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            LastRunSettings lastRunSettings(lastRunPath.wstring());
+            MRUListHandler searchMRU(10u, moduleDir.wstring(), L"\\search-mru.json", L"");
+            MRUListHandler replaceMRU(10u, moduleDir.wstring(), L"\\replace-mru.json", L"");
+
+            const bool statePersisted = PersistPowerRenameSettings(
+                settings,
+                lastRunSettings,
+                static_cast<unsigned int>(CaseSensitive | RandomizeItems),
+                L"alpha",
+                L"beta",
+                [&searchMRU](const wchar_t* entry) { searchMRU.Push(entry); },
+                [&replaceMRU](const wchar_t* entry) { replaceMRU.Push(entry); });
+
+            Assert::IsFalse(statePersisted);
+            Assert::IsFalse(std::filesystem::exists(flagsPath));
+            Assert::IsFalse(std::filesystem::exists(lastRunPath));
+            Assert::IsFalse(settings.GetPersistedFlags().has_value());
+            Assert::AreEqual(L"", lastRunSettings.GetSearchText().c_str());
+            Assert::AreEqual(L"", lastRunSettings.GetReplaceText().c_str());
+
+            // Verify MRU entries were persisted to search-mru.json and replace-mru.json.
+            MRUListHandler reloadedSearch(10u, moduleDir.wstring(), L"\\search-mru.json", L"");
+            MRUListHandler reloadedReplace(10u, moduleDir.wstring(), L"\\replace-mru.json", L"");
+            std::wstring entry;
+            Assert::IsTrue(reloadedSearch.Next(entry));
+            Assert::AreEqual(L"alpha", entry.c_str());
+            Assert::IsFalse(reloadedSearch.Next(entry));
+
+            Assert::IsTrue(reloadedReplace.Next(entry));
+            Assert::AreEqual(L"beta", entry.c_str());
+            Assert::IsFalse(reloadedReplace.Next(entry));
+        }
+
+        TEST_METHOD(PersistStateTrue_MRUEnabledTrue_PersistsStateAndSkipsEmptyMRU)
+        {
+            ScopedTempDir temp(L"PRPersistBoth");
+            const auto generalPath = temp.dir / L"settings.json";
+            const auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            const auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            const auto lastRunPath = moduleDir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            LastRunSettings lastRunSettings(lastRunPath.wstring());
+            int searchMRUCalls = 0;
+            int replaceMRUCalls = 0;
+            std::wstring lastSearchMRU;
+
+            const bool statePersisted = PersistPowerRenameSettings(
+                settings,
+                lastRunSettings,
+                static_cast<unsigned int>(RandomizeItems | ModificationTime),
+                L"prefix_",
+                L"",
+                [&](const wchar_t* entry) {
+                    ++searchMRUCalls;
+                    lastSearchMRU = entry;
+                },
+                [&](const wchar_t*) {
+                    ++replaceMRUCalls;
+                });
+
+            Assert::IsTrue(statePersisted);
+            Assert::AreEqual(1, searchMRUCalls);
+            Assert::AreEqual(L"prefix_", lastSearchMRU.c_str());
+            Assert::AreEqual(0, replaceMRUCalls);
+
+            CSettings reloadedSettings(generalPath.wstring(), moduleDir.wstring());
+            const auto persistedFlags = reloadedSettings.GetPersistedFlags();
+            Assert::IsTrue(persistedFlags.has_value());
+            Assert::AreEqual(static_cast<unsigned int>(RandomizeItems | ModificationTime), *persistedFlags);
+
+            LastRunSettings reloadedLastRun(lastRunPath.wstring());
+            Assert::AreEqual(L"prefix_", reloadedLastRun.GetSearchText().c_str());
+            Assert::AreEqual(L"", reloadedLastRun.GetReplaceText().c_str());
+        }
+
+        TEST_METHOD(PersistStateTrue_MRUEnabledFalse_WritesStateWithoutMRU)
+        {
+            ScopedTempDir temp(L"PRPersistStateOnly");
+            const auto generalPath = temp.dir / L"settings.json";
+            const auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            const auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            const auto lastRunPath = moduleDir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":false,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            LastRunSettings lastRunSettings(lastRunPath.wstring());
+            int mruCalls = 0;
+
+            const bool statePersisted = PersistPowerRenameSettings(
+                settings,
+                lastRunSettings,
+                0u,
+                L"keep",
+                L"kept",
+                [&](const wchar_t*) { ++mruCalls; },
+                [&](const wchar_t*) { ++mruCalls; });
+
+            Assert::IsTrue(statePersisted);
+            Assert::AreEqual(0, mruCalls);
+
+            CSettings reloadedSettings(generalPath.wstring(), moduleDir.wstring());
+            const auto persistedFlags = reloadedSettings.GetPersistedFlags();
+            Assert::IsTrue(persistedFlags.has_value());
+            Assert::AreEqual(0u, *persistedFlags);
+
+            LastRunSettings reloadedLastRun(lastRunPath.wstring());
+            Assert::AreEqual(L"keep", reloadedLastRun.GetSearchText().c_str());
+            Assert::AreEqual(L"kept", reloadedLastRun.GetReplaceText().c_str());
+        }
+
+        TEST_METHOD(PersistStateFalse_MRUEnabledFalse_WritesNothing)
+        {
+            ScopedTempDir temp(L"PRPersistNeither");
+            const auto generalPath = temp.dir / L"settings.json";
+            const auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            const auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            const auto flagsPath = moduleDir / L"power-rename-ui-flags";
+            const auto lastRunPath = moduleDir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":false,"MRUEnabled":false,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            LastRunSettings lastRunSettings(lastRunPath.wstring());
+            int mruCalls = 0;
+
+            const bool statePersisted = PersistPowerRenameSettings(
+                settings,
+                lastRunSettings,
+                static_cast<unsigned int>(CaseSensitive),
+                L"foo",
+                L"bar",
+                [&](const wchar_t*) { ++mruCalls; },
+                [&](const wchar_t*) { ++mruCalls; });
+
+            Assert::IsFalse(statePersisted);
+            Assert::AreEqual(0, mruCalls);
+            Assert::IsFalse(std::filesystem::exists(flagsPath));
+            Assert::IsFalse(std::filesystem::exists(lastRunPath));
+        }
+
+        TEST_METHOD(MRUListHandler_EmptyPushDoesNotOverwriteFullBuffer)
+        {
+            ScopedTempDir temp(L"PRMRUEmptyPush");
+            const auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+
+            MRUListHandler handler(2u, moduleDir.wstring(), L"\\search-mru.json", L"");
+            handler.Push(L"first");
+            handler.Push(L"second");
+            handler.Push(L"");
+
+            MRUListHandler reloaded(2u, moduleDir.wstring(), L"\\search-mru.json", L"");
+            std::wstring latest;
+            std::wstring older;
+            Assert::IsTrue(reloaded.Next(latest));
+            Assert::AreEqual(L"second", latest.c_str());
+            Assert::IsTrue(reloaded.Next(older));
+            Assert::AreEqual(L"first", older.c_str());
+            Assert::IsFalse(reloaded.Next(older));
         }
     };
 
