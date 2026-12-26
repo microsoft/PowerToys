@@ -111,7 +111,7 @@ namespace MouseWithoutBorders.Class
             NativeMethods.KEYEVENTF dwFlags = NativeMethods.KEYEVENTF.KEYDOWN;
             uint scanCode = 0;
 
-            // http://msdn.microsoft.com/en-us/library/ms644967(VS.85).aspx
+            // https://msdn.microsoft.com/en-us/library/ms644967(VS.85).aspx
             if ((kd.dwFlags & (int)WM.LLKHF.UP) == (int)WM.LLKHF.UP)
             {
                 dwFlags = NativeMethods.KEYEVENTF.KEYUP;
