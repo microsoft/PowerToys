@@ -119,6 +119,11 @@
     <Resource Include="Assets\PowerLauncher\RunResource.ico" />
   </ItemGroup>
   <ItemGroup>
+    <None Remove="Sounds\*.wav" />
+    <EmbeddedResource Include="Sounds\open.wav" LogicalName="PowerLauncher.Sounds.open.wav" />
+    <EmbeddedResource Include="Sounds\close.wav" LogicalName="PowerLauncher.Sounds.close.wav" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>
