@@ -154,6 +154,7 @@
     <ClInclude Include="WindowCornersUtil.h" />
     <ClInclude Include="WinHookEventIDs.h" />
     <ClInclude Include="$(RepoRoot)src\common\WindowBorder\BorderGeometry.h" />
+    <ClInclude Include="$(RepoRoot)src\common\WindowBorder\BorderRefresh.h" />
     <ClInclude Include="$(RepoRoot)src\common\WindowBorder\CompositionBorder.h" />
   </ItemGroup>
   <ItemGroup>

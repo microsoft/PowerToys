@@ -6,6 +6,7 @@
 
 #include <FrameDrawer.h>
 #include <ScalingUtils.h>
+#include <WindowBorder/BorderRefresh.h>
 #include <WindowBorder/CompositionBorder.h>
 #include <Settings.h>
 #include <WindowCornersUtil.h>
@@ -122,8 +123,8 @@ bool WindowBorder::Init(HINSTANCE hinstance)
     {
         // Keep the border behind the tracked window.
         SetWindowPos(m_trackingWindow, m_window, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // Shows the border once its geometry is in place.
         UpdateCompositionBorder(true);
-        m_compositionBorder->Show();
         m_timer_id = SetTimer(m_window, REFRESH_BORDER_TIMER_ID, REFRESH_BORDER_INTERVAL, nullptr);
         return true;
     }
@@ -215,23 +216,24 @@ void WindowBorder::UpdateCompositionBorder(bool refreshColor) const
         return;
     }
 
-    RECT frame{};
-    if (!SUCCEEDED(DwmGetWindowAttribute(m_trackingWindow, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame))))
-    {
-        m_compositionBorder->Hide();
-        return;
-    }
+    const auto queryFrame = [this](RECT& result) {
+        return SUCCEEDED(DwmGetWindowAttribute(m_trackingWindow, DWMWA_EXTENDED_FRAME_BOUNDS, &result, sizeof(result)));
+    };
+    const auto apply = [this, refreshColor](PowerToysWindowBorder::CompositionBorder& border, const RECT& frame) {
+        if (refreshColor)
+        {
+            m_compositionColor = BorderColor();
+        }
 
-    if (refreshColor)
-    {
-        m_compositionColor = BorderColor();
-    }
+        const auto settings = AlwaysOnTopSettings::settings();
+        const float scalingFactor = ScalingUtils::ScalingFactor(m_trackingWindow);
+        const float thickness = settings->frameThickness * scalingFactor;
+        const float cornerRadius = settings->roundCornersEnabled ? WindowCornerUtils::CornersRadius(m_trackingWindow) * scalingFactor : 0.f;
+        border.Update(m_trackingWindow, frame, scalingFactor, cornerRadius, thickness, m_compositionColor, settings->frameOpacity / 100.0f);
+    };
 
-    const auto settings = AlwaysOnTopSettings::settings();
-    const float scalingFactor = ScalingUtils::ScalingFactor(m_trackingWindow);
-    const float thickness = settings->frameThickness * scalingFactor;
-    const float cornerRadius = settings->roundCornersEnabled ? WindowCornerUtils::CornersRadius(m_trackingWindow) * scalingFactor : 0.f;
-    m_compositionBorder->Update(m_trackingWindow, frame, scalingFactor, cornerRadius, thickness, m_compositionColor, settings->frameOpacity / 100.0f);
+    // A failed frame query hides the border only until the next successful refresh.
+    PowerToysWindowBorder::RefreshTrackedBorder(*m_compositionBorder, queryFrame, apply);
 }
 
 void WindowBorder::UpdateBorderPosition() const

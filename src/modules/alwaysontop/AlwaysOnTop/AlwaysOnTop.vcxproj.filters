@@ -88,6 +88,9 @@
     <ClInclude Include="WindowBorder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="$(RepoRoot)src\common\WindowBorder\BorderRefresh.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="$(RepoRoot)src\common\WindowBorder\BorderGeometry.h">
       <Filter>Header Files</Filter>
     </ClInclude>
