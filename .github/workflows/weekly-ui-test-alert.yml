@@ -1,0 +1,33 @@
+name: Weekly UI test alert
+
+on:
+  schedule:
+    - cron: "27 */2 * * 6,0" # Saturday and Sunday UTC; Azure queues the build.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: weekly-ui-test-alert
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: github.repository == 'microsoft/PowerToys' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted notifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Flag incomplete or failed weekly runs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { notifyWeeklyUiTests } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/skills/ui-tests-weekly-stabilization/scripts/notify-weekly-ui-tests.mjs`
+            );
+            await notifyWeeklyUiTests(github, context.repo);
