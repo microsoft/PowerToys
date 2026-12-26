@@ -42,7 +42,7 @@ src/modules/<module>/
 │   ├── Converters/              # WinUI 3 IValueConverter (string language)
 │   ├── ViewModels/
 │   ├── Helpers/
-│   │   └── ResourceLoaderInstance.cs  # Static ResourceLoader accessor
+│   │   └── ResourceLoaderInstance.cs  # Lazy, overridable GetString accessor
 │   ├── Utilities/
 │   │   └── CodecHelper.cs       # WPF→WinRT codec ID mapping (if imaging)
 │   ├── Models/
@@ -178,14 +178,23 @@ private void Resize() { /* ... */ }
 ```csharp
 internal static class ResourceLoaderInstance
 {
-    internal static ResourceLoader ResourceLoader { get; private set; }
+    private static Func<string, string> _getString;
 
-    static ResourceLoaderInstance()
+    internal static Func<string, string> GetString
     {
-        ResourceLoader = new ResourceLoader("PowerToys.ImageResizer.pri");
+        get => _getString ??= CreateDefault();
+        set => _getString = value;
+    }
+
+    private static Func<string, string> CreateDefault()
+    {
+        var loader = new ResourceLoader("PowerToys.ImageResizer.pri");
+        return loader.GetString;
     }
 }
 ```
+
+The `ResourceLoader` is created on the first `GetString` call, not when the class is loaded. Tests can assign their own delegate before that, so they don't need the `.pri` file.
 
 **Note**: Use the single-argument `ResourceLoader` constructor. The two-argument version (`ResourceLoader("file.pri", "path/Resources")`) may fail if the resource map path doesn't match the actual PRI structure.
 
@@ -197,7 +206,7 @@ using ImageResizer.Properties;
 string text = Resources.MyStringKey;
 
 // WinUI 3
-string text = ResourceLoaderInstance.ResourceLoader.GetString("MyStringKey");
+string text = ResourceLoaderInstance.GetString("MyStringKey");
 ```
 
 ### Lazy Initialization for Resource-Dependent Statics
@@ -220,13 +229,13 @@ private static readonly Dictionary<string, string> _tokens = new()
 ```csharp
 private static CompositeFormat _format;
 private static CompositeFormat Format => _format ??=
-    CompositeFormat.Parse(ResourceLoaderInstance.ResourceLoader.GetString("Error_Format"));
+    CompositeFormat.Parse(ResourceLoaderInstance.GetString("Error_Format"));
 
 private static readonly Lazy<Dictionary<string, string>> _tokens = new(() =>
     new Dictionary<string, string>
     {
-        ["$small$"] = ResourceLoaderInstance.ResourceLoader.GetString("Small"),
-        ["$medium$"] = ResourceLoaderInstance.ResourceLoader.GetString("Medium"),
+        ["$small$"] = ResourceLoaderInstance.GetString("Small"),
+        ["$medium$"] = ResourceLoaderInstance.GetString("Medium"),
     });
 // Usage: _tokens.Value.TryGetValue(...)
 ```
@@ -257,7 +266,7 @@ public DestinationOption()
 public DestinationOption()
     : base("--destination", "-d", "/d")
 {
-    Description = ResourceLoaderInstance.ResourceLoader.GetString("CLI_Option_Destination");
+    Description = ResourceLoaderInstance.GetString("CLI_Option_Destination");
 }
 ```
 
@@ -366,8 +375,14 @@ Remove this after fully migrating all test code to WinRT APIs.
 
 ### Tests Using ResourceLoader
 
-Unit tests cannot easily initialize WinUI 3 `ResourceLoader`. Options:
-- Hardcode expected strings in tests: `"Value must be between '{0}' and '{1}'."`
+Unit tests cannot easily initialize WinUI 3 `ResourceLoader`. Replace the delegate before any resource is read, for example in `[AssemblyInitialize]`, so that each key is returned as its own value:
+
+```csharp
+ResourceLoaderInstance.GetString = key => key;
+```
+
+Also:
+- Expect the resource key, not the localized text, in assertions
 - Delete tests that only verify resource string lookup
 - Avoid creating `App` instances in test harness (WinUI App cannot be instantiated in tests)
 
@@ -515,7 +530,7 @@ If the module communicates with the runner or settings UI:
 
 ### Testing & Validation
 - [ ] Update test project: async methods, `uint` assertions
-- [ ] Handle ResourceLoader unavailability in tests (hardcode strings or skip)
+- [ ] Override `ResourceLoaderInstance.GetString` in tests
 - [ ] Build clean: `cd` to project folder, `tools/build/build.cmd`, exit code 0
 - [ ] Run tests for affected module
 - [ ] Verify settings JSON backward compatibility
