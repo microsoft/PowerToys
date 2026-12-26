@@ -310,6 +310,29 @@ public sealed class SettingsReloadTests
         Assert.AreEqual(string.Join(",", loaded.MachineMatrixString), settings.MachineMatrixString);
     }
 
+    [TestMethod]
+    [DataRow(false, false, false)]
+    [DataRow(false, true, true)]
+    [DataRow(true, false, true)]
+    public void ApplyLoadedSettings_RefreshesTrayOnlyWhenThemeSettingChanges(bool previousValue, bool loadedValue, bool shouldRefresh)
+    {
+        var previous = new MouseWithoutBordersProperties { ShowThemeAdaptiveTrayIcon = previousValue };
+        var loaded = new MouseWithoutBordersProperties { ShowThemeAdaptiveTrayIcon = loadedValue };
+        loaded.SecurityKey.Value = Encryption.MyKey;
+        var settings = CreateSettings(previous);
+        var refreshCount = 0;
+
+        settings.ApplyLoadedSettings(
+            new MouseWithoutBordersSettings { Properties = loaded },
+            () => { },
+            () => { },
+            () => { },
+            () => { },
+            () => refreshCount++);
+
+        Assert.AreEqual(shouldRefresh ? 1 : 0, refreshCount);
+    }
+
     private static bool ApplySettings(MwbSettings settings, MouseWithoutBordersProperties loaded)
     {
         loaded.SecurityKey.Value = Encryption.MyKey;
