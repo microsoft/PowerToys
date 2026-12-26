@@ -11,6 +11,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Common.UI\Common.UI.csproj" />
+    <ProjectReference Include="..\ManagedCommon\ManagedCommon.csproj" />
   </ItemGroup>
 </Project>

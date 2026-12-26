@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
@@ -318,9 +319,7 @@ namespace PowerDisplay
         /// </summary>
         private void OpenSettings()
         {
-            // mainExecutableIsOnTheParentFolder = true because PowerDisplay is a WinUI 3 app
-            // deployed in a subfolder (PowerDisplay\) while PowerToys.exe is in the parent folder
-            SettingsDeepLink.OpenSettings(true);
+            SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.PowerDisplay);
         }
 
         /// <summary>

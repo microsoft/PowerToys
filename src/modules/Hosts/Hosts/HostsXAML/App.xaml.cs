@@ -6,13 +6,13 @@ using System;
 using System.IO.Abstractions;
 using System.Threading;
 
-using Hosts.Helpers;
 using HostsEditor.Telemetry;
 using HostsUILib.Helpers;
 using HostsUILib.Settings;
 using HostsUILib.ViewModels;
 using HostsUILib.Views;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
@@ -62,7 +62,7 @@ namespace Hosts
             services.AddSingleton<ILogger, LoggerWrapper>();
             services.AddSingleton<OpenSettingsFunction>(() =>
             {
-                SettingsDeepLink.OpenSettings();
+                SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.Hosts);
             });
             var dispatcher = DispatcherQueue.GetForCurrentThread();
             services.AddSingleton<QuitFunction>(() =>
