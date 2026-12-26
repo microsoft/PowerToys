@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using AdvancedPaste.Helpers;
 using AdvancedPaste.Services;
 using AdvancedPaste.Services.CustomActions;
+using AdvancedPaste.Services.OpenAI;
 using AdvancedPaste.Settings;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -83,7 +84,7 @@ public sealed class ProviderPolicyBoundaryTests
         fixture.Credentials.Setup(instance => instance.GetKey(AIServiceType.OpenAI, resolvedProvider)).Returns("test-key");
         fixture.Factory.Setup(instance => instance.CreateProvider(It.Is<PasteAIConfig>(config => config.Model == resolvedProvider && config.ApiKey == "test-key")))
             .Returns(provider.Object);
-        fixture.Moderation.Setup(instance => instance.ValidateAsync(It.IsAny<string>(), CancellationToken.None)).Returns(Task.CompletedTask);
+        fixture.Moderation.Setup(instance => instance.ValidateAsync(It.IsAny<string>(), AIServiceType.OpenAI, resolvedProvider, CancellationToken.None)).Returns(Task.CompletedTask);
         var service = fixture.CreateCustomService(candidate => candidate.Id == resolvedProvider);
 
         var result = await service.TransformAsync("prompt", "input", null, CancellationToken.None, null, providerIdOverride: requestedProvider);
@@ -92,6 +93,52 @@ public sealed class ProviderPolicyBoundaryTests
         fixture.Credentials.Verify(instance => instance.GetKey(AIServiceType.OpenAI, resolvedProvider), Times.Once());
         fixture.Credentials.VerifyNoOtherCalls();
         provider.Verify(instance => instance.ProcessPasteAsync(It.IsAny<PasteAIRequest>(), CancellationToken.None, null), Times.Once());
+    }
+
+    [TestMethod]
+    public async Task CustomAction_ProviderOverride_ModeratesWithItsOwnCredential()
+    {
+        var fixture = new Fixture();
+        fixture.Configuration.Providers[0].ServiceTypeKind = AIServiceType.Google;
+        var provider = new Mock<IPasteAIProvider>(MockBehavior.Strict);
+        provider.Setup(instance => instance.ProcessPasteAsync(It.IsAny<PasteAIRequest>(), CancellationToken.None, null)).ReturnsAsync("result");
+        fixture.Factory.Setup(instance => instance.CreateProvider(It.IsAny<PasteAIConfig>())).Returns(provider.Object);
+
+        // Empty keys make the moderation service return before it sends a request.
+        fixture.Credentials.Setup(instance => instance.Refresh()).Returns(false);
+        fixture.Credentials.Setup(instance => instance.GetKey()).Returns(string.Empty);
+        fixture.Credentials.Setup(instance => instance.GetKey(AIServiceType.OpenAI, "B")).Returns(string.Empty);
+        var moderation = new PromptModerationService(fixture.Credentials.Object, isModerationAllowed: () => true);
+        var service = new CustomActionTransformService(moderation, fixture.Factory.Object, fixture.Credentials.Object, fixture.Settings.Object, _ => true);
+
+        await service.TransformAsync("prompt", "input", null, CancellationToken.None, null, providerIdOverride: "B");
+
+        fixture.Credentials.Verify(instance => instance.GetKey(), Times.Never());
+        fixture.Credentials.Verify(instance => instance.GetKey(AIServiceType.OpenAI, "B"), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task AdvancedKernel_ProviderOverride_ModeratesWithItsOwnProvider()
+    {
+        var fixture = new Fixture();
+        fixture.Settings.Setup(instance => instance.CustomActions).Returns([]);
+        fixture.Credentials.Setup(instance => instance.GetKey(AIServiceType.OpenAI, "B")).Returns("test-key");
+
+        // Stop at moderation so the test never sends a request.
+        fixture.Moderation.Setup(instance => instance.ValidateAsync(It.IsAny<string>(), AIServiceType.OpenAI, "B", CancellationToken.None))
+            .ThrowsAsync(new OperationCanceledException());
+        var service = new AdvancedAIKernelService(
+            fixture.Credentials.Object,
+            Mock.Of<IKernelQueryCacheService>(),
+            fixture.Moderation.Object,
+            fixture.Settings.Object,
+            fixture.CreateCustomService(_ => true),
+            _ => true);
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            service.TransformClipboardAsync("query", DataPackageHelpers.CreateFromText("input").GetView(), false, CancellationToken.None, null, "B"));
+
+        fixture.Moderation.VerifyAll();
     }
 
     [TestMethod]

@@ -11,6 +11,7 @@ using AdvancedPaste.Helpers;
 using AdvancedPaste.Models;
 using AdvancedPaste.Services;
 using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library;
 using OpenAI.Moderations;
 
 namespace AdvancedPaste.Services.OpenAI;
@@ -22,7 +23,7 @@ public sealed class PromptModerationService(IAICredentialsProvider aiCredentials
     private readonly IAICredentialsProvider _aiCredentialsProvider = aiCredentialsProvider;
     private readonly Func<bool> _isModerationAllowed = isModerationAllowed ?? (() => AdvancedPastePolicy.IsOpenAIModerationAllowed);
 
-    public async Task ValidateAsync(string fullPrompt, CancellationToken cancellationToken)
+    public async Task ValidateAsync(string fullPrompt, AIServiceType serviceType, string providerId, CancellationToken cancellationToken)
     {
         if (!_isModerationAllowed())
         {
@@ -33,7 +34,12 @@ public sealed class PromptModerationService(IAICredentialsProvider aiCredentials
         try
         {
             _aiCredentialsProvider.Refresh();
-            var apiKey = _aiCredentialsProvider.GetKey()?.Trim() ?? string.Empty;
+
+            // Moderation always calls OpenAI, so an Azure OpenAI provider's own key can't be used here.
+            var credential = serviceType == AIServiceType.OpenAI
+                ? _aiCredentialsProvider.GetKey(serviceType, providerId)
+                : _aiCredentialsProvider.GetKey();
+            var apiKey = credential?.Trim() ?? string.Empty;
 
             if (string.IsNullOrEmpty(apiKey))
             {
