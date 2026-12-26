@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Light-weight wrapper to build local projects (solutions/projects) in the current working directory using helpers in build-common.ps1.
 
@@ -101,5 +101,9 @@ if ($built) {
     exit 0
 } else {
     Write-Host "[BUILD] No local projects found in $cwd"
+    $modulesRoot = Join-Path (Get-ProjectRepoRoot "$PSScriptRoot\") 'src\modules'
+    if ($cwd -eq $modulesRoot -or $cwd.StartsWith($modulesRoot + '\')) {
+        Write-Host "[BUILD] Hint: module projects usually live in subfolders of src\modules. To build and run a module, use tools\build\run-module.ps1 -Module <name>"
+    }
     exit 0
 }
