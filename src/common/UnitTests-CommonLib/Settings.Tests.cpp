@@ -262,6 +262,80 @@ namespace UnitTestsCommonLib
         }
     };
 
+    TEST_CLASS (ActivationShortcutTests)
+    {
+        static constexpr std::wstring_view shortcut_name = L"LaunchShortcut";
+        static constexpr ActivationShortcut default_shortcut{ .win = true, .shift = true, .key_code = 'D' };
+
+        static std::optional<ActivationShortcut> read_shortcut(std::wstring_view shortcut_json)
+        {
+            const auto settings = PowerToyValues::from_json_string(
+                LR"({"name":"Test Module","properties":{"LaunchShortcut":)" + std::wstring{ shortcut_json } + L"}}",
+                L"Test Module");
+            return settings.get_activation_shortcut(shortcut_name, default_shortcut);
+        }
+
+    public:
+        TEST_METHOD (ExplicitlyClearedShortcutDoesNotUseDefault)
+        {
+            const auto shortcut = read_shortcut(LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":0})");
+            Assert::IsFalse(shortcut.has_value());
+        }
+
+        TEST_METHOD (ConfiguredShortcutOverridesDefault)
+        {
+            const auto shortcut = read_shortcut(LR"({"win":true,"ctrl":false,"shift":false,"alt":true,"code":82})");
+            const ActivationShortcut expected{ .win = true, .alt = true, .key_code = 'R' };
+            Assert::IsTrue(shortcut == expected);
+        }
+
+        TEST_METHOD (MaximumByteKeyCodeIsPreservedWithoutModifiers)
+        {
+            const auto shortcut = read_shortcut(LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":255})");
+            const ActivationShortcut expected{ .key_code = 255 };
+            Assert::IsTrue(shortcut == expected);
+        }
+
+        TEST_METHOD (MissingShortcutUsesCallerDefault)
+        {
+            const PowerToyValues settings(L"Test Module", L"Test Module");
+            Assert::IsTrue(settings.get_activation_shortcut(shortcut_name, default_shortcut) == default_shortcut);
+            Assert::IsFalse(settings.get_activation_shortcut(shortcut_name, std::nullopt).has_value());
+        }
+
+        TEST_METHOD (ModifierOnlyShortcutUsesCallerDefault)
+        {
+            constexpr std::wstring_view shortcuts[]{
+                LR"({"win":true,"ctrl":false,"shift":false,"alt":false,"code":0})",
+                LR"({"win":false,"ctrl":true,"shift":false,"alt":false,"code":0})",
+                LR"({"win":false,"ctrl":false,"shift":true,"alt":false,"code":0})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":true,"code":0})",
+            };
+            for (const auto shortcut : shortcuts)
+            {
+                Assert::IsTrue(read_shortcut(shortcut) == default_shortcut, shortcut.data());
+            }
+        }
+
+        TEST_METHOD (MalformedShortcutUsesCallerDefault)
+        {
+            constexpr std::wstring_view shortcuts[]{
+                L"null",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":false})",
+                LR"({"win":false,"ctrl":false,"shift":false,"code":0})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":"false","code":0})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":"0"})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":-1})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":256})",
+                LR"({"win":false,"ctrl":false,"shift":false,"alt":false,"code":0.5})",
+            };
+            for (const auto shortcut : shortcuts)
+            {
+                Assert::IsTrue(read_shortcut(shortcut) == default_shortcut, shortcut.data());
+            }
+        }
+    };
+
     TEST_CLASS (SettingsUnitTests)
     {
     private:

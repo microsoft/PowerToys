@@ -33,13 +33,13 @@ const static wchar_t* MODULE_DESC = L"Measure your screen contents";
 
 namespace
 {
-    const wchar_t JSON_KEY_PROPERTIES[] = L"properties";
-    const wchar_t JSON_KEY_WIN[] = L"win";
-    const wchar_t JSON_KEY_ALT[] = L"alt";
-    const wchar_t JSON_KEY_CTRL[] = L"ctrl";
-    const wchar_t JSON_KEY_SHIFT[] = L"shift";
-    const wchar_t JSON_KEY_CODE[] = L"code";
-    const wchar_t JSON_KEY_ACTIVATION_SHORTCUT[] = L"ActivationShortcut";
+    constexpr wchar_t JSON_KEY_ACTIVATION_SHORTCUT[] = L"ActivationShortcut";
+    constexpr PowerToysSettings::ActivationShortcut DEFAULT_ACTIVATION_SHORTCUT{
+        .win = true,
+        .ctrl = true,
+        .shift = true,
+        .key_code = 'M',
+    };
 }
 
 class MeasureTool : public PowertoyModuleIface
@@ -54,38 +54,22 @@ private:
     HANDLE triggerEvent;
     EventWaiter triggerEventWaiter;
 
-    void parse_hotkey(PowerToysSettings::PowerToyValues& settings)
+    void parse_hotkey(const PowerToysSettings::PowerToyValues& settings)
     {
-        auto settingsObject = settings.get_raw_json();
-        if (settingsObject.GetView().Size())
+        const auto shortcut = settings.get_activation_shortcut(JSON_KEY_ACTIVATION_SHORTCUT, DEFAULT_ACTIVATION_SHORTCUT);
+        if (shortcut)
         {
-            try
-            {
-                auto jsonHotkeyObject = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES).GetNamedObject(JSON_KEY_ACTIVATION_SHORTCUT);
-                m_hotkey.win = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
-                m_hotkey.alt = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
-                m_hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
-                m_hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
-                m_hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
-            }
-            catch (...)
-            {
-                Logger::error("Failed to initialize Measure Tool start shortcut");
-            }
+            m_hotkey = {
+                .win = shortcut->win,
+                .ctrl = shortcut->ctrl,
+                .shift = shortcut->shift,
+                .alt = shortcut->alt,
+                .key = shortcut->key_code,
+            };
         }
         else
         {
-            Logger::info("MeasureTool settings are empty");
-        }
-
-        if (!m_hotkey.key)
-        {
-            Logger::info("MeasureTool is going to use default shortcut");
-            m_hotkey.win = true;
-            m_hotkey.ctrl = true;
-            m_hotkey.alt = false;
-            m_hotkey.shift = true;
-            m_hotkey.key = 'M';
+            m_hotkey = {};
         }
     }
 
