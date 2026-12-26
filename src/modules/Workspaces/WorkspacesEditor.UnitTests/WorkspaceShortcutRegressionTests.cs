@@ -54,6 +54,45 @@ namespace WorkspacesEditor.UnitTests
         }
 
         [TestMethod]
+        public void ShortcutLifecycle_CreateRenameExternalDeleteAndUncheckRoundTrip()
+        {
+            using var fixture = new ShortcutFixture();
+            using var session = new ViewModelSession(fixture);
+            Project original = fixture.Project("Original shortcut");
+            session.ViewModel.Workspaces.Add(original);
+
+            Assert.IsFalse(fixture.Exists(original));
+
+            Project draft = session.Edit(original);
+            draft.IsShortcutNeeded = true;
+            session.Save(draft);
+            Assert.IsTrue(File.Exists(fixture.LinkPath("Original shortcut")));
+            Assert.IsTrue(fixture.Exists(original));
+
+            draft = session.Edit(original);
+            draft.Name = "Renamed shortcut";
+            draft.IsShortcutNeeded = true;
+            session.Save(draft);
+            Assert.IsFalse(File.Exists(fixture.LinkPath("Original shortcut")));
+            Assert.IsTrue(File.Exists(fixture.LinkPath("Renamed shortcut")));
+            Assert.IsTrue(fixture.Exists(original));
+
+            File.Delete(fixture.LinkPath("Renamed shortcut"));
+            Assert.IsFalse(fixture.Exists(original));
+
+            draft = session.Edit(original);
+            draft.IsShortcutNeeded = true;
+            session.Save(draft);
+            Assert.IsTrue(File.Exists(fixture.LinkPath("Renamed shortcut")));
+
+            draft = session.Edit(original);
+            draft.IsShortcutNeeded = false;
+            session.Save(draft);
+            Assert.IsFalse(File.Exists(fixture.LinkPath("Renamed shortcut")));
+            Assert.IsFalse(original.IsShortcutNeeded);
+        }
+
+        [TestMethod]
         public void Remove_PreservesForeignShortcutAndIcon()
         {
             using var fixture = new ShortcutFixture();

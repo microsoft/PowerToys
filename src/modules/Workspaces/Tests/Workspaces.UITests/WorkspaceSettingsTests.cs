@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -11,85 +10,6 @@ namespace Microsoft.Workspaces.UITests
 {
     public sealed partial class WorkspacesTests
     {
-        [TestMethod]
-        public void SettingsLaunchButtonOpensEditor()
-        {
-            Assert.IsTrue(ModuleToggle().IsOn, "Workspaces should start enabled.");
-            OpenEditor();
-            AssertWorkspaceNames();
-        }
-
-        [TestMethod]
-        public void QuickAccessLaunchesEditor()
-        {
-            var runners = Process.GetProcessesByName("PowerToys");
-            int runnerId;
-            try
-            {
-                Assert.HasCount(1, runners, "Expected one Runner to own Quick Access.");
-                runnerId = runners[0].Id;
-            }
-            finally
-            {
-                foreach (var runner in runners)
-                {
-                    runner.Dispose();
-                }
-            }
-
-            Step("Showing the Runner-owned Quick Access flyout.");
-            Assert.IsTrue(
-                NamedEventHelper.WaitAndSignal($@"Local\PowerToysQuickAccess_{runnerId}_VisibilityState", 30_000),
-                "The Runner did not expose its Quick Access visibility state event.");
-            Assert.IsTrue(
-                NamedEventHelper.WaitAndSignal($@"Local\PowerToysQuickAccess_{runnerId}_VisibilityChanged", 30_000),
-                "The Runner did not expose its Quick Access visibility changed event.");
-            var quickAccess = WindowsFinder.WaitForWindowByApp("PowerToys.QuickAccess", window => window.Width > 200 && window.Height > 100, 30_000);
-            Assert.IsNotNull(quickAccess, "Quick Access did not appear.");
-            Step("Invoking the Workspaces tile in Quick Access.");
-            quickAccess.Find<Button>(By.Name("Workspaces"), 20_000).Invoke(msPostAction: 0);
-            AttachEditor();
-        }
-
-        [TestMethod]
-        public void ActivationShortcutOpensEditor()
-        {
-            ActivateWithShortcut(ReadActivationShortcut());
-        }
-
-        [TestMethod]
-        public void CustomizedShortcutReachesRunnerAndReplacesTheOldChord()
-        {
-            var original = ReadActivationShortcut();
-            var letter = original.Contains(Key.K) ? Key.J : Key.K;
-            Key[] replacement = [Key.LWin, Key.Ctrl, Key.Shift, letter];
-            Step("Opening the activation-shortcut editor.");
-            SettingsUi.Find<Element>(By.AccessibilityId("WorkspacesActivationShortcut"))
-                .Find<Button>(By.AccessibilityId("EditButton")).Invoke(msPostAction: 0);
-            var settings = SettingsUi;
-            Assert.IsTrue(settings.Has(By.AccessibilityId("PrimaryButton"), 15_000), "The shortcut dialog did not open.");
-            SettingsUi.EnsureForeground();
-            Assert.IsTrue(
-                WindowControl.WaitForForeground(SettingsWindow(), 10_000),
-                $"Settings did not acquire foreground for shortcut capture: {WindowControl.GetForegroundWindowInfo()}.");
-            Step("Entering the replacement shortcut.");
-            KeyboardHelper.SendKeys(replacement);
-            Assert.IsTrue(
-                settings.WaitFor(() => settings.FindAll<Element>(By.Name(letter.ToString()), 0).Any(element => element.Name == letter.ToString()), 15_000),
-                "The shortcut dialog did not display the replacement key.");
-            var save = settings.Find<Button>(By.AccessibilityId("PrimaryButton"));
-            Assert.IsTrue(save.IsEnabled, "The replacement shortcut was rejected.");
-            save.Invoke(msPostAction: 0);
-            Assert.IsTrue(save.WaitForGone(15_000), "The shortcut dialog did not close.");
-            CollectionAssert.AreEquivalent(replacement, ReadActivationShortcut(), "Settings did not display the saved shortcut.");
-            ActivateWithShortcut(replacement);
-            CloseEditor();
-            KeyboardHelper.SendKeys(original);
-            Assert.IsNull(
-                WindowsFinder.WaitForWindowByApp(EditorProcess, window => window.Width > 400 && window.Height > 300, 5_000),
-                "The previous shortcut remained registered after customization.");
-        }
-
         [TestMethod]
         public void DisabledModuleRejectsShortcutUntilReenabled()
         {

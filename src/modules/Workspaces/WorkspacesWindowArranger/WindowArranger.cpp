@@ -12,6 +12,7 @@
 #include <workspaces-common/WindowUtils.h>
 
 #include <WindowProperties/WorkspacesWindowPropertyUtils.h>
+#include <WorkspacesLib/PlacementCalculation.h>
 #include <WorkspacesLib/PwaHelper.h>
 #include <WorkspacesLib/WindowUtils.h>
 
@@ -104,25 +105,15 @@ namespace PlacementHelper
         WINDOWPLACEMENT placement{};
         ::GetWindowPlacement(window, &placement);
 
-        if (app.isMinimized && (placement.showCmd == SW_SHOWMINIMIZED))
+        const bool windowIsMinimized = placement.showCmd == SW_SHOWMINIMIZED;
+        RECT windowPosition{};
+        if (!app.isMinimized || !windowIsMinimized)
         {
-            // The most preferred case: both windows are minimized. The 'distance' between these 2 windows is 0, the lowest value
-            return 0;
+            GetWindowRect(window, &windowPosition);
+            DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
         }
 
-        int placementDiffPenalty = PlacementDistanceAdditionBothNormal;
-        if (app.isMinimized || (placement.showCmd == SW_SHOWMINIMIZED))
-        {
-            // The least preferred case: one window is minimized the other one isn't.
-            // We add a high number to the real distance, as we want this 2 windows be matched only if there is no other match
-            placementDiffPenalty = PlacementDistanceAdditionNormalAndMinimized;
-        }
-
-        RECT windowPosition;
-        GetWindowRect(window, &windowPosition);
-        DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
-
-        return placementDiffPenalty + abs(app.position.x - windowPosition.left) + abs(app.position.y - windowPosition.top) + abs(app.position.x + app.position.width - windowPosition.right) + abs(app.position.y + app.position.height - windowPosition.bottom);
+        return WorkspacesPlacement::CalculateDistanceScore(app, windowPosition, windowIsMinimized);
     }
 }
 
@@ -240,7 +231,7 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
             }
         }
 
-        if ((app.name == appData.name || app.path == appData.installPath) && (app.pwaAppId == appData.pwaAppId))
+        if (WorkspacesPlacement::MatchesExistingWindowCandidate(app, appData.name, appData.installPath, appData.pwaAppId))
         {
             if (!appDataNearest.has_value())
             {
@@ -482,62 +473,48 @@ bool WindowArranger::processWindow(HWND window)
 
 bool WindowArranger::moveWindow(HWND window, const WorkspacesData::WorkspacesProject::Application& app)
 {
-    auto snapMonitorIter = std::find_if(m_project.monitors.begin(), m_project.monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
-    if (snapMonitorIter == m_project.monitors.end())
+    std::optional<RECT> currentMonitorWorkArea;
+    auto currentMonitorIter = std::find_if(m_monitors.begin(), m_monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
+    if (currentMonitorIter != m_monitors.end())
+    {
+        MONITORINFOEX monitorInfo;
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (GetMonitorInfo(currentMonitorIter->monitor, &monitorInfo))
+        {
+            currentMonitorWorkArea = monitorInfo.rcWork;
+        }
+    }
+
+    HMONITOR primaryMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    UINT primaryDpi = DPIAware::DEFAULT_DPI;
+    DPIAware::GetScreenDPIForMonitor(primaryMonitor, primaryDpi);
+    RECT primaryWorkArea = app.position.toRect();
+    MONITORINFOEX primaryMonitorInfo;
+    primaryMonitorInfo.cbSize = sizeof(primaryMonitorInfo);
+    if (GetMonitorInfo(primaryMonitor, &primaryMonitorInfo))
+    {
+        primaryWorkArea = primaryMonitorInfo.rcWork;
+    }
+
+    const auto plan = WorkspacesPlacement::CalculateTargetPlacement(
+        app,
+        m_project.monitors,
+        m_monitors,
+        primaryMonitor,
+        primaryWorkArea,
+        primaryDpi,
+        currentMonitorWorkArea);
+    if (!plan)
     {
         Logger::error(L"No monitor saved for launching the app");
         return false;
     }
-    UINT snapDPI = snapMonitorIter->dpi;
 
-    bool launchMinimized = app.isMinimized;
-    bool launchMaximized = app.isMaximized;
-    RECT rect = app.position.toRect();
-
-    HMONITOR currentMonitor{};
-    UINT currentDpi = DPIAware::DEFAULT_DPI;
-    auto currentMonitorIter = std::find_if(m_monitors.begin(), m_monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
-    if (currentMonitorIter != m_monitors.end())
-    {
-        currentMonitor = currentMonitorIter->monitor;
-        currentDpi = currentMonitorIter->dpi;
-        if (launchMaximized && !launchMinimized && (rect.right <= rect.left || rect.bottom <= rect.top))
-        {
-            MONITORINFOEX monitorInfo;
-            monitorInfo.cbSize = sizeof(monitorInfo);
-            if (GetMonitorInfo(currentMonitor, &monitorInfo))
-            {
-                rect = monitorInfo.rcWork;
-                snapDPI = DPIAware::DEFAULT_DPI;
-            }
-        }
-    }
-    else
-    {
-        currentMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-        DPIAware::GetScreenDPIForMonitor(currentMonitor, currentDpi);
-        snapDPI = DPIAware::DEFAULT_DPI;
-        launchMinimized = true;
-        launchMaximized = false;
-        MONITORINFOEX monitorInfo;
-        monitorInfo.cbSize = sizeof(monitorInfo);
-        if (GetMonitorInfo(currentMonitor, &monitorInfo))
-        {
-            rect = monitorInfo.rcWork;
-        }
-    }
-
-    float mult = static_cast<float>(snapDPI) / currentDpi;
-    rect.left = static_cast<long>(std::round(rect.left * mult));
-    rect.right = static_cast<long>(std::round(rect.right * mult));
-    rect.top = static_cast<long>(std::round(rect.top * mult));
-    rect.bottom = static_cast<long>(std::round(rect.bottom * mult));
-
-    if (PlacementHelper::SizeWindowToRect(window, currentMonitor, launchMinimized, launchMaximized, rect))
+    if (PlacementHelper::SizeWindowToRect(window, plan->monitor, plan->launchMinimized, plan->launchMaximized, plan->rect))
     {
         WorkspacesWindowProperties::StampWorkspacesLaunchedProperty(window);
         WorkspacesWindowProperties::StampWorkspacesGuidProperty(window, app.id);
-        Logger::trace(L"Placed {} to ({},{}) [{}x{}]", app.name, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        Logger::trace(L"Placed {} to ({},{}) [{}x{}]", app.name, plan->rect.left, plan->rect.top, plan->rect.right - plan->rect.left, plan->rect.bottom - plan->rect.top);
         return true;
     }
     else

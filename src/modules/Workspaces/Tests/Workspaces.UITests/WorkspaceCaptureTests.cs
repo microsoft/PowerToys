@@ -19,7 +19,17 @@ namespace Microsoft.Workspaces.UITests
             var firstTitle = State.Prefix + "-normal";
             var minimizedTitle = State.Prefix + "-minimized";
             var first = State.Fixture.OpenUnpackaged(firstTitle, TestContext);
-            var firstBounds = NormalizedOuterBounds(new IntPtr(first.WindowHandle));
+            var firstHandle = new IntPtr(first.WindowHandle);
+            var initialFirstBounds = WindowHelper.GetWindowBounds(firstHandle);
+            WindowHelper.MoveWindow(firstHandle, initialFirstBounds.Left + 140, initialFirstBounds.Top + 90);
+            Assert.IsTrue(
+                WaitHelper.WaitForStable(
+                    () => WindowHelper.GetWindowBounds(firstHandle),
+                    bounds => Math.Abs(bounds.Left - initialFirstBounds.Left) >= 100 && Math.Abs(bounds.Top - initialFirstBounds.Top) >= 60,
+                    10_000,
+                    requiredConsecutiveMatches: 2).Succeeded,
+                "The restored fixture did not move away from its default startup bounds before capture.");
+            var firstBounds = NormalizedOuterBounds(firstHandle);
             var minimized = State.Fixture.OpenUnpackaged(minimizedTitle, TestContext);
             WindowHelper.MinimizeWindow(new IntPtr(minimized.WindowHandle));
             Assert.IsTrue(
@@ -68,51 +78,37 @@ namespace Microsoft.Workspaces.UITests
             var saved = WorkspaceTestState.ReadProjects().Single()!.AsObject();
             Assert.AreEqual(name, WorkspaceTestState.Text(saved, "name"));
             var savedApps = saved["applications"]!.AsArray();
-            foreach (var title in new[] { firstTitle, minimizedTitle, TestAppFixture.DefaultTitle })
+            var ownedTitles = new[] { firstTitle, minimizedTitle, TestAppFixture.DefaultTitle };
+            var ownedApps = new List<JsonObject>(ownedTitles.Length);
+            foreach (var title in ownedTitles)
             {
                 var app = AppByTitle(savedApps, title);
                 Assert.IsTrue(Guid.TryParse(WorkspaceTestState.Text(app, "id"), out _), $"Saved application '{title}' needs a stable ID.");
+                ownedApps.Add(app.DeepClone().AsObject());
             }
-        }
 
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
-        public void CancelCaptureLeavesWorkspaceListAndStorageUnchanged()
-        {
-            var project = SeedOneWorkspace();
-            var name = WorkspaceTestState.Text(project, "name");
-            var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
-            OpenEditor();
-            var capture = StartCapture();
-            Step("Cancelling the capture before taking a snapshot.");
-            capture.Find<Button>(By.AccessibilityId("CancelButton"), 15_000).Invoke(msPostAction: 0);
-            Assert.IsTrue(
-                WaitHelper.WaitForStable(
-                    () => WindowsFinder.ListByApp(EditorProcess).Any(window => window.Hwnd == capture.WindowHandle),
-                    visible => !visible,
-                    10_000,
-                    requiredConsecutiveMatches: 2).Succeeded,
-                "The cancelled capture window remained visible.");
-            Assert.IsTrue(Editor.Has(By.AccessibilityId("NewProjectButton"), 15_000));
-            AssertWorkspaceNames(name);
-            CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Cancelling capture changed the stored workspaces.");
-            Assert.IsFalse(File.Exists(WorkspaceTestState.TemporaryPath), "Cancelling before Capture unexpectedly created a snapshot.");
-        }
+            // Retain only the three owned captured fixtures before relaunching so unrelated windows are never started.
+            // Snapshot capture leaves command-line arguments empty, so restore each unpackaged fixture's --title argument
+            // while keeping the captured geometry, state, and IDs intact.
+            ownedApps[0]["command-line-arguments"] = $"--title \"{firstTitle}\"";
+            ownedApps[1]["command-line-arguments"] = $"--title \"{minimizedTitle}\"";
+            var ownedSaved = saved.DeepClone().AsObject();
+            ownedSaved["applications"] = new JsonArray(ownedApps.Select(app => (JsonNode)app).ToArray());
+            State.WriteProjects(ownedSaved);
 
-        [TestMethod]
-        [Ignore(WinUiMigrationIgnoreReason)]
-        public void CancellingCapturedWorkspaceDiscardsIt()
-        {
-            State.Fixture.OpenUnpackaged(State.Prefix + "-capture-cancel", TestContext);
-            var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
-            OpenEditor();
-            Capture(StartCapture());
-            Step("Discarding the newly captured workspace.");
-            Editor.Find<Button>(By.AccessibilityId("CancelButton")).Invoke(msPostAction: 0);
-            Assert.IsTrue(Editor.Has(By.AccessibilityId("NewProjectButton"), 15_000));
-            AssertWorkspaceNames();
-            CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Cancelling the new workspace persisted it.");
-            Assert.IsFalse(File.Exists(WorkspaceTestState.TemporaryPath), "The discarded temporary snapshot was not removed.");
+            State.Fixture.CloseAll();
+            Assert.IsEmpty(State.Fixture.ProcessIds(), "Owned fixtures must exit before relaunching the saved capture.");
+
+            LaunchWorkspace(name);
+            var relaunchedNormal = State.Fixture.WaitForWindow(firstTitle);
+            AssertPositioned(relaunchedNormal, ownedApps[0]);
+            var relaunchedMinimized = State.Fixture.WaitForWindow(minimizedTitle);
+            AssertPositioned(relaunchedMinimized, ownedApps[1]);
+            var relaunchedPackaged = State.Fixture.WaitForWindow(TestAppFixture.DefaultTitle);
+            Assert.AreEqual(State.Fixture.PackageFullName, NativeMethods.PackageFullName(relaunchedPackaged.ProcessId));
+            AssertPositioned(relaunchedPackaged, ownedApps[2]);
+            WaitForLaunchCompletion(ownedSaved);
+            Assert.AreEqual(3, State.Fixture.ProcessIds().Count, "Relaunching the saved capture must start each owned fixture once.");
         }
 
         private static JsonObject AppByTitle(JsonArray apps, string title)

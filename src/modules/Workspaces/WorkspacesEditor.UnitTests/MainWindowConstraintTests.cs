@@ -72,5 +72,42 @@ namespace WorkspacesEditor.UnitTests
             Assert.IsTrue(bounds.X + bounds.Width <= workArea.X + workArea.Width);
             Assert.IsTrue(bounds.Y + bounds.Height <= workArea.Y + workArea.Height);
         }
+
+        [TestMethod]
+        [TestCategory("Window.Constraints")]
+        public void WindowPlacementStorage_SerializeAndDeserializeRoundTripsAndRejectsNonObject()
+        {
+            var storage = new System.Collections.Generic.Dictionary<string, object>(System.StringComparer.Ordinal)
+            {
+                ["WorkspacesEditor"] = "100,120,1100,760",
+                ["IgnoredNumber"] = 42,
+            };
+
+            string json = WorkspacesEditor.Helpers.WindowPlacementStorage.Serialize(storage);
+            var roundTripped = WorkspacesEditor.Helpers.WindowPlacementStorage.Deserialize(json);
+
+            Assert.AreEqual(1, roundTripped.Count);
+            Assert.AreEqual("100,120,1100,760", roundTripped["WorkspacesEditor"]);
+            Assert.ThrowsExactly<System.Text.Json.JsonException>(() => WorkspacesEditor.Helpers.WindowPlacementStorage.Deserialize("[]"));
+        }
+
+        [TestMethod]
+        [TestCategory("Window.Constraints")]
+        [DataRow(true, true, false, nameof(MainWindow.ActivationOutcome.CloseApplication))]
+        [DataRow(true, true, true, nameof(MainWindow.ActivationOutcome.CloseApplication))]
+        [DataRow(true, false, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(true, false, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        [DataRow(false, true, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(false, true, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        [DataRow(false, false, true, nameof(MainWindow.ActivationOutcome.FocusSnapshotWindow))]
+        [DataRow(false, false, false, nameof(MainWindow.ActivationOutcome.FocusMainWindow))]
+        public void ResolveActivationOutcome_RoutesSnapshotAndToggleCorrectly(
+            bool isToggle,
+            bool isApplicationInFocus,
+            bool hasSnapshotWindow,
+            string expected)
+        {
+            Assert.AreEqual(expected, MainWindow.ResolveActivationOutcome(isToggle, isApplicationInFocus, hasSnapshotWindow).ToString());
+        }
     }
 }
