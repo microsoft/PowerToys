@@ -23,6 +23,7 @@ using Awake.Telemetry;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.UI.Dispatching;
 
 namespace Awake
 {
@@ -43,7 +44,8 @@ namespace Awake
         private static ConsoleEventHandler? _handler;
         private static SystemPowerCapabilities _powerCapabilities;
 
-        private static async Task<int> Main(string[] args)
+        [STAThread]
+        private static int Main(string[] args)
         {
             Logger.InitializeLogger(Path.Combine("\\", Core.Constants.AppName, "Logs"));
 
@@ -88,8 +90,20 @@ namespace Awake
                 Logger.LogError("CultureNotFoundException: " + ex.Message);
             }
 
-            await TrayHelper.InitializeTray(TrayHelper.DefaultAwakeIcon, Core.Constants.FullAppName);
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => TrayHelper.RunOnMainThread(() => LockMutex?.ReleaseMutex());
+            // Note: dispose (rather than ReleaseMutex) here because ProcessExit runs on a
+            // different thread than the one that acquired the mutex, and ReleaseMutex requires
+            // the owning thread. Disposing closes the handle and the OS releases ownership on exit.
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                try
+                {
+                    LockMutex?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError("Failed to dispose the single-instance mutex on exit: " + ex.Message);
+                }
+            };
             AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
 
             if (!instantiated)
@@ -100,38 +114,64 @@ namespace Awake
                 Exit(Core.Constants.AppName + " is already running! Exiting the application.", 1);
                 return 1;
             }
-            else
+
+            if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
             {
-                if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
-                {
-                    LogCLITelemetry(successful: false);
-                    Exit("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.", 1);
-                    return 1;
-                }
-                else
-                {
-                    Logger.LogInfo($"Launching {Core.Constants.AppName}...");
-                    Logger.LogInfo(FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion);
-                    Logger.LogInfo($"Build: {Core.Constants.BuildId}");
-                    Logger.LogInfo($"OS: {Environment.OSVersion}");
-                    Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
-
-                    TaskScheduler.UnobservedTaskException += (sender, args) =>
-                    {
-                        Trace.WriteLine($"Task scheduler error: {args.Exception.Message}"); // somebody forgot to check!
-                        args.SetObserved();
-                    };
-
-                    // To make it easier to diagnose future issues, let's get the
-                    // system power capabilities and aggregate them in the log.
-                    Bridge.GetPwrCapabilities(out _powerCapabilities);
-                    Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
-
-                    var result = await parseResult.InvokeAsync();
-                    LogCLITelemetry(successful: result == 0);
-                    return result;
-                }
+                LogCLITelemetry(successful: false);
+                Exit("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.", 1);
+                return 1;
             }
+
+            Logger.LogInfo($"Launching {Core.Constants.AppName}...");
+            Logger.LogInfo(FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion);
+            Logger.LogInfo($"Build: {Core.Constants.BuildId}");
+            Logger.LogInfo($"OS: {Environment.OSVersion}");
+            Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
+
+            TaskScheduler.UnobservedTaskException += (sender, args) =>
+            {
+                Trace.WriteLine($"Task scheduler error: {args.Exception.Message}"); // somebody forgot to check!
+                args.SetObserved();
+            };
+
+            // To make it easier to diagnose future issues, let's get the
+            // system power capabilities and aggregate them in the log.
+            Bridge.GetPwrCapabilities(out _powerCapabilities);
+            Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
+
+            // Hand control to the WinUI runtime. The callback runs on the dispatcher thread;
+            // we create the AwakeApp there (which creates the tray icon) and then invoke the
+            // existing System.CommandLine handler from the UI thread. The handler only runs after
+            // the app exists, so resolve the PID binding (which decides whether the flyout may
+            // offer Exit) from the parse result up front.
+            _startedFromPowerToys = parseResult.GetValue<int>("--pid") != 0 || parseResult.GetValue<bool>("--use-parent-pid");
+
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+
+            Microsoft.UI.Xaml.Application.Start((_) =>
+            {
+                var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+                SynchronizationContext.SetSynchronizationContext(context);
+
+                var app = new AwakeApp(_startedFromPowerToys);
+
+                // Defer the handler invocation until after AwakeApp.OnLaunched has run.
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+                {
+                    try
+                    {
+                        int handlerResult = parseResult.Invoke();
+                        LogCLITelemetry(successful: handlerResult == 0);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Unhandled exception while invoking command handler: {ex}");
+                        LogCLITelemetry(successful: false);
+                    }
+                });
+            });
+
+            return Environment.ExitCode;
         }
 
         private static RootCommand BuildRootCommand()
@@ -539,8 +579,9 @@ namespace Awake
 
         private static void InitializeSettings()
         {
-            AwakeSettings settings = Manager.ModuleSettings?.GetSettings<AwakeSettings>(Core.Constants.AppName) ?? new AwakeSettings();
-            TrayHelper.SetTray(settings, _startedFromPowerToys);
+            // The flyout reads CustomTrayTimes directly from settings on open, so there's
+            // nothing for us to push at startup beyond logging that the settings exist.
+            _ = Manager.ModuleSettings?.GetSettings<AwakeSettings>(Core.Constants.AppName) ?? new AwakeSettings();
         }
 
         private static void HandleAwakeConfigChange(FileSystemEventArgs fileEvent)
@@ -565,7 +606,18 @@ namespace Awake
 
                 Logger.LogInfo($"Identified custom time shortcuts for the tray: {settings.Properties.CustomTrayTimes.Count}");
 
+                AwakeApp.Current?.SetActivationShortcut(settings.Properties.ActivationShortcut);
+
                 Manager.SetAllowDisplayOffWhileLocked(settings.Properties.AllowDisplayOffWhileLocked);
+
+                // A settings write that only changes the screen options (from the flyout or from
+                // Settings) must not restart the running countdown or drop an app binding, so keep the
+                // current session and just update its display requirement when the mode is unchanged.
+                if (IsSameSessionAsRunning(settings.Properties))
+                {
+                    Manager.ApplyDisplaySetting(settings.Properties.KeepDisplayOn);
+                    return;
+                }
 
                 switch (settings.Properties.Mode)
                 {
@@ -603,13 +655,35 @@ namespace Awake
                         Logger.LogError("Unknown mode of operation. Check config file.");
                         break;
                 }
-
-                TrayHelper.SetTray(settings, _startedFromPowerToys);
             }
             catch (Exception ex)
             {
                 Logger.LogError($"There was a problem reading the configuration file. Error: {ex.GetType()} {ex.Message}");
             }
+        }
+
+        private static bool IsSameSessionAsRunning(AwakeProperties properties)
+        {
+            // An app binding is session-only and not written to settings; keep it unless the
+            // session settings changed since it started (e.g. a new mode was picked in Settings).
+            if (Manager.IsProcessBound)
+            {
+                return Manager.IsProcessBindingUnchangedBy(properties);
+            }
+
+            if (properties.Mode != Manager.CurrentOperatingMode)
+            {
+                return false;
+            }
+
+            return properties.Mode switch
+            {
+                AwakeMode.INDEFINITE => true,
+                AwakeMode.TIMED => Manager.HasActiveTimer
+                    && Manager.TimedSessionSeconds == (properties.IntervalHours * 3600) + (properties.IntervalMinutes * 60),
+                AwakeMode.EXPIRABLE => Manager.HasActiveTimer && Manager.ExpireAt == properties.ExpirationDateTime,
+                _ => false,
+            };
         }
     }
 }

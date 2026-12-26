@@ -14,14 +14,31 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     {
         private readonly Dictionary<string, uint> _customTrayTimes = [];
 
+        private HotkeySettings _activationShortcut;
+
+        [CmdConfigureIgnore]
+        public HotkeySettings DefaultActivationShortcut => new HotkeySettings(true, true, false, true, 0x41); // Win+Ctrl+Shift+A
+
         public AwakeProperties()
         {
+            ActivationShortcut = DefaultActivationShortcut;
             KeepDisplayOn = false;
             AllowDisplayOffWhileLocked = true;
             Mode = AwakeMode.PASSIVE;
             IntervalHours = 0;
             IntervalMinutes = 1;
             ExpirationDateTime = DateTimeOffset.Now;
+        }
+
+        /// <summary>
+        /// Gets or sets the shortcut that opens the Awake flyout. Awake registers it itself (not
+        /// through the runner) so the flyout can take focus when the shortcut is pressed.
+        /// </summary>
+        [JsonPropertyName("activationShortcut")]
+        public HotkeySettings ActivationShortcut
+        {
+            get => _activationShortcut ?? DefaultActivationShortcut;
+            set => _activationShortcut = value ?? DefaultActivationShortcut;
         }
 
         [JsonPropertyName("keepDisplayOn")]

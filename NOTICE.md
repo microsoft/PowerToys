@@ -2,6 +2,7 @@
 
 This software incorporates material from third parties.
 
+- Awake
 - Color Picker
 - Command Palette
 - File Explorer Add-ins
@@ -2568,11 +2569,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Utility: Quick Access
+## Utility: Quick Access and Awake
 
 ### DesktopFlyouts.WinUI
 
-We use the DesktopFlyouts.WinUI NuGet package to host the Quick Access interface in a desktop flyout window.
+We use the DesktopFlyouts.WinUI NuGet package to host the Quick Access and Awake interfaces in desktop flyout windows.
 
 **Source**: <https://github.com/0x5bfa/DesktopFlyouts>
 
