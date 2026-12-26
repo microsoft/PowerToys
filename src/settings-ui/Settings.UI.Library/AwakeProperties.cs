@@ -49,5 +49,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             get => _customTrayTimes;
             init => _customTrayTimes = value ?? [];
         }
+
+        [JsonPropertyName("show_theme_adaptive_tray_icon")]
+        public bool ShowThemeAdaptiveTrayIcon { get; set; }
     }
 }
