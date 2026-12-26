@@ -67,8 +67,10 @@ PowerToys.Awake.exe --time-limit 3600 --display-on
 
 Keep awake until a specific time:
 ```powershell
-PowerToys.Awake.exe --expire-at "2024-12-31 23:59:59"
+PowerToys.Awake.exe --expire-at 17:00:00
 ```
+
+Time-only `--expire-at` values roll over to the next day if that time has already passed today. Values with an explicit date must be in the future; past dates exit with an error.
 
 Keep awake while another process is running:
 ```powershell
