@@ -48,9 +48,53 @@ namespace MouseWithoutBorders.Class
             return injectedInput;
         }
 
+        internal static int MapMouseButtonFlagsForSystemSwap(int dwFlags, bool buttonsSwapped)
+        {
+            if (!buttonsSwapped)
+            {
+                return dwFlags;
+            }
+
+            const int leftRightMask = (int)(NativeMethods.MOUSEEVENTF.LEFTDOWN
+                | NativeMethods.MOUSEEVENTF.LEFTUP
+                | NativeMethods.MOUSEEVENTF.RIGHTDOWN
+                | NativeMethods.MOUSEEVENTF.RIGHTUP);
+
+            int swappedFlags = dwFlags & ~leftRightMask;
+
+            if ((dwFlags & (int)NativeMethods.MOUSEEVENTF.LEFTDOWN) != 0)
+            {
+                swappedFlags |= (int)NativeMethods.MOUSEEVENTF.RIGHTDOWN;
+            }
+
+            if ((dwFlags & (int)NativeMethods.MOUSEEVENTF.LEFTUP) != 0)
+            {
+                swappedFlags |= (int)NativeMethods.MOUSEEVENTF.RIGHTUP;
+            }
+
+            if ((dwFlags & (int)NativeMethods.MOUSEEVENTF.RIGHTDOWN) != 0)
+            {
+                swappedFlags |= (int)NativeMethods.MOUSEEVENTF.LEFTDOWN;
+            }
+
+            if ((dwFlags & (int)NativeMethods.MOUSEEVENTF.RIGHTUP) != 0)
+            {
+                swappedFlags |= (int)NativeMethods.MOUSEEVENTF.LEFTUP;
+            }
+
+            return swappedFlags;
+        }
+
         private static uint SendInputEx(NativeMethods.INPUT input)
         {
             Common.PaintCount = 0;
+
+            if (input.type == 0)
+            {
+                input.mi.dwFlags = MapMouseButtonFlagsForSystemSwap(
+                    input.mi.dwFlags,
+                    NativeMethods.GetSystemMetrics(NativeMethods.SM_SWAPBUTTON) != 0);
+            }
 
             uint rv = 0;
             if (Common.Is64bitOS)

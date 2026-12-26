@@ -638,6 +638,11 @@ namespace MouseWithoutBorders.Class
         [DllImport("user32.dll", EntryPoint = "GetMessageExtraInfo", SetLastError = true)]
         internal static extern IntPtr GetMessageExtraInfo();
 
+        internal const int SM_SWAPBUTTON = 23;
+
+        [DllImport("user32.dll")]
+        internal static extern int GetSystemMetrics(int nIndex);
+
         [DllImport("user32.dll", EntryPoint = "LockWorkStation", SetLastError = true)]
         internal static extern uint LockWorkStation();
 
