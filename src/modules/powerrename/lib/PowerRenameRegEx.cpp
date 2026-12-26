@@ -404,7 +404,7 @@ IFACEMETHODIMP CPowerRenameRegEx::PutFlags(_In_ DWORD flags)
     return S_OK;
 }
 
-IFACEMETHODIMP CPowerRenameRegEx::PutFileTime(_In_ SYSTEMTIME fileTime)
+IFACEMETHODIMP CPowerRenameRegEx::PutFileTime(_In_ SYSTEMTIME fileTime, _In_ FILETIME utcFileTime)
 {
     FILETIME ft1;
     FILETIME ft2;
@@ -412,9 +412,12 @@ IFACEMETHODIMP CPowerRenameRegEx::PutFileTime(_In_ SYSTEMTIME fileTime)
     SystemTimeToFileTime(&m_fileTime, &ft1);
     SystemTimeToFileTime(&fileTime, &ft2);
 
-    if (ft2.dwLowDateTime != ft1.dwLowDateTime || ft2.dwHighDateTime != ft1.dwHighDateTime)
+    // Compare UTC as well, because the same local time occurs twice when clocks go back for daylight saving time.
+    if (ft2.dwLowDateTime != ft1.dwLowDateTime || ft2.dwHighDateTime != ft1.dwHighDateTime ||
+        CompareFileTime(&utcFileTime, &m_utcFileTime) != 0)
     {
         m_fileTime = fileTime;
+        m_utcFileTime = utcFileTime;
         m_useFileTime = true;
         _OnFileTimeChanged();
     }
@@ -425,6 +428,7 @@ IFACEMETHODIMP CPowerRenameRegEx::ResetFileTime()
 {
     SYSTEMTIME ZERO = { 0 };
     m_fileTime = ZERO;
+    m_utcFileTime = { 0 };
     m_useFileTime = false;
     _OnFileTimeChanged();
     return S_OK;
@@ -548,7 +552,7 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
 
         if (m_useFileTime)
         {
-            if (FAILED(GetDatedFileName(newReplaceTerm, ARRAYSIZE(newReplaceTerm), replaceTemplate.c_str(), m_fileTime)))
+            if (FAILED(GetDatedFileName(newReplaceTerm, ARRAYSIZE(newReplaceTerm), replaceTemplate.c_str(), m_fileTime, &m_utcFileTime)))
             {
                 fileTimeErrorOccurred = true;
             }
