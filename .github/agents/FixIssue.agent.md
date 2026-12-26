@@ -71,6 +71,7 @@ Never skip steps. Never commit broken code. Never proceed if build fails.
 - Add comprehensive tests for changed behavior
 - Use worktrees for large changes (3+ files or cross-module)
 - Document deviations from plan
+- Before writing `pr-description.md`, run the [issue sweep](../../AGENTS.md#issue-sweep-before-opening-a-pr) for the touched `Product-*` labels. Add `Closes: #x` only for issues whose fix you verified with a test or a repro
 
 **DON'T**:
 - Implement everything in a single massive commit
@@ -80,6 +81,7 @@ Never skip steps. Never commit broken code. Never proceed if build fails.
 - Add noisy logs in hot paths
 - Break IPC/JSON contracts without updating both sides
 - Introduce dependencies without documenting in NOTICE.md
+- Close or comment on issues found by the sweep
 - Write the visible PR description. A human must write it in their own words. Put AI-generated text only inside a `<details><summary>AI-generated summary</summary>` block (see [AGENTS.md](../../AGENTS.md#pull-request-descriptions-hard-rule))
 
 ## References

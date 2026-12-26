@@ -75,7 +75,7 @@ When performing incremental review, skip steps that are irrelevant based on chan
 **Default**: If uncertain or files span multiple categories, run all applicable steps. When in doubt, be conservative and review more rather than less.
 
 ## TODO steps (one concern each)
-1) Functionality
+1) Functionality (also confirm each `Closes:` line in the PR body is backed by a test or a repro; see AGENTS.md "Issue sweep before opening a PR")
 2) Compatibility
 3) Performance
 4) Accessibility
