@@ -4,6 +4,7 @@
 
 #include <d2d1.h>
 #include <winrt/base.h>
+#include <wil/resource.h>
 #include <dwrite.h>
 
 class FrameDrawer
@@ -37,11 +38,20 @@ private:
     static D2D1_ROUNDED_RECT ConvertRect(RECT rect, int thickness, float radius);
     static D2D1_RECT_F ConvertRect(RECT rect, int thickness);
     static winrt::com_ptr<ID2D1Geometry> CreateBorderGeometry(const DrawableRect& drawableRect);
+    void ReleaseRenderTargets();
     void Render();
+    void Present();
 
     HWND m_window = nullptr;
     size_t m_renderTargetSizeHash = {};
-    winrt::com_ptr<ID2D1HwndRenderTarget> m_renderTarget;
+
+    // The frame is drawn into a premultiplied 32-bit bitmap which is handed to DWM with UpdateLayeredWindow.
+    // Declaration order matters: the render target is bound to the DC, and the bitmap is selected into it,
+    // so they have to be destroyed in the reverse order.
+    SIZE m_surfaceSize = {};
+    wil::unique_hbitmap m_surfaceBitmap;
+    wil::unique_hdc m_surfaceDC;
+    winrt::com_ptr<ID2D1DCRenderTarget> m_renderTarget;
     winrt::com_ptr<ID2D1SolidColorBrush> m_borderBrush;
     DrawableRect m_sceneRect = {};
 };
