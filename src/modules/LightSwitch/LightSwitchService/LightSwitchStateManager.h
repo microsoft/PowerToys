@@ -43,6 +43,9 @@ struct LightSwitchStateManagerDependencies
     std::function<SYSTEMTIME()> localTime;
     std::function<void(bool light)> notifyThemeChanged;
     std::function<std::pair<int, int>(const LightSwitchConfig&, const SYSTEMTIME&)> updateSunTimes;
+    // Optional. Runs on every tick, including during manual overrides, so that a dark period
+    // Light Switch did not start invalidates the accent color saved for its light cycle.
+    std::function<void()> discardStaleColorPrevalence;
 };
 
 class LightSwitchStateManager
