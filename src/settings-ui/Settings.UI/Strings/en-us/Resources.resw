@@ -2023,6 +2023,12 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
   <data name="ColorPicker_ShowColorName.Description" xml:space="preserve">
     <value>Displays the color name while picking a color</value>
   </data>
+  <data name="ColorPicker_EditorAlwaysOnTop.Header" xml:space="preserve">
+    <value>Keep the editor on top</value>
+  </data>
+  <data name="ColorPicker_EditorAlwaysOnTop.Description" xml:space="preserve">
+    <value>The editor stays above other windows, even when you switch to another app</value>
+  </data>
   <data name="ImageResizer_DefaultSize_Large" xml:space="preserve">
     <value>Large</value>
     <comment>The size of the image</comment>
@@ -4452,6 +4458,18 @@ Activate by holding the key for the character you want to add an accent to, then
   <data name="FileLocksmith_ShellIntegration.Header" xml:space="preserve">
     <value>Shell integration</value>
     <comment>This refers to directly integrating in with Windows</comment>
+  </data>
+  <data name="FileLocksmith_EndTaskGroup.Header" xml:space="preserve">
+    <value>End task</value>
+    <comment>Header of the settings group for the End task button in the File Locksmith window. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Header" xml:space="preserve">
+    <value>Skip confirmation for processes you own</value>
+    <comment>Toggle. When on, File Locksmith skips confirmation only when it can verify that the process is owned by the current user. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Description" xml:space="preserve">
+    <value>File Locksmith still asks if it cannot verify that you own the process. When off, it asks before ending every process.</value>
+    <comment>Describes when File Locksmith asks before ending a process. File Locksmith is the name of the utility.</comment>
   </data>
   <data name="GPO_SettingIsManaged.Title" xml:space="preserve">
     <value>This setting is managed by your organization.</value>
@@ -7006,12 +7024,57 @@ Text uses the current drawing color.</value>
   <data name="GrabAndMove_ShowGeometry.Description" xml:space="preserve">
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
+  <data name="GrabAndMove_OneFingerMove.Header" xml:space="preserve">
+    <value>Move windows</value>
+  </data>
+  <data name="GrabAndMove_OneFingerMove.Description" xml:space="preserve">
+    <value>Hold the modifier key and slide one finger on the touchpad or touchscreen to move a window.</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Header" xml:space="preserve">
+    <value>Resize windows with two fingers</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerResize.Description" xml:space="preserve">
+    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Header" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_ResizeGesture.Description" xml:space="preserve">
+    <value>For drag, start outside the center of the window and slide both fingers together. For pinch, spread two fingers apart or bring them together.</value>
+  </data>
+  <data name="GrabAndMove_ResizeGestureComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Resize gesture</value>
+  </data>
+  <data name="GrabAndMove_TwoFingerDrag.Content" xml:space="preserve">
+    <value>Two-finger drag</value>
+  </data>
+  <data name="GrabAndMove_PinchResize.Content" xml:space="preserve">
+    <value>Pinch to resize</value>
+  </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
-    <value>Resize windows with the modifier key + right-click</value>
-    <comment>Hold the modifier key and right-click, then drag from the nearest edge or corner to resize the window</comment>
+    <value>Resize windows with the modifier key</value>
+    <comment>Controls both nearest-edge and opposite-edge resizing with the activation modifier key.</comment>
   </data>
   <data name="GrabAndMove_UseAltResize.Description" xml:space="preserve">
-    <value>Hold the modifier key and drag with the right mouse button from the nearest edge or corner to resize the window</value>
+    <value>Hold the activation modifier key and right-drag to resize the nearest edge or corner. Add the opposite-edge resize modifier with either mouse button to resize the far side while keeping the nearby side fixed.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Header" xml:space="preserve">
+    <value>Opposite-edge resize modifier</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Description" xml:space="preserve">
+    <value>Hold this key together with the activation modifier and drag with either mouse button to resize the opposite edge or corner. Choose a key that avoids your input-language and application shortcuts.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Ctrl.Content" xml:space="preserve">
+    <value>Ctrl</value>
+    <comment>The Ctrl key on the keyboard. Default additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Shift.Content" xml:space="preserve">
+    <value>Shift</value>
+    <comment>The Shift key on the keyboard. Optional additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Disabled.Content" xml:space="preserve">
+    <value>Disabled</value>
+    <comment>Disables opposite-edge resizing without disabling ordinary movement or resizing.</comment>
   </data>
   <data name="GrabAndMove_ExcludeApps.Header" xml:space="preserve">
     <value>Excluded apps</value>

@@ -443,7 +443,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
             var selection = viewModels[0].RequestInitializationAsync(cancellation.Token);
             var another = viewModels[0].RequestInitializationAsync(CancellationToken.None);
             cancellation.Cancel();
-            await Assert.ThrowsExceptionAsync<TaskCanceledException>(async () => await selection);
+            await Assert.ThrowsExactlyAsync<TaskCanceledException>(async () => await selection);
             Assert.IsFalse(another.IsCompleted);
 
             continueFirst.Set();
@@ -474,7 +474,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         {
             Assert.IsTrue(firstStarted.Wait(TimeSpan.FromSeconds(2)));
             cancellation.Cancel();
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
                 await viewModels[1].RequestInitializationAsync(cancellation.Token));
             var visible = viewModels[3].BeginRealization();
 
@@ -508,7 +508,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
             var visible = viewModels[3].BeginRealization();
             var laterVisible = viewModels[2].BeginRealization();
             cancellation.Cancel();
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
                 await viewModels[3].RequestInitializationAsync(cancellation.Token));
 
             continueFirst.Set();
@@ -616,7 +616,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
             Assert.IsFalse(selected.IsCompleted, "Cancellation cannot interrupt a synchronous getter.");
 
             continueFirst.Set();
-            await Assert.ThrowsExceptionAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
                 await selected.WaitAsync(TimeSpan.FromSeconds(2)));
             Assert.IsTrue(await viewModels[0].RequestInitializationAsync(CancellationToken.None));
             Assert.AreEqual(1, models[0].InitializationCount);
@@ -634,7 +634,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -903,7 +903,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(30000)]
@@ -1003,7 +1003,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         Assert.AreEqual(0, await waiter);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]

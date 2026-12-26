@@ -41,7 +41,7 @@ public class AppIconProtocolTests
         CollectionAssert.AreEqual(new[] { primary, fallback, finalFallback }, candidates);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("😀", "|AppIcon|v1;2:😀")]
     [DataRow("👩‍💻", "|AppIcon|v1;5:👩‍💻")]
     [DataRow("😀👩‍💻❤️", "|AppIcon|v1;9:😀👩‍💻❤️")]
@@ -79,7 +79,7 @@ public class AppIconProtocolTests
         Assert.AreSame(data, info.Dark);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("|AppIcon|")]
@@ -100,7 +100,7 @@ public class AppIconProtocolTests
         Assert.IsFalse(jumbo);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|AppIcon|")]
     [DataRow("|JumboAppIcon|")]
     public void MalformedPayloadIsStillClaimedByProtocol(string value)
@@ -112,7 +112,7 @@ public class AppIconProtocolTests
     [TestMethod]
     public void EncoderRequiresPrimaryCandidate()
     {
-        Assert.ThrowsException<ArgumentException>(() => AppIconProtocol.Create(string.Empty));
-        Assert.ThrowsException<ArgumentNullException>(() => AppIconProtocol.CreateJumbo(null!));
+        Assert.ThrowsExactly<ArgumentException>(() => AppIconProtocol.Create(string.Empty));
+        Assert.ThrowsExactly<ArgumentNullException>(() => AppIconProtocol.CreateJumbo(null!));
     }
 }

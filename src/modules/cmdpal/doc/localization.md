@@ -46,6 +46,21 @@ Format placeholders such as `{0}` and escaped braces (`{{` and `}}`) are preserv
 
 After generation, [build and deploy Command Palette](../README.md#building-cmdpal), including the projects whose resources changed. Select the pseudo language and restart. Check the affected screens for text that stayed in English unexpectedly, broken formatting, or missing resources.
 
+### Check a Native AOT package
+
+Generate pseudo-localized resources for the whole module. For an x64 build, run these commands from the module directory in an x64 Visual Studio developer shell.
+
+```powershell
+..\..\..\tools\build\build.ps1 -Path .\Microsoft.CmdPal.UI -Platform x64 -Configuration Release `
+    -ExtraArgs '/restore', '/p:EnableCmdPalAOT=true', '/p:GeneratePackageLocally=true'
+Select-String -Path .\Microsoft.CmdPal.UI\obj\x64\Release\native\Microsoft.CmdPal.UI.ilc.rsp `
+    -Pattern '^--satellite:.*\\qps-ploc\\Microsoft\.CmdPal\.(UI\.ViewModels|Ext\.Calc)\.resources\.dll$'
+```
+
+Expect one `--satellite:` entry each for the view models and Calculator. The MSIX should contain no loose copies of those two resource DLLs.
+
+Run the generated package, select `qps-PLOC`, and restart. In Settings > Extensions > Installed, check that the heading, installed count, Built-in label, and Calculator name all show accented text. Enter a search term and check the filtered count too. The heading uses WinUI resources. The other strings come from .NET resources that Native AOT must embed in the executable.
+
 ## Preserve text with resource comments
 
 `{Locked}` follows the localization-comment convention described in [Microsoft's resource guidance](https://learn.microsoft.com/en-us/globalization/internationalization/externalize-resources#separate-localizable-and-nonlocalizable-resources). Microsoft's [VS Code localization guidance](https://github.com/microsoft/vscode-livepreview/issues/221) calls these tool-interpreted annotations "functional commenting". The pseudo-localizer explicitly interprets them when generating resources.

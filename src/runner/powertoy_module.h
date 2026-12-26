@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <functional>
 #include <span>
@@ -41,7 +42,7 @@ public:
         return pt_module.get();
     }
 
-    json::JsonObject json_config() const;
+    std::optional<json::JsonObject> json_config() const;
 
     void update_hotkeys();
 
@@ -77,6 +78,9 @@ std::map<std::wstring, PowertoyModule>& modules();
 void set_module_loading_allowed(bool allowed);
 PowertoyModule* find_loaded_module(const std::wstring& key);
 // Main thread only. Loads (but does not enable) a known module if needed.
-PowertoyModule* load_known_module(const std::wstring& key);
+PowertoyModule* load_known_module(const std::wstring& key, bool showLoadError = true);
 // Main thread only. Applies GPO to `enabled`; loads the module only if it ends up enabled.
-PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled);
+PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled, bool showLoadError = true);
+
+// Builds a snapshot of each known module's resolved startup enabled state from startupPlan.
+json::JsonObject get_module_state_snapshot(const StartupModulePlan& startupPlan);

@@ -17,7 +17,7 @@ Settings lifecycle tests drive the real switch and observe Runner persistence an
 shortcut behavior. They never repair rejected IPC by writing the enabled map or
 restarting Runner. Shortcut tests read the live control, and the customization
 case captures a new chord through the real shortcut dialog. The Quick Access
-case opens the Runner-owned flyout through its show event, then invokes its
+case opens the Runner-owned flyout through its visibility events, then invokes its
 Workspaces tile; it does not substitute direct editor activation for the tile.
 
 Saved-file assertions complement UI assertions rather than replacing them.
@@ -140,8 +140,8 @@ shared limited-token UI-test runner, not through an elevated test host.
 | 11 | `SortOrderPersistsAcrossEditorRestart`, all three sort orders |
 | 12 | `SortOrderPersistsAcrossEditorRestart` |
 | 13 | `DeleteRemovesOnlyTheSelectedWorkspace` |
-| 14 | `WorkspaceCardAndEditMenuOpenEditingPage`, menu case |
-| 15 | `WorkspaceCardAndEditMenuOpenEditingPage`, card case |
+| 14 | Not applicable (workspace card overflow menu removed; clicking the card is covered by item 15) |
+| 15 | `WorkspaceCardOpensEditingPage` |
 | 16 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
 | 17 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
 | 18 | `WindowStateChangesUpdatePreviewAndPersist`, minimized case |

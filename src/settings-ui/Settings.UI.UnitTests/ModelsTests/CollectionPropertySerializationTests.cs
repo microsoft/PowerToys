@@ -90,6 +90,25 @@ namespace CommonLibTest
         }
 
         [TestMethod]
+        public void ColorPickerSettingsNullVisibleColorFormatsNormalizesToEmpty()
+        {
+            const string json = """
+                {
+                  "name": "ColorPicker",
+                  "properties": {
+                    "visiblecolorformats": null
+                  }
+                }
+                """;
+
+            var settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.ColorPickerSettings);
+
+            Assert.IsNotNull(settings);
+            Assert.IsNotNull(settings.Properties.VisibleColorFormats);
+            Assert.IsEmpty(settings.Properties.VisibleColorFormats);
+        }
+
+        [TestMethod]
         public void ColorPickerVersion1CollectionsDeserializeAndUpgrade()
         {
             const string json = """

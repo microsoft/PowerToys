@@ -626,7 +626,7 @@ public partial class CachedIconSourceProviderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("C:\\Files\\image.avif")]
     [DataRow("C:\\Files\\image.heic")]
     [DataRow("C:\\Files\\image.jfif")]

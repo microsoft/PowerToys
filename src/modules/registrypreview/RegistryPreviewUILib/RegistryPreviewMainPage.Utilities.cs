@@ -352,17 +352,12 @@ namespace RegistryPreviewUILib
                         }
                     }
 
+                    // a quoted value is always a REG_SZ, even when its text starts with a type prefix such as hex:
                     if (value.StartsWith('"') && value.EndsWith('"'))
                     {
                         value = StripFirstAndLast(value);
                     }
-                    else
-                    {
-                        // this is an invalid value as there are no "s in the right side of the =
-                        registryValue.Type = "ERROR";
-                    }
-
-                    if (value.StartsWith("dword:", StringComparison.InvariantCultureIgnoreCase))
+                    else if (value.StartsWith("dword:", StringComparison.InvariantCultureIgnoreCase))
                     {
                         registryValue.Type = "REG_DWORD";
                         value = value.Replace("dword:", string.Empty);
@@ -391,6 +386,11 @@ namespace RegistryPreviewUILib
                     {
                         registryValue.Type = "REG_NONE";
                         value = value.Replace("hex(0):", string.Empty);
+                    }
+                    else
+                    {
+                        // this is an invalid value as there are no "s in the right side of the =
+                        registryValue.Type = "ERROR";
                     }
 
                     // special casing for various key types

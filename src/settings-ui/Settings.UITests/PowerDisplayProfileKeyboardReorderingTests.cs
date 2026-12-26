@@ -56,7 +56,7 @@ public sealed class PowerDisplayProfileKeyboardReorderingTests : UITestBase
         }
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreProfiles()
     {
         try

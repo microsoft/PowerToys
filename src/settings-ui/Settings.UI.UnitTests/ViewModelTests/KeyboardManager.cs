@@ -5,11 +5,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Abstractions.TestingHelpers;
 using System.Threading;
 
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace ViewModelTests
 {
@@ -266,6 +269,81 @@ namespace ViewModelTests
                 static _ => throw new IOException());
 
             Assert.IsFalse(signaled);
+        }
+
+        [TestMethod]
+        public void EditorShortcut_ResetRestoresDefaultAndNotifies()
+        {
+            var settingsUtils = new SettingsUtils(new MockFileSystem());
+            var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
+            generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
+            var ipcMessages = new List<string>();
+
+            using var viewModel = new KeyboardManagerViewModel(
+                settingsUtils,
+                generalSettingsRepository.Object,
+                msg =>
+                {
+                    ipcMessages.Add(msg);
+                    return 0;
+                },
+                _ => 0);
+
+            viewModel.EditorShortcut = new HotkeySettings(false, true, true, false, 0x4B); // Ctrl+Alt+K
+            ipcMessages.Clear();
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.EditorShortcut = null;
+
+            var expected = viewModel.Settings.Properties.DefaultEditorShortcut;
+            Assert.IsNotNull(viewModel.EditorShortcut);
+            Assert.AreEqual(expected.Win, viewModel.EditorShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.EditorShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.EditorShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.EditorShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.EditorShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(KeyboardManagerViewModel.EditorShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[KeyboardManagerSettings.ModuleName]);
+            Assert.IsTrue(ipcMessages.Count > 0);
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changedProperties.Clear();
+            viewModel.EditorShortcut = null;
+
+            CollectionAssert.Contains(changedProperties, nameof(KeyboardManagerViewModel.EditorShortcut));
+            Assert.AreEqual(expected.Code, viewModel.EditorShortcut.Code);
+        }
+
+        [TestMethod]
+        public void EditorShortcut_ClearAssignsEmptyHotkey()
+        {
+            var settingsUtils = new SettingsUtils(new MockFileSystem());
+            var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
+            generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
+            var ipcMessages = new List<string>();
+
+            using var viewModel = new KeyboardManagerViewModel(
+                settingsUtils,
+                generalSettingsRepository.Object,
+                msg =>
+                {
+                    ipcMessages.Add(msg);
+                    return 0;
+                },
+                _ => 0);
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.EditorShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.EditorShortcut);
+            Assert.IsTrue(viewModel.EditorShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.EditorShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(KeyboardManagerViewModel.EditorShortcut));
+            Assert.IsTrue(ipcMessages.Count > 0);
         }
     }
 }

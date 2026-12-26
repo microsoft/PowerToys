@@ -43,16 +43,16 @@ namespace Microsoft.Plugin.Folder.UnitTests
             var queryInternalDirectory = new QueryInternalDirectory(new FolderSettings(), _queryFileSystemInfoMock, _fileSystem.Directory);
 
             // Act & Assert
-            Assert.ThrowsException<ArgumentNullException>(() => queryInternalDirectory.Query(null).ToArray());
+            Assert.ThrowsExactly<ArgumentNullException>(() => queryInternalDirectory.Query(null).ToArray());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(@"c", 0, 0, false, DisplayName = "String empty is nothing")]
         [DataRow(@"c:", 2, 1, false, DisplayName = "Root without \\")]
         [DataRow(@"c:\", 2, 1, false, DisplayName = "Normal root")]
         [DataRow(@"c:\Test", 2, 2, false, DisplayName = "Select yourself")]
         [DataRow(@"c:\not-exist", 2, 0, false, DisplayName = "Folder not exist, return root")]
-        [DataRow(@"c:\not-exist\not-exist2", 0, 0, false, DisplayName = "Folder not exist, return root")]
+        [DataRow(@"c:\not-exist\not-exist2", 0, 0, false, DisplayName = "Missing parent folder, no results")]
         [DataRow(@"c:\bla.t", 2, 1, false, DisplayName = "Partial match file")]
         [DataRow(@"c:/bla.t", 2, 1, false, DisplayName = "Partial match file with /")]
         public void Query_WhenCalled(string search, int folders, int files, bool truncated)
@@ -86,11 +86,11 @@ namespace Microsoft.Plugin.Folder.UnitTests
             Assert.AreEqual(truncated, isDriveOrSharedFolder[typeof(TruncatedItemResult)].Count() == 1, "CreateOpenCurrentFolder displaying is incorrect");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(@"c:\>", 3, 3, true, DisplayName = "Max Folder test recursive")]
         [DataRow(@"c:\Test>", 3, 0, true, DisplayName = "2 Folders recursive")]
         [DataRow(@"c:\not-exist>", 3, 0, true, DisplayName = "Folder not exist, return root recursive")]
-        [DataRow(@"c:\not-exist\not-exist2>", 0, 0, false, DisplayName = "Folder not exist, return root recursive")]
+        [DataRow(@"c:\not-exist\not-exist2>", 0, 0, false, DisplayName = "Missing parent folder, no recursive results")]
         public void Query_Recursive_WhenCalled(string search, int folders, int files, bool truncated)
         {
             const int maxFolderSetting = 3;

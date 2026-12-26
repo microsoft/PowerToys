@@ -171,7 +171,7 @@ public sealed class WinappCliTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void PipeCleanupRequiresTheOwnedImageAndNeverReturnsTruncatedSuccess(bool sameImage)

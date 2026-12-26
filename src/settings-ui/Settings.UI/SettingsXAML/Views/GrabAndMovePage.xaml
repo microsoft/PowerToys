@@ -51,6 +51,16 @@
                             <tkcontrols:SettingsCard ContentAlignment="Left">
                                 <ptcontrols:CheckBoxWithDescriptionControl x:Uid="GrabAndMove_UseAltResize" IsChecked="{x:Bind ViewModel.UseAltResize, Mode=TwoWay}" />
                             </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_OppositeResizeModifier" IsEnabled="{x:Bind ViewModel.UseAltResize, Mode=OneWay}">
+                                <ComboBox
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="ComboBox_GrabAndMove_OppositeResizeModifier"
+                                    SelectedIndex="{x:Bind ViewModel.OppositeResizeModifier, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Ctrl" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Shift" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Disabled" />
+                                </ComboBox>
+                            </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>
                     <tkcontrols:SettingsCard x:Uid="GrabAndMove_DoNotActivateOnGameMode" HeaderIcon="{ui:FontIcon Glyph=&#xE7FC;}">
@@ -59,6 +69,27 @@
                     <tkcontrols:SettingsCard x:Uid="GrabAndMove_ShowGeometry" HeaderIcon="{ui:FontIcon Glyph=&#xE809;}">
                         <ToggleSwitch IsOn="{x:Bind ViewModel.ShowGeometry, Mode=TwoWay}" />
                     </tkcontrols:SettingsCard>
+                    <tkcontrols:SettingsCard x:Uid="GrabAndMove_OneFingerMove" HeaderIcon="{ui:FontIcon Glyph=&#xEFA5;}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.OneFingerMove, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+                    <tkcontrols:SettingsExpander
+                        x:Uid="GrabAndMove_TwoFingerResize"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xED5F;}"
+                        IsExpanded="True">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.TwoFingerResize, Mode=TwoWay}" />
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_ResizeGesture" IsEnabled="{x:Bind ViewModel.TwoFingerResize, Mode=OneWay}">
+                                <ComboBox
+                                    x:Uid="GrabAndMove_ResizeGestureComboBox"
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="ComboBox_GrabAndMove_ResizeGesture"
+                                    SelectedIndex="{x:Bind ViewModel.ResizeGestureIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="GrabAndMove_TwoFingerDrag" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_PinchResize" />
+                                </ComboBox>
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
                 </controls:SettingsGroup>
 
                 <controls:SettingsGroup x:Uid="ExcludedApps" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">

@@ -23,23 +23,23 @@ public sealed class DdcErrorClassifierTests
     [TestMethod]
     public void Constants_MatchWinerrorValues()
     {
-        Assert.AreEqual(unchecked((int)0xC0262582), DdcErrorClassifier.ErrorGraphicsI2CErrorTransmittingData);
-        Assert.AreEqual(unchecked((int)0xC0262583), DdcErrorClassifier.ErrorGraphicsI2CErrorReceivingData);
-        Assert.AreEqual(unchecked((int)0xC0262584), DdcErrorClassifier.ErrorGraphicsDdcCiVcpNotSupported);
-        Assert.AreEqual(unchecked((int)0xC0262585), DdcErrorClassifier.ErrorGraphicsDdcCiInvalidData);
-        Assert.AreEqual(unchecked((int)0xC0262588), DdcErrorClassifier.ErrorGraphicsMcaInternalError);
-        Assert.AreEqual(unchecked((int)0xC0262589), DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageCommand);
-        Assert.AreEqual(unchecked((int)0xC026258A), DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageLength);
-        Assert.AreEqual(unchecked((int)0xC026258B), DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageChecksum);
-        Assert.AreEqual(unchecked((int)0xC026258C), DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle);
-        Assert.AreEqual(unchecked((int)0xC026258D), DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists);
-        Assert.AreEqual(
-            unchecked((int)0xC02625D8),
-            DdcErrorClassifier.ErrorGraphicsDdcCiCurrentCurrentValueGreaterThanMaximumValue);
-        Assert.AreEqual(1460, DdcErrorClassifier.ErrorTimeout);
+        AssertWinError(0xC0262582, DdcErrorClassifier.ErrorGraphicsI2CErrorTransmittingData);
+        AssertWinError(0xC0262583, DdcErrorClassifier.ErrorGraphicsI2CErrorReceivingData);
+        AssertWinError(0xC0262584, DdcErrorClassifier.ErrorGraphicsDdcCiVcpNotSupported);
+        AssertWinError(0xC0262585, DdcErrorClassifier.ErrorGraphicsDdcCiInvalidData);
+        AssertWinError(0xC0262588, DdcErrorClassifier.ErrorGraphicsMcaInternalError);
+        AssertWinError(0xC0262589, DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageCommand);
+        AssertWinError(0xC026258A, DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageLength);
+        AssertWinError(0xC026258B, DdcErrorClassifier.ErrorGraphicsDdcCiInvalidMessageChecksum);
+        AssertWinError(0xC026258C, DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle);
+        AssertWinError(0xC026258D, DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists);
+        AssertWinError(0xC02625D8, DdcErrorClassifier.ErrorGraphicsDdcCiCurrentCurrentValueGreaterThanMaximumValue);
+        AssertWinError(1460, DdcErrorClassifier.ErrorTimeout);
+
+        static void AssertWinError(uint expected, int actual) => Assert.AreEqual(expected, unchecked((uint)actual));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsI2CErrorTransmittingData)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsI2CErrorReceivingData)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsDdcCiInvalidData)]
@@ -52,7 +52,7 @@ public sealed class DdcErrorClassifierTests
     public void IsTransient_AcceptsRetryableFailures(int errorCode) =>
         Assert.IsTrue(DdcErrorClassifier.IsTransient(errorCode));
 
-    [DataTestMethod]
+    [TestMethod]
 
     // See DdcErrorClassifier.IsTransient's <remarks> for why each of these stays out. The two
     // handle-class rows are load-bearing here specifically: ProbeCodeAsync consults IsTransient to
@@ -69,13 +69,13 @@ public sealed class DdcErrorClassifierTests
     public void IsTransient_RejectsEverythingElse(int errorCode) =>
         Assert.IsFalse(DdcErrorClassifier.IsTransient(errorCode));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists)]
     public void IsPhysicalMonitorUnavailable_AcceptsHandleClassFailures(int errorCode) =>
         Assert.IsTrue(DdcErrorClassifier.IsPhysicalMonitorUnavailable(errorCode));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsDdcCiVcpNotSupported)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsI2CErrorTransmittingData)]
     [DataRow(DdcErrorClassifier.ErrorTimeout)]
