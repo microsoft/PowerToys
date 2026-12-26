@@ -6,6 +6,7 @@
     xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
     xmlns:commoncontrols="using:Microsoft.PowerToys.Common.UI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:interop="using:KeyboardManagerEditorUI.Interop"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
     <DropDownButton
@@ -45,8 +46,8 @@
                         ItemClick="KeyListView_ItemClick"
                         SelectionMode="Single">
                         <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding DisplayName}" />
+                            <DataTemplate x:DataType="interop:KeyNameEntry">
+                                <TextBlock Text="{x:Bind DisplayName, Mode=OneTime}" />
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
