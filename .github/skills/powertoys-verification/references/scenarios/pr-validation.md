@@ -326,9 +326,13 @@ For a bug fix or visual change to an existing surface, do one quick best-effort 
    `Resolve-PtBaselineRelease`, `Resolve-PtLocalReleaseInstaller` (for a pre-downloaded, Microsoft-signed,
    SHA-256-pinned candidate installer), `New-PtReleaseComparisonPlan` and `Invoke-PtReleaseComparison`
    from the [baseline lifecycle](../guides/baseline-installation.md):
-   - **Triage up front:** Partition the PR batch into PRs needing BEFORE contrast (bug fixes and
-     changes to existing visual/UX surfaces) vs. `AfterOnly` PRs (brand-new features, non-visual
-     changes, or PRs that do not reproduce on the shared baseline).
+   - **Triage and dry-probe up front:** Partition the PR batch into PRs needing BEFORE contrast
+     (bug fixes and changes to existing visual/UX surfaces) vs. `AfterOnly` PRs (brand-new features,
+     non-visual changes, or PRs that do not reproduce on the shared baseline). Before starting
+     `Invoke-PtReleaseComparison`, run a brief read-only selector/precondition check on the
+     currently installed build (for example confirming module enablement prerequisites and exact
+     UIA AutomationIds/ControlTypes) so selector mistakes do not trigger extra downgrade/upgrade
+     cycles.
    - **Phase 1 (Baseline BEFORE):** If the host is not currently running the baseline release, the
      helper quiesces PowerToys, caches rollback material, checks `UnsetAdvancedPasteAPIKeyCA`
      PasswordVault safety, uninstalls the current version and installs the baseline (0 installs when
@@ -381,6 +385,24 @@ as a scoped limitation, not a blanket hold on unrelated target results or on pro
 Include the video coverage table: **Produced / Exempt / Blocked / Missing**, with assertion
 IDs, time-range links or explicit reasons. Unproduced required video withholds complete
 signoff but does not relabel an independently established product result as FAIL.
+
+**Scenario B closeout & signoff rules (avoid accidental `WITHHELD` / `BLOCKED`):**
+
+1. **Every `Normal` attempt needs a recorded step:** Wrap actions/probes inside at least one
+   `Invoke-PtVerificationStep` on every `Normal` attempt (including `Preflight`, `Cleanup`, and
+   non-UI checks); attempts without a recorded step mark items `BLOCKED (BLK-INCOMPLETE)`.
+2. **Keep `Cleanup` to one `Normal` attempt:** Only the **latest** `Normal Cleanup` attempt is
+   checked for `Add-PtVerificationRestoration`. Register the restoration receipt,
+   `Set-PtVerificationPresentationVideo`, and `Set-PtVerificationPrContext` in that same `Cleanup`
+   attempt rather than opening a second `Normal Cleanup` attempt afterward.
+3. **Video `MediaRanges`:** When `-MediaRanges` is omitted on a Scenario B observation/assertion
+   whose `-Evidence` contains a registered `Video` artifact, the recorder automatically defaults to
+   the full clip (`0..duration`) so `VideoCoverage` resolves to `Produced`; pass explicit
+   `-MediaRanges` when mapping sub-intervals of a shared multi-assertion clip.
+4. **Statistics & final seal:** Register `Add-PtAgentExecutionStatistics` inside a
+   `-Context Diagnostic -Kind Diagnostic` attempt (with a recorded step). `Complete-PtVerificationRun`
+   already writes and seals `report.html`, `details.md`, `results.json`, and `artifact-manifest.json`
+   — do not call `Export-PtVerificationReport -Final` afterward.
 
 **Roll-up** (multi-PR sets): top-level summary table — PR · Module · verdict · one-line evidence —
 plus the `exempt` list and (if `N > MAX_AUTO`) the un-scoped **queue** of PRs not yet verified.

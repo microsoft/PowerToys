@@ -191,6 +191,31 @@ $comparison = Invoke-PtReleaseComparison `
     -RestoreState $restoreState -VerifyState $verifyState -AllowInstall
 ```
 
+### Callback return contracts (minimal skeleton)
+
+`Get-PtHelperSignatures` shows parameter types (`[scriptblock]`), not the callback return contracts enforced at runtime. Keep these five exact shapes:
+
+- `-Directory` must **not** exist beforehand (the orchestrator creates it as a private recovery directory under `$env:LOCALAPPDATA`).
+- `PreserveState` receives `($stateDir)` and returns **one `[string]` file path inside `$stateDir`** (an existing immutable receipt file, not a hashtable).
+- `StartRuntime` returns **only `[int]` Runner PID** (returning nothing evaluates to `0` and fails binary identity; pipe any internal calls to `StartRuntime` helpers to `| Out-Null` inside other callbacks so PIDs do not leak into return values).
+- `CaptureBaseline` returns a hashtable/object with `Status` in `'Captured'`, `'Reproduced'`, `'NotReproduced'`, `'Partial'`, or `'Unavailable'`.
+- `VerifyState` receives `($receiptPath, $session)` and returns **one `[bool]`** (`$true` after independent comparison; a hashtable fails).
+
+```powershell
+$preserveState = { param($stateDir)
+    # Save original files into $stateDir, write receipt JSON inside $stateDir, return its path string:
+    $receipt = Join-Path $stateDir 'state-receipt.json'
+    @{ CreatedUtc = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding utf8
+    return $receipt
+}
+$quiesce       = { param($session) Stop-MyPowerToysClean }
+$startRuntime  = { param($session) return [int](Start-MyPowerToysAndWaitReady) }
+$captureBase   = { param($session) <# capture BEFORE #>; @{ Status = 'Captured' } }
+$captureTarget = { param($session, $prior) <# capture AFTER #>; @{ Status = 'Captured' } }
+$restoreState  = { param($receipt, $session) Restore-MyPreservedFiles $receipt; Start-MyPowerToysAndWaitReady | Out-Null }
+$verifyState   = { param($receipt, $session) return [bool](Test-MyPreservedFilesMatch $receipt) }
+```
+
 ### Local validated candidate installers (`Resolve-PtLocalReleaseInstaller`)
 
 `Resolve-PtBaselineRelease` remains strictly limited to published official GitHub release
