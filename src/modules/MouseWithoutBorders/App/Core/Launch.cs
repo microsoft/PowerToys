@@ -135,19 +135,50 @@ internal static class Launch
         }
     }
 
+    internal static bool IsLocalSystemSid(SecurityIdentifier userSid)
+    {
+        return userSid != null && userSid.IsWellKnown(WellKnownSidType.LocalSystemSid);
+    }
+
+    internal static bool IsCurrentProcessLocalSystem()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return IsLocalSystemSid(identity.User);
+    }
+
     internal static int CreateProcessInInputDesktopSession(string commandLine, string arg, string desktop, short wShowWindow, bool lowIntegrity = false)
 
     // As user who runs explorer.exe
     {
-        if (!Program.User.Contains("system", StringComparison.InvariantCultureIgnoreCase))
-        {
-            ProcessStartInfo s = new(commandLine, arg);
-            s.WindowStyle = wShowWindow != 0 ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden;
-            Process p = Process.Start(s);
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return CreateProcessInInputDesktopSession(
+            identity.User,
+            () =>
+            {
+                ProcessStartInfo s = new(commandLine, arg);
+                s.WindowStyle = wShowWindow != 0 ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden;
+                Process p = Process.Start(s);
 
-            return p == null ? 0 : p.Id;
-        }
+                return p == null ? 0 : p.Id;
+            },
+            () => CreateProcessAsInteractiveSessionUser(commandLine, arg, desktop, wShowWindow, lowIntegrity));
+    }
 
+    internal static int CreateProcessInInputDesktopSession(
+        SecurityIdentifier currentUserSid,
+        Func<int> startDirectly,
+        Func<int> createAsInteractiveUser)
+    {
+        ArgumentNullException.ThrowIfNull(startDirectly);
+        ArgumentNullException.ThrowIfNull(createAsInteractiveUser);
+
+        return IsLocalSystemSid(currentUserSid)
+            ? createAsInteractiveUser()
+            : startDirectly();
+    }
+
+    private static int CreateProcessAsInteractiveSessionUser(string commandLine, string arg, string desktop, short wShowWindow, bool lowIntegrity)
+    {
         string commandLineWithArg = commandLine + " " + arg;
         int lastError;
         int dwSessionId;
