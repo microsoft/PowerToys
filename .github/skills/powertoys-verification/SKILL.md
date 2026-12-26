@@ -41,7 +41,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 
 | File | Purpose |
 |---|---|
-| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, guarded install/uninstall/restore and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
+| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, validated local release-candidate installer resolution, guarded install/uninstall/upgrade/restore (single-baseline and two-phase baseline→target release comparison) and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
 | `scripts/pt-file-io.ps1` | Shared live-file reads (`Read-PtSharedFileBytes`/`Text`), atomic text writes (`Write-PtAtomicText`), and settings/log readers (`Get-PtSettings`, `Get-PtModuleSettings`, `Get-PtRunnerLogTail`). |
 | `scripts/pt-awake.ps1` | Read-only system-wide execution-state observation with optional Awake process-generation guards; no process-specific attribution, power mutation or physical sleep claim. |
 | `scripts/pt-always-on-top.ps1` | Read-only identity-checked pin/topmost/layered-alpha, physical frame, virtual-desktop and Game Mode observations. Does not drive the module or prove rendered border/audio behavior. |

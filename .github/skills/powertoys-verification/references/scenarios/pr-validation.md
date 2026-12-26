@@ -145,9 +145,12 @@ the handoff. These records inform preflight, not automatic rollback or permissio
 
 **Results and review.** Use the caller's archive location, or by default a new uniquely named batch
 directory beneath the resolved OneDrive `PowerToys\PR-Validation` folder. Preserve one report and
-evidence archive per PR (using `Set-PtVerificationPrContext` for PR provenance and inline `<video>`
-visual evidence in `report.html`) and generate the top-level `index.html` via `Export-PtBatchReport`
-accounting for every requested PR. Separate build outcomes, observed product behavior, coverage limitations and restoration status. Follow
+evidence archive per PR (using `Set-PtVerificationPrContext` for PR provenance and
+`Set-PtVerificationPresentationVideo` in the post-cleanup `Report` phase so `report.html` features
+the single top-banner captioned presentation — combined BEFORE → AFTER when both sides exist —
+while keeping unmodified raw captures in the same Visual evidence section as side materials).
+Generate the top-level `index.html` via `Export-PtBatchReport` accounting for every requested PR,
+with at most one primary captioned video link per PR matching `report.html` 1:1. Separate build outcomes, observed product behavior, coverage limitations and restoration status. Follow
 the [canonical/delivery contracts](../guides/visual-evidence.md#8-archive-review-and-publish): keep private
 canonical evidence separately from sanitized review material and validate each with its own
 integrity records. Prepare local comment drafts only for supported findings or useful validation
@@ -316,6 +319,37 @@ For a bug fix or visual change to an existing surface, do one quick best-effort 
    `New-PtBaselineInstallationPlan` and `Invoke-PtBaselineComparison` from the
    [baseline lifecycle](../guides/baseline-installation.md) with explicit installation authority. Never
    revert the user's checkout to manufacture a baseline.
+4. **Two-phase release-pair batch mode (BEFORE → single upgrade → AFTER):** When verifying a
+   multi-PR release/preview delta between two fixed releases—an official published baseline and a
+   newer target release (such as a Dev preview candidate handed off by `release-note-generation`)—avoid
+   repeating uninstall/reinstall per PR. With explicit installation authority (`-AllowInstall`), use
+   `Resolve-PtBaselineRelease`, `Resolve-PtLocalReleaseInstaller` (for a pre-downloaded, Microsoft-signed,
+   SHA-256-pinned candidate installer), `New-PtReleaseComparisonPlan` and `Invoke-PtReleaseComparison`
+   from the [baseline lifecycle](../guides/baseline-installation.md):
+   - **Triage up front:** Partition the PR batch into PRs needing BEFORE contrast (bug fixes and
+     changes to existing visual/UX surfaces) vs. `AfterOnly` PRs (brand-new features, non-visual
+     changes, or PRs that do not reproduce on the shared baseline).
+   - **Phase 1 (Baseline BEFORE):** If the host is not currently running the baseline release, the
+     helper quiesces PowerToys, caches rollback material, checks `UnsetAdvancedPasteAPIKeyCA`
+     PasswordVault safety, uninstalls the current version and installs the baseline (0 installs when
+     the host is already on the baseline). Capture eligible BEFORE clips and observations into a
+     run-local staging directory with baseline `BITS` identity; restore per-PR state after each capture.
+   - **Single mid-run upgrade (`Baseline → Target`):** Transition once from baseline to the target
+     release (in-place forward upgrade when `Target.Version > Baseline.Version`, or clean
+     uninstall+install otherwise) and independently verify the running target Runner identity.
+   - **Phase 2 (Target AFTER + combine):** Execute each PR's Scenario B verification read-only
+     against the target (`BITS: installed shipped artifact <target version> (read-only)`), importing
+     its staged Phase 1 BEFORE clip where reproduced (`-ComparisonMode BeforeAfter`, assembling a
+     single labeled BEFORE → AFTER presentation video via `New-PtVideoSegment` +
+     `Join-PtVideoPresentation` and registering it via `Set-PtVerificationPresentationVideo` in the
+     post-cleanup `Report` phase so `report.html` and batch `index.html` link that exact captioned
+     video 1:1 while keeping raw BEFORE/AFTER clips as side materials) or recording
+     `-ComparisonMode AfterOnly` honestly when Phase 1 did not apply or did not reproduce. Export
+     one consolidated `index.html` via `Export-PtBatchReport`.
+   - **Post-run disposition:** Restore the original installation (`PostRunAction = 'RestoreOriginal'`,
+     default — skipping redundant reinstall when `Original` already matches `Target`) or retain the
+     newly verified target (`PostRunAction = 'KeepTarget'`), always restoring and independently
+     verifying preserved user state.
 
 Keep baseline revision, conditions and observations distinct from target evidence. This does not
 waive cleanup/readiness after a baseline attempt.

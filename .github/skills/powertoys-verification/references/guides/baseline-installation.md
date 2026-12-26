@@ -32,8 +32,14 @@ Get-PtBaselineBootState
 Use the actual requested/host architecture, not `x64` unconditionally. Discovery
 cross-checks the bundle registration, installed Runner file version, PE architecture
 and hash. Shared HKCU registry views are deduplicated only for the same registration
-and values; conflicting registrations, orphaned files and cross-scope switches
-refuse automatic replacement. A matching install is reused, not reinstalled.
+and values; per-user WiX Burn bundles whose `HKCU` entry omits `InstallLocation` match
+their `HKLM` payload MSI against the default `%LOCALAPPDATA%\PowerToys` directory
+(`%ProgramFiles%\PowerToys` for per-machine). Conflicting registrations, orphaned files
+and cross-scope switches still refuse automatic replacement. A matching install is reused,
+not reinstalled. `Get-PtBaselineBootState` keeps `CBS\RebootPending` and
+`WindowsUpdate\Auto Update\RebootRequired` strict while scoping
+`PendingFileRenameOperations` to PowerToys/CmdPal paths so unrelated temp-delete cleanups
+do not false-block; installer exit codes `3010`/`1641` remain strictly blocking.
 
 ## State adapters are a prerequisite, not a restore promise
 
@@ -154,3 +160,89 @@ Only an unsafe partial switch/restoration gates dependent target mutations
 (`SafeForTarget=false`); independent offline checks and report generation continue.
 Do not turn baseline non-reproduction into a target failure, omit after-fix video, or
 claim a demonstrated fix without a genuine contrast.
+
+## Two-phase release-pair comparison
+
+For a multi-PR release or daily Dev preview batch (`Original -> Baseline -> Target`) where both the previous baseline release
+and the new target release are fixed (for example from `release-note-generation`), use
+`Invoke-PtReleaseComparison` instead of swapping builds once per PR. It ensures the host is
+on the baseline build for Phase 1, upgrades once mid-run to the target build for Phase 2,
+and finishes with verified cleanup/recovery:
+
+```powershell
+. "$skill\scripts\pt-baseline-installation.ps1"
+$installed = Get-PtBaselineInstallation
+$scope  = if ($installed.Installed) { $installed.Scope } else { 'PerUser' }
+$arch   = if ($installed.Installed) { $installed.Architecture } else { [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() }
+$prefix = if ($scope -eq 'PerUser') { 'PowerToysUserSetup' } else { 'PowerToysSetup' }
+
+$baseline = Resolve-PtBaselineRelease -Version '0.103.3551' -Architecture $arch -Scope $scope
+$target   = Resolve-PtLocalReleaseInstaller `
+    -Path "<run directory>\assets\$prefix-0.104.3561.0-$arch.exe" `
+    -Version '0.104.3561.0' -Tag 'v0.104.3561' -Commit '<40-char SHA>' -BuildId '168920916' `
+    -ExpectedSha256 '<64-char SHA-256 from assets-manifest.json>' `
+    -Architecture $arch -Scope $scope
+
+$comparison = Invoke-PtReleaseComparison `
+    -AcquirePlan { New-PtReleaseComparisonPlan -Baseline $baseline -Target $target -PostRunAction RestoreOriginal } `
+    -Directory (Join-Path $env:LOCALAPPDATA ('PowerToys-Verification\release-cmp-' + [guid]::NewGuid().ToString('N'))) `
+    -PreserveState $preserveState -Quiesce $quiesce -StartRuntime $startRuntime `
+    -CaptureBaseline $captureBaselineBatch -CaptureTarget $captureTargetBatch `
+    -RestoreState $restoreState -VerifyState $verifyState -AllowInstall
+```
+
+### Local validated candidate installers (`Resolve-PtLocalReleaseInstaller`)
+
+`Resolve-PtBaselineRelease` remains strictly limited to published official GitHub release
+URLs (`SourceKind = 'GitHubRelease'`). When the target candidate is a pre-downloaded ADO
+release-candidate installer (not yet published on GitHub), resolve it through
+`Resolve-PtLocalReleaseInstaller` (`SourceKind = 'LocalValidatedInstaller'`), which enforces:
+
+- A non-reparse-point local file whose exact filename matches the selected `Scope`,
+  `Architecture`, and `Tag`/`Version`.
+- Mandatory explicit 64-character `-ExpectedSha256` match (copied into the private
+  `$env:LOCALAPPDATA` recovery cache and re-verified before every installer invocation).
+- Valid Microsoft Corporation Authenticode signature (`O=Microsoft Corporation`) and exact
+  4-component PE `FileVersion` match.
+
+### Transition rules, PasswordVault safety, and recovery
+
+1. **Before Phase 1 (`Enter-PtReleaseComparisonBaseline`):**
+   - Caches and verifies `BaselineInstaller`, `TargetInstaller`, and `OriginalInstaller` before
+     touching the host (reusing `BaselineInstaller` or `TargetInstaller` when `Original`
+     already matches either side, or resolving `Original` via `Resolve-PtBaselineRelease` /
+     optional `-OriginalSelection`).
+   - If the currently installed version **already matches `Baseline`**, runs **0** installs
+     for Phase 1.
+   - If the currently installed version **does not match `Baseline`**, quiesces PowerToys,
+     uninstalls `Original` (if installed), installs `Baseline`, and confirms the running
+     Baseline Runner identity.
+2. **Mid-run transition (`Step-PtReleaseComparisonTarget`):**
+   - Even if Phase 1 (`CaptureBaseline`) returns `NotReproduced` / `Unavailable` or throws,
+     transition proceeds to `Target` as long as no reboot or interrupted installer is pending.
+   - When `Target.Version > Baseline.Version` (and `-ForceCleanTargetInstall` is not set),
+     performs an **in-place forward upgrade** (`/install /quiet /norestart`, preserving
+     `InstallFolder`). Because WiX sets `UPGRADINGPRODUCTCODE`, forward upgrades do **not**
+     trigger `UnsetAdvancedPasteAPIKeyCA` (`installer/PowerToysSetupVNext/Product.wxs`).
+   - Otherwise (`Target.Version <= Baseline.Version` or `-ForceCleanTargetInstall`), performs
+     a clean `Baseline` `/uninstall` followed by `Target` `/install`.
+3. **PasswordVault preflight:** `New-PtReleaseComparisonPlan` computes `UninstallPlanned`.
+   Whenever any `/uninstall` is planned (switching off a non-baseline `Original`, clean target
+   replace, or `RestoreOriginal` back to an older/absent `Original`), at-risk PasswordVault
+   credentials refuse the run unless `-AllowCredentialPreservation` is authorized with
+   preserving callbacks. When `Original == Baseline`, `Target > Baseline`, and
+   `PostRunAction = 'KeepTarget'`, `UninstallPlanned` is `$false` (zero uninstalls on the
+   happy path); recovery still refuses any unexpected rollback `/uninstall` if at-risk
+   credentials exist without `-AllowCredentialPreservation`, and completion independently
+   re-verifies original fingerprints.
+4. **Post-run disposition and interrupted recovery (`Complete-PtReleaseComparison`):**
+   - `PostRunAction = 'RestoreOriginal'` (default): restores `Original` (skipping redundant
+     uninstall/reinstall when `TargetReady` succeeded and `Target` already matches `Original`
+     with exact PE path/hash identity), quiesces, runs `RestoreState` + `VerifyState`, and
+     checks PasswordVault fingerprints.
+   - `PostRunAction = 'KeepTarget'`: retains `Target` only after `TargetReady` and
+     `TargetCompleted`, while still quiescing and running `RestoreState` + `VerifyState`. Any
+     failure before `TargetCompleted` rolls back to `Original`.
+   - For an interrupted `pt-release-comparison-session/v1` run, inspect with
+     `Get-PtBaselineSession` and recover with `Complete-PtReleaseComparison` (never
+     `Restore-PtBaselineInstallation`, which is scoped to `pt-baseline-session/v1`).

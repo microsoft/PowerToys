@@ -297,6 +297,57 @@ function Test-PtDriverScript {
         }
     }
 
+    # Additional static contract checks for common Scenario B driver-wiring traps
+    $validInputRoles = @('Skill','Profile','Checklist','Helper','Other')
+    $hashtables = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.HashtableAst] }, $true)
+    foreach ($ht in $hashtables) {
+        $kvMap = @{}
+        foreach ($pair in $ht.KeyValuePairs) {
+            $k = if ($pair.Item1 -is [Management.Automation.Language.StringConstantExpressionAst]) { $pair.Item1.Value }
+                 else { $pair.Item1.Extent.Text.Trim("'",'"') }
+            if ($k -and -not $kvMap.ContainsKey($k)) { $kvMap[$k] = $pair.Item2 }
+        }
+        # 1. Verification item schema: Admin must be 'NO'|'YES' (not boolean), UserVisible is required
+        #    (exclude VideoPlan flow hashtables, which carry 'Requirement' alongside Id/Assertions)
+        if ($kvMap.ContainsKey('Id') -and $kvMap.ContainsKey('Assertions') -and -not $kvMap.ContainsKey('Requirement')) {
+            if ($kvMap.ContainsKey('Admin')) {
+                $adminText = $kvMap['Admin'].Extent.Text.Trim()
+                if ($adminText -ieq '$true' -or $adminText -ieq '$false') {
+                    $issues.Add([pscustomobject]@{
+                        Line = $kvMap['Admin'].Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                        Detail = "Item 'Admin' must be string 'NO' or 'YES', not boolean ($adminText)."
+                    })
+                } elseif ($adminText -match "^['""]([^'""]+)['""]$" -and $Matches[1] -cnotin @('NO','YES')) {
+                    $issues.Add([pscustomobject]@{
+                        Line = $kvMap['Admin'].Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                        Detail = "Item 'Admin' value '$($Matches[1])' is invalid; expected 'NO' or 'YES'."
+                    })
+                }
+            } else {
+                $issues.Add([pscustomobject]@{
+                    Line = $ht.Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                    Detail = "Verification item hashtable is missing required 'Admin' ('NO' or 'YES')."
+                })
+            }
+            if (-not $kvMap.ContainsKey('UserVisible')) {
+                $issues.Add([pscustomobject]@{
+                    Line = $ht.Extent.StartLineNumber; Kind = 'InvalidItemSchema'; Command = 'New-PtVerificationRun'
+                    Detail = "Verification item hashtable is missing required boolean 'UserVisible' (`$true or `$false)."
+                })
+            }
+        }
+        # 2. Custom -Inputs entry Role validation
+        if ($kvMap.ContainsKey('Path') -and $kvMap.ContainsKey('Role')) {
+            $roleText = $kvMap['Role'].Extent.Text.Trim()
+            if ($roleText -match "^['""]([^'""]+)['""]$" -and $Matches[1] -cnotin $validInputRoles) {
+                $issues.Add([pscustomobject]@{
+                    Line = $kvMap['Role'].Extent.StartLineNumber; Kind = 'InvalidInputRole'; Command = 'Get-PtVerificationInputs'
+                    Detail = "Unknown input Role '$($Matches[1])'. Valid: $($validInputRoles -join ', ')."
+                })
+            }
+        }
+    }
+
     $result = [pscustomobject]@{
         Path = $resolvedPath
         Valid = ($issues.Count -eq 0)

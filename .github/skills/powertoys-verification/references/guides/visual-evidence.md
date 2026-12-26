@@ -116,7 +116,11 @@ coverage even when its item list is filtered.
 Group assertions sharing setup/actions into a logical flow. Preserve every assertion ID
 and independent outcome; do not impose one clip per assertion or a fixed assertion quota.
 More than ten assertions may share a small number of videos. One assertion can link to
-multiple ranges (for example before and after), and several assertions can share a range.
+multiple ranges (for example before and after), and several assertions can share a range
+**within the same `Invoke-PtVerificationCase` attempt** (`Add-PtVerificationObservation`
+requires evidence registered in that attempt, and every `MediaRanges[].Path` must reference
+a `Video` also listed in that observation's `-Evidence`; separate items need their own Normal
+capture).
 Use labeled `MediaRanges` on observations; reviewed judgments inherit those mappings.
 Labels identify the action/result and side, not just "video 1".
 Default to all changed claims in the requested PR, not only the latest discussion topic.
@@ -502,6 +506,39 @@ if ($LASTEXITCODE -ne 0) { throw 'Media metadata inspection failed.' }
 & $ffmpeg -v error -i $presentationPath -f null -
 if ($LASTEXITCODE -ne 0) { throw 'Presentation decoding failed.' }
 ```
+
+### Register one featured captioned presentation video per PR (`Set-PtVerificationPresentationVideo`)
+
+To keep batch `index.html` and single-PR `report.html` 1:1 consistent without replacing raw
+evidence:
+
+- **Batch report (`index.html`):** Each PR gets **at most one** primary video link, and it
+  **must** point to the top-banner captioned presentation (for `BeforeAfter`, the combined
+  BEFORE → AFTER presentation — never a raw uncaptioned single-side clip).
+- **Single-PR report (`report.html`):** The **same** captioned presentation video is rendered
+  as the featured major visual evidence at the top of the Visual evidence section (with
+  `#t=` chapter chips for BEFORE / AFTER / regression segments), while the separate unmodified
+  RAW captures remain in the same Visual evidence section under **Raw source captures (side
+  materials)**.
+- **Timing & cropping:** Assemble the captioned MP4 offline in the post-cleanup `Report`
+  attempt (before sealing, so live desktop restoration is never delayed by encoding), register
+  it with `Add-PtVerificationArtifact -Kind Video`, and bind it (along with any local
+  `-DraftComment` artifact on `Set-PtVerificationPrContext`, rather than creating a separate
+  step-less Diagnostic attempt that withholds Signoff) via:
+
+```powershell
+Set-PtVerificationPresentationVideo -Run $attempt.Run -Video $presentationArtifact `
+    -Title 'BEFORE (v0.104.3561) -> AFTER (v0.104.3571) comparison' `
+    -MediaRanges @(
+        @{ Label = 'BEFORE (v0.104.3561): bug reproduced'; StartSeconds = 0.0; EndSeconds = 6.7 }
+        @{ Label = 'AFTER (v0.104.3571): fixed'; StartSeconds = 6.7; EndSeconds = 13.4 }
+    )
+```
+
+- For windows that resize during capture (such as PowerToys Run shrinking from an initial
+  tall frame to a single compact result row), sample `cropdetect` on a **settled** frame or
+  pass matched explicit `-Crop` bounds so BEFORE and AFTER fill the frame at identical scale,
+  and label `(cropped)` in the top banner.
 
 ## 8. Archive, review and publish
 

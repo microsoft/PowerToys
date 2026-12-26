@@ -6,6 +6,7 @@ Convert one successful PowerToys ADO release-candidate build into a complete Git
 
 - One ADO build URL or numeric build ID.
 - Optional engineering flags: dry run and output directory.
+- Optional behavioral PR verification (default: off): when explicitly requested for a Dev preview (`refs/heads/main`), optionally provide a PR subset, module/area filter, label filter, `MAX_AUTO` override, post-run installation action (`RestoreOriginal` or `KeepTarget`), or archive directory. Hands off the fixed previous baseline (`previous-release.json`) and Step-7 validated ADO candidate installer (`assets-manifest.json`) to Scenario B: with explicit installation authority, runs guarded two-phase `Original -> Baseline -> Target` comparison; without installation authority, requires the exact validated candidate to be installed externally with verifiable provenance (or an explicit request for local PR-revision spot-checks). See [preview PR verification](../preview-pr-verification.md).
 
 Use:
 
@@ -169,5 +170,11 @@ For build `0.102.2991.0`, use `Release preview v0.102.2991.0` from `stable`, or 
       -DeltaDirectory '<run directory>' `
       -OutputPath '<run directory>\final-review.md'
     ```
+
+11. **Optional (off by default) — Behavioral PR verification:** Run only when the caller explicitly requests PR verification for the preview build (designed for Dev previews built from `refs/heads/main`; also supported after Step 8 in dry-run mode once Step 7 assets are validated). Follow [preview PR verification](../preview-pr-verification.md):
+
+    - Take canonical PR membership from `<run directory>\delta-prs.json`, evaluate module/area or label filters against full GitHub PR labels and changed files, and order selected PRs by `<run directory>\sorted_prs.csv`, applying the effective `MAX_AUTO` size gate (default `25`) after filtering without mid-run questions and keeping `removed-prs.json` and `unattributed-commits.json` distinct.
+    - Hand off the fixed `(previous-release.json baseline, Step-7 validated ADO candidate installer, canonical PRs)` context to `.github/skills/powertoys-verification/` **Scenario B**: with explicit installation authority (`-AllowInstall`), run Scenario B's guarded two-phase baseline→upgrade lifecycle (`Invoke-PtReleaseComparison`: uninstall/install baseline if the host is not on baseline, capture Phase 1 BEFORE evidence, upgrade once to the validated candidate installer, capture Phase 2 AFTER evidence); otherwise drive the externally installed, provenance-verified ADO candidate read-only (or, only when explicitly requested as non-candidate evidence, run local PR-revision spot-checks).
+    - Keep `verify-draft-preview-release.ps1` strictly packaging-only. Record behavioral verdicts, video coverage, remaining scope, and restoration status independently in the final review without blocking or publishing the unpublished draft.
 
 Return the draft URL and the final review package described in [preview reporting](../preview-reporting.md).
