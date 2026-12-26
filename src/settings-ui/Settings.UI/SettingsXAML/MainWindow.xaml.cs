@@ -5,6 +5,7 @@
 using System;
 using ManagedCommon;
 using Microsoft.PowerLauncher.Telemetry;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
@@ -38,6 +39,7 @@ namespace Microsoft.PowerToys.Settings.UI
             App.ThemeService.ApplyTheme();
 
             this.ExtendsContentIntoTitleBar = true;
+            this.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
             ShellPage.SetElevationStatus(App.IsElevated);
             ShellPage.SetIsUserAnAdmin(App.IsUserAnAdmin);
@@ -55,7 +57,10 @@ namespace Microsoft.PowerToys.Settings.UI
             NativeMethods.SetWindowPlacement(hWnd, ref placement);
 
             var loader = ResourceLoaderInstance.ResourceLoader;
-            Title = App.IsElevated ? loader.GetString("SettingsWindow_AdminTitle") : loader.GetString("SettingsWindow_Title");
+            var windowTitle = App.IsElevated ? loader.GetString("SettingsWindow_AdminTitle") : loader.GetString("SettingsWindow_Title");
+            Title = string.IsNullOrEmpty(windowTitle)
+                ? (App.IsElevated ? "Administrator: PowerToys Settings" : "PowerToys Settings")
+                : windowTitle;
 
             // send IPC Message
             ShellPage.SetDefaultSndMessageCallback(msg =>
@@ -112,6 +117,7 @@ namespace Microsoft.PowerToys.Settings.UI
             });
 
             this.InitializeComponent();
+            WindowHelper.SetTheme(this, App.ThemeService.Theme);
             SetTitleBar();
 
             // receive IPC Message
@@ -141,10 +147,23 @@ namespace Microsoft.PowerToys.Settings.UI
 
         private void SetTitleBar()
         {
-            // We need to assign the window here so it can configure the custom title bar area correctly.
-            shellPage.TitleBar.Window = this;
             this.ExtendsContentIntoTitleBar = true;
+            this.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            this.SetTitleBar(shellPage.TitleBar);
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(WindowNative.GetWindowHandle(this));
+
+            if (this.Content is FrameworkElement rootElement)
+            {
+                rootElement.ActualThemeChanged += OnActualThemeChanged;
+                OnActualThemeChanged(rootElement, null);
+            }
+        }
+
+        private void OnActualThemeChanged(FrameworkElement sender, object args)
+        {
+            TitleBarHelper.SetPreferredTheme(
+                this,
+                sender.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light);
         }
 
         public void NavigateToSection(Type type)
@@ -176,6 +195,11 @@ namespace Microsoft.PowerToys.Settings.UI
                 _windowIcon.OnWindowClosing();
                 this.Activated -= Window_Activated;
                 App.ThemeService.ThemeChanged -= OnThemeChanged;
+                if (this.Content is FrameworkElement rootElement)
+                {
+                    rootElement.ActualThemeChanged -= OnActualThemeChanged;
+                }
+
                 shellPage.Dispose();
                 App.ClearSettingsWindow();
             }

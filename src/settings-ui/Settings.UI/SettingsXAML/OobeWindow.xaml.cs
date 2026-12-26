@@ -8,6 +8,7 @@ using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.OOBE.ViewModel;
 using Microsoft.PowerToys.Settings.UI.OOBE.Views;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -61,6 +62,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             this.InitializeComponent();
 
+            WindowHelper.SetTheme(this, App.ThemeService.Theme);
             SetTitleBar();
             this.SetIcon("Assets\\Settings\\icon.ico");
 
@@ -98,12 +100,25 @@ namespace Microsoft.PowerToys.Settings.UI
 
         private void SetTitleBar()
         {
+            var windowTitle = ResourceLoaderInstance.ResourceLoader.GetString("OobeWindow_Title");
+            Title = string.IsNullOrEmpty(windowTitle) ? "Welcome to PowerToys" : windowTitle;
+
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(WindowNative.GetWindowHandle(this));
             this.ExtendsContentIntoTitleBar = true;
+            this.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             this.SetTitleBar(AppTitleBar);
-            TitleBarHelper.SetPreferredTheme(this);
+            if (Content is FrameworkElement rootElement)
+            {
+                rootElement.ActualThemeChanged += OnActualThemeChanged;
+                OnActualThemeChanged(rootElement, null);
+            }
+        }
 
-            Title = ResourceLoaderInstance.ResourceLoader.GetString("OobeWindow_Title");
+        private void OnActualThemeChanged(FrameworkElement sender, object args)
+        {
+            TitleBarHelper.SetPreferredTheme(
+                this,
+                sender.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light);
         }
 
         private void NavigationView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -158,6 +173,8 @@ namespace Microsoft.PowerToys.Settings.UI
             {
                 AppTitleBar.IsPaneToggleButtonVisible = false;
             }
+
+            AppTitleBar.RecomputeDragRegions();
         }
 
         private void TitleBar_PaneButtonClick(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
@@ -183,6 +200,10 @@ namespace Microsoft.PowerToys.Settings.UI
             }
 
             App.ThemeService.ThemeChanged -= OnThemeChanged;
+            if (Content is FrameworkElement rootElement)
+            {
+                rootElement.ActualThemeChanged -= OnActualThemeChanged;
+            }
 
             if (NavigateToModuleCallback == NavigateToModule)
             {
