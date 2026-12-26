@@ -1,12 +1,12 @@
 #include "pch.h"
 #include "PowerRenameExt.h"
+#include "PowerRenameInvokeHelper.h"
 #include <trace.h>
 #include <Helpers.h>
 #include <common/themes/icon_helpers.h>
 #include <Settings.h>
 #include "Generated Files/resource.h"
 
-#include <common/utils/HDropIterator.h>
 #include <common/utils/resources.h>
 #include <common/utils/package.h>
 #include <common/utils/process_path.h>
@@ -147,121 +147,16 @@ HRESULT CPowerRenameMenu::RunPowerRename(CMINVOKECOMMANDINFO* pici, IShellItemAr
 
     HRESULT hr = E_FAIL;
 
-    if (CSettingsInstance().GetEnabled() &&
-        pici && (IS_INTRESOURCE(pici->lpVerb)) &&
-        (LOWORD(pici->lpVerb) == 0))
+    if (CSettingsInstance().GetEnabled() && PowerRenameInvoke::IsPowerRenameCommand(pici))
     {
         Trace::Invoked();
         // Set the application path based on the location of the dll
-        std::wstring path = get_module_folderpath(g_hInst);
-        path = path + L"\\PowerToys.PowerRename.exe";
-        LPTSTR lpApplicationName = path.data();
-        // Create an anonymous pipe to stream filenames
-        SECURITY_ATTRIBUTES sa;
-        HANDLE hReadPipe;
-        HANDLE hWritePipe;
-        sa.nLength = sizeof(SECURITY_ATTRIBUTES);
-        sa.lpSecurityDescriptor = NULL;
-        sa.bInheritHandle = TRUE;
-        if (!CreatePipe(&hReadPipe, &hWritePipe, &sa, 0))
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            return hr;
-        }
-        if (!SetHandleInformation(hWritePipe, HANDLE_FLAG_INHERIT, 0))
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            return hr;
-        }
-        CAtlFile writePipe(hWritePipe);
-
-        CString commandLine;
-        commandLine.Format(_T("\"%s\""), lpApplicationName);
-
-        int nSize = commandLine.GetLength() + 1;
-        LPTSTR lpszCommandLine = new TCHAR[nSize];
-        _tcscpy_s(lpszCommandLine, nSize, commandLine);
-
-        STARTUPINFO startupInfo;
-        ZeroMemory(&startupInfo, sizeof(STARTUPINFO));
-        startupInfo.cb = sizeof(STARTUPINFO);
-        startupInfo.hStdInput = hReadPipe;
-        startupInfo.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
-        startupInfo.wShowWindow = static_cast<WORD>(pici->nShow);
-
-        PROCESS_INFORMATION processInformation;
-
-        // Start the resizer
-        CreateProcess(
-            NULL,
-            lpszCommandLine,
-            NULL,
-            NULL,
-            TRUE,
-            0,
-            NULL,
-            NULL,
-            &startupInfo,
-            &processInformation);
-        delete[] lpszCommandLine;
-        if (!CloseHandle(processInformation.hProcess))
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            return hr;
-        }
-        if (!CloseHandle(processInformation.hThread))
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            return hr;
-        }
-
-        // psiItemArray is NULL if called from InvokeCommand. This part is used for the MSI installer. It is not NULL if it is called from Invoke (MSIX).
-        if (!psiItemArray)
-        {
-            if (m_spdo)
-            {
-                // Stream the input files
-                HDropIterator i(m_spdo);
-                for (i.First(); !i.IsDone(); i.Next())
-                {
-                    CString fileName(i.CurrentItem());
-                    // File name can't contain '?'
-                    fileName.Append(_T("?"));
-
-                    writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
-                }
-            }
-        }
-        else
-        {
-            //m_pdtobj will be NULL when invoked from the MSIX build as Initialize is never called (IShellExtInit functions aren't called in case of MSIX).
-            DWORD fileCount = 0;
-            // Gets the list of files currently selected using the IShellItemArray
-            if (SUCCEEDED(psiItemArray->GetCount(&fileCount)))
-            {
-                // Iterate over the list of files
-                for (DWORD i = 0; i < fileCount; i++)
-                {
-                    CComPtr<IShellItem> shellItem;
-                    if (SUCCEEDED(psiItemArray->GetItemAt(i, &shellItem)) && shellItem)
-                    {
-                        LPWSTR itemName = nullptr;
-                        // Retrieves the entire file system path of the file from its shell item
-                        if (SUCCEEDED(shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName)) && itemName)
-                        {
-                            CString fileName(itemName);
-                            CoTaskMemFree(itemName);
-                            // File name can't contain '?'
-                            fileName.Append(_T("?"));
-                            // Write the file path into the input stream for PowerRename
-                            writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
-                        }
-                    }
-                }
-            }
-        }
-
-        writePipe.Close();
+        const std::wstring path = get_module_folderpath(g_hInst) + L"\\PowerToys.PowerRename.exe";
+        hr = PowerRenameInvoke::LaunchAndStreamInput(
+            path,
+            static_cast<WORD>(pici->nShow),
+            m_spdo,
+            psiItemArray);
     }
     Trace::InvokedRet(hr);
 
