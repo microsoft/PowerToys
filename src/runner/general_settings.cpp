@@ -203,6 +203,12 @@ json::JsonObject load_general_settings()
     return loaded;
 }
 
+bool are_update_notifications_enabled()
+{
+    return show_new_updates_toast_notification &&
+           powertoys_gpo::getDisableNewUpdateToastValue() != powertoys_gpo::gpo_rule_configured_enabled;
+}
+
 GeneralSettings get_general_settings()
 {
     const bool is_user_admin = check_user_is_admin();
@@ -498,7 +504,12 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
         update_quick_access_hotkey(enable_quick_access, quick_access_shortcut);
     }
 
+    const bool previous_show_new_updates_toast_notification = show_new_updates_toast_notification;
     show_new_updates_toast_notification = general_configs.GetNamedBoolean(L"show_new_updates_toast_notification", true);
+    if (show_new_updates_toast_notification != previous_show_new_updates_toast_notification)
+    {
+        set_tray_icon_update_badge_enabled(are_update_notifications_enabled());
+    }
 
     download_updates_automatically = general_configs.GetNamedBoolean(L"download_updates_automatically", true);
     include_prerelease_updates = general_configs.GetNamedBoolean(L"include_prerelease_updates", false);
