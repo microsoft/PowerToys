@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using static Microsoft.CommandPalette.Extensions.Toolkit.ShellHelpers;
+
 namespace Microsoft.CmdPal.Common.Services;
 
 public interface IRunHistoryService
@@ -35,11 +37,11 @@ public interface IRunHistoryService
 
 public interface ITelemetryService
 {
-    void LogRunQuery(string query, int resultCount, ulong durationMs);
+    void LogRunQuery(int resultCount, ulong durationMs);
 
-    void LogRunCommand(string command, bool asAdmin, bool success);
+    void LogRunCommand(RunCommandSource source, ShellRunAsType runAs, bool success);
 
-    void LogOpenUri(string uri, bool isWeb, bool success);
+    void LogOpenUri(bool isWeb, bool success);
 
     void LogEvent(string eventName, IDictionary<string, object>? properties = null);
 }

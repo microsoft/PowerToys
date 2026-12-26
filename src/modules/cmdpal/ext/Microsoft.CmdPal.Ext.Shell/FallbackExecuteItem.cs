@@ -127,7 +127,10 @@ internal sealed partial class FallbackExecuteItem : FallbackCommandItem, IDispos
             args,
             filePath,
             (s) => _historyService.AddRunHistoryItem(s),
-            _telemetryService);
+            _telemetryService)
+        {
+            Source = RunCommandSource.Fallback,
+        };
         _currentExeItem.PropChanged += OnExeItemPropChanged;
 
         Title = ResourceLoaderInstance.GetString("Run_command_line_command_title");
