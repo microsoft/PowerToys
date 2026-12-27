@@ -97,14 +97,22 @@ namespace RunnerUnitTests
             Assert::IsFalse(auto_start_task::grants_access_only_to(RegisteredDescriptor, otherAccountExpected));
         }
 
-        TEST_METHOD (InheritedAcesAreIgnored)
+        TEST_METHOD (InheritedAcesForExpectedPrincipalsAreTrusted)
         {
-            Assert::IsTrue(auto_start_task::grants_access_only_to(RegisteredDescriptor + L"(A;ID;FA;;;" + OtherUserSid + L")", ExpectedDescriptor));
+            // What a task inherits from the PowerToys task folder: SYSTEM, Administrators and the user who created it.
+            Assert::IsTrue(auto_start_task::grants_access_only_to(L"D:(A;ID;0x1f019f;;;BA)(A;ID;0x1f019f;;;SY)(A;ID;FA;;;" + UserSid + L")", ExpectedDescriptor));
+        }
+
+        TEST_METHOD (InheritedAceGrantingAnotherPrincipalIsNotTrusted)
+        {
+            Assert::IsFalse(auto_start_task::grants_access_only_to(RegisteredDescriptor + L"(A;ID;FA;;;" + OtherUserSid + L")", ExpectedDescriptor));
+            Assert::IsFalse(auto_start_task::grants_access_only_to(RegisteredDescriptor + L"(A;ID;FA;;;AU)", ExpectedDescriptor));
         }
 
         TEST_METHOD (UnexpectedAceTypeIsNotTrusted)
         {
             Assert::IsFalse(auto_start_task::grants_access_only_to(RegisteredDescriptor + L"(D;;FA;;;" + OtherUserSid + L")", ExpectedDescriptor));
+            Assert::IsFalse(auto_start_task::grants_access_only_to(RegisteredDescriptor + L"(D;ID;FA;;;" + UserSid + L")", ExpectedDescriptor));
         }
 
         TEST_METHOD (MissingOrMalformedDaclIsNotTrusted)

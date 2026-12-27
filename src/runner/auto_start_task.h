@@ -20,7 +20,9 @@ namespace auto_start_task
         std::wstring securityDescriptor;
     };
 
-    inline std::optional<std::vector<std::wstring>> get_explicit_trustees(const std::wstring& securityDescriptor)
+    // SIDs of every ACE in the DACL, inherited ones included since they grant access just like explicit ones.
+    // Returns nullopt for anything but plain allow ACEs so callers fail closed.
+    inline std::optional<std::vector<std::wstring>> get_allowed_trustees(const std::wstring& securityDescriptor)
     {
         wil::unique_hlocal_security_descriptor descriptor;
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(securityDescriptor.c_str(), SDDL_REVISION_1, descriptor.put(), nullptr))
@@ -46,11 +48,6 @@ namespace auto_start_task
             }
 
             const auto ace = static_cast<ACCESS_ALLOWED_ACE*>(aceData);
-            if (ace->Header.AceFlags & INHERITED_ACE)
-            {
-                continue;
-            }
-
             wil::unique_hlocal_string sid;
             if (ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE || !ConvertSidToStringSidW(&ace->SidStart, sid.put()))
             {
@@ -65,8 +62,8 @@ namespace auto_start_task
 
     inline bool grants_access_only_to(const std::wstring& securityDescriptor, const std::wstring& expectedSecurityDescriptor)
     {
-        const auto trustees = get_explicit_trustees(securityDescriptor);
-        const auto expectedTrustees = get_explicit_trustees(expectedSecurityDescriptor);
+        const auto trustees = get_allowed_trustees(securityDescriptor);
+        const auto expectedTrustees = get_allowed_trustees(expectedSecurityDescriptor);
         return trustees && expectedTrustees && std::ranges::all_of(*trustees, [&](const std::wstring& sid) {
                    return std::ranges::find(*expectedTrustees, sid) != expectedTrustees->end();
                });
