@@ -600,6 +600,22 @@ namespace HelpersTests
             Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(barePlus[0].kind));
             Assert::AreEqual(L"$+_$+", barePlus[0].value.c_str());
         }
+
+        TEST_METHOD (FormatDateTokenCapitalizesLocalizedNames)
+        {
+            // January 7, 2026 is a Wednesday.
+            const SYSTEMTIME wedJan{ 2026, 1, 3, 7, 12, 0, 0, 0 };
+
+            // French month name is returned lowercase ("janvier") and should capitalize via LCMapStringEx.
+            Assert::AreEqual(L"Janvier", PowerRenameLib::FormatDateToken(L"MMMM", wedJan, L"fr-FR").c_str());
+
+            // Polish weekday name starts with lowercase non-ASCII '\u015B' ("\u015Broda") and should become "\u015Aroda".
+            Assert::AreEqual(L"\u015Aroda", PowerRenameLib::FormatDateToken(L"DDDD", wedJan, L"pl-PL").c_str());
+
+            // Turkish locale formatting should not crash or lose capitalization.
+            const std::wstring trMonth = PowerRenameLib::FormatDateToken(L"MMMM", wedJan, L"tr-TR");
+            Assert::AreEqual(L"Ocak", trMonth.c_str());
+        }
     };
 
     TEST_CLASS(GetDatedFileNameTests)

@@ -467,13 +467,20 @@ static std::pair<std::wstring, bool> RegexReplaceTokens(
         std::wstring format;
         for (size_t i = 0; i < tokens.size(); ++i)
         {
-            if (tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture)
+            const bool isStdCapture =
+                tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture &&
+                !tokens[i].value.starts_with(L"$+{");
+            if (isStdCapture)
             {
                 format.append(tokens[i].value);
             }
             else
             {
-                for (const wchar_t ch : expandedValues[i])
+                // For RegexCapture tokens routed here (e.g. Boost "$+{name}"), expandedValues[i]
+                // is empty, so escape tokens[i].value instead to emit it literally.
+                const std::wstring& literal =
+                    (tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture) ? tokens[i].value : expandedValues[i];
+                for (const wchar_t ch : literal)
                 {
                     if (ch == L'$')
                     {

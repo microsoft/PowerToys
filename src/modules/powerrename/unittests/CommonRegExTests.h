@@ -852,6 +852,36 @@ TEST_METHOD (VerifyRandomizeOnlyBraceInteractionsAndToggle)
     Assert::IsTrue(std::wstring_view(static_cast<PCWSTR>(onResult)).starts_with(L"id_"));
 }
 
+TEST_METHOD (VerifyOversizedAndMalformedNumericOptionsDoNotThrow)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        // Overflowing integers and non-numeric values are ignored safely without throwing.
+        { RandomizeItems, L"id_${rstringalnum=999999999999999}", L"id_${rstringalnum=999999999999999}" },
+        { RandomizeItems, L"id_${rstringdigit=abc}", L"id_${rstringdigit=abc}" },
+        { EnumerateItems, L"id_${padding=999999999999999}", L"id_0" },
+        { EnumerateItems | RandomizeItems, L"id_${rstringalnum=999999999999999}", L"id_0" },
+    };
+
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
 TEST_METHOD (VerifyCapturedSpecialCharsAndMatchAllWithCounters)
 {
     {
