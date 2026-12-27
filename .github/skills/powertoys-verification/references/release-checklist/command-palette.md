@@ -154,3 +154,4 @@
   - **CP-DOCK.enable-disable**: With at least one connected monitor enabled in `DockSettings.MonitorConfigs`, enabling Dock persists `EnableDock: true` and creates a live Dock window; disabling Dock persists `EnableDock: false` and closes the Dock window.
   - **CP-DOCK.autohide**: Toggling `CmdPal_DockSettingsPage_AutoHide` persists `DockSettings.AutoHide` across page navigation and restores cleanly.
   - **CP-DOCK.focus-shortcut**: With Dock enabled, pressing the configured Dock focus shortcut (default `Win+Alt+J`) reveals and focuses the Dock window.
+  - **CP-DOCK.palette-handoff**: Open a page from the Dock, then press the main Command Palette shortcut. Verify the Dock popup closes, the main palette stays open at its configured position, and typing reaches its search box. Press the same shortcut again and verify the palette hides. Reopen the Dock page and press Escape to verify normal dismissal still works.

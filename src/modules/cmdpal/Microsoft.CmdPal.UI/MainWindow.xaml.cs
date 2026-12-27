@@ -1846,14 +1846,18 @@ public sealed partial class MainWindow : WindowEx,
 
         var isVisible = IsPaletteVisibleToUser();
 
-        // Note to future us: the wParam will have the index of the hotkey we registered.
-        // We can use that in the future to differentiate the hotkeys we've pressed
-        // so that we can bind hotkeys to individual commands
-        if (!isVisible || !isRootHotkey)
+        // A dock-anchored page can share this HWND. Switch to the main palette
+        // without hiding the window and handing foreground activation away.
+        if (!isVisible || !isRootHotkey || _isLoadedFromDock)
         {
+            if (isVisible && isRootHotkey && _shellViewModel.IsTransient)
+            {
+                _shellViewModel.ResetToHome();
+            }
+
             Summon(commandId);
         }
-        else if (isRootHotkey)
+        else
         {
             // If there's a debugger attached...
             if (System.Diagnostics.Debugger.IsAttached)
