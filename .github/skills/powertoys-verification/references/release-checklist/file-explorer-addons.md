@@ -11,7 +11,7 @@
 - Start with PowerToys Runner active and preserve `%LOCALAPPDATA%\Microsoft\PowerToys\File Explorer\settings.json`, the pre-run `HKCU\Software\Classes\<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}` and `{e357fccd-a995-4576-b01f-234630154e96}` entries (including any pre-existing third-party previewers such as `.svg` or `.pdf`), and borrowed Settings state.
 - Use owned, isolated File Explorer windows and disposable file copies under the run workspace (unique paths/names avoid stale Windows thumbnail cache hits without clearing system caches or restarting `explorer.exe`).
 - Never kill `explorer.exe` or close pre-existing user Explorer windows; restore all toggled handlers, sub-options, registry overrides and Settings navigation afterward and verify against the captured run baseline.
-- Follow the shared [pre-flight and state hygiene](../guides/pre-flight.md) and [owned Explorer fixture](../guides/owned-fixtures.md) guides during profile-absent discovery. Unit-level HTML parsing, SVG preprocessing, stream wrapping, and thumbnail job-bounding details are covered in CI unit tests (`Preview.*UnitTests`, `UnitTests-CommonUtils`).
+- Follow the [File Explorer Add-ons fixture and restoration rules](../modules/file-explorer-addons.md#fixtures-and-restoration). Unit-level HTML parsing, SVG preprocessing, stream wrapping, and thumbnail job-bounding details are covered in CI unit tests (`Preview.*UnitTests`, `UnitTests-CommonUtils`).
 
 ## File Explorer Add-ons (19 items)
 
