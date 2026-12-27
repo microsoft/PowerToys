@@ -4325,6 +4325,9 @@ Activate by holding the key for the character you want to add an accent to, then
   <data name="QuickAccent_SelectedLanguage_Kurdish" xml:space="preserve">
     <value>Kurdish</value>
   </data>
+  <data name="QuickAccent_SelectedLanguage_Kyrgyz_Cyrillic" xml:space="preserve">
+    <value>Kyrgyz Cyrillic</value>
+  </data>
   <data name="QuickAccent_SelectedLanguage_Welsh" xml:space="preserve">
     <value>Welsh</value>
   </data>

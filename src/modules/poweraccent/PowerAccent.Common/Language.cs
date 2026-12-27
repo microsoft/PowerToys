@@ -53,4 +53,5 @@ public enum Language
     SV,
     TK,
     VI,
+    KY_CYRL,
 }

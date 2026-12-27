@@ -205,6 +205,16 @@ public sealed class CharacterMappingsTests
             $"GetCharacters for Language.{langInfo.Id} / LetterKey.{key} did not match the mapped characters.");
     }
 
+    [TestMethod]
+    [DataRow(LetterKey.VK_E, "ү")]
+    [DataRow(LetterKey.VK_J, "ө")]
+    [DataRow(LetterKey.VK_Y, "ң")]
+    public void GetCharacters_KyrgyzCyrillic_UsesRussianLayoutKeyPositions(LetterKey key, string expected)
+    {
+        var result = CharacterMappings.GetCharacters(key, [Language.KY_CYRL]);
+        CollectionAssert.Contains(result, expected);
+    }
+
     // GetCharacters must throw KeyNotFoundException when passed a Language value that is
     // not in LanguageLookup (i.e. not in All). This is deliberate fail-fast behaviour:
     // an unknown language is a programming error, not a recoverable condition. The cast
