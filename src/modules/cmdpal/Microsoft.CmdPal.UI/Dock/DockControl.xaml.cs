@@ -28,6 +28,7 @@ using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
+using Windows.Win32;
 
 using RS_ = Microsoft.CmdPal.UI.Helpers.ResourceLoaderInstance;
 
@@ -119,7 +120,7 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
             services.GetRequiredService<IAppHostService>(),
             () => OwnerHwnd,
             () => DockSide,
-            () => !IsEditMode,
+            () => DockFocusNavigation.ShouldRestoreFocusAfterFlyout(IsEditMode, OwnerHwnd, (nint)PInvoke.GetForegroundWindow()),
             () => Focus(FocusState.Programmatic));
         _menuHost = new ContextMenuHost(GetDefaultContextMenuAnchor, ItemContextMenuFlyout);
         Loaded += DockControl_Loaded;

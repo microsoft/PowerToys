@@ -10,6 +10,12 @@ namespace Microsoft.CmdPal.UI.Helpers;
 
 internal static class DockFocusNavigation
 {
+    // A closing flyout must not take activation back from a dialog or the main palette.
+    internal static bool ShouldRestoreFocusAfterFlyout(bool isEditMode, nint owner, nint foreground)
+    {
+        return !isEditMode && owner != 0 && owner == foreground;
+    }
+
     internal static bool IsReverseShortcut(HotkeySettings? shortcut, KeyChord chord)
     {
         if (shortcut is null || shortcut.Code <= 0 || shortcut.Shift)

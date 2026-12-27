@@ -431,7 +431,10 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         {
             try
             {
-                await HandlePinToDockDialogOnUiThread(message);
+                if (!_isDisposed)
+                {
+                    await PinToDockDialogPresenter.ShowAsync(HostWindow, WeakReferenceMessenger.Default, () => RequestPinToDockAsync(message));
+                }
             }
             catch (Exception ex)
             {
@@ -440,14 +443,19 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         });
     }
 
-    private async Task HandlePinToDockDialogOnUiThread(ShowPinToDockDialogMessage message)
+    private async Task<PinToDockMessage?> RequestPinToDockAsync(ShowPinToDockDialogMessage message)
     {
+        if (!await _dialogHost.WaitForXamlRootAsync())
+        {
+            return null;
+        }
+
         (ContentDialogResult Result, PinToDockDialogContent Content) dialogResult;
         using (var dialogLease = await _dialogHost.AcquireAsync(enterDialogMode: true))
         {
-            if (dialogLease is null)
+            if (dialogLease is null || HostWindow?.IsVisibleToUser != true)
             {
-                return;
+                return null;
             }
 
             // Ask each dock window to display a teaching tip identifying its monitor,
@@ -474,7 +482,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         if (dialogResult.Result == ContentDialogResult.Primary)
         {
             var content = dialogResult.Content;
-            var pinMessage = new PinToDockMessage(
+            return new PinToDockMessage(
                 message.ProviderId,
                 message.CommandId,
                 Pin: true,
@@ -482,8 +490,9 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
                 ShowTitles: content.ShowTitles,
                 ShowSubtitles: content.ShowSubtitles,
                 MonitorDeviceId: content.SelectedMonitorDeviceId);
-            WeakReferenceMessenger.Default.Send(pinMessage);
         }
+
+        return null;
     }
 
     // This gets called from the UI thread
