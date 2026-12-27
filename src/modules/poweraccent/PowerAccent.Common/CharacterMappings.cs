@@ -429,6 +429,13 @@ public static class CharacterMappings
             [LetterKey.VK_COMMA] = ["«", "»", "“", "”", "‘", "’"],
         }),
 
+        new(Language.KY_CYRL, "Kyrgyz_Cyrillic", LanguageGroup.Language, new Dictionary<LetterKey, string[]>
+        {
+            [LetterKey.VK_E] = ["ү"],
+            [LetterKey.VK_J] = ["ө"],
+            [LetterKey.VK_Y] = ["ң"],
+        }),
+
         new(Language.KU, "Kurdish", LanguageGroup.Language, new Dictionary<LetterKey, string[]>
         {
             [LetterKey.VK_C] = ["ç"],
@@ -762,6 +769,7 @@ public static class CharacterMappings
         Language.IS,
         Language.IT,
         Language.KU,
+        Language.KY_CYRL,
         Language.LT,
         Language.MI,
         Language.MK,

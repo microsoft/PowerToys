@@ -9,6 +9,16 @@ namespace PowerAccent.Common.UnitTests;
 [TestClass]
 public sealed class CharacterMappingsTests
 {
+    [TestMethod]
+    public void KyrgyzCyrillic_UsesRussianKeyboardPositions()
+    {
+        var mappings = CharacterMappings.LanguageLookup[Language.KY_CYRL].Characters;
+
+        CollectionAssert.AreEqual(new[] { "ү" }, mappings[LetterKey.VK_E]);
+        CollectionAssert.AreEqual(new[] { "ө" }, mappings[LetterKey.VK_J]);
+        CollectionAssert.AreEqual(new[] { "ң" }, mappings[LetterKey.VK_Y]);
+    }
+
     // Every Language enum value must appear in All exactly once. If a value is missing,
     // GetCharacters will silently return no characters for that language. If it appears
     // more than once, the second entry is dead code.

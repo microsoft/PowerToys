@@ -32,6 +32,7 @@ public enum Language
     IPA,
     IT,
     KU,
+    KY_CYRL,
     LT,
     MK,
     MT,
