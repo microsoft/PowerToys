@@ -4,9 +4,7 @@
 
 using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common;
-using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
@@ -43,28 +41,10 @@ public partial class AliasManager : ObservableObject
         }
     }
 
-    public bool CheckAlias(string searchText)
-    {
-        if (_settingsService.Settings.Aliases.TryGetValue(searchText, out var alias))
-        {
-            try
-            {
-                var topLevelCommand = _topLevelCommandManager.LookupCommand(alias.CommandId);
-                if (topLevelCommand is not null)
-                {
-                    WeakReferenceMessenger.Default.Send<ClearSearchMessage>();
-
-                    WeakReferenceMessenger.Default.Send<PerformCommandMessage>(topLevelCommand.GetPerformCommandMessage());
-                    return true;
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        return false;
-    }
+    internal TopLevelViewModel? ResolveAlias(string searchText) =>
+        !string.IsNullOrEmpty(searchText) && _settingsService.Settings.Aliases.TryGetValue(searchText, out var alias)
+            ? _topLevelCommandManager.LookupCommand(alias.CommandId)
+            : null;
 
     private void PopulateDefaultAliases()
     {

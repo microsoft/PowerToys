@@ -780,6 +780,10 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         {
             // GoHome() clears search on the root page, use OnNavigatedHome()
             ViewModel.OnNavigatedHome();
+            if (HostWindow?.IsVisibleToUser == true)
+            {
+                ViewModel.RestoreHomeSearch();
+            }
         }
 
         // Only move focus when the palette is actually on screen. FocusActiveControl uses keyboard
@@ -976,6 +980,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             DismissQuickAccessShelfFeedback();
             return;
         }
+
+        ViewModel.RestoreHomeSearch();
 
         if (_pendingTopBarFocusRestore &&
             ViewModel.CurrentPage?.HasSearchBox == true)

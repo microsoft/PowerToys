@@ -681,6 +681,9 @@ public partial class ShellViewModel : ObservableObject,
         GoHomeRequested?.Invoke(this, new(withAnimation, focusSearch));
     }
 
+    // The Dock can change the shared results while the palette keeps its search box.
+    public void RestoreHomeSearch() => (CurrentPage as ListViewModel)?.RestoreHomeSearch();
+
     // Used when the user navigates back, to the home page. This should _not_
     // clear the search on the main page. See GH #41737
     public void OnNavigatedHome()

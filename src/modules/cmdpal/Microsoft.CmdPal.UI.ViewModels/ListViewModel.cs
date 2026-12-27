@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
+using Microsoft.CmdPal.UI.ViewModels.MainPage;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
@@ -25,7 +26,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     private static readonly IEqualityComparer<IListItem> VmCacheComparer = new ProxyReferenceEqualityComparer();
 
-    private readonly TaskFactory filterTaskFactory = new(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+    private readonly TaskFactory _filterTaskFactory;
 
     // In-proc pages fetch inline from LoadMore; hide this scheduler so work they start doesn't queue behind it.
     private readonly TaskFactory _loadMoreTaskFactory = new(CancellationToken.None, TaskCreationOptions.HideScheduler, TaskContinuationOptions.None, new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
@@ -176,6 +177,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
         : base(model, scheduler, host, providerContext)
     {
         _model = new(model);
+        _filterTaskFactory = model is MainListPage home ? home.FilterTaskFactory : new(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
         _contextMenuFactory = contextMenuFactory;
         EmptyContent = new(new(null), PageContext, contextMenuFactory: null);
     }
@@ -220,7 +222,17 @@ public partial class ListViewModel : PageViewModel, IDisposable
             ensureSelectionVisible: !isLoadingMore);
     }
 
-    protected override void OnSearchTextBoxUpdated(string searchTextBox)
+    internal void RestoreHomeSearch()
+    {
+        if (IsMainPage && _isDynamic && IsWorkActive)
+        {
+            UpdateSearch(SearchTextBox, isUserInput: false);
+        }
+    }
+
+    protected override void OnSearchTextBoxUpdated(string searchTextBox) => UpdateSearch(searchTextBox, isUserInput: true);
+
+    private void UpdateSearch(string searchTextBox, bool isUserInput)
     {
         using var operation = TryBeginPageOperation();
         if (operation is null)
@@ -228,27 +240,29 @@ public partial class ListViewModel : PageViewModel, IDisposable
             return;
         }
 
-        // Dynamic pages will handler their own filtering. They will tell us if
-        // something needs to change, by raising ItemsChanged.
+        // Dynamic pages filter their own items and raise ItemsChanged.
         if (_isDynamic)
         {
             CancelAndDisposeTokenSource(ref filterCancellationTokenSource);
             var filterCts = filterCancellationTokenSource = new CancellationTokenSource();
             var filterToken = filterCts.Token;
 
-            // Hop off to an exclusive scheduler background thread to update the
-            // extension. We do this to ensure that all filter update requests
-            // are serialized and in-order, so providers know to cancel previous
-            // requests when a new one comes in. Otherwise, they may execute
-            // concurrently.
-            _ = filterTaskFactory.StartNew(
+            // Serialize filter requests so providers can cancel previous searches in order.
+            _ = _filterTaskFactory.StartNew(
                 () =>
                 {
                     filterToken.ThrowIfCancellationRequested();
 
                     try
                     {
-                        if (_model.Unsafe is IDynamicListPage dynamic)
+                        if (_model.Unsafe is MainListPage home)
+                        {
+                            if (home.ApplySearch(searchTextBox, isUserInput, filterToken) is { } command)
+                            {
+                                DoOnUiThread(() => InvokeAlias(command, filterToken));
+                            }
+                        }
+                        else if (_model.Unsafe is IDynamicListPage dynamic)
                         {
                             dynamic.SearchText = searchTextBox;
                         }
@@ -261,9 +275,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                         ShowException(ex, _model?.Unsafe?.Name);
                     }
                 },
-                filterToken,
-                TaskCreationOptions.None,
-                filterTaskFactory.Scheduler!);
+                filterToken);
         }
         else
         {
@@ -279,6 +291,20 @@ public partial class ListViewModel : PageViewModel, IDisposable
             UpdateEmptyContent();
             _isLoadingMore.Clear();
         }
+    }
+
+    private void InvokeAlias(TopLevelViewModel command, CancellationToken filterToken)
+    {
+        if (filterToken.IsCancellationRequested || !IsWorkActive || IsDiscarded)
+        {
+            return;
+        }
+
+        // Clear this search bar before navigation without starting a second filter request.
+        SetInitialSearchTextBox(string.Empty);
+        SearchText = string.Empty;
+        OnPropertyChanged(nameof(SearchText));
+        WeakReferenceMessenger.Default.Send(command.GetPerformCommandMessage(this));
     }
 
     public void UpdateCurrentFilter(string currentFilterId)

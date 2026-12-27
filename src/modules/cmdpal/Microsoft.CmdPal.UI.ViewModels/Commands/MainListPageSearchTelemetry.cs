@@ -83,10 +83,6 @@ internal sealed partial class MainListPageSearchTelemetry : IDisposable
         _lastViewQueryLength = queryLength;
     }
 
-    // Drops any pending settled-search event without emitting it. Used when an alias query supersedes
-    // a normal query whose telemetry is still pending in the debounce.
-    public void CancelPendingResults() => _resultsDebounce.Cancel();
-
     // Drops any pending settled-search event and forgets the last rendered search view, so a cleared
     // query never emits and a subsequent selection resolves to nothing.
     public void ClearSearchView()
