@@ -4316,6 +4316,9 @@ Activate by holding the key for the character you want to add an accent to, then
   <data name="QuickAccent_SelectedLanguage_Serbian_Cyrillic" xml:space="preserve">
     <value>Serbian Cyrillic</value>
   </data>
+  <data name="QuickAccent_SelectedLanguage_Kyrgyz_Cyrillic" xml:space="preserve">
+    <value>Kyrgyz Cyrillic</value>
+  </data>
   <data name="QuickAccent_SelectedLanguage_Hungarian" xml:space="preserve">
     <value>Hungarian</value>
   </data>
