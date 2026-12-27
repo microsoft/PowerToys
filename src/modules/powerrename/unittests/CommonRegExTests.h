@@ -533,8 +533,14 @@ TEST_METHOD (VerifyNestedCounterExpressionRemainsLiteral)
         { EnumerateItems | UseRegularExpressions, L"${start=1${padding=3}}_${}", L"${start=1${padding=3}}_0" },
         { EnumerateItems, L"{${start=1${padding=3}}}", L"{${start=1${padding=3}}}" },
         { EnumerateItems | UseRegularExpressions, L"{${start=1${padding=3}}}", L"{${start=1${padding=3}}}" },
-        { EnumerateItems, L"${start=1${padding=3}", L"${start=1${padding=3}" },
-        { EnumerateItems | UseRegularExpressions, L"$${start=1${padding=3}}", L"$${start=1${padding=3}}" },
+        // Unclosed outer "${" stays literal without poisoning inner or trailing tokens.
+        { EnumerateItems, L"${start=1${padding=3}", L"${start=1000" },
+        { EnumerateItems, L"${open_${}", L"${open_0" },
+        { EnumerateItems, L"${open_${}_$YYYY", L"${open_0_2026" },
+        { EnumerateItems, L"${a{b}_${}", L"${a{b}_0" },
+        { EnumerateItems, L"$${open_${}}", L"${open_0}" },
+        { EnumerateItems | UseRegularExpressions, L"$${start=1${padding=3}}", L"${start=1000}" },
+        { EnumerateItems | UseRegularExpressions, L"$$${start=1${padding=3}}", L"$${start=1${padding=3}}" },
         { EnumerateItems, L"${incomplete_$YYYY", L"${incomplete_2026" },
         { EnumerateItems, L"{${padding=3}}", L"{000}" },
         { EnumerateItems, L"{${}}", L"{0}" },
@@ -552,6 +558,38 @@ TEST_METHOD (VerifyNestedCounterExpressionRemainsLiteral)
         Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
         Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
         Assert::AreEqual(1UL, index, test.replacement);
+    }
+
+    // Repeated unclosed "${" sequences (with and without trailing "}") stay linear and literal/well-defined.
+    std::wstring repeatedUnclosed;
+    repeatedUnclosed.reserve(4002);
+    for (size_t i = 0; i < 2000; ++i)
+    {
+        repeatedUnclosed.append(L"${");
+    }
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(repeatedUnclosed.c_str()));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(repeatedUnclosed.c_str(), static_cast<PCWSTR>(result));
+    }
+    {
+        std::wstring repeatedWithClose = repeatedUnclosed + L"}";
+        const std::wstring expectedWithClose = repeatedUnclosed.substr(0, repeatedUnclosed.size() - 2) + L"0";
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(repeatedWithClose.c_str()));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(expectedWithClose.c_str(), static_cast<PCWSTR>(result));
     }
 }
 
@@ -581,13 +619,16 @@ TEST_METHOD (VerifyEscapedDollarsWithCountersDatesMetadataAndCaptures)
         PCWSTR replacement;
         PCWSTR expected;
     } cases[] = {
-        { EnumerateItems, L"file", L"$${}", L"$0" },
-        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${}", L"$0" },
+        { EnumerateItems, L"file", L"$${}", L"${}" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${}", L"${}" },
         { EnumerateItems, L"file", L"$$${}", L"$0" },
         { EnumerateItems | UseRegularExpressions, L"(file)", L"$$${}", L"$0" },
-        { EnumerateItems, L"file", L"$$$${}", L"$$0" },
-        { EnumerateItems, L"file", L"$${padding=3}", L"$000" },
-        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${padding=3}", L"$000" },
+        { EnumerateItems, L"file", L"$$$${}", L"$${}" },
+        { EnumerateItems, L"file", L"$${padding=3}", L"${padding=3}" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${padding=3}", L"${padding=3}" },
+        { EnumerateItems, L"file", L"$$${padding=3}", L"$000" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$$${padding=3}", L"$000" },
+        { RandomizeItems, L"file", L"$${rstringdigit=3}", L"${rstringdigit=3}" },
         { EnumerateItems | UseRegularExpressions, L"(file)", L"$1${}", L"file0" },
         { 0, L"file", L"$$YYYY_$$$YYYY", L"$YYYY_$2026" },
         { 0, L"file", L"$$CAMERA_MAKE_$$$CAMERA_MAKE", L"$CAMERA_MAKE_$Canon" },
@@ -623,7 +664,7 @@ TEST_METHOD (VerifyGeneratedTextIsNotReplacementSyntax)
         Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
         Assert::AreEqual(S_OK, engine->PutFlags(flags));
         Assert::AreEqual(S_OK, engine->PutSearchTerm((flags & UseRegularExpressions) ? L"(file)" : L"file"));
-        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$CAMERA_MAKE_$${}"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$CAMERA_MAKE_$$${}"));
         Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
         Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"$YYYY-${}-$1" } }));
         unsigned long index = 0;

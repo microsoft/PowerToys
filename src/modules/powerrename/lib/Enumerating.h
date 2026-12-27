@@ -2,19 +2,11 @@
 
 #include "pch.h"
 
-struct EnumSpan
-{
-    size_t offset = 0;
-    size_t length = 0;
-};
-
 struct EnumOptions
 {
     std::optional<int> start;
     std::optional<int> increment;
     std::optional<uint32_t> padding;
-
-    EnumSpan replaceStrSpan;
 
     std::strong_ordering operator<=>(const EnumOptions& rhs) const noexcept
     {
@@ -33,7 +25,7 @@ EnumOptions ParseEnumContent(std::wstring_view content);
 struct Enumerator
 {
     inline Enumerator(EnumOptions options) :
-        start{ options.start.value_or(0) }, increment{ options.increment.value_or(1) }, padding{ options.padding.value_or(0) % MAX_PATH }, replaceStrSpan{ options.replaceStrSpan }
+        start{ options.start.value_or(0) }, increment{ options.increment.value_or(1) }, padding{ options.padding.value_or(0) % MAX_PATH }
     {
     }
 
@@ -55,8 +47,6 @@ struct Enumerator
 
         return swprintf_s(buf, bufSize, format, enumeratedIndex);
     }
-
-    EnumSpan replaceStrSpan;
 
 private:
     int start;

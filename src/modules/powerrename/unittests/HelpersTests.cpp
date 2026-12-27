@@ -571,6 +571,34 @@ namespace HelpersTests
             Assert::AreEqual(L"YYYY", randOnly[1].value.c_str());
             Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(randOnly[2].kind));
             Assert::AreEqual(L"}", randOnly[2].value.c_str());
+
+            // Boost named capture ($+{groupname}) is parsed as RegexCapture without colliding with enumeration.
+            const auto namedCapture = PowerRenameLib::ParseReplacementTokens(
+                L"$+{prefix}_$$+{lit}_$+{}_${padding=3}_$+{open_$YYYY",
+                UseRegularExpressions | EnumerateItems);
+            Assert::AreEqual<size_t>(5, namedCapture.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::RegexCapture), static_cast<int>(namedCapture[0].kind));
+            Assert::AreEqual(L"$+{prefix}", namedCapture[0].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedCapture[1].kind));
+            Assert::AreEqual(L"_$+{lit}_$+{}_", namedCapture[1].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::BraceToken), static_cast<int>(namedCapture[2].kind));
+            Assert::AreEqual(L"padding=3", namedCapture[2].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedCapture[3].kind));
+            Assert::AreEqual(L"_$+{open_", namedCapture[3].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Date), static_cast<int>(namedCapture[4].kind));
+            Assert::AreEqual(L"YYYY", namedCapture[4].value.c_str());
+
+            // Plain-text mode leaves $+{prefix} and $+ literal.
+            const auto namedPlain = PowerRenameLib::ParseReplacementTokens(L"$+{prefix}_$+", 0);
+            Assert::AreEqual<size_t>(1, namedPlain.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedPlain[0].kind));
+            Assert::AreEqual(L"$+{prefix}_$+", namedPlain[0].value.c_str());
+
+            // Bare $+ stays literal in regex mode (only $+{groupname} is recognized).
+            const auto barePlus = PowerRenameLib::ParseReplacementTokens(L"$+_$$+", UseRegularExpressions);
+            Assert::AreEqual<size_t>(1, barePlus.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(barePlus[0].kind));
+            Assert::AreEqual(L"$+_$+", barePlus[0].value.c_str());
         }
     };
 

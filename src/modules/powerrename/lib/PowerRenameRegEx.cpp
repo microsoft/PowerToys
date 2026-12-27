@@ -235,7 +235,7 @@ void CPowerRenameRegEx::_UpdateParsedReplaceTokens()
     m_parsedTokens.clear();
     const bool enumerate = (m_flags & EnumerateItems) != 0;
     const bool randomize = (m_flags & RandomizeItems) != 0;
-    const auto tokens = PowerRenameLib::ParseReplacementTokens(m_RawReplaceTerm, m_flags);
+    const auto tokens = PowerRenameLib::ParseReplacementTokens(m_replaceTerm ? std::wstring(m_replaceTerm) : std::wstring{}, m_flags);
     m_parsedTokens.reserve(tokens.size());
     for (const auto& token : tokens)
     {
@@ -278,7 +278,7 @@ IFACEMETHODIMP CPowerRenameRegEx::PutReplaceTerm(_In_ PCWSTR replaceTerm, bool f
         std::wstring normalizedReplaceTerm = SanitizeAndNormalize(replaceTerm);
 
         CSRWExclusiveAutoLock lock(&m_lock);
-        if (m_replaceTerm == nullptr || wcscmp(normalizedReplaceTerm.c_str(), m_RawReplaceTerm.c_str()) != 0)
+        if (m_replaceTerm == nullptr || wcscmp(normalizedReplaceTerm.c_str(), m_replaceTerm) != 0)
         {
             PWSTR newReplaceTerm = nullptr;
             hr = SHStrDup(normalizedReplaceTerm.c_str(), &newReplaceTerm);
@@ -287,7 +287,6 @@ IFACEMETHODIMP CPowerRenameRegEx::PutReplaceTerm(_In_ PCWSTR replaceTerm, bool f
                 changed = true;
                 CoTaskMemFree(m_replaceTerm);
                 m_replaceTerm = newReplaceTerm;
-                m_RawReplaceTerm = std::move(normalizedReplaceTerm);
                 _UpdateParsedReplaceTokens();
             }
         }
@@ -638,7 +637,7 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
             do
             {
                 pos = _Find(sourceToUse, searchTerm, isCaseInsensitive, pos);
-                if (pos != std::string::npos)
+                if (pos != std::wstring::npos)
                 {
                     res = sourceToUse.replace(pos, searchTerm.length(), replaceTerm);
                     pos += replaceTerm.length();
@@ -648,7 +647,7 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
                 {
                     break;
                 }
-            } while (pos != std::string::npos);
+            } while (pos != std::wstring::npos);
         }
         hr = SHStrDup(res.c_str(), result);
 

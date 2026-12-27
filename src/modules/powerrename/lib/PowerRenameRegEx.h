@@ -76,7 +76,6 @@ protected:
     PWSTR m_searchTerm = nullptr;
     bool m_searchTermValid = true;
     PWSTR m_replaceTerm = nullptr;
-    std::wstring m_RawReplaceTerm; 
 
     SYSTEMTIME m_fileTime = { 0 };
     bool m_useFileTime = false;

@@ -21,41 +21,62 @@ namespace
 
     const wchar_t c_rootRegPath[] = L"Software\\Microsoft\\PowerRename";
 
-    struct BraceSpan
+    struct BraceMatch
     {
-        size_t end = 0;
-        bool closed = false;
+        size_t closePos = std::wstring::npos;
         bool hasNestedBrace = false;
     };
 
-    // Iterative brace-depth scanner (O(1) stack space) starting at the '$' of "${".
-    // Stops when the outer '{' is closed or at EOF, flagging any inner '{' as nested.
-    BraceSpan ScanBraceSpan(const std::wstring& input, size_t openDollarPos)
+    // Builds an O(N) matching table for every '{' from baseOffset to EOF using an
+    // explicit stack (O(1) call stack). Each closed '{' records its matching '}' and
+    // whether it contained any inner '{'. Unclosed '{' entries keep closePos == npos.
+    std::vector<BraceMatch> BuildBraceMatchTable(const std::wstring& input, size_t baseOffset)
     {
-        size_t j = openDollarPos + 2;
-        size_t depth = 1;
-        bool hasNestedBrace = false;
-        while (j < input.size() && depth > 0)
+        std::vector<BraceMatch> table(input.size() - baseOffset);
+        struct OpenBrace
         {
-            if (input[j] == L'{')
+            size_t pos;
+            bool hasNestedBrace;
+        };
+        std::vector<OpenBrace> stack;
+        for (size_t k = baseOffset; k < input.size(); ++k)
+        {
+            if (input[k] == L'{')
             {
-                hasNestedBrace = true;
-                ++depth;
+                if (!stack.empty())
+                {
+                    stack.back().hasNestedBrace = true;
+                }
+                stack.push_back({ k, false });
             }
-            else if (input[j] == L'}')
+            else if (input[k] == L'}' && !stack.empty())
             {
-                --depth;
+                const OpenBrace open = stack.back();
+                stack.pop_back();
+                table[open.pos - baseOffset] = { k, open.hasNestedBrace };
             }
-            ++j;
         }
-
-        return { j, depth == 0, hasNestedBrace };
+        return table;
     }
+
+    struct StringViewHash
+    {
+        using is_transparent = void;
+
+        size_t operator()(std::wstring_view value) const noexcept
+        {
+            return std::hash<std::wstring_view>{}(value);
+        }
+    };
+
+    using TransparentPatternSet = std::unordered_set<std::wstring, StringViewHash, std::equal_to<>>;
 
     struct PatternTables
     {
-        std::unordered_set<std::wstring> datePatterns;
-        std::unordered_set<std::wstring> metadataPatterns;
+        TransparentPatternSet datePatterns;
+        TransparentPatternSet metadataPatterns;
+        TransparentPatternSet exifPatterns;
+        TransparentPatternSet xmpPatterns;
         size_t maxPatternLength = 0;
     };
 
@@ -89,6 +110,12 @@ namespace
                 result.maxPatternLength = std::max(result.maxPatternLength, pattern.length());
                 result.metadataPatterns.insert(pattern);
             }
+
+            const auto exif = PowerRenameLib::MetadataPatternExtractor::GetSupportedPatterns(PowerRenameLib::MetadataType::EXIF);
+            result.exifPatterns.insert(exif.begin(), exif.end());
+
+            const auto xmp = PowerRenameLib::MetadataPatternExtractor::GetSupportedPatterns(PowerRenameLib::MetadataType::XMP);
+            result.xmpPatterns.insert(xmp.begin(), xmp.end());
 
             return result;
         }();
@@ -162,29 +189,30 @@ namespace
         return S_OK;
     }
 
-    // Helper function: Find the longest matching pattern starting at the given position
-    // Returns the matched pattern name, or empty string if no match found
-    std::wstring FindLongestPattern(
+    // Helper function: Find the longest matching pattern starting at the given position.
+    // Returns a view into input, or an empty view if no match found (zero allocations).
+    std::wstring_view FindLongestPattern(
         const std::wstring& input,
         size_t startPos,
         size_t maxPatternLength,
-        const std::unordered_set<std::wstring>& validPatterns)
+        const TransparentPatternSet& validPatterns)
     {
         const size_t remaining = input.length() - startPos;
         const size_t searchLength = std::min(maxPatternLength, remaining);
+        const std::wstring_view inputView(input);
 
         // Try to match from longest to shortest to ensure greedy matching
         // e.g., DATE_TAKEN_YYYY should be matched before DATE_TAKEN_YY
         for (size_t len = searchLength; len > 0; --len)
         {
-            std::wstring candidate = input.substr(startPos, len);
+            const std::wstring_view candidate = inputView.substr(startPos, len);
             if (validPatterns.find(candidate) != validPatterns.end())
             {
                 return candidate;
             }
         }
 
-        return L"";
+        return {};
     }
 
     // Helper function: Get the replacement value for a pattern
@@ -587,6 +615,9 @@ namespace PowerRenameLib
             }
         };
 
+        std::vector<BraceMatch> braceMatches;
+        size_t braceBase = 0;
+
         size_t i = 0;
         while (i < input.size())
         {
@@ -606,56 +637,64 @@ namespace PowerRenameLib
             }
             const size_t dollarCount = next - i;
 
-            if (next < input.size() && input[next] == L'{')
+            // Universal escaping rule for every token type: each "$$" pair emits a literal
+            // '$', and only an odd run leaves one unescaped '$' at lastDollar to start a token.
+            appendLiteralDollars(dollarCount / 2);
+            if ((dollarCount % 2 == 0) || next >= input.size())
             {
-                const size_t lastDollar = next - 1;
+                if (dollarCount % 2 == 1)
+                {
+                    appendLiteral(L"$");
+                }
+                i = next;
+                continue;
+            }
+
+            const size_t lastDollar = next - 1;
+            if (input[next] == L'{')
+            {
                 if (enumerate || randomize)
                 {
-                    const BraceSpan span = ScanBraceSpan(input, lastDollar);
-                    if (span.hasNestedBrace)
+                    if (braceMatches.empty())
                     {
-                        // Leave nested ${...${...}...} (or ${...{...}...}) spans entirely
-                        // literal.
-                        appendLiteral(std::wstring_view(input).substr(i, span.end - i));
-                        i = span.end;
-                        continue;
+                        braceBase = next;
+                        braceMatches = BuildBraceMatchTable(input, braceBase);
                     }
-                    if (span.closed)
+                    const BraceMatch match = braceMatches[next - braceBase];
+                    if (match.closePos == std::wstring::npos)
                     {
-                        const std::wstring_view inner(input.data() + lastDollar + 2, span.end - lastDollar - 3);
-                        // When RandomizeItems is set without EnumerateItems, only consume
-                        // valid randomizer spans, so "$${foo}", "${$YYYY}", and Boost
-                        // "${1}" behave normally.
-                        const bool accepted = enumerate || (randomize && ParseRandomizerContent(inner).isValid());
-                        if (accepted)
-                        {
-                            // The final '$' belongs to the ${...} token so "$${}" stays
-                            // literal '$' + counter ("$0").
-                            const size_t preceding = dollarCount - 1;
-                            appendLiteralDollars((preceding / 2) + (preceding % 2));
-                            tokens.push_back({
-                                ReplacementTokenKind::BraceToken,
-                                input.substr(lastDollar, span.end - lastDollar),
-                                std::wstring(inner),
-                            });
-                            i = span.end;
-                            continue;
-                        }
-                    }
-                    else if (dollarCount == 1)
-                    {
-                        // Leave an unclosed non-nested "${" literal so later valid tokens
-                        // still expand.
+                        // Unclosed "${" stays literal so inner/trailing valid tokens still expand.
                         appendLiteral(L"${");
                         i = next + 1;
                         continue;
                     }
+                    if (match.hasNestedBrace)
+                    {
+                        // Only closed nested ${...{...}...} spans stay completely literal.
+                        appendLiteral(std::wstring_view(input).substr(lastDollar, (match.closePos + 1) - lastDollar));
+                        i = match.closePos + 1;
+                        continue;
+                    }
+                    const std::wstring_view inner(input.data() + next + 1, match.closePos - (next + 1));
+                    // When RandomizeItems is set without EnumerateItems, only consume
+                    // valid randomizer spans, so "${$YYYY}" and Boost "${1}" behave normally.
+                    const bool accepted = enumerate || (randomize && ParseRandomizerContent(inner).isValid());
+                    if (accepted)
+                    {
+                        tokens.push_back({
+                            ReplacementTokenKind::BraceToken,
+                            input.substr(lastDollar, (match.closePos + 1) - lastDollar),
+                            std::wstring(inner),
+                        });
+                        i = match.closePos + 1;
+                        continue;
+                    }
                 }
 
-                if (useRegex && (dollarCount % 2 == 1))
+                if (useRegex)
                 {
-                    // Scan digits directly instead of calling ScanBraceSpan so repeated
-                    // unclosed "${" sequences stay O(N) when brace tokens are disabled.
+                    // Scan digits directly so repeated unclosed "${" sequences stay O(N)
+                    // when brace tokens are disabled.
                     size_t endDigits = next + 1;
                     while (endDigits < input.size() && input[endDigits] >= L'0' && input[endDigits] <= L'9')
                     {
@@ -668,7 +707,6 @@ namespace PowerRenameLib
                         const bool isZeroGroup = std::all_of(digits.begin(), digits.end(), [](wchar_t ch) { return ch == L'0'; });
                         if (!isZeroGroup)
                         {
-                            appendLiteralDollars((dollarCount - 1) / 2);
                             const std::wstring raw = input.substr(lastDollar, (endDigits + 1) - lastDollar);
                             tokens.push_back({ ReplacementTokenKind::RegexCapture, raw, raw });
                             i = endDigits + 1;
@@ -677,32 +715,21 @@ namespace PowerRenameLib
                     }
                 }
 
-                appendLiteralDollars((dollarCount / 2) + (dollarCount % 2));
-                i = next;
-                continue;
-            }
-
-            appendLiteralDollars(dollarCount / 2);
-            if ((dollarCount % 2 == 0) || next >= input.size())
-            {
-                if (dollarCount % 2 == 1)
-                {
-                    appendLiteral(L"$");
-                }
+                appendLiteral(L"$");
                 i = next;
                 continue;
             }
 
             // Greedy longest match across date and metadata names to prevent prefix
             // collisions such as $DATE_TAKEN_YYYY vs $D and $HEIGHT vs $H.
-            const std::wstring metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
-            const std::wstring dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
+            const std::wstring_view metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
+            const std::wstring_view dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
             if (!metadataMatch.empty() && metadataMatch.length() >= dateMatch.length())
             {
                 tokens.push_back({
                     ReplacementTokenKind::Metadata,
                     input.substr(next - 1, 1 + metadataMatch.length()),
-                    metadataMatch,
+                    std::wstring(metadataMatch),
                 });
                 i = next + metadataMatch.length();
                 continue;
@@ -713,7 +740,7 @@ namespace PowerRenameLib
                 tokens.push_back({
                     ReplacementTokenKind::Date,
                     input.substr(next - 1, 1 + dateMatch.length()),
-                    dateMatch,
+                    std::wstring(dateMatch),
                 });
                 i = next + dateMatch.length();
                 continue;
@@ -751,11 +778,38 @@ namespace PowerRenameLib
                     i = endDigits;
                     continue;
                 }
+
                 if (ch == L'&' || ch == L'`' || ch == L'\'')
                 {
                     const std::wstring raw = input.substr(next - 1, 2);
                     tokens.push_back({ ReplacementTokenKind::RegexCapture, raw, raw });
                     i = next + 1;
+                    continue;
+                }
+
+                if (ch == L'+' && (next + 1) < input.size() && input[next + 1] == L'{')
+                {
+                    // Boost named capture group syntax: $+{groupname} (see #52559).
+                    // Does not collide with ${...} enumeration/randomizer tokens.
+                    // Stop on '{' as well as '}' so repeated unclosed "$+{" sequences stay O(N).
+                    // Leave empty "$+{}" and unclosed/nested "$+{" literal so following tokens still expand.
+                    const size_t nameStart = next + 2;
+                    size_t closeBrace = nameStart;
+                    while (closeBrace < input.size() && input[closeBrace] != L'}' && input[closeBrace] != L'{')
+                    {
+                        ++closeBrace;
+                    }
+
+                    if (closeBrace > nameStart && closeBrace < input.size() && input[closeBrace] == L'}')
+                    {
+                        const std::wstring raw = input.substr(next - 1, (closeBrace + 1) - (next - 1));
+                        tokens.push_back({ ReplacementTokenKind::RegexCapture, raw, raw });
+                        i = closeBrace + 1;
+                        continue;
+                    }
+
+                    appendLiteral(L"$+{");
+                    i = nameStart;
                     continue;
                 }
             }
@@ -956,13 +1010,25 @@ bool isMetadataUsed(_In_ PCWSTR source, PowerRenameLib::MetadataType metadataTyp
         }
     }
 
-    // Get supported patterns for the specified metadata type
-    const auto supportedPatterns = PowerRenameLib::MetadataPatternExtractor::GetSupportedPatterns(metadataType);
-    const std::unordered_set<std::wstring> supportedSet(supportedPatterns.begin(), supportedPatterns.end());
+    const auto& tables = GetPatternTables();
+    const TransparentPatternSet* supportedSet = nullptr;
+    if (metadataType == PowerRenameLib::MetadataType::EXIF)
+    {
+        supportedSet = &tables.exifPatterns;
+    }
+    else if (metadataType == PowerRenameLib::MetadataType::XMP)
+    {
+        supportedSet = &tables.xmpPatterns;
+    }
+    else
+    {
+        return false;
+    }
+
     const auto tokens = PowerRenameLib::ParseReplacementTokens(source, flags);
-    return std::any_of(tokens.begin(), tokens.end(), [&supportedSet](const PowerRenameLib::ReplacementToken& token) {
+    return std::any_of(tokens.begin(), tokens.end(), [supportedSet](const PowerRenameLib::ReplacementToken& token) {
         return token.kind == PowerRenameLib::ReplacementTokenKind::Metadata &&
-               supportedSet.find(token.value) != supportedSet.end();
+               supportedSet->find(token.value) != supportedSet->end();
     });
 }
 
@@ -1009,8 +1075,8 @@ HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SY
             continue;
         }
 
-        const std::wstring metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
-        const std::wstring dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
+        const std::wstring_view metadataMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.metadataPatterns);
+        const std::wstring_view dateMatch = FindLongestPattern(input, next, tables.maxPatternLength, tables.datePatterns);
         if (!metadataMatch.empty() && metadataMatch.length() >= dateMatch.length())
         {
             output.append(dollarCount, L'$');
@@ -1085,7 +1151,7 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         }
 
         // Try to match a pattern (greedy matching for longest pattern)
-        const std::wstring matchedPattern = FindLongestPattern(input, pos, tables.maxPatternLength, tables.metadataPatterns);
+        const std::wstring_view matchedPattern = FindLongestPattern(input, pos, tables.maxPatternLength, tables.metadataPatterns);
 
         if (matchedPattern.empty())
         {
@@ -1096,7 +1162,7 @@ HRESULT GetMetadataFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source,
         {
             // Pattern matched. Output escaped dollars and the pattern value.
             output.append(escapedDollars, L'$');
-            output += GetPatternValue(matchedPattern, patterns);
+            output += GetPatternValue(std::wstring(matchedPattern), patterns);
 
             pos += matchedPattern.length();
         }

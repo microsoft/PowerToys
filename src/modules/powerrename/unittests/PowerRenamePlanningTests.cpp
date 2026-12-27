@@ -808,6 +808,8 @@ namespace PowerRenamePlanningTests
             Assert::IsFalse(isFileTimeUsed(L"$HEIGHT", EnumerateItems));
             Assert::IsFalse(isFileTimeUsed(L"${foo$YYYY}", EnumerateItems));
             Assert::IsFalse(isFileTimeUsed(L"${start=1${$YYYY}}", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"${start=1${$YYYY", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"${open_${}_$YYYY", EnumerateItems));
             Assert::IsFalse(isFileTimeUsed(L"$$YYYY", EnumerateItems));
             Assert::IsTrue(isFileTimeUsed(L"$$$YYYY", EnumerateItems));
             Assert::IsTrue(isFileTimeUsed(L"$Y${}YYY", EnumerateItems));
@@ -816,6 +818,7 @@ namespace PowerRenamePlanningTests
             Assert::IsFalse(isMetadataUsed(L"$CAMERA_${}MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
             Assert::IsFalse(isMetadataUsed(L"${$CAMERA_MAKE}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
             Assert::IsFalse(isMetadataUsed(L"${start=1${$CAMERA_MAKE}}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsTrue(isMetadataUsed(L"${open_${}_$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
             Assert::IsFalse(isMetadataUsed(L"$$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
             Assert::IsTrue(isMetadataUsed(L"$$$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
             Assert::IsTrue(isMetadataUsed(L"$CAMERA_MAKE_${}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
