@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="light-switch-track" x1="0" y1="33" x2="179" y2="173" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#747B80"/>
+      <stop offset="1" stop-color="#454B4F"/>
+    </linearGradient>
+    <radialGradient id="light-switch-knob" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(128 55) scale(85)">
+      <stop stop-color="#E6EBF0"/>
+      <stop offset="0.25" stop-color="#DFE3E7"/>
+      <stop offset="0.45" stop-color="#DCDFE3"/>
+      <stop offset="0.7" stop-color="#D4D7D9"/>
+      <stop offset="0.82" stop-color="#D1D3D5"/>
+      <stop offset="0.97" stop-color="#ADAFB0"/>
+    </radialGradient>
+    <filter id="light-switch-shadow" x="70" y="40" width="124" height="124" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <clipPath id="light-switch-clip"><rect y="33" width="192" height="123" rx="61.5"/></clipPath>
+  </defs>
+  <rect y="33" width="192" height="123" rx="61.5" fill="url(#light-switch-track)"/>
+  <g clip-path="url(#light-switch-clip)">
+    <circle cx="131.6" cy="98.25" r="44.25" fill="#000" fill-opacity="0.42" filter="url(#light-switch-shadow)"/>
+  </g>
+  <circle cx="131.6" cy="95.25" r="44.25" fill="url(#light-switch-knob)"/>
+  <path d="M129.2 64.8V102.3H161.7" stroke="#666" stroke-width="9.4" stroke-linecap="round"/>
+</svg>

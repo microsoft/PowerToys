@@ -5,7 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32;
 
@@ -101,12 +101,6 @@ internal sealed class TestState : IDisposable
     internal static string? ReadUserVariable(string name)
     {
         using var key = Registry.CurrentUser.OpenSubKey("Environment");
-        return key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
-    }
-
-    internal static string? ReadSystemVariable(string name)
-    {
-        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
         return key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
 

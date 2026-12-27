@@ -1,674 +1,463 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using FancyZonesEditor.Models;
+using FancyZones.UITests.Utils;
 using FancyZonesEditorCommon.Data;
-using Microsoft.FancyZonesEditor.UITests;
-using Microsoft.FancyZonesEditor.UnitTests.Utils;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static FancyZonesEditorCommon.Data.CustomLayouts;
-using static Microsoft.FancyZonesEditor.UnitTests.Utils.FancyZonesEditorHelper;
+using static FancyZones.UITests.Utils.FancyZonesSettingsSeed;
+using Id = FancyZones.UITests.Utils.FancyZonesTestHelper.AccessibilityId;
 
-namespace UITests_FancyZones
+namespace FancyZones.UITests;
+
+/// <summary>
+/// Port of the legacy <c>LayoutApplyHotKeyTests</c>: quick layout switching (Win+Ctrl+Alt+digit),
+/// zone flashing, virtual-desktop layout persistence, custom-layout deletion and the editor's
+/// reaction to a monitor change.
+/// </summary>
+[TestClass]
+public class LayoutApplyHotKeyTests : UITestBase
 {
-    [TestClass]
-    public class LayoutApplyHotKeyTests : UITestBase
+    private const string SaveButtonName = "Save";
+    private const string NewLayoutName = "Custom layout 1";
+
+    private readonly FancyZonesFiles files = new();
+
+    public LayoutApplyHotKeyTests()
+        : base(PowerToysModule.PowerToysSettings, WindowSize.UnSpecified, [ModuleName])
     {
-        public LayoutApplyHotKeyTests()
-            : base(PowerToysModule.PowerToysSettings, WindowSize.Large)
+    }
+
+    protected override IReadOnlyList<string> StaleProcessNames => FancyZonesTestHelper.StaleProcessNames;
+
+    [TestCleanup]
+    public async Task CleanupTest()
+    {
+        await CaptureFailureArtifactsBeforeCleanupAsync();
+
+        MouseHelper.LeftUp();
+        KeyboardHelper.ReleaseKey(Key.LShift);
+        FancyZonesTestHelper.CloseLayoutEditor(this);
+        FancyZonesTestHelper.CloseExplorerWindows();
+        files.RestoreAll();
+    }
+
+    /// <summary>
+    /// Verifies that each quick-switch hotkey applies the custom layout it is bound to.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #1")]
+    public void TestApplyHotKey()
+    {
+        Arrange(quickLayoutSwitch: true);
+        AssignQuickKeyThroughEditor(Id.GridCustomLayoutCard, "0");
+
+        AssertLayoutAfterHotkey(Key.Num0, Id.GridCustomLayoutCard, expectSelected: true);
+        AssertLayoutAfterHotkey(Key.Num1, Id.Grid9LayoutCard, expectSelected: true);
+        AssertLayoutAfterHotkey(Key.Num2, Id.CanvasCustomLayoutCard, expectSelected: true);
+    }
+
+    /// <summary>
+    /// Verifies that the quick-layout chord applies its layout while a window move loop is active.
+    /// The checklist's historical "digit only" wording is obsolete; current FancyZones deliberately
+    /// requires Win+Ctrl+Alt while dragging to avoid stealing number keys from applications.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #2")]
+    public void TestQuickLayoutHotKeyDuringDrag()
+    {
+        Arrange(quickLayoutSwitch: true, shiftDrag: false);
+
+        FancyZonesTestHelper.Step(this, "Applying Grid-9 as setup with Win+Ctrl+Alt+1");
+        KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Alt, Key.Num1);
+        bool setupLayoutApplied = FancyZonesTestHelper.AppliedLayoutContains(LayoutFixtures.Grid9LayoutUuid, 15_000);
+        string setupLayoutMessage =
+            $"Could not apply the setup layout {LayoutFixtures.Grid9LayoutUuid}. " +
+            $"Last content: {FancyZonesTestHelper.ReadAppliedLayouts()}";
+        Assert.IsTrue(setupLayoutApplied, setupLayoutMessage);
+
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var window = FancyZonesTestHelper.OpenExplorerWindow(this);
+        WindowHelper.RestoreWindow(window);
+        WindowHelper.SetWindowSize(window, WindowSize.Medium);
+        Thread.Sleep(500);
+
+        var (targetX, targetY) = FancyZonesTestHelper.ScreenCenter();
+        Assert.IsTrue(
+            FancyZonesTestHelper.BeginWindowDrag(this, window, targetX, targetY),
+            "Could not start the Explorer title-bar drag needed to test quick layout switching.");
+
+        try
         {
+            Assert.IsTrue(
+                FancyZonesTestHelper.WaitForZonesOverlayVisible(),
+                "The drag move loop never activated the zones overlay.");
+
+            FancyZonesTestHelper.Step(this, "Sending Win+Ctrl+Alt+0 while the drag is active");
+            KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Alt, Key.Num0);
+
+            bool dragLayoutApplied = FancyZonesTestHelper.AppliedLayoutContains(LayoutFixtures.GridCustomLayoutUuid, 15_000);
+            string dragLayoutMessage =
+                $"The drag-specific quick-layout chord did not apply {LayoutFixtures.GridCustomLayoutUuid}. " +
+                $"Last content: {FancyZonesTestHelper.ReadAppliedLayouts()}";
+            Assert.IsTrue(dragLayoutApplied, dragLayoutMessage);
+        }
+        finally
+        {
+            MouseHelper.LeftUp();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that switching layout with the hotkey flashes the zones when that option is on.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #3")]
+    public void HotKeyWindowFlashTest()
+    {
+        Arrange(quickLayoutSwitch: true, flashZones: true);
+
+        // Zones flash when the layout CHANGES, so each attempt switches to a different layout —
+        // re-sending the same chord re-applies the layout already in effect and flashes nothing. The
+        // list cycles so that whichever layout happens to be applied first, a real switch follows.
+        Key[] chords = [Key.Num0, Key.Num1, Key.Num2, Key.Num0, Key.Num1];
+        var flashed = false;
+        for (var attempt = 0; attempt < chords.Length && !flashed; attempt++)
+        {
+            var chord = chords[attempt];
+            var before = FancyZonesTestHelper.ReadAppliedLayouts();
+            FancyZonesTestHelper.Step(this, $"Sending Win+Ctrl+Alt+{chord} and watching for the zones overlay");
+            flashed = FancyZonesTestHelper.DidZonesFlash(
+                this,
+                () => KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Alt, chord),
+                5_000);
+
+            var after = FancyZonesTestHelper.ReadAppliedLayouts();
+            FancyZonesTestHelper.Step(
+                this,
+                $"{chord}: flashed={flashed}, layout changed={!string.Equals(before, after, StringComparison.Ordinal)}");
         }
 
-        private static readonly EditorParameters.ParamsWrapper Parameters = new EditorParameters.ParamsWrapper
-        {
-            ProcessId = 1,
-            SpanZonesAcrossMonitors = false,
-            Monitors = new List<EditorParameters.NativeMonitorDataWrapper>
-            {
-                new EditorParameters.NativeMonitorDataWrapper
-                {
-                    Monitor = "monitor-1",
-                    MonitorInstanceId = "instance-id-1",
-                    MonitorSerialNumber = "serial-number-1",
-                    MonitorNumber = 1,
-                    VirtualDesktop = "{FF34D993-73F3-4B8C-AA03-73730A01D6A8}",
-                    Dpi = 96,
-                    LeftCoordinate = 0,
-                    TopCoordinate = 0,
-                    WorkAreaHeight = 1040,
-                    WorkAreaWidth = 1920,
-                    MonitorHeight = 1080,
-                    MonitorWidth = 1920,
-                    IsSelected = true,
-                },
-                new EditorParameters.NativeMonitorDataWrapper
-                {
-                    Monitor = "monitor-2",
-                    MonitorInstanceId = "instance-id-2",
-                    MonitorSerialNumber = "serial-number-2",
-                    MonitorNumber = 2,
-                    VirtualDesktop = "{FF34D993-73F3-4B8C-AA03-73730A01D6A8}",
-                    Dpi = 96,
-                    LeftCoordinate = 1920,
-                    TopCoordinate = 0,
-                    WorkAreaHeight = 1040,
-                    WorkAreaWidth = 1920,
-                    MonitorHeight = 1080,
-                    MonitorWidth = 1920,
-                    IsSelected = false,
-                },
-            },
-        };
+        Assert.IsTrue(
+            flashed,
+            $"No visible '{FancyZonesTestHelper.ZonesOverlayClassName}' window appeared, so the zones did not flash on the layout switch.");
+    }
 
-        private static readonly CustomLayouts.CustomLayoutListWrapper CustomLayoutsList = new CustomLayouts.CustomLayoutListWrapper
+    /// <summary>
+    /// Verifies that the quick-switch hotkeys do nothing while quick layout switching is disabled.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #4")]
+    public void TestDisableApplyHotKey()
+    {
+        Arrange(quickLayoutSwitch: false);
+
+        AssertLayoutAfterHotkey(Key.Num0, Id.GridCustomLayoutCard, expectSelected: false);
+        AssertLayoutAfterHotkey(Key.Num1, Id.Grid9LayoutCard, expectSelected: false);
+        AssertLayoutAfterHotkey(Key.Num2, Id.CanvasCustomLayoutCard, expectSelected: false);
+    }
+
+    /// <summary>
+    /// Verifies that a layout applied on one virtual desktop is still applied after a new desktop is
+    /// created and PowerToys restarts.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #6")]
+    public void TestVirtualDesktopLayout()
+    {
+        Arrange(quickLayoutSwitch: true);
+        SelectLayoutInEditor(Id.GridCustomLayoutCard);
+
+        try
         {
-            CustomLayouts = new List<CustomLayouts.CustomLayoutWrapper>
-            {
-                new CustomLayoutWrapper
-                {
-                    Uuid = "{0D6D2F58-9184-4804-81E4-4E4CC3476DC1}",
-                    Type = CustomLayout.Grid.TypeToString(),
-                    Name = "Grid custom layout",
-                    Info = new CustomLayouts().ToJsonElement(new GridInfoWrapper
+            FancyZonesTestHelper.Step(this, "Creating a virtual desktop and restarting PowerToys");
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.D);
+            Thread.Sleep(1000);
+
+            FancyZonesTestHelper.RestartPowerToys(this);
+            FancyZonesTestHelper.EnsureFancyZonesRunning(this);
+
+            AssertLayoutSelected(Id.GridCustomLayoutCard, expectSelected: true);
+        }
+        finally
+        {
+            CloseExtraVirtualDesktop();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that each virtual desktop keeps its own layout: selecting a different layout on a new
+    /// desktop must not change the layout of the original one.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #7")]
+    public void TestVirtualDesktopLayoutExt()
+    {
+        Arrange(quickLayoutSwitch: true);
+        SelectLayoutInEditor(Id.GridCustomLayoutCard);
+
+        try
+        {
+            FancyZonesTestHelper.Step(this, "Creating a second virtual desktop and applying a different layout there");
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.D);
+            Thread.Sleep(1000);
+
+            FancyZonesTestHelper.RestartPowerToys(this);
+            FancyZonesTestHelper.EnsureFancyZonesRunning(this);
+            SelectLayoutInEditor(Id.Grid9LayoutCard);
+
+            FancyZonesTestHelper.Step(this, "Returning to the first virtual desktop");
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.Left);
+            Thread.Sleep(1000);
+
+            FancyZonesTestHelper.RestartPowerToys(this);
+            FancyZonesTestHelper.EnsureFancyZonesRunning(this);
+
+            AssertLayoutSelected(Id.GridCustomLayoutCard, expectSelected: true);
+        }
+        finally
+        {
+            CloseExtraVirtualDesktop();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that deleting the applied custom layout falls back to the empty ("No layout") template.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #8")]
+    public void TestDeleteCustomLayoutBehavior()
+    {
+        Arrange(quickLayoutSwitch: true);
+
+        var editor = FancyZonesTestHelper.OpenLayoutEditor(this);
+        try
+        {
+            FancyZonesTestHelper.ApplyLayout(this, editor, By.AccessibilityId(Id.GridCustomLayoutCard));
+
+            FancyZonesTestHelper.Step(this, "Deleting the applied custom layout");
+            FancyZonesTestHelper.OpenEditLayoutDialog(
+                this,
+                editor,
+                Id.GridCustomLayoutCard,
+                By.AccessibilityId(Id.DeleteLayoutButton));
+
+            editor.Find<Button>(By.AccessibilityId(Id.DeleteLayoutButton), FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 500);
+            editor.Find<Button>(By.AccessibilityId(Id.PrimaryButton), FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 1000);
+
+            var blank = editor.Find<Element>(By.Name(FancyZonesTestHelper.LayoutName.NoLayout), FancyZonesTestHelper.FindTimeoutMs);
+            Assert.IsTrue(blank.Selected, "Deleting the applied custom layout should fall back to the empty layout.");
+        }
+        finally
+        {
+            FancyZonesTestHelper.CloseLayoutEditor(this);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a newly created grid layout is listed, and that the editor reports the monitor's
+    /// current resolution after a display-mode change.
+    /// </summary>
+    /// <remarks>
+    /// The legacy test switched to the smallest enumerated mode and asserted the literal
+    /// <c>640 × 480</c>. The port switches to 1024x768 — universally available, unlike the smallest
+    /// mode of an arbitrary adapter — and asserts the editor reports exactly that, which is the same
+    /// behaviour without depending on one machine's mode list.
+    /// </remarks>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #9")]
+    public void TestCreateGridLayoutChangeMonitorSetting()
+    {
+        const int reducedWidth = 1024;
+        const int reducedHeight = 768;
+
+        Arrange(quickLayoutSwitch: true);
+
+        var editor = FancyZonesTestHelper.OpenLayoutEditor(this);
+        try
+        {
+            FancyZonesTestHelper.Step(this, "Creating a new grid layout");
+            editor.Find<Element>(By.AccessibilityId(Id.NewLayoutButton), FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 500);
+            editor.Find<Element>(By.AccessibilityId(Id.PrimaryButton), FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 800);
+
+            Session? gridEditor = null;
+            Assert.IsTrue(
+                editor.WaitFor(
+                    () =>
                     {
-                        Rows = 2,
-                        Columns = 2,
-                        RowsPercentage = new List<int> { 5000, 5000 },
-                        ColumnsPercentage = new List<int> { 5000, 5000 },
-                        CellChildMap = new int[][] { [0, 1], [2, 3] },
-                        SensitivityRadius = 30,
-                        Spacing = 26,
-                        ShowSpacing = false,
-                    }),
-                },
-                new CustomLayoutWrapper
-                {
-                    Uuid = "{0EB9BF3E-010E-46D7-8681-1879D1E111E1}",
-                    Type = CustomLayout.Grid.TypeToString(),
-                    Name = "Grid-9",
-                    Info = new CustomLayouts().ToJsonElement(new GridInfoWrapper
-                    {
-                        Rows = 3,
-                        Columns = 3,
-                        RowsPercentage = new List<int> { 2333, 3333, 4334 },
-                        ColumnsPercentage = new List<int> { 2333, 3333, 4334 },
-                        CellChildMap = new int[][] { [0, 1, 2], [3, 4, 5], [6, 7, 8] },
-                        SensitivityRadius = 20,
-                        Spacing = 3,
-                        ShowSpacing = false,
-                    }),
-                },
-                new CustomLayoutWrapper
-                {
-                    Uuid = "{E7807D0D-6223-4883-B15B-1F3883944C09}",
-                    Type = CustomLayout.Canvas.TypeToString(),
-                    Name = "Canvas custom layout",
-                    Info = new CustomLayouts().ToJsonElement(new CanvasInfoWrapper
-                    {
-                        RefHeight = 1040,
-                        RefWidth = 1920,
-                        SensitivityRadius = 10,
-                        Zones = new List<CanvasInfoWrapper.CanvasZoneWrapper>
+                        foreach (var window in WindowsFinder.ListByApp(FancyZonesTestHelper.EditorProcess))
                         {
-                            new CanvasInfoWrapper.CanvasZoneWrapper
+                            var candidate = WindowsFinder.WaitForWindowByApp(
+                                FancyZonesTestHelper.EditorProcess,
+                                current => current.Hwnd == window.Hwnd,
+                                timeoutMS: 100,
+                                pollIntervalMS: 25);
+                            if (candidate is not null &&
+                                candidate.FindAll<Element>(By.Name("Grid layout editor"), 0)
+                                    .Any(element => string.Equals(element.Name, "Grid layout editor", StringComparison.Ordinal) && element.Displayed))
                             {
-                                X = 0,
-                                Y = 0,
-                                Width = 500,
-                                Height = 250,
-                            },
-                            new CanvasInfoWrapper.CanvasZoneWrapper
-                            {
-                                X = 500,
-                                Y = 0,
-                                Width = 1420,
-                                Height = 500,
-                            },
-                            new CanvasInfoWrapper.CanvasZoneWrapper
-                            {
-                                X = 0,
-                                Y = 250,
-                                Width = 1920,
-                                Height = 500,
-                            },
-                        },
-                    }),
-                },
-            },
-        };
+                                gridEditor = candidate;
+                                return true;
+                            }
+                        }
 
-        private static readonly LayoutHotkeys.LayoutHotkeysWrapper LayoutHotkeysList = new LayoutHotkeys.LayoutHotkeysWrapper
-        {
-            LayoutHotkeys = new List<LayoutHotkeys.LayoutHotkeyWrapper>
-            {
-                new LayoutHotkeys.LayoutHotkeyWrapper
-                {
-                    Key = 0,
-                    LayoutId = "{0D6D2F58-9184-4804-81E4-4E4CC3476DC1}",
-                },
-                new LayoutHotkeys.LayoutHotkeyWrapper
-                {
-                    Key = 1,
-                    LayoutId = "{0EB9BF3E-010E-46D7-8681-1879D1E111E1}",
-                },
-                new LayoutHotkeys.LayoutHotkeyWrapper
-                {
-                    Key = 2,
-                    LayoutId = "{E7807D0D-6223-4883-B15B-1F3883944C09}",
-                },
-            },
-        };
-
-        private static readonly LayoutTemplates.TemplateLayoutsListWrapper TemplateLayoutsList = new LayoutTemplates.TemplateLayoutsListWrapper
-        {
-            LayoutTemplates = new List<LayoutTemplates.TemplateLayoutWrapper>
-            {
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.Blank.TypeToString(),
-                },
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.Focus.TypeToString(),
-                    ZoneCount = 10,
-                },
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.Rows.TypeToString(),
-                    ZoneCount = 2,
-                    ShowSpacing = true,
-                    Spacing = 10,
-                    SensitivityRadius = 10,
-                },
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.Columns.TypeToString(),
-                    ZoneCount = 2,
-                    ShowSpacing = true,
-                    Spacing = 20,
-                    SensitivityRadius = 20,
-                },
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.Grid.TypeToString(),
-                    ZoneCount = 4,
-                    ShowSpacing = false,
-                    Spacing = 10,
-                    SensitivityRadius = 30,
-                },
-                new LayoutTemplates.TemplateLayoutWrapper
-                {
-                    Type = LayoutType.PriorityGrid.TypeToString(),
-                    ZoneCount = 3,
-                    ShowSpacing = true,
-                    Spacing = 1,
-                    SensitivityRadius = 40,
-                },
-            },
-        };
-
-        [TestInitialize]
-        public void TestInitialize()
-        {
-            FancyZonesEditorHelper.Files.Restore();
-            EditorParameters editorParameters = new EditorParameters();
-            FancyZonesEditorHelper.Files.ParamsIOHelper.WriteData(editorParameters.Serialize(Parameters));
-
-            LayoutTemplates layoutTemplates = new LayoutTemplates();
-            FancyZonesEditorHelper.Files.LayoutTemplatesIOHelper.WriteData(layoutTemplates.Serialize(TemplateLayoutsList));
-
-            CustomLayouts customLayouts = new CustomLayouts();
-            FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.WriteData(customLayouts.Serialize(CustomLayoutsList));
-
-            DefaultLayouts defaultLayouts = new DefaultLayouts();
-            DefaultLayouts.DefaultLayoutsListWrapper defaultLayoutsListWrapper = new DefaultLayouts.DefaultLayoutsListWrapper
-            {
-                DefaultLayouts = new List<DefaultLayouts.DefaultLayoutWrapper>
-                {
-                    new DefaultLayouts.DefaultLayoutWrapper
-                    {
-                        MonitorConfiguration = MonitorConfigurationType.Horizontal.TypeToString(),
-                        Layout = new DefaultLayouts.DefaultLayoutWrapper.LayoutWrapper
-                        {
-                            Type = LayoutType.Focus.TypeToString(),
-                            ZoneCount = 4,
-                            ShowSpacing = true,
-                            Spacing = 5,
-                            SensitivityRadius = 20,
-                        },
+                        return false;
                     },
-                    new DefaultLayouts.DefaultLayoutWrapper
-                    {
-                        MonitorConfiguration = MonitorConfigurationType.Vertical.TypeToString(),
-                        Layout = new DefaultLayouts.DefaultLayoutWrapper.LayoutWrapper
-                        {
-                            Type = LayoutType.Custom.TypeToString(),
-                            Uuid = "{0D6D2F58-9184-4804-81E4-4E4CC3476DC1}",
-                            ZoneCount = 0,
-                            ShowSpacing = false,
-                            Spacing = 0,
-                            SensitivityRadius = 0,
-                        },
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.DefaultLayoutsIOHelper.WriteData(defaultLayouts.Serialize(defaultLayoutsListWrapper));
+                    FancyZonesTestHelper.FindTimeoutMs,
+                    100),
+                "The newly opened grid layout editor window did not become automation-ready.");
+            gridEditor!.Find<Button>(SaveButtonName, FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 1000);
 
-            LayoutHotkeys layoutHotkeys = new LayoutHotkeys();
-            FancyZonesEditorHelper.Files.LayoutHotkeysIOHelper.WriteData(layoutHotkeys.Serialize(LayoutHotkeysList));
-
-            AppliedLayouts appliedLayouts = new AppliedLayouts();
-            AppliedLayouts.AppliedLayoutsListWrapper appliedLayoutsWrapper = new AppliedLayouts.AppliedLayoutsListWrapper
-            {
-                AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper> { },
-            };
-            FancyZonesEditorHelper.Files.AppliedLayoutsIOHelper.WriteData(appliedLayouts.Serialize(appliedLayoutsWrapper));
-
-            RestartScopeExe("Hosts");
+            Assert.IsNotNull(
+                editor.Find<Element>(By.Name(NewLayoutName), FancyZonesTestHelper.FindTimeoutMs),
+                $"The newly created layout '{NewLayoutName}' should be listed in the editor.");
         }
-
-        [TestMethod("FancyZones.Settings.TestApplyHotKey")]
-        [TestCategory("FancyZones #1")]
-        public void TestApplyHotKey()
+        finally
         {
-            this.OpenFancyZonesPanel();
-            this.ControlQuickLayoutSwitch(true);
-
-            // Set Hotkey
-            this.AttachFancyZonesEditor();
-            Session.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard)).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            const string key = "0";
-            var hotkeyComboBox = Session.Find<Element>(By.AccessibilityId(AccessibilityId.HotkeyComboBox));
-            Assert.IsNotNull(hotkeyComboBox);
-            hotkeyComboBox.Click();
-            var popup = Session.Find<Element>(By.ClassName(ClassName.Popup));
-            Assert.IsNotNull(popup);
-            popup.Find<Element>($"{key}").Click(); // assign a free hotkey
-
-            Task.Delay(3000).Wait();
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num0);
-            Task.Delay(3000).Wait();
-            this.AttachFancyZonesEditor();
-            var element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            Assert.IsTrue(element.Selected, $"{element.Selected} Grid custom layout is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
-
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num1);
-            Task.Delay(3000).Wait();
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.Grid9LayoutCard));
-            Assert.IsTrue(element.Selected, $"{element.Selected} Grid-9 is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
-
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num2);
-            Task.Delay(3000).Wait();
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.CanvasCustomLayoutCard));
-            Assert.IsTrue(element.Selected, $"{element.Selected} Canvas custom layout is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
+            FancyZonesTestHelper.CloseLayoutEditor(this);
         }
 
-        /*
-        [TestMethod]
-        [TestCategory("FancyZones #2")]
-        public void TestDragShiftHotKey()
+        var (originalWidth, originalHeight) = WindowHelper.GetDisplaySize();
+        try
         {
-            this.OpenFancyZonesPanel();
-            this.ControlQuickLayoutSwitch(true);
+            FancyZonesTestHelper.Step(this, $"Changing the display resolution to {reducedWidth}x{reducedHeight}");
+            DisplayHelper.NormalizeResolution(reducedWidth, reducedHeight);
+            Thread.Sleep(2000);
 
-            int screenWidth = 1920;  // default 1920
+            var (currentWidth, currentHeight) = WindowHelper.GetDisplaySize();
+            Assert.AreEqual(
+                (reducedWidth, reducedHeight),
+                (currentWidth, currentHeight),
+                "The display did not accept the requested resolution, so the editor's report cannot be verified.");
 
-            int targetX = screenWidth / 2 / 3;
-            int targetY = screenWidth / 2 / 2;
-
-            LaunchHostFromSetting();
-            this.Session.Attach(PowerToysModule.Hosts, WindowSize.Large_Vertical);
-            var hostsView = Find<Pane>(By.Name("Non Client Input Sink Window"));
-            hostsView.DoubleClick(); // maximize the window
-
-            hostsView.HoldShiftToDrag(Key.Shift, targetX, targetY);
-            SendKeys(Key.Num0);
-            hostsView.ReleaseAction();
-            hostsView.ReleaseKey(Key.Shift);
-            SendKeys(Key.Alt, Key.F4);
-
-            // Attach FancyZones Editor
-            this.AttachPowertoySetting();
-            this.Find<Pane>(By.ClassName("InputNonClientPointerSource")).Click();
-            this.OpenFancyZonesPanel(isMax: false);
-            this.AttachFancyZonesEditor();
-            var elements = this.FindAll<Element>("Grid custom layout");
-            if (elements.Count == 0)
-            {
-                this.Session.Attach(PowerToysModule.Hosts, WindowSize.Large_Vertical);
-                hostsView = Find<Pane>(By.Name("Non Client Input Sink Window"));
-                hostsView.DoubleClick(); // maximize the window
-
-                hostsView.HoldShiftToDrag(Key.Shift, targetX, targetY);
-                SendKeys(Key.Num0);
-                hostsView.ReleaseAction();
-                hostsView.ReleaseKey(Key.Shift);
-                SendKeys(Key.Alt, Key.F4);
-                this.AttachPowertoySetting();
-                this.Find<Pane>(By.ClassName("InputNonClientPointerSource")).Click();
-                this.OpenFancyZonesPanel(isMax: false);
-                this.AttachFancyZonesEditor();
-                elements = this.FindAll<Element>("Grid custom layout");
-            }
-
-            Assert.IsTrue(elements[0].Selected, "Grid custom layout is not visible");
-            this.CloseFancyZonesEditor();
-
-            Clean();
+            editor = FancyZonesTestHelper.OpenLayoutEditor(this);
+            var resolutionTexts = editor.FindAll<Element>(By.AccessibilityId(Id.ResolutionText), FancyZonesTestHelper.FindTimeoutMs);
+            Assert.IsTrue(resolutionTexts.Count > 0, "The editor did not render a resolution label for any monitor.");
+            Assert.AreEqual(
+                $"{currentWidth} × {currentHeight}",
+                resolutionTexts[0].GetValue(),
+                "The editor should report the monitor's current resolution.");
         }
-        */
-
-        [TestMethod("FancyZones.Settings.HotKeyWindowFlashTest")]
-        [TestCategory("FancyZones #3")]
-        public void HotKeyWindowFlashTest()
+        finally
         {
-            this.OpenFancyZonesPanel();
-            this.ControlQuickLayoutSwitch(true);
-
-            this.TryReaction();
-            int tries = 24;
-            Pull(tries, "down");
-            var switchGroup = this.Find<Group>("Enable quick layout switch");
-            switchGroup.Click();
-            var checkbox1 = switchGroup.Find<Element>("Flash zones when switching layout");
-            if (checkbox1.GetAttribute("Toggle.ToggleState") == "0")
-            {
-                checkbox1.Click();
-            }
-
-            this.Session.PressKey(Key.Win);
-            this.Session.PressKey(Key.Ctrl);
-            this.Session.PressKey(Key.Alt);
-            this.Session.PressKey(Key.Num0);
-            bool res = this.IsWindowOpen("FancyZones_ZonesOverlay");
-            Assert.IsTrue(res, $" HotKeyWindowFlash Test error: FancyZones_ZonesOverlay is not open");
-            this.Session.ReleaseKey(Key.Win);
-            this.Session.ReleaseKey(Key.Ctrl);
-            this.Session.ReleaseKey(Key.Alt);
-            this.Session.ReleaseKey(Key.Num0);
-
-            var checkbox2 = this.Find<CheckBox>("Flash zones when switching layout");
-            if (checkbox2.GetAttribute("Toggle.ToggleState") == "1")
-            {
-                checkbox2.Click();
-            }
-
-            // this.CloseFancyZonesEditor();
-            Clean();
+            FancyZonesTestHelper.CloseLayoutEditor(this);
+            DisplayHelper.NormalizeResolution(originalWidth, originalHeight);
+            Thread.Sleep(2000);
         }
+    }
 
-        [TestMethod("FancyZones.Settings.TestDisableApplyHotKey")]
-        [TestCategory("FancyZones #4")]
-        public void TestDisableApplyHotKey()
+    /// <summary>
+    /// Seed the editor's JSON fixtures and the quick-layout-switch settings, then relaunch PowerToys so
+    /// FancyZones reads them and land on the FancyZones settings page with the module enabled.
+    /// </summary>
+    private void Arrange(bool quickLayoutSwitch, bool flashZones = false, bool shiftDrag = true)
+    {
+        FancyZonesTestHelper.Step(this, $"Seeding layouts and hotkeys (quick layout switch: {quickLayoutSwitch})");
+
+        files.Parameters.Write(new EditorParameters().Serialize(LayoutFixtures.TwoMonitorParameters));
+        files.LayoutTemplates.Write(new LayoutTemplates().Serialize(LayoutFixtures.TemplateLayouts));
+        files.CustomLayouts.Write(new CustomLayouts().Serialize(LayoutFixtures.QuickSwitchCustomLayouts));
+        files.DefaultLayouts.Write(new DefaultLayouts().Serialize(LayoutFixtures.DefaultLayouts));
+        files.LayoutHotkeys.Write(new LayoutHotkeys().Serialize(LayoutFixtures.QuickSwitchHotkeys));
+        files.AppliedLayouts.Write(new AppliedLayouts().Serialize(new AppliedLayouts.AppliedLayoutsListWrapper
         {
-            this.OpenFancyZonesPanel();
-            this.ControlQuickLayoutSwitch(false);
+            AppliedLayouts = [],
+        }));
+        files.AppZoneHistory.Delete();
 
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num0);
-            this.AttachFancyZonesEditor();
-            var element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            Assert.IsFalse(element.Selected, $"{element.Selected} Grid custom layout is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
+        new FancyZonesSettingsSeed()
+            .Set(Setting.QuickLayoutSwitch, quickLayoutSwitch)
+            .Set(Setting.FlashZonesOnQuickSwitch, flashZones)
+            .Set(Setting.ShiftDrag, shiftDrag)
+            .Set(Setting.ShowZoneNumber, false)
+            .Apply();
 
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num1);
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.Grid9LayoutCard));
-            Assert.IsFalse(element.Selected, $"{element.Selected} Grid-9 is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
+        // Resets the FancyZones editor toggle state, not the settings — see DragWindowTests.Arrange.
+        FancyZonesTestHelper.Step(this, "Restarting PowerToys to reset the FancyZones editor toggle state");
+        FancyZonesTestHelper.RestartPowerToys(this);
 
-            SendKeys(Key.Win, Key.Ctrl, Key.Alt, Key.Num2);
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.CanvasCustomLayoutCard));
-            Assert.IsFalse(element.Selected, $"{element.Selected} Canvas custom layout is not visible");
-            this.CloseFancyZonesEditor();
-            this.AttachPowertoySetting();
+        FancyZonesTestHelper.EnsureFancyZonesRunning(this);
 
-            Clean();
-        }
+        string restartedSettings =
+            $"After the restart, settings hold quickLayoutSwitch={FancyZonesSettingsSeed.ReadCurrent(Setting.QuickLayoutSwitch)}, " +
+            $"flashZonesOnQuickSwitch={FancyZonesSettingsSeed.ReadCurrent(Setting.FlashZonesOnQuickSwitch)}";
+        FancyZonesTestHelper.Step(this, restartedSettings);
+    }
 
-        [TestMethod("FancyZones.Settings.TestVirtualDesktopLayout")]
-        [TestCategory("FancyZones #6")]
-        public void TestVirtualDesktopLayout()
+    /// <summary>Open the editor, bind the given quick key to a layout through its dropdown, and save.</summary>
+    private void AssignQuickKeyThroughEditor(string layoutCardId, string quickKey)
+    {
+        var editor = FancyZonesTestHelper.OpenLayoutEditor(this);
+        try
         {
-            this.OpenFancyZonesPanel();
+            FancyZonesTestHelper.Step(this, $"Assigning quick key '{quickKey}' to {layoutCardId}");
+            FancyZonesTestHelper.OpenEditLayoutDialog(
+                this,
+                editor,
+                layoutCardId,
+                By.AccessibilityId(Id.HotkeyComboBox));
 
-            this.AttachFancyZonesEditor();
-            var element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            element.Click();
-            this.CloseFancyZonesEditor();
-            this.ExitScopeExe();
+            editor.Find<ComboBox>(By.AccessibilityId(Id.HotkeyComboBox), FancyZonesTestHelper.FindTimeoutMs).Select(quickKey);
+            Thread.Sleep(500);
 
-            // Add virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.D);
-            this.RestartScopeExe();
-            this.OpenFancyZonesPanel();
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            Assert.IsTrue(element.Selected, $"{element.Selected} Grid custom layout is not visible");
-            this.CloseFancyZonesEditor();
-
-            // close the virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.Right);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-            SendKeys(Key.Ctrl, Key.Win, Key.F4);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-
-            Clean();
+            editor.Find<Button>(SaveButtonName, FancyZonesTestHelper.FindTimeoutMs).Click(msPostAction: 1000);
         }
-
-        [TestMethod("FancyZones.Settings.TestVirtualDesktopLayoutExt")]
-        [TestCategory("FancyZones #7")]
-        public void TestVirtualDesktopLayoutExt()
+        finally
         {
-            this.OpenFancyZonesPanel();
-
-            this.AttachFancyZonesEditor();
-            var element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            element.Click();
-            this.CloseFancyZonesEditor();
-            this.ExitScopeExe();
-
-            // Add virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.D);
-            this.RestartScopeExe();
-            this.OpenFancyZonesPanel();
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.Grid9LayoutCard));
-            element.Click();
-            this.CloseFancyZonesEditor();
-            this.ExitScopeExe();
-
-            SendKeys(Key.Ctrl, Key.Win, Key.Left);
-            this.RestartScopeExe();
-            this.OpenFancyZonesPanel();
-            this.AttachFancyZonesEditor();
-            element = this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard));
-            Assert.IsTrue(element.Selected, $"{element.Selected} Grid custom layout is not visible");
-            this.CloseFancyZonesEditor();
-            this.ExitScopeExe();
-
-            // close the virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.Right);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-            SendKeys(Key.Ctrl, Key.Win, Key.F4);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-
-            Clean();
+            FancyZonesTestHelper.CloseLayoutEditor(this);
         }
+    }
 
-        [TestMethod("FancyZones.Settings.TestDeleteCustomLayoutBehavior")]
-        [TestCategory("FancyZones #8")]
-        public void TestDeleteCustomLayoutBehavior()
+    /// <summary>Open the editor, click a layout card so it is applied, and close the editor.</summary>
+    private void SelectLayoutInEditor(string layoutCardId) =>
+        FancyZonesTestHelper.ApplyLayoutThroughEditor(this, By.AccessibilityId(layoutCardId));
+
+    /// <summary>Send a quick-switch chord, then confirm through the editor whether the layout was applied.</summary>
+    private void AssertLayoutAfterHotkey(Key digit, string layoutCardId, bool expectSelected)
+    {
+        WindowControl.TryBringToForeground(new IntPtr(Session.WindowHandle));
+        Thread.Sleep(300);
+
+        FancyZonesTestHelper.Step(this, $"Sending Win+Ctrl+Alt+{digit}");
+        KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Alt, digit);
+        Thread.Sleep(2000);
+
+        AssertLayoutSelected(layoutCardId, expectSelected);
+    }
+
+    /// <summary>Open the editor and assert whether a layout card is the applied one.</summary>
+    private void AssertLayoutSelected(string layoutCardId, bool expectSelected)
+    {
+        var editor = FancyZonesTestHelper.OpenLayoutEditor(this);
+        try
         {
-            this.OpenFancyZonesPanel();
-
-            this.AttachFancyZonesEditor();
-            this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard)).Click();
-            this.Find<Element>(By.AccessibilityId(AccessibilityId.GridCustomLayoutCard)).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            Session.Find<Button>(By.AccessibilityId(AccessibilityId.DeleteLayoutButton)).Click();
-            Session.SendKeySequence(Key.Tab, Key.Enter);
-
-            // verify the empty layout is selected
-            Assert.IsTrue(Session.Find<Element>(TestConstants.TemplateLayoutNames[LayoutType.Blank])!.Selected);
-
-            Clean();
+            var card = editor.Find<Element>(By.AccessibilityId(layoutCardId), FancyZonesTestHelper.FindTimeoutMs);
+            Assert.AreEqual(
+                expectSelected,
+                card.Selected,
+                $"Layout card '{layoutCardId}' should {(expectSelected ? "be" : "not be")} the applied layout.");
         }
-
-        [TestMethod("FancyZones.Settings.TestCreateGridLayoutChangeMonitorSetting")]
-        [TestCategory("FancyZones #9")]
-        public void TestCreateGridLayoutChangeMonitorSetting()
+        finally
         {
-            this.OpenFancyZonesPanel();
-            this.AttachFancyZonesEditor();
-
-            string name = "Custom layout 1";
-            this.Session.Find<Element>(By.AccessibilityId(AccessibilityId.NewLayoutButton)).Click();
-            this.Session.Find<Element>(By.AccessibilityId(AccessibilityId.PrimaryButton)).Click();
-            this.Session.Find<Button>(ElementName.Save).Click();
-
-            // verify new layout presented
-            Assert.IsNotNull(Session.Find<Element>(name));
-            this.CloseFancyZonesEditor();
-
-            int nowHeight = UITestBase.MonitorInfoData.Monitors[UITestBase.MonitorInfoData.Monitors.Count - 1].PelsHeight;
-            int nowWidth = UITestBase.MonitorInfoData.Monitors[UITestBase.MonitorInfoData.Monitors.Count - 1].PelsWidth;
-            int height = UITestBase.MonitorInfoData.Monitors[0].PelsHeight;
-            int width = UITestBase.MonitorInfoData.Monitors[0].PelsWidth;
-            UITestBase.NativeMethods.ChangeDisplayResolution(width, height);
-            this.AttachPowertoySetting();
-            this.AttachFancyZonesEditor();
-            var maxButton = this.Find<Button>("Maximize");
-            maxButton.Click(); // maximize the window
-            var resolution = this.Session.Find<Element>(By.AccessibilityId("Monitors")).Find<Element>("Monitor 1").Find<Element>(By.AccessibilityId("ResolutionText"));
-            if (resolution.Text != "640 × 480")
-            {
-                this.CloseFancyZonesEditor();
-                UITestBase.NativeMethods.ChangeDisplayResolution(nowWidth, nowHeight);
-                Assert.AreEqual("640 × 480", resolution.Text);
-            }
-
-            this.CloseFancyZonesEditor();
-            UITestBase.NativeMethods.ChangeDisplayResolution(nowWidth, nowHeight);
-
-            Clean();
+            FancyZonesTestHelper.CloseLayoutEditor(this);
         }
+    }
 
-        private void OpenFancyZonesPanel(bool launchAsAdmin = false, bool isMax = false)
-        {
-            var windowingElement = this.Find<NavigationViewItem>("Windowing & Layouts");
-
-            // Goto FancyZones Editor setting page
-            if (this.FindAll<NavigationViewItem>("FancyZones").Count == 0)
-            {
-                // Expand Advanced list-group if needed
-                windowingElement.Click();
-            }
-
-            windowingElement.Find<Element>("FancyZones").Click();
-            Find<ToggleSwitch>(By.AccessibilityId("EnableFancyZonesToggleSwitch")).Toggle(true);
-            if (isMax == true)
-            {
-                this.Find<Button>("Maximize").Click(); // maximize the window
-            }
-
-            this.Find<Custom>("Editor").Find<TextBlock>(By.AccessibilityId("HeaderPresenter")).Click();
-        }
-
-        private void ControlQuickLayoutSwitch(bool flag)
-        {
-            this.TryReaction();
-            int tries = 24;
-            Pull(tries, "down"); // Pull the setting page up to make sure the setting is visible
-            this.Find<ToggleSwitch>("FancyZonesQuickLayoutSwitch").Toggle(flag);
-
-            // Go back and forth to make sure settings applied
-            this.Find<NavigationViewItem>("Workspaces").Click();
-            Task.Delay(200).Wait();
-            this.Find<NavigationViewItem>("FancyZones").Click();
-        }
-
-        private void TryReaction()
-        {
-            this.Find<Custom>("Editor").Find<TextBlock>(By.AccessibilityId("HeaderPresenter")).Click();
-        }
-
-        private void AttachPowertoySetting()
-        {
-            Task.Delay(200).Wait();
-            this.Session.Attach(PowerToysModule.PowerToysSettings);
-        }
-
-        private void AttachFancyZonesEditor()
-        {
-            Task.Delay(4000).Wait();
-            this.Find<Button>(By.AccessibilityId(AccessibilityId.LaunchLayoutEditorButton)).Click();
-
-            Task.Delay(3000).Wait();
-            this.Session.Attach(PowerToysModule.FancyZone);
-            Task.Delay(3000).Wait();
-        }
-
-        private void CloseFancyZonesEditor()
-        {
-            this.Session.Find<Button>("Close").Click();
-        }
-
-        private void Clean()
-        {
-            // clean app zone history file
-            FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.DeleteFile();
-            FancyZonesEditorHelper.Files.LayoutHotkeysIOHelper.DeleteFile();
-            FancyZonesEditorHelper.Files.LayoutTemplatesIOHelper.DeleteFile();
-        }
-
-        private void Pull(int tries = 5, string direction = "up")
-        {
-            Key keyToSend = direction == "up" ? Key.Up : Key.Down;
-            for (int i = 0; i < tries; i++)
-            {
-                SendKeys(keyToSend);
-            }
-        }
-
-        private void LaunchHostFromSetting(bool showWarning = false, bool launchAsAdmin = false)
-        {
-            // Goto Hosts File Editor setting page
-            if (this.FindAll<NavigationViewItem>("Hosts File Editor").Count == 0)
-            {
-                // Expand Advanced list-group if needed
-                this.Find<NavigationViewItem>("Advanced").Click();
-            }
-
-            this.Find<NavigationViewItem>("Hosts File Editor").Click();
-            Task.Delay(1000).Wait();
-
-            this.Find<ToggleSwitch>("Hosts File Editor").Toggle(true);
-            this.Find<ToggleSwitch>("Launch as administrator").Toggle(launchAsAdmin);
-            this.Find<ToggleSwitch>("Show a warning at startup").Toggle(showWarning);
-
-            // launch Hosts File Editor
-            this.Find<Button>("Launch Hosts File Editor").Click();
-
-            Task.Delay(5000).Wait();
-        }
+    private void CloseExtraVirtualDesktop()
+    {
+        FancyZonesTestHelper.Step(this, "Closing the extra virtual desktop");
+        KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.Right);
+        Thread.Sleep(800);
+        KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.F4);
+        Thread.Sleep(800);
     }
 }

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="awake-cup" x1="14" y1="46" x2="109.5" y2="173" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#138AD6"/>
+      <stop offset="1" stop-color="#0C5DA3"/>
+    </linearGradient>
+    <linearGradient id="awake-liquid" x1="26" y1="57" x2="76.5" y2="145.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#38C6F1"/>
+      <stop offset="1" stop-color="#21A7E5"/>
+    </linearGradient>
+    <filter id="awake-shadow" x="10" y="40" width="140" height="110" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+  </defs>
+  <path d="M148 46.5a33.5 33.5 0 1 1 0 67a33.5 33.5 0 1 1 0-67zm0 11a22.5 22.5 0 1 0 0 45a22.5 22.5 0 1 0 0-45z" fill="url(#awake-cup)" fill-rule="evenodd"/>
+  <path d="M14 54a8 8 0 0 1 8-8H148.5V78A68.5 70 0 0 1 80 148L81 146.5A67 56.5 0 0 1 14 90z" fill="url(#awake-cup)"/>
+  <rect x="14" y="142" width="133" height="10" rx="5" fill="url(#awake-cup)"/>
+  <path d="M25.5 65a7.5 7.5 0 0 1 7.5-7.5h97a7.5 7.5 0 0 1 7.5 7.5v25a56 44.5 0 0 1-112 0z" fill="#000" fill-opacity="0.4" transform="translate(0 2)" filter="url(#awake-shadow)"/>
+  <path d="M25.5 65a7.5 7.5 0 0 1 7.5-7.5h97a7.5 7.5 0 0 1 7.5 7.5v25a56 44.5 0 0 1-112 0z" fill="url(#awake-liquid)"/>
+</svg>

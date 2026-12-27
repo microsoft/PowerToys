@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Telemetry;
 
 namespace KeyboardManagerEditorUI.Settings
 {
@@ -52,6 +53,8 @@ namespace KeyboardManagerEditorUI.Settings
             if (transactionLock == null)
             {
                 ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during startup.");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("SettingsManager.Initialize", 0u, "TransactionLockTimeout"));
                 _mappingService = null;
                 EditorSettings = new EditorSettings();
                 return;
@@ -173,6 +176,18 @@ namespace KeyboardManagerEditorUI.Settings
             }
         }
 
+        internal static bool HasSettingsChangedOnDisk() =>
+            !File.Exists(_settingsFilePath) || DiffersFromLoadedSettings(File.ReadAllText(_settingsFilePath));
+
+        internal static bool DiffersFromLoadedSettings(string json)
+        {
+            EditorSettings settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
+            NormalizeSettings(settings);
+
+            // Normalize both sides: the editor's own edits can leave index order that normalization rewrites.
+            return JsonSerializer.Serialize(settings, _jsonOptions) != JsonSerializer.Serialize(CloneSettings(), _jsonOptions);
+        }
+
         private static bool IsFileLockContention(IOException exception)
         {
             int errorCode = exception.HResult & 0xFFFF;
@@ -224,18 +239,26 @@ namespace KeyboardManagerEditorUI.Settings
             return settings;
         }
 
-        public static void CorrelateServiceAndEditorMappings()
+        /// <summary>
+        /// Reconciles the editor metadata with the native mappings.
+        /// </summary>
+        /// <param name="regenerateUnreadableSettings">
+        /// Whether to rebuild unreadable metadata from the active native mappings. Pass false when the file
+        /// may be mid-write (e.g. during a Settings restore) so a failed read does not drop disabled rows.
+        /// </param>
+        /// <returns>Whether the loaded metadata is now current.</returns>
+        public static bool CorrelateServiceAndEditorMappings(bool regenerateUnreadableSettings = true)
         {
             if (_mappingService is null)
             {
-                return;
+                return false;
             }
 
             using FileStream? transactionLock = TryAcquireMappingTransactionLock();
             if (transactionLock == null)
             {
                 ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during reconciliation.");
-                return;
+                return false;
             }
 
             try
@@ -243,13 +266,19 @@ namespace KeyboardManagerEditorUI.Settings
                 using var service = new KeyboardMappingService();
                 if (!TryReloadSettings())
                 {
-                    EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(service);
-                    if (WriteSettings(createdSettings))
+                    if (!regenerateUnreadableSettings)
                     {
-                        EditorSettings = createdSettings;
+                        return false;
                     }
 
-                    return;
+                    EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(service);
+                    if (!WriteSettings(createdSettings))
+                    {
+                        return false;
+                    }
+
+                    EditorSettings = createdSettings;
+                    return true;
                 }
 
                 var activeMappings = service.GetShortcutMappings();
@@ -268,15 +297,23 @@ namespace KeyboardManagerEditorUI.Settings
                 }));
 
                 EditorSettings updatedSettings = CloneSettings(EditorSettings);
-                if (ReconcileMappings(updatedSettings, activeMappings, service.ConfigurationName) &&
-                    WriteSettings(updatedSettings))
+                if (!ReconcileMappings(updatedSettings, activeMappings, service.ConfigurationName))
                 {
-                    EditorSettings = updatedSettings;
+                    return true;
                 }
+
+                if (!WriteSettings(updatedSettings))
+                {
+                    return false;
+                }
+
+                EditorSettings = updatedSettings;
+                return true;
             }
             catch (Exception exception)
             {
                 ManagedCommon.Logger.LogError("Failed to reconcile Keyboard Manager editor settings: " + exception.Message);
+                return false;
             }
         }
 
@@ -579,17 +616,65 @@ namespace KeyboardManagerEditorUI.Settings
             return true;
         }
 
-        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings)
+        internal static (EditorSettings Settings, string? ActiveProfile) CaptureTelemetrySnapshot() =>
+            (EditorSettings, _mappingService?.ConfigurationName);
+
+        public static bool TrySetSortOrder(MappingSortOrder sortOrder)
         {
-            string? profileName = _mappingService?.ConfigurationName;
-            if (string.IsNullOrWhiteSpace(profileName))
+            if (!Enum.IsDefined(sortOrder))
             {
-                profileName = EditorSettings.ActiveProfile;
+                return false;
             }
 
-            return string.IsNullOrWhiteSpace(profileName) ||
-                   GetProfiles(shortcutSettings).Count == 0 ||
-                   BelongsToProfile(shortcutSettings, profileName);
+            using FileStream? transactionLock = TryAcquireMappingTransactionLock();
+            if (transactionLock == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                TryReloadSettings();
+                EditorSettings updatedSettings = CloneSettings();
+                if (updatedSettings.SortOrder == sortOrder)
+                {
+                    EditorSettings = updatedSettings;
+                    return true;
+                }
+
+                updatedSettings.SortOrder = sortOrder;
+                if (!WriteSettings(updatedSettings))
+                {
+                    return false;
+                }
+
+                EditorSettings = updatedSettings;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings) =>
+            IsMappingInProfile(shortcutSettings, _mappingService?.ConfigurationName, EditorSettings.ActiveProfile);
+
+        internal static bool IsMappingInProfile(
+            ShortcutSettings shortcutSettings,
+            string? profileName,
+            string? fallbackActiveProfile)
+        {
+            ArgumentNullException.ThrowIfNull(shortcutSettings);
+
+            string? effectiveProfile = string.IsNullOrWhiteSpace(profileName)
+                ? fallbackActiveProfile
+                : profileName;
+
+            return string.IsNullOrWhiteSpace(effectiveProfile) ||
+                   shortcutSettings.Profiles is null ||
+                   shortcutSettings.Profiles.Count == 0 ||
+                   shortcutSettings.Profiles.Contains(effectiveProfile, StringComparer.OrdinalIgnoreCase);
         }
 
         internal static bool NormalizeSettings(EditorSettings settings)
@@ -616,6 +701,12 @@ namespace KeyboardManagerEditorUI.Settings
             if (settings.ActiveProfile is null)
             {
                 settings.ActiveProfile = string.Empty;
+                changed = true;
+            }
+
+            if (!Enum.IsDefined(settings.SortOrder))
+            {
+                settings.SortOrder = MappingSortOrder.Default;
                 changed = true;
             }
 

@@ -44,6 +44,7 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
+        private bool _isPositioned;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
@@ -197,12 +198,12 @@ namespace Peek.UI
 
         private void PreviousNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            ViewModel.AttemptPreviousNavigation();
+            ViewModel.AttemptPreviousNavigation(byRow: sender.Key == Windows.System.VirtualKey.Up);
         }
 
         private void NextNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            ViewModel.AttemptNextNavigation();
+            ViewModel.AttemptNextNavigation(byRow: sender.Key == Windows.System.VirtualKey.Down);
         }
 
         private void CloseInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -240,6 +241,8 @@ namespace Peek.UI
 
         private void Uninitialize()
         {
+            _isPositioned = false;
+
             try
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
@@ -296,16 +299,79 @@ namespace Peek.UI
             Size adjustedContentSize = scaledRequestedSize.Fit(monitorMaxContentSize, monitorMinContentSize);
 
             var titleBarHeight = TitleBarControl.ActualHeight;
-            var desiredWindowWidth = adjustedContentSize.Width;
-            var desiredWindowHeight = adjustedContentSize.Height + titleBarHeight;
+            var desiredWindowWidth = Math.Max(adjustedContentSize.Width, MinWidth);
+            var desiredWindowHeight = Math.Max(adjustedContentSize.Height + titleBarHeight, MinHeight);
 
             if (!TitleBarControl.Pinned)
             {
-                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight);
+                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight, keepCenter: _isPositioned);
+            }
+
+            _isPositioned = true;
+
+            // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
+            bool wasHidden = !AppWindow.IsVisible;
+            if (wasHidden)
+            {
+                SetCloaked(true);
             }
 
             this.Show();
             WindowHelpers.BringToForeground(this.GetWindowHandle());
+
+            if (wasHidden)
+            {
+                UncloakAfterFirstFrames();
+            }
+        }
+
+        private EventHandler<object>? _uncloakOnRendering;
+
+        private void SetCloaked(bool cloaked)
+        {
+            int value = cloaked ? 1 : 0;
+            int hr = NativeMethods.DwmSetWindowAttribute(this.GetWindowHandle(), NativeMethods.DWMWA_CLOAK, ref value, sizeof(int));
+            if (hr != 0)
+            {
+                Logger.LogWarning($"DwmSetWindowAttribute(DWMWA_CLOAK={value}) failed: 0x{hr:X8}");
+            }
+        }
+
+        private void UncloakAfterFirstFrames()
+        {
+            if (_uncloakOnRendering != null)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+            }
+
+            int frames = 0;
+            void Uncloak()
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+                _uncloakOnRendering = null;
+                SetCloaked(false);
+            }
+
+            // Rendering fires before a frame is drawn; the second one means the first frame is on its way to DWM.
+            _uncloakOnRendering = (_, _) =>
+            {
+                if (++frames >= 2)
+                {
+                    Uncloak();
+                }
+            };
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += _uncloakOnRendering;
+
+            // Fallback so the window can never stay invisible if XAML stops rendering.
+            var pending = _uncloakOnRendering;
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                await Task.Delay(250);
+                if (_uncloakOnRendering == pending)
+                {
+                    Uncloak();
+                }
+            });
         }
 
         private Size GetMonitorMaxContentSize(Size monitorSize, double scaling)

@@ -662,6 +662,69 @@ public class LightSwitch
         Assert.AreEqual(0, messages.Count);
     }
 
+    [TestMethod]
+    public void ToggleThemeActivationShortcut_ResetRestoresDefaultAndNotifies()
+    {
+        var settings = new LightSwitchSettings();
+        var messages = new List<string>();
+        using var viewModel = CreateViewModel(settings, message =>
+        {
+            messages.Add(message);
+            return 0;
+        });
+
+        var customShortcut = new HotkeySettings(false, true, true, false, 0x4C); // Ctrl+Alt+L
+        viewModel.ToggleThemeActivationShortcut = customShortcut;
+        messages.Clear();
+
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        // Reset (null) restores the module default shortcut (Win+Ctrl+Shift+D).
+        viewModel.ToggleThemeActivationShortcut = null;
+
+        var expected = LightSwitchProperties.DefaultToggleThemeHotkey;
+        Assert.IsNotNull(viewModel.ToggleThemeActivationShortcut);
+        Assert.AreEqual(expected.Win, viewModel.ToggleThemeActivationShortcut.Win);
+        Assert.AreEqual(expected.Ctrl, viewModel.ToggleThemeActivationShortcut.Ctrl);
+        Assert.AreEqual(expected.Alt, viewModel.ToggleThemeActivationShortcut.Alt);
+        Assert.AreEqual(expected.Shift, viewModel.ToggleThemeActivationShortcut.Shift);
+        Assert.AreEqual(expected.Code, viewModel.ToggleThemeActivationShortcut.Code);
+        CollectionAssert.Contains(changedProperties, nameof(LightSwitchViewModel.ToggleThemeActivationShortcut));
+        CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[LightSwitchSettings.ModuleName]);
+        AssertCompleteSavedSettings(viewModel, messages);
+
+        // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+        changedProperties.Clear();
+        viewModel.ToggleThemeActivationShortcut = null;
+
+        CollectionAssert.Contains(changedProperties, nameof(LightSwitchViewModel.ToggleThemeActivationShortcut));
+        Assert.AreEqual(expected.Code, viewModel.ToggleThemeActivationShortcut.Code);
+    }
+
+    [TestMethod]
+    public void ToggleThemeActivationShortcut_ClearAssignsEmptyHotkey()
+    {
+        var settings = new LightSwitchSettings();
+        var messages = new List<string>();
+        using var viewModel = CreateViewModel(settings, message =>
+        {
+            messages.Add(message);
+            return 0;
+        });
+
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        viewModel.ToggleThemeActivationShortcut = new HotkeySettings();
+
+        Assert.IsNotNull(viewModel.ToggleThemeActivationShortcut);
+        Assert.IsTrue(viewModel.ToggleThemeActivationShortcut.IsEmpty());
+        Assert.AreEqual(0, viewModel.ToggleThemeActivationShortcut.Code);
+        CollectionAssert.Contains(changedProperties, nameof(LightSwitchViewModel.ToggleThemeActivationShortcut));
+        AssertCompleteSavedSettings(viewModel, messages);
+    }
+
     private static LightSwitchSettings CreateSunSettings(int lightMinutes, int darkMinutes, int sunriseOffset, int sunsetOffset)
     {
         var settings = new LightSwitchSettings();

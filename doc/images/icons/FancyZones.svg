@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="67" viewBox="0 0 66 67" fill="none">
+  <defs>
+    <linearGradient id="fancyzones-left" x1="3.5" y1="7" x2="34.5" y2="61" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#52E8FF"/>
+      <stop offset="1" stop-color="#27ADE9"/>
+    </linearGradient>
+    <linearGradient id="fancyzones-top" x1="37.5" y1="3.5" x2="56.5" y2="36.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1B9DE2"/>
+      <stop offset="1" stop-color="#0078D4"/>
+    </linearGradient>
+    <linearGradient id="fancyzones-bottom" x1="37.5" y1="31.5" x2="56.5" y2="64.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B63AD"/>
+      <stop offset="1" stop-color="#184E83"/>
+    </linearGradient>
+    <clipPath id="fancyzones-clip">
+      <rect x="5" y="6" width="56" height="56" rx="2"/>
+    </clipPath>
+    <clipPath id="fancyzones-right">
+      <rect x="33" y="6" width="28" height="56"/>
+    </clipPath>
+    <filter id="fancyzones-shadow" x="0" y="0" width="66" height="67" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#fancyzones-clip)">
+    <rect x="33" y="6" width="28" height="28" fill="url(#fancyzones-top)"/>
+    <rect x="33" y="34" width="28" height="28" fill="url(#fancyzones-bottom)"/>
+    <g clip-path="url(#fancyzones-right)">
+      <rect x="5" y="0" width="28" height="67" fill="#000" fill-opacity="0.5" filter="url(#fancyzones-shadow)"/>
+    </g>
+    <rect x="5" y="6" width="28" height="56" fill="url(#fancyzones-left)"/>
+  </g>
+</svg>

@@ -87,11 +87,426 @@ namespace UnitTestsCommonUtils
             Assert::IsFalse(result.has_value());
         }
 
-        TEST_METHOD(GetRegisteredPackage_EmptyName_DoesNotCrash)
+        TEST_METHOD(GetRegisteredPackage_EmptyName_ReturnsEmpty)
         {
             auto result = GetRegisteredPackage(L"", false);
-            // Behavior may vary based on package enumeration; just ensure it doesn't crash.
-            Assert::IsTrue(true);
+            Assert::IsFalse(result.has_value());
+        }
+
+        // UnRegisterPackage tests
+        TEST_METHOD(UnRegisterPackage_EmptyName_ReturnsFalse)
+        {
+            Assert::IsFalse(UnRegisterPackage(L""));
+        }
+
+        TEST_METHOD(UnRegisterPackage_NonExistentPackage_RepeatedCallsReturnTrue)
+        {
+            Assert::IsTrue(UnRegisterPackage(L"NonExistentPackage12345"));
+            Assert::IsTrue(UnRegisterPackage(L"NonExistentPackage12345"));
+        }
+
+        TEST_METHOD(UnRegisterPackage_EmptyName_DoesNotQueryOrRemovePackages)
+        {
+            struct FakeState
+            {
+                std::vector<std::wstring> installed{ L"Microsoft.PowerToys.PowerRenameContextMenu_1.0.0.0_arm64__abc" };
+                int findCalls = 0;
+                std::vector<std::wstring> removed;
+            };
+            static FakeState* state = nullptr;
+
+            struct FakePackageId
+            {
+                std::wstring fullName;
+                const std::wstring& FullName() const { return fullName; }
+            };
+            struct FakePackage
+            {
+                FakePackageId id;
+                const FakePackageId& Id() const { return id; }
+            };
+            struct FakeDeploymentResult
+            {
+                std::wstring ErrorText() const { return L""; }
+            };
+            struct FakeAsyncOperation
+            {
+                void get() const {}
+                AsyncStatus Status() const { return AsyncStatus::Completed; }
+                FakeDeploymentResult GetResults() const { return {}; }
+                int32_t ErrorCode() const { return 0; }
+            };
+            struct FakePackageManager
+            {
+                std::vector<FakePackage> FindPackagesForUser(const std::wstring&)
+                {
+                    state->findCalls++;
+                    std::vector<FakePackage> result;
+                    for (const auto& name : state->installed)
+                    {
+                        result.push_back(FakePackage{ FakePackageId{ name } });
+                    }
+                    return result;
+                }
+                FakeAsyncOperation RemovePackageAsync(const std::wstring& fullName)
+                {
+                    state->removed.push_back(fullName);
+                    return {};
+                }
+            };
+
+            FakeState localState;
+            state = &localState;
+            struct StateReset
+            {
+                ~StateReset() { state = nullptr; }
+            } resetGuard;
+
+            Assert::IsFalse(detail::UnRegisterPackageImpl<FakePackageManager>(L""));
+            Assert::AreEqual(0, localState.findCalls);
+            Assert::IsTrue(localState.removed.empty());
+            Assert::AreEqual(static_cast<size_t>(1), localState.installed.size());
+        }
+
+        TEST_METHOD(UnRegisterPackage_RequeriesPackagesOnEveryCall)
+        {
+            struct FakeState
+            {
+                std::vector<std::wstring> installed;
+                int findCalls = 0;
+                std::vector<std::wstring> removed;
+            };
+            static FakeState* state = nullptr;
+
+            struct FakePackageId
+            {
+                std::wstring fullName;
+                const std::wstring& FullName() const { return fullName; }
+            };
+            struct FakePackage
+            {
+                FakePackageId id;
+                const FakePackageId& Id() const { return id; }
+            };
+            struct FakeDeploymentResult
+            {
+                std::wstring ErrorText() const { return L""; }
+            };
+            struct FakeAsyncOperation
+            {
+                void get() const {}
+                AsyncStatus Status() const { return AsyncStatus::Completed; }
+                FakeDeploymentResult GetResults() const { return {}; }
+                int32_t ErrorCode() const { return 0; }
+            };
+            struct FakePackageManager
+            {
+                std::vector<FakePackage> FindPackagesForUser(const std::wstring&)
+                {
+                    state->findCalls++;
+                    std::vector<FakePackage> result;
+                    for (const auto& name : state->installed)
+                    {
+                        result.push_back(FakePackage{ FakePackageId{ name } });
+                    }
+                    return result;
+                }
+                FakeAsyncOperation RemovePackageAsync(const std::wstring& fullName)
+                {
+                    state->removed.push_back(fullName);
+                    std::erase(state->installed, fullName);
+                    return {};
+                }
+            };
+
+            FakeState localState;
+            state = &localState;
+            struct StateReset
+            {
+                ~StateReset() { state = nullptr; }
+            } resetGuard;
+
+            // Call 1: package not installed yet
+            Assert::IsTrue(detail::UnRegisterPackageImpl<FakePackageManager>(L"PowerRenameContextMenu"));
+            Assert::AreEqual(1, localState.findCalls);
+            Assert::IsTrue(localState.removed.empty());
+
+            // Simulate user enabling module later in the same runner session
+            const std::wstring pkgFullName = L"Microsoft.PowerToys.PowerRenameContextMenu_0.99.0.0_arm64__abc";
+            localState.installed.push_back(pkgFullName);
+
+            // Call 2: must re-query and see the newly registered package (no stale static cache)
+            Assert::IsTrue(detail::UnRegisterPackageImpl<FakePackageManager>(L"PowerRenameContextMenu"));
+            Assert::AreEqual(2, localState.findCalls);
+            Assert::AreEqual(static_cast<size_t>(1), localState.removed.size());
+            Assert::AreEqual(pkgFullName, localState.removed[0]);
+            Assert::IsTrue(localState.installed.empty());
+
+            // Simulate re-enabling and disabling a second time
+            localState.installed.push_back(pkgFullName);
+            Assert::IsTrue(detail::UnRegisterPackageImpl<FakePackageManager>(L"PowerRenameContextMenu"));
+            Assert::AreEqual(3, localState.findCalls);
+            Assert::AreEqual(static_cast<size_t>(2), localState.removed.size());
+            Assert::IsTrue(localState.installed.empty());
+        }
+
+        TEST_METHOD(UnRegisterPackage_HandlesWinRtExceptionsAndFailedStatus)
+        {
+            struct FakeState
+            {
+                bool throwOnFind = false;
+                bool throwOnRemoveGet = false;
+                AsyncStatus status = AsyncStatus::Completed;
+            };
+            static FakeState* state = nullptr;
+
+            struct FakePackageId
+            {
+                std::wstring fullName;
+                const std::wstring& FullName() const { return fullName; }
+            };
+            struct FakePackage
+            {
+                FakePackageId id;
+                const FakePackageId& Id() const { return id; }
+            };
+            struct FakeDeploymentResult
+            {
+                std::wstring ErrorText() const { return L"Simulated deployment error"; }
+            };
+            struct FakeAsyncOperation
+            {
+                void get() const
+                {
+                    if (state->throwOnRemoveGet)
+                    {
+                        throw winrt::hresult_error(E_ACCESSDENIED, L"Simulated WinRT remove failure");
+                    }
+                }
+                AsyncStatus Status() const { return state->status; }
+                FakeDeploymentResult GetResults() const { return {}; }
+                int32_t ErrorCode() const { return E_FAIL; }
+            };
+            struct FakePackageManager
+            {
+                std::vector<FakePackage> FindPackagesForUser(const std::wstring&)
+                {
+                    if (state->throwOnFind)
+                    {
+                        throw winrt::hresult_error(E_FAIL, L"Simulated WinRT find failure");
+                    }
+                    return { FakePackage{ FakePackageId{ L"Microsoft.PowerToys.NewPlusContextMenu_1.0.0.0_arm64__abc" } } };
+                }
+                FakeAsyncOperation RemovePackageAsync(const std::wstring&)
+                {
+                    return {};
+                }
+            };
+
+            FakeState localState;
+            state = &localState;
+            struct StateReset
+            {
+                ~StateReset() { state = nullptr; }
+            } resetGuard;
+
+            localState.throwOnFind = true;
+            Assert::IsFalse(detail::UnRegisterPackageImpl<FakePackageManager>(L"NewPlusContextMenu"));
+
+            localState.throwOnFind = false;
+            localState.throwOnRemoveGet = true;
+            Assert::IsFalse(detail::UnRegisterPackageImpl<FakePackageManager>(L"NewPlusContextMenu"));
+
+            localState.throwOnRemoveGet = false;
+            localState.status = AsyncStatus::Error;
+            Assert::IsFalse(detail::UnRegisterPackageImpl<FakePackageManager>(L"NewPlusContextMenu"));
+
+            localState.status = AsyncStatus::Canceled;
+            Assert::IsFalse(detail::UnRegisterPackageImpl<FakePackageManager>(L"NewPlusContextMenu"));
+
+            localState.status = AsyncStatus::Completed;
+            Assert::IsTrue(detail::UnRegisterPackageImpl<FakePackageManager>(L"NewPlusContextMenu"));
+        }
+
+        // UnRegisterPackages batch tests
+        TEST_METHOD(UnRegisterPackages_EmptyAndNonExistent_ReturnTrue)
+        {
+            Assert::IsTrue(UnRegisterPackages({}));
+            Assert::IsTrue(UnRegisterPackages({ L"" }));
+            Assert::IsTrue(UnRegisterPackages({ L"NonExistentPackage12345", L"AnotherNonExistentPackage67890" }));
+        }
+
+        TEST_METHOD(UnRegisterPackages_SingleEnumerationRemovesMultipleMatchesAndSkipsEmpty)
+        {
+            struct FakeState
+            {
+                std::vector<std::wstring> installed{
+                    L"Microsoft.PowerToys.PowerRenameContextMenu_0.99.0.0_arm64__abc",
+                    L"Microsoft.PowerToys.FileLocksmithContextMenu_0.99.0.0_arm64__abc",
+                    L"Microsoft.PowerToys.ImageResizerContextMenu_0.99.0.0_arm64__abc",
+                    L"Microsoft.PowerToys.NewPlusContextMenu_0.99.0.0_arm64__abc",
+                    L"Microsoft.WindowsNotepad_11.0.0.0_arm64__xyz",
+                };
+                int findCalls = 0;
+                std::vector<std::wstring> removed;
+            };
+            static FakeState* state = nullptr;
+
+            struct FakePackageId
+            {
+                std::wstring fullName;
+                const std::wstring& FullName() const { return fullName; }
+            };
+            struct FakePackage
+            {
+                FakePackageId id;
+                const FakePackageId& Id() const { return id; }
+            };
+            struct FakeDeploymentResult
+            {
+                std::wstring ErrorText() const { return L""; }
+            };
+            struct FakeAsyncOperation
+            {
+                void get() const {}
+                AsyncStatus Status() const { return AsyncStatus::Completed; }
+                FakeDeploymentResult GetResults() const { return {}; }
+                int32_t ErrorCode() const { return 0; }
+            };
+            struct FakePackageManager
+            {
+                std::vector<FakePackage> FindPackagesForUser(const std::wstring&)
+                {
+                    state->findCalls++;
+                    std::vector<FakePackage> result;
+                    for (const auto& name : state->installed)
+                    {
+                        result.push_back(FakePackage{ FakePackageId{ name } });
+                    }
+                    return result;
+                }
+                FakeAsyncOperation RemovePackageAsync(const std::wstring& fullName)
+                {
+                    state->removed.push_back(fullName);
+                    std::erase(state->installed, fullName);
+                    return {};
+                }
+            };
+
+            FakeState localState;
+            state = &localState;
+            struct StateReset
+            {
+                ~StateReset() { state = nullptr; }
+            } resetGuard;
+
+            // Empty vector and all-empty names must not enumerate packages
+            Assert::IsTrue(detail::UnRegisterPackagesImpl<FakePackageManager>({}));
+            Assert::IsTrue(detail::UnRegisterPackagesImpl<FakePackageManager>({ L"", L"" }));
+            Assert::AreEqual(0, localState.findCalls);
+            Assert::IsTrue(localState.removed.empty());
+
+            // Batch call removes multiple matching packages in one FindPackagesForUser pass and ignores empties/duplicates
+            Assert::IsTrue(detail::UnRegisterPackagesImpl<FakePackageManager>({
+                L"",
+                L"PowerRenameContextMenu",
+                L"NewPlusContextMenu",
+                L"PowerRenameContextMenu",
+            }));
+            Assert::AreEqual(1, localState.findCalls);
+            Assert::AreEqual(static_cast<size_t>(2), localState.removed.size());
+            Assert::AreEqual(std::wstring{ L"Microsoft.PowerToys.PowerRenameContextMenu_0.99.0.0_arm64__abc" }, localState.removed[0]);
+            Assert::AreEqual(std::wstring{ L"Microsoft.PowerToys.NewPlusContextMenu_0.99.0.0_arm64__abc" }, localState.removed[1]);
+            Assert::AreEqual(static_cast<size_t>(3), localState.installed.size());
+        }
+
+        TEST_METHOD(UnRegisterPackages_ContinuesAfterRemovalFailureAndHandlesFindException)
+        {
+            struct FakeState
+            {
+                bool throwOnFind = false;
+                std::wstring throwOnRemoveName;
+                std::wstring errorStatusName;
+                int findCalls = 0;
+                std::vector<std::wstring> removed;
+            };
+            static FakeState* state = nullptr;
+
+            struct FakePackageId
+            {
+                std::wstring fullName;
+                const std::wstring& FullName() const { return fullName; }
+            };
+            struct FakePackage
+            {
+                FakePackageId id;
+                const FakePackageId& Id() const { return id; }
+            };
+            struct FakeDeploymentResult
+            {
+                std::wstring ErrorText() const { return L"Simulated batch removal error"; }
+            };
+            struct FakeAsyncOperation
+            {
+                std::wstring target;
+                void get() const
+                {
+                    if (target == state->throwOnRemoveName)
+                    {
+                        throw winrt::hresult_error(E_ACCESSDENIED, L"Simulated remove failure");
+                    }
+                }
+                AsyncStatus Status() const
+                {
+                    return target == state->errorStatusName ? AsyncStatus::Error : AsyncStatus::Completed;
+                }
+                FakeDeploymentResult GetResults() const { return {}; }
+                int32_t ErrorCode() const { return E_FAIL; }
+            };
+            struct FakePackageManager
+            {
+                std::vector<FakePackage> FindPackagesForUser(const std::wstring&)
+                {
+                    state->findCalls++;
+                    if (state->throwOnFind)
+                    {
+                        throw winrt::hresult_error(E_FAIL, L"Simulated find failure");
+                    }
+                    return {
+                        FakePackage{ FakePackageId{ L"Microsoft.PowerToys.PowerRenameContextMenu_1.0.0.0_arm64__abc" } },
+                        FakePackage{ FakePackageId{ L"Microsoft.PowerToys.FileLocksmithContextMenu_1.0.0.0_arm64__abc" } },
+                        FakePackage{ FakePackageId{ L"Microsoft.PowerToys.NewPlusContextMenu_1.0.0.0_arm64__abc" } },
+                    };
+                }
+                FakeAsyncOperation RemovePackageAsync(const std::wstring& fullName)
+                {
+                    state->removed.push_back(fullName);
+                    return FakeAsyncOperation{ fullName };
+                }
+            };
+
+            FakeState localState;
+            state = &localState;
+            struct StateReset
+            {
+                ~StateReset() { state = nullptr; }
+            } resetGuard;
+
+            localState.throwOnRemoveName = L"Microsoft.PowerToys.PowerRenameContextMenu_1.0.0.0_arm64__abc";
+            localState.errorStatusName = L"Microsoft.PowerToys.FileLocksmithContextMenu_1.0.0.0_arm64__abc";
+
+            Assert::IsFalse(detail::UnRegisterPackagesImpl<FakePackageManager>({
+                L"PowerRenameContextMenu",
+                L"FileLocksmithContextMenu",
+                L"NewPlusContextMenu",
+            }));
+            Assert::AreEqual(1, localState.findCalls);
+            Assert::AreEqual(static_cast<size_t>(3), localState.removed.size());
+            Assert::AreEqual(std::wstring{ L"Microsoft.PowerToys.NewPlusContextMenu_1.0.0.0_arm64__abc" }, localState.removed[2]);
+
+            localState.throwOnFind = true;
+            Assert::IsFalse(detail::UnRegisterPackagesImpl<FakePackageManager>({ L"NewPlusContextMenu" }));
+            Assert::AreEqual(2, localState.findCalls);
         }
 
         // IsPackageRegisteredWithPowerToysVersion tests

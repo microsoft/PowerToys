@@ -1,44 +1,68 @@
-# PowerRename — PowerToys release checklist
-
-> Source: split from `release-checklist-annotated.md` (generated 2026-06-06). One module per file.
+# PowerRename - PowerToys release checklist
 
 ## Legend
 
-Each item is annotated with an admin-requirement tag:
+- `[ADMIN: NO]` - standard-user coverage, subject to the stated fixtures.
+- `[ADMIN: YES]` - requires an authorized elevated session.
+- `[ID: ...]` - stable scenario identifier; retain every required child/input observation.
 
-**Admin requirement**:
-- `[ADMIN: NO]` - runnable from a standard (non-elevated) shell
-- `[ADMIN: YES]` - requires elevated session (writes to HKLM, %WinDir%\System32, MSI install, GPO templates, etc.)
-- `[ADMIN: COND]` - conditional - the basic case is non-admin but specific sub-cases require admin (e.g. "test with elevated target app", "Restart as admin" variants)
+## Fixtures & conventions
 
----
+- Use disposable files in a temporary folder; record original names, contents, and timestamps.
+- Preserve module settings (`power-rename-settings.json`, `power-rename-last-run-data.json`,
+  `power-rename-ui-flags`, `search-mru.json`, `replace-mru.json`), Settings UI state, and Explorer/window
+  state. Restore original values rather than defaults.
+- Apply only to owned selections and verify resulting disk names and contents; remove only owned output
+  fixtures during cleanup.
+- See the [module profile](../modules/power-rename.md) for control locators, UIA read-out notes, and
+  restoration mechanics.
 
-## PowerRename (17 items)
+### Layered behavior coverage (unit-test witnesses)
 
-- [ ] **[ADMIN: NO]** (L393) Toggle the PowerRename enable switch **off**, then **on**, in PowerToys Settings. Confirm the `Rename with PowerRename` context-menu entry **disappears** when the module is disabled and **reappears** when it is enabled. (On Win11) With the module enabled, confirm `Rename with PowerRename` is present in **both** the Win11 tier-1 (modern) context menu **and** the classic "Show more options" (`#32768`) context menu.
-- [ ] **[ADMIN: NO]** (L394) **Shell integration — verify the `Show PowerRename in` dropdown together with the `Hide icon in context menu` checkbox across all 4 combinations.** Both live under Settings → PowerRename → *Shell integration*; **expand the "Show PowerRename in" row** (the ˅ at the far right, not the dropdown arrow) to reveal the "Hide icon in context menu" checkbox. The icon setting applies to **both** the modern (Win11 tier-1) and legacy/extended menus. Verify all four:
-  - **`Default and extended context menu` + `Hide icon` unchecked** → `Rename with PowerRename` appears in the **default (modern) right-click menu, with** its icon.
-  - **`Default and extended context menu` + `Hide icon` checked** → appears in the default menu, **without** an icon.
-  - **`Extended context menu only` + `Hide icon` unchecked** → **absent from the default menu**; appears **only under Shift + right-click, with** its icon.
-  - **`Extended context menu only` + `Hide icon` checked** → absent from the default menu; appears **only under Shift + right-click, without** an icon.
-- [ ] **[ADMIN: NO]** (L396) Toggle **autocomplete** (Settings → PowerRename → *Enable auto-complete for the search & replace fields*; settings key `MRUEnabled`, read at PR launch). With it **on** and prior search history present, launch PowerRename, focus the **Search** field and type a prefix (e.g. `p`) → a `SuggestionsPopup`/`SuggestionsList` of matching prior terms **appears**. With it **off** (relaunch), typing the same prefix shows **no** suggestions popup.
-- [ ] **[ADMIN: NO]** (L397) Toggle **Show recently used strings** (settings key `PersistState`, read at PR launch). With it **on**: run PowerRename once with Search=`persist`, Replace=`KEPT`, and Apply; relaunch on a fresh file → the Search/Replace fields are **pre-populated** with `persist`/`KEPT` (restored from `power-rename-last-run-data.json`) and the preview auto-applies. With it **off**: every launch starts with **empty** Search/Replace fields.
-- [ ] **[ADMIN: NO]** (L399) With `Hi World.txt` selected and a Replace producing `Hi World`, click each case toggle in turn and confirm the preview **Renamed** column: **Uppercase** → `HI WORLD.TXT`, **Titlecase** → `Hi World.txt`, **Lowercase** → `hi world.txt`. Confirm the buttons are **mutually exclusive** — selecting one **deselects** the previously active case button (only one active at a time).
-- [ ] **[ADMIN: NO]** (L400) Selection = one file (`aaa_file.txt`) + one folder (`aaa_folder` containing `aaa_inner.txt`); Search `aaa` → Replace `zzz`. Toggle **Include Files**, **Include Folders**, and **Include Subfolder Items** independently and confirm each gates only its row type in the preview:
-  - **All include on** → all three renamed (`zzz_file.txt`, `zzz_folder`, `zzz_inner.txt`).
-  - **Files off** → files' Renamed column empty; only `aaa_folder → zzz_folder`.
-  - **Folders off** → folder unchanged; both files renamed.
-  - **Subfolder Items off** → inner file excluded; top-level file + folder renamed.
+Deterministic engine, selection, persistence, and Settings ViewModel permutations were migrated to CI
+regression suites in `#52885` (`PowerRenameLibUnitTests` and `Settings.UI.UnitTests`). Compose relevant
+passing lower-layer witnesses for the revision under test rather than repeating desktop permutations:
 
-  Confirm the toggles **combine** (several can be off simultaneously).
-- [ ] **[ADMIN: NO]** (L401) File `aaa.aaa`, Search `aaa` → Replace `zzz`, Match-all on. Using the **Apply to** selector (single-select), confirm each scope changes only the targeted part of the name: **Filename + extension** (default) → `aaa.aaa → zzz.zzz`; **Filename only** → `aaa.aaa → zzz.aaa`; **Extension only** → `aaa.aaa → aaa.zzz`. Only **one** option can be selected at a time.
-- [ ] **[ADMIN: NO]** (L402) Enumerate Items. Test advanced enumeration using different values for every field `${start=10,increment=2,padding=4}`. With Enumerate items on and Replace = `item_${start=10,increment=2,padding=4}` applied to a 5-file selection, the preview **Renamed** column must show `item_0010`, `item_0012`, `item_0014`, `item_0016`, `item_0018` (counter = `start + index*increment` for 0-based index, zero-padded to `padding` digits; verify each field independently: `start=10` → first value 0010 not 0, `increment=2` → step of 2 not 1, `padding=4` → 4-digit zero-pad not unpadded).
-- [ ] **[ADMIN: NO]** (L403) File `MixedCase.txt`, Search `mixed` → Replace `XXX`. With **Case sensitive OFF** (default) → `mixed` matches `Mixed`, preview `MixedCase.txt → XXXCase.txt`. With **Case sensitive ON** → no match: the Renamed column is **empty** and the **Apply** button is **disabled**.
-- [ ] **[ADMIN: NO]** (L404) File `Foo_A_A_A.txt`, Search `A` → Replace `B`. With **Match all occurrences unchecked** (default) → only the **first** (left-to-right) match is replaced: `Foo_A_A_A.txt → Foo_B_A_A.txt`. With it **checked** → **all** occurrences are replaced: `Foo_A_A_A.txt → Foo_B_B_B.txt`.
-- [ ] **[ADMIN: NO]** (L406) Files `IMG_001.png`..`IMG_003.png`. Enable **Use regular expressions** and set Search = `(.*).png`. Confirm the regex matches every filename (capture group populated) — with Replace = `foo_$1.png` the preview shows `IMG_00n.png → foo_IMG_00n.png` for n=1..3.
-- [ ] **[ADMIN: NO]** (L407) Regex on, Search = `(.*).png`, Replace = `foo_$1.png` on files `IMG_001.png`..`IMG_003.png`. Confirm the capture-group back-reference `$1` is substituted with the matched stem: `IMG_001.png → foo_IMG_001.png`, `…002 → foo_IMG_002.png`, `…003 → foo_IMG_003.png` (with regex off, `$1` would appear literally).
-- [ ] **[ADMIN: NO]** (L408) File `orig.txt` with a known creation time (e.g. `07/02/2026 11:54:54`). With regex on, Search = `.*\.txt$`, Replace = `$YYYY_$MMMM_$DD__$hh-$mm-$ss.txt`. Confirm each token expands from the file's creation date/time so the preview exactly matches the expected string `2026_July_02__11-54-54.txt` (`$YYYY`→`2026`, `$MMMM`→`July`, `$DD`→`02`, `$hh`→`11`, `$mm`→`54`, `$ss`→`54`; also verify `$fff` milliseconds).
-- [ ] **[ADMIN: NO]** (L409) Enable **Use Boost library** (settings key `UseBoostLib`, read at PR launch — relaunch after toggling). Files `test.txt` and `nest.txt`; with regex on, Search = `(?<=t)est` (Perl lookbehind, unsupported by the default std::regex engine), Replace = `X`. Confirm the lookbehind evaluates without error and matches **only** where `est` is preceded by `t`: `test.txt → tX.txt`, while `nest.txt` is **unchanged**.
-- [ ] **[ADMIN: NO]** (L411) Files `file1.txt, file2.txt, file3.txt`; Search `file` → Replace `done`. Uncheck the `file2.txt` row in the preview (row shows `[ ]`), then **Apply**. Confirm on disk that only the checked rows were renamed: `done1.txt, done3.txt, file2.txt` — the unchecked file is **left untouched**.
-- [ ] **[ADMIN: NO]** (L412) Files `match1.txt, match2.txt, keepme.txt`; Search `match` → Replace `X` (`keepme.txt` does not match). Use the **Filter** (funnel) button above the file list: choosing **"Only show files that will be renamed"** hides the non-matching `keepme.txt` (only `match1.txt`, `match2.txt` visible); choosing **"Show all files"** restores all 3 rows.
-- [ ] **[ADMIN: NO]** (L413) With a 3-file list all initially checked, use the **Select/deselect all** checkbox (header "Select or deselect all") above the file list: one click **deselects all** (all rows `[ ]`); clicking again **selects all** (all rows `[x]`) — toggling every row in a single action.
+| Original behavior | Complementary witnesses; do not repeat desktop permutations |
+|---|---|
+| Enable/disable menu availability (L393) | Settings ViewModel enabled/schema transitions + real modern `GetState` and classic `Initialize`/`QueryContextMenu` adapter decisions |
+| Hide-icon polarity and menu placement (L394) | Executed converter/ViewModel polarity and schema transitions; inspected checkbox/expander bindings + real `GetIcon`/classic menu bitmap and extended-verb API contracts |
+| Autocomplete on/off (L396) | Real MRU store + actual launch gate; **popup filtering remains `PR-UI-MRU` below**, not a backing-vector assertion |
+| Restore previous text/flags (L397) | Actual constructor/save/ordinary-close UI-component decisions + real last-run text/flags storage + managed setting transition |
+| Case conversion and option exclusivity (L399) | Actual registered flag/control transitions + `PlanningTests::ScopeCaseAndNoMatchTuples`, `MetadataAndCaseTests::CaseModesDistinguishSmallWordsAndPreserveExtension`, manager case tests |
+| Files/folders/subfolder selection (L400) | Actual Include-control/flag decisions + `PlanningTests::IncludeCombinationsClearStaleCandidatesWithoutConsumingIndex`, `RealItemTests::RealItemFileExclusionAndDepthFilters`, `RealShellExclusions` |
+| Filename/extension scope (L401) | Actual `renameParts` selection/flag/Reset trace + planning and manager scope tests |
+| Enumeration (L402) | Actual enumeration toggle/flag/Reset trace + `EnumeratingTests::FormatsFiveValuesUsingConfiguredStartIncrementAndPadding`, planning no-match/index and shared counter tests |
+| Case-sensitive / first-versus-all matching (L403/L404) | Actual option/count state decisions + `PlanningTests::ScopeCaseAndNoMatchTuples`, shared `VerifyCaseSensitiveSearch`, `VerifyReplaceFirstOnly`, `VerifyReplaceAll` |
+| Regex on/off, captures and literal dollar (L406/L407) | Actual registered Regex-control transition + shared `VerifyChecklistCapturesAndLiteralDollar`, `PlanningTests::RegexDisabledLiteralDollarReplacesStaleCandidate` |
+| Creation-time tokens (L408) | Real creation-time acquisition + actual planner/formatter literal results; `GetDatedFileNameTests`, shared supplied-time/reset cases (do not invent a date-selector requirement in the original creation-time assertions) |
+| Saved standard/Boost choice (L409) | Managed saved-setting transition + real native storage + fresh settings-dependent factory/caller + both regex suites and Boost lookbehind planning |
+| Checked rows, header and filters (L411-L413) | Actual captured-row/header/filter/count/command decisions + `SelectionCommandsTests`, real item projection/visibility/eligibility and exact manager operation arguments/cardinality |
+
+The original **90 atomic assertions remain the denominator**: require relevant source equivalence or
+refreshed tests before reusing prior witness runs, and treat missing, failed, or skipped witnesses as gaps.
+`L399.02` retains the original title-case identity expectation as an unresolved checklist erratum (an
+unchanged name currently produces an empty `Renamed` preview; do not silently rewrite that oracle).
+
+## PowerRename (2 items)
+
+### Desktop boundary checks
+
+Two desktop scenarios verify the live Explorer/WinUI boundaries that lower-layer unit tests cannot prove
+(the UI test suite also retains upstream Sentence Case and invalid-regex UI regressions):
+
+- [ ] **Explorer launch and end-to-end rename** [ID: PR-UI-LAUNCH] [ADMIN: NO]
+  Invoke the real Explorer context menu (`Rename with PowerRename`) on an owned two-file selection (for
+  example `sample_a.txt` and `sample_b.txt` with known contents), verify PowerRename receives both rows via
+  the selection pipe, then enter a matching Search and Replace, confirm the preview `Renamed` column updates,
+  invoke **Apply**, and verify the files are renamed on disk with original contents preserved before closing
+  and restoring owned state. (Companion UI test for selection launch: `InvokingTheContextMenuOpensPowerRenameWithTheSelection`.)
+  - **PR-UI-LAUNCH-SELECTION**: Invoking `Rename with PowerRename` from the real Explorer context menu on an owned two-file selection launches `PowerToys.PowerRename.exe` with both rows populated via the selection pipe (direct CLI launch is not selection-pipe proof).
+  - **PR-UI-LAUNCH-APPLY**: In the launched PowerRename window, entering a matching Search/Replace updates the preview `Renamed` column, invoking **Apply** renames both owned files on disk with original contents preserved, and closing leaves owned fixtures clean.
+
+- [ ] **Search autocomplete popup** [ID: PR-UI-MRU] [ADMIN: NO]
+  With owned recorded search history (`search-mru.json`), test both auto-complete states through Settings and
+  relaunch PowerRename between checks; a backing-vector getter (`SearchMRU()`) is insufficient. (Companion UI
+  test: `AutoCompleteOffersPreviousTermsOnlyWhileEnabled`.)
+  - **PR-UI-MRU-ENABLED**: With auto-complete enabled through Settings and PowerRename launched with owned history, focusing `textBox_search` and typing a matching prefix as real user input displays the suggestions popup with matching prior terms (`L396.01`).
+  - **PR-UI-MRU-DISABLED**: With auto-complete disabled through Settings and PowerRename relaunched, focusing `textBox_search` and typing the same prefix as real user input displays no suggestions popup (`L396.02`).

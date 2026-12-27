@@ -17,32 +17,6 @@ engine:
   args:
     - "--deny-tool"
     - "write"
-    - "--deny-tool"
-    - "shell(cat)"
-    - "--deny-tool"
-    - "shell(date)"
-    - "--deny-tool"
-    - "shell(echo)"
-    - "--deny-tool"
-    - "shell(grep)"
-    - "--deny-tool"
-    - "shell(head)"
-    - "--deny-tool"
-    - "shell(ls)"
-    - "--deny-tool"
-    - "shell(printf)"
-    - "--deny-tool"
-    - "shell(pwd)"
-    - "--deny-tool"
-    - "shell(sort)"
-    - "--deny-tool"
-    - "shell(tail)"
-    - "--deny-tool"
-    - "shell(uniq)"
-    - "--deny-tool"
-    - "shell(wc)"
-    - "--deny-tool"
-    - "shell(yq)"
 model: small
 max-turns: 5
 max-ai-credits: 10
@@ -54,10 +28,39 @@ permissions:
   issues: read
   copilot-requests: write
 tools:
-  bash: [safeoutputs]
+  bash: false
   edit: false
   github: false
-  cli-proxy: true
+  cli-proxy: false
+jobs:
+  activation:
+    steps:
+      - name: Require complete daily AI credit accounting
+        id: strict-daily-aic
+        uses: actions/github-script@v9.0.0
+        env:
+          GH_AW_WORKFLOW_NAME: AI Issue Triage
+          GH_AW_WORKFLOW_ID: issue-triage
+          GH_AW_GITHUB_TOKEN: ${{ github.token }}
+          GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_AW_MAX_DAILY_AI_CREDITS: "300"
+          # The runtime's fallback estimates the entire run from the agent cap,
+          # but detection has a separate budget. Recheck without that fallback.
+          GH_AW_MAX_AI_CREDITS: "0"
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
+            setupGlobals(core, github, context, exec, io, getOctokit);
+            const { main } = require(path.join(actionsDir, 'check_daily_aic_workflow_guardrail.cjs'));
+            await main();
+      - name: Block activation without verified budget headroom
+        if: steps.strict-daily-aic.outputs.daily_ai_credits_guardrail_status != 'under_budget'
+        run: |
+          echo "::error::Daily AI credit accounting did not verify available budget; agent startup is blocked."
+          exit 1
 steps:
   - name: Set up Python
     uses: actions/setup-python@v7.0.0
@@ -753,6 +756,11 @@ you start. Never call `noop`. Your final action must always be exactly one
 `publish_triage_summary` call, including when the issue is complete, no
 duplicate exists, and no author action is needed.
 
+Use the typed `safeoutputs` MCP tool exposed in your tool list, not a shell
+command or CLI proxy. Pass `has_missing_information` as a JSON boolean
+(`true` or `false`), never a quoted string. Do not construct shell commands,
+temporary files, or JSON serialization helpers to publish the result.
+
 ## Duplicate judgment
 
 - Consider only candidates supplied in `/tmp/gh-aw/issue-context.md`.
@@ -825,7 +833,7 @@ Call `publish_triage_summary` exactly once with:
 
 The deterministic publisher independently verifies the latest stable release.
 An outdated version is advisory and must not change missing-information status.
-- `has_missing_information`: true or false.
+- `has_missing_information`: the JSON boolean true or false, not a string.
 - `missing_information`: one concise sentence listing the important gaps, or
   `None`.
 - `duplicate_candidates_json`: a JSON string containing an array of zero to

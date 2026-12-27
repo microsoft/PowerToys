@@ -19,6 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -32,7 +33,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     [TestClass]
     public sealed class MouseWithoutBordersIpcSecurityTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task RpcHelpersOwnFreshVerifiedPipesAcrossDelayedClosureAndServerRestart(bool failFirstRequest)
@@ -59,7 +60,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 var keyTask = (Task<string>)contract.GetMethod("GetCurrentPairingKey")!.Invoke(endpoint, null)!;
                 if (failRequest)
                 {
-                    await Assert.ThrowsExceptionAsync<RemoteInvocationException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    var remoteError = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    Assert.AreEqual(-32000, remoteError.ErrorCode);
+                    Assert.AreEqual("Synthetic pairing request failure.", remoteError.Message);
+                    Assert.AreEqual(typeof(InvalidOperationException).FullName, remoteError.RemoteTypeName);
                 }
                 else
                 {
@@ -132,7 +136,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             await using var client = pair.Client;
             var shutdownRequested = false;
 
-            await Assert.ThrowsExceptionAsync<TimeoutException>(() =>
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
                 MouseWithoutBordersIpc.ShutdownAndWaitForServerExitAsync(
                     client,
                     () => shutdownRequested = true,
@@ -147,7 +151,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(
                 "PowerToys.MouseWithoutBorders.v2.SettingsSync.Session.42",
                 MouseWithoutBordersIpc.GetSettingsSyncPipeName(42));
-            Assert.ThrowsException<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
         }
 
         [TestMethod]
@@ -285,7 +289,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
             await using (var fakeServer = RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!))
             {
-                Assert.ThrowsException<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
+                Assert.ThrowsExactly<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
 
                 var waitTask = fakeServer.WaitForConnectionAsync();
                 await using var fakeClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -375,6 +379,22 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        public void ProductIdentityRejectsRenamedMicrosoftSignedBinary()
+        {
+            var ownImagePath = GetCurrentExecutablePath();
+            var ownExeName = Path.GetFileName(ownImagePath);
+            var otherMicrosoftBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+
+            Assert.IsTrue(HasExpectedProductIdentity(ownImagePath, ownImagePath, ownExeName));
+            Assert.IsFalse(
+                HasExpectedProductIdentity(ownImagePath, otherMicrosoftBinary, Path.GetFileName(otherMicrosoftBinary)),
+                "A Microsoft-signed binary from another product must not pass as a PowerToys component.");
+            Assert.IsFalse(
+                HasExpectedProductIdentity(ownImagePath, ownImagePath, "PowerToys.Unexpected.exe"),
+                "A component renamed to another executable name must be rejected.");
+        }
+
+        [TestMethod]
         public void IntactAuthenticodeSignatureAcceptsEmbeddedMicrosoftSignedDependency()
         {
             var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
@@ -419,7 +439,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(7)]
         public void CustomRootTrustChainAcceptsIntermediateFromExtraStore(int validityDays)
@@ -459,14 +479,85 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
-        public void SignerCertificateEqualityRejectsDistinctCertificatesWithSameSubject_FallbackWithoutSecondTrustedFixture()
+        public void DistinctValidMicrosoftSignerCertificatesPassSigningPolicy()
         {
-            using var firstKey = RSA.Create(2048);
-            using var secondKey = RSA.Create(2048);
-            using var first = CreateSubjectCertificate("CN=Microsoft Corporation Unit Test", firstKey);
-            using var second = CreateSubjectCertificate("CN=Microsoft Corporation Unit Test", secondKey);
+            using var rootKey = RSA.Create(2048);
+            using var root = CreateRootCertificate(rootKey);
+            using var intermediateKey = RSA.Create(2048);
+            using var intermediate = CreateIntermediateCertificate(root, intermediateKey);
+            using var ownLeaf = CreateCodeSigningLeafCertificate(intermediate);
+            using var peerLeaf = CreateCodeSigningLeafCertificate(intermediate);
 
-            Assert.IsFalse(HaveMatchingSignerCertificate(first, second));
+            const string ownImage = @"C:\PowerToys\PowerToys.Settings.exe";
+            const string peerImage = @"C:\PowerToys\PowerToys.MouseWithoutBorders.exe";
+            const string unsignedImage = @"C:\PowerToys\Unsigned.exe";
+            const string untrustedImage = @"C:\PowerToys\Untrusted.exe";
+
+            using var untrustedRootKey = RSA.Create(2048);
+            using var untrustedRoot = CreateRootCertificate(untrustedRootKey);
+            using var untrustedIntermediateKey = RSA.Create(2048);
+            using var untrustedIntermediate = CreateIntermediateCertificate(untrustedRoot, untrustedIntermediateKey);
+            using var untrustedLeaf = CreateCodeSigningLeafCertificate(untrustedIntermediate);
+
+            var signers = new Dictionary<string, X509Certificate2>(StringComparer.OrdinalIgnoreCase)
+            {
+                [ownImage] = ownLeaf,
+                [peerImage] = peerLeaf,
+                [untrustedImage] = untrustedLeaf,
+            };
+
+            bool? HasEmbeddedSignature(string path) => signers.ContainsKey(path);
+
+            bool HasTrustedSigner(string path)
+            {
+                if (!signers.TryGetValue(path, out var signer) ||
+                    !signer.Subject.Contains("Microsoft Corporation", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                using var chain = CreateCodeSigningChain(root);
+                chain.ChainPolicy.ExtraStore.Add(intermediate);
+                return chain.Build(signer);
+            }
+
+            Assert.IsFalse(
+                CryptographicOperations.FixedTimeEquals(ownLeaf.RawData, peerLeaf.RawData),
+                "The fixture must use distinct leaf certificates.");
+            Assert.IsTrue(
+                EvaluateSigningPolicy(ownImage, peerImage, HasEmbeddedSignature, HasTrustedSigner),
+                "Distinct trusted Microsoft leaf certificates must not be rejected as untrusted-signature.");
+            Assert.IsTrue(EvaluateSigningPolicy(peerImage, ownImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsFalse(EvaluateSigningPolicy(ownImage, unsignedImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsFalse(EvaluateSigningPolicy(ownImage, untrustedImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsTrue(
+                EvaluateSigningPolicy(unsignedImage, peerImage, HasEmbeddedSignature, HasTrustedSigner),
+                "Unsigned development builds skip the signer check.");
+            Assert.IsFalse(
+                EvaluateSigningPolicy(ownImage, peerImage, _ => null, HasTrustedSigner),
+                "An unreadable own image must not pass as an unsigned development build.");
+        }
+
+        [TestMethod]
+        public void SigningPolicyRejectsUnsignedAndTamperedPeers()
+        {
+            var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+
+            Assert.IsTrue(MeetsSigningPolicy(signedBinary, signedBinary));
+            Assert.IsFalse(MeetsSigningPolicy(signedBinary, typeof(MouseWithoutBordersIpcSecurityTests).Assembly.Location));
+
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var tamperedBinary = Path.Combine(artifactDirectory, Path.GetFileName(signedBinary));
+            try
+            {
+                File.Copy(signedBinary, tamperedBinary, overwrite: true);
+                TamperFile(tamperedBinary);
+                Assert.IsFalse(MeetsSigningPolicy(signedBinary, tamperedBinary));
+            }
+            finally
+            {
+                CleanupArtifactDirectory(artifactDirectory);
+            }
         }
 
         [TestMethod]
@@ -521,7 +612,31 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("""{"Name":"PC","Status":9}""", JsonConvert.SerializeObject(state));
         }
 
-        [DataTestMethod]
+        [TestMethod]
+        public async Task MachineSocketStatesRoundTripFromStreamJsonRpcServer()
+        {
+            var pair = await CreateConnectedPairAsync();
+            await using var server = pair.Server;
+            await using var client = pair.Client;
+            using var serverRpc = JsonRpc.Attach(server, new PopulatedSocketStateTarget());
+            var helperType = typeof(MouseWithoutBordersViewModel).GetNestedType("SyncHelper", BindingFlags.NonPublic);
+            var contract = typeof(MouseWithoutBordersViewModel).GetNestedType("ISettingsSyncHelper", BindingFlags.NonPublic);
+            var stateType = contract!.GetNestedType("MachineSocketState")!;
+            using var helper = (IDisposable)Activator.CreateInstance(helperType!, new object[] { client })!;
+            var endpoint = helperType!.GetProperty("Endpoint")!.GetValue(helper);
+
+            var task = (Task)contract.GetMethod("RequestMachineSocketStateAsync")!.Invoke(endpoint, null)!;
+            await task.WaitAsync(TimeSpan.FromSeconds(5));
+            var states = (Array)task.GetType().GetProperty("Result")!.GetValue(task)!;
+
+            Assert.AreEqual(2, states.Length);
+            Assert.AreEqual("PC-ALPHA", stateType.GetField("Name")!.GetValue(states.GetValue(0)));
+            Assert.AreEqual(9, (int)stateType.GetField("Status")!.GetValue(states.GetValue(0))!);
+            Assert.AreEqual("PC-BETA", stateType.GetField("Name")!.GetValue(states.GetValue(1)));
+            Assert.AreEqual(4, (int)stateType.GetField("Status")!.GetValue(states.GetValue(1))!);
+        }
+
+        [TestMethod]
         [DataRow("GenerateNewKey")]
         [DataRow("ConnectToMachine")]
         [DataRow("Reconnect")]
@@ -540,8 +655,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 var arguments = methodName == "ConnectToMachine" ? new object[] { "fixture-peer", "fixture-value" } : Array.Empty<object>();
                 var invocation = contract!.GetMethod(methodName)!.Invoke(endpoint, arguments);
-                Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
-                var operation = (Task)invocation!;
+                var operation = Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
                 await target.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.IsFalse(operation.IsCompleted, "Sending the request is not completion of the remote operation.");
                 target.Release.SetResult();
@@ -582,7 +696,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -631,7 +745,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -659,7 +773,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                     serverRpc.Dispose();
                     server.Dispose();
 
-                    await Assert.ThrowsExceptionAsync<ConnectionLostException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+                    await Assert.ThrowsExactlyAsync<IOException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsFalse(await handledOperation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsTrue(errorVisible);
                     Assert.AreEqual(0, successfulCompletions);
@@ -694,7 +808,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("image", "wrong-image")]
         [DataRow("user", "wrong-user")]
         [DataRow("session", "wrong-session")]
@@ -710,7 +824,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var connectionTask = ConnectSettingsSyncHelperAsync(pipeName, expectedImage, expectedUser, expectedSession);
             await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var exception = await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(() => connectionTask);
+            var exception = await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => connectionTask);
 
             StringAssert.Contains(exception.Message, rejectionReason);
             var bytesRead = await server.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -730,6 +844,9 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 {
                     var shutdown = (Task)helper.GetType().GetMethod("ShutdownAsync")!.Invoke(helper, null)!;
                     await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+
+                    // Keep the helper alive until the server has observed the flushed notification.
+                    await target.ShutdownReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 }
 
                 await serverTask;
@@ -760,7 +877,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var currentIdentity = WindowsIdentity.GetCurrent();
             for (var connection = 0; connection < connections; connection++)
             {
-                await using var server = RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!);
+                await using var server = await CreateSettingsServerAsync(pipeName, currentIdentity.User!, cancellationToken);
                 await server.WaitForConnectionAsync(cancellationToken);
                 using var serverRpc = JsonRpc.Attach(server, target);
                 await serverRpc.Completion.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
@@ -768,6 +885,24 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 {
                     // Pipe EOF does not mean the queued notification handler has completed.
                     await notificationDelivery.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+        }
+
+        private static async Task<NamedPipeServerStream> CreateSettingsServerAsync(string pipeName, SecurityIdentifier allowedUser, CancellationToken cancellationToken)
+        {
+            const int ErrorPipeBusy = 231;
+            while (true)
+            {
+                try
+                {
+                    return RestrictedNamedPipeServer.Create(pipeName, allowedUser);
+                }
+                catch (Win32Exception error) when (error.NativeErrorCode == ErrorPipeBusy)
+                {
+                    // The previous single-instance pipe stays open until its pending I/O completes.
+                    // IpcChannel.StartVerifiedIpcServer retries Create the same way.
+                    await Task.Delay(50, cancellationToken);
                 }
             }
         }
@@ -831,7 +966,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("MouseWithoutBorders_SettingsSyncErrorInfoBar")]
         [DataRow("MouseWithoutBorders_PairingUpdateFailed")]
         public void SettingsCommandAndPairingFailuresAreAnnounced(string resourceId)
@@ -987,11 +1122,29 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             return (bool)method!.Invoke(null, new object[] { path })!;
         }
 
-        private static bool HaveMatchingSignerCertificate(X509Certificate2 firstSigner, X509Certificate2 secondSigner)
+        private static bool MeetsSigningPolicy(string ownImagePath, string peerImagePath)
         {
-            var method = typeof(NamedPipePeerVerification).GetMethod("HaveMatchingSignerCertificate", BindingFlags.NonPublic | BindingFlags.Static);
+            var method = typeof(NamedPipePeerVerification).GetMethod("MeetsSigningPolicy", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
-            return (bool)method!.Invoke(null, new object[] { firstSigner, secondSigner })!;
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath })!;
+        }
+
+        private static bool EvaluateSigningPolicy(
+            string ownImagePath,
+            string peerImagePath,
+            Func<string, bool?> hasEmbeddedSignature,
+            Func<string, bool> hasTrustedMicrosoftSignature)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("EvaluateSigningPolicy", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath, hasEmbeddedSignature, hasTrustedMicrosoftSignature })!;
+        }
+
+        private static bool HasExpectedProductIdentity(string ownImagePath, string peerImagePath, string expectedExeName)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("HasExpectedProductIdentity", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath, expectedExeName })!;
         }
 
         private static bool HaveEqualOrNestedDirectories(string firstDirectory, string secondDirectory)
@@ -1059,18 +1212,6 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(enhancedKeyUsage, true));
 
             return request.Create(intermediate, intermediate.NotBefore.ToUniversalTime(), intermediate.NotAfter.ToUniversalTime(), RandomNumberGenerator.GetBytes(16));
-        }
-
-        private static X509Certificate2 CreateSubjectCertificate(string subject, RSA key)
-        {
-            var request = new CertificateRequest(
-                subject,
-                key,
-                HashAlgorithmName.SHA256,
-                RSASignaturePadding.Pkcs1);
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
         }
 
         private sealed class DelayedSettingsCommandTarget
@@ -1141,6 +1282,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 Calls.Enqueue(nameof(Shutdown));
                 ShutdownReceived.TrySetResult();
+            }
+        }
+
+        private sealed class PopulatedSocketStateTarget
+        {
+            public Task<object[]> RequestMachineSocketStateAsync()
+            {
+                return Task.FromResult(new object[]
+                {
+                    new { Name = "PC-ALPHA", Status = 9 },
+                    new { Name = "PC-BETA", Status = 4 },
+                });
             }
         }
     }

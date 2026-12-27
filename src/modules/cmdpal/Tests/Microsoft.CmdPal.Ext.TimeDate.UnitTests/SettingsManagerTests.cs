@@ -56,7 +56,7 @@ public class SettingsManagerTests
             var formatsChanged = false;
             settings.DockClockFormatsChanged += (_, _) => formatsChanged = true;
 
-            Assert.ThrowsException<ArgumentException>(() => settings.SetDockClockFormats("UTC:%", "d", string.Empty));
+            Assert.ThrowsExactly<ArgumentException>(() => settings.SetDockClockFormats("UTC:%", "d", string.Empty));
             Assert.AreEqual("T", settings.DockClockTitleFormat);
             Assert.AreEqual("REL", settings.DockClockSubtitleFormat);
             Assert.AreEqual("s", settings.DockClockCopyFormat);
@@ -93,7 +93,7 @@ public class SettingsManagerTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("\"true\"", "T")]
     [DataRow("\"false\"", "t")]
     [DataRow("true", "t")]

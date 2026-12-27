@@ -28,8 +28,9 @@ Create a new test project within your module folder. Ensure the project name fol
 
 ### Step 2: Configure the Project
 
-1. Set up a `.NET 10 (Windows)` project
-   - Note: OneFuzz's .NET fuzzing is runtime-agnostic (".NET Core targets are preferred") and keys off the build drop directory, so PowerToys fuzz projects target net10 like the rest of the repo. Older guidance pinned .NET 8; that is no longer required.
+1. Import `src\Common.Dotnet.FuzzTest.props` after the common .NET properties to target `.NET 10 (Windows)`.
+   - The OneFuzz managed loader bundles .NET 10, so fuzz targets are pinned independently of the product's .NET version. Validate the loader and worker before upgrading this pin; a newer SDK on the build agent does not upgrade the loader's bundled runtime.
+   - Link the production source files under test and include their package dependencies, as the existing fuzz projects do. Do not reference a product project targeting a newer .NET version.
 
 2. Add the required files to your fuzzing test project:
    - Create fuzzing test code

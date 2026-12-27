@@ -53,7 +53,7 @@ public sealed partial class PageCleanupTests
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Id")]
     [DataRow("GetItems")]
     [DataRow("ItemsChanged")]

@@ -67,14 +67,14 @@ public partial class ListItemDockLabelWidthTests
     [DataRow(double.MaxValue)]
     public void NumericFactories_RejectUnsupportedValues(double value)
     {
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => DockLabelWidth.Dips(value));
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => DockLabelWidth.Characters(value));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => DockLabelWidth.Dips(value));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => DockLabelWidth.Characters(value));
     }
 
     [TestMethod]
     public void Sample_RejectsNull()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => DockLabelWidth.Sample(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => DockLabelWidth.Sample(null!));
     }
 
     [TestMethod]
@@ -183,7 +183,7 @@ public partial class ListItemDockLabelWidthTests
         var item = new ListItem().SetDockLabelReservations(DockLabelWidth.Dips(20), DockLabelWidth.Dips(80));
         var notifications = CaptureWidthNotifications(item, limits: false);
 
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => item.SetDockLabelReservations(DockLabelWidth.Dips(40), DockLabelWidth.Dips(-1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => item.SetDockLabelReservations(DockLabelWidth.Dips(40), DockLabelWidth.Dips(-1)));
 
         Assert.AreEqual(20d, item.GetProperties()[WellKnownExtensionAttributes.DockTitleWidth]);
         Assert.AreEqual(80d, item.GetProperties()[WellKnownExtensionAttributes.DockSubtitleWidth]);
@@ -195,10 +195,10 @@ public partial class ListItemDockLabelWidthTests
     {
         ListItem item = null!;
 
-        Assert.ThrowsException<ArgumentNullException>(() => item.SetDockLabelReservations(null, null));
-        Assert.ThrowsException<ArgumentNullException>(() => item.SetDockLabelWidthLimits(null, null));
-        Assert.ThrowsException<ArgumentNullException>(() => item.ClearDockLabelReservations());
-        Assert.ThrowsException<ArgumentNullException>(() => item.ClearDockLabelWidthLimits());
+        Assert.ThrowsExactly<ArgumentNullException>(() => item.SetDockLabelReservations(null, null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => item.SetDockLabelWidthLimits(null, null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => item.ClearDockLabelReservations());
+        Assert.ThrowsExactly<ArgumentNullException>(() => item.ClearDockLabelWidthLimits());
     }
 
     [TestMethod]
@@ -213,10 +213,10 @@ public partial class ListItemDockLabelWidthTests
         var notifications = 0;
         item.PropChanged += (_, _) => notifications++;
 
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelReservations(DockLabelWidth.Dips(80), null));
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelWidthLimits(null, DockLabelWidth.Characters(12)));
-        Assert.ThrowsException<InvalidOperationException>(() => item.ClearDockLabelReservations());
-        Assert.ThrowsException<InvalidOperationException>(() => item.ClearDockLabelWidthLimits());
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelReservations(DockLabelWidth.Dips(80), null));
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelWidthLimits(null, DockLabelWidth.Characters(12)));
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.ClearDockLabelReservations());
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.ClearDockLabelWidthLimits());
 
         Assert.AreEqual(0, notifications);
     }

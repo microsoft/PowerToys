@@ -96,6 +96,10 @@ if ([string]$release.body -notmatch "<!-- BEGIN POWERTOYS PREVIEW AGENT -->" -or
     [string]$release.body -notmatch "<!-- END POWERTOYS PREVIEW AGENT -->") {
     throw "Release '$Tag' is missing the managed preview body markers."
 }
+$managedBody = [regex]::Match([string]$release.body, '(?s)<!-- BEGIN POWERTOYS PREVIEW AGENT -->(.*?)<!-- END POWERTOYS PREVIEW AGENT -->').Groups[1].Value
+if ($managedBody -match '(?m)^ {0,3}#(?:[ \t]+|\r?$)|^ {0,3}\S[^\r\n]*\r?\n {0,3}=+[ \t]*\r?$') {
+    throw "Managed release notes must not contain an H1 title; use the GitHub release title instead."
+}
 
 $localFiles = @(Get-PreviewReleaseAssets -AssetsDirectory $AssetsDirectory)
 

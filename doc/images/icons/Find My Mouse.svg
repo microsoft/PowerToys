@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="find-my-mouse-ring" x1="37" y1="-3" x2="155" y2="195" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#AFB7BF"/>
+      <stop offset="1" stop-color="#8F969E"/>
+    </linearGradient>
+    <linearGradient id="find-my-mouse-inner" x1="51" y1="20.5" x2="141" y2="171.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6A7176"/>
+      <stop offset="1" stop-color="#3D3F40"/>
+    </linearGradient>
+    <filter id="find-my-mouse-shadow" x="40" y="20" width="140" height="150" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1"/>
+      <feOffset dy="1"/>
+      <feComponentTransfer result="find-my-mouse-s1">
+        <feFuncA type="linear" slope="0.3"/>
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/>
+      <feOffset dy="2.5"/>
+      <feComponentTransfer result="find-my-mouse-s2">
+        <feFuncA type="linear" slope="0.35"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="find-my-mouse-s2"/>
+        <feMergeNode in="find-my-mouse-s1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="96" cy="96" r="84" fill="url(#find-my-mouse-ring)"/>
+  <circle cx="96" cy="96" r="64" fill="url(#find-my-mouse-inner)"/>
+  <path d="M68 54.72A7 7 0 0 1 79.27 49.17L145.79 100.35A7 7 0 0 1 141.52 112.9H104.56A2 2 0 0 0 103 113.65L80.47 141.82A7 7 0 0 1 68 137.44Z" fill="#FFF" filter="url(#find-my-mouse-shadow)"/>
+</svg>

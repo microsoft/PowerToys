@@ -6,9 +6,22 @@ SetWindowLong
 USER_DEFAULT_SCREEN_DPI
 GetDpiForWindow
 
+SetWindowRgn
+
+CreateRectRgn
+CreateRoundRectRgn
+DeleteObject
+
+DwmFlush
+
 SetLastError
 
 ShowWindow
 SetForegroundWindow
-SetFocus
 SetActiveWindow
+
+AttachThreadInput
+BringWindowToTop
+GetCurrentThreadId
+GetForegroundWindow
+GetWindowThreadProcessId

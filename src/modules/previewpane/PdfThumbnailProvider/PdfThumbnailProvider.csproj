@@ -6,7 +6,6 @@
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{11491FD8-F921-48BF-880C-7FEA185B80A1}</ProjectGuid>
     <RootNamespace>Microsoft.PowerToys.ThumbnailHandler.Pdf</RootNamespace>
     <AssemblyName>PowerToys.PdfThumbnailProvider</AssemblyName>
@@ -33,10 +32,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Align runtime assemblies with other apps in the shared output directory. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\common\GPOWrapper\GPOWrapper.vcxproj" />
-    <ProjectReference Include="..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
-    <ProjectReference Include="..\Common\PreviewHandlerCommon.csproj" />
-    <ProjectReference Include="..\..\..\common\Common.UI\Common.UI.csproj" />
   </ItemGroup>
 
 </Project>

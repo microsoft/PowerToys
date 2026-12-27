@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="image-resizer-back" x1="32.6" y1="11.5" x2="136.5" y2="102.3" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0669BD"/>
+      <stop offset="1" stop-color="#05569A"/>
+    </linearGradient>
+    <linearGradient id="image-resizer-front" x1="12" y1="72.75" x2="118" y2="179" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5BCBF4"/>
+      <stop offset="1" stop-color="#34BAEF"/>
+    </linearGradient>
+    <linearGradient id="image-resizer-mountain-back" x1="100" y1="100" x2="144" y2="144" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1290DC"/>
+      <stop offset="1" stop-color="#0D7FC3"/>
+    </linearGradient>
+    <linearGradient id="image-resizer-mountain-front" x1="76" y1="76" x2="141" y2="141" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B5CA0"/>
+      <stop offset="1" stop-color="#175188"/>
+    </linearGradient>
+    <linearGradient id="image-resizer-arrow" x1="73.5" y1="73.5" x2="123" y2="123" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DADADA"/>
+    </linearGradient>
+    <filter id="image-resizer-arrow-shadow" x="60" y="10" width="120" height="120" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <filter id="image-resizer-front-shadow" x="0" y="60" width="130" height="132" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+    <clipPath id="image-resizer-front-clip"><rect x="12" y="72.75" width="106" height="106.25" rx="5"/></clipPath>
+  </defs>
+  <rect x="32.6" y="11.5" width="146.75" height="146.75" rx="8" fill="url(#image-resizer-back)"/>
+  <path d="M110.23 36.33A4 4 0 0 1 113.06 29.5L158.15 29.5A3 3 0 0 1 161.15 32.5L161.15 77.59A4 4 0 0 1 154.32 80.42L140.95 67.05L99.58 108.42A4 4 0 0 1 93.92 108.42L82.28 96.78A4 4 0 0 1 82.28 91.12L123.65 49.75Z" transform="translate(0 0.5)" fill="#000" fill-opacity="0.2" filter="url(#image-resizer-arrow-shadow)"/>
+  <rect x="12" y="75.25" width="106" height="106.25" rx="5" fill="#000" fill-opacity="0.12" filter="url(#image-resizer-front-shadow)"/>
+  <rect x="12" y="72.75" width="106" height="106.25" rx="5" fill="url(#image-resizer-front)"/>
+  <g clip-path="url(#image-resizer-front-clip)">
+    <path d="M9.1 190L76.2 122.9A8.8 8.8 0 0 1 88.6 122.9L155.7 190Z" fill="url(#image-resizer-mountain-back)"/>
+    <path d="M0 151.3L41.4 109.9A7.5 7.5 0 0 1 52 109.9L132.1 190H0Z" fill="url(#image-resizer-mountain-front)"/>
+  </g>
+  <path d="M110.23 36.33A4 4 0 0 1 113.06 29.5L158.15 29.5A3 3 0 0 1 161.15 32.5L161.15 77.59A4 4 0 0 1 154.32 80.42L140.95 67.05L99.58 108.42A4 4 0 0 1 93.92 108.42L82.28 96.78A4 4 0 0 1 82.28 91.12L123.65 49.75Z" fill="url(#image-resizer-arrow)"/>
+</svg>

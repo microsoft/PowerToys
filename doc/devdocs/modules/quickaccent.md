@@ -70,7 +70,7 @@ This component:
 
 ### UI Tests (PowerAccent.UITests)
 
-`PowerAccent.UITests` uses `Microsoft.PowerToys.UITest.Next` and `winappcli` to drive Quick Accent
+`PowerAccent.UITests` uses `Microsoft.PowerToys.UITest` and `winappcli` to drive Quick Accent
 through the Settings UI and a real Notepad window. The suite covers activation and character
 selection, module lifecycle, language filtering, every toolbar position, input delay, excluded
 applications, usage-frequency sorting, and start-from-left behavior.
@@ -130,7 +130,7 @@ tools\build\build.cmd -Path src\modules\poweraccent\PowerAccent.UITests -Platfor
 Run the produced Microsoft Testing Platform executable with the `PowerAccent` category:
 
 ```powershell
-x64\Debug\tests\PowerAccent.UITests\net10.0-windows10.0.26100.0\PowerAccent.UITests.exe `
+x64\Debug\tests\PowerAccent.UITests\net11.0-windows10.0.26100.0\PowerAccent.UITests.exe `
   --filter "TestCategory=PowerAccent"
 ```
 

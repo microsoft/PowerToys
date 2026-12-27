@@ -45,6 +45,8 @@
                         AllowDisable="True"
                         HotkeySettings="{x:Bind Shortcut, Mode=TwoWay}" />
                     <ToggleSwitch
+                        ui:FrameworkElementExtensions.AncestorType="tkcontrols:SettingsCard"
+                        AutomationProperties.Name="{Binding (ui:FrameworkElementExtensions.Ancestor).Header, RelativeSource={RelativeSource Self}}"
                         IsOn="{x:Bind IsShown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         OffContent=""
                         OnContent="" />
@@ -160,6 +162,20 @@
                                 </DataTemplate>
                             </tkcontrols:SettingsExpander.ItemTemplate>
                         </tkcontrols:SettingsExpander>
+                        <InfoBar
+                            Margin="0,8,0,0"
+                            IsClosable="False"
+                            IsOpen="{x:Bind ViewModel.IsAIEnabled, Mode=OneWay}"
+                            IsTabStop="{x:Bind ViewModel.IsAIEnabled, Mode=OneWay}"
+                            Severity="Informational">
+                            <TextBlock TextWrapping="Wrap">
+                                <Run x:Uid="AdvancedPaste_AIComplianceNotice" />
+                                <Run Text=" " />
+                                <Hyperlink Click="AIComplianceLearnMore_Click">
+                                    <Run x:Uid="AdvancedPaste_AIComplianceLearnMore" />
+                                </Hyperlink>
+                            </TextBlock>
+                        </InfoBar>
                     </controls:SettingsGroup>
 
                     <!--  Activation and behavior  -->
@@ -354,6 +370,8 @@
                             IsExpanded="{Binding IsShown, Mode=OneWay}">
                             <tkcontrols:SettingsExpander.Content>
                                 <ToggleSwitch
+                                    ui:FrameworkElementExtensions.AncestorType="tkcontrols:SettingsCard"
+                                    AutomationProperties.Name="{Binding (ui:FrameworkElementExtensions.Ancestor).Header, RelativeSource={RelativeSource Self}}"
                                     IsOn="{Binding IsShown, Mode=TwoWay}"
                                     OffContent=""
                                     OnContent="" />
@@ -376,6 +394,23 @@
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
                                 <tkcontrols:SettingsCard
+                                    Name="PasteAsJpgFile"
+                                    x:Uid="PasteAsJpgFile"
+                                    DataContext="{Binding PasteAsJpgFile, Mode=TwoWay}"
+                                    IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
+                                    <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
+                                </tkcontrols:SettingsCard>
+                                <tkcontrols:SettingsCard
+                                    Name="PasteAsJpgQuality"
+                                    x:Uid="PasteAsJpgQuality"
+                                    IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
+                                    <Slider
+                                        MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                        Maximum="100"
+                                        Minimum="1"
+                                        Value="{x:Bind ViewModel.PasteAsJpgQuality, Mode=TwoWay}" />
+                                </tkcontrols:SettingsCard>
+                                <tkcontrols:SettingsCard
                                     Name="PasteAsHtmlFile"
                                     x:Uid="PasteAsHtmlFile"
                                     DataContext="{Binding PasteAsHtmlFile, Mode=TwoWay}"
@@ -394,6 +429,8 @@
                             IsExpanded="{Binding IsShown, Mode=OneWay}">
                             <tkcontrols:SettingsExpander.Content>
                                 <ToggleSwitch
+                                    ui:FrameworkElementExtensions.AncestorType="tkcontrols:SettingsCard"
+                                    AutomationProperties.Name="{Binding (ui:FrameworkElementExtensions.Ancestor).Header, RelativeSource={RelativeSource Self}}"
                                     IsOn="{Binding IsShown, Mode=TwoWay}"
                                     OffContent=""
                                     OnContent="" />
@@ -463,7 +500,7 @@
                                                 HotkeySettings="{x:Bind Path=Shortcut, Mode=TwoWay}" />
                                             <ToggleSwitch
                                                 x:Uid="Enable_CustomAction"
-                                                AutomationProperties.HelpText="{x:Bind Name, Mode=OneWay}"
+                                                AutomationProperties.Name="{x:Bind Name, Mode=OneWay}"
                                                 IsOn="{x:Bind IsShown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                 OffContent=""
                                                 OnContent="" />
@@ -520,6 +557,18 @@
                 <controls:PageLink x:Uid="LearnMore_AdvancedPaste" Link="https://aka.ms/PowerToysOverview_AdvancedPaste" />
             </controls:SettingsPageControl.PrimaryLinks>
         </controls:SettingsPageControl>
+        <ContentDialog
+            x:Name="AIComplianceDialog"
+            x:Uid="AdvancedPaste_AIComplianceDialog"
+            DefaultButton="Close">
+            <ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="16">
+                    <TextBlock x:Name="AIComplianceModelNotice" TextWrapping="Wrap" />
+                    <TextBlock x:Uid="AdvancedPaste_AIComplianceModelResponsibilities" TextWrapping="Wrap" />
+                    <TextBlock x:Uid="AdvancedPaste_AIComplianceRegionalResponsibilities" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </ContentDialog>
         <ContentDialog
             x:Name="CustomActionDialog"
             x:Uid="CustomActionDialog"
@@ -611,11 +660,11 @@
                         Margin="0,12,0,0"
                         Orientation="Vertical"
                         Spacing="8"
-                        Visibility="{x:Bind GetServiceLegalVisibility(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}">
+                        Visibility="{x:Bind GetServiceLegalVisibility(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}">
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind GetServiceLegalDescription(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}"
+                            Text="{x:Bind GetServiceLegalDescription(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}"
                             TextWrapping="Wrap" />
                         <StackPanel
                             Margin="0,0,0,0"
@@ -623,16 +672,16 @@
                             Spacing="8">
                             <HyperlinkButton
                                 Padding="0"
-                                Content="{x:Bind GetServiceTermsLabel(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}"
+                                Content="{x:Bind GetServiceTermsLabel(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}"
                                 FontSize="12"
-                                NavigateUri="{x:Bind GetServiceTermsUri(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}"
-                                Visibility="{x:Bind GetServiceTermsVisibility(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}" />
+                                NavigateUri="{x:Bind GetServiceTermsUri(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}"
+                                Visibility="{x:Bind GetServiceTermsVisibility(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}" />
                             <HyperlinkButton
                                 Padding="0"
-                                Content="{x:Bind GetServicePrivacyLabel(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}"
+                                Content="{x:Bind GetServicePrivacyLabel(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}"
                                 FontSize="12"
-                                NavigateUri="{x:Bind GetServicePrivacyUri(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}"
-                                Visibility="{x:Bind GetServicePrivacyVisibility(ViewModel.PasteAIProviderDraft?.ServiceType), Mode=OneWay}" />
+                                NavigateUri="{x:Bind GetServicePrivacyUri(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}"
+                                Visibility="{x:Bind GetServicePrivacyVisibility(ViewModel.PasteAIProviderDraft.ServiceType), Mode=OneWay}" />
                         </StackPanel>
                     </StackPanel>
                     <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />

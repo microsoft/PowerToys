@@ -308,8 +308,7 @@ inline std::vector<registry::ChangeSet> getAllOnByDefaultModulesChangeSets(const
              getGcodeThumbnailHandlerChangeSet(installationDir, PER_USER),
              getBgcodeThumbnailHandlerChangeSet(installationDir, PER_USER),
              getStlThumbnailHandlerChangeSet(installationDir, PER_USER),
-             getQoiThumbnailHandlerChangeSet(installationDir, PER_USER),
-             getRegistryPreviewChangeSet(installationDir, PER_USER) };
+             getQoiThumbnailHandlerChangeSet(installationDir, PER_USER) };
 }
 
 inline std::vector<registry::ChangeSet> getAllModulesChangeSets(const std::wstring installationDir)
