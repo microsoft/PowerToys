@@ -51,13 +51,46 @@ public static class PtFeaNative {
     public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
 
     [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT pt);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
 
     public static void NotifyAssocChanged() {
         SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static void RaiseWindowTop(IntPtr hwnd) {
+        // Momentary HWND_TOPMOST -> HWND_NOTOPMOST brings the window above sibling normal windows
+        // even when Windows ForegroundLockTimeout blocks SetForegroundWindow.
+        const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001, SWP_SHOWWINDOW = 0x0040;
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(hwnd);
+    }
+
+    public static bool IsPointOwnedByWindow(IntPtr expectedRootHwnd, int x, int y) {
+        var prev = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try {
+            var hit = WindowFromPoint(new POINT { X = x, Y = y });
+            if (hit == IntPtr.Zero) return false;
+            var root = GetAncestor(hit, 2); // GA_ROOT
+            return root == expectedRootHwnd || hit == expectedRootHwnd;
+        } finally {
+            if (prev != IntPtr.Zero) SetThreadDpiAwarenessContext(prev);
+        }
     }
 
     public static RECT GetPhysicalWindowRect(IntPtr hwnd) {
@@ -493,7 +526,7 @@ function Get-PtExplorerListItemBounds {
 
 function Save-PtExplorerRegionCapture {
     <# .SYNOPSIS
-    Bring an owned Explorer window foreground and capture a physical screen rectangle to PNG.
+    Raise an owned Explorer window above siblings, verify unoccluded hit-test at the region center, and capture PNG.
     #>
     [CmdletBinding()]
     param(
@@ -505,8 +538,17 @@ function Save-PtExplorerRegionCapture {
         [Parameter(Mandatory)][string]$Path
     )
     Initialize-PtFileExplorerAddonsNative
-    [PtFeaNative]::SetForegroundWindow([IntPtr]$Hwnd) | Out-Null
-    Start-Sleep -Milliseconds 250
+    [PtFeaNative]::RaiseWindowTop([IntPtr]$Hwnd)
+    Start-Sleep -Milliseconds 300
+    $cx = $X + [int]($Width / 2)
+    $cy = $Y + [int]($Height / 2)
+    if (-not [PtFeaNative]::IsPointOwnedByWindow([IntPtr]$Hwnd, $cx, $cy)) {
+        [PtFeaNative]::RaiseWindowTop([IntPtr]$Hwnd)
+        Start-Sleep -Milliseconds 350
+        if (-not [PtFeaNative]::IsPointOwnedByWindow([IntPtr]$Hwnd, $cx, $cy)) {
+            throw "Capture region center ($cx,$cy) is occluded by another window (expected root HWND $Hwnd)."
+        }
+    }
     [PtFeaNative]::CaptureRectPng($X, $Y, $Width, $Height, $Path)
     $Path
 }
