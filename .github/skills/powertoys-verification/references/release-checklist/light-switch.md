@@ -33,10 +33,11 @@
 - [ ] **Module enablement and service lifecycle** [ID: LS-ENABLE] [ADMIN: NO]
   Enable Light Switch through its Settings toggle: `PowerToys.LightSwitchService.exe` starts,
   `enabled.LightSwitch` persists as `true`, and page behavior controls become enabled. Disable Light Switch
-  through the same toggle: the service process exits cleanly, `enabled.LightSwitch` persists as `false`,
-  and behavior controls become disabled. Other modules' enabled flags remain unchanged.
+  through the same toggle: the service process stops (shipped `LightSwitchInterface::disable()` waits
+  1500 ms and terminates the worker because no cross-process stop event is signaled), `enabled.LightSwitch`
+  persists as `false`, and behavior controls become disabled. Other modules' enabled flags remain unchanged.
   - **LS-ENABLE.on**: Enabling through Settings starts one `PowerToys.LightSwitchService.exe` instance, persists `enabled.LightSwitch=true`, and enables page controls.
-  - **LS-ENABLE.off**: Disabling through Settings produces a clean worker exit (`Worker thread exiting cleanly.` in the service log with no new ModuleInterface forced-termination warning), leaves zero `PowerToys.LightSwitchService.exe` processes running, persists `enabled.LightSwitch=false`, and disables page controls.
+  - **LS-ENABLE.off**: Disabling through Settings stops `PowerToys.LightSwitchService.exe` (leaving zero instances running and `PowerToys.LightSwitch.Cli.exe status --json` returning `SERVICE_UNAVAILABLE`), persists `enabled.LightSwitch=false`, and disables page controls.
   - **LS-ENABLE.isolation**: Both enablement transitions leave unrelated modules' `enabled` values unchanged.
 
 - [ ] **Schedule mode switching and mode-specific UI** [ID: LS-MODES] [ADMIN: NO]
