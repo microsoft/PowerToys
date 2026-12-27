@@ -371,6 +371,7 @@ internal sealed partial class DockPageFlyoutController :
         {
             StartRequest(pending);
         }
+
         // Light dismissal can follow activation of the main palette. Restoring
         // focus to the dock then would dismiss the newly activated palette.
         else if (_isActive && _shouldRestoreFocus() && PInvoke.GetForegroundWindow() == new HWND(_ownerHwnd()))
