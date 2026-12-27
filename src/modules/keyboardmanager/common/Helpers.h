@@ -1,9 +1,15 @@
 #pragma once
-#include <vector>
-#include <winrt/Windows.System.h>
-#include <winrt/Windows.Foundation.h>
+#include "Shortcut.h"
+#include "RemapShortcut.h"
 
-namespace KeyboardManagerHelper
+class LayoutMap;
+
+namespace KeyboardManagerInput
+{
+    class InputInterface;
+}
+
+namespace Helpers
 {
     // Type to distinguish between keys
     enum class KeyType
@@ -15,67 +21,46 @@ namespace KeyboardManagerHelper
         Action
     };
 
-    // Type to store codes for different errors
-    enum class ErrorType
-    {
-        NoError,
-        SameKeyPreviouslyMapped,
-        MapToSameKey,
-        ConflictingModifierKey,
-        SameShortcutPreviouslyMapped,
-        MapToSameShortcut,
-        ConflictingModifierShortcut,
-        WinL,
-        CtrlAltDel,
-        RemapUnsuccessful,
-        SaveFailed,
-        MissingKey,
-        ShortcutStartWithModifier,
-        ShortcutCannotHaveRepeatedModifier,
-        ShortcutAtleast2Keys,
-        ShortcutOneActionKey,
-        ShortcutNotMoreThanOneActionKey,
-        ShortcutMaxShortcutSizeOneActionKey
-    };
-
-    // Enum type to store possible decision for input in the low level hook
-    enum class KeyboardHookDecision
-    {
-        ContinueExec,
-        Suppress,
-        SkipHook
-    };
-
-    // Function to split a wstring based on a delimiter and return a vector of split strings
-    std::vector<std::wstring> splitwstring(const std::wstring& input, wchar_t delimiter);
-
-    // Function to return the next sibling element for an element under a stack panel
-    winrt::Windows::Foundation::IInspectable getSiblingElement(winrt::Windows::Foundation::IInspectable const& element);
-
-    // Function to return if the key is an extended key which requires the use of the extended key flag
-    bool IsExtendedKey(DWORD key);
+    // Functions to encode that a key is originated from numpad
+    DWORD EncodeKeyNumpadOrigin(const DWORD key, const bool extended);
+    DWORD ClearKeyNumpadOrigin(const DWORD key);
+    bool IsNumpadOriginated(const DWORD key);
+    bool IsNumpadKeyThatIsAffectedByShift(const DWORD vkCode);
+    DWORD GetNumpadOriginEncodingBit();
 
     // Function to check if the key is a modifier key
     bool IsModifierKey(DWORD key);
 
+    // Function to get the combined key for modifier keys
+    DWORD GetCombinedKey(DWORD key);
+
     // Function to get the type of the key
     KeyType GetKeyType(DWORD key);
 
-    // Function to check if two keys are equal or cover the same set of keys. Return value depends on type of overlap
-    ErrorType DoKeysOverlap(DWORD first, DWORD second);
-
-    // Function to return the error message
-    winrt::hstring GetErrorMessage(ErrorType errorType);
-
-    // Function to return the list of key name in the order for the drop down based on the key codes
-    winrt::Windows::Foundation::Collections::IVector<winrt::Windows::Foundation::IInspectable> ToBoxValue(const std::vector<std::wstring>& list);
-
     // Function to set the value of a key event based on the arguments
-    void SetKeyEvent(LPINPUT keyEventArray, int index, DWORD inputType, WORD keyCode, DWORD flags, ULONG_PTR extraInfo);
+    void SetKeyEvent(std::vector<INPUT>& keyEventArray, DWORD inputType, WORD keyCode, DWORD flags, ULONG_PTR extraInfo);
 
-    // Function to return the window in focus
-    HWND GetFocusWindowHandle();
+    // Function to set the dummy key events used for remapping shortcuts, required to ensure releasing a modifier doesn't trigger another action (For example, Win->Start Menu or Alt->Menu bar)
+    void SetDummyKeyEvent(std::vector<INPUT>& keyEventArray, ULONG_PTR extraInfo);
+
+    // Function to send text input directly, with multiline support.
+    // Sends each line via KEYEVENTF_UNICODE and newlines via VK_RETURN
+    // as separate SendInput calls to avoid mixing event types.
+    void SendTextInput(const std::wstring& text, KeyboardManagerInput::InputInterface& ii);
+
+    // Function to return window handle for a full screen UWP app
+    HWND GetFullscreenUWPWindowHandle();
 
     // Function to return the executable name of the application in focus
     std::wstring GetCurrentApplication(bool keepPath);
+
+    // Function to set key events for modifier keys: When shortcutToCompare is passed (non-empty shortcut), then the key event is sent only if both shortcut's don't have the same modifier key. When keyToBeReleased is passed (non-NULL), then the key event is sent if either the shortcuts don't have the same modifier or if the shortcutToBeSent's modifier matches the keyToBeReleased
+    void SetModifierKeyEvents(const Shortcut& shortcutToBeSent, const Modifiers& modifiersKeys, std::vector<INPUT>& keyEventArray, bool isKeyDown, ULONG_PTR extraInfoFlag, const Shortcut& shortcutToCompare = Shortcut(), const DWORD& keyToBeReleased = NULL);
+
+
+    // Function to filter the key codes for artificial key codes
+    int32_t FilterArtificialKeys(const int32_t& key);
+
+    // Function to sort a vector of shortcuts based on its size
+    void SortShortcutVectorBasedOnSize(std::vector<Shortcut>& shortcutVector);
 }

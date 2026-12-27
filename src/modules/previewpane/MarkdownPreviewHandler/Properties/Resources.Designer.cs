@@ -8,7 +8,7 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
-namespace MarkdownPreviewHandler.Properties {
+namespace Microsoft.PowerToys.PreviewHandler.Markdown.Properties {
     using System;
     
     
@@ -39,7 +39,7 @@ namespace MarkdownPreviewHandler.Properties {
         internal static global::System.Resources.ResourceManager ResourceManager {
             get {
                 if (object.ReferenceEquals(resourceMan, null)) {
-                    global::System.Resources.ResourceManager temp = new global::System.Resources.ResourceManager("MarkdownPreviewHandler.Properties.Resources", typeof(Resources).Assembly);
+                    global::System.Resources.ResourceManager temp = new global::System.Resources.ResourceManager("Microsoft.PowerToys.PreviewHandler.Markdown.Properties.Resources", typeof(Resources).Assembly);
                     resourceMan = temp;
                 }
                 return resourceMan;
@@ -75,6 +75,24 @@ namespace MarkdownPreviewHandler.Properties {
         internal static string MarkdownNotPreviewedError {
             get {
                 return ResourceManager.GetString("MarkdownNotPreviewedError", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Some online images have been blocked. Only local and network images from the document's folder are shown..
+        /// </summary>
+        internal static string RemoteImagesBlockedInfoText {
+            get {
+                return ResourceManager.GetString("RemoteImagesBlockedInfoText", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string for an error when Gpo has the utility disabled.
+        /// </summary>
+        internal static string GpoDisabledErrorText {
+            get {
+                return ResourceManager.GetString("GpoDisabledErrorText", resourceCulture);
             }
         }
     }

@@ -1,41 +1,86 @@
-using Microsoft.PowerToys.Settings.UI.Lib;
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
 
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.IO.Abstractions;
 using System.Linq;
-using System.Threading.Tasks;
-using System.Windows;
-using WindowsInput;
-using WindowsInput.Native;
-using Wox.Infrastructure.Hotkey;
-using Wox.Infrastructure.Logger;
-using Wox.Infrastructure.Storage;
-using Wox.Plugin.SharedCommands;
-using Wox.Plugin;
-using Application = System.Windows.Application;
-using Control = System.Windows.Controls.Control;
-using Keys = System.Windows.Forms.Keys;
-using System.Windows.Input;
 using System.Reflection;
+using System.Text;
+using System.Windows.Input;
+
+using ManagedCommon;
+using Microsoft.Plugin.Shell.Properties;
+using Microsoft.PowerToys.Settings.UI.Library;
+using Wox.Infrastructure.Storage;
+using Wox.Plugin;
+using Wox.Plugin.Common;
+using Wox.Plugin.Logger;
+
+using Control = System.Windows.Controls.Control;
 
 namespace Microsoft.Plugin.Shell
 {
-    public class Main : IPlugin, ISettingProvider, IPluginI18n, IContextMenu, ISavable
+    public class Main : IPlugin, IPluginI18n, ISettingProvider, IContextMenu, ISavable
     {
-        private const string Image = "Images/shell.png";
-        private PluginInitContext _context;
-        private bool _winRStroked;
-        private readonly KeyboardSimulator _keyboardSimulator = new KeyboardSimulator(new InputSimulator());
+        private static readonly IFileSystem FileSystem = new FileSystem();
+        private static readonly IPath Path = FileSystem.Path;
+        private static readonly IFile File = FileSystem.File;
+        private static readonly IDirectory Directory = FileSystem.Directory;
 
-        private readonly Settings _settings;
-        private readonly PluginJsonStorage<Settings> _storage;
+        private readonly ShellPluginSettings _settings;
+        private readonly PluginJsonStorage<ShellPluginSettings> _storage;
+
+        private static readonly CompositeFormat WoxPluginCmdCmdHasBeenExecutedTimes = System.Text.CompositeFormat.Parse(Properties.Resources.wox_plugin_cmd_cmd_has_been_executed_times);
+
+        private string IconPath { get; set; }
+
+        public string Name => Properties.Resources.wox_plugin_cmd_plugin_name;
+
+        public string Description => Properties.Resources.wox_plugin_cmd_plugin_description;
+
+        public static string PluginID => "D409510CD0D2481F853690A07E6DC426";
+
+        public IEnumerable<PluginAdditionalOption> AdditionalOptions => new List<PluginAdditionalOption>()
+        {
+            new PluginAdditionalOption()
+            {
+                Key = "ShellCommandExecution",
+                DisplayLabel = Resources.wox_shell_command_execution,
+                DisplayDescription = Resources.wox_shell_command_execution_description,
+                PluginOptionType = PluginAdditionalOption.AdditionalOptionType.Combobox,
+                ComboBoxItems = new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>(Resources.find_executable_file_and_run_it, "2"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_command_prompt, "0"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_powershell, "1"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_powershell_seven, "6"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_windows_terminal_cmd, "5"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_windows_terminal_powershell, "3"),
+                    new KeyValuePair<string, string>(Resources.run_command_in_windows_terminal_powershell_seven, "4"),
+                },
+                ComboBoxValue = (int)_settings.Shell,
+            },
+
+            new PluginAdditionalOption()
+            {
+                Key = "LeaveShellOpen",
+                DisplayLabel = Resources.wox_leave_shell_open,
+                Value = _settings.LeaveShellOpen,
+            },
+        };
+
+        private PluginInitContext _context;
+        private static readonly char[] Separator = new[] { ' ' };
 
         public Main()
         {
-            _storage = new PluginJsonStorage<Settings>();
+            _storage = new PluginJsonStorage<ShellPluginSettings>();
             _settings = _storage.Load();
         }
 
@@ -44,14 +89,15 @@ namespace Microsoft.Plugin.Shell
             _storage.Save();
         }
 
-
         public List<Result> Query(Query query)
         {
+            ArgumentNullException.ThrowIfNull(query);
+
             List<Result> results = new List<Result>();
             string cmd = query.Search;
             if (string.IsNullOrEmpty(cmd))
             {
-                return ResultsFromlHistory();
+                return ResultsFromHistory();
             }
             else
             {
@@ -62,71 +108,43 @@ namespace Microsoft.Plugin.Shell
 
                 try
                 {
-                    string basedir = null;
-                    string dir = null;
-                    string excmd = Environment.ExpandEnvironmentVariables(cmd);
-                    if (Directory.Exists(excmd) && (cmd.EndsWith("/") || cmd.EndsWith(@"\")))
-                    {
-                        basedir = excmd;
-                        dir = cmd;
-                    }
-                    else if (Directory.Exists(Path.GetDirectoryName(excmd) ?? string.Empty))
-                    {
-                        basedir = Path.GetDirectoryName(excmd);
-                        var dirn = Path.GetDirectoryName(cmd);
-                        dir = (dirn.EndsWith("/") || dirn.EndsWith(@"\")) ? dirn : cmd.Substring(0, dirn.Length + 1);
-                    }
-
-                    if (basedir != null)
-                    {
-                        var autocomplete = Directory.GetFileSystemEntries(basedir).
-                            Select(o => dir + Path.GetFileName(o)).
-                            Where(o => o.StartsWith(cmd, StringComparison.OrdinalIgnoreCase) &&
-                                       !results.Any(p => o.Equals(p.Title, StringComparison.OrdinalIgnoreCase)) &&
-                                       !results.Any(p => o.Equals(p.Title, StringComparison.OrdinalIgnoreCase))).ToList();
-                        autocomplete.Sort();
-                        results.AddRange(autocomplete.ConvertAll(m => new Result
-                        {
-                            Title = m,
-                            IcoPath = Image,
-                            Action = c =>
-                            {
-                                Execute(Process.Start, PrepareProcessStartInfo(m));
-                                return true;
-                            }
-                        }));
-                    }
+                    IEnumerable<Result> folderPluginResults = Folder.Main.GetFolderPluginResults(query);
+                    results.AddRange(folderPluginResults);
                 }
                 catch (Exception e)
                 {
-                    Log.Exception($"|Microsoft.Plugin.Shell.Main.Query|Exception when query for <{query}>", e);
+                    Log.Exception($"Exception when query for <{query}>", e, GetType());
                 }
+
                 return results;
             }
         }
 
         private List<Result> GetHistoryCmds(string cmd, Result result)
         {
-            IEnumerable<Result> history = _settings.Count.Where(o => o.Key.Contains(cmd))
+            IEnumerable<Result> history = _settings.Count.Where(o => o.Key.Contains(cmd, StringComparison.CurrentCultureIgnoreCase))
                 .OrderByDescending(o => o.Value)
                 .Select(m =>
                 {
                     if (m.Key == cmd)
                     {
-                        result.SubTitle = "Shell: " + string.Format(_context.API.GetTranslation("wox_plugin_cmd_cmd_has_been_executed_times"), m.Value);
+                        // Using CurrentCulture since this is user facing
+                        result.SubTitle = Properties.Resources.wox_plugin_cmd_plugin_name + ": " + string.Format(CultureInfo.CurrentCulture, WoxPluginCmdCmdHasBeenExecutedTimes, m.Value);
                         return null;
                     }
 
                     var ret = new Result
                     {
                         Title = m.Key,
-                        SubTitle = "Shell: " + string.Format(_context.API.GetTranslation("wox_plugin_cmd_cmd_has_been_executed_times"), m.Value),
-                        IcoPath = Image,
+
+                        // Using CurrentCulture since this is user facing
+                        SubTitle = Properties.Resources.wox_plugin_cmd_plugin_name + ": " + string.Format(CultureInfo.CurrentCulture, WoxPluginCmdCmdHasBeenExecutedTimes, m.Value),
+                        IcoPath = IconPath,
                         Action = c =>
                         {
                             Execute(Process.Start, PrepareProcessStartInfo(m.Key));
                             return true;
-                        }
+                        },
                     };
                     return ret;
                 }).Where(o => o != null).Take(4);
@@ -139,89 +157,206 @@ namespace Microsoft.Plugin.Shell
             {
                 Title = cmd,
                 Score = 5000,
-                SubTitle = "Shell: " + _context.API.GetTranslation("wox_plugin_cmd_execute_through_shell"),
-                IcoPath = Image,
+                SubTitle = Properties.Resources.wox_plugin_cmd_plugin_name + ": " + Properties.Resources.wox_plugin_cmd_execute_through_shell,
+                IcoPath = IconPath,
                 Action = c =>
                 {
                     Execute(Process.Start, PrepareProcessStartInfo(cmd));
                     return true;
-                }
+                },
             };
 
             return result;
         }
 
-        private List<Result> ResultsFromlHistory()
+        private List<Result> ResultsFromHistory()
         {
             IEnumerable<Result> history = _settings.Count.OrderByDescending(o => o.Value)
                 .Select(m => new Result
                 {
                     Title = m.Key,
-                    SubTitle = "Shell: " + string.Format(_context.API.GetTranslation("wox_plugin_cmd_cmd_has_been_executed_times"), m.Value),
-                    IcoPath = Image,
+
+                    // Using CurrentCulture since this is user facing
+                    SubTitle = Properties.Resources.wox_plugin_cmd_plugin_name + ": " + string.Format(CultureInfo.CurrentCulture, WoxPluginCmdCmdHasBeenExecutedTimes, m.Value),
+                    IcoPath = IconPath,
                     Action = c =>
                     {
                         Execute(Process.Start, PrepareProcessStartInfo(m.Key));
                         return true;
-                    }
+                    },
                 }).Take(5);
             return history.ToList();
         }
 
-        private ProcessStartInfo PrepareProcessStartInfo(string command, bool runAsAdministrator = false)
+        /// <summary>
+        /// Escapes embedded double-quotes in a string for cmd.exe.
+        /// cmd.exe uses doubled double-quotes ("") for escaping inside a double-quoted string.
+        /// </summary>
+        private static string EscapeCmdArgument(string arg)
         {
-            command = command.Trim();
-            command = Environment.ExpandEnvironmentVariables(command);
+            return string.IsNullOrEmpty(arg) ? string.Empty : arg.Replace("\"", "\"\"");
+        }
+
+        /// <summary>
+        /// Escapes embedded double-quotes in a string for PowerShell.
+        /// PowerShell honors backslash-escaping (\") when receiving a command string via the -Command/-C parameter.
+        /// </summary>
+        private static string EscapePowerShellArgument(string arg)
+        {
+            return string.IsNullOrEmpty(arg) ? string.Empty : arg.Replace("\"", "\\\"");
+        }
+
+        private ProcessStartInfo PrepareProcessStartInfo(string command, RunAsType runAs = RunAsType.None)
+        {
+            string trimmedCommand = command.Trim();
+            command = Environment.ExpandEnvironmentVariables(trimmedCommand);
+
             var workingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var runAsAdministratorArg = !runAsAdministrator && !_settings.RunAsAdministrator ? "" : "runas";
+
+            // Set runAsArg
+            string runAsVerbArg = string.Empty;
+            if (runAs == RunAsType.OtherUser)
+            {
+                runAsVerbArg = "runAsUser";
+            }
+            else if (runAs == RunAsType.Administrator || _settings.RunAsAdministrator)
+            {
+                runAsVerbArg = "runAs";
+            }
 
             ProcessStartInfo info;
-            if (_settings.Shell == Shell.Cmd)
+            if (_settings.Shell == ExecutionShell.Cmd)
             {
-                var arguments = _settings.LeaveShellOpen ? $"/k \"{command}\"" : $"/c \"{command}\" & pause";
+                var arguments = _settings.LeaveShellOpen ? $"/k {command}" : $"/c {command} & pause";
 
-                info = ShellCommand.SetProcessStartInfo("cmd.exe", workingDirectory, arguments, runAsAdministratorArg);
+                info = ShellCommand.SetProcessStartInfo("cmd.exe", workingDirectory, arguments, runAsVerbArg);
             }
-            else if (_settings.Shell == Shell.Powershell)
+            else if (_settings.Shell == ExecutionShell.Powershell)
+            {
+                string escapedPS = EscapePowerShellArgument(command);
+                string arguments;
+                if (_settings.LeaveShellOpen)
+                {
+                    arguments = $"-NoExit -C \"{escapedPS}\"";
+                }
+                else
+                {
+                    arguments = $"-C \"{escapedPS} ; Read-Host -Prompt \\\"{Resources.run_plugin_cmd_wait_message}\\\"\"";
+                }
+
+                info = ShellCommand.SetProcessStartInfo("powershell.exe", workingDirectory, arguments, runAsVerbArg);
+            }
+            else if (_settings.Shell == ExecutionShell.PowerShellSeven)
+            {
+                string escapedPS = EscapePowerShellArgument(command);
+                string arguments;
+                if (_settings.LeaveShellOpen)
+                {
+                    arguments = $"-NoExit -C \"{escapedPS}\"";
+                }
+                else
+                {
+                    arguments = $"-C \"{escapedPS} ; Read-Host -Prompt \\\"{Resources.run_plugin_cmd_wait_message}\\\"\"";
+                }
+
+                info = ShellCommand.SetProcessStartInfo("pwsh.exe", workingDirectory, arguments, runAsVerbArg);
+            }
+            else if (_settings.Shell == ExecutionShell.WindowsTerminalCmd)
             {
                 string arguments;
                 if (_settings.LeaveShellOpen)
                 {
-                    arguments = $"-NoExit \"{command}\"";
+                    arguments = $"cmd.exe /k {command}";
                 }
                 else
                 {
-                    arguments = $"\"{command} ; Read-Host -Prompt \\\"Press Enter to continue\\\"\"";
+                    arguments = $"cmd.exe /c {command} & pause";
                 }
 
-                info = ShellCommand.SetProcessStartInfo("powershell.exe", workingDirectory, arguments, runAsAdministratorArg);
+                info = ShellCommand.SetProcessStartInfo("wt.exe", workingDirectory, arguments, runAsVerbArg);
             }
-            else if (_settings.Shell == Shell.RunCommand)
+            else if (_settings.Shell == ExecutionShell.WindowsTerminalPowerShell)
             {
-                //Open explorer if the path is a file or directory
-                if(Directory.Exists(command) || File.Exists(command))
+                string escapedPS = EscapePowerShellArgument(command);
+                string arguments;
+                if (_settings.LeaveShellOpen)
                 {
-                    info = ShellCommand.SetProcessStartInfo("explorer.exe", arguments: command, verb: runAsAdministratorArg);
+                    arguments = $"powershell -NoExit -C \"{escapedPS}\"";
                 }
                 else
                 {
-                    var parts = command.Split(new[] { ' ' }, 2);
+                    arguments = $"powershell -C \"{escapedPS}\"";
+                }
+
+                info = ShellCommand.SetProcessStartInfo("wt.exe", workingDirectory, arguments, runAsVerbArg);
+            }
+            else if (_settings.Shell == ExecutionShell.WindowsTerminalPowerShellSeven)
+            {
+                string escapedPS = EscapePowerShellArgument(command);
+                string arguments;
+                if (_settings.LeaveShellOpen)
+                {
+                    arguments = $"pwsh.exe -NoExit -C \"{escapedPS}\"";
+                }
+                else
+                {
+                    arguments = $"pwsh.exe -C \"{escapedPS}\"";
+                }
+
+                info = ShellCommand.SetProcessStartInfo("wt.exe", workingDirectory, arguments, runAsVerbArg);
+            }
+            else if (_settings.Shell == ExecutionShell.RunCommand)
+            {
+                // Open explorer if the path is a file or directory
+                if (Directory.Exists(command) || File.Exists(command))
+                {
+                    info = ShellCommand.SetProcessStartInfo("explorer.exe", arguments: command, verb: runAsVerbArg);
+                }
+                else
+                {
+                    var parts = command.Split(Separator, 2);
                     if (parts.Length == 2)
                     {
                         var filename = parts[0];
                         if (ExistInPath(filename))
                         {
                             var arguments = parts[1];
-                            info = ShellCommand.SetProcessStartInfo(filename, workingDirectory, arguments, runAsAdministratorArg);
+                            if (_settings.LeaveShellOpen)
+                            {
+                                // Wrap the command in a cmd.exe process
+                                info = ShellCommand.SetProcessStartInfo("cmd.exe", workingDirectory, $"/k {filename} {arguments}", runAsVerbArg);
+                            }
+                            else
+                            {
+                                info = ShellCommand.SetProcessStartInfo(filename, workingDirectory, arguments, runAsVerbArg);
+                            }
                         }
                         else
                         {
-                            info = ShellCommand.SetProcessStartInfo(command, verb: runAsAdministratorArg);
+                            string escapedCmd = EscapeCmdArgument(command);
+                            if (_settings.LeaveShellOpen)
+                            {
+                                // Wrap the command in a cmd.exe process
+                                info = ShellCommand.SetProcessStartInfo("cmd.exe", workingDirectory, $"/k {escapedCmd}", runAsVerbArg);
+                            }
+                            else
+                            {
+                                info = ShellCommand.SetProcessStartInfo(command, verb: runAsVerbArg);
+                            }
                         }
                     }
                     else
                     {
-                        info = ShellCommand.SetProcessStartInfo(command, verb: runAsAdministratorArg);
+                        string escapedCmd = EscapeCmdArgument(command);
+                        if (_settings.LeaveShellOpen)
+                        {
+                            // Wrap the command in a cmd.exe process
+                            info = ShellCommand.SetProcessStartInfo("cmd.exe", workingDirectory, $"/k {escapedCmd}", runAsVerbArg);
+                        }
+                        else
+                        {
+                            info = ShellCommand.SetProcessStartInfo(command, verb: runAsVerbArg);
+                        }
                     }
                 }
             }
@@ -232,32 +367,39 @@ namespace Microsoft.Plugin.Shell
 
             info.UseShellExecute = true;
 
-            _settings.AddCmdHistory(command);
+            _settings.AddCmdHistory(trimmedCommand);
 
             return info;
         }
 
-        private void Execute(Func<ProcessStartInfo, Process> startProcess,ProcessStartInfo info)
+        private enum RunAsType
+        {
+            None,
+            Administrator,
+            OtherUser,
+        }
+
+        private void Execute(Func<ProcessStartInfo, Process> startProcess, ProcessStartInfo info)
         {
             try
             {
-                startProcess(info);                
+                startProcess(info);
             }
             catch (FileNotFoundException e)
             {
-                var name = "Plugin: Shell";
-                var message = $"Command not found: {e.Message}";
+                var name = "Plugin: " + Properties.Resources.wox_plugin_cmd_plugin_name;
+                var message = $"{Properties.Resources.wox_plugin_cmd_command_not_found}: {e.Message}";
                 _context.API.ShowMsg(name, message);
             }
-            catch(Win32Exception e)
+            catch (Win32Exception e)
             {
-                var name = "Plugin: Shell";
-                var message = $"Error running the command: {e.Message}";
+                var name = "Plugin: " + Properties.Resources.wox_plugin_cmd_plugin_name;
+                var message = $"{Properties.Resources.wox_plugin_cmd_command_failed}: {e.Message}";
                 _context.API.ShowMsg(name, message);
             }
         }
 
-        private bool ExistInPath(string filename)
+        private static bool ExistInPath(string filename)
         {
             if (File.Exists(filename))
             {
@@ -277,6 +419,7 @@ namespace Microsoft.Plugin.Shell
                             return true;
                         }
                     }
+
                     return false;
                 }
                 else
@@ -289,80 +432,97 @@ namespace Microsoft.Plugin.Shell
         public void Init(PluginInitContext context)
         {
             this._context = context;
-            context.API.GlobalKeyboardEvent += API_GlobalKeyboardEvent;
+            _context.API.ThemeChanged += OnThemeChanged;
+            UpdateIconPath(_context.API.GetCurrentTheme());
         }
 
-        bool API_GlobalKeyboardEvent(int keyevent, int vkcode, SpecialKeyState state)
+        // Todo : Update with theme based IconPath
+        private void UpdateIconPath(Theme theme)
         {
-            // not overriding Win+R 
-            // crutkas we need to earn the right for Win+R override
-            /*
-            if (_settings.ReplaceWinR)
+            if (theme == Theme.Light || theme == Theme.HighContrastWhite)
             {
-                if (keyevent == (int)KeyEvent.WM_KEYDOWN && vkcode == (int)Keys.R && state.WinPressed)
-                {
-                    _winRStroked = true;
-                    OnWinRPressed();
-                    return false;
-                }
-                if (keyevent == (int)KeyEvent.WM_KEYUP && _winRStroked && vkcode == (int)Keys.LWin)
-                {
-                    _winRStroked = false;
-                    _keyboardSimulator.ModifiedKeyStroke(VirtualKeyCode.LWIN, VirtualKeyCode.BACK);
-                    return false;
-                }
+                IconPath = "Images/shell.light.png";
             }
-            */
-            return true;
+            else
+            {
+                IconPath = "Images/shell.dark.png";
+            }
         }
 
-        private void OnWinRPressed()
+        private void OnThemeChanged(Theme currentTheme, Theme newTheme)
         {
-            _context.API.ChangeQuery($"{_context.CurrentPluginMetadata.ActionKeywords[0]}{Wox.Plugin.Query.TermSeparator}");
-            Application.Current.MainWindow.Visibility = Visibility.Visible;
+            UpdateIconPath(newTheme);
         }
 
         public Control CreateSettingPanel()
         {
-            return new CMDSetting(_settings);
+            throw new NotImplementedException();
         }
 
         public string GetTranslatedPluginTitle()
         {
-            return _context.API.GetTranslation("wox_plugin_cmd_plugin_name");
+            return Properties.Resources.wox_plugin_cmd_plugin_name;
         }
 
         public string GetTranslatedPluginDescription()
         {
-            return _context.API.GetTranslation("wox_plugin_cmd_plugin_description");
+            return Properties.Resources.wox_plugin_cmd_plugin_description;
         }
 
         public List<ContextMenuResult> LoadContextMenus(Result selectedResult)
         {
-            var resultlist = new List<ContextMenuResult>
+            var resultList = new List<ContextMenuResult>
             {
                 new ContextMenuResult
                 {
                     PluginName = Assembly.GetExecutingAssembly().GetName().Name,
-                    Title = _context.API.GetTranslation("wox_plugin_cmd_run_as_administrator"),
-                    Glyph = "\xE7EF",
-                    FontFamily = "Segoe MDL2 Assets",
+                    Title = Properties.Resources.wox_plugin_cmd_run_as_administrator,
+                    Glyph = "\uE7EF",
+                    FontFamily = "Segoe Fluent Icons,Segoe MDL2 Assets",
                     AcceleratorKey = Key.Enter,
-                    AcceleratorModifiers = (ModifierKeys.Control | ModifierKeys.Shift),
+                    AcceleratorModifiers = ModifierKeys.Control | ModifierKeys.Shift,
                     Action = c =>
                     {
-                        Execute(Process.Start, PrepareProcessStartInfo(selectedResult.Title, true));
+                        Execute(Process.Start, PrepareProcessStartInfo(selectedResult.Title, RunAsType.Administrator));
                         return true;
-                    }
-                }
+                    },
+                },
+                new ContextMenuResult
+                {
+                    PluginName = Assembly.GetExecutingAssembly().GetName().Name,
+                    Title = Properties.Resources.wox_plugin_cmd_run_as_user,
+                    Glyph = "\uE7EE",
+                    FontFamily = "Segoe Fluent Icons,Segoe MDL2 Assets",
+                    AcceleratorKey = Key.U,
+                    AcceleratorModifiers = ModifierKeys.Control | ModifierKeys.Shift,
+                    Action = _ =>
+                    {
+                        Execute(Process.Start, PrepareProcessStartInfo(selectedResult.Title, RunAsType.OtherUser));
+                        return true;
+                    },
+                },
             };
 
-            return resultlist;
+            return resultList;
         }
 
-        public void UpdateSettings(PowerLauncherSettings settings)
+        public void UpdateSettings(PowerLauncherPluginSettings settings)
         {
-            //_settings.ReplaceWinR = settings.properties.override_win_r_key;
+            var leaveShellOpen = false;
+            var shellOption = 2;
+
+            if (settings != null && settings.AdditionalOptions != null)
+            {
+                var optionLeaveShellOpen = settings.AdditionalOptions.FirstOrDefault(x => x.Key == "LeaveShellOpen");
+                leaveShellOpen = optionLeaveShellOpen?.Value ?? leaveShellOpen;
+                _settings.LeaveShellOpen = leaveShellOpen;
+
+                var optionShell = settings.AdditionalOptions.FirstOrDefault(x => x.Key == "ShellCommandExecution");
+                shellOption = optionShell?.ComboBoxValue ?? shellOption;
+                _settings.Shell = (ExecutionShell)shellOption;
+            }
+
+            Save();
         }
     }
 }

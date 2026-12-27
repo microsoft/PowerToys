@@ -1,24 +1,25 @@
 #pragma once
 
-#include "json.h"
+#include <common/utils/json.h>
+#include <common/utils/gpo.h>
+#include <utility>
 
 class CSettings
 {
 public:
-    static const int MAX_INPUT_STRING_LEN = 1024;
-
     CSettings();
+    CSettings(const std::wstring& generalJsonPath, const std::wstring& moduleFolderPath);
 
     inline bool GetEnabled()
     {
+        auto gpoSetting = powertoys_gpo::getConfiguredPowerRenameEnabledValue();
+        if (gpoSetting == powertoys_gpo::gpo_rule_configured_enabled)
+            return true;
+        if (gpoSetting == powertoys_gpo::gpo_rule_configured_disabled)
+            return false;
         Reload();
+        RefreshEnabledState();
         return settings.enabled;
-    }
-
-    inline void SetEnabled(bool enabled)
-    {
-        settings.enabled = enabled;
-        Save();
     }
 
     inline bool GetShowIconOnMenu() const
@@ -51,6 +52,16 @@ public:
         settings.persistState = persistState;
     }
 
+    inline bool GetUseBoostLib() const
+    {
+        return settings.useBoostLib;
+    }
+
+    inline void SetUseBoostLib(bool useBoostLib)
+    {
+        settings.useBoostLib = useBoostLib;
+    }
+
     inline bool GetMRUEnabled() const
     {
         return settings.MRUEnabled;
@@ -73,35 +84,18 @@ public:
 
     inline unsigned int GetFlags() const
     {
+        if (!flagsLoaded)
+        {
+            ReadFlags();
+        }
         return settings.flags;
     }
 
     inline void SetFlags(unsigned int flags)
     {
         settings.flags = flags;
+        flagsLoaded = true;
         WriteFlags();
-    }
-
-    inline const std::wstring& GetSearchText() const
-    {
-        return settings.searchText;
-    }
-
-    inline void SetSearchText(const std::wstring& text)
-    {
-        settings.searchText = text;
-        Save();
-    }
-
-    inline const std::wstring& GetReplaceText() const
-    {
-        return settings.replaceText;
-    }
-
-    inline void SetReplaceText(const std::wstring& text)
-    {
-        settings.replaceText = text;
-        Save();
     }
 
     void Save();
@@ -114,27 +108,96 @@ private:
         bool showIconOnMenu{ true };
         bool extendedContextMenuOnly{ false }; // Disabled by default.
         bool persistState{ true };
+        bool useBoostLib{ false }; // Disabled by default.
         bool MRUEnabled{ true };
         unsigned int maxMRUSize{ 10 };
-        unsigned int flags{ 0 };
-        std::wstring searchText{};
-        std::wstring replaceText{};
+        mutable unsigned int flags{ 0 };
     };
 
     void Reload();
+    void RefreshEnabledState();
     void MigrateFromRegistry();
     void ParseJson();
 
-    void ReadFlags();
+    void ReadFlags() const;
     void WriteFlags();
 
     Settings settings;
-    std::wstring jsonFilePath;
+    mutable bool flagsLoaded{ false };
+    std::wstring generalJsonFilePath;
+    std::wstring moduleJsonFilePath;
     std::wstring UIFlagsFilePath;
-    FILETIME lastLoadedTime;
+    FILETIME lastLoadedTime{};
+    FILETIME lastLoadedGeneralSettingsTime{};
 };
 
 CSettings& CSettingsInstance();
 
-HRESULT CRenameMRUSearch_CreateInstance(_Outptr_ IUnknown** ppUnk);
-HRESULT CRenameMRUReplace_CreateInstance(_Outptr_ IUnknown** ppUnk);
+struct WindowRect
+{
+    int x{};
+    int y{};
+    int width{};
+    int height{};
+};
+
+WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept;
+std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept;
+
+class LastRunSettings
+{
+public:
+    // Stored in 96-DPI device-independent pixels (DIPs).
+    static constexpr inline int DEFAULT_WINDOW_WIDTH = 1400;
+    static constexpr inline int DEFAULT_WINDOW_HEIGHT = 800;
+
+    LastRunSettings();
+    explicit LastRunSettings(const std::wstring& settingsFilePath);
+
+    inline std::tuple<int, int> GetLastWindowSize() const
+    {
+        return std::make_tuple(lastWindowWidth, lastWindowHeight);
+    }
+
+    inline void UpdateLastWindowSize(const int width, const int height)
+    {
+        lastWindowWidth = std::max(width, DEFAULT_WINDOW_WIDTH);
+        lastWindowHeight = std::max(height, DEFAULT_WINDOW_HEIGHT);
+        Save();
+    }
+
+    inline const std::wstring& GetSearchText() const
+    {
+        return searchText;
+    }
+
+    inline void SetSearchText(const std::wstring& text)
+    {
+        searchText = text;
+        Save();
+    }
+
+    inline const std::wstring& GetReplaceText() const
+    {
+        return replaceText;
+    }
+
+    inline void SetReplaceText(const std::wstring& text)
+    {
+        replaceText = text;
+        Save();
+    }
+
+    void Load();
+    void Save();
+
+private:
+    std::wstring lastRunSettingsFilePath{};
+    int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
+    int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
+
+    std::wstring searchText{};
+    std::wstring replaceText{};
+};
+
+LastRunSettings& LastRunSettingsInstance();

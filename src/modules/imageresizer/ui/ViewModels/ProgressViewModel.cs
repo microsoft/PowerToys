@@ -1,30 +1,59 @@
-﻿// Copyright (c) Brice Lambson
+#pragma warning disable IDE0073, SA1636
+// Copyright (c) Brice Lambson
 // The Brice Lambson licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.  Code forked from Brice Lambson's https://github.com/bricelam/ImageResizer/
-
+#pragma warning restore IDE0073, SA1636
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Input;
-using GalaSoft.MvvmLight;
-using GalaSoft.MvvmLight.Command;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ImageResizer.Helpers;
 using ImageResizer.Models;
 using ImageResizer.Views;
+using Microsoft.UI.Dispatching;
 
 namespace ImageResizer.ViewModels
 {
-    public class ProgressViewModel : ViewModelBase
+    public partial class ProgressViewModel : ObservableObject, IDisposable
     {
         private readonly MainViewModel _mainViewModel;
         private readonly ResizeBatch _batch;
         private readonly IMainView _mainView;
-        private readonly Stopwatch _stopwatch = new Stopwatch();
-        private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+        private readonly Stopwatch _stopwatch = new();
+        private readonly CancellationTokenSource _cancellationTokenSource = new();
+        private readonly DispatcherQueue _dispatcherQueue;
 
-        private double _progress;
-        private TimeSpan _timeRemaining;
+        private bool _disposedValue;
+
+        [ObservableProperty]
+        public partial double Progress { get; set; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(TimeRemainingDisplay))]
+        public partial TimeSpan TimeRemaining { get; set; }
+
+        private static CompositeFormat _progressTimeRemainingFormat;
+
+        private static CompositeFormat ProgressTimeRemainingFormat =>
+            _progressTimeRemainingFormat ??= CompositeFormat.Parse(ResourceLoaderInstance.GetString("Progress_TimeRemaining"));
+
+        public string TimeRemainingDisplay
+        {
+            get
+            {
+                if (TimeRemaining == TimeSpan.MaxValue || TimeRemaining.TotalSeconds < 1)
+                {
+                    return string.Empty;
+                }
+
+                return string.Format(CultureInfo.CurrentCulture, ProgressTimeRemainingFormat, TimeRemaining);
+            }
+        }
 
         public ProgressViewModel(
             ResizeBatch batch,
@@ -34,59 +63,72 @@ namespace ImageResizer.ViewModels
             _batch = batch;
             _mainViewModel = mainViewModel;
             _mainView = mainView;
-
-            StartCommand = new RelayCommand(Start);
-            StopCommand = new RelayCommand(Stop);
+            _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         }
 
-        public double Progress
+        [RelayCommand]
+        public async Task StartAsync()
         {
-            get => _progress;
-            set => Set(nameof(Progress), ref _progress, value);
-        }
+            try
+            {
+                _stopwatch.Restart();
+                var errors = await _batch.ProcessAsync(
+                    (completed, total) =>
+                    {
+                        var progress = completed / total;
+                        var timeRemaining = _stopwatch.Elapsed.Multiply((total - completed) / completed);
 
-        public TimeSpan TimeRemaining
-        {
-            get => _timeRemaining;
-            set => Set(nameof(TimeRemaining), ref _timeRemaining, value);
-        }
-
-        public ICommand StartCommand { get; }
-
-        public ICommand StopCommand { get; }
-
-        public void Start()
-            => Task.Factory.StartNew(
-                () =>
-                {
-                    _stopwatch.Restart();
-                    var errors = _batch.Process(
-                        _cancellationTokenSource.Token,
-                        (completed, total) =>
+                        // Progress callback runs on thread-pool threads (from Parallel.ForEachAsync),
+                        // so we must dispatch UI property updates to the UI thread.
+                        _dispatcherQueue.TryEnqueue(() =>
                         {
-                            var progress = completed / total;
                             Progress = progress;
-                            _mainViewModel.Progress = progress;
-
-                            TimeRemaining = _stopwatch.Elapsed.Multiply((total - completed) / completed);
+                            TimeRemaining = timeRemaining;
                         });
+                    },
+                    _cancellationTokenSource.Token);
 
-                    if (errors.Any())
-                    {
-                        _mainViewModel.Progress = 0;
-                        _mainViewModel.CurrentPage = new ResultsViewModel(_mainView, errors);
-                    }
-                    else
-                    {
-                        _mainView.Close();
-                    }
-                },
-                _cancellationTokenSource.Token);
+                // After await we are back on the UI thread (SynchronizationContext),
+                // so we can update UI directly without DispatcherQueue.
+                if (errors.Any())
+                {
+                    _mainViewModel.CurrentPage = new ResultsViewModel(_mainView, errors);
+                }
+                else
+                {
+                    _mainView.Close();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // User cancelled via Stop — window is already closing.
+            }
+        }
 
+        [RelayCommand]
         public void Stop()
         {
             _cancellationTokenSource.Cancel();
             _mainView.Close();
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!_disposedValue)
+            {
+                if (disposing)
+                {
+                    _cancellationTokenSource.Dispose();
+                }
+
+                _disposedValue = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
         }
     }
 }

@@ -2,7 +2,20 @@
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
-      <maxversiontested Id="10.0.18362.0"/>
+		<!-- Required for C++ XAML Islands projects that execute from runner (i.e. Keyboard Manager). More details at https://learn.microsoft.com/windows/apps/desktop/modernize/host-standard-control-with-xaml-islands-cpp#create-a-desktop-application-project -->
+		<maxversiontested Id="10.0.19041.0"/>
     </application>
   </compatibility>
+  
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/PM</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
+
+  <!-- Self-contained WinAppSDK doesn't ship this resource DLL but loads it by bare name. Without this entry the
+       loader searches PATH and waits on every unreachable network folder while blocking other DLL loads (~20 s).
+       With it, the lookup is limited to this folder and fails fast with ERROR_MOD_NOT_FOUND, which WinAppSDK expects. -->
+  <file name="Microsoft.WindowsAppRuntime.Insights.Resource.dll" />
 </assembly>

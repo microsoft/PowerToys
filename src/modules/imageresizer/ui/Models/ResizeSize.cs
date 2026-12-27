@@ -1,38 +1,35 @@
-﻿// Copyright (c) Brice Lambson
+#pragma warning disable IDE0073, SA1636
+// Copyright (c) Brice Lambson
 // The Brice Lambson licenses this file to you under the MIT license.
-// See the LICENSE file in the project root for more information.  Code forked from Brice Lambson's https://github.com/bricelam/ImageResizer/
+// See the LICENSE file in the project root for more information.
+// Code forked from Brice Lambson's https://github.com/bricelam/ImageResizer/
+#pragma warning restore IDE0073, SA1636
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using GalaSoft.MvvmLight;
-using ImageResizer.Properties;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using ImageResizer.Helpers;
+using ManagedCommon;
 
 namespace ImageResizer.Models
 {
-    [JsonObject(MemberSerialization.OptIn)]
-    public class ResizeSize : ObservableObject
+    public partial class ResizeSize : ObservableObject, IHasId
     {
-        private static readonly IDictionary<string, string> _tokens;
+        private static readonly Dictionary<string, string> _tokenKeys = new Dictionary<string, string>
+        {
+            ["$small$"] = "Small",
+            ["$medium$"] = "Medium",
+            ["$large$"] = "Large",
+            ["$phone$"] = "Phone",
+        };
 
         private string _name;
-        private ResizeFit _fit = ResizeFit.Fit;
-        private double _width;
-        private double _height;
-        private bool _showHeight = true;
-        private ResizeUnit _unit = ResizeUnit.Pixel;
 
-        static ResizeSize()
-            => _tokens = new Dictionary<string, string>
-            {
-                ["$small$"] = Resources.Small,
-                ["$medium$"] = Resources.Medium,
-                ["$large$"] = Resources.Large,
-                ["$phone$"] = Resources.Phone,
-            };
-
-        public ResizeSize(string name, ResizeFit fit, double width, double height, ResizeUnit unit)
+        public ResizeSize(int id, string name, ResizeFit fit, double width, double height, ResizeUnit unit)
         {
+            Id = id;
             Name = name;
             Fit = fit;
             Width = width;
@@ -44,58 +41,41 @@ namespace ImageResizer.Models
         {
         }
 
-        [JsonProperty(PropertyName = "name")]
+        [JsonPropertyName("name")]
         public virtual string Name
         {
             get => _name;
-            set => Set(nameof(Name), ref _name, ReplaceTokens(value));
+            set => SetProperty(ref _name, ReplaceTokens(value));
         }
 
-        [JsonProperty(PropertyName = "fit")]
-        public ResizeFit Fit
-        {
-            get => _fit;
-            set
-            {
-                if (Set(nameof(Fit), ref _fit, value))
-                {
-                    UpdateShowHeight();
-                }
-            }
-        }
-
-        [JsonProperty(PropertyName = "width")]
-        public double Width
-        {
-            get => _width;
-            set => Set(nameof(Width), ref _width, value);
-        }
-
-        [JsonProperty(PropertyName = "height")]
-        public double Height
-        {
-            get => _height;
-            set => Set(nameof(Height), ref _height, value);
-        }
-
-        public bool ShowHeight
-            => _showHeight;
+        public bool ShowHeight => Fit == ResizeFit.Stretch || Unit != ResizeUnit.Percent;
 
         public bool HasAuto
-            => Width == 0 || Height == 0;
+            => Width == 0 || Height == 0 || double.IsNaN(Width) || double.IsNaN(Height);
 
-        [JsonProperty(PropertyName = "unit")]
-        public ResizeUnit Unit
-        {
-            get => _unit;
-            set
-            {
-                if (Set(nameof(Unit), ref _unit, value))
-                {
-                    UpdateShowHeight();
-                }
-            }
-        }
+        // Declared after the hand-written properties so System.Text.Json keeps the existing
+        // settings.json key order (these were previously generated members, emitted last).
+        [ObservableProperty]
+        [JsonPropertyName("Id")]
+        public partial int Id { get; set; }
+
+        [ObservableProperty]
+        [JsonPropertyName("fit")]
+        [NotifyPropertyChangedFor(nameof(ShowHeight))]
+        public partial ResizeFit Fit { get; set; } = ResizeFit.Fit;
+
+        [ObservableProperty]
+        [JsonPropertyName("width")]
+        public partial double Width { get; set; }
+
+        [ObservableProperty]
+        [JsonPropertyName("height")]
+        public partial double Height { get; set; }
+
+        [ObservableProperty]
+        [JsonPropertyName("unit")]
+        [NotifyPropertyChangedFor(nameof(ShowHeight))]
+        public partial ResizeUnit Unit { get; set; } = ResizeUnit.Pixel;
 
         public double GetPixelWidth(int originalWidth, double dpi)
             => ConvertToPixels(Width, Unit, originalWidth, dpi);
@@ -110,19 +90,13 @@ namespace ImageResizer.Models
                 dpi);
 
         private static string ReplaceTokens(string text)
-            => (text != null && _tokens.TryGetValue(text, out var result))
-                ? result
+            => text != null && _tokenKeys.TryGetValue(text, out var key)
+                ? ResourceLoaderInstance.GetString(key)
                 : text;
-
-        private void UpdateShowHeight()
-            => Set(
-                nameof(ShowHeight),
-                ref _showHeight,
-                Fit == ResizeFit.Stretch || Unit != ResizeUnit.Percent);
 
         private double ConvertToPixels(double value, ResizeUnit unit, int originalValue, double dpi)
         {
-            if (value == 0)
+            if (value == 0 || double.IsNaN(value))
             {
                 if (Fit == ResizeFit.Fit)
                 {
@@ -149,6 +123,11 @@ namespace ImageResizer.Models
                     Debug.Assert(unit == ResizeUnit.Pixel, "Unexpected unit value: " + unit);
                     return value;
             }
+        }
+
+        public override string ToString()
+        {
+            return Name;
         }
     }
 }

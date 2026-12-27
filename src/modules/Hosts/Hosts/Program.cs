@@ -1,0 +1,62 @@
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+using System.Linq;
+using System.Threading;
+
+using Hosts.Helpers;
+using ManagedCommon;
+using Microsoft.UI.Dispatching;
+using Microsoft.Windows.AppLifecycle;
+
+namespace Hosts
+{
+    public static class Program
+    {
+        private const string InstanceKey = "PowerToys_Hosts_Instance";
+
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            Logger.InitializeLogger("\\Hosts\\Logs");
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+
+            var gpoState = PowerToys.GPOWrapper.GPOWrapper.GetConfiguredHostsFileEditorEnabledValue();
+            if (gpoState == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+            {
+                Logger.LogWarning("Tried to start with a GPO policy setting the utility to always be disabled. Please contact your systems administrator.");
+                return;
+            }
+
+            if (ModuleDirectLaunch.TryHandOff(
+                args,
+                "Hosts",
+                gpoState == PowerToys.GPOWrapper.GpoRuleConfigured.Enabled,
+                SettingsDeepLink.OpenSettings,
+                () => AppInstance.GetInstances().Any(instance => instance.Key == InstanceKey)))
+            {
+                return;
+            }
+
+            var instanceKey = AppInstance.FindOrRegisterForKey(InstanceKey);
+
+            if (instanceKey.IsCurrent)
+            {
+                Microsoft.UI.Xaml.Application.Start((p) =>
+                {
+                    var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+                    SynchronizationContext.SetSynchronizationContext(context);
+                    _ = new App();
+                });
+            }
+            else
+            {
+                ModuleDirectLaunch.ActivateExistingInstance(instanceKey.ProcessId);
+            }
+
+            return;
+        }
+    }
+}

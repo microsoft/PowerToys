@@ -19,6 +19,10 @@
 [Rr]eleases/
 x64/
 x86/
+!**/rnnoise/
+!**/rnnoise/x86/
+!**/rnnoise/x86/**
+ARM64/
 bld/
 [Bb]in/
 [Oo]bj/
@@ -31,6 +35,8 @@ bld/
 
 # Visual Studio 2017 auto generated files
 Generated\ Files/
+
+Generated/
 
 # MSTest test Results
 [Tt]est[Rr]esult*/
@@ -221,7 +227,7 @@ ClientBin/
 *.publishsettings
 orleans.codegen.cs
 
-# Including strong name files can present a security risk 
+# Including strong name files can present a security risk
 # (https://github.com/github/gitignore/pull/2483#issue-259490424)
 #*.snk
 
@@ -262,6 +268,10 @@ FakesAssemblies/
 # Node.js Tools for Visual Studio
 .ntvs_analysis.dat
 node_modules/
+
+# Monaco editor bundle built from npm (src/Monaco/build.mjs)
+src/Monaco/dist/
+src/Monaco/.build.lock
 
 # Visual Studio 6 build log
 *.plg
@@ -319,7 +329,7 @@ ImageResizer/tools/**
 # OpenCover UI analysis results
 OpenCover/
 
-# Azure Stream Analytics local run output 
+# Azure Stream Analytics local run output
 ASALocalRun/
 
 # MSBuild Binary and Structured Log
@@ -328,7 +338,7 @@ ASALocalRun/
 # NVidia Nsight GPU debugger configuration file
 *.nvuser
 
-# MFractors (Xamarin productivity tool) working folder 
+# MFractors (Xamarin productivity tool) working folder
 .mfractor/
 
 # Temp build files
@@ -341,3 +351,34 @@ src/common/Telemetry/*.etl
 # Don't ignore MergeModules
 !**/MergeModules/Release/
 !**/MergeModules/Debug/
+/src/modules/previewpane/SvgThumbnailProvider/$(SolutionDir)$(Platform)/$(Configuration)/modules/FileExplorerPreview/SvgThumbnailProvider.xml
+/src/modules/powerrename/ui/RCa24464
+/src/modules/powerrename/ui/RCb24464
+
+# MSBuildCache
+/MSBuildCacheLogs/
+
+# PowerToys Settings generated search index (legacy location) and obj outputs
+/src/settings-ui/Settings.UI/Assets/Settings/search.index.json
+
+# PowerToysInstaller Build Temp Files
+installer/*/*.wxs.bk
+/src/modules/awake/.claude
+
+# Claude AI local settings - local-only, not committed
+**/.claude/settings.local.json
+
+# Squad / Copilot agents — local-only, not committed
+.copilot
+.squad
+.squad-workstream
+.github/agents/**squad**.md
+.github/workflows/**squad**.yml
+
+# vcpkg manifest mode installed packages
+vcpkg_installed/
+
+deps/vcpkg/
+
+# Superpowers-generated docs (specs, design, plans) — local-only, not committed
+docs/superpowers/

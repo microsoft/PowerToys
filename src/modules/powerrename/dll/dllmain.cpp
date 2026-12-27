@@ -1,17 +1,26 @@
 #include "pch.h"
+
+#include "Generated Files/resource.h"
+#include "PowerRenameConstants.h"
 #include "PowerRenameExt.h"
+
 #include <interface/powertoy_module_interface.h>
 #include <settings.h>
 #include <trace.h>
-#include <common/settings_objects.h>
-#include <common/common.h>
-#include "resource.h"
+#include <VersionHelpers.h>
+
+#include <common/SettingsAPI/settings_objects.h>
+#include <common/logger/logger.h>
+#include <common/utils/logger_helper.h>
+#include <common/utils/package.h>
+#include <common/utils/process_path.h>
+#include <common/utils/resources.h>
+#include "RuntimeRegistration.h"
+
 #include <atomic>
 
 std::atomic<DWORD> g_dwModuleRefCount = 0;
 HINSTANCE g_hInst = 0;
-
-extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 class CPowerRenameClassFactory : public IClassFactory
 {
@@ -122,9 +131,10 @@ STDAPI DllCanUnloadNow(void)
 //
 STDAPI DllGetClassObject(_In_ REFCLSID clsid, _In_ REFIID riid, _Outptr_ void** ppv)
 {
+    HRESULT hr = E_FAIL;
     *ppv = NULL;
     CPowerRenameClassFactory* pClassFactory = new CPowerRenameClassFactory(clsid);
-    HRESULT hr = pClassFactory->QueryInterface(riid, ppv);
+    hr = pClassFactory->QueryInterface(riid, ppv);
     pClassFactory->Release();
     return hr;
 }
@@ -153,41 +163,95 @@ class PowerRenameModule : public PowertoyModuleIface
 {
 private:
     // Enabled by default
-    bool m_enabled = true;
+    bool m_enabled = false;
     std::wstring app_name;
+    //contains the non localized key of the powertoy
+    std::wstring app_key;
+
+    // Update registration based on enabled state
+    void UpdateRegistration(bool enabled)
+    {
+        if (enabled)
+        {
+#if defined(ENABLE_REGISTRATION) || defined(NDEBUG)
+            PowerRenameRuntimeRegistration::EnsureRegistered();
+            Logger::info(L"PowerRename context menu registered");
+#endif
+        }
+        else
+        {
+#if defined(ENABLE_REGISTRATION) || defined(NDEBUG)
+            PowerRenameRuntimeRegistration::Unregister();
+            Logger::info(L"PowerRename context menu unregistered");
+#endif
+        }
+    }
+
+    // Update Win11 sparse MSIX package registration based on whether top-level Win11 menu should be active
+    void UpdateWin11PackageRegistration(bool shouldBeRegistered)
+    {
+        if (!package::IsWin11OrGreater())
+        {
+            return;
+        }
+
+        if (shouldBeRegistered)
+        {
+            std::wstring path = get_module_folderpath(g_hInst);
+            std::wstring packageUri = path + L"\\PowerRenameContextMenuPackage.msix";
+            if (!package::IsPackageRegisteredWithPowerToysVersion(PowerRenameConstants::ModulePackageDisplayName))
+            {
+                package::RegisterSparsePackage(path, packageUri);
+            }
+        }
+        else
+        {
+            package::UnRegisterPackage(PowerRenameConstants::ModulePackageDisplayName);
+        }
+    }
 
 public:
-    // Return the display name of the powertoy, this will be cached
+    // Return the localized display name of the powertoy
     virtual PCWSTR get_name() override
     {
         return app_name.c_str();
     }
 
+    // Return the non localized key of the powertoy, this will be cached by the runner
+    virtual const wchar_t* get_key() override
+    {
+        return app_key.c_str();
+    }
+
+    // Return the configured status for the gpo policy for the module
+    virtual powertoys_gpo::gpo_rule_configured_t gpo_policy_enabled_configuration() override
+    {
+        return powertoys_gpo::getConfiguredPowerRenameEnabledValue();
+    }
+
     // Enable the powertoy
     virtual void enable()
     {
+        Logger::info(L"PowerRename enabled");
         m_enabled = true;
-        save_settings();
+
+        UpdateWin11PackageRegistration(m_enabled && !CSettingsInstance().GetExtendedContextMenuOnly());
+        UpdateRegistration(m_enabled);
     }
 
     // Disable the powertoy
     virtual void disable()
     {
         m_enabled = false;
-        save_settings();
+        Logger::info(L"PowerRename disabled");
+        UpdateWin11PackageRegistration(false);
+        UpdateRegistration(m_enabled);
     }
 
     // Returns if the powertoy is enabled
     virtual bool is_enabled() override
     {
         return m_enabled;
-    }
-
-    // Return array of the names of all events that this powertoy listens for, with
-    // nullptr as the last element of the array. Nullptr can also be returned for empty list.
-    virtual PCWSTR* get_events() override
-    {
-        return nullptr;
     }
 
     // Return JSON with the configuration options.
@@ -232,6 +296,11 @@ public:
             GET_RESOURCE_STRING(IDS_EXTENDED_MENU_INFO),
             CSettingsInstance().GetExtendedContextMenuOnly());
 
+        settings.add_bool_toggle(
+            L"bool_use_boost_lib",
+            GET_RESOURCE_STRING(IDS_USE_BOOST_LIB),
+            CSettingsInstance().GetUseBoostLib());
+
         return settings.serialize_to_buffer(buffer, buffer_size);
     }
 
@@ -243,37 +312,37 @@ public:
         {
             // Parse the input JSON string.
             PowerToysSettings::PowerToyValues values =
-                PowerToysSettings::PowerToyValues::from_json_string(config);
+                PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
+
+            const bool prevExtendedOnly = CSettingsInstance().GetExtendedContextMenuOnly();
+            const bool extendedOnly = values.get_bool_value(L"bool_show_extended_menu").value();
 
             CSettingsInstance().SetPersistState(values.get_bool_value(L"bool_persist_input").value());
             CSettingsInstance().SetMRUEnabled(values.get_bool_value(L"bool_mru_enabled").value());
             CSettingsInstance().SetMaxMRUSize(values.get_int_value(L"int_max_mru_size").value());
             CSettingsInstance().SetShowIconOnMenu(values.get_bool_value(L"bool_show_icon_on_menu").value());
-            CSettingsInstance().SetExtendedContextMenuOnly(values.get_bool_value(L"bool_show_extended_menu").value());
+            CSettingsInstance().SetExtendedContextMenuOnly(extendedOnly);
+            CSettingsInstance().SetUseBoostLib(values.get_bool_value(L"bool_use_boost_lib").value());
             CSettingsInstance().Save();
+
+            if (prevExtendedOnly != extendedOnly)
+            {
+                UpdateWin11PackageRegistration(m_enabled && !extendedOnly);
+            }
 
             Trace::SettingsChanged();
         }
-        catch (std::exception)
+        catch (std::exception& e)
         {
-            // Improper JSON.
+            Logger::error("Configuration parsing failed: {}", std::string{ e.what() });
         }
     }
 
     // Signal from the Settings editor to call a custom action.
     // This can be used to spawn more complex editors.
-    virtual void call_custom_action(const wchar_t* action) override
+    virtual void call_custom_action(const wchar_t* /*action*/) override
     {
     }
-
-    // Handle incoming event, data is event-specific
-    virtual intptr_t signal_event(const wchar_t* name, intptr_t data) override
-    {
-        return 0;
-    }
-
-    virtual void register_system_menu_helper(PowertoySystemMenuIface* helper) override {}
-    virtual void signal_system_menu_action(const wchar_t* name) override {}
 
     // Destroy the powertoy and free memory
     virtual void destroy() override
@@ -284,20 +353,21 @@ public:
     void init_settings()
     {
         m_enabled = CSettingsInstance().GetEnabled();
+        UpdateRegistration(m_enabled);
         Trace::EnablePowerRename(m_enabled);
     }
 
     void save_settings()
     {
-        CSettingsInstance().SetEnabled(m_enabled);
-        CSettingsInstance().Save();
         Trace::EnablePowerRename(m_enabled);
     }
 
     PowerRenameModule()
     {
-        init_settings();
         app_name = GET_RESOURCE_STRING(IDS_POWERRENAME_APP_NAME);
+        app_key = PowerRenameConstants::ModuleKey;
+        LoggerHelpers::init_logger(app_key, L"ModuleInterface", LogSettings::powerRenameLoggerName);
+        init_settings();
     }
 
     ~PowerRenameModule(){};

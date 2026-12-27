@@ -30,6 +30,7 @@ IFACEMETHODIMP CMockPowerRenameRegExEvents::QueryInterface(_In_ REFIID riid, _Ou
 
 IFACEMETHODIMP CMockPowerRenameRegExEvents::OnSearchTermChanged(_In_ PCWSTR searchTerm)
 {
+    ++m_searchTermChangedCount;
     CoTaskMemFree(m_searchTerm);
     m_searchTerm = nullptr;
     if (searchTerm != nullptr)
@@ -41,6 +42,7 @@ IFACEMETHODIMP CMockPowerRenameRegExEvents::OnSearchTermChanged(_In_ PCWSTR sear
 
 IFACEMETHODIMP CMockPowerRenameRegExEvents::OnReplaceTermChanged(_In_ PCWSTR replaceTerm)
 {
+    ++m_replaceTermChangedCount;
     CoTaskMemFree(m_replaceTerm);
     m_replaceTerm = nullptr;
     if (replaceTerm != nullptr)
@@ -56,15 +58,28 @@ IFACEMETHODIMP CMockPowerRenameRegExEvents::OnFlagsChanged(_In_ DWORD flags)
     return S_OK;
 }
 
+IFACEMETHODIMP CMockPowerRenameRegExEvents::OnFileTimeChanged(_In_ SYSTEMTIME fileTime)
+{
+    m_fileTime = fileTime;
+    return S_OK;
+}
+
+IFACEMETHODIMP CMockPowerRenameRegExEvents::OnMetadataChanged()
+{
+    return S_OK;
+}
+
+
 HRESULT CMockPowerRenameRegExEvents::s_CreateInstance(_Outptr_ IPowerRenameRegExEvents** ppsrree)
 {
     *ppsrree = nullptr;
     CMockPowerRenameRegExEvents* psrree = new CMockPowerRenameRegExEvents();
-    HRESULT hr = psrree ? S_OK : E_OUTOFMEMORY;
-    if (SUCCEEDED(hr))
+    HRESULT hr = E_OUTOFMEMORY;
+    if (psrree)
     {
         hr = psrree->QueryInterface(IID_PPV_ARGS(ppsrree));
         psrree->Release();
     }
     return hr;
 }
+

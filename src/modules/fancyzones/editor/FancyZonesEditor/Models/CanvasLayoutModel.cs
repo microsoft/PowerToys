@@ -1,11 +1,8 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Text.Json;
 using System.Windows;
 
 namespace FancyZonesEditor.Models
@@ -14,20 +11,35 @@ namespace FancyZonesEditor.Models
     //  Free form Layout Model, which specifies independent zone rects
     public class CanvasLayoutModel : LayoutModel
     {
-        public CanvasLayoutModel(string uuid, string name, LayoutType type, IList<Int32Rect> zones, int workAreaWidth, int workAreaHeight)
+        // Non-localizable strings
+        public const string ModelTypeID = "canvas";
+
+        // Default distance from the top and left borders to the zone.
+        private const int DefaultOffset = 100;
+
+        // Next created zone will be by OffsetShift value below and to the right of the previous.
+        private const int OffsetShift = 50;
+
+        // Zone size depends on the work area size multiplied by ZoneSizeMultiplier value.
+        private const double ZoneSizeMultiplier = 0.4;
+
+        // Distance from the top and left borders to the zone.
+        private int _topLeft = DefaultOffset;
+
+        public Rect CanvasRect { get; private set; }
+
+        public CanvasLayoutModel(string uuid, string name, LayoutType type, IList<Int32Rect> zones, int width, int height)
             : base(uuid, name, type)
         {
-            lastWorkAreaWidth = workAreaWidth;
-            lastWorkAreaHeight = workAreaHeight;
+            Zones = zones;
+            TemplateZoneCount = Zones.Count;
+            CanvasRect = new Rect(new Size(width, height));
+        }
 
-            if (ShouldScaleLayout())
-            {
-                ScaleLayout(zones);
-            }
-            else
-            {
-                Zones = zones;
-            }
+        public CanvasLayoutModel(string name, LayoutType type, int width, int height)
+        : base(name, type)
+        {
+            CanvasRect = new Rect(new Size(width, height));
         }
 
         public CanvasLayoutModel(string name, LayoutType type)
@@ -35,19 +47,32 @@ namespace FancyZonesEditor.Models
         {
         }
 
+        public CanvasLayoutModel(string name)
+        : base(name)
+        {
+        }
+
+        public CanvasLayoutModel(CanvasLayoutModel other)
+            : base(other)
+        {
+            CanvasRect = new Rect(other.CanvasRect.X, other.CanvasRect.Y, other.CanvasRect.Width, other.CanvasRect.Height);
+
+            foreach (Int32Rect zone in other.Zones)
+            {
+                Zones.Add(zone);
+            }
+        }
+
         // Zones - the list of all zones in this layout, described as independent rectangles
         public IList<Int32Rect> Zones { get; private set; } = new List<Int32Rect>();
-
-        private int lastWorkAreaWidth = (int)Settings.WorkArea.Width;
-
-        private int lastWorkAreaHeight = (int)Settings.WorkArea.Height;
 
         // RemoveZoneAt
         //  Removes the specified index from the Zones list, and fires a property changed notification for the Zones property
         public void RemoveZoneAt(int index)
         {
             Zones.RemoveAt(index);
-            FirePropertyChanged("Zones");
+            TemplateZoneCount = Zones.Count;
+            UpdateLayout();
         }
 
         // AddZone
@@ -55,7 +80,89 @@ namespace FancyZonesEditor.Models
         public void AddZone(Int32Rect zone)
         {
             Zones.Add(zone);
-            FirePropertyChanged("Zones");
+            TemplateZoneCount = Zones.Count;
+            UpdateLayout();
+        }
+
+        public void AddZone()
+        {
+            AddNewZone();
+            TemplateZoneCount = Zones.Count;
+            UpdateLayout();
+        }
+
+        public void ScaleLayout(double workAreaWidth, double workAreaHeight)
+        {
+            if (CanvasRect.Height == 0 || CanvasRect.Width == 0)
+            {
+                return;
+            }
+
+            Int32Rect[] zones = new Int32Rect[Zones.Count];
+            Zones.CopyTo(zones, 0);
+            Zones.Clear();
+
+            foreach (Int32Rect zone in zones)
+            {
+                var x = zone.X * workAreaWidth / CanvasRect.Width;
+                var y = zone.Y * workAreaHeight / CanvasRect.Height;
+                var width = zone.Width * workAreaWidth / CanvasRect.Width;
+                var height = zone.Height * workAreaHeight / CanvasRect.Height;
+
+                Zones.Add(new Int32Rect(x: (int)x, y: (int)y, width: (int)width, height: (int)height));
+            }
+
+            CanvasRect = new Rect(CanvasRect.X, CanvasRect.Y, workAreaWidth, workAreaHeight);
+        }
+
+        private void AddNewZone()
+        {
+            if (Zones.Count == 0)
+            {
+                _topLeft = DefaultOffset;
+            }
+            else if (_topLeft == Zones[Zones.Count - 1].X)
+            {
+                _topLeft += OffsetShift;
+            }
+
+            Rect workingArea = App.Overlay.WorkArea;
+            int topLeft = (int)App.Overlay.ScaleCoordinateWithCurrentMonitorDpi(_topLeft);
+            int width = (int)(workingArea.Width * ZoneSizeMultiplier);
+            int height = (int)(workingArea.Height * ZoneSizeMultiplier);
+
+            if (topLeft + width >= (int)workingArea.Width || topLeft + height >= (int)workingArea.Height)
+            {
+                _topLeft = DefaultOffset;
+                topLeft = (int)App.Overlay.ScaleCoordinateWithCurrentMonitorDpi(_topLeft);
+            }
+
+            Zones.Add(new Int32Rect(topLeft, topLeft, width, height));
+            _topLeft += OffsetShift;
+        }
+
+        // InitTemplateZones
+        // Creates zones based on template zones count
+        public override void InitTemplateZones()
+        {
+            if (Type == LayoutType.Custom || Type == LayoutType.Blank)
+            {
+                return;
+            }
+
+            Zones.Clear();
+            for (int i = 0; i < TemplateZoneCount; i++)
+            {
+                AddNewZone();
+            }
+
+            TemplateZoneCount = Zones.Count;
+            UpdateLayout();
+        }
+
+        private void UpdateLayout()
+        {
+            FirePropertyChanged();
         }
 
         // Clone
@@ -63,129 +170,38 @@ namespace FancyZonesEditor.Models
         //  Clones the data from this CanvasLayoutModel to a new CanvasLayoutModel
         public override LayoutModel Clone()
         {
-            CanvasLayoutModel layout = new CanvasLayoutModel(Name, Type);
+            CanvasLayoutModel layout = new CanvasLayoutModel(Name);
 
             foreach (Int32Rect zone in Zones)
             {
                 layout.Zones.Add(zone);
             }
 
+            layout.SensitivityRadius = SensitivityRadius;
+            layout.CanvasRect = CanvasRect;
             return layout;
         }
 
         public void RestoreTo(CanvasLayoutModel other)
         {
+            base.RestoreTo(other);
+
             other.Zones.Clear();
             foreach (Int32Rect zone in Zones)
             {
                 other.Zones.Add(zone);
             }
-        }
 
-        private bool ShouldScaleLayout()
-        {
-            // Scale if:
-            // - at least one dimension changed
-            // - orientation remained the same
-            return (lastWorkAreaHeight != Settings.WorkArea.Height || lastWorkAreaWidth != Settings.WorkArea.Width) &&
-                ((lastWorkAreaHeight > lastWorkAreaWidth && Settings.WorkArea.Height > Settings.WorkArea.Width) ||
-                  (lastWorkAreaWidth > lastWorkAreaHeight && Settings.WorkArea.Width > Settings.WorkArea.Height));
-        }
-
-        private void ScaleLayout(IList<Int32Rect> zones)
-        {
-            foreach (Int32Rect zone in zones)
-            {
-                double widthFactor = (double)Settings.WorkArea.Width / lastWorkAreaWidth;
-                double heightFactor = (double)Settings.WorkArea.Height / lastWorkAreaHeight;
-                int scaledX = (int)(zone.X * widthFactor);
-                int scaledY = (int)(zone.Y * heightFactor);
-                int scaledWidth = (int)(zone.Width * widthFactor);
-                int scaledHeight = (int)(zone.Height * heightFactor);
-                Zones.Add(new Int32Rect(scaledX, scaledY, scaledWidth, scaledHeight));
-            }
-
-            lastWorkAreaHeight = (int)Settings.WorkArea.Height;
-            lastWorkAreaWidth = (int)Settings.WorkArea.Width;
-        }
-
-        private struct Zone
-        {
-            public int X { get; set; }
-
-            public int Y { get; set; }
-
-            public int Width { get; set; }
-
-            public int Height { get; set; }
-        }
-
-        private struct CanvasLayoutInfo
-        {
-            public int RefWidth { get; set; }
-
-            public int RefHeight { get; set; }
-
-            public Zone[] Zones { get; set; }
-        }
-
-        private struct CanvasLayoutJson
-        {
-            public string Uuid { get; set; }
-
-            public string Name { get; set; }
-
-            public string Type { get; set; }
-
-            public CanvasLayoutInfo Info { get; set; }
+            other._topLeft = _topLeft;
+            other.CanvasRect = CanvasRect;
+            other.UpdateLayout();
         }
 
         // PersistData
         // Implements the LayoutModel.PersistData abstract method
         protected override void PersistData()
         {
-            CanvasLayoutInfo layoutInfo = new CanvasLayoutInfo
-            {
-                RefWidth = lastWorkAreaWidth,
-                RefHeight = lastWorkAreaHeight,
-
-                Zones = new Zone[Zones.Count],
-            };
-            for (int i = 0; i < Zones.Count; ++i)
-            {
-                Zone zone = new Zone
-                {
-                    X = Zones[i].X,
-                    Y = Zones[i].Y,
-                    Width = Zones[i].Width,
-                    Height = Zones[i].Height,
-                };
-
-                layoutInfo.Zones[i] = zone;
-            }
-
-            CanvasLayoutJson jsonObj = new CanvasLayoutJson
-            {
-                Uuid = "{" + Guid.ToString().ToUpper() + "}",
-                Name = Name,
-                Type = "canvas",
-                Info = layoutInfo,
-            };
-
-            JsonSerializerOptions options = new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = new DashCaseNamingPolicy(),
-            };
-
-            try
-            {
-                string jsonString = JsonSerializer.Serialize(jsonObj, options);
-                File.WriteAllText(Settings.AppliedZoneSetTmpFile, jsonString);
-            }
-            catch (Exception ex)
-            {
-                ShowExceptionMessageBox("Error persisting canvas layout", ex);
-            }
+            AddCustomLayout(this);
         }
     }
 }

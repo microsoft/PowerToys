@@ -2,68 +2,93 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Drawing;
-using System.IO;
+using System.IO.Abstractions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
-using Common;
-using Markdig;
-using MarkdownPreviewHandler.Properties;
-using MarkdownPreviewHandler.Telemetry.Events;
-using Microsoft.PowerToys.Telemetry;
-using PreviewHandlerCommon;
 
-namespace MarkdownPreviewHandler
+using Common;
+using Microsoft.PowerToys.PreviewHandler.Markdown.Properties;
+using Microsoft.PowerToys.PreviewHandler.Markdown.Telemetry.Events;
+using Microsoft.PowerToys.Telemetry;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Windows.System;
+
+namespace Microsoft.PowerToys.PreviewHandler.Markdown
 {
     /// <summary>
     /// Win Form Implementation for Markdown Preview Handler.
     /// </summary>
-    public class MarkdownPreviewHandlerControl : FormHandlerControl
+    public partial class MarkdownPreviewHandlerControl : FormHandlerControl
     {
-        /// <summary>
-        /// Extension to modify markdown AST.
-        /// </summary>
-        private readonly HTMLParsingExtension extension;
-
-        /// <summary>
-        /// Markdig Pipeline builder.
-        /// </summary>
-        private readonly MarkdownPipelineBuilder pipelineBuilder;
-
-        /// <summary>
-        /// Markdown HTML header.
-        /// </summary>
-        private readonly string htmlHeader = "<!doctype html><style>body{width:100%;margin:0;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\",\"Segoe UI Symbol\",\"Noto Color Emoji\";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;text-align:left;background-color:#fff}.container{padding:5%}body img{max-width:100%;height:auto}body h1,body h2,body h3,body h4,body h5,body h6{margin-top:24px;margin-bottom:16px;font-weight:600;line-height:1.25}body h1,body h2{padding-bottom:.3em;border-bottom:1px solid #eaecef}body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif,Apple Color Emoji,Segoe UI Emoji}body h3{font-size:1.25em}body h4{font-size:1em}body h5{font-size:.875em}body h6{font-size:.85em;color:#6a737d}pre{font-family:SFMono-Regular,Consolas,Liberation Mono,Menlo,monospace;background-color:#f6f8fa;border-radius:3px;padding:16px;font-size:85%}a{color:#0366d6}strong{font-weight:600}em{font-style:italic}code{padding:.2em .4em;margin:0;font-size:85%;background-color:#f6f8fa;border-radius:3px}hr{border-color:#EEE -moz-use-text-color #FFF;border-style:solid none;border-width:.5px 0;margin:18px 0}table{display:block;width:100%;overflow:auto;border-spacing:0;border-collapse:collapse}tbody{display:table-row-group;vertical-align:middle;border-color:inherit;vertical-align:inherit;border-color:inherit}table tr{background-color:#fff;border-top:1px solid #c6cbd1}tr{display:table-row;vertical-align:inherit;border-color:inherit}table td,table th{padding:6px 13px;border:1px solid #dfe2e5}th{font-weight:600;display:table-cell;vertical-align:inherit;font-weight:bold;text-align:-internal-center}thead{display:table-header-group;vertical-align:middle;border-color:inherit}td{display:table-cell;vertical-align:inherit}code,pre,tt{font-family:SFMono-Regular,Menlo,Monaco,Consolas,\"Liberation Mono\",\"Courier New\",monospace;color:#24292e;overflow-x:auto}pre code{font-size:inherit;color:inherit;word-break:normal}blockquote{background-color:#fff;border-radius:3px;padding:15px;font-size:14px;display:block;margin-block-start:1em;margin-block-end:1em;margin-inline-start:40px;margin-inline-end:40px;padding:0 1em;color:#6a737d;border-left:.25em solid #dfe2e5}</style><body><div class=\"container\">";
-
-        /// <summary>
-        /// Markdown HTML footer.
-        /// </summary>
-        private readonly string htmlFooter = "</div></body></html>";
+        private static readonly IFileSystem FileSystem = new FileSystem();
+        private static readonly IPath Path = FileSystem.Path;
+        private static readonly IFile File = FileSystem.File;
 
         /// <summary>
         /// RichTextBox control to display if external images are blocked.
         /// </summary>
-        private RichTextBox infoBar;
+        private RichTextBox? _infoBar;
 
         /// <summary>
         /// Extended Browser Control to display markdown html.
         /// </summary>
-        private WebBrowserExt browser;
+        private WebView2? _browser;
+
+        /// <summary>
+        /// WebView2 Environment
+        /// </summary>
+        private CoreWebView2Environment? _webView2Environment;
+
+        /// <summary>
+        /// Name of the virtual host
+        /// </summary>
+        public const string VirtualHostName = "PowerToysLocalMarkdown";
+
+        /// <summary>
+        /// URI of the local file saved with the contents
+        /// </summary>
+        private Uri? _localFileURI;
 
         /// <summary>
         /// True if external image is blocked, false otherwise.
         /// </summary>
-        private bool infoBarDisplayed = false;
+        private bool _infoBarDisplayed;
+
+        private string _markdownDirectory = string.Empty;
+        private string _allowedBasePath = string.Empty;
+        private bool _allowLocalImages;
+
+        /// <summary>
+        /// Gets the path of the current assembly.
+        /// </summary>
+        /// <remarks>
+        /// Source: https://stackoverflow.com/a/283917/14774889
+        /// </remarks>
+        public static string? AssemblyDirectory
+        {
+            get
+            {
+                string codeBase = AppContext.BaseDirectory;
+                UriBuilder uri = new UriBuilder(codeBase);
+                string path = Uri.UnescapeDataString(uri.Path);
+                return Path.GetDirectoryName(path);
+            }
+        }
+
+        /// <summary>
+        /// Represent WebView2 user data folder path.
+        /// </summary>
+        private string _webView2UserDataFolder = System.Environment.GetEnvironmentVariable("USERPROFILE") +
+                                "\\AppData\\LocalLow\\Microsoft\\PowerToys\\MarkdownPreview-Temp";
 
         /// <summary>
         /// Initializes a new instance of the <see cref="MarkdownPreviewHandlerControl"/> class.
         /// </summary>
         public MarkdownPreviewHandlerControl()
         {
-            this.extension = new HTMLParsingExtension(this.ImagesBlockedCallBack);
-            this.pipelineBuilder = new MarkdownPipelineBuilder().UseAdvancedExtensions().UseEmojiAndSmiley();
-            this.pipelineBuilder.Extensions.Add(this.extension);
+            this.SetBackgroundColor(Settings.BackgroundColor);
         }
 
         /// <summary>
@@ -72,67 +97,247 @@ namespace MarkdownPreviewHandler
         /// <param name="dataSource">Path to the file.</param>
         public override void DoPreview<T>(T dataSource)
         {
-            this.infoBarDisplayed = false;
+            if (global::PowerToys.GPOWrapper.GPOWrapper.GetConfiguredMarkdownPreviewEnabledValue() == global::PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+            {
+                // GPO is disabling this utility. Show an error message instead.
+                _infoBarDisplayed = true;
+                _infoBar = GetTextBoxControl(Resources.GpoDisabledErrorText);
+                Resize += FormResized;
+                Controls.Add(_infoBar);
+                base.DoPreview(dataSource);
+
+                return;
+            }
+
+            FilePreviewCommon.Helper.CleanupTempDir(_webView2UserDataFolder);
+
+            _infoBarDisplayed = false;
 
             try
             {
                 if (!(dataSource is string filePath))
                 {
-                    throw new ArgumentException($"{nameof(dataSource)} for {nameof(MarkdownPreviewHandler)} must be a string but was a '{typeof(T)}'");
+                    throw new ArgumentException($"{nameof(dataSource)} for {nameof(MarkdownPreviewHandlerControl)} must be a string but was a '{typeof(T)}'");
+                }
+
+                _allowLocalImages = Settings.GetLocalImagesEnabled();
+                _markdownDirectory = Path.GetDirectoryName(filePath) ?? string.Empty;
+
+                _allowedBasePath = _markdownDirectory;
+                if (_markdownDirectory.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    string trimmed = _markdownDirectory.Substring(2);
+                    int firstSep = trimmed.IndexOf('\\');
+                    int secondSep = firstSep >= 0 ? trimmed.IndexOf('\\', firstSep + 1) : -1;
+                    if (secondSep >= 0)
+                    {
+                        _allowedBasePath = string.Concat(@"\\", trimmed.AsSpan(0, secondSep));
+                    }
                 }
 
                 string fileText = File.ReadAllText(filePath);
-                Regex imageTagRegex = new Regex(@"<[ ]*img.*>");
-                if (imageTagRegex.IsMatch(fileText))
+
+                if (!_allowLocalImages)
                 {
-                    this.infoBarDisplayed = true;
+                    Regex imageTagRegex = new Regex(@"<[ ]*img.*>");
+                    if (imageTagRegex.IsMatch(fileText))
+                    {
+                        _infoBarDisplayed = true;
+                    }
                 }
 
-                this.extension.BaseUrl = Path.GetDirectoryName(filePath);
-                MarkdownPipeline pipeline = this.pipelineBuilder.Build();
-                string parsedMarkdown = Markdown.ToHtml(fileText, pipeline);
-                string markdownHTML = $"{this.htmlHeader}{parsedMarkdown}{this.htmlFooter}";
+                string markdownHTML = FilePreviewCommon.MarkdownHelper.MarkdownHtml(fileText, Settings.GetTheme(), filePath, ImagesBlockedCallBack, _allowLocalImages, _allowedBasePath);
 
-                this.InvokeOnControlThread(() =>
+                _browser = new WebView2()
                 {
-                    this.browser = new WebBrowserExt
-                    {
-                        DocumentText = markdownHTML,
-                        Dock = DockStyle.Fill,
-                        IsWebBrowserContextMenuEnabled = false,
-                        ScriptErrorsSuppressed = true,
-                        ScrollBarsEnabled = true,
-                        AllowNavigation = false,
-                    };
-                    this.Controls.Add(this.browser);
+                    Dock = DockStyle.Fill,
+                    DefaultBackgroundColor = Color.Transparent,
+                };
 
-                    if (this.infoBarDisplayed)
+                var webView2Options = new CoreWebView2EnvironmentOptions("--block-new-web-contents");
+                ConfiguredTaskAwaitable<CoreWebView2Environment>.ConfiguredTaskAwaiter
+                        webView2EnvironmentAwaiter = CreateWebView2EnvironmentAsync(_webView2UserDataFolder, webView2Options)
+                            .ConfigureAwait(true).GetAwaiter();
+                webView2EnvironmentAwaiter.OnCompleted(async () =>
+                {
+                    try
                     {
-                        this.infoBar = this.GetTextBoxControl(Resources.BlockedImageInfoText);
-                        this.Resize += this.FormResized;
-                        this.Controls.Add(this.infoBar);
+                        _webView2Environment = webView2EnvironmentAwaiter.GetResult();
+                        await _browser.EnsureCoreWebView2Async(_webView2Environment).ConfigureAwait(true);
+                        _browser.CoreWebView2.SetVirtualHostNameToFolderMapping(VirtualHostName, AssemblyDirectory, CoreWebView2HostResourceAccessKind.Deny);
+                        _browser.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
+                        _browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                        _browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                        _browser.CoreWebView2.Settings.AreHostObjectsAllowed = false;
+                        _browser.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
+                        _browser.CoreWebView2.Settings.IsPasswordAutosaveEnabled = false;
+                        _browser.CoreWebView2.Settings.IsScriptEnabled = false;
+                        _browser.CoreWebView2.Settings.IsWebMessageEnabled = false;
+
+                        // Don't load any resources except virtual host mapped ones.
+                        _browser.CoreWebView2.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                        _browser.CoreWebView2.WebResourceRequested += (object? sender, CoreWebView2WebResourceRequestedEventArgs e) =>
+                        {
+                            // Allow the local HTML file
+                            if (_localFileURI != null && new Uri(e.Request.Uri) == _localFileURI)
+                            {
+                                return;
+                            }
+
+                            // Serve virtual host image requests (localmdimages) directly. WebView2
+                            // Runtime 150+ no longer serves UNC/network paths through
+                            // SetVirtualHostNameToFolderMapping, so the image bytes are read here
+                            // after re-validating the resolved path against the allowed base path.
+                            if (_allowLocalImages && e.Request.Uri.StartsWith("https://localmdimages/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (FilePreviewCommon.HTMLParsingExtension.TryResolveVirtualUrl(e.Request.Uri, _allowedBasePath, out string? imagePath) && File.Exists(imagePath))
+                                {
+                                    try
+                                    {
+                                        var imageStream = new MemoryStream(File.ReadAllBytes(imagePath));
+                                        e.Response = _browser.CoreWebView2.Environment.CreateWebResourceResponse(imageStream, 200, "OK", "Content-Type: " + GetImageContentType(imagePath));
+                                        return;
+                                    }
+                                    catch (IOException)
+                                    {
+                                    }
+                                    catch (UnauthorizedAccessException)
+                                    {
+                                    }
+                                }
+
+                                e.Response = _browser.CoreWebView2.Environment.CreateWebResourceResponse(null, 404, "Not Found", null);
+                                return;
+                            }
+
+                            // Block everything else
+                            e.Response = _browser.CoreWebView2.Environment.CreateWebResourceResponse(null, 403, "Forbidden", null);
+                        };
+
+                        _browser.CoreWebView2.ContextMenuRequested += (object? sender, CoreWebView2ContextMenuRequestedEventArgs args) =>
+                        {
+                            var menuItems = args.MenuItems;
+
+                            if (!menuItems.IsReadOnly)
+                            {
+                                var copyMenuItem = menuItems.FirstOrDefault(menuItem => menuItem.Name == "copy");
+
+                                menuItems.Clear();
+
+                                if (copyMenuItem != null)
+                                {
+                                    menuItems.Add(copyMenuItem);
+                                }
+                            }
+                        };
+
+                        // WebView2.NavigateToString() limitation
+                        // See https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2.navigatetostring?view=webview2-dotnet-1.0.864.35#remarks
+                        // While testing the limit, it turned out it is ~1.5MB of UTF-8 encoded content, so to be on the safe side we check the UTF-8 byte count.
+                        // Using character count (string.Length) is not sufficient because multi-byte UTF-8 characters (e.g. CJK) can cause the byte size to exceed the limit even when the character count is below it.
+                        if (System.Text.Encoding.UTF8.GetByteCount(markdownHTML) > 1_500_000)
+                        {
+                            string filename = _webView2UserDataFolder + "\\" + Guid.NewGuid().ToString() + ".html";
+                            File.WriteAllText(filename, markdownHTML);
+                            _localFileURI = new Uri(filename);
+                            _browser.Source = _localFileURI;
+                        }
+                        else
+                        {
+                            _browser.NavigateToString(markdownHTML);
+                        }
+
+                        Controls.Add(_browser);
+
+                        _browser.NavigationStarting += async (object? sender, CoreWebView2NavigationStartingEventArgs args) =>
+                        {
+                            if (args.Uri != null && args.Uri != _localFileURI?.ToString() && args.IsUserInitiated)
+                            {
+                                args.Cancel = true;
+
+                                // Only allow http and https schemes to be opened externally.
+                                // Block all other URI schemes (e.g. calculator:, search-ms:, etc.)
+                                // to prevent arbitrary protocol handler execution from the preview pane.
+                                if (Uri.TryCreate(args.Uri, UriKind.Absolute, out Uri? uri) &&
+                                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                                {
+                                    await Launcher.LaunchUriAsync(uri);
+                                }
+                            }
+                        };
+
+                        if (_infoBarDisplayed)
+                        {
+                            string message = _allowLocalImages
+                                ? Resources.RemoteImagesBlockedInfoText
+                                : Resources.BlockedImageInfoText;
+                            _infoBar = GetTextBoxControl(message);
+                            Resize += FormResized;
+                            Controls.Add(_infoBar);
+                        }
+                    }
+                    catch (NullReferenceException)
+                    {
+                    }
+                    catch (Exception ex)
+                    {
+                        // WebView2 initialization can fail with a COMException (e.g. timeout or resource in use).
+                        // This callback is async void, so an escaping exception would crash the preview host.
+                        if (!IsDisposed && !Disposing)
+                        {
+                            ShowPreviewError(ex);
+                        }
                     }
                 });
 
-                PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewed());
-            }
-            catch (Exception e)
-            {
-                PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewError { Message = e.Message });
-
-                this.InvokeOnControlThread(() =>
+                try
                 {
-                    this.Controls.Clear();
-                    this.infoBarDisplayed = true;
-                    this.infoBar = this.GetTextBoxControl(Resources.MarkdownNotPreviewedError);
-                    this.Resize += this.FormResized;
-                    this.Controls.Add(this.infoBar);
-                });
+                    PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewed());
+                }
+                catch
+                { // Should not crash if sending telemetry is failing. Ignore the exception.
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowPreviewError(ex);
             }
             finally
             {
                 base.DoPreview(dataSource);
             }
+        }
+
+        /// <summary>
+        /// Creates the WebView2 environment used to render the Markdown preview.
+        /// </summary>
+        /// <param name="userDataFolder">The WebView2 user data folder path.</param>
+        /// <param name="options">The WebView2 environment options.</param>
+        /// <returns>A task representing the asynchronous environment creation.</returns>
+        protected virtual Task<CoreWebView2Environment> CreateWebView2EnvironmentAsync(string userDataFolder, CoreWebView2EnvironmentOptions options)
+        {
+            return CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder, options: options);
+        }
+
+        /// <summary>
+        /// Reports a preview failure and replaces the preview with an error info bar.
+        /// </summary>
+        /// <param name="ex">The exception which occurred.</param>
+        private void ShowPreviewError(Exception ex)
+        {
+            try
+            {
+                PowerToysTelemetry.Log.WriteEvent(new MarkdownFilePreviewError { Message = ex.Message });
+            }
+            catch
+            { // Should not crash if sending telemetry is failing. Ignore the exception.
+            }
+
+            Controls.Clear();
+            _infoBarDisplayed = true;
+            _infoBar = GetTextBoxControl(Resources.MarkdownNotPreviewedError);
+            Resize += FormResized;
+            Controls.Add(_infoBar);
         }
 
         /// <summary>
@@ -150,7 +355,7 @@ namespace MarkdownPreviewHandler
                 Dock = DockStyle.Top,
                 ReadOnly = true,
             };
-            richTextBox.ContentsResized += this.RTBContentsResized;
+            richTextBox.ContentsResized += RTBContentsResized;
             richTextBox.ScrollBars = RichTextBoxScrollBars.None;
             richTextBox.BorderStyle = BorderStyle.None;
 
@@ -162,10 +367,12 @@ namespace MarkdownPreviewHandler
         /// </summary>
         /// <param name="sender">Reference to resized control.</param>
         /// <param name="e">Provides data for the resize event.</param>
-        private void RTBContentsResized(object sender, ContentsResizedEventArgs e)
+        private void RTBContentsResized(object? sender, ContentsResizedEventArgs e)
         {
-            RichTextBox richTextBox = (RichTextBox)sender;
-            richTextBox.Height = e.NewRectangle.Height + 5;
+            if (sender is RichTextBox richTextBox)
+            {
+                richTextBox.Height = e.NewRectangle.Height + 5;
+            }
         }
 
         /// <summary>
@@ -173,12 +380,34 @@ namespace MarkdownPreviewHandler
         /// </summary>
         /// <param name="sender">Reference to resized control.</param>
         /// <param name="e">Provides data for the event.</param>
-        private void FormResized(object sender, EventArgs e)
+        private void FormResized(object? sender, EventArgs e)
         {
-            if (this.infoBarDisplayed)
+            if (_infoBarDisplayed && _infoBar != null)
             {
-                this.infoBar.Width = this.Width;
+                _infoBar.Width = Width;
             }
+        }
+
+        /// <summary>
+        /// Returns the HTTP Content-Type for an image file based on its extension.
+        /// </summary>
+        /// <param name="imagePath">Path of the image file.</param>
+        /// <returns>The content type string.</returns>
+        private static string GetImageContentType(string imagePath)
+        {
+            return Path.GetExtension(imagePath).ToUpperInvariant() switch
+            {
+                ".PNG" => "image/png",
+                ".JPG" or ".JPEG" => "image/jpeg",
+                ".GIF" => "image/gif",
+                ".BMP" => "image/bmp",
+                ".WEBP" => "image/webp",
+                ".SVG" => "image/svg+xml",
+                ".ICO" => "image/x-icon",
+                ".TIF" or ".TIFF" => "image/tiff",
+                ".AVIF" => "image/avif",
+                _ => "application/octet-stream",
+            };
         }
 
         /// <summary>
@@ -186,7 +415,7 @@ namespace MarkdownPreviewHandler
         /// </summary>
         private void ImagesBlockedCallBack()
         {
-            this.infoBarDisplayed = true;
+            _infoBarDisplayed = true;
         }
     }
 }

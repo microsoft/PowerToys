@@ -1,13 +1,14 @@
 ﻿// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
-// See the LICENSE file in the project root for more information.  Code forked from Betsegaw Tadele's https://github.com/betsegaw/windowwalker/
+// See the LICENSE file in the project root for more information.
 
+// Code forked from Betsegaw Tadele's https://github.com/betsegaw/windowwalker/
 namespace Microsoft.Plugin.WindowWalker.Components
 {
     /// <summary>
     /// A class to represent a search string
     /// </summary>
-    /// <remarks>Class was added inorder to be able to attach various context data to
+    /// <remarks>Class was added in order to be able to attach various context data to
     /// a search string</remarks>
     internal class SearchString
     {
@@ -15,7 +16,7 @@ namespace Microsoft.Plugin.WindowWalker.Components
         /// Gets where is the search string coming from (is it a shortcut
         /// or direct string, etc...)
         /// </summary>
-        public SearchResult.SearchType SearchType
+        internal SearchResult.SearchType SearchType
         {
             get;
             private set;
@@ -24,7 +25,7 @@ namespace Microsoft.Plugin.WindowWalker.Components
         /// <summary>
         /// Gets the actual text we are searching for
         /// </summary>
-        public string SearchText
+        internal string SearchText
         {
             get;
             private set;
@@ -34,9 +35,9 @@ namespace Microsoft.Plugin.WindowWalker.Components
         /// Initializes a new instance of the <see cref="SearchString"/> class.
         /// Constructor
         /// </summary>
-        /// <param name="searchText"></param>
-        /// <param name="searchType"></param>
-        public SearchString(string searchText, SearchResult.SearchType searchType)
+        /// <param name="searchText">text from search</param>
+        /// <param name="searchType">type of search</param>
+        internal SearchString(string searchText, SearchResult.SearchType searchType)
         {
             SearchText = searchText;
             SearchType = searchType;

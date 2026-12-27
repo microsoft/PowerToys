@@ -1,60 +1,145 @@
-using Microsoft.PowerLauncher.Telemetry;
-using Microsoft.PowerToys.Telemetry;
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
 using System;
 using System.Diagnostics;
-using System.Threading.Tasks;
-using System.Timers;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Windows;
+
+using ManagedCommon;
+using ManagedCommon.Threading;
+using Microsoft.PowerLauncher.Telemetry;
+using Microsoft.PowerToys.Telemetry;
+using PowerLauncher.Helper;
+using PowerLauncher.Plugin;
+using PowerLauncher.ViewModel;
+using PowerToys.Interop;
+using Windows.Globalization;
 using Wox;
-using Wox.Core;
-using Wox.Core.Plugin;
-using Wox.Core.Resource;
-using Wox.Helper;
 using Wox.Infrastructure;
-using Wox.Infrastructure.Http;
 using Wox.Infrastructure.Image;
-using Wox.Infrastructure.Logger;
 using Wox.Infrastructure.UserSettings;
-using Wox.ViewModel;
+using Wox.Plugin;
+using Wox.Plugin.Logger;
+
 using Stopwatch = Wox.Infrastructure.Stopwatch;
 
 namespace PowerLauncher
 {
-    
-
     public partial class App : IDisposable, ISingleInstanceApp
     {
         public static PublicAPIInstance API { get; private set; }
-        private const string Unique = "PowerLauncher_Unique_Application_Mutex";
-        private static bool _disposed;
-        private Settings _settings;
-        private MainViewModel _mainVM;
-        private SettingWindowViewModel _settingsVM;
+
         private readonly Alphabet _alphabet = new Alphabet();
+
+        public static CancellationTokenSource NativeThreadCTS { get; private set; }
+
+        private static bool _disposed;
+
+        private PowerToysRunSettings _settings;
+        private MainViewModel _mainVM;
+        private MainWindow _mainWindow;
+        private ThemeManager _themeManager;
+        private SettingWindowViewModel _settingsVM;
         private StringMatcher _stringMatcher;
-        private SettingsWatcher _settingsWatcher;
+        private SettingsReader _settingsReader;
+        private ETWTrace etwTrace = new ETWTrace();
+
+        // To prevent two disposals running at the same time.
+        private static readonly Lock _disposingLock = new Lock();
 
         [STAThread]
         public static void Main()
         {
-            if (SingleInstance<App>.InitializeAsFirstInstance(Unique))
+            NativeThreadCTS = new CancellationTokenSource();
+
+            try
             {
-                using (var application = new App())
+                string appLanguage = LanguageHelper.LoadLanguage();
+                if (!string.IsNullOrEmpty(appLanguage))
                 {
-                    application.InitializeComponent();
-                    application.Run();
+                    System.Threading.Thread.CurrentThread.CurrentUICulture = new CultureInfo(appLanguage);
                 }
+            }
+            catch (CultureNotFoundException ex)
+            {
+                Logger.LogError("CultureNotFoundException: " + ex.Message);
+            }
+
+            Log.Info($"Starting PowerToys Run with PID={Environment.ProcessId}", typeof(App));
+            if (PowerToys.GPOWrapperProjection.GPOWrapper.GetConfiguredPowerLauncherEnabledValue() == PowerToys.GPOWrapperProjection.GpoRuleConfigured.Disabled)
+            {
+                Log.Warn("Tried to start with a GPO policy setting the utility to always be disabled. Please contact your systems administrator.", typeof(App));
+                return;
+            }
+
+            int powerToysPid = GetPowerToysPId();
+            if (powerToysPid != 0)
+            {
+                // The process started from the PT Run module interface. One instance is handled there.
+                Log.Info($"Runner pid={powerToysPid}", typeof(App));
+                SingleInstance<App>.CreateInstanceMutex();
+            }
+            else
+            {
+                // If PT Run is started as standalone application check if there is already running instance
+                if (!SingleInstance<App>.InitializeAsFirstInstance())
+                {
+                    Log.Warn("There is already running PowerToys Run instance. Exiting PowerToys Run", typeof(App));
+                    return;
+                }
+            }
+
+            using (var application = new App())
+            {
+                application.InitializeComponent();
+
+                var dispatcher = application.Dispatcher;
+                NativeEventWaiter.WaitForEventLoop(
+                    Constants.RunExitEvent(),
+                    () =>
+                    {
+                        Log.Warn("RunExitEvent was signaled. Exiting PowerToys", typeof(App));
+                        application.etwTrace?.Dispose();
+                        application.etwTrace = null;
+                        ExitPowerToys(application);
+                    },
+                    action => dispatcher.BeginInvoke(action),
+                    NativeThreadCTS.Token);
+
+                if (powerToysPid != 0)
+                {
+                    RunnerHelper.WaitForPowerToysRunner(powerToysPid, () =>
+                    {
+                        Log.Info($"Runner with pid={powerToysPid} exited. Exiting PowerToys Run", typeof(App));
+                        application.etwTrace?.Dispose();
+                        application.etwTrace = null;
+                        ExitPowerToys(application);
+                    });
+                }
+
+                application.Run();
             }
         }
 
         private void OnStartup(object sender, StartupEventArgs e)
         {
+            Log.Info("On Startup.", GetType());
+
+            // Fix for .net 3.1.19 making PowerToys Run not adapt to DPI changes.
+            PowerLauncher.Helper.NativeMethods.SetProcessDPIAware();
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
-            Stopwatch.Normal("|App.OnStartup|Startup cost", () =>
+            Stopwatch.Normal("App.OnStartup - Startup cost", () =>
             {
-                Log.Info("|App.OnStartup|Begin Wox startup ----------------------------------------------------");
-                Log.Info($"|App.OnStartup|Runtime info:{ErrorReporting.RuntimeInfo()}");
+                var textToLog = new StringBuilder();
+                textToLog.AppendLine("Begin PowerToys Run startup ----------------------------------------------------");
+                textToLog.AppendLine(CultureInfo.InvariantCulture, $"Runtime info:{ErrorReporting.RuntimeInfo()}");
+
                 RegisterAppDomainExceptions();
                 RegisterDispatcherUnhandledException();
 
@@ -62,55 +147,88 @@ namespace PowerLauncher
 
                 _settingsVM = new SettingWindowViewModel();
                 _settings = _settingsVM.Settings;
+                _settings.StartedFromPowerToysRunner = e.Args.Contains("--started-from-runner");
 
                 _alphabet.Initialize(_settings);
                 _stringMatcher = new StringMatcher(_alphabet);
                 StringMatcher.Instance = _stringMatcher;
                 _stringMatcher.UserSettingSearchPrecision = _settings.QuerySearchPrecision;
 
-                ThemeManager themeManager = new ThemeManager(this);               
-                PluginManager.LoadPlugins(_settings.PluginSettings);
-                _mainVM = new MainViewModel(_settings);
-                var window = new MainWindow(_settings, _mainVM);
-                API = new PublicAPIInstance(_settingsVM, _mainVM, _alphabet);
+                _mainVM = new MainViewModel(_settings, NativeThreadCTS.Token);
+                _mainWindow = new MainWindow(_settings, _mainVM, NativeThreadCTS.Token);
+                _themeManager = new ThemeManager(_settings, _mainWindow);
+                API = new PublicAPIInstance(_settingsVM, _mainVM, _alphabet, _themeManager);
+                _settingsReader = new SettingsReader(_settings, _themeManager);
+                _settingsReader.ReadSettings();
+
                 PluginManager.InitializePlugins(API);
 
-                Current.MainWindow = window;
+                _mainVM.RefreshPluginsOverview();
+                _settingsReader.SetRefreshPluginsOverviewCallback(() => _mainVM.RefreshPluginsOverview());
+
+                Current.MainWindow = _mainWindow;
                 Current.MainWindow.Title = Constant.ExeFileName;
-
-                // happlebao todo temp fix for instance code logic
-                // load plugin before change language, because plugin language also needs be changed
-                InternationalizationManager.Instance.Settings = _settings;
-                InternationalizationManager.Instance.ChangeLanguage(_settings.Language);
-
-                // main windows needs initialized before theme change because of blur settings
-
-                Http.Proxy = _settings.Proxy;
 
                 RegisterExitEvents();
 
-                _settingsWatcher = new SettingsWatcher(_settings);
-                
-                _mainVM.MainWindowVisibility = Visibility.Visible;
-                _mainVM.ColdStartFix();
-                Log.Info("|App.OnStartup|End Wox startup ----------------------------------------------------  ");
+                _settingsReader.ReadSettingsOnChange();
+
+                textToLog.AppendLine("End PowerToys Run startup ----------------------------------------------------  ");
 
                 bootTime.Stop();
 
+                Log.Info(textToLog.ToString(), GetType());
                 PowerToysTelemetry.Log.WriteEvent(new LauncherBootEvent() { BootTimeMs = bootTime.ElapsedMilliseconds });
-
-                //[Conditional("RELEASE")]
-                // check update every 5 hours
-
-                // check updates on startup
             });
+        }
+
+        private static void ExitPowerToys(App app)
+        {
+            SingleInstance<App>.SingleInstanceMutex.Close();
+
+            app.Dispatcher.Invoke(() => app.Shutdown());
+        }
+
+        private static int GetPowerToysPId()
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                if (args[i] == "-powerToysPid")
+                {
+                    int powerToysPid;
+                    if (int.TryParse(args[i + 1], out powerToysPid))
+                    {
+                        return powerToysPid;
+                    }
+
+                    break;
+                }
+            }
+
+            return 0;
         }
 
         private void RegisterExitEvents()
         {
-            AppDomain.CurrentDomain.ProcessExit += (s, e) => Dispose();
-            Current.Exit += (s, e) => Dispose();
-            Current.SessionEnding += (s, e) => Dispose();
+            AppDomain.CurrentDomain.ProcessExit += (s, e) =>
+            {
+                Log.Info("AppDomain.CurrentDomain.ProcessExit", GetType());
+                Dispose();
+            };
+
+            Current.Exit += (s, e) =>
+            {
+                NativeThreadCTS.Cancel();
+                Log.Info("Application.Current.Exit", GetType());
+                Dispose();
+            };
+
+            Current.SessionEnding += (s, e) =>
+            {
+                Log.Info("Application.Current.SessionEnding", GetType());
+                Dispose();
+            };
         }
 
         /// <summary>
@@ -122,7 +240,6 @@ namespace PowerLauncher
             DispatcherUnhandledException += ErrorReporting.DispatcherUnhandledException;
         }
 
-
         /// <summary>
         /// let exception throw as normal is better for Debug
         /// </summary>
@@ -132,20 +249,51 @@ namespace PowerLauncher
             AppDomain.CurrentDomain.UnhandledException += ErrorReporting.UnhandledExceptionHandle;
         }
 
-        public void Dispose()
-        {
-            // if sessionending is called, exit proverbially be called when log off / shutdown
-            // but if sessionending is not called, exit won't be called when log off / shutdown
-            if (!_disposed)
-            {
-                API.SaveAppAllSettings();
-                _disposed = true;
-            }
-        }
-
         public void OnSecondAppStarted()
         {
             Current.MainWindow.Visibility = Visibility.Visible;
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            // Prevent two disposes at the same time.
+            lock (_disposingLock)
+            {
+                if (!disposing)
+                {
+                    return;
+                }
+
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+            }
+
+            Stopwatch.Normal("App.OnExit - Exit cost", () =>
+            {
+                Log.Info("Start PowerToys Run Exit----------------------------------------------------  ", GetType());
+                if (disposing)
+                {
+                    API?.SaveAppAllSettings();
+                    PluginManager.Dispose();
+
+                    // Dispose needs to be called on the main Windows thread, since some resources owned by the thread need to be disposed.
+                    _mainWindow?.Dispatcher.Invoke(Dispose);
+                    _mainVM?.Dispose();
+                }
+
+                Log.Info("End PowerToys Run Exit ----------------------------------------------------  ", GetType());
+            });
+        }
+
+        public void Dispose()
+        {
+            // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
         }
     }
 }

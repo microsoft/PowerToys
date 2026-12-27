@@ -1,5 +1,11 @@
-﻿using System;
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
 using System.Collections.Generic;
+
+using Common.UI;
+using ManagedCommon;
 
 namespace Wox.Plugin
 {
@@ -9,53 +15,29 @@ namespace Wox.Plugin
     public interface IPublicAPI
     {
         /// <summary>
-        /// Push result to query box
-        /// </summary>
-        /// <param name="query"></param>
-        /// <param name="plugin"></param>
-        /// <param name="results"></param>
-        [Obsolete("This method will be removed in Wox 1.3")]
-        void PushResults(Query query, PluginMetadata plugin, List<Result> results);
-
-        /// <summary>
         /// Change Wox query
         /// </summary>
         /// <param name="query">query text</param>
         /// <param name="requery">
-        /// force requery By default, Wox will not fire query if your query is same with existing one. 
+        /// force requery By default, Wox will not fire query if your query is same with existing one.
         /// Set this to true to force Wox requerying
         /// </param>
         void ChangeQuery(string query, bool requery = false);
 
         /// <summary>
-        /// Just change the query text, this won't raise search
+        /// Remove user selected history item and refresh/requery
         /// </summary>
-        /// <param name="query"></param>
-        [Obsolete]
-        void ChangeQueryText(string query, bool selectAll = false);
+        void RemoveUserSelectedItem(Result result);
 
         /// <summary>
-        /// Close Wox
+        /// Get current theme
         /// </summary>
-        [Obsolete]
-        void CloseApp();
+        Theme GetCurrentTheme();
 
         /// <summary>
-        /// Restart Wox
+        /// Theme change event
         /// </summary>
-        void RestartApp();
-
-        /// <summary>
-        /// Hide Wox
-        /// </summary>
-        [Obsolete]
-        void HideApp();
-
-        /// <summary>
-        /// Show Wox
-        /// </summary>
-        [Obsolete]
-        void ShowApp();
+        event ThemeChangedHandler ThemeChanged;
 
         /// <summary>
         /// Save all Wox settings
@@ -63,7 +45,7 @@ namespace Wox.Plugin
         void SaveAppAllSettings();
 
         /// <summary>
-        /// Reloads any Plugins that have the 
+        /// Reloads any Plugins that have the
         /// IReloadable implemented. It refreshes
         /// Plugin's in memory data with new content
         /// added by user.
@@ -84,41 +66,15 @@ namespace Wox.Plugin
         void ShowMsg(string title, string subTitle = "", string iconPath = "", bool useMainWindowAsOwner = true);
 
         /// <summary>
-        /// Show loading animation
+        /// Get all loaded plugins
         /// </summary>
-        [Obsolete("automatically start")]
-        void StartLoadingBar();
-
-        /// <summary>
-        /// Stop loading animation
-        /// </summary>
-        [Obsolete("automatically stop")]
-        void StopLoadingBar();
-
-        /// <summary>
-        /// Install Wox plugin
-        /// </summary>
-        /// <param name="path">Plugin path (ends with .wox)</param>
-        void InstallPlugin(string path);
-
-        /// <summary>
-        /// Get translation of current language
-        /// You need to implement IPluginI18n if you want to support multiple languages for your plugin
-        /// </summary>
-        /// <param name="key"></param>
-        /// <returns></returns>
-        string GetTranslation(string key);
-
-        /// <summary>
-        /// Get all loaded plugins 
-        /// </summary>
-        /// <returns></returns>
         List<PluginPair> GetAllPlugins();
 
         /// <summary>
-        /// Fired after global keyboard events
-        /// if you want to hook something like Ctrl+R, you should use this event
+        /// Show toast notification
         /// </summary>
-        event WoxGlobalKeyboardEventHandler GlobalKeyboardEvent;
+        /// <param name="text">Notification main text</param>
+        /// <param name="secondaryText">Notification optional text</param>
+        void ShowNotification(string text, string secondaryText = null);
     }
 }

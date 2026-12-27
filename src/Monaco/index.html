@@ -1,0 +1,127 @@
+﻿<!doctype html>
+<html>
+<head>
+    <script>
+        // Set variables
+
+        // Placeholders replaced by MonacoPreviewHandlerControl (Preview Pane) and Peek's MonacoHelper:
+        // `code` contains the code of the file in base64 encoded
+        // `theme` can be "vs" for light theme or "vs-dark" for dark theme
+        // `lang` is the language of the file
+        // `wrap` if the editor is wrapping or not
+        // `minimap` if the minimap is shown
+        // `contextMenu` whether to use the Monaco context menu. The built-in context menu
+        //               doesn't work in Peek, so we set this to false and create a custom one
+
+        var theme = ("[[PT_THEME]]" == "dark") ? "vs-dark" : "vs";
+        var wrap = [[PT_WRAP]];
+        var minimap = [[PT_MINIMAP]];
+        var stickyScroll = [[PT_STICKY_SCROLL]];
+        var fontSize = [[PT_FONT_SIZE]];
+
+        var lang = "[[PT_LANG]]";
+        var base64code = "[[PT_CODE]]";
+        var contextMenu = [[PT_CONTEXTMENU]];
+
+        var editor;
+
+        // Code taken from https://stackoverflow.com/a/30106551/14774889
+        var code = decodeURIComponent(atob(base64code).split('').map(function (c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+
+        // Called by Peek's context menu through ExecuteScriptAsync.
+        function runToggleTextWrapCommand() {
+            wrap = !wrap;
+            editor.updateOptions({ wordWrap: wrap ? 'on' : 'off' });
+        }
+
+        function runToggleMinimap() {
+            minimap = !minimap;
+            editor.updateOptions({ minimap: { enabled: minimap } });
+        }
+
+        function runCopyCommand() {
+            editor.focus();
+            document.execCommand('copy');
+        }
+    </script>
+    <meta charset="utf-8" />
+    <title>Previewer for developer Files</title>
+    <link rel="stylesheet" href="http://[[PT_URL]]/monaco.css" />
+    <style>
+        /* Fits content to window size */
+        html, body {
+            padding: 0;
+        }
+
+        #container, .monaco-editor {
+            position: fixed;
+            height: 100%;
+            left: 0;
+            top: 0;
+            right: 0;
+            bottom: 0;
+        }
+
+        .overflowingContentWidgets {
+            /*Hides alert box */
+            display: none !important
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Container for the editor -->
+    <div id="container"></div>
+    <!-- monaco.js is built from the pinned monaco-editor npm package; see src/Monaco/package.json -->
+    <script type="module">
+        import { monaco, definePowerToysTheme } from 'http://[[PT_URL]]/monaco.js';
+
+        // Creates the 'theme' theme on top of "vs" or "vs-dark" with PowerToys token colors
+        definePowerToysTheme(theme);
+
+        // For all parameters: https://microsoft.github.io/monaco-editor/typedoc/interfaces/editor.IStandaloneEditorConstructionOptions.html
+        editor = monaco.editor.create(document.getElementById('container'), {
+            value: code, // Sets content of the editor
+            language: lang, // Sets language of the code
+            readOnly: true, // Sets to readonly
+            theme: 'theme', // Sets editor theme
+            minimap: { enabled: minimap }, // Controls if minimap is shown
+            lineNumbersMinChars: 3, // Width of the line numbers
+            contextmenu: contextMenu,
+            scrollbar: {
+                // Deactivate shadows
+                shadows: false,
+
+                // Render scrollbar automatically
+                vertical: 'auto',
+                horizontal: 'auto',
+            },
+            stickyScroll: { enabled: stickyScroll },
+            fontSize: fontSize,
+            wordWrap: (wrap ? 'on' : 'off') // Word wraps
+        });
+        window.onresize = () => {
+            editor.layout();
+        };
+
+        // Context menu entries for the Monaco context menu (Preview Pane)
+        editor.addAction({
+            id: 'text-wrap',
+            label: 'Toggle text wrapping',
+            contextMenuGroupId: 'cutcopypaste',
+            contextMenuOrder: 100,
+            run: runToggleTextWrapCommand
+        });
+
+        editor.addAction({
+            id: 'toggle-minimap',
+            label: 'Toggle minimap',
+            contextMenuGroupId: 'cutcopypaste',
+            contextMenuOrder: 100,
+            run: runToggleMinimap
+        });
+    </script>
+</body>
+</html>

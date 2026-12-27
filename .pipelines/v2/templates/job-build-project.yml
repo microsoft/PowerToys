@@ -1,0 +1,814 @@
+parameters:
+  - name: additionalBuildOptions
+    type: string
+    default: ''
+  - name: buildConfigurations
+    type: object
+    default:
+      - Release
+  - name: buildPlatforms
+    type: object
+    default:
+      - x64
+      - arm64
+  - name: official
+    type: boolean
+    default: false
+  - name: codeSign
+    type: boolean
+    default: false
+  - name: artifactStem
+    type: string
+    default: ''
+  - name: jobName
+    type: string
+    default: 'Build'
+  - name: condition
+    type: string
+    default: ''
+  - name: dependsOn
+    type: object
+    default: []
+  - name: pool
+    type: object
+    default: []
+  - name: beforeBuildSteps
+    type: stepList
+    default: []
+  - name: variables
+    type: object
+    default: {}
+  - name: publishArtifacts
+    type: boolean
+    default: true
+  - name: signingIdentity
+    type: object
+    default: {}
+  - name: enablePackageCaching
+    type: boolean
+    default: false
+  - name: enableMsBuildCaching
+    type: boolean
+    default: false
+  - name: msBuildCacheIsReadOnly
+    type: boolean
+    default: true
+  - name: runTests
+    type: boolean
+    default: true
+  - name: buildTests
+    type: boolean
+    default: true
+  - name: buildInstallers
+    type: boolean
+    default: true
+  # Internal build-plan input, derived from UI-test module selection.
+  - name: prepareMwbRuntime
+    type: boolean
+    default: false
+  - name: prepareUmdfHid
+    type: boolean
+    default: false
+  - name: prepareUmdfDisplay
+    type: boolean
+    default: false
+  - name: umdfDisplayCondition
+    type: string
+    default: succeeded()
+  - name: umdfHidCondition
+    type: string
+    default: succeeded()
+  - name: mwbRuntimeCondition
+    type: string
+    default: succeeded()
+  - name: useVSPreview
+    type: boolean
+    default: false
+  - name: versionNumber
+    type: string
+    default: '0.0.1'
+  - name: resolvedVersionNumber
+    type: string
+    default: ''
+  - name: useLatestWinAppSDK
+    type: boolean
+    default: false
+  - name: winAppSDKVersionNumber
+    type: string
+    default: '2.0'
+  - name: useExperimentalVersion
+    type: boolean
+    default: false
+  # Artifact mode parameters
+  - name: useArtifactSource
+    type: boolean
+    default: false
+  - name: azureDevOpsOrg
+    type: string
+    default: 'https://dev.azure.com/microsoft'
+  - name: azureDevOpsProject
+    type: string
+    default: 'ProjectReunion'
+  - name: buildId
+    type: string
+    default: ''
+  - name: artifactName
+    type: string
+    default: 'WindowsAppSDK_Nuget_And_MSIX'
+  - name: metaPackageName
+    type: string
+    default: 'Microsoft.WindowsAppSDK'
+  - name: timeoutInMinutes
+    type: number
+    default: 240
+  - name: cancelTimeoutInMinutes
+    type: number
+    default: 1
+
+jobs:
+- job: ${{ parameters.jobName }}
+  ${{ if ne(length(parameters.pool), 0) }}:
+    pool: ${{ parameters.pool }}
+  dependsOn: ${{ parameters.dependsOn }}
+  condition: ${{ parameters.condition }}
+  strategy:
+    matrix:
+      ${{ each config in parameters.buildConfigurations }}:
+        ${{ each platform in parameters.buildPlatforms }}:
+          ${{ config }}_${{ platform }}:
+            BuildConfiguration: ${{ config }}
+            BuildPlatform: ${{ platform }}
+            ${{ if eq(platform, 'x86') }}:
+              OutputBuildPlatform: Win32
+            ${{ elseif eq(platform, 'Any CPU') }}:
+              OutputBuildPlatform: AnyCPU
+            ${{ else }}:
+              OutputBuildPlatform: ${{ platform }}
+  variables:
+    NUGET_PACKAGES: 'C:\NuGetPackages' # Some of our build steps cache these here... and it was apparently part of the global environment
+    MakeAppxPath: 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x86\MakeAppx.exe'
+    # Azure DevOps abhors a vacuum
+    # If these are blank, expansion will fail later on... which will result in direct substitution of the variable *names*
+    # later on. We'll just... set them to a single space and if we need to, check IsNullOrWhiteSpace.
+    # Yup.
+    MSBuildCacheParameters: ' '
+    JobOutputDirectory: $(Build.ArtifactStagingDirectory)
+    LogOutputDirectory: $(Build.ArtifactStagingDirectory)\logs
+    JobOutputArtifactName: build-$(BuildPlatform)-$(BuildConfiguration)${{ parameters.artifactStem }}
+    ${{ if eq(parameters.resolvedVersionNumber, '') }}:
+      EffectiveVersionNumber: ${{ parameters.versionNumber }}
+    ${{ if ne(parameters.resolvedVersionNumber, '') }}:
+      EffectiveVersionNumber: ${{ parameters.resolvedVersionNumber }}
+    NUGET_RESTORE_MSBUILD_ARGS: /p:Platform=$(BuildPlatform) # Required for nuget to work due to self contained
+    NODE_OPTIONS: --max_old_space_size=16384
+    ${{ if eq(parameters.runTests, true) }}:
+      MSBuildMainBuildTargets: Build;Test
+    ${{ else }}:
+      MSBuildMainBuildTargets: Build
+    ${{ insert }}: ${{ parameters.variables }}
+    ${{ if eq(parameters.useLatestWinAppSDK, true) }}:
+      RestoreAdditionalProjectSourcesArg: '/p:RestoreAdditionalProjectSources="$(Build.SourcesDirectory)\localpackages\NugetPackages" /p:IgnoreExperimentalWarnings=true'
+    ${{ else }}:
+      RestoreAdditionalProjectSourcesArg: ''
+  displayName: Build
+  timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+  cancelTimeoutInMinutes: ${{ parameters.cancelTimeoutInMinutes }}
+  templateContext: # Required when this template is hosted in 1ES PT
+    outputs:
+    - output: pipelineArtifact
+      artifactName: $(JobOutputArtifactName)
+      targetPath: $(Build.ArtifactStagingDirectory)
+    - output: pipelineArtifact
+      artifactName: $(JobOutputArtifactName)-failure-$(System.JobAttempt)
+      targetPath: $(LogOutputDirectory)
+      condition: or(failed(), canceled())
+  steps:
+  - ${{ if eq(parameters.prepareMwbRuntime, true) }}:
+    - pwsh: |
+        if ('$(BuildPlatform)' -cne 'x64' -or '$(BuildConfiguration)' -cne 'Release' -or
+            '${{ parameters.buildTests }}' -ne 'True' -or
+            '${{ parameters.artifactStem }}' -ne '') {
+          throw 'MWB CI preparation requires the shared build-x64-Release artifact and buildTests=true. ARM64 builds remain normal; only their MWB Sandbox execution is skipped.'
+        }
+      displayName: Validate gated MWB build preparation
+      condition: ${{ parameters.mwbRuntimeCondition }}
+
+  - checkout: self
+    clean: true
+    submodules: true
+    persistCredentials: True
+    fetchTags: false
+    fetchDepth: 1
+
+  # Checkout to surface a missing import before full build.
+  - pwsh: |-
+      & '.pipelines/verifyCommonProps.ps1' -sourceDir '$(build.sourcesdirectory)\src'
+    displayName: Audit shared common props for CSharp projects in src sub-folder
+
+  - ${{ if or(eq(parameters.runTests, true), eq(parameters.codeSign, true)) }}:
+    - powershell: |-
+        # Use the inbox Pester version without installing modules on the build agent.
+        Import-Module Pester -MinimumVersion 3.4 -MaximumVersion 4.99
+        $result = Invoke-Pester -Script @(
+            '.pipelines/tests/versionAndSignCheck.Tests.ps1',
+            '.pipelines/tests/winmdSigningPolicy.Tests.ps1'
+        ) -PassThru
+        if ($result.FailedCount -gt 0 -or $result.TotalCount -eq 0) {
+            throw 'Release signing regression tests failed.'
+        }
+        # Negative script tests set LASTEXITCODE; report the Pester result instead.
+        exit 0
+      displayName: Test release signing checks
+
+  - ${{ if eq(parameters.enableMsBuildCaching, true) }}:
+    - pwsh: |-
+        $MSBuildCacheParameters = ""
+        $MSBuildCacheParameters += " -graph"
+        $MSBuildCacheParameters += " -reportfileaccesses"
+        $MSBuildCacheParameters += " -p:MSBuildCacheEnabled=true"
+        $MSBuildCacheParameters += " -p:MSBuildCacheLogDirectory=$(LogOutputDirectory)\MSBuildCacheLogs"
+        # Cache read-only policy controlled by parameter
+        $cacheIsReadOnly = "${{ parameters.msBuildCacheIsReadOnly }}"
+        if ($cacheIsReadOnly -eq "True") {
+          $MSBuildCacheParameters += " /p:MSBuildCacheRemoteCacheIsReadOnly=true"
+        }
+        Write-Host "MSBuildCacheParameters: $MSBuildCacheParameters"
+        Write-Host "##vso[task.setvariable variable=MSBuildCacheParameters]$MSBuildCacheParameters"
+      displayName: Prepare MSBuildCache variables
+
+  - template: steps-ensure-dotnet-version.yml
+    parameters:
+      sdk: true
+      version: '6.0' # .NET 6.0 is required in CI for ESRP code signing tasks. Please do not remove.
+
+  - template: steps-ensure-dotnet-version.yml
+    parameters:
+      sdk: true
+      version: '8.0'
+
+  - template: steps-ensure-dotnet-version.yml
+
+  - ${{ if eq(parameters.buildTests, true) }}:
+    - template: steps-test-mwb-infrastructure.yml
+
+  - ${{ if eq(parameters.runTests, true) }}:
+    - task: VisualStudioTestPlatformInstaller@1
+      displayName: Ensure VSTest Platform
+
+  - task: NuGetAuthenticate@1
+    displayName: Authenticate NuGet feeds for verification
+
+  - ${{ if eq(parameters.official, true) }}:
+    - task: NuGetAuthenticate@1
+      displayName: Authenticate with permissions to Dependencies feed
+      inputs:
+        azureDevOpsServiceConnection: 'SHINE PowerToys Artifact Feed'
+        feedUrl: "https://pkgs.dev.azure.com/shine-oss/PowerToys/_packaging/PowerToysPublicDependencies/nuget/v3/index.json"
+
+  - pwsh: |-
+      & '.pipelines/verifyNugetPackages.ps1' -solution '$(build.sourcesdirectory)\PowerToys.slnx'
+    displayName: Verify Nuget package versions for PowerToys.slnx
+
+  - pwsh: |-
+      & '.pipelines/verifyArm64Configuration.ps1' -solution '$(build.sourcesdirectory)\PowerToys.slnx'
+      & '.pipelines/verifyArm64Configuration.ps1' -solution '$(build.sourcesdirectory)\installer\PowerToysSetup.slnx'
+    displayName: Verify ARM64 configurations
+
+  # No restoreKeys: a fallback restore plus a save under the new key keeps every package version
+  # ever used, which grew these caches to ~10x what one restore needs. A key miss restores cold once.
+  - ${{ if eq(parameters.enablePackageCaching, true) }}:
+    - task: Cache@2
+      displayName: 'Cache nuget packages (PackageReference)'
+      inputs:
+        key: '"PackageReference" | "v2" | "$(Agent.OS)" | Directory.Packages.props'
+        path: $(NUGET_PACKAGES)
+
+    - task: Cache@2
+      displayName: 'Cache nuget packages (packages.config)'
+      inputs:
+        key: '"packages.config" | "v2" | "$(Agent.OS)" | **/packages.config'
+        path: packages
+  
+  - ${{ if eq(parameters.useLatestWinAppSDK, true)}}:
+    - template: .\steps-update-winappsdk-and-restore-nuget.yml
+      parameters:
+        versionNumber: ${{ parameters.winAppSDKVersionNumber }}
+        useExperimentalVersion: ${{ parameters.useExperimentalVersion }}
+        useArtifactSource: ${{ parameters.useArtifactSource }}
+        azureDevOpsOrg: ${{ parameters.azureDevOpsOrg }}
+        azureDevOpsProject: ${{ parameters.azureDevOpsProject }}
+        buildId: ${{ parameters.buildId }}
+        artifactName: ${{ parameters.artifactName }}
+        metaPackageName: ${{ parameters.metaPackageName }}
+  
+  - ${{ if eq(parameters.useLatestWinAppSDK, false)}}:
+    - template: .\steps-restore-nuget.yml
+
+  - pwsh: |-
+      & "$(build.sourcesdirectory)\.pipelines\verifyAndSetLatestVCToolsVersion.ps1"
+    displayName: Work around DD-1541167 (VCToolsVersion)
+    ${{ if eq(parameters.useVSPreview, true) }}:
+      env:
+        VCWhereExtraVersionTarget: '-prerelease'
+
+  - ${{ if eq(parameters.official, true) }}:
+    - template: .\steps-setup-versioning.yml
+      parameters:
+        directory: $(build.sourcesdirectory)\src\modules\cmdpal
+
+  # --- vcpkg detection + binary cache --------------------------------------
+  # PowerToys consumes spdlog (and, over time, other native deps) via vcpkg in
+  # manifest mode. steps-install-vcpkg.yml prefers the vcpkg shipped with
+  # Visual Studio (Microsoft.VisualStudio.Component.Vcpkg) and falls back to a
+  # fresh clone of microsoft/vcpkg into deps/vcpkg if VS doesn't have it.
+  # Either way it sets the VCPKG_ROOT pipeline variable; MSBuild integration
+  # is wired globally from Cpp.Build.props (with vcpkg.targets in
+  # Cpp.Build.targets) using the three-tier VcpkgRoot fallback
+  # (env var > VS-shipped > deps/vcpkg runtime clone).
+  #
+  # Vcpkg's MSBuild integration runs `vcpkg install` early in the main build and
+  # every C++ compile waits for it. On a cold agent it fetches the vcpkg
+  # registry, downloads cmake/powershell-core, and builds every port from
+  # source. The caches below cover the registry fetch and the port builds.
+  - template: .\steps-install-vcpkg.yml
+    parameters:
+      useVSPreview: ${{ parameters.useVSPreview }}
+
+  - ${{ if eq(parameters.enablePackageCaching, true) }}:
+    # vcpkg folds its tool and scripts versions, the cmake/powershell-core
+    # versions it pins, and a hash of the MSVC compiler it detects into every
+    # package ABI. Put those in the cache keys so an agent image or VS update
+    # saves a fresh cache instead of exact-hitting stale archives forever.
+    - pwsh: |-
+        $vcpkgExe = Join-Path $env:VCPKG_ROOT 'vcpkg.exe'
+        $versionOutput = & $vcpkgExe version
+        $toolVersion = [regex]::Match(($versionOutput -join "`n"), 'version\s+(\S+)').Groups[1].Value
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($toolVersion)) {
+          throw "Unable to read the vcpkg version from $vcpkgExe"
+        }
+
+        $bundle = Get-Content (Join-Path $env:VCPKG_ROOT 'vcpkg-bundle.json') -Raw -ErrorAction Ignore | ConvertFrom-Json
+        $scriptsVersion = if ($bundle.embeddedsha) { $bundle.embeddedsha } else { git -C $env:VCPKG_ROOT rev-parse HEAD }
+        if ([string]::IsNullOrWhiteSpace($scriptsVersion)) {
+          throw "Unable to determine the vcpkg scripts version for $env:VCPKG_ROOT"
+        }
+
+        $vsInstalls = & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -all -prerelease -products * -property installationPath
+        $msvcToolsets = @($vsInstalls |
+          ForEach-Object { Get-ChildItem (Join-Path $_ 'VC\Tools\MSVC') -Directory -ErrorAction Ignore } |
+          ForEach-Object Name | Sort-Object -Unique) -join ','
+        if ([string]::IsNullOrWhiteSpace($msvcToolsets)) {
+          throw 'No MSVC toolsets found'
+        }
+
+        Write-Host "vcpkg tool version:    $toolVersion"
+        Write-Host "vcpkg scripts version: $scriptsVersion"
+        Write-Host "MSVC toolsets:         $msvcToolsets"
+        Write-Host "##vso[task.setvariable variable=VcpkgToolVersion]$toolVersion"
+        Write-Host "##vso[task.setvariable variable=VcpkgScriptsVersion]$scriptsVersion"
+        Write-Host "##vso[task.setvariable variable=VcpkgMsvcToolsets]$msvcToolsets"
+      displayName: Compute vcpkg cache keys
+
+    # Exact keys only, no restoreKeys: a fallback would restore stale content
+    # and the post-job step would save it again under the new key.
+    - task: Cache@2
+      displayName: 'Cache vcpkg binary archives'
+      inputs:
+        key: '"vcpkg-archives" | "$(Agent.OS)" | "$(BuildPlatform)" | "$(VcpkgToolVersion)" | "$(VcpkgScriptsVersion)" | "$(VcpkgMsvcToolsets)" | vcpkg.json | vcpkg-configuration.json | deps/vcpkg-overlays/**'
+        path: $(LOCALAPPDATA)\vcpkg\archives
+
+    # Not cached: the cmake/powershell-core/7zip vcpkg downloads (~460 MB).
+    # Restoring them takes as long as downloading them.
+
+    # Git object store for the microsoft/vcpkg registry. vcpkg fetches its HEAD
+    # on every install; with this cache restored that fetch is incremental.
+    - task: Cache@2
+      displayName: 'Cache vcpkg registry'
+      inputs:
+        key: '"vcpkg-registries" | "$(Agent.OS)" | vcpkg.json'
+        path: $(LOCALAPPDATA)\vcpkg\registries
+
+  - template: .\steps-setup-monaco-npm.yml
+    parameters:
+      official: ${{ parameters.official }}
+      enablePackageCaching: ${{ parameters.enablePackageCaching }}
+
+  - ${{ parameters.beforeBuildSteps }}
+
+  - task: VSBuild@1
+    ${{ if eq(parameters.runTests, true) }}:
+      displayName: Build and Test PowerToys main project
+    ${{ else }}:
+      displayName: Build PowerToys main project
+    inputs:
+      solution: 'PowerToys.slnx'
+      vsVersion: 18.0
+      msbuildArgs: >-
+        -restore -graph
+        /p:RestorePackagesConfig=true
+        /p:CIBuild=true
+        /p:BuildTests=${{ parameters.buildTests }}
+        /bl:$(LogOutputDirectory)\build-0-main.binlog
+        ${{ parameters.additionalBuildOptions }}
+        $(MSBuildCacheParameters)
+        /t:$(MSBuildMainBuildTargets)
+        $(RestoreAdditionalProjectSourcesArg)
+      platform: $(BuildPlatform)
+      configuration: $(BuildConfiguration)
+      msbuildArchitecture: x64
+      maximumCpuCount: true
+    ${{ if eq(parameters.enableMsBuildCaching, true) }}:
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  # monaco_languages.json drives preview-handler registration; it must match the languages the bundle registers.
+  - pwsh: |-
+      node src/Monaco/tools/generate-languages.mjs --check
+      exit $LASTEXITCODE
+    displayName: Verify monaco_languages.json matches the Monaco language registrations
+    condition: and(succeeded(), eq(variables['BuildPlatform'], 'x64'))
+
+  - task: VSBuild@1
+    displayName: Generate DSC artifacts for ARM64
+    condition: and(succeeded(), eq(variables['BuildPlatform'], 'arm64'))
+    inputs:
+      solution: PowerToys.slnx
+      vsVersion: 18.0
+      msbuildArgs: >-
+        -restore
+        /p:Configuration=$(BuildConfiguration)
+        /p:Platform=x64
+        /t:DSC\PowerToys_Settings_DSC_Schema_Generator
+        /bl:$(LogOutputDirectory)\build-dsc-generator.binlog
+        ${{ parameters.additionalBuildOptions }}
+        $(MSBuildCacheParameters)
+        $(RestoreAdditionalProjectSourcesArg)
+      platform: x64
+      configuration: $(BuildConfiguration)
+      msbuildArchitecture: x64
+      maximumCpuCount: true
+
+  # Build PowerToys.DSC.exe for ARM64 (x64 uses existing binary from previous build)
+  - task: VSBuild@1
+    displayName: Build PowerToys.DSC.exe (x64 for generating manifests)
+    condition: and(succeeded(), ne(variables['BuildPlatform'], 'x64'))
+    inputs:
+      solution: src/dsc/v3/PowerToys.DSC/PowerToys.DSC.csproj
+      msbuildArgs: /t:Build /m /restore
+      platform: x64
+      configuration: $(BuildConfiguration)
+      msbuildArchitecture: x64
+      maximumCpuCount: true
+
+  # Generate DSC manifests using PowerToys.DSC.exe
+  - pwsh: |-
+      & '.pipelines/generateDscManifests.ps1' -BuildPlatform '$(BuildPlatform)' -BuildConfiguration '$(BuildConfiguration)' -RepoRoot '$(Build.SourcesDirectory)'
+    displayName: Generate DSC manifests
+
+  - task: CopyFiles@2
+    displayName: Stage SDK/build
+    inputs:
+      contents: |-
+        "**/cmdpal/extensionsdk/nuget/Microsoft.CommandPalette.Extensions.SDK.props"
+        "**/cmdpal/extensionsdk/nuget/Microsoft.CommandPalette.Extensions.SDK.targets"
+      flattenFolders: True
+      targetFolder: $(JobOutputDirectory)/sdk/build
+
+  - task: CopyFiles@2
+    displayName: Stage SDK/lib
+    inputs:
+      contents: |-
+        "**/Microsoft.CommandPalette.Extensions.Toolkit/$(BuildPlatform)/release/WinUI3Apps/CmdPal/Microsoft.CommandPalette.Extensions.Toolkit.dll"
+        "**/Microsoft.CommandPalette.Extensions.Toolkit/$(BuildPlatform)/release/WinUI3Apps/CmdPal/Microsoft.CommandPalette.Extensions.Toolkit.deps.json"
+      flattenFolders: True
+      targetFolder: $(JobOutputDirectory)/sdk/lib/net8.0-windows10.0.19041.0
+
+  - task: CopyFiles@2
+    displayName: Stage SDK/winmd
+    inputs:
+      contents: |-
+        "**/Microsoft.CommandPalette.Extensions/$(BuildPlatform)/release/Microsoft.CommandPalette.Extensions/Microsoft.CommandPalette.Extensions.winmd"
+      flattenFolders: True
+      targetFolder: $(JobOutputDirectory)/sdk/winmd
+
+  - task: VSBuild@1
+    displayName: Publish projects for Packaging
+    inputs:
+      solution: installer/PowerToysSetupVNext/PublishForPackaging.proj
+      vsVersion: 18.0
+      msbuildArgs: >-
+        /target:Publish
+        /p:PowerToysRoot=$(Build.SourcesDirectory)
+        /bl:$(LogOutputDirectory)\publish-for-packaging.binlog
+        $(RestoreAdditionalProjectSourcesArg)
+      platform: $(BuildPlatform)
+      configuration: $(BuildConfiguration)
+      msbuildArchitecture: x64
+      maximumCpuCount: true
+
+  ### HACK: On ARM64 builds, building an app with Windows App SDK copies the x64 WebView2 dll instead of the ARM64 one. This task makes sure the right dll is used.
+  - task: CopyFiles@2
+    displayName: HACK Copy core WebView2 ARM64 dll to output directory
+    condition: and(succeeded(), eq(variables['BuildPlatform'], 'arm64'))
+    inputs:
+      contents: packages/Microsoft.Web.WebView2.1.0.2903.40/runtimes/win-ARM64/native_uap/Microsoft.Web.WebView2.Core.dll
+      targetFolder: $(Build.SourcesDirectory)/ARM64/Release/WinUI3Apps/
+      flattenFolders: True
+      OverWrite: True
+
+  # Check if deps.json files don't reference different dll versions.
+  - pwsh: |-
+      & '.pipelines/verifyDepsJsonLibraryVersions.ps1' -targetDir '$(build.sourcesdirectory)\$(BuildPlatform)\$(BuildConfiguration)'
+    displayName: Audit deps.json files for all applications
+
+  # Check if asset files on the main application paths are playing nice and avoiding basic conflicts.
+  - pwsh: |-
+      & '.pipelines/verifyPossibleAssetConflicts.ps1' -targetDir '$(build.sourcesdirectory)\$(BuildPlatform)\$(BuildConfiguration)'
+    displayName: Audit base applications path asset conflicts
+
+  - pwsh: |-
+      & '.pipelines/verifyPossibleAssetConflicts.ps1' -targetDir '$(build.sourcesdirectory)\$(BuildPlatform)\$(BuildConfiguration)\WinUI3Apps'
+    displayName: Audit WinAppSDK applications path asset conflicts
+
+  # To streamline the pipeline and prevent errors, skip this step during compatibility tests with the latest WinAppSDK.
+  - ${{ if eq(parameters.useLatestWinAppSDK, false) }}:
+    - pwsh: |-
+        & '.pipelines/verifyNoticeMdAgainstNugetPackages.ps1' -path '$(build.sourcesdirectory)\'
+      displayName: Verify NOTICE.md and NuGet packages match
+
+  - ${{ if eq(parameters.runTests, true) }}:
+    # Publish test results which ran in MSBuild
+    - task: PublishTestResults@2
+      displayName: 'Publish Test Results'
+      inputs:
+        testResultsFormat: VSTest
+        testResultsFiles: '**/*.trx'
+      condition: and(succeeded(), ne(variables['BuildPlatform'], 'arm64'))
+
+    # Exclude the test assemblies recorded in the MSBuild TRX files from the VSTest run below,
+    # so tests already executed by Microsoft.Testing.Platform during the build don't run twice.
+    - pwsh: |-
+        $assemblies = @(Get-ChildItem -Path '$(Build.SourcesDirectory)' -Filter '*.trx' -File -Recurse |
+          ForEach-Object { ([xml](Get-Content -LiteralPath $_.FullName -Raw)).TestRun.TestDefinitions.UnitTest.storage } |
+          Where-Object { $_ } |
+          ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } |
+          Sort-Object -Unique)
+        Write-Host "Excluding $($assemblies.Count) test assemblies already run by MSBuild:"
+        $assemblies | ForEach-Object { Write-Host "  $_" }
+        $exclusions = ($assemblies | ForEach-Object { "!**\$_.dll" }) -join '%0A'
+        Write-Host "##vso[task.setvariable variable=MSBuildTestedAssemblyExclusions]$exclusions"
+      displayName: Exclude tests already run by MSBuild
+      condition: and(succeeded(), ne(variables['BuildPlatform'], 'arm64'))
+
+    # Native dlls, plus any test assemblies MSBuild did not run
+    - task: VSTest@2
+      condition: and(succeeded(), ne(variables['BuildPlatform'], 'arm64')) # No arm64 agents to run the tests.
+      displayName: 'Native Tests'
+      inputs:
+        platform: '$(BuildPlatform)'
+        configuration: '$(BuildConfiguration)'
+        testSelector: 'testAssemblies'
+        testAssemblyVer2: |
+          **\KeyboardManagerEngineTest.dll
+          **\KeyboardManagerEditorTest.dll
+          **\*UnitTest*.dll
+          !**\obj\**
+          $(MSBuildTestedAssemblyExclusions)
+
+  - pwsh: |-
+      $Packages = Get-ChildItem -Recurse -Filter "Microsoft.CmdPal.UI_*.msix"
+      Write-Host "Found $($Packages.Count) CmdPal MSIX package(s):"
+      foreach ($pkg in $Packages) {
+          Write-Host "  - $($pkg.FullName)"
+      }
+      
+      if ($Packages.Count -gt 0) {
+          # Priority: Look for platform-specific MSIX (x64/arm64) first, then fall back to any
+          $PlatformPackage = $Packages | Where-Object { $_.Name -match "Microsoft\.CmdPal\.UI_.*_(x64|arm64)\.msix$" } | Select-Object -First 1
+          if ($PlatformPackage) {
+              $Package = $PlatformPackage
+              Write-Host "Using platform-specific package: $($Package.FullName)"
+          } else {
+              $Package = $Packages | Select-Object -First 1
+              Write-Host "Using first available package: $($Package.FullName)"
+          }
+          
+          $PackageFilename = $Package.FullName
+          Write-Host "##vso[task.setvariable variable=CmdPalPackagePath]${PackageFilename}"
+      } else {
+          Write-Warning "No CmdPal MSIX packages found!"
+      }
+    displayName: Locate the CmdPal MSIX
+
+  - ${{ if eq(parameters.codeSign, true) }}:
+    - pwsh: |-
+        & "$(MakeAppxPath)" unpack /p "$(CmdPalPackagePath)" /d "$(JobOutputDirectory)/CmdPalPackageContents"
+      displayName: Unpack the MSIX for signing
+
+    - template: steps-esrp-signing.yml
+      parameters:
+        displayName: Sign CmdPal MSIX content
+        signingIdentity: ${{ parameters.signingIdentity }}
+        inputs:
+          FolderPath: '$(JobOutputDirectory)/CmdPalPackageContents'
+          signType: batchSigning
+          batchSignPolicyFile: '$(build.sourcesdirectory)\.pipelines\ESRPSigning_cmdpal_msix_content.json'
+          ciPolicyFile: '$(build.sourcesdirectory)\.pipelines\CIPolicy.xml'
+
+    - pwsh: |-
+        & .pipelines/versionAndSignCheck.ps1 -targetDir '$(JobOutputDirectory)/CmdPalPackageContents' -WinmdOnly
+      displayName: Verify CmdPal metadata signatures
+
+    - pwsh: |-
+        $outDir = New-Item -Type Directory "$(JobOutputDirectory)/_appx" -ErrorAction:Ignore
+        $PackageFilename = Join-Path $outDir.FullName (Split-Path -Leaf "$(CmdPalPackagePath)")
+        & "$(MakeAppxPath)" pack /h SHA256 /o /p $PackageFilename /d "$(JobOutputDirectory)/CmdPalPackageContents"
+        Copy-Item -Force $PackageFilename "$(CmdPalPackagePath)"
+        Remove-Item -Force -Recurse "$(JobOutputDirectory)/CmdPalPackageContents" -ErrorAction:Ignore
+        Remove-Item -Force -Recurse "$(JobOutputDirectory)/_appx" -ErrorAction:Ignore
+      displayName: Re-pack the new CmdPal package after signing
+
+    - pwsh: |
+        $testsPath = "$(Build.SourcesDirectory)/$(BuildPlatform)/$(BuildConfiguration)/tests"
+        if (Test-Path $testsPath) {
+            Remove-Item -Path $testsPath -Recurse -Force
+            Write-Host "Removed tests folder to reduce signing workload: $testsPath"
+        }
+      displayName: Remove tests folder before signing
+
+    - template: steps-esrp-signing.yml
+      parameters:
+        displayName: Sign Core PowerToys
+        signingIdentity: ${{ parameters.signingIdentity }}
+        inputs:
+          FolderPath: '$(BuildPlatform)/$(BuildConfiguration)'
+          signType: batchSigning
+          batchSignPolicyFile: '$(build.sourcesdirectory)\.pipelines\ESRPSigning_core.json'
+          ciPolicyFile: '$(build.sourcesdirectory)\.pipelines\CIPolicy.xml'
+
+    - template: steps-esrp-signing.yml
+      parameters:
+        displayName: Sign DSC files
+        signingIdentity: ${{ parameters.signingIdentity }}
+        inputs:
+          FolderPath: 'src/dsc/Microsoft.PowerToys.Configure'
+          signType: batchSigning
+          batchSignPolicyFile: '$(build.sourcesdirectory)\.pipelines\ESRPSigning_DSC.json'
+          ciPolicyFile: '$(build.sourcesdirectory)\.pipelines\CIPolicy.xml'
+
+  - pwsh: |-
+      Copy-Item -Verbose -Force "$(CmdPalPackagePath)" "$(JobOutputDirectory)"
+    displayName: Stage the final CmdPal package
+
+
+
+  - ${{ if eq(parameters.buildInstallers, true) }}:
+    - template: steps-build-installer-vnext.yml
+      parameters:
+        codeSign: ${{ parameters.codeSign }}
+        signingIdentity: ${{ parameters.signingIdentity }}
+        versionNumber: $(EffectiveVersionNumber)
+        additionalBuildOptions: ${{ parameters.additionalBuildOptions }}
+
+  # This saves ~1GiB per architecture. We won't need these later.
+  # Removes:
+  # - All .pdb files from any static libs .libs (which were only used during linking)
+  - pwsh: |-
+      $binDir = '$(Build.SourcesDirectory)'
+      $ImportLibs = Get-ChildItem $binDir -Recurse -File -Filter '*.exp' | ForEach-Object { $_.FullName -Replace "exp$","lib" }
+      $StaticLibs = Get-ChildItem $binDir -Recurse -File -Filter '*.lib' | Where-Object FullName -NotIn $ImportLibs
+
+      $Items = @()
+      $Items += Get-Item ($StaticLibs.FullName -Replace "lib$","pdb") -ErrorAction:Ignore
+
+      $Items | Remove-Item -Recurse -Force -Verbose -ErrorAction:Ignore
+    displayName: Clean up static libs PDBs
+    errorActionPreference: silentlyContinue # It's OK if this silently fails
+
+  - ${{ if eq(parameters.buildInstallers, true) }}:
+    - task: CopyFiles@2
+      displayName: Stage Installers
+      inputs:
+        contents: |-
+          **/PowerToys*Setup-*.exe
+          !**/PowerToysSetupVNext/obj/**
+        flattenFolders: True
+        targetFolder: $(JobOutputDirectory)
+
+  - pwsh: |-
+      $Symbols = Get-ChildItem "$(BuildPlatform)" -Recurse -Filter *.pdb -Exclude "vc143.pdb","*test*.pdb" |
+          Group-Object Name | ForEach-Object { $_.Group[0] }
+      $OutDir = "$(JobOutputDirectory)/symbols-$(BuildPlatform)"
+      New-Item -Type Directory $OutDir -EA:Ignore
+      Write-Host "Linking $($Symbols.Length) symbols into place at $OutDir"
+      ForEach($s in $Symbols) {
+        New-Item -Type HardLink -Target $s.FullName (Join-Path $OutDir $s.Name)
+      }
+    displayName: Stage Unique Symbols (as hard links)
+
+  - ${{ if eq(parameters.buildInstallers, true) }}:
+    - pwsh: |-
+        $p = "$(JobOutputDirectory)\"
+
+        # Calculate hashes for installers
+        $userSetupFiles = Get-ChildItem -Path $p -Filter "PowerToysUserSetup*.exe"
+        $machineSetupFiles = Get-ChildItem -Path $p -Filter "PowerToysSetup*.exe" | Where-Object { $_.Name -notmatch "PowerToysUserSetup" }
+
+        if ($userSetupFiles.Count -gt 0) {
+            $userHash = ($userSetupFiles[0] | Get-FileHash).Hash;
+            $userPlat = "hash_user_$(BuildPlatform).txt";
+            $combinedUserPath = $p + $userPlat;
+            echo "User: $userHash"
+            $userHash | out-file -filepath $combinedUserPath
+        }
+
+        if ($machineSetupFiles.Count -gt 0) {
+            $machineHash = ($machineSetupFiles[0] | Get-FileHash).Hash;
+            $machinePlat = "hash_machine_$(BuildPlatform).txt";
+            $combinedMachinePath = $p + $machinePlat;
+            echo "Machine: $machineHash"
+            $machineHash | out-file -filepath $combinedMachinePath
+        }
+      displayName: Calculate file hashes for all installers
+
+  # Publishing the GPO files
+  - pwsh: |-
+      $GpoArchive = "$(JobOutputDirectory)\GroupPolicyObjectFiles-$(EffectiveVersionNumber).zip"
+      tar -c -v --format=zip -C .\src\gpo\assets -f $GpoArchive *
+    displayName: Stage GPO files
+
+  - ${{ if eq(parameters.prepareMwbRuntime, true) }}:
+    - task: VSBuild@1
+      displayName: Build isolated MWB UI-test variant without changing shipping outputs
+      condition: ${{ parameters.mwbRuntimeCondition }}
+      inputs:
+        solution: src/modules/MouseWithoutBorders/App/MouseWithoutBorders.csproj
+        msbuildArgs: >-
+          /t:Build
+          /p:BuildProjectReferences=false
+          /p:MwbUiTestBuild=true
+          /p:MwbUiTestSourceRevision=$(Build.SourceVersion)
+        platform: $(BuildPlatform)
+        configuration: $(BuildConfiguration)
+        msbuildArchitecture: x64
+
+  - ${{ if or(eq(parameters.runTests, true), eq(parameters.buildTests, true)) }}:
+    # Running the tests may result in future jobs consuming artifacts out of this build
+    # Instead of running an expensive file copy step, move everything over since the build is totally done.
+    - pwsh: |-
+        # It seems weird, but this is for compatibility. Our artifacts historically contained the folder x64/Release/x64/Release (for example).
+        $FinalOutputRoot = "$(JobOutputDirectory)\$(BuildPlatform)\$(BuildConfiguration)\$(BuildPlatform)"
+        $ProjectBuildRoot = "$(Build.SourcesDirectory)\$(BuildPlatform)"
+        $ProjectBuildDirectory = "$ProjectBuildRoot\$(BuildConfiguration)"
+
+        New-Item -Type Directory $FinalOutputRoot -EA:Ignore
+        Move-Item $ProjectBuildDirectory $FinalOutputRoot
+      displayName: Move entire output directory into artifacts
+
+  - ${{ if eq(parameters.prepareMwbRuntime, true) }}:
+    - pwsh: |
+        $work = "$(Pipeline.Workspace)\mwb-ci-build-$(System.JobId)"
+        try {
+          & "$(Build.SourcesDirectory)\.pipelines\mwb\New-MwbSandboxCiArtifact.ps1" `
+            -ProductRoot "$(JobOutputDirectory)\$(BuildPlatform)\$(BuildConfiguration)\$(BuildPlatform)\$(BuildConfiguration)" `
+            -OutputRoot "$(JobOutputDirectory)\mwb-sandbox-ci" `
+            -WorkRoot $work `
+            -DotNetPath "$(DOTNET_ROOT)\dotnet.exe" `
+            -Platform "$(BuildPlatform)" `
+            -Configuration "$(BuildConfiguration)" `
+            -MwbUiTestBinaryPath "$(Build.SourcesDirectory)\artifacts\mwb-ui-test\$(BuildPlatform)\$(BuildConfiguration)\bin\PowerToys.MouseWithoutBorders.dll" `
+            -SourceRevision "$(Build.SourceVersion)" -ReadyToRun
+        } finally {
+          # Preserve preparation diagnostics, never downloaded tools or the package cache.
+          if (Test-Path -LiteralPath $work) {
+            foreach ($log in Get-ChildItem -LiteralPath $work -Filter '*.log' -File -Recurse) {
+              $destination = Join-Path "$(LogOutputDirectory)\mwb-ci" ([IO.Path]::GetRelativePath($work, $log.FullName))
+              $null = New-Item -ItemType Directory -Path (Split-Path $destination) -Force
+              Copy-Item -LiteralPath $log.FullName -Destination $destination
+            }
+          }
+        }
+      displayName: Prepare coherent lean MWB runtime and official winapp CLI release
+      condition: ${{ parameters.mwbRuntimeCondition }}
+      timeoutInMinutes: 35
+
+  - ${{ if eq(parameters.prepareUmdfHid, true) }}:
+    - template: steps-build-umdf-hid.yml
+      parameters:
+        condition: ${{ parameters.umdfHidCondition }}
+
+  - ${{ if eq(parameters.prepareUmdfDisplay, true) }}:
+    - template: steps-build-umdf-display.yml
+      parameters:
+        condition: ${{ parameters.umdfDisplayCondition }}
+
+  - ${{ if eq(parameters.publishArtifacts, true) }}:
+    - publish: $(JobOutputDirectory)
+      artifact: $(JobOutputArtifactName)
+      displayName: Publish all outputs
+      condition: succeeded()
+
+    - publish: $(JobOutputDirectory)
+      artifact: $(JobOutputArtifactName)-failure-$(System.JobAttempt)
+      displayName: Publish failure logs
+      condition: or(failed(), canceled())

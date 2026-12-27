@@ -4,122 +4,72 @@
 
 using System;
 using System.Drawing;
-using System.IO;
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-using System.Text;
+using System.Threading;
 using System.Windows.Forms;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
-using PreviewHandlerCommon;
-using SvgPreviewHandler;
 
-namespace UnitTests_SvgPreviewHandler
+using Microsoft.PowerToys.PreviewHandler.Svg;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Web.WebView2.WinForms;
+using Moq;
+
+namespace SvgPreviewHandlerUnitTests
 {
-    [TestClass]
+    [STATestClass]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "new Exception() is fine in test projects.")]
     public class SvgPreviewControlTests
     {
-        [TestMethod]
-        public void SvgPreviewControl_ShouldAddExtendedBrowserControl_WhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
-
-                // Assert
-                Assert.AreEqual(svgPreviewControl.Controls.Count, 1);
-                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(WebBrowserExt));
-            }
-        }
+        // A long timeout is needed. WebView2 can take a long time to load the first time in some CI systems.
+        private static readonly int HardTimeoutInMilliseconds = 60000;
+        private static readonly int SleepTimeInMilliseconds = 200;
 
         [TestMethod]
-        public void SvgPreviewControl_ShouldSetDocumentStream_WhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
-
-                // Assert
-                Assert.IsNotNull(((WebBrowser)svgPreviewControl.Controls[0]).DocumentStream);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_ShouldDisableWebBrowserContextMenu_WhenDoPreviewCalled()
+        public void SvgPreviewControlShouldAddExtendedBrowserControlWhenDoPreviewCalled()
         {
             // Arrange
             using (var svgPreviewControl = new SvgPreviewControl())
             {
                 // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
+                svgPreviewControl.DoPreview("HelperFiles/file1.svg");
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
 
                 // Assert
-                Assert.AreEqual(((WebBrowser)svgPreviewControl.Controls[0]).IsWebBrowserContextMenuEnabled, false);
+                Assert.AreEqual(1, svgPreviewControl.Controls.Count);
+                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(WebView2));
             }
         }
 
         [TestMethod]
-        public void SvgPreviewControl_ShouldFillDockForWebBrowser_WhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
-
-                // Assert
-                Assert.AreEqual(((WebBrowser)svgPreviewControl.Controls[0]).Dock, DockStyle.Fill);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_ShouldSetScriptErrorsSuppressedProperty_WhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
-
-                // Assert
-                Assert.AreEqual(((WebBrowser)svgPreviewControl.Controls[0]).ScriptErrorsSuppressed, true);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_ShouldSetScrollBarsEnabledProperty_WhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
-
-                // Assert
-                Assert.AreEqual(((WebBrowser)svgPreviewControl.Controls[0]).ScrollBarsEnabled, true);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_ShouldDisableAllowNavigation_WhenDoPreviewCalled()
+        public void SvgPreviewControlShouldFillDockForWebView2WhenDoPreviewCalled()
         {
             // Arrange
             using (var svgPreviewControl = new SvgPreviewControl())
             {
                 // Act
-                svgPreviewControl.DoPreview(GetMockStream("<svg></svg>"));
+                svgPreviewControl.DoPreview("HelperFiles/file1.svg");
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
 
                 // Assert
-                Assert.AreEqual(((WebBrowser)svgPreviewControl.Controls[0]).AllowNavigation, false);
+                Assert.AreEqual(DockStyle.Fill, ((WebView2)svgPreviewControl.Controls[0]).Dock);
             }
         }
 
         [TestMethod]
-        public void SvgPreviewControl_ShouldAddValidInfoBar_IfSvgPreviewThrows()
+        public void SvgPreviewControlShouldAddValidInfoBarIfSvgPreviewThrows()
         {
             // Arrange
             using (var svgPreviewControl = new SvgPreviewControl())
@@ -131,22 +81,32 @@ namespace UnitTests_SvgPreviewHandler
 
                 // Act
                 svgPreviewControl.DoPreview(mockStream.Object);
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
                 var textBox = svgPreviewControl.Controls[0] as RichTextBox;
+                Assert.IsNotNull(textBox);
 
                 // Assert
                 Assert.IsFalse(string.IsNullOrWhiteSpace(textBox.Text));
-                Assert.AreEqual(svgPreviewControl.Controls.Count, 1);
-                Assert.AreEqual(textBox.Dock, DockStyle.Top);
-                Assert.AreEqual(textBox.BackColor, Color.LightYellow);
+                Assert.AreEqual(1, svgPreviewControl.Controls.Count);
+                Assert.AreEqual(DockStyle.Top, textBox.Dock);
+                Assert.AreEqual(Color.LightYellow, textBox.BackColor);
                 Assert.IsTrue(textBox.Multiline);
                 Assert.IsTrue(textBox.ReadOnly);
-                Assert.AreEqual(textBox.ScrollBars, RichTextBoxScrollBars.None);
-                Assert.AreEqual(textBox.BorderStyle, BorderStyle.None);
+                Assert.AreEqual(RichTextBoxScrollBars.None, textBox.ScrollBars);
+                Assert.AreEqual(BorderStyle.None, textBox.BorderStyle);
             }
         }
 
         [TestMethod]
-        public void SvgPreviewControl_InfoBarWidthShouldAdjustWithParentControlWidthChanges_IfSvgPreviewThrows()
+        public void SvgPreviewControlInfoBarWidthShouldAdjustWithParentControlWidthChangesIfSvgPreviewThrows()
         {
             // Arrange
             using (var svgPreviewControl = new SvgPreviewControl())
@@ -156,113 +116,107 @@ namespace UnitTests_SvgPreviewHandler
                     .Setup(x => x.Read(It.IsAny<byte[]>(), It.IsAny<int>(), It.IsAny<IntPtr>()))
                     .Throws(new Exception());
                 svgPreviewControl.DoPreview(mockStream.Object);
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
                 var textBox = svgPreviewControl.Controls[0] as RichTextBox;
+                Assert.IsNotNull(textBox);
                 var incrementParentControlWidth = 5;
-                var intialParentWidth = svgPreviewControl.Width;
-                var intitialTextBoxWidth = textBox.Width;
-                var finalParentWidth = intialParentWidth + incrementParentControlWidth;
+                var initialParentWidth = svgPreviewControl.Width;
+                var initialTextBoxWidth = textBox.Width;
+                var finalParentWidth = initialParentWidth + incrementParentControlWidth;
 
                 // Act
                 svgPreviewControl.Width += incrementParentControlWidth;
 
                 // Assert
-                Assert.AreEqual(intialParentWidth, intitialTextBoxWidth);
-                Assert.AreEqual(finalParentWidth, textBox.Width);
+                Assert.AreEqual(initialTextBoxWidth, initialParentWidth);
+                Assert.AreEqual(textBox.Width, finalParentWidth);
             }
         }
 
         [TestMethod]
-        public void SvgPreviewControl_ShouldAddTextBox_IfBlockedElementsArePresent()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                var svgBuilder = new StringBuilder();
-                svgBuilder.AppendLine("<svg width =\"200\" height=\"200\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">");
-                svgBuilder.AppendLine("\t<script>alert(\"hello\")</script>");
-                svgBuilder.AppendLine("</svg>");
-
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream(svgBuilder.ToString()));
-
-                // Assert
-                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(RichTextBox));
-                Assert.IsInstanceOfType(svgPreviewControl.Controls[1], typeof(WebBrowserExt));
-                Assert.AreEqual(svgPreviewControl.Controls.Count, 2);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_ShouldNotAddTextBox_IfNoBlockedElementsArePresent()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl()) 
-            {
-                var svgBuilder = new StringBuilder();
-                svgBuilder.AppendLine("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">");
-                svgBuilder.AppendLine("\t<circle cx=\"50\" cy=\"50\" r=\"50\">");
-                svgBuilder.AppendLine("\t</circle>");
-                svgBuilder.AppendLine("</svg>");
-
-                // Act
-                svgPreviewControl.DoPreview(GetMockStream(svgBuilder.ToString()));
-
-                // Assert
-                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(WebBrowserExt));
-                Assert.AreEqual(svgPreviewControl.Controls.Count, 1);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControl_InfoBarWidthShouldAdjustWithParentControlWidthChanges_IfBlockedElementsArePresent()
+        public void SvgPreviewControlShouldAddTextBoxIfBlockedElementsArePresent()
         {
             // Arrange
             using (var svgPreviewControl = new SvgPreviewControl())
             {
-                var svgBuilder = new StringBuilder();
-                svgBuilder.AppendLine("<svg width =\"200\" height=\"200\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">");
-                svgBuilder.AppendLine("\t<script>alert(\"hello\")</script>");
-                svgBuilder.AppendLine("</svg>");
-                svgPreviewControl.DoPreview(GetMockStream(svgBuilder.ToString()));
+                // Act
+                svgPreviewControl.DoPreview("HelperFiles/file2.svg");
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count < 2 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
+                // Assert
+                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(RichTextBox));
+                Assert.IsInstanceOfType(svgPreviewControl.Controls[1], typeof(WebView2));
+                Assert.AreEqual(2, svgPreviewControl.Controls.Count);
+            }
+        }
+
+        [TestMethod]
+        public void SvgPreviewControlShouldNotAddTextBoxIfNoBlockedElementsArePresent()
+        {
+            // Arrange
+            using (var svgPreviewControl = new SvgPreviewControl())
+            {
+                svgPreviewControl.DoPreview("HelperFiles/file1.svg");
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
+                // Assert
+                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(WebView2));
+                Assert.AreEqual(1, svgPreviewControl.Controls.Count);
+            }
+        }
+
+        [TestMethod]
+        public void SvgPreviewControlInfoBarWidthShouldAdjustWithParentControlWidthChangesIfBlockedElementsArePresent()
+        {
+            // Arrange
+            using (var svgPreviewControl = new SvgPreviewControl())
+            {
+                svgPreviewControl.DoPreview("HelperFiles/file2.svg");
+
+                int beforeTick = Environment.TickCount;
+
+                while (svgPreviewControl.Controls.Count == 0 && Environment.TickCount < beforeTick + HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
                 var textBox = svgPreviewControl.Controls[0] as RichTextBox;
+                Assert.IsNotNull(textBox);
                 var incrementParentControlWidth = 5;
-                var intialParentWidth = svgPreviewControl.Width;
-                var intitialTextBoxWidth = textBox.Width;
-                var finalParentWidth = intialParentWidth + incrementParentControlWidth;
+                var initialParentWidth = svgPreviewControl.Width;
+                var initialTextBoxWidth = textBox.Width;
+                var finalParentWidth = initialParentWidth + incrementParentControlWidth;
 
                 // Act
                 svgPreviewControl.Width += incrementParentControlWidth;
 
                 // Assert
-                Assert.AreEqual(intialParentWidth, intitialTextBoxWidth);
-                Assert.AreEqual(finalParentWidth, textBox.Width);
+                Assert.AreEqual(initialTextBoxWidth, initialParentWidth);
+                Assert.AreEqual(textBox.Width, finalParentWidth);
             }
-        }
-
-        private IStream GetMockStream(string streamData)
-        {
-            var mockStream = new Mock<IStream>();
-            var streamBytes = Encoding.UTF8.GetBytes(streamData);
-
-            var streamMock = new Mock<IStream>();
-            var firstCall = true;
-            streamMock
-                .Setup(x => x.Read(It.IsAny<byte[]>(), It.IsAny<int>(), It.IsAny<IntPtr>()))
-                .Callback<byte[], int, IntPtr>((buffer, countToRead, bytesReadPtr) =>
-                {
-                    if (firstCall)
-                    {
-                        Array.Copy(streamBytes, 0, buffer, 0, streamBytes.Length);
-                        Marshal.WriteInt32(bytesReadPtr, streamBytes.Length);
-                        firstCall = false;
-                    }
-                    else
-                    {
-                        Marshal.WriteInt32(bytesReadPtr, 0);
-                    }
-                });
-
-            return streamMock.Object;
         }
     }
 }

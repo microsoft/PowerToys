@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>16.0</VCProjectVersion>
+    <ProjectGuid>{8B5CFB38-CCBA-40A8-AD7A-89C57B070884}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>UnitTestsCommonUtils</RootNamespace>
+    <ProjectSubType>NativeUnitTestProject</ProjectSubType>
+    <ProjectName>Common.Utils.UnitTests</ProjectName>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CppWinRT" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Windows.ImplementationLibrary" GeneratePathProperty="true" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseOfMfc>false</UseOfMfc>
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\tests\UnitTestsCommonUtils\</OutDir>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>..\;..\utils;..\Telemetry;..\..\;..\..\..\deps\;$(VCInstallDir)UnitTest\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp23</LanguageStandard>
+      <PreprocessorDefinitions>SPDLOG_WCHAR_TO_UTF8_SUPPORT;SPDLOG_HEADER_ONLY;TWO_WAY_PIPE_MESSAGE_IPC_TESTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(VCInstallDir)UnitTest\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RuntimeObject.lib;Msi.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="StringUtils.Tests.cpp" />
+    <ClCompile Include="ColorUtils.Tests.cpp" />
+    <ClCompile Include="TimeUtils.Tests.cpp" />
+    <ClCompile Include="WinApiError.Tests.cpp" />
+    <ClCompile Include="Serialized.Tests.cpp" />
+    <ClCompile Include="Json.Tests.cpp" />
+    <ClCompile Include="OsDetect.Tests.cpp" />
+    <ClCompile Include="Threading.Tests.cpp" />
+    <ClCompile Include="ContextMenuLifecycle.Tests.cpp" />
+    <ClCompile Include="EtwTrace.Tests.cpp" />
+    <ClCompile Include="ProcessPath.Tests.cpp" />
+    <ClCompile Include="PipeCallerAuth.Tests.cpp" />
+    <ClCompile Include="..\interop\pipe_caller_auth.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="Window.Tests.cpp" />
+    <ClCompile Include="GameMode.Tests.cpp" />
+    <ClCompile Include="Gpo.Tests.cpp" />
+    <ClCompile Include="MsiUtils.Tests.cpp" />
+    <ClCompile Include="HttpClient.Tests.cpp" />
+    <ClCompile Include="ComObjectFactory.Tests.cpp" />
+    <ClCompile Include="AppMutex.Tests.cpp" />
+    <ClCompile Include="Elevation.Tests.cpp" />
+    <ClCompile Include="Exec.Tests.cpp" />
+    <ClCompile Include="ExcludedApps.Tests.cpp" />
+    <ClCompile Include="HDropIterator.Tests.cpp" />
+    <ClCompile Include="LoggerHelper.Tests.cpp" />
+    <ClCompile Include="ModulesRegistry.Tests.cpp" />
+    <ClCompile Include="MsWindowsSettings.Tests.cpp" />
+    <ClCompile Include="Package.Tests.cpp" />
+    <ClCompile Include="ProcessApi.Tests.cpp" />
+    <ClCompile Include="ProcessWaiter.Tests.cpp" />
+    <ClCompile Include="ThumbnailProvider.Tests.cpp" />
+    <ClCompile Include="Registry.Tests.cpp" />
+    <ClCompile Include="Resources.Tests.cpp" />
+    <ClCompile Include="TestStubs.cpp" />
+    <ClCompile Include="UnhandledException.Tests.cpp" />
+    <ClCompile Include="TwoWayPipeMessageIPC.Tests.cpp" />
+    <ClCompile Include="..\interop\two_way_pipe_message_ipc.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="resource.h" />
+    <ClInclude Include="TestHelpers.h" />
+    <ClInclude Include="ThumbnailProviderTestProtocol.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="ThumbnailProviderTestHelper.vcxproj">
+      <Project>{F82A86E7-7C58-48C1-A923-5D735E17D5AB}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\BgcodeThumbnailProvider\BgcodeThumbnailProvider.csproj">
+      <Project>{9BC1C986-1E97-4D07-A7B1-CE226C239EFA}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\GcodeThumbnailProvider\GcodeThumbnailProvider.csproj">
+      <Project>{809AA252-E17A-4FA2-B0A1-0450976B763F}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\PdfThumbnailProvider\PdfThumbnailProvider.csproj">
+      <Project>{11491FD8-F921-48BF-880C-7FEA185B80A1}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\QoiThumbnailProvider\QoiThumbnailProvider.csproj">
+      <Project>{D949EC7D-48A9-4279-95D5-078E7FD1F048}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\StlThumbnailProvider\StlThumbnailProvider.csproj">
+      <Project>{F7C8C0F1-5431-4347-89D0-8E5354F93CF2}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\..\modules\previewpane\SvgThumbnailProvider\SvgThumbnailProvider.csproj">
+      <Project>{8FFE09DA-FA4F-4EE1-B3A2-AD5497FBD1AD}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="UnitTests-CommonUtils.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

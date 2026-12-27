@@ -1,164 +1,174 @@
-using Microsoft.PowerToys.Settings.UI.Lib;
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Timers;
-using System.Windows.Controls;
-using Wox.Infrastructure.Logger;
+
+using ManagedCommon;
+using Microsoft.Plugin.Program.ProgramArgumentParser;
+using Microsoft.Plugin.Program.Programs;
+using Microsoft.Plugin.Program.Storage;
 using Wox.Infrastructure.Storage;
 using Wox.Plugin;
-using Microsoft.Plugin.Program.Views;
+using Wox.Plugin.Common;
 
 using Stopwatch = Wox.Infrastructure.Stopwatch;
 
-
 namespace Microsoft.Plugin.Program
 {
-    public class Main : ISettingProvider, IPlugin, IPluginI18n, IContextMenu, ISavable, IReloadable
+    public class Main : IPlugin, IPluginI18n, IContextMenu, ISavable, IDisposable
     {
-        private static readonly object IndexLock = new object();
-        internal static Programs.Win32[] _win32s { get; set; }
-        internal static Programs.UWP.Application[] _uwps { get; set; }
-        internal static Settings _settings { get; set; }
+        // The order of this array is important! The Parsers will be checked in order (index 0 to index Length-1) and the first parser which is able to parse the Query will be used
+        // NoArgumentsArgumentParser does always succeed and therefore should always be last/fallback
+        private static readonly IProgramArgumentParser[] _programArgumentParsers = new IProgramArgumentParser[]
+        {
+            new DoubleDashProgramArgumentParser(),
+            new InferredProgramArgumentParser(),
+            new NoArgumentsArgumentParser(),
+        };
 
-        FileSystemWatcher _watcher = null;
-        System.Timers.Timer _timer = null;
+        internal static ProgramPluginSettings Settings { get; set; }
 
-        private static bool IsStartupIndexProgramsRequired => _settings.LastIndexTime.AddDays(3) < DateTime.Today;
+        internal static readonly ShellLocalization ShellLocalizationHelper = new();
+
+        public string Name => Properties.Resources.wox_plugin_program_plugin_name;
+
+        public string Description => Properties.Resources.wox_plugin_program_plugin_description;
+
+        public static string PluginID => "791FC278BA414111B8D1886DFE447410";
 
         private static PluginInitContext _context;
-
-        private static BinaryStorage<Programs.Win32[]> _win32Storage;
-        private static BinaryStorage<Programs.UWP.Application[]> _uwpStorage;
-        private readonly PluginJsonStorage<Settings> _settingsStorage;
+        private readonly PluginJsonStorage<ProgramPluginSettings> _settingsStorage;
+        private bool _disposed;
+        private PackageRepository _packageRepository;
+        private static Win32ProgramFileSystemWatchers _win32ProgramRepositoryHelper;
+        private static Win32ProgramRepository _win32ProgramRepository;
 
         public Main()
         {
-            _settingsStorage = new PluginJsonStorage<Settings>();
-            _settings = _settingsStorage.Load();
+            _settingsStorage = new PluginJsonStorage<ProgramPluginSettings>();
+            Settings = _settingsStorage.Load();
 
-            Stopwatch.Normal("|Microsoft.Plugin.Program.Main|Preload programs cost", () =>
-            {
-                _win32Storage = new BinaryStorage<Programs.Win32[]>("Win32");
-                _win32s = _win32Storage.TryLoad(new Programs.Win32[] { });
-                _uwpStorage = new BinaryStorage<Programs.UWP.Application[]>("UWP");
-                _uwps = _uwpStorage.TryLoad(new Programs.UWP.Application[] { });
-            });
-            Log.Info($"|Microsoft.Plugin.Program.Main|Number of preload win32 programs <{_win32s.Length}>");
-            Log.Info($"|Microsoft.Plugin.Program.Main|Number of preload uwps <{_uwps.Length}>");
+            // This helper class initializes the file system watchers based on the locations to watch
+            _win32ProgramRepositoryHelper = new Win32ProgramFileSystemWatchers();
 
-            var a = Task.Run(() =>
-            {
-                if (IsStartupIndexProgramsRequired || !_win32s.Any())
-                    Stopwatch.Normal("|Microsoft.Plugin.Program.Main|Win32Program index cost", IndexWin32Programs);
-            });
-
-            var b = Task.Run(() =>
-            {
-                if (IsStartupIndexProgramsRequired || !_uwps.Any())
-                    Stopwatch.Normal("|Microsoft.Plugin.Program.Main|Win32Program index cost", IndexUWPPrograms);
-            });
-
-            Task.WaitAll(a, b);
-
-            _settings.LastIndexTime = DateTime.Today;
-
-            InitializeFileWatchers();
-            InitializeTimer();
+            // Initialize the Win32ProgramRepository with the settings object
+            _win32ProgramRepository = new Win32ProgramRepository(_win32ProgramRepositoryHelper.FileSystemWatchers.Cast<IFileSystemWatcherWrapper>().ToList(), Settings, _win32ProgramRepositoryHelper.PathsToWatch);
         }
 
         public void Save()
         {
             _settingsStorage.Save();
-            _win32Storage.Save(_win32s);
-            _uwpStorage.Save(_uwps);
         }
 
         public List<Result> Query(Query query)
         {
-            Programs.Win32[] win32;
-            Programs.UWP.Application[] uwps;
+            var sources = _programArgumentParsers
+                .Where(programArgumentParser => programArgumentParser.Enabled);
 
-            lock (IndexLock)
+            foreach (var programArgumentParser in sources)
             {
-                // just take the reference inside the lock to eliminate query time issues.
-                win32 = _win32s;
-                uwps = _uwps;
+                if (!programArgumentParser.TryParse(query, out var program, out var programArguments))
+                {
+                    continue;
+                }
+
+                return Query(program, programArguments).ToList();
             }
 
-            var results1 = win32.AsParallel()
-                .Where(p => p.Enabled)
-                .Select(p => p.Result(query.Search, _context.API));
+            return new List<Result>(0);
+        }
 
-            var results2 = uwps.AsParallel()
+        private IEnumerable<Result> Query(string program, string programArguments)
+        {
+            var result = _win32ProgramRepository
+                .Concat<IProgram>(_packageRepository)
+                .AsParallel()
                 .Where(p => p.Enabled)
-                .Select(p => p.Result(query.Search, _context.API));
+                .Select(p => p.Result(program, programArguments, _context.API))
+                .Where(r => r?.Score > 0)
+                .ToArray();
 
-            var result = results1.Concat(results2).Where(r => r != null && r.Score > 0).ToList();
-            return result;
+            if (result.Length != 0)
+            {
+                var maxScore = result.Max(x => x.Score);
+                return result
+                    .Where(x => x.Score > Settings.MinScoreThreshold * maxScore);
+            }
+
+            return Enumerable.Empty<Result>();
         }
 
         public void Init(PluginInitContext context)
         {
-            _context = context;
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+            _context.API.ThemeChanged += OnThemeChanged;
+            _packageRepository = new PackageRepository(new PackageCatalogWrapper(), _context);
+
+            var a = Task.Run(() =>
+            {
+                Stopwatch.Normal("Microsoft.Plugin.Program.Main - Win32Program index cost", _win32ProgramRepository.IndexPrograms);
+            });
+
+            var b = Task.Run(() =>
+            {
+                Stopwatch.Normal("Microsoft.Plugin.Program.Main - Package index cost", _packageRepository.IndexPrograms);
+                UpdateUWPIconPath(_context.API.GetCurrentTheme());
+            });
+
+            Task.WaitAll(a, b);
+
+            Settings.LastIndexTime = DateTime.Today;
         }
 
-        public static void IndexWin32Programs()
+        public void OnThemeChanged(Theme currentTheme, Theme newTheme)
         {
-            var win32S = Programs.Win32.All(_settings);
-            lock (IndexLock)
+            UpdateUWPIconPath(newTheme);
+        }
+
+        public void UpdateUWPIconPath(Theme theme)
+        {
+            if (_packageRepository != null)
             {
-                _win32s = win32S;
+                foreach (UWPApplication app in _packageRepository)
+                {
+                    app.UpdateLogoPath(theme);
+                }
             }
         }
 
-        public static void IndexUWPPrograms()
+        public void IndexPrograms()
         {
-            var windows10 = new Version(10, 0);
-            var support = Environment.OSVersion.Version.Major >= windows10.Major;
-
-            var applications = support ? Programs.UWP.All() : new Programs.UWP.Application[] { };
-            lock (IndexLock)
-            {
-                _uwps = applications;
-            }
-        }
-
-        public static void IndexPrograms()
-        {
-            var t1 = Task.Run(() => IndexWin32Programs());
-            var t2 = Task.Run(() => IndexUWPPrograms());
+            var t1 = Task.Run(() => _win32ProgramRepository.IndexPrograms());
+            var t2 = Task.Run(() => _packageRepository.IndexPrograms());
 
             Task.WaitAll(t1, t2);
 
-            _settings.LastIndexTime = DateTime.Today;
-        }
-
-        public Control CreateSettingPanel()
-        {
-            return new ProgramSetting(_context, _settings, _win32s, _uwps);
+            Settings.LastIndexTime = DateTime.Today;
         }
 
         public string GetTranslatedPluginTitle()
         {
-            return _context.API.GetTranslation("wox_plugin_program_plugin_name");
+            return Properties.Resources.wox_plugin_program_plugin_name;
         }
 
         public string GetTranslatedPluginDescription()
         {
-            return _context.API.GetTranslation("wox_plugin_program_plugin_description");
+            return Properties.Resources.wox_plugin_program_plugin_description;
         }
 
         public List<ContextMenuResult> LoadContextMenus(Result selectedResult)
         {
+            ArgumentNullException.ThrowIfNull(selectedResult);
+
             var menuOptions = new List<ContextMenuResult>();
-            var program = selectedResult.ContextData as Programs.IProgram;
-            if (program != null)
+            if (selectedResult.ContextData is IProgram program)
             {
-                menuOptions = program.ContextMenus(_context.API);
+                menuOptions = program.ContextMenus(selectedResult.ProgramArguments, _context.API);
             }
 
             return menuOptions;
@@ -168,70 +178,42 @@ namespace Microsoft.Plugin.Program
         {
             try
             {
+                ArgumentNullException.ThrowIfNull(runProcess);
+
+                ArgumentNullException.ThrowIfNull(info);
+
                 runProcess(info);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                var name = "Plugin: Program";
-                var message = $"Unable to start: {info.FileName}";
+                Logger.ProgramLogger.Exception($"Unable to start ", ex, System.Reflection.MethodBase.GetCurrentMethod().DeclaringType, info?.FileName);
+                var name = "Plugin: " + Properties.Resources.wox_plugin_program_plugin_name;
+                var message = $"{Properties.Resources.powertoys_run_plugin_program_start_failed}: {info?.FileName}";
                 _context.API.ShowMsg(name, message, string.Empty);
             }
         }
 
-        public void ReloadData()
+        public void Dispose()
         {
-            IndexPrograms();
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
         }
 
-        public void UpdateSettings(PowerLauncherSettings settings)
+        protected virtual void Dispose(bool disposing)
         {
-        }
-        void InitializeFileWatchers()
-        {
-            // Create a new FileSystemWatcher and set its properties.
-            _watcher = new FileSystemWatcher();
-            var resolvedPath = Environment.ExpandEnvironmentVariables("%ProgramFiles%");
-            _watcher.Path = resolvedPath;
-
-            //Filter to create and deletes of 'microsoft.system.package.metadata' directories. 
-            _watcher.NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName;
-            _watcher.IncludeSubdirectories = true;
-
-            // Add event handlers.
-            _watcher.Created += OnChanged;
-            _watcher.Deleted += OnChanged;
-
-            // Begin watching.
-            _watcher.EnableRaisingEvents = true;
-        }
-
-        void InitializeTimer()
-        {
-            //multiple file writes occur on install / uninstall.  Adding a delay before actually indexing.
-            var delayInterval = 5000; 
-            _timer = new System.Timers.Timer(delayInterval);
-            _timer.Enabled = true;
-            _timer.AutoReset = false;
-            _timer.Elapsed += FileWatchElapsedTimer;
-            _timer.Stop();
-        }
-
-        //When a watched directory changes then reset the timer.
-        private void OnChanged(object source, FileSystemEventArgs e)
-        {
-            Log.Debug($"|Microsoft.Plugin.Program.Main|Directory Changed: {e.FullPath} {e.ChangeType} - Resetting timer.");
-            _timer.Stop();
-            _timer.Start();
-        }
-
-        private void FileWatchElapsedTimer(object sender, ElapsedEventArgs e)
-        {
-            Task.Run(() =>
+            if (!_disposed)
             {
-                Log.Debug($"|Microsoft.Plugin.Program.Main| ReIndexing UWP Programs");
-                IndexUWPPrograms();
-                Log.Debug($"|Microsoft.Plugin.Program.Main| Done ReIndexing");
-            });
+                if (disposing)
+                {
+                    if (_context != null && _context.API != null)
+                    {
+                        _context.API.ThemeChanged -= OnThemeChanged;
+                    }
+
+                    _win32ProgramRepositoryHelper?.Dispose();
+                    _disposed = true;
+                }
+            }
         }
     }
 }

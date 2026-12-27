@@ -1,26 +1,30 @@
 #include "pch.h"
+#include <boost/scope/scope_exit.hpp>
+#include <common/logger/logger.h>
 #include "PowerRenameManager.h"
 #include "PowerRenameRegEx.h" // Default RegEx handler
 #include <algorithm>
 #include <shlobj.h>
+#include <cstring>
 #include "helpers.h"
-#include "window_helpers.h"
-#include <filesystem>
 #include "trace.h"
+#include <Renaming.h>
 
 namespace fs = std::filesystem;
 
-extern HINSTANCE g_hInst;
+extern HINSTANCE g_hostHInst;
 
 // The default FOF flags to use in the rename operations
 #define FOF_DEFAULTFLAGS (FOF_ALLOWUNDO | FOFX_ADDUNDORECORD | FOFX_SHOWELEVATIONPROMPT | FOF_RENAMEONCOLLISION)
 
-IFACEMETHODIMP_(ULONG) CPowerRenameManager::AddRef()
+IFACEMETHODIMP_(ULONG)
+CPowerRenameManager::AddRef()
 {
     return InterlockedIncrement(&m_refCount);
 }
 
-IFACEMETHODIMP_(ULONG) CPowerRenameManager::Release()
+IFACEMETHODIMP_(ULONG)
+CPowerRenameManager::Release()
 {
     long refCount = InterlockedDecrement(&m_refCount);
 
@@ -89,10 +93,54 @@ IFACEMETHODIMP CPowerRenameManager::Stop()
     return E_NOTIMPL;
 }
 
-IFACEMETHODIMP CPowerRenameManager::Rename(_In_ HWND hwndParent)
+IFACEMETHODIMP CPowerRenameManager::Rename(_In_ HWND hwndParent, bool closeWindow)
 {
     m_hwndParent = hwndParent;
+    m_closeUIWindowAfterRenaming = closeWindow;
     return _PerformFileOperation();
+}
+
+IFACEMETHODIMP CPowerRenameManager::UpdateChildrenPath(_In_ int parentId, _In_ size_t oldParentPathSize)
+{
+    auto parentIt = m_renameItems.find(parentId);
+    if (parentIt != m_renameItems.end())
+    {
+        UINT depth = 0;
+        winrt::check_hresult(parentIt->second->GetDepth(&depth));
+
+        PWSTR renamedPath = nullptr;
+        winrt::check_hresult(parentIt->second->GetPath(&renamedPath));
+        std::wstring renamedPathStr{ renamedPath };
+
+        for (auto it = ++parentIt; it != m_renameItems.end(); ++it)
+        {
+            UINT nextDepth = 0;
+            winrt::check_hresult(it->second->GetDepth(&nextDepth));
+
+            if (nextDepth > depth)
+            {
+                // This is child, update path
+                PWSTR path = nullptr;
+                winrt::check_hresult(it->second->GetPath(&path));
+                std::wstring pathStr{ path };
+
+                std::wstring newPath = pathStr.replace(0, oldParentPathSize, renamedPath);
+                it->second->PutPath(newPath.c_str());
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+
+    return S_OK;
+}
+
+IFACEMETHODIMP CPowerRenameManager::GetCloseUIWindowAfterRenaming(_Out_ bool* closeUIWindowAfterRenaming)
+{
+    *closeUIWindowAfterRenaming = m_closeUIWindowAfterRenaming;
+    return S_OK;
 }
 
 IFACEMETHODIMP CPowerRenameManager::Reset()
@@ -116,19 +164,15 @@ IFACEMETHODIMP CPowerRenameManager::AddItem(_In_ IPowerRenameItem* pItem)
     {
         CSRWExclusiveAutoLock lock(&m_lockItems);
         int id = 0;
-        pItem->get_id(&id);
+        pItem->GetId(&id);
         // Verify the item isn't already added
         if (m_renameItems.find(id) == m_renameItems.end())
         {
             m_renameItems[id] = pItem;
+            m_isVisible.push_back(true);
             pItem->AddRef();
             hr = S_OK;
         }
-    }
-
-    if (SUCCEEDED(hr))
-    {
-        _OnItemAdded(pItem);
     }
 
     return hr;
@@ -151,6 +195,45 @@ IFACEMETHODIMP CPowerRenameManager::GetItemByIndex(_In_ UINT index, _COM_Outptr_
     return hr;
 }
 
+IFACEMETHODIMP CPowerRenameManager::GetVisibleItemByIndex(_In_ UINT index, _COM_Outptr_ IPowerRenameItem** ppItem)
+{
+    *ppItem = nullptr;
+    CSRWSharedAutoLock lock(&m_lockItems);
+    UINT count = 0;
+    HRESULT hr = E_FAIL;
+
+    if (m_filter == PowerRenameFilters::None)
+    {
+        hr = GetItemByIndex(index, ppItem);
+    }
+    else if (SUCCEEDED(GetVisibleItemCount(&count)) && index < count)
+    {
+        const UINT realIndex = GetVisibleItemRealIndex(index);
+        hr = GetItemByIndex(realIndex, ppItem);
+    }
+
+    return hr;
+}
+
+uint32_t CPowerRenameManager::GetVisibleItemRealIndex(const uint32_t index) const
+{
+    UINT realIndex = 0, visibleIndex = 0;
+    for (size_t i = 0; i < m_isVisible.size(); i++)
+    {
+        if (m_isVisible[i] && visibleIndex == index)
+        {
+            realIndex = static_cast<UINT>(i);
+            break;
+        }
+        if (m_isVisible[i])
+        {
+            visibleIndex++;
+        }
+    }
+
+    return realIndex;
+}
+
 IFACEMETHODIMP CPowerRenameManager::GetItemById(_In_ int id, _COM_Outptr_ IPowerRenameItem** ppItem)
 {
     *ppItem = nullptr;
@@ -159,7 +242,7 @@ IFACEMETHODIMP CPowerRenameManager::GetItemById(_In_ int id, _COM_Outptr_ IPower
     HRESULT hr = E_FAIL;
     std::map<int, IPowerRenameItem*>::iterator it;
     it = m_renameItems.find(id);
-    if (it !=  m_renameItems.end())
+    if (it != m_renameItems.end())
     {
         *ppItem = m_renameItems[id];
         (*ppItem)->AddRef();
@@ -176,6 +259,72 @@ IFACEMETHODIMP CPowerRenameManager::GetItemCount(_Out_ UINT* count)
     return S_OK;
 }
 
+IFACEMETHODIMP CPowerRenameManager::SetVisible()
+{
+    CSRWSharedAutoLock lock(&m_lockItems);
+    HRESULT hr = E_FAIL;
+    UINT lastVisibleDepth = 0;
+    size_t i = m_isVisible.size() - 1;
+    PWSTR searchTerm = nullptr;
+    for (auto rit = m_renameItems.rbegin(); rit != m_renameItems.rend(); ++rit, --i)
+    {
+        bool isVisible = false;
+        if (m_filter == PowerRenameFilters::ShouldRename &&
+            (FAILED(m_spRegEx->GetSearchTerm(&searchTerm)) || searchTerm && wcslen(searchTerm) == 0))
+        {
+            isVisible = true;
+        }
+        else
+        {
+            rit->second->IsItemVisible(m_filter, m_flags, &isVisible);
+        }
+
+        UINT itemDepth = 0;
+        rit->second->GetDepth(&itemDepth);
+
+        //Make an item visible if it has a least one visible subitem
+        if (isVisible)
+        {
+            lastVisibleDepth = itemDepth;
+        }
+        else if (lastVisibleDepth == itemDepth + 1)
+        {
+            isVisible = true;
+            lastVisibleDepth = itemDepth;
+        }
+
+        m_isVisible[i] = isVisible;
+        hr = S_OK;
+    }
+
+    return hr;
+}
+
+IFACEMETHODIMP CPowerRenameManager::GetVisibleItemCount(_Out_ UINT* count)
+{
+    *count = 0;
+    CSRWSharedAutoLock lock(&m_lockItems);
+
+    if (m_filter != PowerRenameFilters::None)
+    {
+        SetVisible();
+
+        for (size_t i = 0; i < m_isVisible.size(); i++)
+        {
+            if (m_isVisible[i])
+            {
+                (*count)++;
+            }
+        }
+    }
+    else
+    {
+        GetItemCount(count);
+    }
+
+    return S_OK;
+}
+
 IFACEMETHODIMP CPowerRenameManager::GetSelectedItemCount(_Out_ UINT* count)
 {
     *count = 0;
@@ -185,7 +334,7 @@ IFACEMETHODIMP CPowerRenameManager::GetSelectedItemCount(_Out_ UINT* count)
     {
         IPowerRenameItem* pItem = it.second;
         bool selected = false;
-        if (SUCCEEDED(pItem->get_selected(&selected)) && selected)
+        if (SUCCEEDED(pItem->GetSelected(&selected)) && selected)
         {
             (*count)++;
         }
@@ -197,6 +346,16 @@ IFACEMETHODIMP CPowerRenameManager::GetSelectedItemCount(_Out_ UINT* count)
 IFACEMETHODIMP CPowerRenameManager::GetRenameItemCount(_Out_ UINT* count)
 {
     *count = 0;
+    if (m_spRegEx)
+    {
+        bool searchTermValid = false;
+        const HRESULT hr = m_spRegEx->GetSearchTermValid(&searchTermValid);
+        if (FAILED(hr) || !searchTermValid)
+        {
+            return hr;
+        }
+    }
+
     CSRWSharedAutoLock lock(&m_lockItems);
 
     for (auto it : m_renameItems)
@@ -208,29 +367,50 @@ IFACEMETHODIMP CPowerRenameManager::GetRenameItemCount(_Out_ UINT* count)
             (*count)++;
         }
     }
- 
+
     return S_OK;
 }
 
-IFACEMETHODIMP CPowerRenameManager::get_flags(_Out_ DWORD* flags)
+IFACEMETHODIMP CPowerRenameManager::GetFlags(_Out_ DWORD* flags)
 {
     _EnsureRegEx();
     *flags = m_flags;
     return S_OK;
 }
 
-IFACEMETHODIMP CPowerRenameManager::put_flags(_In_ DWORD flags)
+IFACEMETHODIMP CPowerRenameManager::PutFlags(_In_ DWORD flags)
 {
     if (flags != m_flags)
     {
         m_flags = flags;
         _EnsureRegEx();
-        m_spRegEx->put_flags(flags);
+        m_spRegEx->PutFlags(flags);
     }
     return S_OK;
 }
 
-IFACEMETHODIMP CPowerRenameManager::get_renameRegEx(_COM_Outptr_ IPowerRenameRegEx** ppRegEx)
+IFACEMETHODIMP CPowerRenameManager::GetFilter(_Out_ DWORD* filter)
+{
+    *filter = m_filter;
+    return S_OK;
+}
+
+IFACEMETHODIMP CPowerRenameManager::SwitchFilter(_In_ int)
+{
+    switch (m_filter)
+    {
+    case PowerRenameFilters::None:
+        m_filter = PowerRenameFilters::ShouldRename;
+        break;
+    case PowerRenameFilters::ShouldRename:
+        m_filter = PowerRenameFilters::None;
+        break;
+    }
+
+    return S_OK;
+}
+
+IFACEMETHODIMP CPowerRenameManager::GetRenameRegEx(_COM_Outptr_ IPowerRenameRegEx** ppRegEx)
 {
     *ppRegEx = nullptr;
     HRESULT hr = _EnsureRegEx();
@@ -242,14 +422,14 @@ IFACEMETHODIMP CPowerRenameManager::get_renameRegEx(_COM_Outptr_ IPowerRenameReg
     return hr;
 }
 
-IFACEMETHODIMP CPowerRenameManager::put_renameRegEx(_In_ IPowerRenameRegEx* pRegEx)
+IFACEMETHODIMP CPowerRenameManager::PutRenameRegEx(_In_ IPowerRenameRegEx* pRegEx)
 {
     _ClearRegEx();
     m_spRegEx = pRegEx;
     return S_OK;
 }
 
-IFACEMETHODIMP CPowerRenameManager::get_renameItemFactory(_COM_Outptr_ IPowerRenameItemFactory** ppItemFactory)
+IFACEMETHODIMP CPowerRenameManager::GetRenameItemFactory(_COM_Outptr_ IPowerRenameItemFactory** ppItemFactory)
 {
     *ppItemFactory = nullptr;
     HRESULT hr = E_FAIL;
@@ -262,7 +442,7 @@ IFACEMETHODIMP CPowerRenameManager::get_renameItemFactory(_COM_Outptr_ IPowerRen
     return hr;
 }
 
-IFACEMETHODIMP CPowerRenameManager::put_renameItemFactory(_In_ IPowerRenameItemFactory* pItemFactory)
+IFACEMETHODIMP CPowerRenameManager::PutRenameItemFactory(_In_ IPowerRenameItemFactory* pItemFactory)
 {
     m_spItemFactory = pItemFactory;
     return S_OK;
@@ -288,12 +468,24 @@ IFACEMETHODIMP CPowerRenameManager::OnFlagsChanged(_In_ DWORD flags)
     return S_OK;
 }
 
+IFACEMETHODIMP CPowerRenameManager::OnFileTimeChanged(_In_ SYSTEMTIME /*fileTime*/)
+{
+    _PerformRegExRename();
+    return S_OK;
+}
+
+IFACEMETHODIMP CPowerRenameManager::OnMetadataChanged()
+{
+    _PerformRegExRename();
+    return S_OK;
+}
+
 HRESULT CPowerRenameManager::s_CreateInstance(_Outptr_ IPowerRenameManager** ppsrm)
 {
     *ppsrm = nullptr;
-    CPowerRenameManager *psrm = new CPowerRenameManager();
-    HRESULT hr = psrm ? S_OK : E_OUTOFMEMORY;
-    if (SUCCEEDED(hr))
+    CPowerRenameManager* psrm = new CPowerRenameManager();
+    HRESULT hr = E_OUTOFMEMORY;
+    if (psrm)
     {
         hr = psrm->_Init();
         if (SUCCEEDED(hr))
@@ -323,7 +515,7 @@ HRESULT CPowerRenameManager::_Init()
     m_startRegExWorkerEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
     m_cancelRegExWorkerEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
 
-    m_hwndMessage = CreateMsgWindow(g_hInst, s_msgWndProc, this);
+    m_hwndMessage = CreateMsgWindow(g_hostHInst, s_msgWndProc, this);
 
     return S_OK;
 }
@@ -331,11 +523,12 @@ HRESULT CPowerRenameManager::_Init()
 // Custom messages for worker threads
 enum
 {
-    SRM_REGEX_ITEM_UPDATED = (WM_APP + 1),  // Single rename item processed by regex worker thread
-    SRM_REGEX_STARTED,                      // RegEx operation was started
-    SRM_REGEX_CANCELED,                     // Regex operation was canceled
-    SRM_REGEX_COMPLETE,                     // Regex worker thread completed
-    SRM_FILEOP_COMPLETE                     // File Operation worker thread completed
+    SRM_REGEX_ITEM_UPDATED = (WM_APP + 1), // Single rename item processed by regex worker thread
+    SRM_REGEX_ITEM_RENAMED_KEEP_UI, // Single rename item processed by rename worker thread in case UI remains opened
+    SRM_REGEX_STARTED, // RegEx operation was started
+    SRM_REGEX_CANCELED, // Regex operation was canceled
+    SRM_REGEX_COMPLETE, // Regex worker thread completed
+    SRM_FILEOP_COMPLETE // File Operation worker thread completed
 };
 
 struct WorkerThreadData
@@ -352,7 +545,7 @@ LRESULT CALLBACK CPowerRenameManager::s_msgWndProc(_In_ HWND hwnd, _In_ UINT uMs
 {
     LRESULT lRes = 0;
 
-    CPowerRenameManager* pThis = (CPowerRenameManager*)GetWindowLongPtr(hwnd, 0);
+    CPowerRenameManager* pThis = reinterpret_cast<CPowerRenameManager*>(GetWindowLongPtr(hwnd, 0));
     if (pThis != nullptr)
     {
         lRes = pThis->_WndProc(hwnd, uMsg, wParam, lParam);
@@ -380,11 +573,16 @@ LRESULT CPowerRenameManager::_WndProc(_In_ HWND hwnd, _In_ UINT msg, _In_ WPARAM
     {
     case SRM_REGEX_ITEM_UPDATED:
     {
+        // Do nothing.
+        break;
+    }
+    case SRM_REGEX_ITEM_RENAMED_KEEP_UI:
+    {
         int id = static_cast<int>(lParam);
         CComPtr<IPowerRenameItem> spItem;
         if (SUCCEEDED(GetItemById(id, &spItem)))
         {
-            _OnUpdate(spItem);
+            _OnRename(spItem);
         }
         break;
     }
@@ -420,8 +618,7 @@ void CPowerRenameManager::_LogOperationTelemetry()
     GetItemCount(&totalItemCount);
     GetSelectedItemCount(&selectedItemCount);
     GetRenameItemCount(&renameItemCount);
-    get_flags(&flags);
-
+    GetFlags(&flags);
 
     // Enumerate extensions used into a map
     std::map<std::wstring, int> extensionsMap;
@@ -431,7 +628,7 @@ void CPowerRenameManager::_LogOperationTelemetry()
         if (SUCCEEDED(GetItemByIndex(i, &spItem)))
         {
             PWSTR originalName;
-            if (SUCCEEDED(spItem->get_originalName(&originalName)))
+            if (SUCCEEDED(spItem->GetOriginalName(&originalName)))
             {
                 std::wstring extension = fs::path(originalName).extension().wstring();
                 std::map<std::wstring, int>::iterator it = extensionsMap.find(extension);
@@ -463,6 +660,24 @@ void CPowerRenameManager::_LogOperationTelemetry()
 
 HRESULT CPowerRenameManager::_PerformFileOperation()
 {
+    // Apply must use a finished preview of the current expression, never stale
+    // candidates left by a previous edit (including programmatic Apply calls).
+    _WaitForRegExWorkerThread();
+    bool searchTermValid = true;
+    if (m_spRegEx)
+    {
+        const HRESULT hr = m_spRegEx->GetSearchTermValid(&searchTermValid);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+
+    if (!searchTermValid)
+    {
+        return PowerRenameInvalidRegularExpression;
+    }
+
     // Do we have items to rename?
     UINT renameItemCount = 0;
     if (FAILED(GetRenameItemCount(&renameItemCount)) || renameItemCount == 0)
@@ -471,9 +686,6 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
     }
 
     _LogOperationTelemetry();
-
-    // Wait for existing regex thread to finish
-    _WaitForRegExWorkerThread();
 
     // Create worker thread which will perform the actual rename
     HRESULT hr = _CreateFileOpWorkerThread();
@@ -512,22 +724,26 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
         _OnRenameCompleted();
     }
 
-    return 0;
+    return S_OK;
 }
 
 HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
 {
     WorkerThreadData* pwtd = new WorkerThreadData;
-    HRESULT hr = pwtd ? S_OK : E_OUTOFMEMORY;
-    if (SUCCEEDED(hr))
+    HRESULT hr = E_OUTOFMEMORY;
+    if (pwtd)
     {
         pwtd->hwndManager = m_hwndMessage;
         pwtd->startEvent = m_startRegExWorkerEvent;
         pwtd->cancelEvent = nullptr;
         pwtd->spsrm = this;
         m_fileOpWorkerThreadHandle = CreateThread(nullptr, 0, s_fileOpWorkerThread, pwtd, 0, nullptr);
-        hr = (m_fileOpWorkerThreadHandle) ? S_OK : E_FAIL;
-        if (FAILED(hr))
+        hr = E_FAIL;
+        if (m_fileOpWorkerThreadHandle)
+        {
+            hr = S_OK;
+        }
+        else
         {
             delete pwtd;
         }
@@ -538,23 +754,26 @@ HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
 
 DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
 {
-    if (SUCCEEDED(CoInitializeEx(NULL, 0)))
+    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
     {
-        WorkerThreadData* pwtd = reinterpret_cast<WorkerThreadData*>(pv);
+        WorkerThreadData* pwtd = static_cast<WorkerThreadData*>(pv);
         if (pwtd)
         {
+            bool closeUIWindowAfterRenaming = true;
+            pwtd->spsrm->GetCloseUIWindowAfterRenaming(&closeUIWindowAfterRenaming);
+
             // Wait to be told we can begin
             if (WaitForSingleObject(pwtd->startEvent, INFINITE) == WAIT_OBJECT_0)
             {
                 CComPtr<IPowerRenameRegEx> spRenameRegEx;
-                if (SUCCEEDED(pwtd->spsrm->get_renameRegEx(&spRenameRegEx)))
+                if (SUCCEEDED(pwtd->spsrm->GetRenameRegEx(&spRenameRegEx)))
                 {
                     // Create IFileOperation interface
                     CComPtr<IFileOperation> spFileOp;
                     if (SUCCEEDED(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&spFileOp))))
                     {
                         DWORD flags = 0;
-                        spRenameRegEx->get_flags(&flags);
+                        spRenameRegEx->GetFlags(&flags);
 
                         UINT itemCount = 0;
                         pwtd->spsrm->GetItemCount(&itemCount);
@@ -562,8 +781,26 @@ DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
                         // We add the items to the operation in depth-first order.  This allows child items to be
                         // renamed before parent items.
 
+                        // First pass: find the maximum depth to properly size the matrix
+                        UINT maxDepth = 0;
+                        for (UINT u = 0; u < itemCount; u++)
+                        {
+                            CComPtr<IPowerRenameItem> spItem;
+                            if (SUCCEEDED(pwtd->spsrm->GetItemByIndex(u, &spItem)))
+                            {
+                                UINT depth = 0;
+                                spItem->GetDepth(&depth);
+                                if (depth > maxDepth)
+                                {
+                                    maxDepth = depth;
+                                }
+                            }
+                        }
+
                         // Creating a vector of vectors of items of the same depth
-                        std::vector<std::vector<UINT>> matrix(itemCount);
+                        // Size by maxDepth+1 (not itemCount) to avoid excessive memory allocation
+                        // Cast to size_t before arithmetic to avoid overflow on 32-bit UINT
+                        std::vector<std::vector<UINT>> matrix(static_cast<size_t>(maxDepth) + 1);
 
                         for (UINT u = 0; u < itemCount; u++)
                         {
@@ -571,13 +808,13 @@ DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
                             if (SUCCEEDED(pwtd->spsrm->GetItemByIndex(u, &spItem)))
                             {
                                 UINT depth = 0;
-                                spItem->get_depth(&depth);
+                                spItem->GetDepth(&depth);
                                 matrix[depth].push_back(u);
                             }
                         }
 
                         // From the greatest depth first, add all items of that depth to the operation
-                        for (LONG v = itemCount - 1; v >= 0; v--)
+                        for (LONG v = static_cast<LONG>(maxDepth); v >= 0; v--)
                         {
                             for (auto it : matrix[v])
                             {
@@ -588,12 +825,44 @@ DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
                                     if (SUCCEEDED(spItem->ShouldRenameItem(flags, &shouldRename)) && shouldRename)
                                     {
                                         PWSTR newName = nullptr;
-                                        if (SUCCEEDED(spItem->get_newName(&newName)))
+                                        if (SUCCEEDED(spItem->GetNewName(&newName)))
                                         {
                                             CComPtr<IShellItem> spShellItem;
-                                            if (SUCCEEDED(spItem->get_shellItem(&spShellItem)))
+                                            if (SUCCEEDED(spItem->GetShellItem(&spShellItem)))
                                             {
                                                 spFileOp->RenameItem(spShellItem, newName, nullptr);
+                                                if (!closeUIWindowAfterRenaming)
+                                                {
+                                                    // Update item data
+                                                    PWSTR originalName = nullptr;
+                                                    winrt::check_hresult(spItem->GetOriginalName(&originalName));
+                                                    std::wstring originalNameStr{ originalName };
+
+                                                    PWSTR path = nullptr;
+                                                    winrt::check_hresult(spItem->GetPath(&path));
+                                                    std::wstring pathStr{ path };
+                                                    size_t oldPathSize = pathStr.size();
+
+                                                    auto fileNamePos = pathStr.find_last_of(L"\\");
+                                                    pathStr.replace(fileNamePos + 1, originalNameStr.length(), std::wstring{ newName });
+                                                    spItem->PutPath(pathStr.c_str());
+                                                    spItem->PutOriginalName(newName);
+                                                    spItem->PutNewName(nullptr);
+
+                                                    // if folder, update children path
+                                                    bool isFolder = false;
+                                                    winrt::check_hresult(spItem->GetIsFolder(&isFolder));
+                                                    if (isFolder)
+                                                    {
+                                                        int id = -1;
+                                                        winrt::check_hresult(spItem->GetId(&id));
+                                                        pwtd->spsrm->UpdateChildrenPath(id, oldPathSize);
+                                                    }
+
+                                                    int id = -1;
+                                                    winrt::check_hresult(spItem->GetId(&id));
+                                                    PostMessage(pwtd->hwndManager, SRM_REGEX_ITEM_RENAMED_KEEP_UI, GetCurrentThreadId(), id);
+                                                }
                                             }
                                             CoTaskMemFree(newName);
                                         }
@@ -610,7 +879,7 @@ DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
                             {
                                 spFileOp->SetOwnerWindow(pwtd->hwndParent);
                             }
-                            
+
                             // Perform the operation
                             // We don't care about the return code here. We would rather
                             // return control back to explorer so the user can cleanly
@@ -664,8 +933,8 @@ HRESULT CPowerRenameManager::_PerformRegExRename()
 HRESULT CPowerRenameManager::_CreateRegExWorkerThread()
 {
     WorkerThreadData* pwtd = new WorkerThreadData;
-    HRESULT hr = pwtd ? S_OK : E_OUTOFMEMORY;
-    if (SUCCEEDED(hr))
+    HRESULT hr = E_OUTOFMEMORY;
+    if (pwtd)
     {
         pwtd->hwndManager = m_hwndMessage;
         pwtd->startEvent = m_startRegExWorkerEvent;
@@ -673,8 +942,12 @@ HRESULT CPowerRenameManager::_CreateRegExWorkerThread()
         pwtd->hwndParent = m_hwndParent;
         pwtd->spsrm = this;
         m_regExWorkerThreadHandle = CreateThread(nullptr, 0, s_regexWorkerThread, pwtd, 0, nullptr);
-        hr = (m_regExWorkerThreadHandle) ? S_OK : E_FAIL;
-        if (FAILED(hr))
+        hr = E_FAIL;
+        if (m_regExWorkerThreadHandle)
+        {
+            hr = S_OK;
+        }
+        else
         {
             delete pwtd;
         }
@@ -685,9 +958,14 @@ HRESULT CPowerRenameManager::_CreateRegExWorkerThread()
 
 DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
 {
-    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
+    std::unique_ptr<WorkerThreadData> pwtd(static_cast<WorkerThreadData*>(pv));
+    const HWND hwndManager = pwtd ? pwtd->hwndManager : nullptr;
+    try
     {
-        WorkerThreadData* pwtd = reinterpret_cast<WorkerThreadData*>(pv);
+        winrt::check_hresult(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+        auto uninitialize = boost::scope::make_scope_exit([] { CoUninitialize(); });
+        // Release WorkerThreadData (which holds a COM pointer) before CoUninitialize().
+        auto releaseThreadData = boost::scope::make_scope_exit([&] { pwtd.reset(); });
         if (pwtd)
         {
             PostMessage(pwtd->hwndManager, SRM_REGEX_STARTED, GetCurrentThreadId(), 0);
@@ -696,152 +974,40 @@ DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
             if (WaitForSingleObject(pwtd->startEvent, INFINITE) == WAIT_OBJECT_0)
             {
                 CComPtr<IPowerRenameRegEx> spRenameRegEx;
-                if (SUCCEEDED(pwtd->spsrm->get_renameRegEx(&spRenameRegEx)))
+
+                winrt::check_hresult(pwtd->spsrm->GetRenameRegEx(&spRenameRegEx));
+
+                UINT itemCount = 0;
+                unsigned long itemEnumIndex = 0;
+                winrt::check_hresult(pwtd->spsrm->GetItemCount(&itemCount));
+
+                for (UINT u = 0; u < itemCount; u++)
                 {
-                    DWORD flags = 0;
-                    spRenameRegEx->get_flags(&flags);
-
-                    UINT itemCount = 0;
-                    unsigned long itemEnumIndex = 1;
-                    pwtd->spsrm->GetItemCount(&itemCount);
-                    for (UINT u = 0; u <= itemCount; u++)
+                    // Check if cancel event is signaled
+                    if (WaitForSingleObject(pwtd->cancelEvent, 0) == WAIT_OBJECT_0)
                     {
-                        // Check if cancel event is signaled
-                        if (WaitForSingleObject(pwtd->cancelEvent, 0) == WAIT_OBJECT_0)
-                        {
-                            // Canceled from manager
-                            // Send the manager thread the canceled message
-                            PostMessage(pwtd->hwndManager, SRM_REGEX_CANCELED, GetCurrentThreadId(), 0);
-                            break;
-                        }
-
-                        CComPtr<IPowerRenameItem> spItem;
-                        if (SUCCEEDED(pwtd->spsrm->GetItemByIndex(u, &spItem)))
-                        {
-                            int id = -1;
-                            spItem->get_id(&id);
-
-                            bool isFolder = false;
-                            bool isSubFolderContent = false;
-                            spItem->get_isFolder(&isFolder);
-                            spItem->get_isSubFolderContent(&isSubFolderContent);
-                            if ((isFolder && (flags & PowerRenameFlags::ExcludeFolders)) ||
-                                (!isFolder && (flags & PowerRenameFlags::ExcludeFiles)) ||
-                                (isSubFolderContent && (flags & PowerRenameFlags::ExcludeSubfolders)))
-                            {
-                                // Exclude this item from renaming.  Ensure new name is cleared.
-                                spItem->put_newName(nullptr);
-
-                                // Send the manager thread the item processed message
-                                PostMessage(pwtd->hwndManager, SRM_REGEX_ITEM_UPDATED, GetCurrentThreadId(), id);
-
-                                continue;
-                            }
-
-                            PWSTR originalName = nullptr;
-                            if (SUCCEEDED(spItem->get_originalName(&originalName)))
-                            {
-                                PWSTR currentNewName = nullptr;
-                                spItem->get_newName(&currentNewName);
-
-                                wchar_t sourceName[MAX_PATH] = { 0 };
-                                if (flags & NameOnly)
-                                {
-                                    StringCchCopy(sourceName, ARRAYSIZE(sourceName), fs::path(originalName).stem().c_str());
-                                }
-                                else if (flags & ExtensionOnly)
-                                {
-                                    std::wstring extension = fs::path(originalName).extension().wstring();
-                                    if (!extension.empty() && extension.front() == '.')
-                                    {
-                                        extension = extension.erase(0, 1);
-                                    }
-                                    StringCchCopy(sourceName, ARRAYSIZE(sourceName), extension.c_str());
-                                }
-                                else
-                                {
-                                    StringCchCopy(sourceName, ARRAYSIZE(sourceName), originalName);
-                                }
-
-
-                                PWSTR newName = nullptr;
-                                // Failure here means we didn't match anything or had nothing to match
-                                // Call put_newName with null in that case to reset it
-                                spRenameRegEx->Replace(sourceName, &newName);
-
-                                wchar_t resultName[MAX_PATH] = { 0 };
-
-                                PWSTR newNameToUse = nullptr;
-
-                                // newName == nullptr likely means we have an empty search string.  We should leave newNameToUse
-                                // as nullptr so we clear the renamed column
-                                if (newName != nullptr)
-                                {
-                                    newNameToUse = resultName;
-                                    if (flags & NameOnly)
-                                    {
-                                        StringCchPrintf(resultName, ARRAYSIZE(resultName), L"%s%s", newName, fs::path(originalName).extension().c_str());
-                                    }
-                                    else if (flags & ExtensionOnly)
-                                    {
-                                        std::wstring extension = fs::path(originalName).extension().wstring();
-                                        if (!extension.empty())
-                                        {
-                                            StringCchPrintf(resultName, ARRAYSIZE(resultName), L"%s.%s", fs::path(originalName).stem().c_str(), newName);
-                                        }
-                                        else
-                                        {
-                                            StringCchCopy(resultName, ARRAYSIZE(resultName), originalName);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        StringCchCopy(resultName, ARRAYSIZE(resultName), newName);
-                                    }
-                                }
-                                
-                                // No change from originalName so set newName to
-                                // null so we clear it from our UI as well.
-                                if (lstrcmp(originalName, newNameToUse) == 0)
-                                {
-                                    newNameToUse = nullptr;
-                                }
-
-                                wchar_t uniqueName[MAX_PATH] = { 0 };
-                                if (newNameToUse != nullptr && (flags & EnumerateItems))
-                                {
-                                    unsigned long countUsed = 0;
-                                    if (GetEnumeratedFileName(uniqueName, ARRAYSIZE(uniqueName), newNameToUse, nullptr, itemEnumIndex, &countUsed))
-                                    {
-                                        newNameToUse = uniqueName;
-                                    }
-                                    itemEnumIndex++;
-                                }
-
-                                spItem->put_newName(newNameToUse);
-
-                                // Was there a change?
-                                if (lstrcmp(currentNewName, newNameToUse) != 0)
-                                {
-                                    // Send the manager thread the item processed message
-                                    PostMessage(pwtd->hwndManager, SRM_REGEX_ITEM_UPDATED, GetCurrentThreadId(), id);
-                                }
-
-                                CoTaskMemFree(newName);
-                                CoTaskMemFree(currentNewName);
-                                CoTaskMemFree(originalName);
-                            }
-                        }
+                        // Canceled from manager
+                        // Send the manager thread the canceled message
+                        PostMessage(pwtd->hwndManager, SRM_REGEX_CANCELED, GetCurrentThreadId(), 0);
+                        break;
                     }
+
+                    CComPtr<IPowerRenameItem> spItem;
+                    winrt::check_hresult(pwtd->spsrm->GetItemByIndex(u, &spItem));
+
+                    DoRename(spRenameRegEx, itemEnumIndex, spItem);
                 }
             }
-
-            // Send the manager thread the completion message
-            PostMessage(pwtd->hwndManager, SRM_REGEX_COMPLETE, GetCurrentThreadId(), 0);
-
-            delete pwtd;
         }
-        CoUninitialize();
+    }
+    catch (...)
+    {
+        // Syntax validation is handled normally; exceptions here are unexpected failures.
+        Logger::error(L"PowerRename preview failed: HRESULT {:#010x}", static_cast<uint32_t>(winrt::to_hresult().value));
+    }
+    if (hwndManager)
+    {
+        PostMessage(hwndManager, SRM_REGEX_COMPLETE, GetCurrentThreadId(), 0);
     }
 
     return 0;
@@ -891,7 +1057,7 @@ HRESULT CPowerRenameManager::_EnsureRegEx()
             // Get the flags
             if (SUCCEEDED(hr))
             {
-                m_spRegEx->get_flags(&m_flags);
+                m_spRegEx->GetFlags(&m_flags);
             }
         }
     }
@@ -918,7 +1084,7 @@ void CPowerRenameManager::_ClearRegEx()
     }
 }
 
-void CPowerRenameManager::_OnItemAdded(_In_ IPowerRenameItem* renameItem)
+void CPowerRenameManager::_OnRename(_In_ IPowerRenameItem* renameItem)
 {
     CSRWSharedAutoLock lock(&m_lockEvents);
 
@@ -926,20 +1092,7 @@ void CPowerRenameManager::_OnItemAdded(_In_ IPowerRenameItem* renameItem)
     {
         if (it.pEvents)
         {
-            it.pEvents->OnItemAdded(renameItem);
-        }
-    }
-}
-
-void CPowerRenameManager::_OnUpdate(_In_ IPowerRenameItem* renameItem)
-{
-    CSRWSharedAutoLock lock(&m_lockEvents);
-
-    for (auto it : m_powerRenameManagerEvents)
-    {
-        if (it.pEvents)
-        {
-            it.pEvents->OnUpdate(renameItem);
+            it.pEvents->OnRename(renameItem);
         }
     }
 }
@@ -1017,7 +1170,7 @@ void CPowerRenameManager::_OnRenameCompleted()
     {
         if (it.pEvents)
         {
-            it.pEvents->OnRenameCompleted();
+            it.pEvents->OnRenameCompleted(m_closeUIWindowAfterRenaming);
         }
     }
 }

@@ -1,0 +1,312 @@
+#requires -Version 7.2
+# Pure-AST helper signature inspector and pre-run driver linter.
+# Never dot-sources helpers, compiles Add-Type, or touches live UI (~0.3s runtime).
+
+function Get-PtAstHelperCatalog {
+    [CmdletBinding()]
+    param([string]$ScriptsRoot = $PSScriptRoot, [string]$ScriptPattern = '.*', [switch]$NoCache)
+    $resolvedRoot = (Resolve-Path -LiteralPath $ScriptsRoot).Path
+    $files = @(Get-ChildItem -LiteralPath $resolvedRoot -Filter 'pt-*.ps1' -File | Where-Object { $_.Name -match $ScriptPattern } | Sort-Object Name)
+    $stamp = ($files | ForEach-Object { "$($_.Name):$($_.LastWriteTimeUtc.Ticks):$($_.Length)" }) -join '|'
+    $cacheKey = "$resolvedRoot|$ScriptPattern"
+    if (-not $NoCache -and $script:PtAstHelperCatalogCache -and $script:PtAstHelperCatalogCache.ContainsKey($cacheKey) -and
+        $script:PtAstHelperCatalogCache[$cacheKey].Stamp -ceq $stamp) {
+        return $script:PtAstHelperCatalogCache[$cacheKey].Catalog
+    }
+    $commonParams = @(
+        'Verbose','Debug','ErrorAction','WarningAction','InformationAction','ProgressAction',
+        'ErrorVariable','WarningVariable','InformationVariable','OutVariable','OutBuffer',
+        'PipelineVariable','WhatIf','Confirm','EA','EV','WA','WV','IA','IV','OV','OB','PV','VB','DB'
+    )
+    $catalog = [ordered]@{}
+    foreach ($file in $files) {
+        $tokens = $null; $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+        $topFuncs = $ast.FindAll({
+            param($node)
+            if ($node -isnot [Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+            $p = $node.Parent
+            while ($p) {
+                if ($p -is [Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+                $p = $p.Parent
+            }
+            $true
+        }, $true)
+        foreach ($fn in $topFuncs) {
+            $paramBlock = $fn.Body.ParamBlock
+            $hasCmdletBinding = $false
+            $params = [Collections.Generic.List[object]]::new()
+            $allNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            if ($paramBlock) {
+                foreach ($attr in $paramBlock.Attributes) {
+                    if ($attr.TypeName.Name -ieq 'CmdletBinding') { $hasCmdletBinding = $true }
+                }
+                foreach ($p in $paramBlock.Parameters) {
+                    $pName = $p.Name.VariablePath.UserPath
+                    [void]$allNames.Add($pName)
+                    $mandatory = $false
+                    $alwaysMandatory = $false
+                    $hasParamSet = $false
+                    $typeName = ''
+                    $aliases = [Collections.Generic.List[string]]::new()
+                    foreach ($a in $p.Attributes) {
+                        if ($a -is [Management.Automation.Language.TypeConstraintAst]) {
+                            $typeName = $a.TypeName.Name
+                        } elseif ($a -is [Management.Automation.Language.AttributeAst]) {
+                            $an = $a.TypeName.Name
+                            if ($an -ieq 'Parameter') {
+                                $hasCmdletBinding = $true
+                                $thisMand = $false
+                                $thisSet = $false
+                                foreach ($na in $a.NamedArguments) {
+                                    if ($na.ArgumentName -ieq 'Mandatory') {
+                                        if ($na.ExpressionOmitted -or $na.Argument.Extent.Text -ine '$false') { $thisMand = $true }
+                                    } elseif ($na.ArgumentName -ieq 'ParameterSetName') {
+                                        $thisSet = $true; $hasParamSet = $true
+                                    }
+                                }
+                                if ($thisMand) {
+                                    $mandatory = $true
+                                    if (-not $thisSet) { $alwaysMandatory = $true }
+                                }
+                            } elseif ($an -ieq 'Alias') {
+                                foreach ($pa in $a.PositionalArguments) {
+                                    if ($pa -is [Management.Automation.Language.StringConstantExpressionAst]) {
+                                        $aliases.Add($pa.Value); [void]$allNames.Add($pa.Value)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if ($hasParamSet -and -not $alwaysMandatory) { $alwaysMandatory = $false }
+                    $params.Add([pscustomobject]@{
+                        Name = $pName; Type = $typeName; Mandatory = $mandatory; AlwaysMandatory = $alwaysMandatory
+                        IsSwitch = ($typeName -ieq 'switch'); Aliases = $aliases.ToArray()
+                    })
+                }
+            }
+            if ($hasCmdletBinding) {
+                foreach ($cp in $commonParams) { [void]$allNames.Add($cp) }
+            }
+            # Extract top-level keys from the function's returned [pscustomobject]@{ ... } expression or variable
+            $returnKeys = [Collections.Generic.List[string]]::new()
+            $seenKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $targetHash = $null
+            $endStmts = if ($fn.Body.EndBlock) { @($fn.Body.EndBlock.Statements) } else { @() }
+            if ($endStmts.Count -gt 0) {
+                $lastStmt = $endStmts[-1]
+                if ($lastStmt -is [Management.Automation.Language.TryStatementAst] -and $lastStmt.Body.Statements.Count -gt 0) {
+                    $lastStmt = $lastStmt.Body.Statements[-1]
+                }
+                $expr = $null
+                if ($lastStmt -is [Management.Automation.Language.PipelineAst] -and $lastStmt.PipelineElements.Count -eq 1 -and
+                    $lastStmt.PipelineElements[0] -is [Management.Automation.Language.CommandExpressionAst]) {
+                    $expr = $lastStmt.PipelineElements[0].Expression
+                } elseif ($lastStmt -is [Management.Automation.Language.ReturnStatementAst] -and $lastStmt.Pipeline -is [Management.Automation.Language.PipelineAst] -and
+                    $lastStmt.Pipeline.PipelineElements.Count -eq 1 -and
+                    $lastStmt.Pipeline.PipelineElements[0] -is [Management.Automation.Language.CommandExpressionAst]) {
+                    $expr = $lastStmt.Pipeline.PipelineElements[0].Expression
+                }
+                if ($expr -is [Management.Automation.Language.ConvertExpressionAst] -and
+                    $expr.Type.TypeName.Name -ieq 'pscustomobject' -and
+                    $expr.Child -is [Management.Automation.Language.HashtableAst]) {
+                    $targetHash = $expr.Child
+                } elseif ($expr -is [Management.Automation.Language.VariableExpressionAst]) {
+                    $varName = $expr.VariablePath.UserPath
+                    $assign = @($fn.Body.FindAll({
+                        param($n)
+                        $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ieq $varName -and
+                        $n.Right -is [Management.Automation.Language.CommandExpressionAst] -and
+                        $n.Right.Expression -is [Management.Automation.Language.ConvertExpressionAst] -and
+                        $n.Right.Expression.Type.TypeName.Name -ieq 'pscustomobject' -and
+                        $n.Right.Expression.Child -is [Management.Automation.Language.HashtableAst]
+                    }, $true))
+                    if ($assign.Count -gt 0) { $targetHash = $assign[-1].Right.Expression.Child }
+                }
+            }
+            if ($targetHash) {
+                foreach ($kv in $targetHash.KeyValuePairs) {
+                    $k = if ($kv.Item1 -is [Management.Automation.Language.StringConstantExpressionAst]) { $kv.Item1.Value }
+                         else { $kv.Item1.Extent.Text.Trim("'",'"') }
+                    if ($k -and $seenKeys.Add($k)) { $returnKeys.Add($k) }
+                }
+            }
+            $catalog[$fn.Name] = [pscustomobject]@{
+                Script = $file.Name
+                Function = $fn.Name
+                Parameters = $params.ToArray()
+                ValidParameterNames = @($allNames)
+                HasCmdletBinding = $hasCmdletBinding
+                ReturnKeys = $returnKeys.ToArray()
+            }
+        }
+    }
+    if (-not $script:PtAstHelperCatalogCache) { $script:PtAstHelperCatalogCache = @{} }
+    $script:PtAstHelperCatalogCache[$cacheKey] = @{ Stamp = $stamp; Catalog = $catalog }
+    $catalog
+}
+
+function Get-PtHelperSignatures {
+    <#
+    .SYNOPSIS
+    Fast AST lookup of exact parameter signatures and [pscustomobject] return keys for scripts\pt-*.ps1 helpers.
+    .EXAMPLE
+    Get-PtHelperSignatures -Pattern 'ShortcutGuide|Taskbar'
+    Get-PtHelperSignatures -ScriptPattern 'pt-session-safety|pt-settings-session'
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Pattern = '.*',
+        [string]$ScriptPattern = '.*',
+        [string]$ScriptsRoot = $PSScriptRoot
+    )
+    $catalog = Get-PtAstHelperCatalog -ScriptsRoot $ScriptsRoot -ScriptPattern $ScriptPattern
+    foreach ($entry in $catalog.Values) {
+        if ($entry.Function -notmatch $Pattern -or $entry.Script -notmatch $ScriptPattern) { continue }
+        $pText = @($entry.Parameters | ForEach-Object {
+            $t = if ($_.Type) { "[$($_.Type)]" } else { '' }
+            if ($_.Mandatory) { "-$($_.Name)*$t" } else { "[-$($_.Name)$t]" }
+        }) -join ', '
+        $retText = if ($entry.ReturnKeys.Count) { " -> { $($entry.ReturnKeys -join ', ') }" } else { '' }
+        [pscustomobject]@{
+            Script = $entry.Script
+            Function = $entry.Function
+            Parameters = $entry.Parameters
+            ReturnKeys = $entry.ReturnKeys
+            Signature = "$($entry.Function)($pText)$retText"
+        }
+    }
+}
+
+function Test-PtDriverScript {
+    <#
+    .SYNOPSIS
+    Pre-run AST linter for ad-hoc verification drivers. Catches syntax errors, unknown *-Pt* calls,
+    and invalid/duplicate/ambiguous -Parameter names in <0.5s before touching live UI.
+    .EXAMPLE
+    Test-PtDriverScript -Path "$env:TEMP\my-driver.ps1" -ThrowOnError
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$ScriptsRoot = $PSScriptRoot,
+        [string[]]$AllowUnknownPtCommands = @(),
+        [switch]$ThrowOnError
+    )
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Driver script not found: $Path" }
+    $resolvedPath = (Resolve-Path -LiteralPath $Path).Path
+    $tokens = $null; $parseErrors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile($resolvedPath, [ref]$tokens, [ref]$parseErrors)
+    $issues = [Collections.Generic.List[object]]::new()
+
+    foreach ($pe in $parseErrors) {
+        $issues.Add([pscustomobject]@{
+            Line = $pe.Extent.StartLineNumber; Kind = 'SyntaxError'
+            Command = ''; Detail = $pe.Message
+        })
+    }
+
+    $catalog = Get-PtAstHelperCatalog -ScriptsRoot $ScriptsRoot
+    $localFuncs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($lf in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        [void]$localFuncs.Add($lf.Name)
+    }
+
+    $checkedCalls = 0
+    $commands = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)
+    foreach ($cmd in $commands) {
+        $name = $cmd.GetCommandName()
+        if (-not $name -or $name -notmatch '^[A-Za-z]+-Pt[A-Za-z0-9]+$') { continue }
+        if ($localFuncs.Contains($name)) { continue }
+        $checkedCalls++
+        if (-not $catalog.Contains($name)) {
+            if ($name -in $AllowUnknownPtCommands) { continue }
+            $issues.Add([pscustomobject]@{
+                Line = $cmd.Extent.StartLineNumber; Kind = 'UnknownCommand'; Command = $name
+                Detail = "Command '$name' is not defined in scripts\pt-*.ps1 or locally in this driver."
+            })
+            continue
+        }
+        $spec = $catalog[$name]
+        $validNames = $spec.ValidParameterNames
+        $paramByName = @{}
+        foreach ($pd in $spec.Parameters) {
+            $paramByName[$pd.Name] = $pd
+            foreach ($al in $pd.Aliases) { $paramByName[$al] = $pd }
+        }
+        $seenParams = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $hasSplat = $false
+        $positionalCount = 0
+        $expectValue = $false
+        for ($i = 1; $i -lt $cmd.CommandElements.Count; $i++) {
+            $el = $cmd.CommandElements[$i]
+            if ($el -is [Management.Automation.Language.VariableExpressionAst] -and $el.Splatted) {
+                $hasSplat = $true; $expectValue = $false; continue
+            }
+            if ($el -isnot [Management.Automation.Language.CommandParameterAst]) {
+                if ($expectValue) { $expectValue = $false } else { $positionalCount++ }
+                continue
+            }
+            $pn = $el.ParameterName
+            # Exact match or unambiguous PowerShell prefix match
+            $exact = @($validNames | Where-Object { $_ -ieq $pn })
+            $resolved = $null
+            if ($exact.Count -eq 1) {
+                $resolved = $exact[0]
+            } else {
+                $prefix = @($validNames | Where-Object { $_.StartsWith($pn, [StringComparison]::OrdinalIgnoreCase) })
+                if ($prefix.Count -eq 1) {
+                    $resolved = $prefix[0]
+                } elseif ($prefix.Count -gt 1) {
+                    $issues.Add([pscustomobject]@{
+                        Line = $el.Extent.StartLineNumber; Kind = 'AmbiguousParameter'; Command = $name
+                        Detail = "Parameter '-$pn' on '$name' is ambiguous; matches: $($prefix -join ', ')."
+                    })
+                    $expectValue = $false; continue
+                } else {
+                    $declared = @($spec.Parameters | ForEach-Object { "-$($_.Name)" }) -join ', '
+                    $issues.Add([pscustomobject]@{
+                        Line = $el.Extent.StartLineNumber; Kind = 'UnknownParameter'; Command = $name
+                        Detail = "Unknown parameter '-$pn' on '$name' ($($spec.Script)). Valid: $declared"
+                    })
+                    $expectValue = ($null -eq $el.Argument); continue
+                }
+            }
+            $canonical = if ($paramByName.ContainsKey($resolved)) { $paramByName[$resolved].Name } else { $resolved }
+            $isSwitch = $paramByName.ContainsKey($resolved) -and $paramByName[$resolved].IsSwitch
+            $expectValue = (-not $isSwitch) -and ($null -eq $el.Argument)
+            if ($canonical -and -not $seenParams.Add($canonical)) {
+                $issues.Add([pscustomobject]@{
+                    Line = $el.Extent.StartLineNumber; Kind = 'DuplicateParameter'; Command = $name
+                    Detail = "Parameter '-$canonical' was specified more than once on '$name'."
+                })
+            }
+        }
+        $isPiped = ($cmd.Parent -is [Management.Automation.Language.PipelineAst]) -and ($cmd.Parent.PipelineElements[0] -ne $cmd)
+        if (-not $hasSplat -and -not $isPiped) {
+            $missing = @($spec.Parameters | Where-Object { $_.AlwaysMandatory -and -not $seenParams.Contains($_.Name) })
+            if ($missing.Count -gt $positionalCount) {
+                $uncovered = @($missing | Select-Object -Skip $positionalCount | ForEach-Object { "-$($_.Name)" })
+                $issues.Add([pscustomobject]@{
+                    Line = $cmd.Extent.StartLineNumber; Kind = 'MissingMandatoryParameter'; Command = $name
+                    Detail = "Missing mandatory parameter(s) $($uncovered -join ', ') on '$name' ($($spec.Script))."
+                })
+            }
+        }
+    }
+
+    $result = [pscustomobject]@{
+        Path = $resolvedPath
+        Valid = ($issues.Count -eq 0)
+        CheckedCalls = $checkedCalls
+        IssueCount = $issues.Count
+        Issues = $issues.ToArray()
+    }
+    if ($ThrowOnError -and -not $result.Valid) {
+        $summary = @($issues | ForEach-Object { "L$($_.Line) [$($_.Kind)] $($_.Detail)" }) -join "`n"
+        throw "Driver lint failed ($($issues.Count) issue(s)) for ${resolvedPath}:`n$summary"
+    }
+    $result
+}

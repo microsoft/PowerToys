@@ -6,9 +6,6 @@
     <ClCompile Include="unhandled_exception_handler.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
-    <ClCompile Include="lowlevel_keyboard_event.cpp">
-      <Filter>Events</Filter>
-    </ClCompile>
     <ClCompile Include="tray_icon.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
@@ -21,31 +18,43 @@
     <ClCompile Include="settings_window.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
+    <ClCompile Include="sparse_package_reconcile.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
     <ClCompile Include="auto_start_helper.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
     <ClCompile Include="general_settings.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
-    <ClCompile Include="powertoys_events.cpp">
-      <Filter>Utils</Filter>
-    </ClCompile>
-    <ClCompile Include="win_hook_event.cpp">
-      <Filter>Events</Filter>
-    </ClCompile>
-    <ClCompile Include="system_menu_helper.cpp">
-      <Filter>Utils</Filter>
-    </ClCompile>
     <ClCompile Include="restart_elevated.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
-    <ClCompile Include="update_state.cpp">
+    <ClCompile Include="UpdateUtils.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
-    <ClCompile Include="update_utils.cpp">
+    <ClCompile Include="centralized_kb_hook.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
-    <ClCompile Include="action_runner_utils.cpp">
+    <ClCompile Include="..\common\interop\two_way_pipe_message_ipc.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="settings_telemetry.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="centralized_hotkeys.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="bug_report.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="bug_report_dialog.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="hotkey_conflict_detector.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="quick_access_host.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
   </ItemGroup>
@@ -54,14 +63,13 @@
     <ClInclude Include="unhandled_exception_handler.h">
       <Filter>Utils</Filter>
     </ClInclude>
-    <ClInclude Include="resource.h" />
-    <ClInclude Include="lowlevel_keyboard_event.h">
-      <Filter>Events</Filter>
-    </ClInclude>
     <ClInclude Include="tray_icon.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="powertoy_module.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="module_registration.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="trace.h">
@@ -70,31 +78,61 @@
     <ClInclude Include="settings_window.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="settings_window_startup.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="sparse_package_reconcile.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="auto_start_helper.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="general_settings.h">
       <Filter>Utils</Filter>
     </ClInclude>
-    <ClInclude Include="powertoys_events.h">
-      <Filter>Utils</Filter>
-    </ClInclude>
-    <ClInclude Include="win_hook_event.h">
-      <Filter>Events</Filter>
-    </ClInclude>
-    <ClInclude Include="system_menu_helper.h">
+    <ClInclude Include="general_settings_reader.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="restart_elevated.h">
       <Filter>Utils</Filter>
     </ClInclude>
-    <ClInclude Include="update_state.h">
+    <ClInclude Include="UpdateUtils.h">
       <Filter>Utils</Filter>
     </ClInclude>
-    <ClInclude Include="update_utils.h">
+    <ClInclude Include="ActionRunnerUtils.h">
       <Filter>Utils</Filter>
     </ClInclude>
-    <ClInclude Include="action_runner_utils.h">
+    <ClInclude Include="ai_detection.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="resource.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="centralized_kb_hook.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="settings_telemetry.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="centralized_hotkeys.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="bug_report.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="bug_report_dialog.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="hotkey_conflict_detector.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="general_settings_writer.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="settings_cli_request.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="quick_access_host.h">
       <Filter>Utils</Filter>
     </ClInclude>
   </ItemGroup>
@@ -102,62 +140,33 @@
     <Filter Include="Utils">
       <UniqueIdentifier>{bc27e9c1-8afa-4d62-8179-789f4651c0b6}</UniqueIdentifier>
     </Filter>
-    <Filter Include="svgs">
-      <UniqueIdentifier>{1123565f-43ba-4eb8-a6f5-2d5f8f3ae6af}</UniqueIdentifier>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{74d0b535-16ee-46cc-9adf-dc4668bbcfda}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Events">
-      <UniqueIdentifier>{d409b25e-c0f1-4913-bb32-da4a21339c76}</UniqueIdentifier>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{18a4e642-9246-4494-b916-8505aed19914}</UniqueIdentifier>
     </Filter>
-  </ItemGroup>
-  <ItemGroup>
-    <ResourceCompile Include="runner.rc" />
   </ItemGroup>
   <ItemGroup>
     <CopyFileToFolders Include="svgs\icon.ico" />
-    <CopyFileToFolders Include="svgs\0.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\1.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\2.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\3.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\4.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\5.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\6.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\7.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\8.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\9.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\no_active_window.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\overlay.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="svgs\overlay_portrait.svg">
-      <Filter>svgs</Filter>
-    </CopyFileToFolders>
+    <CopyFileToFolders Include="svgs\PowerToysDark.ico" />
+    <CopyFileToFolders Include="svgs\PowerToysWhite.ico" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="packages.config" />
+    <None Include="runner.base.rc" />
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="PowerToys.exe.manifest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Generated Files/runner.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources.resx">
+      <Filter>Resource Files</Filter>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <Natvis Include="$(MSBuildThisFileDirectory)..\..\natvis\wil.natvis" />
   </ItemGroup>
 </Project>

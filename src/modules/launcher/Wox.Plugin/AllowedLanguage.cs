@@ -1,4 +1,11 @@
-﻿namespace Wox.Plugin
+﻿// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+using System.Globalization;
+
+namespace Wox.Plugin
 {
     public static class AllowedLanguage
     {
@@ -14,8 +21,13 @@
 
         public static bool IsAllowed(string language)
         {
-            return language.ToUpper() == CSharp.ToUpper()
-                || language.ToUpper() == Executable.ToUpper();
+            ArgumentNullException.ThrowIfNull(language);
+
+            // Using InvariantCulture since this is a command line arg
+            var upperLanguage = language.ToUpper(CultureInfo.InvariantCulture);
+
+            return string.Equals(upperLanguage, CSharp.ToUpper(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                || string.Equals(upperLanguage, Executable.ToUpper(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
     }
 }

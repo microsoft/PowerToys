@@ -1,13 +1,21 @@
 #include "pch.h"
 #include <interface/powertoy_module_interface.h>
-#include <common.h>
 #include "trace.h"
-#include "settings.h"
-#include "registry_wrapper.h"
+#include <powerpreview/powerpreviewConstants.h>
 
-using namespace PowerPreviewSettings;
+#include <functional>
 
-extern "C" IMAGE_DOS_HEADER __ImageBase;
+#include <common/utils/modulesRegistry.h>
+#include <common/SettingsAPI/settings_objects.h>
+#include <common/utils/gpo.h>
+
+struct FileExplorerModule
+{
+    std::wstring settingName;
+    std::wstring settingDescription;
+    powertoys_gpo::gpo_rule_configured_t (*checkModuleGPOEnabledRuleFunction)();
+    registry::ChangeSet registryChanges;
+};
 
 // Implement the PowerToy Module Interface and all the required methods.
 class PowerPreviewModule : public PowertoyModuleIface
@@ -16,44 +24,22 @@ private:
     // The PowerToy state.
     bool m_enabled = false;
     std::wstring m_moduleName;
-    std::vector<FileExplorerPreviewSettings *> m_previewHandlers;
+    // Contains the non localized key of the powertoy
+    std::wstring app_key;
+    std::vector<FileExplorerModule> m_fileExplorerModules;
 
+    // Function to warn the user that PowerToys needs to run as administrator for changes to take effect
+    void show_update_warning_message();
+    void apply_settings(const PowerToysSettings::PowerToyValues& settings);
 public:
-    PowerPreviewModule() :
-        m_moduleName(GET_RESOURCE_STRING(IDS_MODULE_NAME)),
-        m_previewHandlers(
-            { // SVG Preview Handler settings object.
-              new FileExplorerPreviewSettings(
-                  true,
-                  L"svg-previewer-toggle-setting",
-                  GET_RESOURCE_STRING(IDS_PREVPANE_SVG_SETTINGS_DESCRIPTION),
-                  L"{ddee2b8a-6807-48a6-bb20-2338174ff779}",
-                  L"SVG Preview Handler",
-                  new RegistryWrapper()),
-
-              // MarkDown Preview Handler Settings Object.
-              new FileExplorerPreviewSettings(
-                  true,
-                  L"md-previewer-toggle-setting",
-                  GET_RESOURCE_STRING(IDS_PREVPANE_MD_SETTINGS_DESCRIPTION),
-                  L"{45769bcc-e8fd-42d0-947e-02beef77a1f5}",
-                  L"Markdown Preview Handler",
-                  new RegistryWrapper())
-            })
-    {
-        init_settings();
-    };
+    PowerPreviewModule();
 
     virtual void destroy();
     virtual const wchar_t* get_name();
-    virtual const wchar_t** get_events();
+    virtual const wchar_t* get_key();
     virtual bool get_config(_Out_ wchar_t* buffer, _Out_ int* buffer_size);
     virtual void set_config(const wchar_t* config);
     virtual void enable();
     virtual void disable();
     virtual bool is_enabled();
-    virtual void init_settings();
-    virtual intptr_t signal_event(const wchar_t* name, intptr_t data);
-    virtual void register_system_menu_helper(PowertoySystemMenuIface* helper) override {}
-    virtual void signal_system_menu_action(const wchar_t* name) override {}
 };
