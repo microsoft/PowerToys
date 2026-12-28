@@ -88,7 +88,7 @@
 ### Disabling Preview Pane and Icon Preview
 
 - [ ] **Disable Preview Pane toggles** [ID: FEA-DISABLE-PREV] [ADMIN: NO]
-  Turn off the Preview Pane toggles in Settings (`Markdown`, `SVG`, `PDF`, `G-code`, `Source code files (Monaco)`, `Binary G-code`, `QOI`) and also turn off `STL` thumbnail so no generated thumbnail falls back into the Preview Pane. Open a fresh owned Explorer window with Preview Pane visible and select disposable files of each type.
+  Turn off the Preview Pane toggles in Settings (`Markdown`, `SVG`, `PDF`, `G-code`, `Source code files (Monaco)`, `Binary G-code`, `QOI`) and also turn off the corresponding Icon Preview toggles (`G-code`, `Binary G-code`, `QOI`, `STL`) so Explorer does not fall back to displaying PowerToys-generated thumbnails in the Preview Pane. Open a fresh owned Explorer window with Preview Pane visible and select disposable files of each type.
   - **FEA-DISABLE-PREV.md**: PowerToys Markdown preview handler is unregistered from `HKCU` and selecting a `.md` file does not invoke `PowerToys.MarkdownPreviewHandler.exe` or show PowerToys Markdown preview content.
   - **FEA-DISABLE-PREV.svg**: PowerToys SVG preview handler is unregistered from `HKCU` and selecting an `.svg` file does not invoke `PowerToys.SvgPreviewHandler.exe`.
   - **FEA-DISABLE-PREV.pdf**: PowerToys PDF preview handler is unregistered from `HKCU` and selecting a `.pdf` file does not invoke `PowerToys.PdfPreviewHandler.exe`.
@@ -101,8 +101,8 @@
 - [ ] **Disable Icon Preview toggles** [ID: FEA-DISABLE-THUMB] [ADMIN: NO]
   Turn off the Icon Preview toggles in Settings (`SVG`, `PDF`, `G-code`, `Binary G-code`, `QOI`, `STL`). Copy an owned `.svg` file and a cold `.stl` file to new unique filenames so cached thumbnails are bypassed, and inspect them in Extra Large Icons view in a fresh owned Explorer window.
   - **FEA-DISABLE-THUMB.reg-removed**: None of the six thumbnail provider CLSIDs remain registered under `HKCU\Software\Classes\<ext>\shellex\{e357fccd-a995-4576-b01f-234630154e96}`.
-  - **FEA-DISABLE-THUMB.svg-copy-generic**: The newly copied `.svg` file does not invoke `PowerToys.SvgThumbnailProvider.exe` and displays the generic system/associated SVG file icon rather than rendered SVG artwork.
-  - **FEA-DISABLE-THUMB.stl-copy-generic**: The newly copied `.stl` file does not invoke `PowerToys.StlThumbnailProvider.exe` and displays a generic file icon rather than a rendered 3D mesh.
+  - **FEA-DISABLE-THUMB.svg-copy-generic**: `HKCR\.svg\shellex\{e357fccd-a995-4576-b01f-234630154e96}` no longer resolves to PowerToys (`{10144713-1526-46C9-88DA-1FB52807A9FF}`), the newly copied `.svg` file does not invoke `PowerToys.SvgThumbnailProvider.exe`, and Explorer displays the generic SVG icon (or a pre-existing non-PowerToys `HKLM` thumbnail provider if installed).
+  - **FEA-DISABLE-THUMB.stl-copy-generic**: `HKCR\.stl\shellex\{e357fccd-a995-4576-b01f-234630154e96}` no longer resolves to PowerToys (`{77257004-6F25-4521-B602-50ECC6EC62A6}`), the newly copied `.stl` file does not invoke `PowerToys.StlThumbnailProvider.exe`, and Explorer displays a generic file icon (or a pre-existing non-PowerToys `HKLM` thumbnail provider if installed).
 
 ### Handler options and security
 
@@ -117,7 +117,7 @@
 
 - [ ] **Handler visual options in Settings** [ID: FEA-SETTINGS-OPTIONS] [ADMIN: NO]
   Exercise Settings sub-options under File Explorer Add-ons and verify persistence and visible effect, then restore original values.
-  - **FEA-SETTINGS-OPTIONS.svg-bg**: Changing SVG Preview background color mode to Solid color (and Checkered shade) updates `svg-previewer-background-color-mode` in `File Explorer\settings.json` and visibly changes the background of a fresh `.svg` preview.
+  - **FEA-SETTINGS-OPTIONS.svg-bg**: Changing SVG Preview Color mode to `Solid color` (showing the `Color` card) and `Checkered pattern` (showing the `Checkered shade` card) updates `svg-previewer-background-color-mode` in `File Explorer\settings.json` and visibly changes the background of a fresh `.svg` preview.
   - **FEA-SETTINGS-OPTIONS.monaco-opts**: Toggling Monaco sub-options (Word wrap, Try format, Sticky scroll, Minimap) and updating Font size persists all changed keys in `File Explorer\settings.json` and retains them after navigating away and back to the page.
   - **FEA-SETTINGS-OPTIONS.stl-color**: Changing the STL thumbnail model color updates `stl-thumbnail-color-setting` in `File Explorer\settings.json` and renders a cold `.stl` copy in the newly configured color.
 

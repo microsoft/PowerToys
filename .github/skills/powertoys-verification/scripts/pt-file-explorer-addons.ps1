@@ -455,9 +455,32 @@ function Get-PtFileExplorerAffectedRegistryTargets {
     [pscustomobject]@{ InstallDir = $InstallDir; KeyTargets = $keyTargets }
 }
 
+function Get-PtRegistryKeyExists {
+    param(
+        [Parameter(Mandatory)][ValidateSet('HKCU','HKLM')][string]$Hive,
+        [Parameter(Mandatory)][string]$SubKeyPath
+    )
+    $root = Resolve-PtRegistryHiveRoot -Hive $Hive
+    $k = $root.OpenSubKey($SubKeyPath, $false)
+    if ($null -eq $k) { return $false }
+    $k.Dispose()
+    $true
+}
+
+function Get-PtShellexAncestorPaths {
+    param([Parameter(Mandatory)][string]$SubKeyPath)
+    # For leaf keys Software\Classes\<cls>\shellex\<guid>, return bottom-up ancestors:
+    # Software\Classes\<cls>\shellex, then Software\Classes\<cls>
+    if ($SubKeyPath -match '^(Software\\Classes\\[^\\]+)\\shellex\\\{[^\\]+\}$') {
+        $clsRoot = $Matches[1]
+        return @("$clsRoot\shellex", $clsRoot)
+    }
+    @()
+}
+
 function Get-PtFileExplorerShellexSnapshot {
     <# .SYNOPSIS
-    Capture complete typed registry key trees across all File Explorer Add-ons associations, CLSIDs, PreviewHandlers, and elevated KindMap.
+    Capture complete typed registry key trees (plus originally absent shellex ancestor existence) across all File Explorer Add-ons associations, CLSIDs, PreviewHandlers, and elevated KindMap.
     #>
     [CmdletBinding()]
     param(
@@ -466,22 +489,34 @@ function Get-PtFileExplorerShellexSnapshot {
     )
     $targets = Get-PtFileExplorerAffectedRegistryTargets -InstallDir $InstallDir -IncludeHklmKindMap:$IncludeHklmKindMap
     $keyEntries = @()
+    $ancestorMap = [ordered]@{}
     foreach ($t in $targets.KeyTargets) {
         $keyEntries += [pscustomobject]@{
             Kind = 'KeyTree'; Hive = $t.Hive; SubKeyPath = $t.SubKeyPath
             Tree = (Get-PtRegistryKeyTreeSnapshot -Hive $t.Hive -SubKeyPath $t.SubKeyPath)
+        }
+        foreach ($anc in @(Get-PtShellexAncestorPaths -SubKeyPath $t.SubKeyPath)) {
+            $aKey = "$($t.Hive)\$anc".ToLowerInvariant()
+            if (-not $ancestorMap.Contains($aKey)) {
+                $ancestorMap[$aKey] = [pscustomobject]@{
+                    Hive = $t.Hive
+                    SubKeyPath = $anc
+                    Exists = (Get-PtRegistryKeyExists -Hive $t.Hive -SubKeyPath $anc)
+                }
+            }
         }
     }
     [pscustomobject]@{
         Schema = 'PtFeaRegistrySnapshot.v2'
         InstallDir = $targets.InstallDir
         Keys = $keyEntries
+        Ancestors = @($ancestorMap.Values)
     }
 }
 
 function Restore-PtFileExplorerShellexSnapshot {
     <# .SYNOPSIS
-    Conflict-guarded in-place restoration of typed registry key trees against an attributed -ExpectedState post-snapshot.
+    Conflict-guarded in-place restoration of typed registry key trees (and originally absent empty shellex ancestors) against an attributed -ExpectedState post-snapshot.
     #>
     [CmdletBinding()]
     param(
@@ -516,6 +551,22 @@ function Restore-PtFileExplorerShellexSnapshot {
         $keysToRestore += $bk
     }
 
+    # Pre-check tracked shellex ancestors: reject unexpected ancestor creation/deletion not matching baseline or ExpectedState.
+    $baseAncs = @($Snapshot.Ancestors); $expAncs = @($ExpectedState.Ancestors)
+    if ($baseAncs.Count -ne $expAncs.Count) {
+        throw 'Baseline and ExpectedState registry snapshots must cover the exact same ancestor sets.'
+    }
+    for ($i = 0; $i -lt $baseAncs.Count; $i++) {
+        $ba = $baseAncs[$i]; $ea = $expAncs[$i]
+        if ($ba.Hive -cne $ea.Hive -or $ba.SubKeyPath -ine $ea.SubKeyPath) {
+            throw "Ancestor order mismatch between baseline and ExpectedState at index $i."
+        }
+        $curExists = Get-PtRegistryKeyExists -Hive $ba.Hive -SubKeyPath $ba.SubKeyPath
+        if ($curExists -ne [bool]$ba.Exists -and $curExists -ne [bool]$ea.Exists) {
+            $conflicts += "Concurrent registry conflict at ancestor $($ba.Hive)\$($ba.SubKeyPath): Exists=$curExists matches neither baseline ($($ba.Exists)) nor ExpectedState ($($ea.Exists))."
+        }
+    }
+
     if ($conflicts.Count -gt 0) {
         throw ("Registry restoration aborted before writing due to concurrent changes: " + ($conflicts -join ' | '))
     }
@@ -526,13 +577,27 @@ function Restore-PtFileExplorerShellexSnapshot {
             $changed = $true
         }
     }
+    # Remove originally absent ancestors bottom-up (shellex before <cls>) only when still empty
+    $orderedAncs = @($baseAncs | Where-Object { -not $_.Exists } | Sort-Object { $_.SubKeyPath.Length } -Descending)
+    foreach ($anc in $orderedAncs) {
+        $root = Resolve-PtRegistryHiveRoot -Hive $anc.Hive
+        $k = $root.OpenSubKey($anc.SubKeyPath, $false)
+        if ($null -eq $k) { continue }
+        try {
+            $isEmpty = ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0)
+        } finally { $k.Dispose() }
+        if ($isEmpty) {
+            $root.DeleteSubKey($anc.SubKeyPath, $false)
+            $changed = $true
+        }
+    }
     if ($changed) { [PtFeaNative]::NotifyAssocChanged() }
     $changed
 }
 
 function Test-PtFileExplorerShellexEqual {
     <# .SYNOPSIS
-    Compare current typed registry key trees against a captured baseline; returns mismatches.
+    Compare current typed registry key trees and originally absent shellex ancestors against a captured baseline; returns mismatches.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshot)
@@ -543,6 +608,11 @@ function Test-PtFileExplorerShellexEqual {
     foreach ($entry in @($Snapshot.Keys)) {
         $curTree = Get-PtRegistryKeyTreeSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath
         $mismatches += @(Compare-PtRegistryKeyTreeSnapshot -Label "$($entry.Hive)\$($entry.SubKeyPath)" -Expected $entry.Tree -Actual $curTree)
+    }
+    foreach ($anc in @($Snapshot.Ancestors | Where-Object { -not $_.Exists })) {
+        if (Get-PtRegistryKeyExists -Hive $anc.Hive -SubKeyPath $anc.SubKeyPath) {
+            $mismatches += "$($anc.Hive)\$($anc.SubKeyPath): expected absent ancestor key, but key remains present"
+        }
     }
     $mismatches
 }

@@ -289,7 +289,15 @@ function Get-PtExplorerPreviewPaneState {
     if (-not (Get-Command Initialize-PtUiAutomation -ErrorAction Ignore)) { . "$PSScriptRoot\pt-uia.ps1" }
     Initialize-PtUiAutomation
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ExplorerHwnd)
-    $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    $cond = [Windows.Automation.OrCondition]::new(
+        [Windows.Automation.Condition[]]@(
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PreviewThumbnailInner'),
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'PreviewThumbnailInner'),
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'RPaneCoverSheet_NoSel'),
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PreviewPaneToggleButton')
+        )
+    )
+    $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $cond)
     $region = $null
     $noSel = $null
     $toggleBtn = $null
@@ -320,28 +328,59 @@ function Get-PtExplorerPreviewPaneState {
 }
 
 function Set-PtExplorerPreviewPaneOpen {
-    <# .SYNOPSIS Ensure Explorer Preview Pane is open or closed via UIA PreviewPaneToggleButton (fallback Alt+P). #>
+    <# .SYNOPSIS Ensure Explorer Preview Pane is open or closed via UIA PreviewPaneToggleButton (fallback Alt+P) after validating Explorer identity. #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][long]$ExplorerHwnd,
+        $WindowIdentity,
+        [long]$ExplorerHwnd = 0,
         [Parameter(Mandatory)][bool]$Open
     )
     Initialize-PtExplorerNative
     if (-not (Get-Command Initialize-PtUiAutomation -ErrorAction Ignore)) { . "$PSScriptRoot\pt-uia.ps1" }
     Initialize-PtUiAutomation
+    if (-not (Get-Command Get-PtWindowIdentity -ErrorAction Ignore)) { . "$PSScriptRoot\pt-state-snapshot.ps1" }
+
+    # Validate exact recorded owned Explorer window whenever a resource session is active; otherwise validate CabinetWClass/explorer identity.
+    $session = if (Get-Command Get-PtActiveResourceSession -ErrorAction Ignore) { Get-PtActiveResourceSession } else { $null }
+    if ($session) {
+        Assert-PtResourceSession $session
+        $targetHwnd = if ($null -ne $WindowIdentity) { [long]$WindowIdentity.hwnd } else { $ExplorerHwnd }
+        if ($targetHwnd -le 0) { throw 'Set-PtExplorerPreviewPaneOpen requires -WindowIdentity or a positive -ExplorerHwnd.' }
+        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $targetHwnd })
+        if ($rec.Count -ne 1) { throw "No unique active owned Explorer record found for HWND $targetHwnd." }
+        if ($null -ne $WindowIdentity -and (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $WindowIdentity -Compress)) {
+            throw 'Supplied WindowIdentity does not match an active recorded owned Explorer window.'
+        }
+        $WindowIdentity = $rec[0].Identity
+        Assert-PtWindowIdentity $WindowIdentity
+    } else {
+        $targetHwnd = if ($null -ne $WindowIdentity) { [long]$WindowIdentity.hwnd } else { $ExplorerHwnd }
+        if ($targetHwnd -le 0) { throw 'Set-PtExplorerPreviewPaneOpen requires -WindowIdentity or a positive -ExplorerHwnd.' }
+        if ($null -eq $WindowIdentity) { $WindowIdentity = Get-PtWindowIdentity -Hwnd $targetHwnd }
+        else { Assert-PtWindowIdentity $WindowIdentity }
+        if ($WindowIdentity.className -ine 'CabinetWClass' -or $WindowIdentity.processName -ine 'explorer') {
+            throw "Refusing Preview Pane toggle on non-Explorer window HWND $targetHwnd ($($WindowIdentity.className) / $($WindowIdentity.processName))."
+        }
+    }
+    $ExplorerHwnd = [long]$WindowIdentity.hwnd
+
     $before = Get-PtExplorerPreviewPaneState -ExplorerHwnd $ExplorerHwnd
     $route = 'AlreadyDesired'
     if ($before.IsOpen -ne $Open) {
+        Assert-PtWindowIdentity $WindowIdentity
         $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ExplorerHwnd)
         $btnCond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PreviewPaneToggleButton')
         $btn = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $btnCond)
         if ($btn) {
+            Assert-PtWindowIdentity $WindowIdentity
             $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             $route = 'UIA-PreviewPaneToggleButton'
         } else {
             if (-not (Get-Command Send-PtChord -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
+            Assert-PtWindowIdentity $WindowIdentity
             [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd) | Out-Null
             Start-Sleep -Milliseconds 250
+            Assert-PtWindowIdentity $WindowIdentity
             Send-PtChord -Mods @(0x12) -Key 0x50 -Hwnd $ExplorerHwnd | Out-Null
             $route = 'Chord-AltP'
         }
