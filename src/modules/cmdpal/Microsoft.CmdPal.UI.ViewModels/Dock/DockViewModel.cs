@@ -270,12 +270,18 @@ public sealed partial class DockViewModel : IDisposable
 
     private static void ReleaseBand(DockBandViewModel band)
     {
+        band.SetMounted(false);
         _ = Task.Run(() => band.SafeCleanup());
     }
 
     private void DetachBand(DockBandViewModel band)
     {
-        if (_snapshotBandViewModels?.GetValueOrDefault(band.Id) != band)
+        if (_snapshotBandViewModels?.GetValueOrDefault(band.Id) == band)
+        {
+            // Discarding the edit can restore this same view.
+            band.SetMounted(false);
+        }
+        else
         {
             ReleaseBand(band);
         }
@@ -411,7 +417,7 @@ public sealed partial class DockViewModel : IDisposable
     {
         DockBandViewModel band = new(commandItem, commandItem.PageContext, bandSettings, _settingsService, _contextMenuFactory);
 
-        // the band is NOT initialized here!
+        band.SetMounted(_mounted);
         return band;
     }
 
@@ -752,6 +758,11 @@ public sealed partial class DockViewModel : IDisposable
         foreach (var removed in previous.Except(CurrentBands()))
         {
             ReleaseBand(removed);
+        }
+
+        foreach (var band in CurrentBands())
+        {
+            band.SetMounted(true);
         }
 
         _snapshotDockSettings = null;
