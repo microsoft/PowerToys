@@ -28,14 +28,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public HotkeySettings NextWindowShortcut
         {
             get => _nextWindowShortcut ?? DefaultNextWindowShortcut;
-            set => _nextWindowShortcut = value;
+            set => _nextWindowShortcut = value ?? DefaultNextWindowShortcut;
         }
 
         [JsonPropertyName("previous_window_shortcut")]
         public HotkeySettings PreviousWindowShortcut
         {
             get => _previousWindowShortcut ?? DefaultPreviousWindowShortcut;
-            set => _previousWindowShortcut = value;
+            set => _previousWindowShortcut = value ?? DefaultPreviousWindowShortcut;
         }
 
         public AltWindowCycleProperties()

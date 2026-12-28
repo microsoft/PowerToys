@@ -89,7 +89,7 @@ public sealed class SettingsIpcIdentityTests
     {
         using var identity = WindowsIdentity.GetCurrent();
 
-        Assert.ThrowsException<ArgumentNullException>(() =>
+        Assert.ThrowsExactly<ArgumentNullException>(() =>
             IpcChannel<TestRpcTarget>.StartVerifiedIpcServer(
                 $"PowerToys.MWB.v2.UnitTest.{Guid.NewGuid():N}",
                 identity.User!,
@@ -135,7 +135,7 @@ public sealed class SettingsIpcIdentityTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(5)]
     [DataRow(87)]
     public async Task CallerInspectionFailurePreservesVerifiedRpc(int errorCode)

@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Telemetry;
 
 namespace KeyboardManagerEditorUI.Settings
 {
@@ -52,6 +53,8 @@ namespace KeyboardManagerEditorUI.Settings
             if (transactionLock == null)
             {
                 ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during startup.");
+                KeyboardManagerTelemetryHelper.TryWriteEvent(
+                    new KeyboardManagerErrorEvent("SettingsManager.Initialize", 0u, "TransactionLockTimeout"));
                 _mappingService = null;
                 EditorSettings = new EditorSettings();
                 return;
@@ -613,17 +616,65 @@ namespace KeyboardManagerEditorUI.Settings
             return true;
         }
 
-        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings)
+        internal static (EditorSettings Settings, string? ActiveProfile) CaptureTelemetrySnapshot() =>
+            (EditorSettings, _mappingService?.ConfigurationName);
+
+        public static bool TrySetSortOrder(MappingSortOrder sortOrder)
         {
-            string? profileName = _mappingService?.ConfigurationName;
-            if (string.IsNullOrWhiteSpace(profileName))
+            if (!Enum.IsDefined(sortOrder))
             {
-                profileName = EditorSettings.ActiveProfile;
+                return false;
             }
 
-            return string.IsNullOrWhiteSpace(profileName) ||
-                   GetProfiles(shortcutSettings).Count == 0 ||
-                   BelongsToProfile(shortcutSettings, profileName);
+            using FileStream? transactionLock = TryAcquireMappingTransactionLock();
+            if (transactionLock == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                TryReloadSettings();
+                EditorSettings updatedSettings = CloneSettings();
+                if (updatedSettings.SortOrder == sortOrder)
+                {
+                    EditorSettings = updatedSettings;
+                    return true;
+                }
+
+                updatedSettings.SortOrder = sortOrder;
+                if (!WriteSettings(updatedSettings))
+                {
+                    return false;
+                }
+
+                EditorSettings = updatedSettings;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings) =>
+            IsMappingInProfile(shortcutSettings, _mappingService?.ConfigurationName, EditorSettings.ActiveProfile);
+
+        internal static bool IsMappingInProfile(
+            ShortcutSettings shortcutSettings,
+            string? profileName,
+            string? fallbackActiveProfile)
+        {
+            ArgumentNullException.ThrowIfNull(shortcutSettings);
+
+            string? effectiveProfile = string.IsNullOrWhiteSpace(profileName)
+                ? fallbackActiveProfile
+                : profileName;
+
+            return string.IsNullOrWhiteSpace(effectiveProfile) ||
+                   shortcutSettings.Profiles is null ||
+                   shortcutSettings.Profiles.Count == 0 ||
+                   shortcutSettings.Profiles.Contains(effectiveProfile, StringComparer.OrdinalIgnoreCase);
         }
 
         internal static bool NormalizeSettings(EditorSettings settings)
@@ -650,6 +701,12 @@ namespace KeyboardManagerEditorUI.Settings
             if (settings.ActiveProfile is null)
             {
                 settings.ActiveProfile = string.Empty;
+                changed = true;
+            }
+
+            if (!Enum.IsDefined(settings.SortOrder))
+            {
+                settings.SortOrder = MappingSortOrder.Default;
                 changed = true;
             }
 

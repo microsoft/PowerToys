@@ -171,6 +171,15 @@ void PowerPreviewModule::enable()
 {
     if (!m_enabled)
     {
+        try
+        {
+            apply_settings(PowerToysSettings::PowerToyValues::load_from_settings_file(get_key()));
+        }
+        catch (std::exception const& e)
+        {
+            Trace::InitSetErrorLoadingFile(e.what());
+        }
+
         Trace::EnabledPowerPreview(true);
     }
 
@@ -260,7 +269,8 @@ void PowerPreviewModule::apply_settings(const PowerToysSettings::PowerToyValues&
         }
 
         // Skip if no need to update
-        if (module_new_state == fileExplorerModule.registryChanges.isApplied())
+        const bool wasApplied = fileExplorerModule.registryChanges.isApplied();
+        if (module_new_state == wasApplied)
         {
             continue;
         }
@@ -271,12 +281,12 @@ void PowerPreviewModule::apply_settings(const PowerToysSettings::PowerToyValues&
         if (updated)
         {
             notifyShell = true;
-            Trace::PowerPreviewSettingsUpdated(fileExplorerModule.settingName.c_str(), !*toggle, *toggle, true);
+            Trace::PowerPreviewSettingsUpdated(fileExplorerModule.settingName.c_str(), wasApplied, module_new_state, true);
         }
         else
         {
-            Logger::error(L"Couldn't {} file explorer module {} during apply_settings", *toggle ? L"enable " : L"disable", fileExplorerModule.settingName);
-            Trace::PowerPreviewSettingsUpdateFailed(fileExplorerModule.settingName.c_str(), !*toggle, *toggle, true);
+            Logger::error(L"Couldn't {} file explorer module {} during apply_settings", module_new_state ? L"enable " : L"disable", fileExplorerModule.settingName);
+            Trace::PowerPreviewSettingsUpdateFailed(fileExplorerModule.settingName.c_str(), wasApplied, module_new_state, true);
         }
     }
     if (notifyShell)

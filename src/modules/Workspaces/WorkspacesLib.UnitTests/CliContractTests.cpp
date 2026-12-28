@@ -352,6 +352,30 @@ namespace WorkspacesLibUnitTests
             Assert::ExpectException<WorkspacesCli::Error>([&] { WorkspacesCli::ValidateLaunch(project, true); });
         }
 
+        TEST_METHOD (ValidateLaunchAllowsZeroDimensionsForMaximizedAndMinimizedApplications)
+        {
+            auto project = Project();
+            project.apps.resize(1);
+            project.monitors.push_back({ .number = 1, .dpi = 96 });
+            project.apps[0].monitor = 1;
+            project.apps[0].position = { 0, 0, 0, 0 };
+
+            Assert::ExpectException<WorkspacesCli::Error>([&] { WorkspacesCli::ValidateLaunch(project); });
+
+            project.apps[0].isMaximized = true;
+            project.apps[0].isMinimized = false;
+            WorkspacesCli::ValidateLaunch(project);
+
+            project.apps[0].isMaximized = false;
+            project.apps[0].isMinimized = true;
+            WorkspacesCli::ValidateLaunch(project);
+
+            project.apps[0].isMaximized = true;
+            project.apps[0].isMinimized = false;
+            project.apps[0].monitor = 99;
+            Assert::ExpectException<WorkspacesCli::Error>([&] { WorkspacesCli::ValidateLaunch(project); });
+        }
+
         TEST_METHOD (ListingLegacyApplicationsDoesNotAssignIds)
         {
             auto project = Project();

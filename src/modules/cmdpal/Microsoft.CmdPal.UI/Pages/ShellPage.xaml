@@ -239,7 +239,10 @@
                     </Grid.Transitions>
                 </Grid>
                 <!--  Filter: wrapped in a grid to enable RepositionThemeTransitions  -->
-                <Grid Grid.Column="2" HorizontalAlignment="Right">
+                <Grid
+                    Grid.Column="2"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top">
                     <cpcontrols:FiltersDropDown
                         x:Name="FiltersDropDown"
                         HorizontalAlignment="Right"
@@ -572,7 +575,7 @@
             VerticalAlignment="Bottom"
             Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
             CornerRadius="{ThemeResource ControlCornerRadius}"
-            Visibility="Collapsed">
+            Visibility="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}">
             <InfoBar
                 CornerRadius="{ThemeResource ControlCornerRadius}"
                 IsOpen="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}"

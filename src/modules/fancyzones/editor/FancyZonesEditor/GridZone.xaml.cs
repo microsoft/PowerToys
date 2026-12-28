@@ -10,6 +10,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
+using ManagedCommon;
+
 namespace FancyZonesEditor
 {
     /// <summary>
@@ -32,6 +34,7 @@ namespace FancyZonesEditor
         public event MouseButtonEventHandler MergeComplete;
 
         private readonly Rectangle _splitter;
+        private readonly SnapHapticTracker _snapHaptics = new SnapHapticTracker();
         private bool _switchOrientation;
         private Point _lastPos = new Point(-1, -1);
         private int _snappedPositionX;
@@ -190,6 +193,7 @@ namespace FancyZonesEditor
         protected override void OnMouseLeave(MouseEventArgs e)
         {
             _hovering = false;
+            _snapHaptics.Reset();
             UpdateSplitter();
             base.OnMouseLeave(e);
         }
@@ -209,12 +213,21 @@ namespace FancyZonesEditor
             else
             {
                 _lastPos = e.GetPosition(Body);
-                _snappedPositionX = _snapX.PixelToDataWithSnapping(e.GetPosition(Parent as GridEditor).X, _zone.Left, _zone.Right);
-                _snappedPositionY = _snapY.PixelToDataWithSnapping(e.GetPosition(Parent as GridEditor).Y, _zone.Top, _zone.Bottom);
+                _snappedPositionX = _snapX.PixelToDataWithSnapping(e.GetPosition(Parent as GridEditor).X, _zone.Left, _zone.Right, out bool snappedX);
+                _snappedPositionY = _snapY.PixelToDataWithSnapping(e.GetPosition(Parent as GridEditor).Y, _zone.Top, _zone.Bottom, out bool snappedY);
 
                 if (_mouseDownPos.X == -1)
                 {
                     UpdateSplitter();
+
+                    // Only the axis of the visible split line counts.
+                    bool vertical = IsVerticalSplit;
+                    int? snapX = vertical && snappedX ? _snappedPositionX : null;
+                    int? snapY = !vertical && snappedY ? _snappedPositionY : null;
+                    if (_snapHaptics.Update(snapX, snapY))
+                    {
+                        HapticFeedback.TryPlay(HapticWaveform.Align);
+                    }
                 }
                 else
                 {

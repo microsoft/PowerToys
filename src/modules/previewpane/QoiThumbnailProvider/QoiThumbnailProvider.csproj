@@ -6,7 +6,6 @@
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{D949EC7D-48A9-4279-95D5-078E7FD1F048}</ProjectGuid>
     <RootNamespace>Microsoft.PowerToys.ThumbnailHandler.Qoi</RootNamespace>
     <AssemblyName>PowerToys.QoiThumbnailProvider</AssemblyName>
@@ -33,11 +32,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Align runtime assemblies with other apps in the shared output directory. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\common\FilePreviewCommon\FilePreviewCommon.csproj" />
     <ProjectReference Include="..\..\..\common\GPOWrapper\GPOWrapper.vcxproj" />
-    <ProjectReference Include="..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
-    <ProjectReference Include="..\Common\PreviewHandlerCommon.csproj" />
-    <ProjectReference Include="..\..\..\common\Common.UI\Common.UI.csproj" />
   </ItemGroup>
 
 </Project>

@@ -10,6 +10,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,6 +20,8 @@ using System.Threading;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 
+[assembly: InternalsVisibleTo("Settings.UI.UnitTests")]
+
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class SettingsBackupAndRestoreUtils
@@ -27,6 +30,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private (bool Success, string Severity, bool LastBackupExists, DateTime? LastRan) lastBackupSettingsResults;
         private static Lock backupSettingsInternalLock = new Lock();
         private static Lock removeOldBackupsLock = new Lock();
+        private readonly Func<string> _getTemporaryPath;
+        private readonly Func<string> _readBackupConfiguration;
 
         public DateTime LastBackupStartTime { get; set; }
 
@@ -35,8 +40,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             WriteIndented = true,
         };
 
-        private SettingsBackupAndRestoreUtils()
+        internal SettingsBackupAndRestoreUtils(Func<string> getTemporaryPath, Func<string> readBackupConfiguration)
         {
+            _getTemporaryPath = getTemporaryPath;
+            _readBackupConfiguration = readBackupConfiguration;
             LastBackupStartTime = DateTime.MinValue;
         }
 
@@ -46,7 +53,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 if (instance == null)
                 {
-                    instance = new SettingsBackupAndRestoreUtils();
+                    instance = new SettingsBackupAndRestoreUtils(Path.GetTempPath, GetBackupRestoreSettingsJson);
                 }
 
                 return instance;
@@ -290,7 +297,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     return (false, "General_SettingsBackupAndRestore_InvalidBackupLocation", "Error");
                 }
 
-                var latestSettingsFolder = GetLatestSettingsFolder();
+                var latestSettingsFolder = GetLatestSettingsFolder(settingsBackupAndRestoreDir);
 
                 if (latestSettingsFolder == null)
                 {
@@ -298,7 +305,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 }
 
                 // get data needed for process
-                var backupRestoreSettings = JsonNode.Parse(GetBackupRestoreSettingsJson());
+                var backupRestoreSettings = JsonNode.Parse(_readBackupConfiguration());
                 var currentSettingsFiles = GetSettingsFiles(backupRestoreSettings, appBasePath).ToList().ToDictionary(x => x.Substring(appBasePath.Length));
                 var backupSettingsFiles = GetSettingsFiles(backupRestoreSettings, latestSettingsFolder).ToList().ToDictionary(x => x.Substring(latestSettingsFolder.Length));
 
@@ -411,10 +418,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         /// <remarks>
         /// The backup will usually be a backup file that has to be extracted to a temp folder. This will do that for us.
         /// </remarks>
-        private string GetLatestSettingsFolder()
+        private string GetLatestSettingsFolder(string settingsBackupAndRestoreDir)
         {
-            string settingsBackupAndRestoreDir = GetSettingsBackupAndRestoreDir();
-
             if (settingsBackupAndRestoreDir == null)
             {
                 return null;
@@ -452,7 +457,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
             else
             {
-                var tempPath = Path.GetTempPath();
+                var tempPath = _getTemporaryPath();
 
                 var fullBackupDir = Path.Combine(tempPath, "PowerToys_settings_" + latestFile.ToString(CultureInfo.InvariantCulture));
 
@@ -510,7 +515,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         /// </summary>
         public JsonNode GetLatestSettingsBackupManifest()
         {
-            var folder = GetLatestSettingsFolder();
+            var folder = GetLatestSettingsFolder(GetSettingsBackupAndRestoreDir());
             if (folder == null)
             {
                 return null;
@@ -665,10 +670,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     }
 
                     // get data needed for process
-                    var backupRestoreSettings = JsonNode.Parse(GetBackupRestoreSettingsJson());
+                    var backupRestoreSettings = JsonNode.Parse(_readBackupConfiguration());
                     var currentSettingsFiles = GetSettingsFiles(backupRestoreSettings, appBasePath).ToList().ToDictionary(x => x.Substring(appBasePath.Length));
-                    var fullBackupDir = Path.Combine(Path.GetTempPath(), $"settings_{DateTime.UtcNow.ToFileTimeUtc().ToString(CultureInfo.InvariantCulture)}");
-                    var latestSettingsFolder = GetLatestSettingsFolder();
+                    var fullBackupDir = Path.Combine(_getTemporaryPath(), $"settings_{DateTime.UtcNow.ToFileTimeUtc().ToString(CultureInfo.InvariantCulture)}");
+                    var latestSettingsFolder = GetLatestSettingsFolder(settingsBackupAndRestoreDir);
                     var lastBackupSettingsFiles = GetSettingsFiles(backupRestoreSettings, latestSettingsFolder).ToList().ToDictionary(x => x.Substring(latestSettingsFolder.Length));
 
                     lastBackupExists = lastBackupSettingsFiles.Count > 0;
@@ -832,7 +837,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public static string GetExportVersion(JsonNode backupRestoreSettings, string settingFileKey, string settingsFileName)
         {
             var ignoredSettings = GetIgnoredSettings(backupRestoreSettings, settingFileKey);
-            var settingsFile = JsonDocument.Parse(File.ReadAllText(settingsFileName));
+            using var settingsFile = JsonDocument.Parse(File.ReadAllText(settingsFileName));
 
             var outputBuffer = new ArrayBufferWriter<byte>();
 
@@ -870,11 +875,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     }
                 }
 
-                return ptrSettings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                return ptrSettings.ToJsonString(_serializerOptions);
             }
             else
             {
-                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(_serializerOptions);
             }
         }
 

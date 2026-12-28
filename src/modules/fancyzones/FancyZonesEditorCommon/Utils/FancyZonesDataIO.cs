@@ -138,10 +138,15 @@ namespace FancyZonesEditorCommon.Utils
         // LayoutHotkeys operations
         public static LayoutHotkeys.LayoutHotkeysWrapper ReadLayoutHotkeys()
         {
-            return ReadData(
-                () => new LayoutHotkeys(),
-                instance => instance.File,
-                (instance, file) => instance.Read(file));
+            return ReadLayoutHotkeys(FancyZonesPaths.LayoutHotkeys);
+        }
+
+        internal static LayoutHotkeys.LayoutHotkeysWrapper ReadLayoutHotkeys(string filePath, IOUtils ioUtils = null)
+        {
+            return new LayoutHotkeys().ReadOrDefault(
+                filePath,
+                () => new LayoutHotkeys.LayoutHotkeysWrapper { LayoutHotkeys = new List<LayoutHotkeys.LayoutHotkeyWrapper>() },
+                ioUtils);
         }
 
         public static void WriteLayoutHotkeys(LayoutHotkeys.LayoutHotkeysWrapper data)

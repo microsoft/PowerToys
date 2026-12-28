@@ -5,7 +5,7 @@
 using System;
 using System.IO;
 
-using Common.UI;
+using ManagedCommon;
 
 namespace Peek.FilePreviewer.Previewers
 {
@@ -16,7 +16,14 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string filePath, string tempFolder)
         {
-            string theme = ThemeManager.GetWindowsBaseColor().ToLowerInvariant();
+            return PreviewTempFile(fileText, filePath, tempFolder, ThemeHelpers.GetEffectiveAppTheme);
+        }
+
+        internal static string PreviewTempFile(string fileText, string filePath, string tempFolder, Func<AppTheme> getAppTheme)
+        {
+            ArgumentNullException.ThrowIfNull(getAppTheme);
+
+            string theme = getAppTheme() == AppTheme.Dark ? "dark" : "light";
             string markdownHTML = Microsoft.PowerToys.FilePreviewCommon.MarkdownHelper.MarkdownHtml(fileText, theme, filePath, ImageBlockedCallback);
 
             string filename = tempFolder + "\\" + Guid.NewGuid().ToString() + ".html";

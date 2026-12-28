@@ -6,6 +6,26 @@ Grab and Move moves a window with modifier + left drag and resizes it with modif
 Settings supports choosing Alt or Windows as the modifier, showing window geometry, and excluding
 applications. Settings changes apply to the running module without a restart.
 
+### Local prototype: opposite-edge resizing
+
+Choose **Ctrl** (the default), **Shift**, or **Disabled** in **Opposite-edge resize modifier**.
+Hold the activation modifier and the selected additional modifier, then drag with either mouse button to resize
+the edge or corner opposite the nearest handle. Dragging down and right near the
+upper-left corner keeps that corner anchored and shrinks the window from the
+bottom-right. Dragging in the other direction enlarges it.
+
+The mode is selected at mouse-down and the opposite handle stays fixed for the
+gesture, even if the additional modifier is released or the pointer crosses the window's midpoint.
+Without the additional modifier, left drag still moves and right drag still resizes the nearest
+handle. Disabling modifier-assisted resizing also disables opposite-edge resizing.
+
+The `oppositeResizeModifier` integer setting uses 0 = Ctrl, 1 = Shift, and 2 = Disabled.
+Settings without this property default to Ctrl. Changes hot-reload for the next gesture.
+Only the selected additional modifier is accepted; the unselected key remains conflicting input.
+Keyboard shortcuts still pass through when no mouse gesture is claimed. Alt+Shift can switch input
+languages, Ctrl+Shift can switch keyboard layouts, and Ctrl+Alt can conflict with application shortcuts.
+Choose modifiers to suit the input configuration; this feature does not suppress language-switching shortcuts.
+
 ## Code structure
 
 | Location | Responsibility |
@@ -14,14 +34,63 @@ applications. Settings changes apply to the running module without a restart.
 | `src\modules\GrabAndMove\GrabAndMoveModuleInterface` | Runner module interface and module process lifecycle |
 | `src\settings-ui\Settings.UI\SettingsXAML\Views\GrabAndMovePage.xaml` | Settings page |
 | `src\modules\GrabAndMove\Tests\GrabAndMove.UITests` | Module UI tests and inert resizable test window |
-| `src\common\UITestAutomation.Next\UmdfHidInput.cs` | Optional virtual-HID backend for the shared input helpers |
+| `src\common\UITestAutomation\UmdfHidInput.cs` | Optional virtual-HID backend for the shared input helpers |
 | `.pipelines\umdf-hid-smoke` | Test-only driver build, signing, provisioning, cleanup and transport probe |
 | `.pipelines\umdf` | Shared UMDF build, fixture orchestration, ownership, trust and diagnostic primitives |
 
+## Touchpad move and resize
+
+With **Move windows with the touchpad** enabled, a fresh single-finger HID motion report
+qualifies the drag. The touchpad timer samples the Windows cursor and applies the normal drag
+threshold. This preserves pointer acceleration even on devices whose cursor updates are marked
+injected. The mouse hook still ignores injected events.
+
+The HID contact count limits the slots read for each frame. Only valid slots with their tip
+switch set count as fingers; unused slots can still contain old contact data.
+
+## Separate resize modes for touchpad and touchscreen
+
+**Move windows** enables one-finger movement. **Resize windows with two fingers**
+is a separate master switch shared by both devices. Resize works with Move off.
+
+The **Resize gesture** drop-down selects one gesture for both devices. Turning off
+two-finger resize disables the drop-down without changing the selection.
+Hold the activation modifier and place two fingers before starting a drag.
+
+- **Two-finger drag** uses the midpoint displacement to drag the nearest
+  edge or corner. The starting edge or corner stays fixed for the gesture.
+  A drag that starts inside the central eighth of each window dimension does not resize it.
+  The touchpad cursor follows a resize after it begins.
+- **Pinch to resize** changes the window width and height from the change in horizontal
+  and vertical separation. On a touchpad the starting cursor position anchors the
+  window. On a touchscreen the starting midpoint anchors the resize. Moving
+  both touchscreen contacts together without changing their separation leaves
+  the window in place. With Move enabled,
+  touchscreen pinch can resume one-finger movement after one finger lifts.
+
+Wheel events pass through to Windows and the target application. The mouse hook
+does not associate a wheel event with an individual touchpad or mouse.
+
+The same mode applies to both devices. The settings file stores `separateMove`,
+`separateResize`, and `separatePinch`. Move and resize are off by default;
+`separatePinch` selects pinch when true and drag when false.
+
+Standalone checks from a Visual Studio developer prompt in the module directory
+
+```cmd
+cl /nologo /std:c++20 /EHsc /I. ..\Tests\GestureTests.cpp TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\GestureTests.exe" user32.lib
+"%TEMP%\GestureTests.exe"
+```
+
+GestureSettingsTests.cs checks defaults, serialization, and IPC against the Release
+Settings library. GestureSwitchTests.cs checks drop-down selection and retention in
+the compiled view model using a local callback in place of the running PowerToys process.
+
 ## UI tests
 
-The suite uses `Microsoft.PowerToys.UITest.Next` and winappcli, not WinAppDriver/Selenium. Its eight
-cases cover Alt move/resize, geometry visibility for both gestures, live modifier changes,
+The suite uses `Microsoft.PowerToys.UITest` and winappcli, not WinAppDriver/Selenium. Its
+cases cover Alt move/resize, Ctrl/Shift opposite-edge resizing with both buttons and key orders,
+early resize-modifier release, disabled opposite-edge mode, geometry visibility, live modifier changes,
 application exclusions, disable/re-enable behavior and repeated modifier selection while the
 inert fixture owns foreground, through the real Settings UI.
 
@@ -310,7 +379,7 @@ commands with `not-microsoft-signed`. Debug relaxes only that signature check; m
 filenames and the `WinUI3Apps` directory layout are still required.
 
 For Release validation, use a matching officially signed runtime or the existing
-[`signSparsePackages.ps1 -RequiredAuthenticodeFile` companion-signing workflow](../../../.github/skills/ui-tests-migration/references/ci-stability.md#principle-5a--keep-module-lifecycle-tests-on-real-release-settings-ipc)
+[`signSparsePackages.ps1 -RequiredAuthenticodeFile` companion-signing workflow](../../../.github/skills/ui-tests-maintenance/references/ci-stability.md#principle-5a--keep-module-lifecycle-tests-on-real-release-settings-ipc)
 for **both** `PowerToys.exe` and `PowerToys.Settings.exe` on the isolated execution machine.
 Keep its certificate marker separate from `driver-state.json` and remove that test trust with
 [removeTestSigningCertificates.ps1](../../../.pipelines/removeTestSigningCertificates.ps1).

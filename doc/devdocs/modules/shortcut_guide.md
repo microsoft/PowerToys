@@ -43,12 +43,12 @@ The hold duration accepts values from 100 through 5,000 milliseconds and default
 2. Right-click the project again and select 'Debug'
 
 > [!NOTE]
-> When run in debug mode, the window behaves differently than in release mode. It will not automatically close when loosing focus, it will be displayed on top of all other windows, and it is not hidden from the taskbar. 
+> When run in debug mode, the window behaves differently than in release mode. It will not automatically close when losing focus, it will be displayed on top of all other windows, and it is not hidden from the taskbar. 
 
 ### Automated UI tests
 
 `src\modules\ShortcutGuide\Tests\ShortcutGuide.UITests` uses the winappcli-based
-`UITestAutomation.Next` framework. Build it with:
+`UITestAutomation` framework. Build it with:
 
 ```powershell
 tools\build\build.cmd -Path src\modules\ShortcutGuide\Tests\ShortcutGuide.UITests -Platform x64 -Configuration Release

@@ -42,12 +42,12 @@ public class ClipboardHelperTests
     [TestMethod]
     public void SetImage_RejectsNullReference()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => ClipboardHelper.SetImage(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => ClipboardHelper.SetImage(null!));
     }
 
     [TestMethod]
     public void SetContent_RejectsNullPackage()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => ClipboardHelper.SetContent(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => ClipboardHelper.SetContent(null!));
     }
 }

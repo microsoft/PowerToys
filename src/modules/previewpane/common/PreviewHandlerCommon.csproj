@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Flow Microsoft.WindowsDesktop.App to the PreviewHandlers and SvgThumbnailProvider so shared root-folder builds resolve WPF WindowsBase instead of the .NETCore.App facade. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" />
     <PackageReference Include="System.IO.Abstractions" />
   </ItemGroup>

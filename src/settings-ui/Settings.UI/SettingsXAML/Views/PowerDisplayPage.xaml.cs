@@ -406,7 +406,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private async void AddProfileButton_Click(object sender, RoutedEventArgs e)
         {
-            if (ViewModel.Monitors == null || ViewModel.Monitors.Count == 0)
+            if (!ViewModel.CanAddProfile || ViewModel.Monitors == null || ViewModel.Monitors.Count == 0)
             {
                 return;
             }

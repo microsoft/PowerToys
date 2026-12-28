@@ -89,7 +89,7 @@ public class ProviderLoadGuardTests
         Assert.IsTrue(state.ContainsKey("OtherProvider.Block"));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow("{")]
     [DataRow("[]")]

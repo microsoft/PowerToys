@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CommandPalette.Extensions;
-using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
@@ -18,8 +17,7 @@ internal sealed partial class FallbackResultListItem : IListItem, IExtendedAttri
         IListItem item,
         TopLevelViewModel source,
         FallbackSnapshotLease snapshotLease,
-        CancellationToken queryToken,
-        string? sourceAttribution = null)
+        CancellationToken queryToken)
     {
         QueryContext = new(source.ExtensionHost, source.ProviderContext, item, snapshotLease, queryToken);
         Title = item.Title;
@@ -27,24 +25,13 @@ internal sealed partial class FallbackResultListItem : IListItem, IExtendedAttri
         Icon = item.Icon;
         Command = item.Command;
         MoreCommands = [.. item.MoreCommands ?? []];
+        Tags = [.. item.Tags ?? []];
         Details = item.Details;
         Section = item.Section;
         TextToSuggest = item.TextToSuggest;
         _extendedProperties = item is IExtendedAttributesProvider attributes
             ? new Dictionary<string, object>(attributes.GetProperties() ?? new Dictionary<string, object>())
             : new Dictionary<string, object>();
-
-        var tags = item.Tags ?? [];
-        if (string.IsNullOrWhiteSpace(sourceAttribution))
-        {
-            Tags = [.. tags];
-        }
-        else
-        {
-            Tags = new ITag[tags.Length + 1];
-            Tags[0] = new Tag(sourceAttribution);
-            Array.Copy(tags, 0, Tags, 1, tags.Length);
-        }
 
         _materializationLease = snapshotLease.Acquire()
             ?? throw new InvalidOperationException("The fallback result snapshot is no longer available.");

@@ -20,6 +20,8 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 {
     public sealed partial class ShortcutConflictWindow : WindowEx
     {
+        private readonly DeferredWindowIcon _windowIcon;
+
         public ShortcutConflictViewModel ViewModel { get; private set; }
 
         public ShortcutConflictWindow()
@@ -32,13 +34,17 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
             ViewModel = new ShortcutConflictViewModel(
                 settingsUtils,
                 SettingsRepository<GeneralSettings>.GetInstance(settingsUtils),
-                ShellPage.SendDefaultIPCMessage);
+                ShellPage.SendDefaultIPCMessage,
+                DispatcherQueue);
 
             InitializeComponent();
 
             // Set DataContext on the root Grid instead of the Window
             RootGrid.DataContext = ViewModel;
 
+            _windowIcon = new DeferredWindowIcon(
+                () => AppWindow.SetIcon("Assets\\Settings\\icon.ico"),
+                () => this.Activated -= Window_Activated_SetIcon);
             this.Activated += Window_Activated_SetIcon;
 
             const string fallbackTitle = "PowerToys shortcut conflicts";
@@ -149,6 +155,7 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 
         private void WindowEx_Closed(object sender, WindowEventArgs args)
         {
+            _windowIcon.OnWindowClosing();
             ViewModel?.Dispose();
 
             var mainWindow = App.GetSettingsWindow();
@@ -162,8 +169,7 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            // Set window icon
-            AppWindow.SetIcon("Assets\\Settings\\icon.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
     }
 }

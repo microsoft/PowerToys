@@ -26,7 +26,7 @@ namespace Microsoft.Plugin.WindowWalker.UnitTests
             Assert.AreEqual(8, result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ResultsFromVisibleDesktopOnly")]
         [DataRow("SubtitleShowPid")]
         [DataRow("SubtitleShowDesktopName")]
@@ -47,7 +47,7 @@ namespace Microsoft.Plugin.WindowWalker.UnitTests
             Assert.IsNotNull(result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ResultsFromVisibleDesktopOnly", false)]
         [DataRow("SubtitleShowPid", false)]
         [DataRow("SubtitleShowDesktopName", true)]

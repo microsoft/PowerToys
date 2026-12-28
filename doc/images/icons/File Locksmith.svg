@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="193" height="193" viewBox="0 0 193 193" fill="none">
+  <defs>
+    <linearGradient id="file-locksmith-shackle" x1="41" y1="24.5" x2="152" y2="48.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F9B11C"/>
+      <stop offset="1" stop-color="#F08B09"/>
+    </linearGradient>
+    <linearGradient id="file-locksmith-body" x1="31" y1="65" x2="161" y2="199" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#949CA5"/>
+      <stop offset="1" stop-color="#788086"/>
+    </linearGradient>
+    <linearGradient id="file-locksmith-button" x1="75" y1="99.5" x2="117" y2="164.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D6DFE8"/>
+      <stop offset="1" stop-color="#B5BFC9"/>
+    </linearGradient>
+    <filter id="file-locksmith-shadow" x="60" y="96" width="72" height="74" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="0.75"/>
+    </filter>
+  </defs>
+  <path d="M56 80V53A41 41 0 0 1 135.88 40" stroke="url(#file-locksmith-shackle)" stroke-width="20" stroke-linecap="round"/>
+  <rect x="24" y="72" width="144" height="120" rx="8" fill="url(#file-locksmith-body)"/>
+  <circle cx="96" cy="133" r="28" fill="#000" fill-opacity="0.35" filter="url(#file-locksmith-shadow)"/>
+  <circle cx="96" cy="132" r="28" fill="url(#file-locksmith-button)"/>
+</svg>

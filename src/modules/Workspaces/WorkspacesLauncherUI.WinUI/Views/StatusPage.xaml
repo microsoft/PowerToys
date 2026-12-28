@@ -9,7 +9,7 @@
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     mc:Ignorable="d">
 
-    <Grid Margin="16">
+    <Grid Margin="16,4,16,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -50,54 +50,68 @@
                                     AutomationProperties.AccessibilityView="Raw"
                                     Text="{x:Bind Name, Mode=OneWay}"
                                     TextWrapping="Wrap" />
-                                <tkcontrols:SwitchPresenter
+                                <Border
                                     Grid.Column="2"
+                                    MinWidth="20"
+                                    MinHeight="20"
                                     Margin="8"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
-                                    TargetType="x:Boolean"
-                                    Value="{x:Bind Loading, Mode=OneWay}">
-                                    <tkcontrols:Case Value="True">
-                                        <ProgressRing
-                                            Width="20"
-                                            Height="20"
-                                            AutomationProperties.AutomationId="{x:Bind ProgressAutomationId, Mode=OneWay}"
-                                            AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
-                                            IsActive="True" />
-                                    </tkcontrols:Case>
-                                    <tkcontrols:Case Value="False">
-                                        <tkcontrols:SwitchPresenter TargetType="x:Int32" Value="{x:Bind LaunchStateInt, Mode=OneWay}">
-                                            <tkcontrols:Case Value="5">
-                                                <TextBlock
-                                                    MaxWidth="120"
-                                                    AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
-                                                    AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
-                                                    Text="{x:Bind StateDescription, Mode=OneWay}"
-                                                    TextWrapping="Wrap" />
-                                            </tkcontrols:Case>
-                                            <tkcontrols:Case IsDefault="True" Value="3">
-                                                <FontIcon
-                                                    AutomationProperties.AccessibilityView="Content"
-                                                    AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
-                                                    AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
-                                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                                    FontSize="16"
-                                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                                    Glyph="&#xEA39;" />
-                                            </tkcontrols:Case>
-                                            <tkcontrols:Case Value="2">
-                                                <FontIcon
-                                                    AutomationProperties.AccessibilityView="Content"
-                                                    AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
-                                                    AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
-                                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                                    FontSize="16"
-                                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                                    Glyph="&#xE73E;" />
-                                            </tkcontrols:Case>
-                                        </tkcontrols:SwitchPresenter>
-                                    </tkcontrols:Case>
-                                </tkcontrols:SwitchPresenter>
+                                    Background="Transparent"
+                                    ToolTipService.ToolTip="{x:Bind StateDescription, Mode=OneWay}">
+                                    <tkcontrols:SwitchPresenter
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        TargetType="x:Boolean"
+                                        Value="{x:Bind Loading, Mode=OneWay}">
+                                        <tkcontrols:Case Value="True">
+                                            <ProgressRing
+                                                Width="20"
+                                                Height="20"
+                                                AutomationProperties.AutomationId="{x:Bind ProgressAutomationId, Mode=OneWay}"
+                                                AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
+                                                IsActive="True" />
+                                        </tkcontrols:Case>
+                                        <tkcontrols:Case Value="False">
+                                            <tkcontrols:SwitchPresenter TargetType="x:Int32" Value="{x:Bind LaunchStateInt, Mode=OneWay}">
+                                                <tkcontrols:Case Value="5">
+                                                    <TextBlock
+                                                        MaxWidth="120"
+                                                        VerticalAlignment="Center"
+                                                        AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind StateDescription, Mode=OneWay}"
+                                                        TextWrapping="Wrap" />
+                                                </tkcontrols:Case>
+                                                <tkcontrols:Case IsDefault="True" Value="3">
+                                                    <FontIcon
+                                                        Width="20"
+                                                        Height="20"
+                                                        AutomationProperties.AccessibilityView="Content"
+                                                        AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
+                                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                        FontSize="20"
+                                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                                        Glyph="&#xEF2C;" />
+                                                </tkcontrols:Case>
+                                                <tkcontrols:Case Value="2">
+                                                    <FontIcon
+                                                        Width="20"
+                                                        Height="20"
+                                                        AutomationProperties.AccessibilityView="Content"
+                                                        AutomationProperties.AutomationId="{x:Bind StateAutomationId, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind StateDescription, Mode=OneWay}"
+                                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                        FontSize="20"
+                                                        Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                                        Glyph="&#xF78C;" />
+                                                </tkcontrols:Case>
+                                            </tkcontrols:SwitchPresenter>
+                                        </tkcontrols:Case>
+                                    </tkcontrols:SwitchPresenter>
+                                </Border>
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

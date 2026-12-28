@@ -8,7 +8,7 @@
 #include <LauncherUIHelper.h>
 #include <WindowArrangerHelper.h>
 #include <WorkspacesLib/PendingLaunchApproval.h>
-#include <WorkspacesLib/SignatureVerification.h>
+#include <common/utils/SignatureVerification.h>
 #include <WorkspacesLib/LaunchSession.h>
 #include <thread>
 

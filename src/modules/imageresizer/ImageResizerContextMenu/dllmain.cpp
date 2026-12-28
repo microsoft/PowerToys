@@ -67,14 +67,13 @@ public:
     // IExplorerCommand
     IFACEMETHODIMP GetTitle(_In_opt_ IShellItemArray* items, _Outptr_result_nullonfailure_ PWSTR* name)
     {
+        static const std::wstring context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY, L"Resize with Image Resizer");
         return SHStrDup(context_menu_caption.c_str(), name);
     }
 
     IFACEMETHODIMP GetIcon(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* icon)
     {
-        std::wstring iconResourcePath = get_module_folderpath(g_hInst);
-        iconResourcePath += L"\\Assets\\ImageResizer\\";
-        iconResourcePath += L"ImageResizer.ico";
+        static const std::wstring iconResourcePath = get_module_folderpath(g_hInst) + L"\\Assets\\ImageResizer\\ImageResizer.ico";
         return SHStrDup(iconResourcePath.c_str(), icon);
     }
 
@@ -92,32 +91,39 @@ public:
 
     IFACEMETHODIMP GetState(_In_opt_ IShellItemArray* selection, _In_ BOOL okToBeSlow, _Out_ EXPCMDSTATE* cmdState)
     {
-        if (nullptr == selection) {
+        if (nullptr == cmdState)
+        {
+            return E_INVALIDARG;
+        }
+
+        // Hide if the file is not an image or module is disabled
+        *cmdState = ECS_HIDDEN;
+
+        if (nullptr == selection)
+        {
             // We've observed that it's possible that a null gets passed instead of an empty array. Just don't show the context menu in this case.
-            *cmdState = ECS_HIDDEN;
             return S_OK;
         }
 
         if (!CSettingsInstance().GetEnabled())
         {
-            *cmdState = ECS_HIDDEN;
             return S_OK;
         }
-        // Hide if the file is not an image
-        *cmdState = ECS_HIDDEN;
+
         // Suppressing C26812 warning as the issue is in the shtypes.h library
 #pragma warning(suppress : 26812)
-        PERCEIVED type;
-        PERCEIVEDFLAG flag;
-        IShellItem* shellItem=nullptr;
-        //Check extension of first item in the list (the item which is right-clicked on)
-        HRESULT getItemResult  = selection->GetItemAt(0, &shellItem);
-        if (S_OK != getItemResult || nullptr == shellItem) {
+        PERCEIVED type = PERCEIVED_TYPE_UNKNOWN;
+        PERCEIVEDFLAG flag = PERCEIVEDFLAG_UNDEFINED;
+        ComPtr<IShellItem> shellItem;
+        // Check extension of first item in the list (the item which is right-clicked on)
+        HRESULT getItemResult = selection->GetItemAt(0, &shellItem);
+        if (S_OK != getItemResult || nullptr == shellItem)
+        {
             // Some safeguards to avoid runtime errors.
-            *cmdState = ECS_HIDDEN;
             return S_OK;
         }
-        LPTSTR pszPath;
+
+        LPWSTR pszPath = nullptr;
         // Retrieves the entire file system path of the file from its shell item
         HRESULT getDisplayResult = shellItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath);
         if (S_OK != getDisplayResult || nullptr == pszPath)
@@ -126,7 +132,7 @@ public:
             return E_FAIL;
         }
 
-        LPTSTR pszExt = PathFindExtension(pszPath);
+        LPWSTR pszExt = PathFindExtension(pszPath);
         if (nullptr == pszExt)
         {
             CoTaskMemFree(pszPath);
@@ -134,13 +140,12 @@ public:
             return E_FAIL;
         }
 
-        // TODO: Instead, detect whether there's a WIC codec installed that can handle this file
-        AssocGetPerceivedType(pszExt, &type, &flag, NULL);
+        // Defense-in-depth alongside explicit image extension registration in AppxManifest.xml
+        const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
 
         CoTaskMemFree(pszPath);
         // If selected file is an image...
-
-        if (type == PERCEIVED_TYPE_IMAGE)
+        if (isImage)
         {
             *cmdState = ECS_ENABLED;
         }
@@ -229,6 +234,7 @@ private:
             else
             {
                 CloseHandle(hPipe);
+                hPipe = INVALID_HANDLE_VALUE;
             }
             return E_FAIL;
         }
@@ -269,6 +275,7 @@ private:
         if (hPipe != INVALID_HANDLE_VALUE)
         {
             CAtlFile writePipe(hPipe);
+            hPipe = INVALID_HANDLE_VALUE;
 
             //m_pdtobj will be NULL when invoked from the MSIX build as Initialize is never called (IShellExtInit functions aren't called in case of MSIX).
             DWORD fileCount = 0;
@@ -277,16 +284,17 @@ private:
             // Iterate over the list of files
             for (DWORD i = 0; i < fileCount; i++)
             {
-                IShellItem* shellItem;
+                ComPtr<IShellItem> shellItem;
                 HRESULT getItemAtResult = psiItemArray->GetItemAt(i, &shellItem);
-                if (SUCCEEDED(getItemAtResult))
+                if (SUCCEEDED(getItemAtResult) && shellItem)
                 {
-                    LPWSTR itemName;
+                    LPWSTR itemName = nullptr;
                     // Retrieves the entire file system path of the file from its shell item
                     HRESULT getDisplayResult = shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName);
-                    if (SUCCEEDED(getDisplayResult))
+                    if (SUCCEEDED(getDisplayResult) && itemName)
                     {
                         CString fileName(itemName);
+                        CoTaskMemFree(itemName);
                         fileName.Append(_T("\r\n"));
                         // Write the file path into the input stream for image resizer
                         writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
@@ -301,7 +309,6 @@ private:
 
     std::thread create_pipe_thread;
     HANDLE hPipe = INVALID_HANDLE_VALUE;
-    std::wstring context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY, L"Resize with Image Resizer");
 };
 
 CoCreatableClass(ImageResizerContextMenuCommand)

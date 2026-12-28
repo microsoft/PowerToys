@@ -14,18 +14,27 @@ shell_context_sub_menu_item::shell_context_sub_menu_item()
 {
 }
 
-shell_context_sub_menu_item::shell_context_sub_menu_item(const std::shared_ptr<const template_item> template_entry, const ComPtr<IUnknown> site_of_folder, const POINT mouse_position_at_invoke)
-    : template_entry(template_entry), site_of_folder(site_of_folder), mouse_position_at_time_of_invoke(mouse_position_at_invoke)
+shell_context_sub_menu_item::shell_context_sub_menu_item(
+    const std::shared_ptr<const template_item> template_entry,
+    const ComPtr<IUnknown> site_of_folder,
+    const POINT mouse_position_at_invoke,
+    const bool show_extension,
+    const bool show_starting_digits,
+    const bool resolve_variables)
+    : template_entry(template_entry)
+    , site_of_folder(site_of_folder)
+    , mouse_position_at_time_of_invoke(mouse_position_at_invoke)
+    , show_extension(show_extension)
+    , show_starting_digits(show_starting_digits)
+    , resolve_variables(resolve_variables)
 {
 }
 
 IFACEMETHODIMP shell_context_sub_menu_item::GetTitle(_In_opt_ IShellItemArray* items, _Outptr_result_nullonfailure_ PWSTR* title)
 {
-    return SHStrDup(this->template_entry->get_menu_title(
-        !utilities::get_newplus_setting_hide_extension(),
-        !utilities::get_newplus_setting_hide_starting_digits(),
-        utilities::get_newplus_setting_resolve_variables()
-    ).c_str(), title);
+    return SHStrDup(
+        this->template_entry->get_menu_title(show_extension, show_starting_digits, resolve_variables).c_str(),
+        title);
 }
 
 IFACEMETHODIMP shell_context_sub_menu_item::GetIcon(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* icon)

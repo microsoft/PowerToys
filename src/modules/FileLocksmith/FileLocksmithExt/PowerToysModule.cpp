@@ -39,6 +39,29 @@ private:
         }
     }
 
+    // Update Win11 sparse MSIX package registration based on whether top-level Win11 menu should be active
+    void UpdateWin11PackageRegistration(bool shouldBeRegistered)
+    {
+        if (!package::IsWin11OrGreater())
+        {
+            return;
+        }
+
+        if (shouldBeRegistered)
+        {
+            std::wstring path = get_module_folderpath(globals::instance);
+            std::wstring packageUri = path + L"\\FileLocksmithContextMenuPackage.msix";
+            if (!package::IsPackageRegisteredWithPowerToysVersion(constants::nonlocalizable::ContextMenuPackageName))
+            {
+                package::RegisterSparsePackage(path, packageUri);
+            }
+        }
+        else
+        {
+            package::UnRegisterPackage(constants::nonlocalizable::ContextMenuPackageName);
+        }
+    }
+
 public:
     FileLocksmithModule()
     {
@@ -86,8 +109,13 @@ public:
             PowerToysSettings::PowerToyValues values =
                 PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
 
-            toggle_extended_only(values.get_bool_value(L"bool_show_extended_menu").value());
-            save_settings();
+            // Read both values first: value() throws if bool_show_extended_menu is missing or not a bool.
+            const bool extended_only = values.get_bool_value(L"bool_show_extended_menu").value();
+            const bool confirm_only_for_others = values.get_bool_value(L"bool_confirm_only_for_others").value_or(false);
+
+            m_confirm_only_for_others = confirm_only_for_others;
+            // Saves both values once and keeps the Win11 menu package in sync.
+            toggle_extended_only(extended_only);
         }
         catch (std::exception& e)
         {
@@ -99,17 +127,9 @@ public:
     {
         Logger::info(L"File Locksmith enabled");
 
-        if (package::IsWin11OrGreater())
-        {
-            std::wstring path = get_module_folderpath(globals::instance);
-            std::wstring packageUri = path + L"\\FileLocksmithContextMenuPackage.msix";
-            if (!package::IsPackageRegisteredWithPowerToysVersion(constants::nonlocalizable::ContextMenuPackageName))
-            {
-                package::RegisterSparsePackage(path, packageUri);
-            }
-        }
-
         m_enabled = true;
+        m_extended_only = FileLocksmithSettingsInstance().GetShowInExtendedContextMenu();
+        UpdateWin11PackageRegistration(m_enabled && !m_extended_only);
         UpdateRegistration(m_enabled);
     }
 
@@ -117,6 +137,7 @@ public:
     {
         Logger::info(L"File Locksmith disabled");
         m_enabled = false;
+        UpdateWin11PackageRegistration(false);
         UpdateRegistration(m_enabled);
     }
 
@@ -128,8 +149,13 @@ public:
     virtual void toggle_extended_only(bool extended_only)
     {
         Logger::info(L"File Locksmith toggle extended only");
+        const bool changed = (m_extended_only != extended_only);
         m_extended_only = extended_only;
         save_settings();
+        if (changed)
+        {
+            UpdateWin11PackageRegistration(m_enabled && !m_extended_only);
+        }
     }
 
     virtual bool is_extended_only()
@@ -144,12 +170,14 @@ public:
 
 private:
     bool m_enabled = false;
-    bool m_extended_only;
+    bool m_extended_only = false;
+    bool m_confirm_only_for_others{ false };
 
     void init_settings()
     {
         m_enabled = FileLocksmithSettingsInstance().GetEnabled();
         m_extended_only = FileLocksmithSettingsInstance().GetShowInExtendedContextMenu();
+        m_confirm_only_for_others = FileLocksmithSettingsInstance().GetConfirmOnlyForOthers();
         UpdateRegistration(m_enabled);
         Trace::EnableFileLocksmith(m_enabled);
     }
@@ -159,6 +187,7 @@ private:
         auto& settings = FileLocksmithSettingsInstance();
         m_enabled = FileLocksmithSettingsInstance().GetEnabled();
         settings.SetExtendedContextMenuOnly(m_extended_only);
+        settings.SetConfirmOnlyForOthers(m_confirm_only_for_others);
 
         settings.Save();
         Trace::EnableFileLocksmith(m_enabled);

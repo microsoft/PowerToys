@@ -24,20 +24,20 @@ public sealed class RefreshRateSettingsTests
     }
 
     [TestMethod]
-    public void MonitorInfo_SavedBeforeRefreshRateExisted_DefaultsToEnabled()
+    public void MonitorInfo_SavedBeforeRefreshRateExisted_DefaultsToDisabled()
     {
         var monitor = JsonSerializer.Deserialize<MonitorInfo>("""{ "id": "x", "enableRotation": true }""");
 
         Assert.IsNotNull(monitor);
-        Assert.IsTrue(monitor.EnableRefreshRate);
+        Assert.IsFalse(monitor.EnableRefreshRate);
     }
 
     [TestMethod]
-    public void MonitorInfo_ExplicitlyDisabledRefreshRate_StaysDisabled()
+    public void MonitorInfo_ExplicitlyEnabledRefreshRate_StaysEnabled()
     {
-        var monitor = JsonSerializer.Deserialize<MonitorInfo>("""{ "id": "x", "enableRefreshRate": false }""");
+        var monitor = JsonSerializer.Deserialize<MonitorInfo>("""{ "id": "x", "enableRefreshRate": true }""");
 
         Assert.IsNotNull(monitor);
-        Assert.IsFalse(monitor.EnableRefreshRate);
+        Assert.IsTrue(monitor.EnableRefreshRate);
     }
 }

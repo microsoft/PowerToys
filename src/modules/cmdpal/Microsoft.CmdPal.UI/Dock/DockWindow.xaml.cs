@@ -33,7 +33,6 @@ using WinRT;
 using WinRT.Interop;
 using WinUIEx;
 using MonitorInfo = Microsoft.CmdPal.UI.ViewModels.Models.MonitorInfo;
-using POINT = Microsoft.PowerToys.Settings.UI.Helpers.POINT;
 using RECT = Windows.Win32.Foundation.RECT;
 
 namespace Microsoft.CmdPal.UI.Dock;
@@ -93,6 +92,7 @@ public sealed partial class DockWindow : WindowEx,
     private bool _trackingMouseLeave;
     private RECT _revealedRect;
     private RECT _collapsedRect;
+    private System.Drawing.Rectangle _revealArea;
     private DispatcherQueueTimer? _collapseTimer;
     private DispatcherQueueTimer? _revealPollTimer;
     private DispatcherQueueTimer? _slideTimer;
@@ -104,7 +104,6 @@ public sealed partial class DockWindow : WindowEx,
     private bool _hasKeyboardFocus;
     private HWND _windowBeforeKeyboardFocus = HWND.Null;
     private const int AutoHideCollapsedThicknessDips = 0;
-    private const int RevealHitTestMarginPixels = 1;
     private static readonly TimeSpan AutoHideCollapseDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RevealPollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan SlideRevealDuration = TimeSpan.FromMilliseconds(200);
@@ -574,6 +573,7 @@ public sealed partial class DockWindow : WindowEx,
         _isDockRevealed = true;
         _revealedRect = default;
         _collapsedRect = default;
+        _revealArea = default;
     }
 
     private void UpdateTopmostState(bool bringToFront = false)
@@ -817,6 +817,7 @@ public sealed partial class DockWindow : WindowEx,
 
         _revealedRect = _appBarData.rc;
         _collapsedRect = BuildCollapsedRect(_revealedRect, EffectiveSide, scaleFactor);
+        _revealArea = DockAutoHideRevealArea.GetBounds(_revealedRect, GetMonitorBoundsRect(), EffectiveSide);
 
         ApplyAutoHideRect(_isDockRevealed ? _revealedRect : _collapsedRect);
 
@@ -1092,11 +1093,11 @@ public sealed partial class DockWindow : WindowEx,
             return true;
         }
 
-        // Only block collapse if cursor is over our actual window (not just in the same screen area)
-        var cursorPoint = new POINT(cursor.X, cursor.Y);
+        var cursorPoint = new System.Drawing.Point(cursor.X, cursor.Y);
         if (IsPointInRect(_revealedRect, cursorPoint))
         {
-            var windowUnderCursor = PInvoke.WindowFromPoint(new System.Drawing.Point(cursor.X, cursor.Y));
+            // Inside the dock bounds, only block collapse if the cursor is over our actual window.
+            var windowUnderCursor = PInvoke.WindowFromPoint(cursorPoint);
 
             // WindowFromPoint may return a child control (button, panel, etc.)
             // inside the dock. Walk up to the top-level window to compare.
@@ -1106,11 +1107,16 @@ public sealed partial class DockWindow : WindowEx,
                 return false;
             }
         }
+        else if (_revealArea.Contains(cursorPoint))
+        {
+            // Collapsing over the taskbar would immediately reveal the dock again.
+            return false;
+        }
 
         return true;
     }
 
-    private static bool IsPointInRect(RECT rect, POINT point)
+    private static bool IsPointInRect(RECT rect, System.Drawing.Point point)
     {
         return point.X >= rect.left && point.X < rect.right && point.Y >= rect.top && point.Y < rect.bottom;
     }
@@ -1179,33 +1185,10 @@ public sealed partial class DockWindow : WindowEx,
             return;
         }
 
-        if (IsCursorAtDockEdge(new POINT(cursor.X, cursor.Y)))
+        if (_revealArea.Contains(cursor.X, cursor.Y))
         {
-            StopRevealPollTimer();
             RevealAutoHideDock(immediate: false);
-        }
-    }
-
-    private bool IsCursorAtDockEdge(POINT cursor)
-    {
-        // Use the revealed rect's edge position for detection. This already
-        // accounts for work area offsets (e.g., dock positioned above taskbar).
-        switch (EffectiveSide)
-        {
-            case DockSide.Top:
-                return cursor.Y <= _revealedRect.top + RevealHitTestMarginPixels
-                    && cursor.X >= _revealedRect.left && cursor.X < _revealedRect.right;
-            case DockSide.Bottom:
-                return cursor.Y >= _revealedRect.bottom - RevealHitTestMarginPixels
-                    && cursor.X >= _revealedRect.left && cursor.X < _revealedRect.right;
-            case DockSide.Left:
-                return cursor.X <= _revealedRect.left + RevealHitTestMarginPixels
-                    && cursor.Y >= _revealedRect.top && cursor.Y < _revealedRect.bottom;
-            case DockSide.Right:
-                return cursor.X >= _revealedRect.right - RevealHitTestMarginPixels
-                    && cursor.Y >= _revealedRect.top && cursor.Y < _revealedRect.bottom;
-            default:
-                return false;
+            ScheduleCollapseAutoHideDock();
         }
     }
 
