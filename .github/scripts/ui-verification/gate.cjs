@@ -3,7 +3,22 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { VERSION, digest, reviewGate, directUI, selectTargets, projection, reusable } = require('./policy.cjs');
+const { VERSION, digest, reviewGate, directUI, projection, reusable } = require('./policy.cjs');
+
+const CI_CONTEXT = 'PowerToys CI';
+const AZURE_PROJECT = 'https://dev.azure.com/shine-oss/62769a65-d989-45e3-803c-9ad21fcf2ea2';
+const CI_RESULTS = `${AZURE_PROJECT}/_build/results?buildId=`;
+const isSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const isAzureBot = user => user?.id === 36771401 && user.login === 'azure-pipelines[bot]' && user.type === 'Bot';
+const isAzureApp = app => app?.id === 9426 && app.slug === 'azure-pipelines';
+
+function buildIdFromUrl(url) {
+  if (typeof url !== 'string' || !url.startsWith(CI_RESULTS)) return null;
+  const suffix = url.slice(CI_RESULTS.length);
+  const id = Number(suffix);
+  return /^[1-9]\d*$/.test(suffix) && Number.isSafeInteger(id) ? id : null;
+}
 
 class API {
   constructor({ repository, token, fetcher = fetch }) {
@@ -16,7 +31,7 @@ class API {
     const url = route.startsWith('https://') ? route : `https://api.github.com/${route}`;
     if (new URL(url).origin !== 'https://api.github.com') throw new Error('Foreign pagination URL');
     const response = await this.fetcher(url, {
-      ...init, headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github+json',
+      ...init, redirect: 'error', headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28', ...init.headers },
     });
     if (!response.ok) throw new Error(`GitHub API ${response.status}: ${route}`);
@@ -126,39 +141,87 @@ class API {
     }
     return state;
   }
+  async azureBuild(id) {
+    if (!positiveInt(id)) throw new Error('Invalid Azure build ID');
+    const response = await this.fetcher(`${AZURE_PROJECT}/_apis/build/builds/${id}?api-version=7.1`,
+      { redirect: 'error' });
+    if (!response.ok) throw new Error(`Azure build API ${response.status}`);
+    return response.json();
+  }
+}
+
+async function ciEvidence(api, prefix, head) {
+  // REST lists commit statuses newest first. A non-green or foreign latest exact status cannot
+  // be rescued by an older one. The Azure Pipelines GitHub App now publishes a Check Run instead.
+  const status = (await api.pages(`${prefix}/commits/${head}/statuses`)).find(s => s.context === CI_CONTEXT);
+  const statusBuild = status && positiveInt(status.id) && status.state === 'success' &&
+    isAzureBot(status.creator) && buildIdFromUrl(status.target_url);
+  if (status && !statusBuild) return null;
+  const checks = await api.pages(`${prefix}/commits/${head}/check-runs?check_name=PowerToys%20CI&filter=latest`, 'check_runs');
+  const check = checks.filter(c => c.name === CI_CONTEXT && c.head_sha === head && isAzureApp(c.app))
+    .sort((a, b) => b.id - a.id)[0];
+  const checkBuild = check && positiveInt(check.id) && check.status === 'completed' &&
+    check.conclusion === 'success' && buildIdFromUrl(check.details_url);
+  if ((check && !checkBuild) || (statusBuild && checkBuild && statusBuild !== checkBuild)) return null;
+  const buildId = checkBuild || statusBuild;
+  return buildId ? { checkId: check?.id, statusId: status?.id, buildId } : null;
+}
+
+function validBuild(build, { buildId, pr, head, merge }) {
+  return build?.id === buildId && build.status === 'completed' && build.result === 'succeeded' &&
+    build.definition?.id === 3 && build.sourceBranch === `refs/pull/${pr}/merge` &&
+    build.triggerInfo?.['pr.sourceSha'] === head && build.triggerInfo?.['pr.number'] === String(pr) &&
+    isSha(merge) && build.sourceVersion === merge;
 }
 
 function policyDigest(root) {
-  const files = [];
+  const files = new Map();
+  function add(full) {
+    const relative = path.relative(root, full).split(path.sep).join('/');
+    files.set(relative, fs.readFileSync(full, 'utf8').replaceAll('\r\n', '\n'));
+  }
   function walk(dir) {
     if (!fs.existsSync(dir)) return;
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, item.name);
       if (item.isDirectory()) walk(full);
-      else if (!item.name.endsWith('.test.cjs')) files.push([path.relative(root, full).replaceAll('\\', '/'), fs.readFileSync(full, 'utf8')]);
+      else if (!item.name.endsWith('.test.cjs')) add(full);
     }
   }
-  walk(path.join(root, '.github/scripts/ui-verification'));
-  for (const file of ['ui-verification.md', 'ui-verification-worker.yml']) {
-    const full = path.join(root, '.github/workflows', file);
-    if (fs.existsSync(full)) files.push([file, fs.readFileSync(full, 'utf8')]);
+  for (const dir of ['.github/scripts/ui-verification', '.github/skills/powertoys-verification']) {
+    walk(path.join(root, dir));
   }
-  return digest(files.sort((a, b) => a[0].localeCompare(b[0])));
+  for (const file of ['.github/workflows/ui-verification.md', '.github/workflows/ui-verification-worker.yml',
+    '.pipelines/InstallWinAppCli.ps1', '.pipelines/WinAppCli.Common.ps1', '.pipelines/winapp-cli/release.json',
+    '.pipelines/installPowertoys.ps1']) {
+    const full = path.join(root, file);
+    if (fs.existsSync(full)) add(full);
+  }
+  return digest([...files.keys()].sort().map(file => [file, files.get(file)]));
 }
 
-async function evaluate(api, pr, { expectedHead, root, checkReuse = true } = {}) {
+async function evaluate(api, pr, { expectedHead, expectedCommit, root = process.cwd(), checkReuse = true } = {}) {
   const prefix = `repos/${api.repository}`;
   const getPR = async () => (await api.request(`${prefix}/pulls/${pr}`)).data;
   const before = await getPR();
   if (before.state !== 'open' || before.draft) return { eligible: false, reason: 'not-open-ready-pr' };
   if (expectedHead && before.head.sha !== expectedHead) return { eligible: false, reason: 'head-moved' };
-  const [reviews, reviewComments, threads, issueComments, requests] = await Promise.all([
-    api.pages(`${prefix}/pulls/${pr}/reviews`), api.pages(`${prefix}/pulls/${pr}/comments`),
-    api.threads(pr), api.pages(`${prefix}/issues/${pr}/comments`),
-    api.reviewRequests(pr),
-  ]);
-  const review = reviewGate({ head: before.head.sha, reviews, reviewComments, threads, issueComments,
-    requestedReviewers: requests });
+  const { head: { sha: headSha }, base: { sha: baseSha }, merge_commit_sha: merge } = before;
+  if (expectedCommit && ![headSha, merge].includes(expectedCommit)) return { eligible: false, reason: 'event-commit-moved' };
+  if (!isSha(headSha) || !isSha(baseSha) || !isSha(merge)) return { eligible: false, reason: 'missing-current-commit' };
+  const repo = (await api.request(prefix)).data;
+  if (!repo.default_branch || before.base.repo?.full_name !== api.repository || before.base.ref !== repo.default_branch) {
+    return { eligible: false, reason: 'not-default-base' };
+  }
+  const getReviews = async () => {
+    const [reviews, reviewComments, threads, issueComments, requestedReviewers] = await Promise.all([
+      api.pages(`${prefix}/pulls/${pr}/reviews`), api.pages(`${prefix}/pulls/${pr}/comments`),
+      api.threads(pr), api.pages(`${prefix}/issues/${pr}/comments`), api.reviewRequests(pr),
+    ]);
+    return { head: headSha, reviews, reviewComments, threads, issueComments, requestedReviewers };
+  };
+  const reviews = await getReviews();
+  const review = reviewGate(reviews);
   if (!review.eligible) return review;
   const readiness = await api.readiness(pr);
   if (readiness.headRefOid !== before.head.sha || readiness.baseRefOid !== before.base.sha) {
@@ -167,13 +230,9 @@ async function evaluate(api, pr, { expectedHead, root, checkReuse = true } = {})
   if (!['CLEAN', 'HAS_HOOKS'].includes(readiness.mergeStateStatus)) {
     return { eligible: false, reason: 'pr-checks-not-ready', mergeStateStatus: readiness.mergeStateStatus };
   }
-  const [files, base, head, repo] = await Promise.all([
-    api.pages(`${prefix}/pulls/${pr}/files`),
-    api.request(`${prefix}/git/trees/${before.base.sha}?recursive=1`),
-    api.request(`${prefix}/git/trees/${before.head.sha}?recursive=1`), api.request(prefix),
-  ]);
-  if (base.data.truncated || head.data.truncated || files.length !== before.changed_files || files.length >= 3000) {
-    throw new Error('Incomplete file/tree pagination; UI scope unknown');
+  const files = await api.pages(`${prefix}/pulls/${pr}/files`);
+  if (files.length !== before.changed_files || files.length >= 3000) {
+    throw new Error('Incomplete file pagination; UI scope unknown');
   }
   // An absent patch in a source-code modification could hide a direct native UI edit.
   if (files.some(f => [f.filename, f.previous_filename].filter(Boolean).some(p =>
@@ -182,17 +241,30 @@ async function evaluate(api, pr, { expectedHead, root, checkReuse = true } = {})
   }
   const uiFiles = files.filter(directUI);
   if (!uiFiles.length) return { eligible: false, reason: 'no-direct-ui-changes' };
-  // Use the trusted base project catalogue. PR-controlled build projects execute only in the guest.
-  const selected = selectTargets(uiFiles, base.data.tree);
-  if (selected.blocked.length) return { eligible: false, reason: 'unsupported-direct-ui-target', blocked: selected.blocked };
-  const projected = projection(files, base.data.tree, head.data.tree);
+  const [base, head] = await Promise.all([
+    api.request(`${prefix}/git/trees/${baseSha}?recursive=1`),
+    api.request(`${prefix}/git/trees/${headSha}?recursive=1`),
+  ]);
+  if (base.data.truncated || head.data.truncated) throw new Error('Incomplete tree; UI scope unknown');
+  const projected = projection(uiFiles, base.data.tree, head.data.tree);
   const fingerprint = digest(projected);
   const policy = policyDigest(root);
-  const result = { version: VERSION, eligible: true, pr, head: before.head.sha, base: before.base.sha,
-    trustedSha: repo.data.default_branch, fingerprint, uiFingerprint: fingerprint, policyDigest: policy,
+  const result = { eligible: true, pr, head: headSha, base: baseSha, merge, fingerprint, policyDigest: policy,
     directPaths: [...new Set(projected.flatMap(f => [f.path, f.previous].filter(Boolean)))].sort(),
-    targets: selected.targets,
-    reviewIds: review.reviewIds, reason: 'verification-required' };
+    reason: 'verification-required' };
+  const ci = await ciEvidence(api, prefix, headSha);
+  if (!ci) return { eligible: false, reason: 'official-pr-ci-not-green' };
+  const [build, { data: testMerge }] = await Promise.all([
+    api.azureBuild(ci.buildId), api.request(`${prefix}/git/commits/${merge}`),
+  ]);
+  if (testMerge.sha !== merge || testMerge.parents?.length !== 2 ||
+      testMerge.parents[0].sha !== baseSha || testMerge.parents[1].sha !== headSha) {
+    return { eligible: false, reason: 'test-merge-parents-mismatch' };
+  }
+  if (!validBuild(build, { ...result, buildId: ci.buildId })) {
+    return { eligible: false, reason: 'official-ci-build-mismatch' };
+  }
+  result.buildId = ci.buildId;
   if (checkReuse) {
     const workflow = (await api.request(`${prefix}/actions/workflows/ui-verification-worker.yml`)).data;
     const name = `ui-success-v${VERSION}-pr${pr}-${fingerprint}-${policy}`;
@@ -205,7 +277,7 @@ async function evaluate(api, pr, { expectedHead, root, checkReuse = true } = {})
       if (!runs.has(id)) runs.set(id, (await api.request(`${prefix}/actions/runs/${id}`)).data);
       const run = runs.get(id);
       if (run.id === id && reusable(run, [artifact], { pr, fingerprint, policyDigest: policy,
-        workflowId: workflow.id, defaultBranch: repo.data.default_branch })) {
+        workflowId: workflow.id, defaultBranch: repo.default_branch, repository: api.repository })) {
         result.eligible = false;
         result.reason = 'reused-successful-ui-verification';
         result.reusedRun = run.id;
@@ -213,46 +285,19 @@ async function evaluate(api, pr, { expectedHead, root, checkReuse = true } = {})
       }
     }
   }
-  const after = await getPR();
-  if (after.head.sha !== before.head.sha || after.base.sha !== before.base.sha || after.state !== 'open' || after.draft) {
-    return { eligible: false, reason: 'head-or-base-moved' };
-  }
-  const [latestReviews, latestComments, latestThreads, latestIssueComments, latestRequests, latestReadiness] = await Promise.all([
-    api.pages(`${prefix}/pulls/${pr}/reviews`), api.pages(`${prefix}/pulls/${pr}/comments`),
-    api.threads(pr), api.pages(`${prefix}/issues/${pr}/comments`),
-    api.reviewRequests(pr),
-    api.readiness(pr),
+  const stillCurrent = p => p.state === 'open' && !p.draft && p.head.sha === headSha &&
+    p.base.sha === baseSha && p.base.ref === before.base.ref && p.merge_commit_sha === merge;
+  if (!stillCurrent(await getPR())) return { eligible: false, reason: 'head-base-or-merge-moved' };
+  const [latestReviews, latestReadiness, latestCi] = await Promise.all([
+    getReviews(), api.readiness(pr), ciEvidence(api, prefix, headSha),
   ]);
-  if (digest([reviews, reviewComments, threads, issueComments, requests]) !==
-      digest([latestReviews, latestComments, latestThreads, latestIssueComments, latestRequests])) {
+  if (digest(reviews) !== digest(latestReviews)) {
     return { eligible: false, reason: 'review-state-moved' };
   }
   if (digest(readiness) !== digest(latestReadiness)) return { eligible: false, reason: 'pr-readiness-moved' };
-  const final = await getPR();
-  if (final.head.sha !== before.head.sha || final.base.sha !== before.base.sha || final.state !== 'open' || final.draft) {
-    return { eligible: false, reason: 'head-or-base-moved' };
-  }
+  if (digest(ci) !== digest(latestCi)) return { eligible: false, reason: 'official-pr-ci-moved' };
+  if (!stillCurrent(await getPR())) return { eligible: false, reason: 'head-base-or-merge-moved' };
   return result;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const arg = name => args[args.indexOf(name) + 1];
-  const pr = Number(arg('--pr'));
-  if (!Number.isSafeInteger(pr) || pr < 1) throw new Error('Expected --pr positive integer');
-  const api = new API({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN });
-  const result = await evaluate(api, pr, { expectedHead: args.includes('--head') ? arg('--head') : undefined,
-    root: process.cwd(), checkReuse: !args.includes('--no-reuse') });
-  if (args.includes('--fingerprint') && result.fingerprint !== arg('--fingerprint')) {
-    result.eligible = false; result.reason = 'ui-fingerprint-changed';
-  }
-  if (args.includes('--policy') && result.policyDigest !== arg('--policy')) {
-    result.eligible = false; result.reason = 'trusted-policy-changed';
-  }
-  console.log(JSON.stringify(result, null, 2));
-  if (args.includes('--output')) fs.writeFileSync(arg('--output'), JSON.stringify(result, null, 2));
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
-    `eligible=${result.eligible}\nhead=${result.head || ''}\nfingerprint=${result.fingerprint || ''}\npolicy_digest=${result.policyDigest || ''}\n`);
-}
-if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { API, evaluate, policyDigest };
+module.exports = { API, evaluate, policyDigest, AZURE_PROJECT, CI_CONTEXT, isAzureBot, isAzureApp, isSha, buildIdFromUrl };

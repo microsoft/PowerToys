@@ -2,6 +2,8 @@
 # default-branch workflow_run controller; it cannot dispatch or publish anything.
 name: UI review state changed
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, review_requested, review_request_removed]
   pull_request_review:
     types: [submitted, edited, dismissed]
   pull_request_review_comment:

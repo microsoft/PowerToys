@@ -3,7 +3,8 @@
 'use strict';
 const { createHash } = require('node:crypto');
 const path = require('node:path').posix;
-const VERSION = 1;
+const VERSION = 2;
+const NATIVE_EVENTS = new Set(['workflow_dispatch', 'workflow_run', 'status', 'check_run']);
 const COPILOT = new Set(['copilot-pull-request-reviewer[bot]', 'copilot-pull-request-reviewer']);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const isCopilot = user => user?.type === 'Bot' && COPILOT.has(user.login);
@@ -113,83 +114,6 @@ function directUI(file) {
   });
 }
 
-function selectTargets(files, tree) {
-  const paths = tree.map(item => typeof item === 'string' ? item : item.path);
-  const projects = paths.filter(p => /\.(?:csproj|vcxproj)$/i.test(p));
-  const targets = new Map();
-  const blocked = [];
-  const entryProjects = {
-    Settings: ['src/settings-ui/Settings.UI/PowerToys.Settings.csproj'],
-    Hosts: ['src/modules/Hosts/Hosts/Hosts.csproj'],
-    AdvancedPaste: ['src/modules/AdvancedPaste/AdvancedPaste/AdvancedPaste.csproj'],
-    colorPicker: ['src/modules/colorPicker/ColorPickerUI/ColorPickerUI.csproj'],
-    fancyzones: ['src/modules/fancyzones/editor/FancyZonesEditor/FancyZonesEditor.csproj'],
-    EnvironmentVariables: ['src/modules/EnvironmentVariables/EnvironmentVariables/EnvironmentVariables.csproj'],
-    registrypreview: ['src/modules/registrypreview/RegistryPreview/RegistryPreview.csproj'],
-    launcher: ['src/modules/launcher/PowerLauncher/PowerLauncher.csproj'],
-  };
-  const executableNames = {
-    Settings: ['PowerToys.Settings.exe'], Runner: ['PowerToys.exe'],
-    powerrename: ['PowerToys.PowerRename.exe'], ShortcutGuide: ['PowerToys.ShortcutGuide.exe'],
-    Hosts: ['PowerToys.Hosts.exe'], EnvironmentVariables: ['PowerToys.EnvironmentVariables.exe'],
-    AdvancedPaste: ['PowerToys.AdvancedPaste.exe'], colorPicker: ['PowerToys.ColorPickerUI.exe'],
-    fancyzones: ['PowerToys.FancyZonesEditor.exe'],
-    registrypreview: ['PowerToys.RegistryPreview.exe'], launcher: ['PowerToys.PowerLauncher.exe'],
-  };
-  for (const file of files) {
-    // Both sides of a rename matter, including a rename out of a UI directory.
-    for (const filename of [file.filename, file.previous_filename].filter(Boolean)) {
-      const module = /^src\/modules\/([^/]+)\//.exec(filename);
-      const settings = filename.startsWith('src/settings-ui/');
-      const runner = filename.startsWith('src/runner/');
-      if (!module && !settings && !runner) {
-        blocked.push(`${filename}: direct shared UI has no complete target adapter`);
-        continue;
-      }
-      const name = module ? module[1] : settings ? 'Settings' : 'Runner';
-      if (['cmdpal', 'NewPlus', 'previewpane'].includes(name)) {
-        blocked.push(`${filename}: ${name} requires a reviewed packaged/Explorer activation adapter; not executable-launchable`);
-        continue;
-      }
-      const root = module ? `src/modules/${name}/` : settings ? 'src/settings-ui/' : 'src/runner/';
-      const production = projects.filter(p => p.startsWith(root) && !/(?:test|fuzz)/i.test(p));
-      let owners = production.filter(p => filename.startsWith(`${path.dirname(p)}/`));
-      if (owners.length) {
-        const depth = Math.max(...owners.map(p => path.dirname(p).length));
-        owners = owners.filter(p => path.dirname(p).length === depth);
-      }
-      if (!owners.length && !paths.includes(filename)) {
-        // Deleted files may belong to a still-existing project directory.
-        owners = production.filter(p => path.dirname(filename) === path.dirname(p));
-      }
-      const interfaces = production.filter(p => /(?:ModuleInterface|\/ModuleInterface\/)/i.test(p));
-      const tests = projects.filter(p => p.startsWith(root) && /\.UITests\.(?:csproj|vcxproj)$/i.test(p));
-      if (!owners.length) {
-        blocked.push(`${filename}: missing trusted owning project`);
-        continue;
-      }
-      const entries = entryProjects[name] || [];
-      if (entries.some(p => !paths.includes(p))) {
-        blocked.push(`${filename}: trusted UI entry project missing`);
-        continue;
-      }
-      const target = targets.get(name) || { name, projects: [], testProjects: [], directPaths: [], executables: [] };
-      target.projects.push(...owners, ...interfaces, ...entries);
-      target.executables.push(...(executableNames[name] || owners.flatMap(p => {
-        const base = path.basename(p).replace(/\.(?:csproj|vcxproj)$/i, '');
-        return [`${base}.exe`, `PowerToys.${base}.exe`];
-      })));
-      target.testProjects.push(...tests);
-      target.directPaths.push(filename);
-      targets.set(name, target);
-    }
-  }
-  for (const target of targets.values()) {
-    for (const key of ['projects', 'testProjects', 'directPaths', 'executables']) target[key] = [...new Set(target[key])].sort();
-  }
-  return { targets: [...targets.values()].sort((a, b) => a.name.localeCompare(b.name)), blocked: [...new Set(blocked)].sort() };
-}
-
 function projection(files, baseTree, headTree) {
   const base = new Map(baseTree.map(f => [f.path, f.sha]));
   const head = new Map(headTree.map(f => [f.path, f.sha]));
@@ -197,15 +121,16 @@ function projection(files, baseTree, headTree) {
     path: f.filename, previous: f.previous_filename || '', status: f.status,
     before: base.get(f.previous_filename || f.filename) || null,
     after: head.get(f.filename) || null,
-  })).sort((a, b) => a.path.localeCompare(b.path));
+  })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 
-function reusable(run, artifacts, { pr, fingerprint, policyDigest, workflowId, defaultBranch }) {
+function reusable(run, artifacts, { pr, fingerprint, policyDigest, workflowId, defaultBranch, repository }) {
   return run.conclusion === 'success' && run.status === 'completed' &&
-    run.workflow_id === workflowId && run.event === 'workflow_dispatch' &&
-    run.head_branch === defaultBranch &&
+    run.workflow_id === workflowId && NATIVE_EVENTS.has(run.event) &&
+    run.head_branch === defaultBranch && run.repository?.full_name === repository &&
+    run.head_repository?.full_name === repository &&
     artifacts.some(a => !a.expired && a.size_in_bytes > 0 &&
       a.name === `ui-success-v${VERSION}-pr${pr}-${fingerprint}-${policyDigest}`);
 }
 
-module.exports = { VERSION, COPILOT, digest, isCopilot, cleanSummary, reviewGate, directUI, selectTargets, projection, reusable };
+module.exports = { VERSION, COPILOT, digest, isCopilot, cleanSummary, reviewGate, directUI, projection, reusable };

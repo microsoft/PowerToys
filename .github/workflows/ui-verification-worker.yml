@@ -1,42 +1,42 @@
 name: Hosted Windows live UI verification
 on:
+  workflow_run:
+    workflows: ['*']
+    types: [completed]
+  check_run:
+    types: [completed]
+  status:
   workflow_dispatch:
     inputs:
       pr:
-        description: PR number (revalidated)
-        type: string
+        description: PR number (all gates are rechecked)
         required: true
-      head:
-        description: Expected reviewed head
         type: string
-        required: true
-      fingerprint:
-        description: Expected direct UI fingerprint
-        type: string
-        required: true
-      policy:
-        description: Expected trusted policy digest
-        type: string
-        required: true
-      checklist:
-        description: Untrusted checklist data from the Linux planning agent
-        type: string
-        required: true
 permissions: {}
 concurrency:
-  group: ui-live-${{ inputs.pr }}
+  group: ui-verification-${{ inputs.pr || github.event.workflow_run.head_sha || github.event.check_run.head_sha || github.event.sha }}
   cancel-in-progress: false
 jobs:
   admission:
-    if: github.repository == 'microsoft/PowerToys' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: >-
+      github.repository == 'microsoft/PowerToys' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name != 'status' || github.event.state == 'success') &&
+      (github.event_name != 'check_run' || github.event.check_run.conclusion == 'success') &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.name != 'Hosted Windows live UI verification' &&
+        github.event.workflow_run.name != 'PowerToys UI verification report'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
       issues: read
       actions: read
+      checks: read
+      statuses: read
     outputs:
-      eligible: ${{ steps.gate.outputs.eligible }}
+      scope: ${{ steps.gate.outputs.scope }}
+      pr: ${{ steps.gate.outputs.pr }}
       head: ${{ steps.gate.outputs.head }}
       base: ${{ steps.gate.outputs.base }}
     steps:
@@ -44,174 +44,144 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Revalidate manual and agent dispatch identically before allocating Windows
-        id: gate
+      - id: gate
+        name: Admit exact reviewed PR and matching successful Azure CI
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          UI_PR: ${{ inputs.pr }}
-          UI_HEAD: ${{ inputs.head }}
-          UI_FINGERPRINT: ${{ inputs.fingerprint }}
-          UI_POLICY: ${{ inputs.policy }}
-          UI_CHECKLIST: ${{ inputs.checklist }}
-        run: node .github/scripts/ui-verification/worker-admission.cjs
-      - if: steps.gate.outputs.eligible == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: admitted-ui-scope
-          path: ${{ runner.temp }}/ui-gate.json
-          if-no-files-found: error
-          retention-days: 7
+        run: node .github/scripts/ui-verification/controller.cjs
+
   windows:
     needs: admission
-    if: needs.admission.outputs.eligible == 'true'
+    if: needs.admission.outputs.scope != ''
     runs-on: windows-2025-vs2026
-    environment: powertoys-ui-verification
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read
-      copilot-requests: write
-    steps:
-      - name: Trusted worker and verification skill
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ needs.admission.outputs.base }}
-          path: trusted
-          persist-credentials: false
-      - name: Check out the exact reviewed candidate without persisted credentials
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ needs.admission.outputs.head }}
-          path: candidate
-          persist-credentials: false
-          submodules: recursive
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: admitted-ui-scope
-          path: ${{ runner.temp }}
-      - name: Install exact candidate .NET SDK from official distribution
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: candidate/global.json
-      - name: Install Node for the trusted worker and native Copilot CLI
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-      - name: Install pinned official Copilot CLI without model credentials
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          npm install --prefix "$env:RUNNER_TEMP\ui-copilot" --registry=https://registry.npmjs.org `
-            @github/copilot@1.0.127-2 --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { throw 'Official Copilot CLI installation failed' }
-          & "$env:RUNNER_TEMP\ui-copilot\node_modules\.bin\copilot.cmd" --version
-          if ($LASTEXITCODE -ne 0) { throw 'Native Copilot CLI unavailable' }
-      - name: Prepare tools, build essentials then scoped targets and run live UI checks
-        id: live
-        timeout-minutes: 80
-        shell: pwsh
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN || github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Worker removes runner/token environment variables before candidate execution.
-          $resultPath = Join-Path $env:RUNNER_TEMP 'ui-worker-receipt.json'
-          & "$env:GITHUB_WORKSPACE\trusted\.github\scripts\ui-verification\windows\Invoke-WindowsUiWorker.ps1" `
-            -GatePath "$env:RUNNER_TEMP\ui-gate.json" `
-            -SourcePath "$env:GITHUB_WORKSPACE\candidate" `
-            -TrustedRoot "$env:GITHUB_WORKSPACE\trusted" `
-            -WorkRoot "$env:RUNNER_TEMP\ui-live" `
-            -EvidencePath "$env:RUNNER_TEMP\ui-evidence" `
-            -CopilotPath "$env:RUNNER_TEMP\ui-copilot\node_modules\.bin\copilot.cmd" `
-            -ResultPath $resultPath
-          $receipt = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-          if ($receipt.status -cne 'PASS') { throw 'Worker did not validate PASS' }
-      - name: Stage explicit diagnostic allowlist even after failure or step timeout
-        if: always()
-        shell: pwsh
-        run: |
-          node "$env:GITHUB_WORKSPACE\trusted\.github\scripts\ui-verification\windows\collect-evidence.mjs" `
-            "$env:RUNNER_TEMP\ui-evidence" "$env:RUNNER_TEMP\ui-upload"
-          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic collection incomplete; see collection.json and the original worker failure' }
-      - name: Keep structured UI evidence, never CLI home/configuration/source
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: live-ui-evidence
-          path: ${{ runner.temp }}/ui-upload/
-          if-no-files-found: error
-          retention-days: 30
-      - name: Export validated worker receipt only after successful cleanup
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ui-worker-receipt
-          path: ${{ runner.temp }}/ui-worker-receipt.json
-          if-no-files-found: error
-          retention-days: 30
-  attest:
-    needs: [admission, windows]
-    runs-on: ubuntu-latest
+    timeout-minutes: 50
     permissions:
       contents: read
       pull-requests: read
       issues: read
       actions: read
+      checks: read
+      statuses: read
+      copilot-requests: write
+    env:
+      UI_SCOPE: ${{ needs.admission.outputs.scope }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ needs.admission.outputs.base }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          name: ui-worker-receipt
-          path: ${{ runner.temp }}
-      - name: Revalidate current review/head/UI scope after live execution
-        id: final
+          node-version: '24'
+      - name: Set evidence paths
+        shell: pwsh
+        run: |
+          "UI_CONTEXT=$env:RUNNER_TEMP\ui-context" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "UI_EVIDENCE=$env:RUNNER_TEMP\ui-evidence" | Add-Content -LiteralPath $env:GITHUB_ENV
+      - name: Prepare exact CI installer and PR context
+        shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          UI_PR: ${{ inputs.pr }}
-          UI_HEAD: ${{ inputs.head }}
-          UI_FINGERPRINT: ${{ inputs.fingerprint }}
-          UI_POLICY: ${{ inputs.policy }}
-        run: node .github/scripts/ui-verification/worker-admission.cjs --attest
-      - name: The only reusable success marker
+        run: node .github/scripts/ui-verification/ci-installer.cjs
+      - name: Prepare WinApp CLI, recording runtime, and Copilot CLI
+        shell: pwsh
+        run: |
+          & .\.pipelines\InstallWinAppCli.ps1 -Platform x64
+          "$env:TEMP\winappcli" | Add-Content -LiteralPath $env:GITHUB_PATH
+          if (!(Test-Path "$env:SystemRoot\System32\mfplat.dll") -or
+              !(Test-Path "$env:SystemRoot\System32\mfreadwrite.dll")) {
+            $feature = Install-WindowsFeature -Name Server-Media-Foundation -ErrorAction Stop
+            if (!$feature.Success -or $feature.RestartNeeded -eq 'Yes') { throw 'Recording prerequisite unavailable' }
+          }
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          npm install --prefix "$env:RUNNER_TEMP\ui-copilot" --registry=https://registry.npmjs.org `
+            @github/copilot@1.0.127-2 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check PR freshness before executing the CI installer
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/ui-verification/ci-installer.cjs --recheck
+      - name: Install only the matching CI build
+        shell: pwsh
+        run: |
+          & .\.pipelines\installPowerToys.ps1 -InstallMode Machine -ArtifactPath $env:UI_CONTEXT
+      - name: Run Scenario B verification on the installed CI bits
+        timeout-minutes: 30
+        shell: pwsh
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'ui-copilot-home'
+          $env:COPILOT_DISABLE_LOGIN_SHELL_ENV = 'true'
+          $prompt = Get-Content -Raw -LiteralPath '.github\scripts\ui-verification\windows-worker.md'
+          & "$env:RUNNER_TEMP\ui-copilot\node_modules\.bin\copilot.cmd" --no-auto-update `
+            --disable-builtin-mcps --no-custom-instructions --allow-tool shell --allow-tool read `
+            --allow-tool write --deny-tool url --deny-tool memory --secret-env-vars COPILOT_GITHUB_TOKEN `
+            --autopilot --max-autopilot-continues 1 -p $prompt 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:UI_EVIDENCE 'agent.log')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check result and actual media before marking success
+        id: result
+        shell: pwsh
+        run: node .github/scripts/ui-verification/ci-installer.cjs --result
+      - name: Upload UI evidence even on failure
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ui-success-v1-pr${{ inputs.pr }}-${{ inputs.fingerprint }}-${{ inputs.policy }}
-          path: ${{ runner.temp }}/ui-success.json
+          name: ui-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ui-evidence/result.json
+            ${{ runner.temp }}/ui-evidence/*.log
+            ${{ runner.temp }}/ui-evidence/*.mp4
+            ${{ runner.temp }}/ui-evidence/*.png
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload reusable success checkpoint
+        if: steps.result.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.result.outputs.checkpoint }}
+          path: ${{ runner.temp }}/ui-context/success.json
           if-no-files-found: error
           retention-days: 30
+
   report:
-    needs: [admission, windows, attest]
-    if: always() && needs.admission.outputs.eligible == 'true'
+    needs: [admission, windows]
+    if: always() && needs.admission.outputs.scope != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
+      actions: write
       contents: read
-      actions: read
-      pull-requests: write
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
     steps:
-      - name: Trusted report publisher, never candidate code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ needs.admission.outputs.base }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Download evidence as data even after failed verification
-        id: evidence
-        continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: live-ui-evidence
-          path: ${{ runner.temp }}/ui-review-evidence
-      - name: Publish commit-pinned UI results and evidence to the PR
+      - name: Recheck admission before accepting a successful run
+        if: needs.windows.result == 'success'
         env:
+          UI_SCOPE: ${{ needs.admission.outputs.scope }}
           GITHUB_TOKEN: ${{ github.token }}
-          UI_PR: ${{ inputs.pr }}
-          UI_HEAD: ${{ inputs.head }}
-          UI_RUN_ID: ${{ github.run_id }}
-          UI_EVIDENCE_DIRECTORY: ${{ runner.temp }}/ui-review-evidence
-          UI_ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .github/scripts/ui-verification/ci-installer.cjs --recheck
+      - name: Dispatch UI report for PR ${{ needs.admission.outputs.pr }} ${{ needs.admission.outputs.head }} ${{ needs.admission.outputs.base }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          UI_SCOPE: ${{ needs.admission.outputs.scope }}
           UI_WINDOWS_RESULT: ${{ needs.windows.result }}
-          UI_ATTEST_RESULT: ${{ needs.attest.result }}
-          UI_MEDIA_UPLOAD_TOKEN: ${{ secrets.UI_MEDIA_UPLOAD_TOKEN }}
-        run: node .github/scripts/ui-verification/report.cjs
+        with:
+          script: |
+            const {pr, head, base, fingerprint} = JSON.parse(Buffer.from(process.env.UI_SCOPE, 'base64url'));
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'ui-verification.lock.yml',
+              ref: context.payload.repository.default_branch,
+              inputs: {pr: String(pr), head, base, fingerprint, run_id: String(context.runId),
+                run_attempt: process.env.GITHUB_RUN_ATTEMPT, windows_result: process.env.UI_WINDOWS_RESULT},
+            });
