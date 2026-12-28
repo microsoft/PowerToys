@@ -306,9 +306,6 @@
                     AutomationProperties.AutomationId="InputOutputNavItem"
                     Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/InputOutput.png}"
                     SelectsOnInvoked="False">
-                    <NavigationViewItem.InfoBadge>
-                        <InfoBadge Style="{StaticResource NewInfoBadge}" />
-                    </NavigationViewItem.InfoBadge>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem
                             x:Name="KeyboardManagerNavigationItem"
@@ -322,9 +319,50 @@
                             helpers:NavHelper.NavigateTo="views:MouseUtilsPage"
                             AutomationProperties.AutomationId="MouseUtilitiesNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseUtils.png}">
-                            <NavigationViewItem.InfoBadge>
-                                <InfoBadge Style="{StaticResource NewInfoBadge}" />
-                            </NavigationViewItem.InfoBadge>
+                            <NavigationViewItem.MenuItems>
+                                <NavigationViewItem
+                                    x:Name="AutoHideCursorNavigationItem"
+                                    x:Uid="Shell_AutoHideCursor"
+                                    helpers:NavHelper.NavigateTo="views:AutoHideCursorPage"
+                                    AutomationProperties.AutomationId="AutoHideCursorNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/CursorHide.png}" />
+                                <NavigationViewItem
+                                    x:Name="CursorWrapNavigationItem"
+                                    x:Uid="Shell_CursorWrap"
+                                    helpers:NavHelper.NavigateTo="views:CursorWrapPage"
+                                    AutomationProperties.AutomationId="CursorWrapNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/CursorWrap.png}" />
+                                <NavigationViewItem
+                                    x:Name="FindMyMouseNavigationItem"
+                                    x:Uid="Shell_FindMyMouse"
+                                    helpers:NavHelper.NavigateTo="views:FindMyMousePage"
+                                    AutomationProperties.AutomationId="FindMyMouseNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/FindMyMouse.png}" />
+                                <NavigationViewItem
+                                    x:Name="MouseButtonLockNavigationItem"
+                                    x:Uid="Shell_MouseButtonLock"
+                                    helpers:NavHelper.NavigateTo="views:MouseButtonLockPage"
+                                    AutomationProperties.AutomationId="MouseButtonLockNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseButtonLock.png}" />
+                                <NavigationViewItem
+                                    x:Name="MouseHighlighterNavigationItem"
+                                    x:Uid="Shell_MouseHighlighter"
+                                    helpers:NavHelper.NavigateTo="views:MouseHighlighterPage"
+                                    AutomationProperties.AutomationId="MouseHighlighterNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseHighlighter.png}" />
+                                <NavigationViewItem
+                                    x:Name="MouseJumpNavigationItem"
+                                    x:Uid="Shell_MouseJump"
+                                    helpers:NavHelper.NavigateTo="views:MouseJumpPage"
+                                    AutomationProperties.AutomationId="MouseJumpNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseJump.png}" />
+                                <NavigationViewItem
+                                    x:Name="MousePointerCrosshairsNavigationItem"
+                                    x:Uid="Shell_MousePointerCrosshairs"
+                                    helpers:NavHelper.NavigateTo="views:MousePointerCrosshairsPage"
+                                    AutomationProperties.AutomationId="MousePointerCrosshairsNavItem"
+                                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseCrosshairs.png}" />
+                            </NavigationViewItem.MenuItems>
                         </NavigationViewItem>
                         <NavigationViewItem
                             x:Name="MouseWithoutBordersNavigationItem"

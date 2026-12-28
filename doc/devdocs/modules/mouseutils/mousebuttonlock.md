@@ -45,11 +45,11 @@ Stored at `%LOCALAPPDATA%\Microsoft\PowerToys\MouseButtonLock\settings.json`. Pr
 | `hold_duration_ms` | int | `1200` | How long to hold before locking. Default and range mirror Windows' built-in ClickLock (1200 ms, 200-2200 ms) |
 | `move_cancel_pixels` | int | `5` | Drag threshold: dead-zone radius separating hand jitter from a deliberate drag. A move beyond it during the hold is treated as a drag and cancels the pending lock |
 
-The module on/off state lives in `EnabledModules.MouseButtonLock` in the global settings, not in the per-module properties. The settings UI is a section on the shared Mouse Utilities page (`MouseButtonLockPanel.xaml` / `MouseUtilsViewModel_MouseButtonLock.cs`). There is no activation hotkey: activation is the physical hold.
+The module on/off state lives in `EnabledModules.MouseButtonLock` in the global settings, not in the per-module properties. The settings UI is a panel shown on both the shared Mouse Utilities page and its own child page (`MouseButtonLockPanel.xaml` / `MouseUtilsViewModel_MouseButtonLock.cs`). There is no activation hotkey: activation is the physical hold.
 
 ## Settings UI
 
-Mouse Button Lock is a section on the shared **Settings > Mouse utilities** page (`MouseButtonLockPanel.xaml`, hosted by `MouseUtilsPage.xaml` and bound to `MouseUtilsViewModel`). The enable toggle is its own card; everything else lives in a "Buttons and behavior" expander that is greyed out until the module is on. Expanding it shows the button checkboxes, the hold-duration slider, and the drag-threshold box. The left-button option also notes Windows' built-in ClickLock and links to the Windows mouse settings.
+Mouse Button Lock is a section on the shared **Settings > Mouse utilities** page, and has its own page under it in the navigation menu (`MouseButtonLockPanel.xaml`, hosted by `MouseUtilsPage.xaml` and `MouseButtonLockPage.xaml` and bound to `MouseUtilsViewModel`). The enable toggle is its own card; everything else lives in a "Buttons and behavior" expander that is greyed out until the module is on. Expanding it shows the button checkboxes, the hold-duration slider, and the drag-threshold box. The left-button option also notes Windows' built-in ClickLock and links to the Windows mouse settings.
 
 ```text
 Settings  >  Mouse utilities

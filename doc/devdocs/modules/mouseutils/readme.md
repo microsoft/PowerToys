@@ -27,6 +27,16 @@ Most of the sub-modules (Find My Mouse, Mouse Highlighter, Mouse Pointer Crossha
 ### Code Structure
 
 #### Settings UI
+Each sub-module's settings live in their own panel. The panel is shown on the combined **Mouse Utilities** page and on the sub-module's own page, which is a child of **Mouse Utilities** in the navigation menu. Both pages get their view model from `MouseUtilsPageBase`.
+
+- [MouseUtilsPageBase.cs](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPageBase.cs)
+- [AutoHideCursorPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/AutoHideCursorPage.xaml)
+- [CursorWrapPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/CursorWrapPage.xaml)
+- [FindMyMousePage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/FindMyMousePage.xaml)
+- [MouseButtonLockPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseButtonLockPage.xaml)
+- [MouseHighlighterPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseHighlighterPage.xaml)
+- [MouseJumpPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseJumpPage.xaml)
+- [MousePointerCrosshairsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MousePointerCrosshairsPage.xaml)
 - [MouseUtilsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPage.xaml)
   - [AutoHideCursorPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/AutoHideCursorPanel.xaml)
   - [CursorWrapPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/CursorWrapPanel.xaml)

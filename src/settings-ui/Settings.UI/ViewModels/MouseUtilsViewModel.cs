@@ -81,6 +81,18 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IsMouseButtonLockEnabledGpoConfigured));
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                // The settings object is shared, so a view model that stays subscribed would keep
+                // re-sending and re-saving Mouse Jump's settings after its page has gone.
+                MouseJumpSettingsConfig.Properties.ThumbnailSize.PropertyChanged -= MouseJumpThumbnailSizePropertyChanged;
+            }
+
+            base.Dispose(disposing);
+        }
+
         private Func<string, int> SendConfigMSG { get; }
     }
 }

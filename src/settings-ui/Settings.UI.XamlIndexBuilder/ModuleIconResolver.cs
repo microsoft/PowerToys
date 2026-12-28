@@ -19,8 +19,15 @@ namespace Microsoft.PowerToys.Tools.XamlIndexBuilder
             { "CmdNotFoundPage.xaml", "/Assets/Settings/Icons/CommandNotFound.png" },
             { "PowerLauncherPage.xaml", "/Assets/Settings/Icons/PowerToysRun.png" },
 
-            // The settings cards live in separate panels, so there's no card in the page itself to read an icon from
-            { "MouseUtilsPage.xaml", "/Assets/Settings/Icons/CursorHide.png" },
+            // The settings cards live in separate panels, so there's no card in these pages to read an icon from
+            { "MouseUtilsPage.xaml", "/Assets/Settings/Icons/MouseUtils.png" },
+            { "AutoHideCursorPage.xaml", "/Assets/Settings/Icons/CursorHide.png" },
+            { "CursorWrapPage.xaml", "/Assets/Settings/Icons/CursorWrap.png" },
+            { "FindMyMousePage.xaml", "/Assets/Settings/Icons/FindMyMouse.png" },
+            { "MouseButtonLockPage.xaml", "/Assets/Settings/Icons/MouseButtonLock.png" },
+            { "MouseHighlighterPage.xaml", "/Assets/Settings/Icons/MouseHighlighter.png" },
+            { "MouseJumpPage.xaml", "/Assets/Settings/Icons/MouseJump.png" },
+            { "MousePointerCrosshairsPage.xaml", "/Assets/Settings/Icons/MouseCrosshairs.png" },
         };
 
         // Contract:

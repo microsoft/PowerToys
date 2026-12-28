@@ -1,0 +1,23 @@
+﻿<views:MouseUtilsPageBase
+    x:Class="Microsoft.PowerToys.Settings.UI.Views.FindMyMousePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:panels="using:Microsoft.PowerToys.Settings.UI.Panels"
+    xmlns:views="using:Microsoft.PowerToys.Settings.UI.Views"
+    AutomationProperties.LandmarkType="Main"
+    mc:Ignorable="d">
+    <controls:SettingsPageControl x:Uid="FindMyMouse" ModuleImageSource="ms-appx:///Assets/Settings/Modules/MouseUtils.png">
+        <controls:SettingsPageControl.ModuleContent>
+            <panels:FindMyMousePanel x:Name="MouseUtils_FindMyMouse_Panel" />
+        </controls:SettingsPageControl.ModuleContent>
+        <controls:SettingsPageControl.PrimaryLinks>
+            <controls:PageLink x:Uid="LearnMore_MouseUtils" Link="https://aka.ms/PowerToysOverview_MouseUtilities" />
+        </controls:SettingsPageControl.PrimaryLinks>
+        <controls:SettingsPageControl.SecondaryLinks>
+            <controls:PageLink x:Uid="Attribution_MouseUtils_FindMyMouse" Link="https://devblogs.microsoft.com/oldnewthing/author/oldnewthing" />
+        </controls:SettingsPageControl.SecondaryLinks>
+    </controls:SettingsPageControl>
+</views:MouseUtilsPageBase>

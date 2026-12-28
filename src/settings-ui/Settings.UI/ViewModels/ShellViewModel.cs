@@ -87,9 +87,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             NavigationService.NavigationFailed += Frame_NavigationFailed;
             NavigationService.Navigated += Frame_Navigated;
             this.navigationView.BackRequested += OnBackRequested;
-            var topLevelItems = navigationView.MenuItems.OfType<NavigationViewItem>();
-            _moduleNavViewItems = topLevelItems.SelectMany(menuItem => menuItem.MenuItems.OfType<NavigationViewItem>()).ToArray();
-            _fullListOfNavViewItems = topLevelItems.Union(_moduleNavViewItems).ToArray();
+            var allItems = NavigationTree.Walk(NavHelper.GetTopLevelItems(navigationView), NavHelper.GetChildItems).ToArray();
+            _moduleNavViewItems = allItems.Where(entry => entry.Ancestors.Count > 0).Select(entry => entry.Item).ToArray();
+            _fullListOfNavViewItems = allItems.Select(entry => entry.Item).ToArray();
         }
 
         private static KeyboardAccelerator BuildKeyboardAccelerator(VirtualKey key, VirtualKeyModifiers? modifiers = null)

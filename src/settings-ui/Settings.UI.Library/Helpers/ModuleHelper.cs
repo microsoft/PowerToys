@@ -27,6 +27,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
             };
         }
 
+        /// <summary>
+        /// Gets whether a module is new in this release, so the UI can show a "NEW" badge next to it.
+        /// </summary>
+        public static bool IsNewModule(ModuleType moduleType)
+        {
+            return moduleType is ModuleType.AutoHideCursor;
+        }
+
         public static string GetModuleTypeFluentIconName(ModuleType moduleType)
         {
             return moduleType switch

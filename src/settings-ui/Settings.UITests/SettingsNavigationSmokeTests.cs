@@ -40,6 +40,7 @@ namespace Microsoft.Settings.UITests;
 public sealed class SettingsNavigationSmokeTests : UITestBase
 {
     // (ParentGroupSlug | null, NavItemSlug). Mirrors the live hierarchy in ShellPage.xaml.
+    // For items nested more than one level deep, ParentGroupSlug is a '/'-separated path from the top level.
     // Footer items (OOBE/WhatIsNew/Feedback/Close) are intentionally excluded \u2014 those use
     // Tapped handlers that open dialogs / external pages and aren't part of the in-shell
     // navigation surface we're guarding against FailFast.
@@ -71,6 +72,13 @@ public sealed class SettingsNavigationSmokeTests : UITestBase
         // Input / Output
         new NavigationCase("InputOutputNavItem", "KeyboardManagerNavItem"),
         new NavigationCase("InputOutputNavItem", "MouseUtilitiesNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "AutoHideCursorNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "CursorWrapNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "FindMyMouseNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "MouseButtonLockNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "MouseHighlighterNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "MouseJumpNavItem"),
+        new NavigationCase("InputOutputNavItem/MouseUtilitiesNavItem", "MousePointerCrosshairsNavItem"),
         new NavigationCase("InputOutputNavItem", "MouseWithoutBordersNavItem"),
         new NavigationCase("InputOutputNavItem", "PowerDisplayNavItem"),
         new NavigationCase("InputOutputNavItem", "QuickAccentNavItem"),
@@ -126,9 +134,13 @@ public sealed class SettingsNavigationSmokeTests : UITestBase
         // The Settings window is shared across the class, so a parent group may already be expanded
         // from a previous case. Only expand it when the child isn't already in the tree — clicking
         // an already-expanded group would collapse it.
-        if (!string.IsNullOrEmpty(parentGroupSlug) && !Session.Has(By.AccessibilityId(navItemSlug), 500))
+        string[] path = [.. parentGroupSlug.Split('/', StringSplitOptions.RemoveEmptyEntries), navItemSlug];
+        for (int i = 0; i < path.Length - 1; i++)
         {
-            Find<NavigationViewItem>(By.AccessibilityId(parentGroupSlug)).Click();
+            if (!Session.Has(By.AccessibilityId(path[i + 1]), 500))
+            {
+                Find<NavigationViewItem>(By.AccessibilityId(path[i]), timeoutMS: 5_000).Click();
+            }
         }
 
         // Child item is only in the visual tree once its parent is expanded; Find polls for up to
