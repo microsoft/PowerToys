@@ -4,9 +4,9 @@
 
     <PropertyGroup>
         <ProjectGuid>{923DF87C-CA99-4D1C-B1D2-959174E95BFA}</ProjectGuid>
-        <AssemblyName>PowerToys.MouseJump.Common</AssemblyName>
-        <AssemblyTitle>PowerToys.MouseJump.Common</AssemblyTitle>
-        <AssemblyDescription>PowerToys MouseJump.Common</AssemblyDescription>
+        <AssemblyName>PowerToys.MouseJump.Settings</AssemblyName>
+        <AssemblyTitle>PowerToys.MouseJump.Settings</AssemblyTitle>
+        <AssemblyDescription>PowerToys MouseJump.Settings</AssemblyDescription>
         <OutputType>Library</OutputType>
         <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps</OutputPath>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

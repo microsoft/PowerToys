@@ -19,7 +19,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\MouseJump.Common\MouseJump.Common.csproj" />
+        <ProjectReference Include="..\MouseJump.Settings\MouseJump.Settings.csproj" />
     </ItemGroup>
 
     <ItemGroup>
