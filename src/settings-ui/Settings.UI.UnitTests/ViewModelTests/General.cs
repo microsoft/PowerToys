@@ -635,7 +635,7 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void GeneralPageConditionalInfoBarsBindIsTabStopToIsOpen()
+        public void GeneralPageInfoBarsBindIsTabStopToIsOpen()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PowerToys.slnx")))
@@ -645,95 +645,28 @@ namespace ViewModelTests
 
             Assert.IsNotNull(dir, "Could not locate PowerToys repository root.");
 
-            var xamlPath = Path.Combine(
-                dir.FullName,
-                @"src\settings-ui\Settings.UI\SettingsXAML\Views\GeneralPage.xaml");
-
+            var xamlPath = Path.Combine(dir.FullName, @"src\settings-ui\Settings.UI\SettingsXAML\Views\GeneralPage.xaml");
             Assert.IsTrue(File.Exists(xamlPath), $"Could not find XAML file at {xamlPath}");
 
             var doc = XDocument.Load(xamlPath);
             XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+            var infoBars = doc.Descendants().Where(e => e.Name.LocalName == "InfoBar").ToList();
 
-            var infoBars = doc.Descendants()
-                .Where(e => e.Name.LocalName == "InfoBar")
-                .ToList();
-
-            var languageRestartInfo = infoBars.SingleOrDefault(
-                e => (string)e.Attribute(xamlNamespace + "Uid") == "LanguageRestartInfo");
-
+            var languageRestartInfo = infoBars.SingleOrDefault(e => (string)e.Attribute(xamlNamespace + "Uid") == "LanguageRestartInfo");
             Assert.IsNotNull(languageRestartInfo, "LanguageRestartInfo InfoBar was not found in GeneralPage.xaml.");
-
-            var normalizedLanguageIsOpen = NormalizeBindingExpression((string)languageRestartInfo.Attribute("IsOpen"));
-            var normalizedLanguageIsTabStop = NormalizeBindingExpression((string)languageRestartInfo.Attribute("IsTabStop"));
-            var expectedLanguageBinding = NormalizeBindingExpression("{x:Bind ViewModel.LanguageChanged, Mode=OneWay}");
-
             Assert.AreEqual(
-                expectedLanguageBinding,
-                normalizedLanguageIsOpen,
+                "{x:Bind Mode=OneWay, Path=ViewModel.LanguageChanged}",
+                ((string)languageRestartInfo.Attribute("IsOpen"))?.Trim(),
                 "LanguageRestartInfo IsOpen must bind OneWay to ViewModel.LanguageChanged.");
-            Assert.AreEqual(
-                normalizedLanguageIsOpen,
-                normalizedLanguageIsTabStop,
-                "LanguageRestartInfo IsTabStop must match IsOpen so the closed InfoBar is not a hidden tab stop.");
 
-            var conditionallyClosedInfoBars = infoBars
-                .Where(e =>
-                {
-                    var isOpen = ((string)e.Attribute("IsOpen"))?.Trim();
-                    var isClosable = ((string)e.Attribute("IsClosable"))?.Trim();
-                    var visibility = ((string)e.Attribute("Visibility"))?.Trim();
-                    var isAlwaysOpen = string.Equals(isOpen, "True", StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(isClosable, "False", StringComparison.OrdinalIgnoreCase);
-                    return !isAlwaysOpen
-                        && !string.Equals(visibility, "Collapsed", StringComparison.OrdinalIgnoreCase);
-                })
-                .ToList();
-
-            CollectionAssert.Contains(
-                conditionallyClosedInfoBars,
-                languageRestartInfo,
-                "LanguageRestartInfo must be checked among GeneralPage.xaml InfoBars that can be closed.");
-
-            foreach (var infoBar in conditionallyClosedInfoBars)
+            foreach (var infoBar in infoBars)
             {
                 var uid = (string)infoBar.Attribute(xamlNamespace + "Uid") ?? "<unnamed>";
-                var name = ((string)infoBar.Attribute(xamlNamespace + "Name") ?? (string)infoBar.Attribute("Name"))?.Trim();
                 var isOpen = ((string)infoBar.Attribute("IsOpen"))?.Trim();
-                var isClosable = ((string)infoBar.Attribute("IsClosable"))?.Trim();
                 var isTabStop = ((string)infoBar.Attribute("IsTabStop"))?.Trim();
 
-                Assert.IsFalse(
-                    string.Equals(isTabStop, "True", StringComparison.OrdinalIgnoreCase),
-                    $"InfoBar '{uid}' can be closed and must not hardcode IsTabStop=\"True\".");
-
-                if (string.IsNullOrEmpty(isTabStop) || string.Equals(isTabStop, "False", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var normalizedIsTabStop = NormalizeBindingExpression(isTabStop);
-                if (IsSelfIsOpenBinding(normalizedIsTabStop, name))
-                {
-                    continue;
-                }
-
-                Assert.IsTrue(
-                    !string.IsNullOrEmpty(isOpen) && isOpen.StartsWith('{'),
-                    $"InfoBar '{uid}' sets IsTabStop=\"{isTabStop}\" without binding IsOpen or binding IsTabStop directly to its own IsOpen property.");
-
-                var isNonClosable = string.Equals(isClosable, "False", StringComparison.OrdinalIgnoreCase);
-                if (!isNonClosable)
-                {
-                    var normalizedIsOpen = NormalizeBindingExpression(isOpen);
-                    Assert.IsTrue(
-                        normalizedIsOpen.Contains("Mode=TwoWay", StringComparison.Ordinal),
-                        $"Closable InfoBar '{uid}' binds IsTabStop to its IsOpen source, so IsOpen must use Mode=TwoWay (or bind IsTabStop directly to IsOpen).");
-                }
-
-                Assert.AreEqual(
-                    NormalizeBindingExpression(isOpen, treatTwoWayAsOneWay: true),
-                    normalizedIsTabStop,
-                    $"Conditional InfoBar '{uid}' must bind IsTabStop to the same expression as IsOpen.");
+                Assert.IsFalse(string.IsNullOrEmpty(isOpen), $"InfoBar '{uid}' must declare IsOpen.");
+                Assert.AreEqual(isOpen, isTabStop, $"InfoBar '{uid}' must bind IsTabStop to match IsOpen.");
             }
         }
 
@@ -782,252 +715,6 @@ namespace ViewModelTests
             Assert.IsFalse(viewModel.LanguageChanged);
             CollectionAssert.Contains(notifications, nameof(GeneralViewModel.LanguageChanged));
             Assert.AreEqual(1, sentMessages.Count);
-        }
-
-        private static bool IsSelfIsOpenBinding(string normalizedIsTabStop, string elementName)
-        {
-            if (string.Equals(
-                normalizedIsTabStop,
-                "{Binding Mode=OneWay, Path=IsOpen, RelativeSource={RelativeSource Mode=Self}}",
-                StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (string.IsNullOrEmpty(elementName))
-            {
-                return false;
-            }
-
-            return string.Equals(
-                    normalizedIsTabStop,
-                    $"{{x:Bind Mode=OneWay, Path={elementName}.IsOpen}}",
-                    StringComparison.Ordinal)
-                || string.Equals(
-                    normalizedIsTabStop,
-                    $"{{Binding ElementName={elementName}, Mode=OneWay, Path=IsOpen}}",
-                    StringComparison.Ordinal);
-        }
-
-        private static string NormalizeBindingExpression(string expression, bool treatTwoWayAsOneWay = false)
-        {
-            if (string.IsNullOrWhiteSpace(expression))
-            {
-                return string.Empty;
-            }
-
-            var trimmed = expression.Trim();
-            if (!trimmed.StartsWith('{') || !trimmed.EndsWith('}'))
-            {
-                return trimmed;
-            }
-
-            var inner = trimmed.Substring(1, trimmed.Length - 2).Trim();
-            var firstWhitespaceIndex = -1;
-            for (var i = 0; i < inner.Length; i++)
-            {
-                if (char.IsWhiteSpace(inner[i]))
-                {
-                    firstWhitespaceIndex = i;
-                    break;
-                }
-            }
-
-            string extensionName;
-            var rawArgs = new List<string>();
-            if (firstWhitespaceIndex < 0)
-            {
-                extensionName = inner;
-            }
-            else
-            {
-                extensionName = inner.Substring(0, firstWhitespaceIndex).Trim();
-                var argsText = inner.Substring(firstWhitespaceIndex + 1).Trim();
-                rawArgs = SplitTopLevelArguments(argsText);
-            }
-
-            var normalizedArgs = new List<string>(rawArgs.Count + 1);
-            var hasExplicitMode = false;
-
-            for (var i = 0; i < rawArgs.Count; i++)
-            {
-                var rawArg = rawArgs[i];
-                if (string.IsNullOrEmpty(rawArg))
-                {
-                    continue;
-                }
-
-                var equalsIndex = FindTopLevelEquals(rawArg);
-                string key;
-                string value;
-                if (equalsIndex < 0)
-                {
-                    if (i == 0 && (string.Equals(extensionName, "x:Bind", StringComparison.Ordinal)
-                        || string.Equals(extensionName, "Binding", StringComparison.Ordinal)))
-                    {
-                        key = "Path";
-                        value = rawArg;
-                    }
-                    else if (i == 0 && string.Equals(extensionName, "RelativeSource", StringComparison.Ordinal))
-                    {
-                        key = "Mode";
-                        value = rawArg;
-                    }
-                    else
-                    {
-                        normalizedArgs.Add(rawArg);
-                        continue;
-                    }
-                }
-                else
-                {
-                    key = rawArg.Substring(0, equalsIndex).Trim();
-                    value = rawArg.Substring(equalsIndex + 1).Trim();
-                    if (value.StartsWith('{') && value.EndsWith('}'))
-                    {
-                        value = NormalizeBindingExpression(value);
-                    }
-                }
-
-                if (string.Equals(key, "Mode", StringComparison.Ordinal))
-                {
-                    hasExplicitMode = true;
-                    if (treatTwoWayAsOneWay && string.Equals(value, "TwoWay", StringComparison.Ordinal))
-                    {
-                        value = "OneWay";
-                    }
-                }
-
-                normalizedArgs.Add($"{key}={value}");
-            }
-
-            if (!hasExplicitMode)
-            {
-                if (string.Equals(extensionName, "Binding", StringComparison.Ordinal))
-                {
-                    normalizedArgs.Add("Mode=OneWay");
-                }
-                else if (string.Equals(extensionName, "x:Bind", StringComparison.Ordinal))
-                {
-                    normalizedArgs.Add("Mode=OneTime");
-                }
-            }
-
-            if (normalizedArgs.Count == 0)
-            {
-                return "{" + extensionName + "}";
-            }
-
-            normalizedArgs.Sort(StringComparer.Ordinal);
-            return "{" + extensionName + " " + string.Join(", ", normalizedArgs) + "}";
-        }
-
-        private static List<string> SplitTopLevelArguments(string argsText)
-        {
-            var args = new List<string>();
-            var braceDepth = 0;
-            var parenDepth = 0;
-            var quoteChar = '\0';
-            var start = 0;
-
-            for (var i = 0; i < argsText.Length; i++)
-            {
-                var ch = argsText[i];
-                if (quoteChar != '\0')
-                {
-                    if (ch == '\\' && i + 1 < argsText.Length)
-                    {
-                        i++;
-                    }
-                    else if (ch == quoteChar)
-                    {
-                        quoteChar = '\0';
-                    }
-
-                    continue;
-                }
-
-                if (ch == '\'' || ch == '"')
-                {
-                    quoteChar = ch;
-                }
-                else if (ch == '{')
-                {
-                    braceDepth++;
-                }
-                else if (ch == '}' && braceDepth > 0)
-                {
-                    braceDepth--;
-                }
-                else if (ch == '(')
-                {
-                    parenDepth++;
-                }
-                else if (ch == ')' && parenDepth > 0)
-                {
-                    parenDepth--;
-                }
-                else if (ch == ',' && braceDepth == 0 && parenDepth == 0)
-                {
-                    args.Add(argsText.Substring(start, i - start).Trim());
-                    start = i + 1;
-                }
-            }
-
-            args.Add(argsText.Substring(start).Trim());
-            return args;
-        }
-
-        private static int FindTopLevelEquals(string argument)
-        {
-            var braceDepth = 0;
-            var parenDepth = 0;
-            var quoteChar = '\0';
-
-            for (var i = 0; i < argument.Length; i++)
-            {
-                var ch = argument[i];
-                if (quoteChar != '\0')
-                {
-                    if (ch == '\\' && i + 1 < argument.Length)
-                    {
-                        i++;
-                    }
-                    else if (ch == quoteChar)
-                    {
-                        quoteChar = '\0';
-                    }
-
-                    continue;
-                }
-
-                if (ch == '\'' || ch == '"')
-                {
-                    quoteChar = ch;
-                }
-                else if (ch == '{')
-                {
-                    braceDepth++;
-                }
-                else if (ch == '}' && braceDepth > 0)
-                {
-                    braceDepth--;
-                }
-                else if (ch == '(')
-                {
-                    parenDepth++;
-                }
-                else if (ch == ')' && parenDepth > 0)
-                {
-                    parenDepth--;
-                }
-                else if (ch == '=' && braceDepth == 0 && parenDepth == 0)
-                {
-                    return i;
-                }
-            }
-
-            return -1;
         }
     }
 }
