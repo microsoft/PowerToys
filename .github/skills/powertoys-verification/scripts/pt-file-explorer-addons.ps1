@@ -188,209 +188,38 @@ function Resolve-PtRegistryHiveRoot {
     if ($Hive -eq 'HKCU') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
 }
 
-function ConvertTo-PtTypedRegistryValue {
-    param([AllowNull()]$RawValue, [Parameter(Mandatory)][Microsoft.Win32.RegistryValueKind]$Kind)
-    switch ($Kind) {
-        'String'       { return [pscustomobject]@{ Kind = 'String';       Data = [string]$RawValue } }
-        'ExpandString' { return [pscustomobject]@{ Kind = 'ExpandString'; Data = [string]$RawValue } }
-        'DWord'        { return [pscustomobject]@{ Kind = 'DWord';        Data = [int]$RawValue } }
-        'QWord'        { return [pscustomobject]@{ Kind = 'QWord';        Data = [long]$RawValue } }
-        'MultiString'  {
-            $items = @($RawValue | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
-            return [pscustomobject]@{ Kind = 'MultiString'; Data = $items }
-        }
-        { $_ -in 'Binary','None' } {
-            [byte[]]$bytes = [byte[]]::new(0)
-            if ($null -ne $RawValue) { [byte[]]$bytes = [byte[]]$RawValue }
-            return [pscustomobject]@{ Kind = $Kind.ToString(); Data = [Convert]::ToBase64String($bytes) }
-        }
-        default        { throw "Unsupported registry value kind '$Kind' in borrowed baseline; refusing lossy snapshot." }
-    }
-}
-
-function ConvertFrom-PtTypedRegistryValue {
-    param([Parameter(Mandatory)]$Entry)
-    $kind = [Microsoft.Win32.RegistryValueKind]::Parse([Microsoft.Win32.RegistryValueKind], $Entry.Kind)
-    switch ($Entry.Kind) {
-        'String'       { return [pscustomobject]@{ Kind = $kind; Data = [string]$Entry.Data } }
-        'ExpandString' { return [pscustomobject]@{ Kind = $kind; Data = [string]$Entry.Data } }
-        'DWord'        { return [pscustomobject]@{ Kind = $kind; Data = [int]$Entry.Data } }
-        'QWord'        { return [pscustomobject]@{ Kind = $kind; Data = [long]$Entry.Data } }
-        'MultiString'  {
-            $items = @($Entry.Data | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
-            $arr = [string[]]::new($items.Count)
-            for ($i = 0; $i -lt $items.Count; $i++) { $arr[$i] = $items[$i] }
-            return [pscustomobject]@{ Kind = $kind; Data = $arr }
-        }
-        { $_ -in 'Binary','None' } {
-            $bytes = [byte[]]::new(0)
-            if (-not [string]::IsNullOrEmpty($Entry.Data)) { $bytes = [Convert]::FromBase64String([string]$Entry.Data) }
-            return [pscustomobject]@{ Kind = $kind; Data = $bytes }
-        }
-        default        { throw "Unsupported serialized registry value kind '$($Entry.Kind)'." }
-    }
-}
-
-function Test-PtTypedRegistryValueEqual {
-    param($Left, $Right)
-    if ($null -eq $Left -and $null -eq $Right) { return $true }
-    if ($null -eq $Left -or $null -eq $Right) { return $false }
-    if ($Left.Kind -cne $Right.Kind) { return $false }
-    if ($Left.Kind -eq 'MultiString') {
-        $a = @($Left.Data); $b = @($Right.Data)
-        if ($a.Count -ne $b.Count) { return $false }
-        for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -cne $b[$i]) { return $false } }
-        return $true
-    }
-    return ($Left.Data -ceq $Right.Data)
-}
-
-function Get-PtRegistryKeyTreeSnapshot {
+function Get-PtRegistryValueState {
     param(
         [Parameter(Mandatory)][ValidateSet('HKCU','HKLM')][string]$Hive,
-        [Parameter(Mandatory)][string]$SubKeyPath
+        [Parameter(Mandatory)][string]$SubKeyPath,
+        [AllowEmptyString()][string]$ValueName = ''
     )
     $root = Resolve-PtRegistryHiveRoot -Hive $Hive
     $key = $root.OpenSubKey($SubKeyPath, $false)
     if ($null -eq $key) {
-        return [pscustomobject]@{ Exists = $false; Values = @(); SubKeys = @() }
+        return [pscustomobject]@{ KeyExists = $false; ValueExists = $false; Kind = $null; Value = $null }
     }
     try {
-        $vals = @()
-        foreach ($vName in ($key.GetValueNames() | Sort-Object)) {
-            $kind = $key.GetValueKind($vName)
-            $raw = $key.GetValue($vName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $enc = ConvertTo-PtTypedRegistryValue -RawValue $raw -Kind $kind
-            $vals += [pscustomobject]@{ Name = $vName; Kind = $enc.Kind; Data = $enc.Data }
+        if (@($key.GetValueNames()) -contains $ValueName) {
+            $kind = $key.GetValueKind($ValueName).ToString()
+            $val = $key.GetValue($ValueName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            return [pscustomobject]@{ KeyExists = $true; ValueExists = $true; Kind = $kind; Value = [string]$val }
         }
-        $subs = @()
-        foreach ($subName in ($key.GetSubKeyNames() | Sort-Object)) {
-            $subs += [pscustomobject]@{
-                Name = $subName
-                Tree = (Get-PtRegistryKeyTreeSnapshot -Hive $Hive -SubKeyPath "$SubKeyPath\$subName")
-            }
-        }
-        [pscustomobject]@{ Exists = $true; Values = $vals; SubKeys = $subs }
+        [pscustomobject]@{ KeyExists = $true; ValueExists = $false; Kind = $null; Value = $null }
     } finally {
         $key.Dispose()
     }
 }
 
-function Restore-PtRegistryKeyTreeSnapshot {
-    param(
-        [Parameter(Mandatory)][ValidateSet('HKCU','HKLM')][string]$Hive,
-        [Parameter(Mandatory)][string]$SubKeyPath,
-        [Parameter(Mandatory)]$Tree
-    )
-    $root = Resolve-PtRegistryHiveRoot -Hive $Hive
-    $changed = $false
-    if (-not $Tree.Exists) {
-        $existing = $root.OpenSubKey($SubKeyPath, $false)
-        if ($null -ne $existing) {
-            $existing.Dispose()
-            $root.DeleteSubKeyTree($SubKeyPath, $false)
-            return $true
-        }
-        return $false
-    }
-    # CreateSubKey opens an existing key in place without deleting sibling values or subkeys
-    $existedBefore = $false
-    $probe = $root.OpenSubKey($SubKeyPath, $false)
-    if ($null -ne $probe) { $existedBefore = $true; $probe.Dispose() }
-    $key = $root.CreateSubKey($SubKeyPath, $true)
-    if (-not $existedBefore) { $changed = $true }
-    try {
-        $expectedValNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($v in @($Tree.Values)) { [void]$expectedValNames.Add($v.Name) }
-        foreach ($curName in @($key.GetValueNames())) {
-            if (-not $expectedValNames.Contains($curName)) {
-                $key.DeleteValue($curName, $false)
-                $changed = $true
-            }
-        }
-        foreach ($v in @($Tree.Values)) {
-            $needSet = $true
-            if (@($key.GetValueNames()) -contains $v.Name) {
-                $curKind = $key.GetValueKind($v.Name)
-                $curRaw = $key.GetValue($v.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                $curEnc = ConvertTo-PtTypedRegistryValue -RawValue $curRaw -Kind $curKind
-                if (Test-PtTypedRegistryValueEqual -Left $curEnc -Right $v) { $needSet = $false }
-            }
-            if ($needSet) {
-                $dec = ConvertFrom-PtTypedRegistryValue -Entry $v
-                $key.SetValue($v.Name, $dec.Data, $dec.Kind)
-                $changed = $true
-            }
-        }
-        $expectedSubNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($s in @($Tree.SubKeys)) { [void]$expectedSubNames.Add($s.Name) }
-        foreach ($curSub in @($key.GetSubKeyNames())) {
-            if (-not $expectedSubNames.Contains($curSub)) {
-                $key.DeleteSubKeyTree($curSub, $false)
-                $changed = $true
-            }
-        }
-        foreach ($s in @($Tree.SubKeys)) {
-            if (Restore-PtRegistryKeyTreeSnapshot -Hive $Hive -SubKeyPath "$SubKeyPath\$($s.Name)" -Tree $s.Tree) {
-                $changed = $true
-            }
-        }
-    } finally {
-        $key.Dispose()
-    }
-    $changed
-}
-
-function Compare-PtRegistryKeyTreeSnapshot {
-    param(
-        [Parameter(Mandatory)][string]$Label,
-        [Parameter(Mandatory)]$Expected,
-        [Parameter(Mandatory)]$Actual
-    )
-    $diffs = @()
-    if ($Expected.Exists -ne $Actual.Exists) {
-        return @("${Label}: expected Exists=$($Expected.Exists), actual Exists=$($Actual.Exists)")
-    }
-    if (-not $Expected.Exists) { return @() }
-    $expVals = @{}; foreach ($v in @($Expected.Values)) { $expVals[$v.Name.ToLowerInvariant()] = $v }
-    $actVals = @{}; foreach ($v in @($Actual.Values))   { $actVals[$v.Name.ToLowerInvariant()] = $v }
-    foreach ($k in ($expVals.Keys + $actVals.Keys | Select-Object -Unique)) {
-        if (-not $expVals.ContainsKey($k)) { $diffs += "${Label}\value[$($actVals[$k].Name)]: unexpected value present" }
-        elseif (-not $actVals.ContainsKey($k)) { $diffs += "${Label}\value[$($expVals[$k].Name)]: missing expected value" }
-        elseif (-not (Test-PtTypedRegistryValueEqual -Left $expVals[$k] -Right $actVals[$k])) {
-            $diffs += "${Label}\value[$($expVals[$k].Name)]: kind/data mismatch (expected $($expVals[$k].Kind), got $($actVals[$k].Kind))"
-        }
-    }
-    $expSubs = @{}; foreach ($s in @($Expected.SubKeys)) { $expSubs[$s.Name.ToLowerInvariant()] = $s }
-    $actSubs = @{}; foreach ($s in @($Actual.SubKeys))   { $actSubs[$s.Name.ToLowerInvariant()] = $s }
-    foreach ($k in ($expSubs.Keys + $actSubs.Keys | Select-Object -Unique)) {
-        if (-not $expSubs.ContainsKey($k)) { $diffs += "${Label}\$($actSubs[$k].Name): unexpected subkey present" }
-        elseif (-not $actSubs.ContainsKey($k)) { $diffs += "${Label}\$($expSubs[$k].Name): missing expected subkey" }
-        else { $diffs += @(Compare-PtRegistryKeyTreeSnapshot -Label "${Label}\$($expSubs[$k].Name)" -Expected $expSubs[$k].Tree -Actual $actSubs[$k].Tree) }
-    }
-    $diffs
-}
-
-function Get-PtFileExplorerAffectedRegistryTargets {
+function Get-PtFileExplorerShellexSnapshot {
     <# .SYNOPSIS
-    Enumerate every HKCU extension/CLSID/shellex tree, PreviewHandlers list value, and elevated HKLM KindMap value touched by PowerPreviewModule.
+    Capture targeted in-place HKCU shellex/(default), .svg/.qoi PerceivedType, and (when elevated) HKLM KindMap values for File Explorer Add-ons.
     #>
     [CmdletBinding()]
     param(
-        [string]$InstallDir = '',
+        [string[]]$Extensions = @('.md', '.svg', '.pdf', '.gcode', '.bgcode', '.qoi', '.stl', '.cpp', 'regfile'),
         [switch]$IncludeHklmKindMap
     )
-    if ([string]::IsNullOrWhiteSpace($InstallDir)) {
-        $runner = Get-Process -Name 'PowerToys' -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
-        if (-not $runner) { throw 'Cannot resolve PowerToys install directory: pass -InstallDir or ensure PowerToys.exe is running.' }
-        $InstallDir = Split-Path -Parent $runner.Path
-    }
-    $monacoJsonPath = Join-Path $InstallDir 'Assets\Monaco\monaco_languages.json'
-    if (-not (Test-Path -LiteralPath $monacoJsonPath)) {
-        throw "Installed Monaco language list not found: $monacoJsonPath"
-    }
-
-    # Positively verify Runner elevation before omitting HKLM KindMap from a non-elevated snapshot.
     $shellElevated = [bool]((Get-Command Test-PtAdmin -ErrorAction Ignore) -and (Test-PtAdmin))
     if ($IncludeHklmKindMap.IsPresent -and -not $shellElevated) {
         throw 'IncludeHklmKindMap requires an elevated session capable of restoring HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap.'
@@ -406,194 +235,103 @@ function Get-PtFileExplorerAffectedRegistryTargets {
         }
     }
 
-    $extMarkdown = @('.md', '.markdown', '.mdown', '.mkdn', '.mkd', '.mdwn', '.mdtxt', '.mdtext')
-    $extExcludedFromMonaco = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($e in ($extMarkdown + @('.svg', '.svgz'))) { [void]$extExcludedFromMonaco.Add($e) }
-
-    $monacoExts = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $monacoJson = ConvertFrom-Json (Read-PtSharedFileText -Path $monacoJsonPath)
-    foreach ($entry in @($monacoJson.list)) {
-        foreach ($ext in @($entry.extensions)) {
-            if ($ext -and -not $extExcludedFromMonaco.Contains($ext)) { [void]$monacoExts.Add($ext) }
-        }
-    }
-
-    # Full extension trees for .svg and .qoi (disabling PerceivedType can delete the entire extension key tree)
-    $fullExtTrees = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($e in @('.svg', '.qoi')) { [void]$fullExtTrees.Add($e) }
-
-    $previewClasses = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($e in ($extMarkdown + @('.pdf', '.gcode', '.bgcode') + @($monacoExts))) {
-        if (-not $fullExtTrees.Contains($e)) { [void]$previewClasses.Add($e) }
-    }
-    if ($monacoExts.Contains('.reg')) { [void]$previewClasses.Add('regfile') }
-
     $guids = Get-PtFileExplorerShellexGuids
-    $catalog = Get-PtFileExplorerHandlerCatalog
-    $thumbExts = @('.pdf', '.gcode', '.bgcode', '.stl')
-    $keyTargets = @()
-    foreach ($ext in ($fullExtTrees | Sort-Object)) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext" }
-    }
-    foreach ($cls in ($previewClasses | Sort-Object)) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$cls\shellex\$($guids.Preview)" }
-    }
-    foreach ($ext in $thumbExts) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext\shellex\$($guids.Thumbnail)" }
-    }
-    # All 13 handler CLSID trees under HKCU\Software\Classes\CLSID
-    $clsidSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($kind in @('Preview','Thumbnail')) {
-        foreach ($ext in $catalog[$kind].Keys) {
-            [void]$clsidSet.Add($catalog[$kind][$ext].Clsid)
-        }
-    }
-    foreach ($clsid in ($clsidSet | Sort-Object)) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\CLSID\$clsid" }
-    }
-
-    # Full HKCU PreviewHandlers tree (disabling all previews can remove the entire key tree via RegDeleteTreeW)
-    $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = 'Software\Microsoft\Windows\CurrentVersion\PreviewHandlers' }
-    if ($shellElevated -or $IncludeHklmKindMap.IsPresent) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKLM'; SubKeyPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap' }
-    }
-    [pscustomobject]@{ InstallDir = $InstallDir; KeyTargets = $keyTargets }
-}
-
-function Get-PtRegistryKeyExists {
-    param(
-        [Parameter(Mandatory)][ValidateSet('HKCU','HKLM')][string]$Hive,
-        [Parameter(Mandatory)][string]$SubKeyPath
-    )
-    $root = Resolve-PtRegistryHiveRoot -Hive $Hive
-    $k = $root.OpenSubKey($SubKeyPath, $false)
-    if ($null -eq $k) { return $false }
-    $k.Dispose()
-    $true
-}
-
-function Get-PtShellexAncestorPaths {
-    param([Parameter(Mandatory)][string]$SubKeyPath)
-    # For leaf keys Software\Classes\<cls>\shellex\<guid>, return bottom-up ancestors:
-    # Software\Classes\<cls>\shellex, then Software\Classes\<cls>
-    if ($SubKeyPath -match '^(Software\\Classes\\[^\\]+)\\shellex\\\{[^\\]+\}$') {
-        $clsRoot = $Matches[1]
-        return @("$clsRoot\shellex", $clsRoot)
-    }
-    @()
-}
-
-function Get-PtFileExplorerShellexSnapshot {
-    <# .SYNOPSIS
-    Capture complete typed registry key trees (plus originally absent shellex ancestor existence) across all File Explorer Add-ons associations, CLSIDs, PreviewHandlers, and elevated KindMap.
-    #>
-    [CmdletBinding()]
-    param(
-        [string]$InstallDir = '',
-        [switch]$IncludeHklmKindMap
-    )
-    $targets = Get-PtFileExplorerAffectedRegistryTargets -InstallDir $InstallDir -IncludeHklmKindMap:$IncludeHklmKindMap
-    $keyEntries = @()
-    $ancestorMap = [ordered]@{}
-    foreach ($t in $targets.KeyTargets) {
-        $keyEntries += [pscustomobject]@{
-            Kind = 'KeyTree'; Hive = $t.Hive; SubKeyPath = $t.SubKeyPath
-            Tree = (Get-PtRegistryKeyTreeSnapshot -Hive $t.Hive -SubKeyPath $t.SubKeyPath)
-        }
-        foreach ($anc in @(Get-PtShellexAncestorPaths -SubKeyPath $t.SubKeyPath)) {
-            $aKey = "$($t.Hive)\$anc".ToLowerInvariant()
-            if (-not $ancestorMap.Contains($aKey)) {
-                $ancestorMap[$aKey] = [pscustomobject]@{
-                    Hive = $t.Hive
-                    SubKeyPath = $anc
-                    Exists = (Get-PtRegistryKeyExists -Hive $t.Hive -SubKeyPath $anc)
-                }
+    $entries = @()
+    foreach ($ext in $Extensions) {
+        foreach ($guid in @($guids.Preview, $guids.Thumbnail)) {
+            if ($ext -ieq 'regfile' -and $guid -eq $guids.Thumbnail) { continue }
+            $sub = "Software\Classes\$ext\shellex\$guid"
+            $entries += [pscustomobject]@{
+                Hive = 'HKCU'; SubKeyPath = $sub; ValueName = ''
+                State = (Get-PtRegistryValueState -Hive HKCU -SubKeyPath $sub -ValueName '')
             }
         }
     }
-    [pscustomobject]@{
-        Schema = 'PtFeaRegistrySnapshot.v2'
-        InstallDir = $targets.InstallDir
-        Keys = $keyEntries
-        Ancestors = @($ancestorMap.Values)
+    foreach ($ext in @('.svg', '.qoi')) {
+        $sub = "Software\Classes\$ext"
+        $entries += [pscustomobject]@{
+            Hive = 'HKCU'; SubKeyPath = $sub; ValueName = 'PerceivedType'
+            State = (Get-PtRegistryValueState -Hive HKCU -SubKeyPath $sub -ValueName 'PerceivedType')
+        }
     }
+    if ($shellElevated -or $IncludeHklmKindMap.IsPresent) {
+        foreach ($ext in @('.svg', '.qoi')) {
+            $sub = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap'
+            $entries += [pscustomobject]@{
+                Hive = 'HKLM'; SubKeyPath = $sub; ValueName = $ext
+                State = (Get-PtRegistryValueState -Hive HKLM -SubKeyPath $sub -ValueName $ext)
+            }
+        }
+    }
+    [pscustomobject]@{ Schema = 'PtFeaRegistrySnapshot.v3'; Entries = $entries }
 }
 
 function Restore-PtFileExplorerShellexSnapshot {
     <# .SYNOPSIS
-    Conflict-guarded in-place restoration of typed registry key trees (and originally absent empty shellex ancestors) against an attributed -ExpectedState post-snapshot.
+    Restore captured HKCU shellex/PerceivedType (and elevated HKLM KindMap) values in place without wiping sibling values/subkeys; optional -ExpectedState guards concurrent edits.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]$Snapshot,
-        [Parameter(Mandatory)]$ExpectedState
+        $ExpectedState = $null
     )
     Initialize-PtFileExplorerAddonsNative
-    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v2' -or $ExpectedState.Schema -cne 'PtFeaRegistrySnapshot.v2') {
-        throw 'Restore-PtFileExplorerShellexSnapshot requires PtFeaRegistrySnapshot.v2 baseline and ExpectedState snapshots.'
+    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v3') {
+        throw 'Restore-PtFileExplorerShellexSnapshot requires a PtFeaRegistrySnapshot.v3 baseline.'
     }
-    $baseKeys = @($Snapshot.Keys); $expKeys = @($ExpectedState.Keys)
-    if ($baseKeys.Count -ne $expKeys.Count) {
-        throw 'Baseline and ExpectedState registry snapshots must cover the exact same target sets.'
-    }
-
-    # Pre-check every target before mutating any registry entry: reject concurrent changes that match neither baseline nor ExpectedState.
-    $conflicts = @()
-    $keysToRestore = @()
-    for ($i = 0; $i -lt $baseKeys.Count; $i++) {
-        $bk = $baseKeys[$i]; $ek = $expKeys[$i]
-        if ($bk.Hive -cne $ek.Hive -or $bk.SubKeyPath -ine $ek.SubKeyPath) {
-            throw "Target order mismatch between baseline and ExpectedState at key index $i."
+    $base = @($Snapshot.Entries)
+    if ($null -ne $ExpectedState) {
+        if ($ExpectedState.Schema -cne 'PtFeaRegistrySnapshot.v3' -or @($ExpectedState.Entries).Count -ne $base.Count) {
+            throw 'ExpectedState must be a matching PtFeaRegistrySnapshot.v3 snapshot.'
         }
-        $lbl = "$($bk.Hive)\$($bk.SubKeyPath)"
-        $cur = Get-PtRegistryKeyTreeSnapshot -Hive $bk.Hive -SubKeyPath $bk.SubKeyPath
-        if (@(Compare-PtRegistryKeyTreeSnapshot -Label $lbl -Expected $bk.Tree -Actual $cur).Count -eq 0) { continue }
-        $expDiff = @(Compare-PtRegistryKeyTreeSnapshot -Label $lbl -Expected $ek.Tree -Actual $cur)
-        if ($expDiff.Count -gt 0) {
-            $conflicts += "Concurrent registry conflict at ${lbl}: $($expDiff -join '; ')"
-            continue
+        $exp = @($ExpectedState.Entries)
+        for ($i = 0; $i -lt $base.Count; $i++) {
+            $b = $base[$i]; $e = $exp[$i]
+            $cur = Get-PtRegistryValueState -Hive $b.Hive -SubKeyPath $b.SubKeyPath -ValueName $b.ValueName
+            $eqBase = ($cur.ValueExists -eq $b.State.ValueExists) -and ($cur.Value -ceq $b.State.Value) -and ($cur.Kind -ceq $b.State.Kind)
+            $eqExp  = ($cur.ValueExists -eq $e.State.ValueExists) -and ($cur.Value -ceq $e.State.Value) -and ($cur.Kind -ceq $e.State.Kind)
+            if (-not $eqBase -and -not $eqExp) {
+                throw "Concurrent registry conflict at $($b.Hive)\$($b.SubKeyPath)\$($b.ValueName); aborting restore before writing."
+            }
         }
-        $keysToRestore += $bk
-    }
-
-    # Pre-check tracked shellex ancestors: reject unexpected ancestor creation/deletion not matching baseline or ExpectedState.
-    $baseAncs = @($Snapshot.Ancestors); $expAncs = @($ExpectedState.Ancestors)
-    if ($baseAncs.Count -ne $expAncs.Count) {
-        throw 'Baseline and ExpectedState registry snapshots must cover the exact same ancestor sets.'
-    }
-    for ($i = 0; $i -lt $baseAncs.Count; $i++) {
-        $ba = $baseAncs[$i]; $ea = $expAncs[$i]
-        if ($ba.Hive -cne $ea.Hive -or $ba.SubKeyPath -ine $ea.SubKeyPath) {
-            throw "Ancestor order mismatch between baseline and ExpectedState at index $i."
-        }
-        $curExists = Get-PtRegistryKeyExists -Hive $ba.Hive -SubKeyPath $ba.SubKeyPath
-        if ($curExists -ne [bool]$ba.Exists -and $curExists -ne [bool]$ea.Exists) {
-            $conflicts += "Concurrent registry conflict at ancestor $($ba.Hive)\$($ba.SubKeyPath): Exists=$curExists matches neither baseline ($($ba.Exists)) nor ExpectedState ($($ea.Exists))."
-        }
-    }
-
-    if ($conflicts.Count -gt 0) {
-        throw ("Registry restoration aborted before writing due to concurrent changes: " + ($conflicts -join ' | '))
     }
 
     $changed = $false
-    foreach ($entry in $keysToRestore) {
-        if (Restore-PtRegistryKeyTreeSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -Tree $entry.Tree) {
+    foreach ($entry in $base) {
+        $root = Resolve-PtRegistryHiveRoot -Hive $entry.Hive
+        $cur = Get-PtRegistryValueState -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -ValueName $entry.ValueName
+        if ($entry.State.ValueExists) {
+            if ($cur.ValueExists -and $cur.Value -ceq $entry.State.Value -and $cur.Kind -ceq $entry.State.Kind) { continue }
+            $kind = if ($entry.State.Kind) { [Microsoft.Win32.RegistryValueKind]::Parse([Microsoft.Win32.RegistryValueKind], $entry.State.Kind) } else { [Microsoft.Win32.RegistryValueKind]::String }
+            $key = $root.CreateSubKey($entry.SubKeyPath, $true)
+            try { $key.SetValue($entry.ValueName, $entry.State.Value, $kind) } finally { $key.Dispose() }
             $changed = $true
-        }
-    }
-    # Remove originally absent ancestors bottom-up (shellex before <cls>) only when still empty
-    $orderedAncs = @($baseAncs | Where-Object { -not $_.Exists } | Sort-Object { $_.SubKeyPath.Length } -Descending)
-    foreach ($anc in $orderedAncs) {
-        $root = Resolve-PtRegistryHiveRoot -Hive $anc.Hive
-        $k = $root.OpenSubKey($anc.SubKeyPath, $false)
-        if ($null -eq $k) { continue }
-        try {
-            $isEmpty = ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0)
-        } finally { $k.Dispose() }
-        if ($isEmpty) {
-            $root.DeleteSubKey($anc.SubKeyPath, $false)
-            $changed = $true
+        } else {
+            if ($cur.ValueExists) {
+                $key = $root.OpenSubKey($entry.SubKeyPath, $true)
+                if ($null -ne $key) {
+                    try { $key.DeleteValue($entry.ValueName, $false) } finally { $key.Dispose() }
+                    $changed = $true
+                }
+            }
+            if (-not $entry.State.KeyExists) {
+                # Remove run-created key (and empty shellex parent if leaf) only when completely empty
+                $k = $root.OpenSubKey($entry.SubKeyPath, $false)
+                if ($null -ne $k) {
+                    $empty = $false
+                    try { $empty = ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0) } finally { $k.Dispose() }
+                    if ($empty) { $root.DeleteSubKey($entry.SubKeyPath, $false); $changed = $true }
+                }
+                if ($entry.SubKeyPath -match '^(Software\\Classes\\[^\\]+)\\shellex\\\{[^\\]+\}$') {
+                    $shPath = "$($Matches[1])\shellex"
+                    $sk = $root.OpenSubKey($shPath, $false)
+                    if ($null -ne $sk) {
+                        $sEmpty = $false
+                        try { $sEmpty = ($sk.ValueCount -eq 0 -and $sk.SubKeyCount -eq 0) } finally { $sk.Dispose() }
+                        if ($sEmpty) { $root.DeleteSubKey($shPath, $false); $changed = $true }
+                    }
+                }
+            }
         }
     }
     if ($changed) { [PtFeaNative]::NotifyAssocChanged() }
@@ -602,21 +340,19 @@ function Restore-PtFileExplorerShellexSnapshot {
 
 function Test-PtFileExplorerShellexEqual {
     <# .SYNOPSIS
-    Compare current typed registry key trees and originally absent shellex ancestors against a captured baseline; returns mismatches.
+    Compare current targeted HKCU shellex/PerceivedType (and elevated HKLM KindMap) values against a captured baseline; returns mismatches.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshot)
-    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v2') {
-        throw 'Test-PtFileExplorerShellexEqual requires a PtFeaRegistrySnapshot.v2 baseline.'
+    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v3') {
+        throw 'Test-PtFileExplorerShellexEqual requires a PtFeaRegistrySnapshot.v3 baseline.'
     }
     $mismatches = @()
-    foreach ($entry in @($Snapshot.Keys)) {
-        $curTree = Get-PtRegistryKeyTreeSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath
-        $mismatches += @(Compare-PtRegistryKeyTreeSnapshot -Label "$($entry.Hive)\$($entry.SubKeyPath)" -Expected $entry.Tree -Actual $curTree)
-    }
-    foreach ($anc in @($Snapshot.Ancestors | Where-Object { -not $_.Exists })) {
-        if (Get-PtRegistryKeyExists -Hive $anc.Hive -SubKeyPath $anc.SubKeyPath) {
-            $mismatches += "$($anc.Hive)\$($anc.SubKeyPath): expected absent ancestor key, but key remains present"
+    foreach ($entry in @($Snapshot.Entries)) {
+        $cur = Get-PtRegistryValueState -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -ValueName $entry.ValueName
+        $lbl = "$($entry.Hive)\$($entry.SubKeyPath)\$($entry.ValueName)"
+        if ($cur.ValueExists -ne $entry.State.ValueExists -or $cur.Value -cne $entry.State.Value -or $cur.Kind -cne $entry.State.Kind) {
+            $mismatches += "${lbl}: expected Exists=$($entry.State.ValueExists) Value='$($entry.State.Value)', actual Exists=$($cur.ValueExists) Value='$($cur.Value)'"
         }
     }
     $mismatches
@@ -830,7 +566,7 @@ function Save-PtExplorerRegionCapture {
 
 function Measure-PtFileExplorerImageMetrics {
     <# .SYNOPSIS
-    Compute pixel diff percentage between two PNGs and/or color-bucket count and corner/region RGB samples.
+    Compute pixel diff percentage between two PNGs, color-bucket richness, an explicit interior sample pixel, and center mean RGB.
     #>
     [CmdletBinding()]
     param(
@@ -838,17 +574,23 @@ function Measure-PtFileExplorerImageMetrics {
         [string]$BaselinePath = '',
         [int]$StartXPercent = 0,
         [int]$StartYPercent = 0,
-        [int]$CornerInset = 8
+        [ValidateRange(0,100)][int]$SampleXPercent = 18,
+        [ValidateRange(0,100)][int]$SampleYPercent = 18
     )
     Initialize-PtFileExplorerAddonsNative
     $diff = if ($BaselinePath) { [PtFeaNative]::CalcDiffPercent($BaselinePath, $Path, $StartXPercent, $StartYPercent) } else { $null }
     $buckets = [PtFeaNative]::CountColorBuckets($Path)
-    $tl = [PtFeaNative]::SampleRgb($Path, $CornerInset, $CornerInset)
+    $bmp = [System.Drawing.Bitmap]::new($Path)
+    try {
+        $sx = [int]($bmp.Width * $SampleXPercent / 100)
+        $sy = [int]($bmp.Height * $SampleYPercent / 100)
+    } finally { $bmp.Dispose() }
+    $sampleRgb = [PtFeaNative]::SampleRgb($Path, $sx, $sy)
     $center = [PtFeaNative]::SampleMeanRgb($Path, 25, 75, 25, 75)
     [pscustomobject]@{
         DiffPercent = if ($null -ne $diff) { [Math]::Round($diff, 2) } else { $null }
         ColorBuckets = $buckets
-        TopLeftRgb = $tl
+        SampleRgb = $sampleRgb
         CenterMeanRgb = @([Math]::Round($center[0],1), [Math]::Round($center[1],1), [Math]::Round($center[2],1))
     }
 }
