@@ -6,11 +6,10 @@ using System;
 using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Ext.TimeDate.Helpers;
 using Microsoft.CommandPalette.Extensions;
-using Microsoft.CommandPalette.Extensions.Toolkit;
 
 namespace Microsoft.CmdPal.Ext.TimeDate.Pages;
 
-internal sealed partial class TimeDateExtensionPage : DynamicListPage, IDisposable
+internal sealed partial class TimeDateExtensionPage : TimeDateSearchPage, IDisposable
 {
     private readonly ISettingsInterface _settingsManager;
     private readonly CustomClockListPage _customClockListPage;
@@ -45,12 +44,6 @@ internal sealed partial class TimeDateExtensionPage : DynamicListPage, IDisposab
             // So, we need to add at least on item to user.
             return [ResultHelper.CreateInvalidInputErrorResult()];
         }
-    }
-
-    public override void UpdateSearchText(string oldSearch, string newSearch)
-    {
-        SetSearchNoUpdate(newSearch);
-        RaiseItemsChanged(-2);
     }
 
     public void Dispose() => _customClockListPage.Dispose();

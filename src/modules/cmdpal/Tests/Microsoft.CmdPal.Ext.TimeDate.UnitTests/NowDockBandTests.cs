@@ -273,23 +273,21 @@ public class NowDockBandTests
         var now = FixedTime;
         _band = CreateBand(titleFormat: "T", clock: () => now);
         var bandItem = new OnLoadDockBandItem([_band], "test.band", "Test band", _band.StartUpdating, _band.StopUpdating);
-        var page = (IListPage)bandItem.Command!;
+        var page = (IPresentationLifecycle)bandItem.Command!;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
 
-        static void Handler(object sender, IItemsChangedEventArgs args)
-        {
-        }
-
-        // CmdPal signals that a band is on screen purely by attaching and
-        // detaching an items-changed handler on the band's page.
         now = FixedTime.AddSeconds(5);
-        page.ItemsChanged += Handler;
+        page.OnPresentationStarted(first, null);
+        page.OnPresentationStarted(second, null);
+        page.OnPresentationEnded(first);
         Assert.AreEqual("2:05:37 PM", _band.Title, "Rendering the band should start its updates");
 
         now = FixedTime.AddSeconds(9);
         _clockUpdateService.DispatchTick(now);
         Assert.AreEqual("2:05:41 PM", _band.Title, "A rendered band should follow clock ticks");
 
-        page.ItemsChanged -= Handler;
+        page.OnPresentationEnded(second);
         now = FixedTime.AddSeconds(20);
         _clockUpdateService.DispatchTick(now);
         Assert.AreEqual("2:05:41 PM", _band.Title, "Dropping the band should stop its updates");

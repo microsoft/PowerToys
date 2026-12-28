@@ -63,7 +63,7 @@ public class CustomClockIdTests
     }
 
     [TestMethod]
-    public void CustomClockListPage_LoadedStartsUpdatingFetchedItemsWithoutReplacingThem()
+    public void CustomClockListPage_PresentationRefreshesFetchedItemsWithoutReplacingThem()
     {
         var statePath = Path.Combine(Path.GetTempPath(), $"custom-clocks-{Guid.NewGuid()}.json");
         var manager = new CustomClockManager(statePath);
@@ -74,12 +74,14 @@ public class CustomClockIdTests
             using var updateService = new ClockUpdateService(enableTimer: false);
             using var page = new CustomClockListPage(manager, new Settings(), updateService);
             var fetchedItems = page.GetItems();
-            global::Windows.Foundation.TypedEventHandler<object, IItemsChangedEventArgs> handler = (_, _) => { };
-
-            page.ItemsChanged += handler;
+            var visit = Guid.NewGuid();
+            var clock = (CustomClockOverviewItem)fetchedItems[3];
+            clock.Title = "stale";
+            page.OnPresentationStarted(visit, null);
             var loadedItems = page.GetItems();
-            page.ItemsChanged -= handler;
+            page.OnPresentationEnded(visit);
 
+            Assert.AreNotEqual("stale", clock.Title);
             Assert.AreSame(fetchedItems[3], loadedItems[3]);
         }
         finally

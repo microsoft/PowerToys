@@ -16,7 +16,7 @@ namespace Microsoft.CmdPal.Ext.TimeDate.Pages;
 
 #pragma warning disable SA1402 // Overview items are implementation details of this page.
 
-internal sealed partial class CustomClockListPage : OnLoadDynamicListPage, IDisposable
+internal sealed partial class CustomClockListPage : DynamicListPage, IPresentationLifecycle, IDisposable
 {
     internal const string PageId = "com.microsoft.cmdpal.timedate.customClocks";
     private readonly CustomClockManager _clockManager;
@@ -25,12 +25,14 @@ internal sealed partial class CustomClockListPage : OnLoadDynamicListPage, IDisp
     private readonly ClockUpdateService _clockUpdateService;
     private readonly CustomClockOverviewItem _localClockItem;
     private readonly Lock _stateLock = new();
+    private readonly PresentationTracker _presentations;
     private CustomClockOverviewItem[] _clockItems = [];
     private bool _isLoaded;
     private bool _disposed;
 
     internal CustomClockListPage(CustomClockManager clockManager, ISettingsInterface settings, ClockUpdateService clockUpdateService)
     {
+        _presentations = new(StartUpdating, StopUpdating);
         _clockManager = clockManager;
         _settings = settings;
         _dockClockSettings = settings as IDockClockSettings;
@@ -143,7 +145,17 @@ internal sealed partial class CustomClockListPage : OnLoadDynamicListPage, IDisp
         })];
     }
 
-    protected override void Loaded()
+    public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
+    {
+        _presentations.Start(presentationId);
+    }
+
+    public void OnPresentationEnded(Guid presentationId)
+    {
+        _presentations.End(presentationId);
+    }
+
+    private void StartUpdating()
     {
         lock (_stateLock)
         {
@@ -158,7 +170,7 @@ internal sealed partial class CustomClockListPage : OnLoadDynamicListPage, IDisp
         }
     }
 
-    protected override void Unloaded()
+    private void StopUpdating()
     {
         lock (_stateLock)
         {
