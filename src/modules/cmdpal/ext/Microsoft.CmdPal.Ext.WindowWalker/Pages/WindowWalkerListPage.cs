@@ -15,7 +15,7 @@ using Microsoft.CommandPalette.Extensions;
 
 namespace Microsoft.CmdPal.Ext.WindowWalker.Pages;
 
-internal sealed partial class WindowWalkerListPage : DynamicListPage, IBuiltInPresentationLifecycle, IDisposable, IRecipient<RefreshWindowsMessage>
+internal sealed partial class WindowWalkerListPage : DynamicListPage, IPresentationLifecycle, IDisposable, IRecipient<RefreshWindowsMessage>
 {
     private static readonly TimeSpan IconLoadDelay = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan WarmRefreshDelay = TimeSpan.FromMilliseconds(250);
@@ -76,7 +76,7 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IBuiltInPr
         return results;
     }
 
-    public void OnPresentationStarted(Guid presentationId)
+    public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
     {
         lock (_refreshLock)
         {

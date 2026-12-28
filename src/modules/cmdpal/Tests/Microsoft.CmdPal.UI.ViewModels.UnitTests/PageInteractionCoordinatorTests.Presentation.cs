@@ -6,7 +6,6 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -15,43 +14,11 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
 public sealed partial class PageInteractionCoordinatorTests
 {
-    private sealed partial class SdkPage : ListPage, IPresentationLifecycle
-    {
-        internal IPresentationContext? Context { get; private set; }
-
-        internal Guid Visit { get; private set; }
-
-        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
-        {
-            Context = context;
-            Visit = presentationId;
-        }
-
-        public void OnPresentationEnded(Guid presentationId)
-        {
-            if (presentationId == Visit)
-            {
-                Visit = Guid.Empty;
-            }
-        }
-    }
-
-    [TestMethod]
-    public async Task SdkLifecycleIsOptionalOnExistingListPages()
-    {
-        Assert.IsNull(PagePresentation.TryCreate(new ListPage()));
-        var page = new SdkPage();
-        var view = PagePresentation.TryCreate(page)!;
-        await view.SetPresented(true);
-        Assert.AreNotEqual(Guid.Empty, page.Visit);
-        Assert.IsNull(page.Context);
-        await view.SetPresented(false);
-        Assert.AreEqual(Guid.Empty, page.Visit);
-    }
-
-    private sealed partial class TrackingPage : ListPage, IBuiltInPresentationLifecycle
+    private sealed partial class TrackingPage : ListPage, IPresentationLifecycle
     {
         private readonly Channel<(bool Active, Guid Id)> _changes = Channel.CreateUnbounded<(bool, Guid)>();
+
+        internal IPresentationContext? Context { get; private set; }
 
         internal Action? Starting { get; set; }
 
@@ -67,8 +34,9 @@ public sealed partial class PageInteractionCoordinatorTests
             return change.Id;
         }
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
+            Context = context;
             _changes.Writer.TryWrite((true, presentationId));
             Starting?.Invoke();
         }
@@ -91,6 +59,7 @@ public sealed partial class PageInteractionCoordinatorTests
         Assert.IsFalse(model.HasChanges);
         Assert.IsTrue(await page.InitializeAsync());
         var first = await model.ExpectAsync(true);
+        Assert.IsNull(model.Context);
 
         host.AttachPage(page);
         host.SetHostVisible(true);

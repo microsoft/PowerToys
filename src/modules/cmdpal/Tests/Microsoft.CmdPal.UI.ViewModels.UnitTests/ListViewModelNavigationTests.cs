@@ -13,7 +13,6 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
-using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CommandPalette.Extensions;
@@ -35,7 +34,7 @@ public sealed partial class ListViewModelNavigationTests
         public override string? GetExtensionDisplayName() => "Navigation test host";
     }
 
-    private sealed partial class SharedSearchPage : DynamicListPage, IBuiltInPresentationLifecycle
+    private sealed partial class SharedSearchPage : DynamicListPage, IPresentationLifecycle
     {
         internal Channel<string> Visits { get; } = Channel.CreateUnbounded<string>();
 
@@ -49,7 +48,7 @@ public sealed partial class ListViewModelNavigationTests
             return [new ListItem(new NoOpCommand()) { Title = SearchText }];
         }
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
             Visits.Writer.TryWrite(SearchText);
             RaiseItemsChanged();
