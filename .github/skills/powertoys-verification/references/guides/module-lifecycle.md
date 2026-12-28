@@ -30,8 +30,13 @@ Optional `WithinAutomationId` scopes duplicate toggle identifiers. Optional
 `SettingsPath` selects another absolute general-settings file for an isolated fixture;
 normal verification uses `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json`.
 Live settings reads use `Read-PtSharedFileText`, permitting product read/write/delete handles.
-Sharing does not make the document atomic: parse/schema/read failures remain explicit, never
-false disabled/ready state. Receipt-file reads retain their existing immutable-input contract.
+Sharing does not make the document atomic: `Get-PtLifecycleConfiguredEnabled` retries empty/whitespace
+reads and JSON parse failures (`ArgumentException`/`JsonException`) up to 5 attempts with 50 ms
+between retries, emitting `Write-Warning` before each retry so the recorder captures transient reads
+in `streams.jsonl`. File-read/access errors and parsed schema errors (`Missing/non-Boolean enabled.<Key>`)
+fail immediately without retrying, and five consecutive empty reads throw a distinct error naming the
+file path and attempt limit; parse/schema/read failures never become false disabled/ready state.
+Receipt-file reads retain their existing immutable-input contract.
 Event rules require explicit `Present`, `Absent` or `Ignore` for both configured states.
 An unknown/missing setting is an error, not `false`.
 

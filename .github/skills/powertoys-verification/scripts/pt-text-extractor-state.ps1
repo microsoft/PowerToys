@@ -7,9 +7,7 @@ foreach($dependency in 'pt-directory-snapshot','pt-settings-session','pt-shortcu
 function Read-PtTextExtractorRecovery {
     param([Parameter(Mandatory)][string]$RecoveryPath)
     Assert-PtReportNoLink $RecoveryPath
-    $secure=[IO.File]::ReadAllText($RecoveryPath)|ConvertTo-SecureString
-    $text=[Net.NetworkCredential]::new('', $secure).Password
-    $state=ConvertFrom-PtReportJson $text
+    $state=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($RecoveryPath))
     if($state.Schema -cne 'PtTextExtractorState.v1'){throw 'Unsupported Text Extractor recovery record.'}
     foreach($snapshot in $state.Original,$state.Expected){
         $null=ConvertTo-PtFileSetSnapshotMap $snapshot 1MB
@@ -24,10 +22,10 @@ function Read-PtTextExtractorRecovery {
 function Write-PtTextExtractorRecovery {
     param([Parameter(Mandatory)][string]$RecoveryPath,[Parameter(Mandatory)]$State,[switch]$Create)
     Assert-PtReportNoLink $RecoveryPath
-    $encrypted=(ConvertTo-Json $State -Depth 20 -Compress)|ConvertTo-SecureString -AsPlainText -Force|ConvertFrom-SecureString
+    $json=ConvertTo-Json $State -Depth 20 -Compress
     $pending="$RecoveryPath.$([guid]::NewGuid().ToString('N')).pending"
     try{
-        $bytes=[Text.Encoding]::UTF8.GetBytes($encrypted)
+        $bytes=[Text.Encoding]::UTF8.GetBytes($json)
         $file=[IO.File]::Open($pending,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try{$file.Write($bytes,0,$bytes.Length);$file.Flush($true)}finally{$file.Dispose()}
         [IO.File]::Move($pending,$RecoveryPath,(-not $Create))
@@ -48,10 +46,10 @@ function Get-PtTextExtractorDocument {
 function New-PtTextExtractorState {
     <#
     .SYNOPSIS
-    Preserve the complete existing module file before navigation/mutation, encrypted for this user.
+    Preserve the complete existing module file before navigation/mutation in private local storage.
     .NOTES
     RecoveryPath must be in an existing private directory outside the run evidence workspace.
-    Returns metadata only. Do not publish the encrypted journal or private decoded snapshots.
+    Returns metadata only. Do not publish the private recovery journal or decoded snapshots.
     #>
     param([Parameter(Mandatory)][string]$SettingsPath,[Parameter(Mandatory)][string]$RecoveryPath)
     if(-not [IO.Path]::IsPathFullyQualified($SettingsPath) -or [IO.Path]::GetFileName($SettingsPath) -cne 'settings.json' -or

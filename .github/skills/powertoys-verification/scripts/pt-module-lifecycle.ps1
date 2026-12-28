@@ -203,8 +203,31 @@ function Get-PtLifecycleProcesses {
 function Get-PtLifecycleConfiguredEnabled {
     param($Profile)
     $path=if($Profile.SettingsPath){$Profile.SettingsPath}else{Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\settings.json'}
-    $settings=ConvertFrom-PtReportJson (Read-PtSharedFileText -Path $path)
-    if($Profile.ModuleKey -cnotin @($settings.enabled.PSObject.Properties.Name) -or $settings.enabled.($Profile.ModuleKey) -isnot [bool]){
+    $maxAttempts=5
+    $settings=$null
+    for($attempt=1;$attempt -le $maxAttempts;$attempt++){
+        $text=Read-PtSharedFileText -Path $path
+        if([string]::IsNullOrWhiteSpace($text)){
+            if($attempt -lt $maxAttempts){
+                Write-Warning "Settings file '$path' was empty on attempt $attempt/$maxAttempts; retrying."
+                Start-Sleep -Milliseconds 50
+                continue
+            }
+            throw "Settings file '$path' remained empty after $maxAttempts attempts."
+        }
+        try{
+            $settings=ConvertFrom-PtReportJson $text
+            break
+        }catch [ArgumentException],[System.Text.Json.JsonException]{
+            if($attempt -lt $maxAttempts){
+                Write-Warning "Settings file '$path' returned malformed JSON on attempt $attempt/$maxAttempts; retrying."
+                Start-Sleep -Milliseconds 50
+                continue
+            }
+            throw
+        }
+    }
+    if(-not $settings -or -not $settings.enabled -or $Profile.ModuleKey -cnotin @($settings.enabled.PSObject.Properties.Name) -or $settings.enabled.($Profile.ModuleKey) -isnot [bool]){
         throw "Missing/non-Boolean enabled.$($Profile.ModuleKey); absence is not disabled."
     }
     $settings.enabled.($Profile.ModuleKey)
