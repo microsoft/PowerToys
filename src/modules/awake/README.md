@@ -143,6 +143,16 @@ Or using MSBuild directly:
 msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 ```
 
+### Native AOT
+
+The installer ships Awake as a native executable, compiled ahead of time. The commands above make the managed build, which takes less time and is easier to debug. To make what ships, publish Awake; the native executable replaces the managed build in the output folder:
+
+```powershell
+msbuild Awake\Awake.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:PublishProfile=InstallationPublishProfile
+```
+
+It needs only the icons in `Assets\Awake` next to it, starts in less than half the time and uses less memory.
+
 ### Tests and Benchmarks
 
 From the repository root:

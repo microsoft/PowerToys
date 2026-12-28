@@ -12,6 +12,7 @@
     <ProjectToPublish Include="$(PowerToysRoot)\src\modules\previewpane\SvgPreviewHandler\SvgPreviewHandler.csproj" />
     <ProjectToPublish Include="$(PowerToysRoot)\src\modules\previewpane\SvgThumbnailProvider\SvgThumbnailProvider.csproj" />
     <ProjectToPublish Include="$(PowerToysRoot)\src\modules\FileLocksmith\FileLocksmithUI\FileLocksmithUI.csproj" />
+    <ProjectToPublish Include="$(PowerToysRoot)\src\modules\awake\Awake\Awake.csproj" />
   </ItemGroup>
 
   <Target Name="Publish">

@@ -32,7 +32,10 @@ Awake.PerformanceTests.exe run --target x64\Release --label mine --out mine.json
 Awake.PerformanceTests.exe report main.json mine.json --out comparison.md
 ```
 
-Build it with `tools\build\build.cmd -Path src\modules\awake\Awake.PerformanceTests -Configuration Release`; the binary
+Measure the native executable that ships, not the managed build: publish Awake first, as its [README](../README.md#native-aot)
+says.
+
+Build the harness with `tools\build\build.cmd -Path src\modules\awake\Awake.PerformanceTests -Configuration Release`; the binary
 lands in `<Platform>\<Configuration>\tests\Awake.PerformanceTests\`.
 
 Close PowerToys first. Awake allows one instance per session, and the run rewrites

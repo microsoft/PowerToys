@@ -39,6 +39,40 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
+  <!-- Awake ships as a native executable: the installer publishes this project, which compiles it
+       ahead of time (see InstallationPublishProfile.pubxml). A plain build makes the managed
+       executable, which takes less time to build and is easier to debug. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <PublishSingleFile>false</PublishSingleFile>
+    <!-- Measured: the smaller executable starts as fast as the one optimized for speed, or faster. -->
+    <OptimizationPreference>Size</OptimizationPreference>
+    <!-- As in the C++ binaries of PowerToys. Native AOT leaves it out by default. -->
+    <ControlFlowGuard>Guard</ControlFlowGuard>
+    <!-- Telemetry events are written through an EventSource, which Native AOT leaves out as well. -->
+    <EventSourceSupport>true</EventSourceSupport>
+    <!-- Common.Dotnet.AotCompatibility.props is not imported, because it turns on the CsWinRT
+         optimizer, and that brings in the WinRT runtime. Awake does not use WinRT. -->
+    <CsWinRTAotOptimizerEnabled>false</CsWinRTAotOptimizerEnabled>
+    <!-- The linker writes to obj, not to a folder "native" in the output folder all projects share. -->
+    <NativeOutputPath>$(BaseIntermediateOutputPath)$(Platform)\$(Configuration)\native\</NativeOutputPath>
+  </PropertyGroup>
+
+  <!-- Awake is published into the output folder. What the build put there and the native
+       executable has built in is removed, so that the installer does not pick it up. -->
+  <Target Name="RemoveManagedAwake" AfterTargets="Publish">
+    <ItemGroup>
+      <ManagedAwakeFile Include="$(PublishDir)$(AssemblyName).dll;$(PublishDir)$(AssemblyName).deps.json;$(PublishDir)$(AssemblyName).runtimeconfig.json;$(PublishDir)*\$(AssemblyName).resources.dll" />
+    </ItemGroup>
+    <Delete Files="@(ManagedAwakeFile)" />
+  </Target>
+
+  <!-- A build copies the managed executable only over an older one, and a published one is newer.
+       With Awake's assembly gone from the output folder, the executable there is a published one. -->
+  <Target Name="RemoveNativeAwake" BeforeTargets="BeforeBuild" Condition="!Exists('$(OutDir)$(AssemblyName).dll')">
+    <Delete Files="$(OutDir)$(AssemblyName).exe" />
+  </Target>
+
   <ItemGroup>
     <None Remove="Assets\Awake\Awake.ico" />
     <None Remove="Assets\Awake\disabled.ico" />
