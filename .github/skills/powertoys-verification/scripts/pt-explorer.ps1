@@ -340,12 +340,12 @@ function Set-PtExplorerPreviewPaneOpen {
     Initialize-PtUiAutomation
     if (-not (Get-Command Get-PtWindowIdentity -ErrorAction Ignore)) { . "$PSScriptRoot\pt-state-snapshot.ps1" }
 
-    # Validate exact recorded owned Explorer window whenever a resource session is active; otherwise validate CabinetWClass/explorer identity.
+    # Validate exact recorded owned Explorer window whenever a resource session is active; otherwise validate current window identity.
     $session = if (Get-Command Get-PtActiveResourceSession -ErrorAction Ignore) { Get-PtActiveResourceSession } else { $null }
+    $targetHwnd = if ($null -ne $WindowIdentity) { [long]$WindowIdentity.hwnd } else { $ExplorerHwnd }
+    if ($targetHwnd -le 0) { throw 'Set-PtExplorerPreviewPaneOpen requires -WindowIdentity or a positive -ExplorerHwnd.' }
     if ($session) {
         Assert-PtResourceSession $session
-        $targetHwnd = if ($null -ne $WindowIdentity) { [long]$WindowIdentity.hwnd } else { $ExplorerHwnd }
-        if ($targetHwnd -le 0) { throw 'Set-PtExplorerPreviewPaneOpen requires -WindowIdentity or a positive -ExplorerHwnd.' }
         $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $targetHwnd })
         if ($rec.Count -ne 1) { throw "No unique active owned Explorer record found for HWND $targetHwnd." }
         if ($null -ne $WindowIdentity -and (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $WindowIdentity -Compress)) {
@@ -354,13 +354,12 @@ function Set-PtExplorerPreviewPaneOpen {
         $WindowIdentity = $rec[0].Identity
         Assert-PtWindowIdentity $WindowIdentity
     } else {
-        $targetHwnd = if ($null -ne $WindowIdentity) { [long]$WindowIdentity.hwnd } else { $ExplorerHwnd }
-        if ($targetHwnd -le 0) { throw 'Set-PtExplorerPreviewPaneOpen requires -WindowIdentity or a positive -ExplorerHwnd.' }
         if ($null -eq $WindowIdentity) { $WindowIdentity = Get-PtWindowIdentity -Hwnd $targetHwnd }
         else { Assert-PtWindowIdentity $WindowIdentity }
-        if ($WindowIdentity.className -ine 'CabinetWClass' -or $WindowIdentity.processName -ine 'explorer') {
-            throw "Refusing Preview Pane toggle on non-Explorer window HWND $targetHwnd ($($WindowIdentity.className) / $($WindowIdentity.processName))."
-        }
+    }
+    $ownerProc = Get-Process -Id $WindowIdentity.processId -ErrorAction Stop
+    if ($WindowIdentity.className -ine 'CabinetWClass' -or $ownerProc.ProcessName -ine 'explorer') {
+        throw "Refusing Preview Pane toggle on non-Explorer window HWND $targetHwnd ($($WindowIdentity.className) / $($ownerProc.ProcessName))."
     }
     $ExplorerHwnd = [long]$WindowIdentity.hwnd
 
@@ -418,15 +417,12 @@ function Get-PtPreviewPaneOn {
 }
 
 function Disable-PtPreviewPane {
-    <# .SYNOPSIS Best-effort UIA toggle to turn Explorer's preview pane off. #>
+    <# .SYNOPSIS Best-effort UIA toggle to turn Explorer's preview pane off; never retries failed ownership/identity checks through an unguarded route. #>
     param([Parameter(Mandatory)][int]$ExplorerHwnd)
     for ($i = 0; $i -lt 2; $i++) {
         if (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd)) { return $true }
         try { Set-PtExplorerPreviewPaneOpen -ExplorerHwnd ([long]$ExplorerHwnd) -Open $false | Out-Null }
-        catch {
-            try { Invoke-PtWinApp -Arguments @('invoke','PreviewPaneToggleButton','-w',"$ExplorerHwnd") | Out-Null } catch { }
-            Start-Sleep -Milliseconds 900
-        }
+        catch { return $false }
     }
     return (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd))
 }

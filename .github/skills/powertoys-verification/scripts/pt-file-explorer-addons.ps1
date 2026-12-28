@@ -718,6 +718,10 @@ function Assert-PtOwnedExplorerWindowIdentity {
         }
     }
     Assert-PtWindowIdentity $WindowIdentity
+    $ownerProc = Get-Process -Id $WindowIdentity.processId -ErrorAction Stop
+    if ($WindowIdentity.className -ine 'CabinetWClass' -or $ownerProc.ProcessName -ine 'explorer') {
+        throw "Owned window HWND $($WindowIdentity.hwnd) is not a File Explorer window ($($WindowIdentity.className) / $($ownerProc.ProcessName))."
+    }
     $WindowIdentity
 }
 
