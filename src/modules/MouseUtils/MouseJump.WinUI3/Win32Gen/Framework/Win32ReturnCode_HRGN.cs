@@ -5,7 +5,7 @@ namespace MouseJump.WinUI3.Win32Gen;
 
 using System.Runtime.CompilerServices;
 
-using Windows.Win32.Graphics.Gdi;
+using global::Windows.Win32.Graphics.Gdi;
 
 internal static partial class Win32ReturnCode
 {

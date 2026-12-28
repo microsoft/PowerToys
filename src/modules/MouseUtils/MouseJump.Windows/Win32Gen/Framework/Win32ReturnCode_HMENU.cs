@@ -9,7 +9,7 @@ namespace MouseJump.Windows.Win32Gen;
 
 using System.Runtime.CompilerServices;
 
-using Windows.Win32.UI.WindowsAndMessaging;
+using global::Windows.Win32.UI.WindowsAndMessaging;
 
 internal static partial class Win32ReturnCode
 {

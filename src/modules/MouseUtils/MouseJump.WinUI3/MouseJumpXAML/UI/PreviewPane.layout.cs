@@ -290,6 +290,6 @@ internal sealed partial class PreviewPane
         Canvas.SetTop(element, (double)bounds.Y / scale);
     }
 
-    private static Windows.UI.Color ToWindowsColor(Color color)
-        => Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
+    private static global::Windows.UI.Color ToWindowsColor(Color color)
+        => global::Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
 }
