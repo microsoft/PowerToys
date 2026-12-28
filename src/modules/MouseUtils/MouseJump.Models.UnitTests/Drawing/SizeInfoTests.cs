@@ -47,6 +47,17 @@ public static class SizeInfoTests
 
             // scale to fit height
             yield return new object[] { new TestCase(new(512, 384), new(4096, 1536), new(2048, 1536), 4), };
+
+            // zero-sized bounds width or height scale to a zero size
+            yield return new object[] { new TestCase(new(512, 384), new(0, 0), new(0, 0), 0), };
+            yield return new object[] { new TestCase(new(512, 384), new(4096, 0), new(0, 0), 0), };
+            yield return new object[] { new TestCase(new(512, 384), new(0, 1536), new(0, 0), 0), };
+
+            // avoid scaling the limiting axis and use the literal bounds size instead
+            // e.g. 7680 * (1600 / 7680) gives 1599.999... instead of 1600
+            var recurringRatio = 1600m / 7680m;
+            yield return new object[] { new TestCase(new(7680, 1080), new(1600, 1200), new(1600, 1080 * recurringRatio), recurringRatio), };
+            yield return new object[] { new TestCase(new(1080, 7680), new(1200, 1600), new(1080 * recurringRatio, 1600), recurringRatio), };
         }
 
         [TestMethod]
@@ -59,51 +70,18 @@ public static class SizeInfoTests
             Assert.AreEqual(expected.Height, actual.Height);
             Assert.AreEqual(scalingRatio, data.ScalingRatio);
         }
-    }
-
-    [TestClass]
-    public sealed class ScaleToFitRatioTests
-    {
-        public sealed class TestCase
-        {
-            public TestCase(SizeInfo obj, SizeInfo bounds, decimal expectedResult)
-            {
-                this.Obj = obj;
-                this.Bounds = bounds;
-                this.ExpectedResult = expectedResult;
-            }
-
-            public SizeInfo Obj { get; }
-
-            public SizeInfo Bounds { get; }
-
-            public decimal ExpectedResult { get; }
-        }
-
-        public static IEnumerable<object[]> GetTestCases()
-        {
-            // identity tests
-            yield return new object[] { new TestCase(new(512, 384), new(512, 384), 1), };
-            yield return new object[] { new TestCase(new(1024, 768), new(1024, 768), 1), };
-
-            // general tests
-            yield return new object[] { new TestCase(new(512, 384), new(2048, 1536), 4), };
-            yield return new object[] { new TestCase(new(2048, 1536), new(1024, 768), 0.5M), };
-
-            // scale to fit width
-            yield return new object[] { new TestCase(new(512, 384), new(2048, 3072), 4), };
-
-            // scale to fit height
-            yield return new object[] { new TestCase(new(512, 384), new(4096, 1536), 4), };
-        }
 
         [TestMethod]
-        [DynamicData(nameof(GetTestCases))]
-        public void RunTestCases(TestCase data)
+        public void ZeroSizedInstanceThrowsInvalidOperationException()
         {
-            var actual = data.Obj.ScaleToFitRatio(data.Bounds);
-            var expected = data.ExpectedResult;
-            Assert.AreEqual(expected, actual);
+            var bounds = new SizeInfo(1024, 768);
+
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => new SizeInfo(0, 768).ScaleToFit(bounds));
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => new SizeInfo(1024, 0).ScaleToFit(bounds));
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => SizeInfo.Empty.ScaleToFit(bounds));
         }
     }
 }

@@ -123,6 +123,7 @@ public sealed class SizeInfo
     /// </summary>
     /// <param name="bounds">The size to fit this size into.</param>
     /// <returns>A new <see cref="SizeInfo"/> instance representing the scaled size.</returns>
+    /// <exception cref="InvalidOperationException">Thrown if the source SizeInfo has zero width or height.</exception>
     public SizeInfo ScaleToFit(SizeInfo bounds)
     {
         return this.ScaleToFit(bounds, out var _);
@@ -133,13 +134,33 @@ public sealed class SizeInfo
     /// </summary>
     /// <param name="bounds">The size to fit this size into.</param>
     /// <returns>A new <see cref="SizeInfo"/> instance representing the scaled size.</returns>
+    /// <exception cref="InvalidOperationException">Thrown if the source SizeInfo has zero width or height.</exception>
     public SizeInfo ScaleToFit(SizeInfo bounds, out decimal scalingFactor)
     {
+        // guard against "divide by zero" exceptions
+        if (this.Width == 0 || this.Height == 0)
+        {
+            throw new InvalidOperationException(
+                $"Cannot scale a SizeInfo with {nameof(this.Width)} == 0 or {nameof(this.Height)} == 0.");
+        }
+
         var widthRatio = bounds.Width / this.Width;
         var heightRatio = bounds.Height / this.Height;
+
+        // avoid scaling errors by using the exact bounds height or width depending
+        // on aspect ratio and only actually multiplying the other dimension
         switch (widthRatio.CompareTo(heightRatio))
         {
             case < 0:
+                // tall aspect ratio bounds - scale the current sizeinfo to fit the bounds width
+                //
+                // +------+
+                // |      |
+                // |+----+|
+                // ||    ||
+                // |+----+|
+                // |      |
+                // +------+
                 scalingFactor = widthRatio;
                 return new(bounds.Width, this.Height * widthRatio);
             case 0:
@@ -147,29 +168,16 @@ public sealed class SizeInfo
                 scalingFactor = widthRatio;
                 return bounds;
             case > 0:
+                // wide aspect ratio bounds - scale the current sizeinfo to fit the bounds height
+                //
+                // +------------+
+                // |   +----+   |
+                // |   |    |   |
+                // |   +----+   |
+                // +------------+
                 scalingFactor = heightRatio;
                 return new(this.Width * heightRatio, bounds.Height);
         }
-    }
-
-    /// <summary>
-    /// Calculates the scaling ratio needed to fit this size within the bounds of another size without distorting the aspect ratio.
-    /// </summary>
-    /// <param name="bounds">The size to fit this size into.</param>
-    /// <returns>The scaling ratio as a decimal.</returns>
-    /// <exception cref="ArgumentException">Thrown if the width or height of the bounds is zero.</exception>
-    public decimal ScaleToFitRatio(SizeInfo bounds)
-    {
-        if (bounds.Width == 0 || bounds.Height == 0)
-        {
-            throw new ArgumentException($"{nameof(bounds.Width)} or {nameof(bounds.Height)} cannot be zero", nameof(bounds));
-        }
-
-        var widthRatio = bounds.Width / this.Width;
-        var heightRatio = bounds.Height / this.Height;
-        var scalingRatio = Math.Min(widthRatio, heightRatio);
-
-        return scalingRatio;
     }
 
     public SizeInfo Shrink(BorderStyle border) =>

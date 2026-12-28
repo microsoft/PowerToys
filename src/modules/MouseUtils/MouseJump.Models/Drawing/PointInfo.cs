@@ -55,9 +55,19 @@ public sealed class PointInfo
     /// it currently is in sourceBounds
     /// </summary>
     public PointInfo Stretch(RectangleInfo source, RectangleInfo target) =>
+        /*
+          multiply before dividing to avoid rounding errors - e.g.
+
+          var actual = new PointInfo(510, 310).Stretch(
+              source: new RectangleInfo(10, 10, 1500, 900),
+              target: new RectangleInfo(1920, 0, 1920, 1080));
+
+          gives (2559.9999..., 359.999...) with division first or
+          exactly (2560, 360) with multiplication first
+        */
         new(
-            x: ((this.X - source.X) / source.Width * target.Width) + target.X,
-            y: ((this.Y - source.Y) / source.Height * target.Height) + target.Y);
+            x: ((this.X - source.X) * target.Width / source.Width) + target.X,
+            y: ((this.Y - source.Y) * target.Height / source.Height) + target.Y);
 
     /// <summary>
     /// Subtracts the specified point from the current point.
