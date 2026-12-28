@@ -15,9 +15,9 @@ Param(
 $referencedFileVersionsPerDll = @{}
 $totalFailures = 0
 
-Get-ChildItem $targetDir -Recurse -Filter *.deps.json -Exclude *UITest*,MouseJump.Common.UnitTests*,EnvironmentVariablesUILib.UnitTests*,*.FuzzTests* | ForEach-Object {
+Get-ChildItem $targetDir -Recurse -Filter *.deps.json -Exclude *UITest*,MouseJump.Common.UnitTests*,MouseJump.Drawing.UnitTests*,EnvironmentVariablesUILib.UnitTests*,*.FuzzTests* | ForEach-Object {
     # UI-test and fuzz-test projects keep their runtime dependencies in isolated test outputs.
-    # MouseJump.Common.UnitTests and EnvironmentVariablesUILib.UnitTests are self-contained WinUI (CsWinRT) unit tests:
+    # MouseJump.Common.UnitTests, MouseJump.Drawing.UnitTests and EnvironmentVariablesUILib.UnitTests are self-contained WinUI (CsWinRT) unit tests:
     # each bundles its full runtime closure into an isolated tests\<name> output folder, so its private dll copies
     # cannot collide with product binaries at runtime and are safe to skip in this cross-dependency version check.
     $depsJsonFullFileName = $_.FullName

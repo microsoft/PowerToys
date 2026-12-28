@@ -200,6 +200,7 @@
             "PowerToys.AutoHideCursor.exe",
             "PowerToys.MouseJump.dll",
             "PowerToys.MouseJump.Common.dll",
+            "PowerToys.MouseJump.Drawing.dll",
             "WinUI3Apps\\PowerToys.MouseJump.HotKeys.dll",
             "PowerToys.MouseJump.Models.dll",
             "PowerToys.MouseJump.Telemetry.dll",
