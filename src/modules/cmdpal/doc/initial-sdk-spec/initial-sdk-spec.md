@@ -115,6 +115,7 @@ functionality.
       - [Opening a page with the query](#opening-a-page-with-the-query)
       - [File results on the top level](#file-results-on-the-top-level)
       - [Registering passive commands and result sources](#registering-passive-commands-and-result-sources)
+  - [Addenda XI: Presentation lifecycle](#addenda-xi-presentation-lifecycle)
   - [Class diagram](#class-diagram)
   - [Future considerations](#future-considerations)
     - [Arbitrary parameters and arguments](#arbitrary-parameters-and-arguments)
@@ -3281,6 +3282,114 @@ internal sealed partial class ContosoCommandProvider : CommandProvider
 
 The host evaluates `_webSearch` and `_winGet` locally. It queries `_files`
 asynchronously and can show each file as soon as a progress snapshot arrives.
+
+## Addenda XI: Presentation lifecycle
+
+An extension can implement `IPresentationLifecycle` on an object that needs
+to refresh content or run work while a host presents it. A presentation
+belongs to one view of that object. The same object can have several
+presentations at once.
+
+```csharp
+/// <summary>Provides optional information about a single presentation.</summary>
+/// <remarks>Hosts can supply presentation-specific attributes through <see cref="IExtendedAttributesProvider"/>.</remarks>
+[uuid("3548127e-130b-4163-b3f3-d6cee5b74b95")]
+interface IPresentationContext requires IExtendedAttributesProvider
+{
+};
+
+/// <summary>Receives notifications when a host starts or ends a presentation of this object.</summary>
+/// <remarks>
+/// The host serializes callbacks for each view on a worker thread. Different views can call the same object concurrently.
+/// Delivery is best effort. The host can skip brief presentations or retry either callback with the same ID.
+/// Keep callbacks short and make them safe to repeat. Older hosts can omit notifications entirely.
+/// </remarks>
+interface IPresentationLifecycle
+{
+    /// <summary>Called when a view starts presenting this object.</summary>
+    /// <param name="presentationId">A unique, nonempty ID for this presentation, including repeat visits.</param>
+    /// <param name="context">Optional presentation metadata, or null if the host has none to provide.</param>
+    /// <remarks>
+    /// Track active IDs and start shared work when the first presentation begins.
+    /// A repeated start for an active ID must not count as another presentation.
+    /// </remarks>
+    void OnPresentationStarted(Guid presentationId, IPresentationContext context);
+
+    /// <summary>Called when a view stops presenting this object.</summary>
+    /// <param name="presentationId">The ID assigned to this presentation, even if its start notification failed.</param>
+    /// <remarks>
+    /// Ending an unknown or already ended ID must be safe. Stop shared work when the last presentation ends.
+    /// Always release resources at provider shutdown because this notification might never arrive.
+    /// </remarks>
+    void OnPresentationEnded(Guid presentationId);
+};
+```
+
+The host passes the ID directly so the extension can track a presentation
+without querying the host. CmdPal currently passes null for `context`.
+Extensions must work without a context and ignore unfamiliar attributes.
+
+CmdPal uses these notifications for pages:
+
+* A presentation starts when the page is initialized, current and its
+  palette or dock flyout is showing. Navigation away, hiding the host or
+  discarding the page ends it. Going Back or showing a retained page
+  starts a new presentation even if the query has not changed. Keyboard
+  focus changes alone have no effect.
+* A parameter selector list is presented only while selected on a visible page.
+  A dynamic list can receive its view's retained query through `SearchText`
+  before `OnPresentationStarted` if another host changed it. Use separate page
+  instances for simultaneous views that need independent search text.
+* A list used as a dock band is presented while the band is mounted. Dock
+  auto-hide and occlusion do not unload a band. A button that opens another
+  page does not start a presentation of that page until it opens.
+
+Delivery is best effort. A call can fail after the extension has already
+acted on it. A host may retry either callback with the same ID. A new
+visit gets a new ID. Track active IDs so a retry cannot start a second
+timer or stop work that another view still needs.
+
+The host can send `OnPresentationEnded` even if `OnPresentationStarted`
+failed. Handle unknown and repeated ends safely. A disconnect can also
+prevent the final end notification from arriving. Release resources at
+provider shutdown even if some presentations still appear active.
+
+A slow callback delays that view's next notification. Schedule expensive
+work separately and handle cancellation. Do not rely on a retry.
+Keep initial content usable without callbacks. Older hosts ignore this
+interface. A new host continues to use the normal page APIs when an
+extension does not implement it. A refresh can raise `ItemsChanged` after
+presentation starts. Subscribing to that event does not imply visibility.
+
+The toolkit's `CommandProvider` includes the lifecycle stub for out-of-process
+discovery. Providers implementing `ICommandProvider2` themselves should include
+a stub for `IPresentationLifecycle` in `GetApiExtensionStubs` (see
+[Addenda I](#addenda-i-api-additions-icommandprovider2)).
+For shared work such as timers, forward each ID to the same `PresentationTracker`:
+
+```cs
+public sealed partial class ClockPage : ListPage, IPresentationLifecycle
+{
+    private readonly PresentationTracker _presentations;
+
+    public ClockPage()
+    {
+        _presentations = new PresentationTracker(StartClock, StopClock);
+    }
+
+    public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
+    {
+        _presentations.Start(presentationId);
+    }
+
+    public void OnPresentationEnded(Guid presentationId)
+    {
+        _presentations.End(presentationId);
+    }
+
+    // Supply GetItems, StartClock and StopClock in the extension.
+}
+```
 
 ## Class diagram
 

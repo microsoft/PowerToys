@@ -528,6 +528,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             // unknown, and the host then reads it as "not supported" for every object
             // that comes from this extension.
             AddIfSupported(a is IExtendedAttributesProvider, nameof(IExtendedAttributesProvider));
+            AddIfSupported(a is IPresentationLifecycle, nameof(IPresentationLifecycle));
             AddIfSupported(a is IDetails2, nameof(IDetails2));
             AddIfSupported(a is IFallbackCommandItem2, nameof(IFallbackCommandItem2));
             AddIfSupported(a is IFallbackCommandItem3, nameof(IFallbackCommandItem3));

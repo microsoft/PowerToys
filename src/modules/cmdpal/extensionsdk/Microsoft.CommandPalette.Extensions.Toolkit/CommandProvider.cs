@@ -85,7 +85,19 @@ public abstract partial class CommandProvider :
             new SupportFallbackCommandItem3(),
             new SupportFallbackResultQueries(),
             new FallbackQueryResult(string.Empty, string.Empty, []),
+            new SupportPresentationLifecycle(),
         ];
+    }
+
+    private sealed partial class SupportPresentationLifecycle : IPresentationLifecycle
+    {
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
+        {
+        }
+
+        public void OnPresentationEnded(Guid presentationId)
+        {
+        }
     }
 
     /// <summary>

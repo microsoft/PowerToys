@@ -558,5 +558,40 @@ namespace Microsoft.CommandPalette.Extensions
         ICommand CreateCommand(IFallbackCommandInvocationArgs args);
     };
 
+    /// <summary>Provides optional information about a single presentation.</summary>
+    /// <remarks>Hosts can supply presentation-specific attributes through <see cref="IExtendedAttributesProvider"/>.</remarks>
+    [uuid("3548127e-130b-4163-b3f3-d6cee5b74b95")]
+    [contract(Microsoft.CommandPalette.Extensions.ExtensionsContract, 1)]
+    interface IPresentationContext requires IExtendedAttributesProvider
+    {
+    };
+
+    /// <summary>Receives notifications when a host starts or ends a presentation of this object.</summary>
+    /// <remarks>
+    /// The host serializes callbacks for each view on a worker thread. Different views can call the same object concurrently.
+    /// Delivery is best effort. The host can skip brief presentations or retry either callback with the same ID.
+    /// Keep callbacks short and make them safe to repeat. Older hosts can omit notifications entirely.
+    /// </remarks>
+    [contract(Microsoft.CommandPalette.Extensions.ExtensionsContract, 1)]
+    interface IPresentationLifecycle
+    {
+        /// <summary>Called when a view starts presenting this object.</summary>
+        /// <param name="presentationId">A unique, nonempty ID for this presentation, including repeat visits.</param>
+        /// <param name="context">Optional presentation metadata, or null if the host has none to provide.</param>
+        /// <remarks>
+        /// Track active IDs and start shared work when the first presentation begins.
+        /// A repeated start for an active ID must not count as another presentation.
+        /// </remarks>
+        void OnPresentationStarted(Guid presentationId, IPresentationContext context);
+
+        /// <summary>Called when a view stops presenting this object.</summary>
+        /// <param name="presentationId">The ID assigned to this presentation, even if its start notification failed.</param>
+        /// <remarks>
+        /// Ending an unknown or already ended ID must be safe. Stop shared work when the last presentation ends.
+        /// Always release resources at provider shutdown because this notification might never arrive.
+        /// </remarks>
+        void OnPresentationEnded(Guid presentationId);
+    };
+
 
 }

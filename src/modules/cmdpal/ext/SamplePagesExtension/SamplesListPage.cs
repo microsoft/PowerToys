@@ -69,10 +69,15 @@ public partial class SamplesListPage : ListPage
             Title = "Grid views and galleries",
             Subtitle = "Displays items as a gallery",
         },
+        new ListItem(new SampleLifecyclePage())
+        {
+            Title = "Presentation lifecycle",
+            Subtitle = "Shows each visible visit, including when you reopen the palette",
+        },
         new ListItem(new OnLoadPage())
         {
-            Title = "Demo of OnLoad/OnUnload",
-            Subtitle = "Changes the list of items every time the page is opened / closed",
+            Title = "ItemsChanged subscriptions",
+            Subtitle = "Tracks event subscriptions, which can remain active while the palette is hidden",
         },
         new ListItem(new SampleIconPage())
         {

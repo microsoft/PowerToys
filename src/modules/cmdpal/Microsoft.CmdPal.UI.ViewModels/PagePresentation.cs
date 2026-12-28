@@ -36,6 +36,18 @@ internal sealed class PagePresentation
 
     internal static PagePresentation? TryCreate(IPage? page, ListViewModel? view = null)
     {
+        try
+        {
+            if (page is IPresentationLifecycle observer)
+            {
+                return new(id => observer.OnPresentationStarted(id, null), observer.OnPresentationEnded, page is IDynamicListPage ? view : null);
+            }
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogError("Failed to query optional presentation lifecycle support", ex);
+        }
+
         if (page is IBuiltInPresentationLifecycle lifecycle)
         {
             return new(lifecycle.OnPresentationStarted, lifecycle.OnPresentationEnded, page is IDynamicListPage ? view : null);
