@@ -155,6 +155,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="DepsFilesLists.h" />
+    <ClInclude Include="InstallFolderState.h" />
     <ClInclude Include="RcResource.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="pch.h" />

@@ -12,6 +12,19 @@ Describe 'Machine installation directory policy' {
             throw 'Restore the installer project before running the directory policy tests.'
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $compiler = Get-Command cl.exe -ErrorAction Stop
+        $header = Join-Path $script:installer '..\PowerToysSetupCustomActionsVNext\InstallFolderState.h'
+        $probeSource = Join-Path $TestDrive 'InstallFolderStateProbe.cpp'
+        $script:probe = Join-Path $TestDrive 'InstallFolderStateProbe.exe'
+        @"
+#include "$($header.Replace('\', '\\'))"
+int wmain(int argc, wchar_t** argv)
+{
+    return argc == 2 ? (IsInstallFolderMissing(argv[1]) ? 0 : 1) : 2;
+}
+"@ | Set-Content -LiteralPath $probeSource
+        & $compiler.Source /nologo /EHsc /W4 /WX $probeSource "/Fe:$script:probe" "/Fo:$TestDrive\InstallFolderStateProbe.obj" /link /MANIFEST:EMBED
+        if ($LASTEXITCODE -ne 0) { throw 'Installation folder state probe compilation failed.' }
         $script:snapshots = @{}
         Push-Location $script:installer
         try {
@@ -61,6 +74,7 @@ Describe 'Machine installation directory policy' {
         $permission.Count | Should -Be 1
         $permission[0].fields[0].data | Should -Be 'INSTALLFOLDER'
         $permission[0].fields[1].data | Should -Be 'CreateFolder'
+        $permission[0].fields[3].data | Should -Be 'PowerToysInstallFolderMissing = "1"'
         $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($permission[0].fields[2].data)
         $descriptor.Owner.Value | Should -Be 'S-1-5-32-544'
         ($descriptor.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) |
@@ -86,14 +100,51 @@ Describe 'Machine installation directory policy' {
         @($symbols | Where-Object { $_.type -eq 'MsiLockPermissionsEx' }).Count | Should -Be 0
     }
 
-    It 'replaces inherited write permissions on an inert application tree without changing its parent or sibling' {
+    It 'enables the policy only for a missing destination' {
+        $root = Join-Path $TestDrive 'new-application'
+        & $script:probe $root | Out-Null
+        $LASTEXITCODE | Should -Be 0
+        New-Item -ItemType Directory -Path $root | Out-Null
+        & $script:probe $root | Out-Null
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'leaves an existing <Kind> destination and its contents unchanged' -TestCases @(
+        @{ Kind = 'empty'; Payload = $null }
+        @{ Kind = 'shared'; Payload = 'unrelated.txt' }
+        @{ Kind = 'installed'; Payload = 'PowerToys.exe' }
+    ) {
+        param($Kind, $Payload)
+        $root = Join-Path $TestDrive $Kind
+        New-Item -ItemType Directory -Path $root | Out-Null
+        if ($Payload) { Set-Content -LiteralPath (Join-Path $root $Payload) -Value 'inert fixture' }
+        $before = (Get-Acl -LiteralPath $root).Sddl
+        & $script:probe $root | Out-Null
+        $LASTEXITCODE | Should -Be 1
+        (Get-Acl -LiteralPath $root).Sddl | Should -Be $before
+        if ($Payload) { Get-Content -LiteralPath (Join-Path $root $Payload) | Should -Be 'inert fixture' }
+    }
+
+    It 'does not enable the policy for an existing file or an invalid path' {
+        $file = Join-Path $TestDrive 'existing-file.txt'
+        Set-Content -LiteralPath $file -Value 'inert fixture'
+        foreach ($path in @($file, 'invalid|path')) {
+            & $script:probe $path | Out-Null
+            $LASTEXITCODE | Should -Be 1
+        }
+    }
+
+    It 'applies the policy to a new inert application folder without changing its parent or sibling' {
         $parent = Join-Path $TestDrive 'custom-location'
         $root = Join-Path $parent 'application'
-        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
         $sibling = Join-Path $parent 'unrelated.txt'
         Set-Content -LiteralPath $sibling -Value 'inert fixture'
         $parentBefore = (Get-Acl -LiteralPath $parent).Sddl
         $siblingBefore = (Get-Acl -LiteralPath $sibling).Sddl
+        & $script:probe $root | Out-Null
+        $LASTEXITCODE | Should -Be 0
+        New-Item -ItemType Directory -Path $root | Out-Null
         $original = Get-Acl -LiteralPath $root
         $restore = [Security.AccessControl.DirectorySecurity]::new()
         $restore.SetSecurityDescriptorSddlForm(

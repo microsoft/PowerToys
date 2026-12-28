@@ -110,6 +110,9 @@
     <SetProperty Id="InstallScope" Value="$(var.InstallScope)" Before="DetectPrevInstallPath" Sequence="execute"></SetProperty>
     <InstallExecuteSequence>
       <Custom Action="DetectPrevInstallPath" After="AppSearch" />
+      <?if $(var.PerUser) = "false" ?>
+      <Custom Action="DetectInstallFolderState" Before="InstallInitialize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <?endif?>
       <Custom Action="SetLaunchPowerToysParam" Before="LaunchPowerToys" />
       <Custom Action="SetInstallCmdPalPackageParam" Before="InstallCmdPalPackage" />
       <Custom Action="SetUninstallCommandNotFoundParam" Before="UninstallCommandNotFound" />
@@ -242,6 +245,9 @@
     <CustomAction Id="TelemetryLogRepairFail" Return="ignore" Impersonate="yes" DllEntry="TelemetryLogRepairFailCA" BinaryRef="PTCustomActions" />
 
     <CustomAction Id="DetectPrevInstallPath" Return="check" Impersonate="yes" DllEntry="DetectPrevInstallPathCA" BinaryRef="PTCustomActions" />
+    <?if $(var.PerUser) = "false" ?>
+    <CustomAction Id="DetectInstallFolderState" Return="check" Execute="immediate" DllEntry="DetectInstallFolderStateCA" BinaryRef="PTCustomActions" />
+    <?endif?>
 
     <CustomAction Id="ApplyModulesRegistryChangeSets" Return="check" Impersonate="yes" Execute="deferred" DllEntry="ApplyModulesRegistryChangeSetsCA" BinaryRef="PTCustomActions" />
 

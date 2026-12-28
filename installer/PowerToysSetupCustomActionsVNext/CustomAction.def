@@ -5,6 +5,7 @@ EXPORTS
 	CheckGPOCA
 	ApplyModulesRegistryChangeSetsCA
 	DetectPrevInstallPathCA
+	DetectInstallFolderStateCA
 	RemoveScheduledTasksCA
 	RestoreBuiltInNewContextMenuCA
 	TelemetryLogInstallSuccessCA
