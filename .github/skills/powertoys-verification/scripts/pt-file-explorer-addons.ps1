@@ -201,16 +201,24 @@ function ConvertTo-PtTypedRegistryValue {
 function ConvertFrom-PtTypedRegistryValue {
     param([Parameter(Mandatory)]$Entry)
     $kind = [Microsoft.Win32.RegistryValueKind]::Parse([Microsoft.Win32.RegistryValueKind], $Entry.Kind)
-    $data = switch ($Entry.Kind) {
-        'String'       { [string]$Entry.Data }
-        'ExpandString' { [string]$Entry.Data }
-        'DWord'        { [int]$Entry.Data }
-        'QWord'        { [long]$Entry.Data }
-        'MultiString'  { [string[]]@($Entry.Data) }
-        'Binary'       { [Convert]::FromBase64String([string]$Entry.Data) }
+    switch ($Entry.Kind) {
+        'String'       { return [pscustomobject]@{ Kind = $kind; Data = [string]$Entry.Data } }
+        'ExpandString' { return [pscustomobject]@{ Kind = $kind; Data = [string]$Entry.Data } }
+        'DWord'        { return [pscustomobject]@{ Kind = $kind; Data = [int]$Entry.Data } }
+        'QWord'        { return [pscustomobject]@{ Kind = $kind; Data = [long]$Entry.Data } }
+        'MultiString'  {
+            $items = @($Entry.Data | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
+            $arr = [string[]]::new($items.Count)
+            for ($i = 0; $i -lt $items.Count; $i++) { $arr[$i] = $items[$i] }
+            return [pscustomobject]@{ Kind = $kind; Data = $arr }
+        }
+        'Binary'       {
+            $bytes = [byte[]]::new(0)
+            if (-not [string]::IsNullOrEmpty($Entry.Data)) { $bytes = [Convert]::FromBase64String([string]$Entry.Data) }
+            return [pscustomobject]@{ Kind = $kind; Data = $bytes }
+        }
         default        { throw "Unsupported serialized registry value kind '$($Entry.Kind)'." }
     }
-    [pscustomobject]@{ Kind = $kind; Data = $data }
 }
 
 function Test-PtTypedRegistryValueEqual {
@@ -355,7 +363,7 @@ function Compare-PtRegistryKeyTreeSnapshot {
 
 function Get-PtFileExplorerAffectedRegistryTargets {
     <# .SYNOPSIS
-    Enumerate every HKCU shellex key, PerceivedType value, and optional HKLM KindMap value touched by PowerPreviewModule.
+    Enumerate every HKCU extension/CLSID/shellex tree, PreviewHandlers list value, and elevated HKLM KindMap value touched by PowerPreviewModule.
     #>
     [CmdletBinding()]
     param(
@@ -371,6 +379,21 @@ function Get-PtFileExplorerAffectedRegistryTargets {
     if (-not (Test-Path -LiteralPath $monacoJsonPath)) {
         throw "Installed Monaco language list not found: $monacoJsonPath"
     }
+
+    # Reject mixed-integrity runs where an elevated Runner can mutate HKLM KindMap that an unelevated shell cannot restore.
+    $shellElevated = (Get-Command Test-PtAdmin -ErrorAction Ignore) -and (Test-PtAdmin)
+    $runnerElevated = $false
+    if (Get-Command Test-PtRunnerAdmin -ErrorAction Ignore) {
+        $rInfo = Test-PtRunnerAdmin
+        if ($rInfo -and $rInfo.Found -and $rInfo.Elevated) { $runnerElevated = $true }
+    }
+    if ($runnerElevated -and -not $shellElevated) {
+        throw 'Mixed-integrity registry scope refused: PowerToys Runner is elevated and can mutate HKLM KindMap values that this non-elevated session cannot restore.'
+    }
+    if ($IncludeHklmKindMap.IsPresent -and -not $shellElevated) {
+        throw 'IncludeHklmKindMap requires an elevated session capable of restoring HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap.'
+    }
+
     $extMarkdown = @('.md', '.markdown', '.mdown', '.mkdn', '.mkd', '.mdwn', '.mdtxt', '.mdtext')
     $extExcludedFromMonaco = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($e in ($extMarkdown + @('.svg', '.svgz'))) { [void]$extExcludedFromMonaco.Add($e) }
@@ -383,25 +406,48 @@ function Get-PtFileExplorerAffectedRegistryTargets {
         }
     }
 
+    # Full extension trees for .svg and .qoi (disabling PerceivedType can delete the entire extension key tree)
+    $fullExtTrees = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($e in @('.svg', '.qoi')) { [void]$fullExtTrees.Add($e) }
+
     $previewClasses = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($e in ($extMarkdown + @('.svg', '.pdf', '.gcode', '.bgcode', '.qoi') + @($monacoExts))) { [void]$previewClasses.Add($e) }
+    foreach ($e in ($extMarkdown + @('.pdf', '.gcode', '.bgcode') + @($monacoExts))) {
+        if (-not $fullExtTrees.Contains($e)) { [void]$previewClasses.Add($e) }
+    }
     if ($monacoExts.Contains('.reg')) { [void]$previewClasses.Add('regfile') }
 
-    $thumbExts = @('.svg', '.pdf', '.gcode', '.bgcode', '.qoi', '.stl')
+    $thumbExts = @('.pdf', '.gcode', '.bgcode', '.stl')
     $keyTargets = @()
+    foreach ($ext in ($fullExtTrees | Sort-Object)) {
+        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext" }
+    }
     foreach ($cls in ($previewClasses | Sort-Object)) {
         $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$cls\shellex\$script:PtFeaPreviewHandlerGuid" }
     }
     foreach ($ext in $thumbExts) {
         $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext\shellex\$script:PtFeaThumbnailProviderGuid" }
     }
+    # All 13 handler CLSID trees under HKCU\Software\Classes\CLSID
+    $clsidSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($kind in @('Preview','Thumbnail')) {
+        foreach ($ext in $script:PtFeaCatalog[$kind].Keys) {
+            [void]$clsidSet.Add($script:PtFeaCatalog[$kind][$ext].Clsid)
+        }
+    }
+    foreach ($clsid in ($clsidSet | Sort-Object)) {
+        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\CLSID\$clsid" }
+    }
 
-    $valueTargets = @(
-        [pscustomobject]@{ Kind = 'SingleValue'; Hive = 'HKCU'; SubKeyPath = 'Software\Classes\.svg'; ValueName = 'PerceivedType' }
-        [pscustomobject]@{ Kind = 'SingleValue'; Hive = 'HKCU'; SubKeyPath = 'Software\Classes\.qoi'; ValueName = 'PerceivedType' }
-    )
-    $checkHklm = $IncludeHklmKindMap.IsPresent -or ((Get-Command Test-PtAdmin -ErrorAction Ignore) -and (Test-PtAdmin))
-    if ($checkHklm) {
+    # PreviewHandlers registration list values under HKCU
+    $valueTargets = @()
+    foreach ($ext in ($script:PtFeaCatalog.Preview.Keys | Sort-Object)) {
+        $valueTargets += [pscustomobject]@{
+            Kind = 'SingleValue'; Hive = 'HKCU'
+            SubKeyPath = 'Software\Microsoft\Windows\CurrentVersion\PreviewHandlers'
+            ValueName = $script:PtFeaCatalog.Preview[$ext].Clsid
+        }
+    }
+    if ($shellElevated -or $IncludeHklmKindMap.IsPresent) {
         $valueTargets += @(
             [pscustomobject]@{ Kind = 'SingleValue'; Hive = 'HKLM'; SubKeyPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap'; ValueName = '.svg' }
             [pscustomobject]@{ Kind = 'SingleValue'; Hive = 'HKLM'; SubKeyPath = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap'; ValueName = '.qoi' }
@@ -717,14 +763,21 @@ function Save-PtExplorerRegionCapture {
         [Parameter(Mandatory)][string]$Path
     )
     Initialize-PtFileExplorerAddonsNative
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Owned Explorer capture requires an active resource session.' }
+    Assert-PtResourceSession $session
     if ($null -eq $WindowIdentity) {
         if ($Hwnd -le 0) { throw 'Save-PtExplorerRegionCapture requires -WindowIdentity or a positive -Hwnd of a recorded owned Explorer window.' }
-        $session = Get-PtActiveResourceSession
-        if (-not $session) { throw 'Owned Explorer capture requires an active resource session.' }
         $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $Hwnd })
         if ($rec.Count -ne 1) { throw "No unique active owned Explorer record found for HWND $Hwnd." }
         $WindowIdentity = $rec[0].Identity
+    } else {
+        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $WindowIdentity.hwnd })
+        if ($rec.Count -ne 1 -or (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $WindowIdentity -Compress)) {
+            throw 'Supplied WindowIdentity does not match an active recorded owned Explorer window.'
+        }
     }
+    Assert-PtWindowIdentity $WindowIdentity
     [PtFeaNative]::RaiseWindowTop([IntPtr][long]$WindowIdentity.hwnd)
     Start-Sleep -Milliseconds 300
     $region = [pscustomobject]@{ Left = $X; Top = $Y; Width = $Width; Height = $Height }
