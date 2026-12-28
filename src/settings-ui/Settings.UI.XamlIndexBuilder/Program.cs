@@ -23,7 +23,13 @@ namespace Microsoft.PowerToys.Tools.XamlIndexBuilder
         // Key: panel file base name (without .xaml), Value: owning page base name
         private static readonly Dictionary<string, string> PanelPageMapping = new(StringComparer.OrdinalIgnoreCase)
         {
+            { "AutoHideCursorPanel", "MouseUtilsPage" },
+            { "CursorWrapPanel", "MouseUtilsPage" },
+            { "FindMyMousePanel", "MouseUtilsPage" },
+            { "MouseButtonLockPanel", "MouseUtilsPage" },
+            { "MouseHighlighterPanel", "MouseUtilsPage" },
             { "MouseJumpPanel", "MouseUtilsPage" },
+            { "MousePointerCrosshairsPanel", "MouseUtilsPage" },
         };
 
         private static JsonSerializerOptions serializeOption = new()

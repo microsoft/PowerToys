@@ -1,0 +1,97 @@
+﻿<UserControl
+    x:Class="Microsoft.PowerToys.Settings.UI.Panels.MouseButtonLockPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
+    xmlns:converters="using:Microsoft.PowerToys.Settings.UI.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    mc:Ignorable="d">
+
+    <UserControl.Resources>
+        <converters:MillisecondsLabelConverter x:Key="MillisecondsLabelConverter" />
+    </UserControl.Resources>
+
+    <controls:SettingsGroup x:Uid="MouseUtils_MouseButtonLock" AutomationProperties.AutomationId="MouseUtils_MouseButtonLockTestId">
+        <controls:GPOInfoControl ShowWarning="{x:Bind ViewModel.IsMouseButtonLockEnabledGpoConfigured, Mode=OneWay}">
+            <tkcontrols:SettingsCard
+                Name="MouseUtilsEnableMouseButtonLock"
+                x:Uid="MouseUtils_Enable_MouseButtonLock"
+                HeaderIcon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseButtonLock.png}"
+                IsEnabled="{x:Bind ViewModel.IsMouseButtonLockEnabledGpoConfigured, Mode=OneWay, Converter={StaticResource BoolNegationConverter}}">
+                <ToggleSwitch
+                    x:Uid="ToggleSwitch"
+                    AutomationProperties.AutomationId="MouseUtils_MouseButtonLockToggleId"
+                    IsOn="{x:Bind ViewModel.IsMouseButtonLockEnabled, Mode=TwoWay}" />
+            </tkcontrols:SettingsCard>
+        </controls:GPOInfoControl>
+
+        <tkcontrols:SettingsExpander
+            Name="MouseUtilsMouseButtonLockSettingsExpander"
+            x:Uid="MouseUtils_MouseButtonLock_Options"
+            AutomationProperties.AutomationId="MouseUtils_MouseButtonLockOptionsId"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE962;}"
+            IsEnabled="{x:Bind ViewModel.IsMouseButtonLockEnabled, Mode=OneWay}">
+            <tkcontrols:SettingsExpander.Items>
+                <tkcontrols:SettingsCard ContentAlignment="Left">
+                    <CheckBox
+                        x:Uid="MouseUtils_MouseButtonLock_LmbLock"
+                        AutomationProperties.AutomationId="MouseUtils_MouseButtonLockLmbLockId"
+                        IsChecked="{x:Bind ViewModel.MouseButtonLockLmbEnabled, Mode=TwoWay}">
+                        <StackPanel Orientation="Vertical">
+                            <TextBlock x:Uid="MouseUtils_MouseButtonLock_LmbLock_Header" TextWrapping="WrapWholeWords" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextWrapping="WrapWholeWords">
+                                <Run x:Uid="MouseUtils_MouseButtonLock_LmbLock_Description" />
+                                <Run Text=" " />
+                                <Hyperlink Click="OpenMouseSettings_Click">
+                                    <Run x:Uid="MouseUtils_MouseButtonLock_LmbLock_Link" />
+                                </Hyperlink>
+                            </TextBlock>
+                        </StackPanel>
+                    </CheckBox>
+                </tkcontrols:SettingsCard>
+                <tkcontrols:SettingsCard ContentAlignment="Left">
+                    <CheckBox
+                        x:Uid="MouseUtils_MouseButtonLock_RmbLock"
+                        AutomationProperties.AutomationId="MouseUtils_MouseButtonLockRmbLockId"
+                        IsChecked="{x:Bind ViewModel.MouseButtonLockRmbEnabled, Mode=TwoWay}" />
+                </tkcontrols:SettingsCard>
+                <tkcontrols:SettingsCard ContentAlignment="Left">
+                    <CheckBox
+                        x:Uid="MouseUtils_MouseButtonLock_MmbLock"
+                        AutomationProperties.AutomationId="MouseUtils_MouseButtonLockMmbLockId"
+                        IsChecked="{x:Bind ViewModel.MouseButtonLockMmbEnabled, Mode=TwoWay}" />
+                </tkcontrols:SettingsCard>
+                <tkcontrols:SettingsCard Name="MouseUtilsMouseButtonLockHoldDuration" x:Uid="MouseUtils_MouseButtonLock_HoldDuration">
+                    <Slider
+                        MinWidth="{StaticResource SettingActionControlMinWidth}"
+                        AutomationProperties.AutomationId="MouseUtils_MouseButtonLockHoldDurationId"
+                        LargeChange="400"
+                        Maximum="2200"
+                        Minimum="200"
+                        SmallChange="100"
+                        SnapsTo="StepValues"
+                        StepFrequency="100"
+                        ThumbToolTipValueConverter="{StaticResource MillisecondsLabelConverter}"
+                        Value="{x:Bind ViewModel.MouseButtonLockHoldDurationMs, Mode=TwoWay}" />
+                </tkcontrols:SettingsCard>
+                <tkcontrols:SettingsCard Name="MouseUtilsMouseButtonLockMoveCancelPixels" x:Uid="MouseUtils_MouseButtonLock_MoveCancelPixels">
+                    <NumberBox
+                        MinWidth="{StaticResource SettingActionControlMinWidth}"
+                        AutomationProperties.AutomationId="MouseUtils_MouseButtonLockMoveCancelPixelsId"
+                        LargeChange="5"
+                        Maximum="100"
+                        Minimum="0"
+                        SmallChange="1"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind ViewModel.MouseButtonLockMoveCancelPixels, Mode=TwoWay}" />
+                </tkcontrols:SettingsCard>
+            </tkcontrols:SettingsExpander.Items>
+        </tkcontrols:SettingsExpander>
+    </controls:SettingsGroup>
+</UserControl>

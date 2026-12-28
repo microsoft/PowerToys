@@ -2,13 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-
-using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
-using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
 {
@@ -50,7 +46,13 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             DataContext = ViewModel;
             InitializeComponent();
 
+            this.MouseUtils_AutoHideCursor_Panel.ViewModel = ViewModel;
+            this.MouseUtils_CursorWrap_Panel.ViewModel = ViewModel;
+            this.MouseUtils_FindMyMouse_Panel.ViewModel = ViewModel;
+            this.MouseUtils_MouseButtonLock_Panel.ViewModel = ViewModel;
+            this.MouseUtils_MouseHighlighter_Panel.ViewModel = ViewModel;
             this.MouseUtils_MouseJump_Panel.ViewModel = ViewModel;
+            this.MouseUtils_MousePointerCrosshairs_Panel.ViewModel = ViewModel;
 
             Loaded += (s, e) => ViewModel.OnPageLoaded();
         }
@@ -58,30 +60,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         public void RefreshEnabledState()
         {
             ViewModel.RefreshEnabledState();
-        }
-
-        private void OpenAnimationsSettings_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-        {
-            try
-            {
-                StartProcessHelper.Start(StartProcessHelper.AnimationsSettings);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("Error while trying to open the animations settings", ex);
-            }
-        }
-
-        private void OpenMouseSettings_Click(Microsoft.UI.Xaml.Documents.Hyperlink sender, Microsoft.UI.Xaml.Documents.HyperlinkClickEventArgs args)
-        {
-            try
-            {
-                StartProcessHelper.Start(StartProcessHelper.MouseSettings);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("Error while trying to open the mouse settings", ex);
-            }
         }
     }
 }

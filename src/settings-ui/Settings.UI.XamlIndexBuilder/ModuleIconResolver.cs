@@ -18,6 +18,9 @@ namespace Microsoft.PowerToys.Tools.XamlIndexBuilder
             { "FileLocksmithPage.xaml", "/Assets/Settings/Icons/FileLocksmith.png" },
             { "CmdNotFoundPage.xaml", "/Assets/Settings/Icons/CommandNotFound.png" },
             { "PowerLauncherPage.xaml", "/Assets/Settings/Icons/PowerToysRun.png" },
+
+            // The settings cards live in separate panels, so there's no card in the page itself to read an icon from
+            { "MouseUtilsPage.xaml", "/Assets/Settings/Icons/CursorHide.png" },
         };
 
         // Contract:

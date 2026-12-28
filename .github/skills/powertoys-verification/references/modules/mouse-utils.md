@@ -3,7 +3,7 @@
 ## Module facts
 
 **PT module group**: `MouseUtils` / **Mouse Utilities** (`MouseUtilitiesNavItem` under `InputOutputNavItem`)
-**Source**: `src\modules\MouseUtils\`, `src\settings-ui\Settings.UI\SettingsXAML\Views\MouseUtilsPage.xaml`, `src\settings-ui\Settings.UI\SettingsXAML\Panels\MouseJumpPanel.xaml`
+**Source**: `src\modules\MouseUtils\`, `src\settings-ui\Settings.UI\SettingsXAML\Views\MouseUtilsPage.xaml`, `src\settings-ui\Settings.UI\SettingsXAML\Panels\*Panel.xaml` (one per sub-module)
 **General enablement store**: `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` (`enabled.<SubModuleKey>`)
 **Per-sub-module settings**: `%LOCALAPPDATA%\Microsoft\PowerToys\<SubModuleKey>\settings.json`
 **Settings executable**: `<installed PowerToys directory>\WinUI3Apps\PowerToys.Settings.exe`
@@ -30,7 +30,7 @@ Choose the entry route that exercises the assertion under test; never substitute
 
 ### 1. Settings UI (`MouseUtilsPage`)
 
-- **Pre-navigation side-effect guard**: Opening `MouseUtilsPage` can delete legacy `%LOCALAPPDATA%\Microsoft\PowerToys\Find My Mouse\settings.json` and its directory (`MouseUtilsPage.xaml.cs:26-30`) and can create or upgrade all seven sub-module settings stores (`MouseUtilsViewModel` constructor). Capture all seven sub-module file/directory baselines **and** the legacy `Find My Mouse` directory snapshot (`Get-PtDirectorySnapshot`) **before** navigating via either route below, or block navigation when safe restoration of a pre-existing legacy directory is unavailable.
+- **Pre-navigation side-effect guard**: Opening `MouseUtilsPage` can delete legacy `%LOCALAPPDATA%\Microsoft\PowerToys\Find My Mouse\settings.json` and its directory (`MouseUtilsPage.xaml.cs:22-26`) and can create or upgrade all seven sub-module settings stores (`MouseUtilsViewModel` constructor). Capture all seven sub-module file/directory baselines **and** the legacy `Find My Mouse` directory snapshot (`Get-PtDirectorySnapshot`) **before** navigating via either route below, or block navigation when safe restoration of a pre-existing legacy directory is unavailable.
 - **From an existing borrowed Settings window**: ensure the window is wide enough to expose the NavigationView pane (`SW_SHOWMAXIMIZED` avoids shrinking a narrow normal rectangle into compact hamburger mode), expand `InputOutputNavItem` if `MouseUtilitiesNavItem` is absent, then invoke `MouseUtilitiesNavItem` and wait for `MouseUtils_FindMyMouseToggleId`.
 - **Direct Runner deep link** (when no borrowed Settings window exists or a route explicitly tests deep linking): `<RunnerDir>\PowerToys.exe --open-settings=MouseUtils`.
 - Use Settings UI controls (`ToggleSwitch`, `ShortcutControl`, `ComboBox`, `NumberBox`, `Slider`, `ColorPickerButton`, `CheckBox`, `TextBox`) to verify UI-to-IPC-to-persistence flows; never overwrite `settings.json` to bypass a Settings UI claim. **Settings reload boundary**: the six Runner-hosted Mouse Utilities DLLs (`AutoHideCursor`, `CursorWrap`, `FindMyMouse`, `MouseButtonLock`, `MouseHighlighter`, `MousePointerCrosshairs`) read `settings.json` only once in their module constructor (`init_settings` / `LoadSettings`) and update live **only via Settings UI IPC (`set_config`)**. Editing `settings.json` on disk and cycling a module toggle off/on does **not** reload updated properties into an already-loaded DLL. Only `PowerToys.MouseJump.WinUI3.exe` reloads `MouseJump\settings.json` dynamically.
@@ -232,7 +232,7 @@ Confirm all of the following in Normal Cleanup before declaring restoration PASS
 - PowerToys source:
   - `src\runner\main.cpp` (`module_registration` default-enabled flags for all 7 Mouse Utilities sub-modules)
   - `src\settings-ui\Settings.UI\SettingsXAML\Views\MouseUtilsPage.xaml` & `src\settings-ui\Settings.UI\ViewModels\MouseUtilsViewModel.cs`
-  - `src\settings-ui\Settings.UI\SettingsXAML\Panels\MouseJumpPanel.xaml` & `src\settings-ui\Settings.UI\ViewModels\MouseUtilsViewModel_MouseJump.cs`
+  - `src\settings-ui\Settings.UI\SettingsXAML\Panels\<SubModule>Panel.xaml` & `src\settings-ui\Settings.UI\ViewModels\MouseUtilsViewModel_<SubModule>.cs` (one pair per sub-module)
   - `src\modules\MouseUtils\FindMyMouse\FindMyMouse.cpp` (`className = L"FindMyMouse"`)
   - `src\modules\MouseUtils\MouseHighlighter\MouseHighlighter.cpp` (`m_className = L"MouseHighlighter"`)
   - `src\modules\MouseUtils\MousePointerCrosshairs\InclusiveCrosshairs.cpp` (`m_className = L"MousePointerCrosshairs"`)

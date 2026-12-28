@@ -28,10 +28,21 @@ Most of the sub-modules (Find My Mouse, Mouse Highlighter, Mouse Pointer Crossha
 
 #### Settings UI
 - [MouseUtilsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPage.xaml)
-- [MouseJumpPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml)
-- [MouseJumpPanel.xaml.cs](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml.cs)
+  - [AutoHideCursorPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/AutoHideCursorPanel.xaml)
+  - [CursorWrapPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/CursorWrapPanel.xaml)
+  - [FindMyMousePanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/FindMyMousePanel.xaml)
+  - [MouseButtonLockPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseButtonLockPanel.xaml)
+  - [MouseHighlighterPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseHighlighterPanel.xaml)
+  - [MouseJumpPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml)
+  - [MousePointerCrosshairsPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MousePointerCrosshairsPanel.xaml)
 - [MouseUtilsViewModel.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel.cs)
-- [MouseUtilsViewModel_MouseJump.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseJump.cs)
+  - [MouseUtilsViewModel_AutoHideCursor.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_AutoHideCursor.cs)
+  - [MouseUtilsViewModel_CursorWrap.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_CursorWrap.cs)
+  - [MouseUtilsViewModel_FindMyMouse.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_FindMyMouse.cs)
+  - [MouseUtilsViewModel_MouseButtonLock.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseButtonLock.cs)
+  - [MouseUtilsViewModel_MouseHighlighter.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseHighlighter.cs)
+  - [MouseUtilsViewModel_MouseJump.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseJump.cs)
+  - [MouseUtilsViewModel_MousePointerCrosshairs.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MousePointerCrosshairs.cs)
 
 #### Runner and Module Implementation
 - [FindMyMouse](/src/modules/MouseUtils/FindMyMouse)
