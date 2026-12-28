@@ -14,6 +14,7 @@ public sealed partial class PageInteractionCoordinator(ICommandBarInteractionTar
     private IPageInteractionEventSource? _eventSource;
     private ICommandBarContext? _commandContext;
     private bool _isDisposed;
+    private bool _hostVisible;
 
     public PageViewModel? CurrentPage => _page;
 
@@ -34,6 +35,15 @@ public sealed partial class PageInteractionCoordinator(ICommandBarInteractionTar
 
     public event EventHandler<PageDragStateChangedEventArgs>? DragStateChanged;
 
+    public void SetHostVisible(bool visible)
+    {
+        if (!_isDisposed && _hostVisible != visible)
+        {
+            _hostVisible = visible;
+            _page?.SetPresented(visible);
+        }
+    }
+
     public void AttachPage(PageViewModel? page)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -50,6 +60,7 @@ public sealed partial class PageInteractionCoordinator(ICommandBarInteractionTar
             return;
         }
 
+        _page.SetPresented(_hostVisible);
         _page.CommandBarContextChanged += Page_CommandBarContextChanged;
         _page.DetailsChanged += Page_DetailsChanged;
         _page.SearchSuggestionChanged += Page_SearchSuggestionChanged;
@@ -193,6 +204,7 @@ public sealed partial class PageInteractionCoordinator(ICommandBarInteractionTar
             return;
         }
 
+        _page.SetPresented(false);
         _page.CommandBarContextChanged -= Page_CommandBarContextChanged;
         _page.DetailsChanged -= Page_DetailsChanged;
         _page.SearchSuggestionChanged -= Page_SearchSuggestionChanged;

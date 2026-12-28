@@ -6,6 +6,7 @@ using System;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -183,8 +184,10 @@ public partial class ListViewModelTests
         ];
     }
 
-    private sealed partial class SearchableStaticPage : ListPage
+    private sealed partial class SearchableStaticPage : ListPage, IBuiltInPresentationLifecycle
     {
+        public int PresentationStarts { get; private set; }
+
         public int GetItemsCallCount { get; private set; }
 
         public string? FilterAtFirstGetItems { get; private set; }
@@ -192,6 +195,15 @@ public partial class ListViewModelTests
         public SearchableStaticPage()
         {
             Filters = new LaunchFilters();
+        }
+
+        public void OnPresentationStarted(Guid presentationId)
+        {
+            PresentationStarts++;
+        }
+
+        public void OnPresentationEnded(Guid presentationId)
+        {
         }
 
         public override IListItem[] GetItems()
@@ -382,7 +394,8 @@ public partial class ListViewModelTests
 
         try
         {
-            viewModel.InitializeProperties();
+            viewModel.SetPresented(true);
+            Assert.IsTrue(await viewModel.InitializeAsync());
 
             using var timeoutCts = new CancellationTokenSource();
             var completed = await Task.WhenAny(errorObserved.Task, Task.Delay(TimeSpan.FromSeconds(2), timeoutCts.Token));
@@ -390,6 +403,9 @@ public partial class ListViewModelTests
             Assert.AreSame(errorObserved.Task, completed);
             Assert.IsFalse(string.IsNullOrWhiteSpace(viewModel.ErrorMessage));
             Assert.AreEqual(0, page.GetItemsCallCount);
+            Assert.IsNull(viewModel.CreatePresentation());
+            await viewModel.CleanupAsync();
+            Assert.AreEqual(0, page.PresentationStarts);
         }
         finally
         {

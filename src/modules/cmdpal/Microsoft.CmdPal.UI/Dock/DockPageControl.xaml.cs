@@ -76,6 +76,11 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     bool ISearchBarHost.CanFocusSearchBar => !_isDisposed && IsLoaded && XamlRoot is not null;
 
+    internal void SetHostVisible(bool visible)
+    {
+        _pageInteractions.SetHostVisible(visible);
+    }
+
     internal void FocusSearch()
     {
         if (CurrentPage?.HasSearchBox == true)

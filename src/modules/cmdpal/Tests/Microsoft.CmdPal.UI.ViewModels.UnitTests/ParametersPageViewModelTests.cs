@@ -6,6 +6,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -53,6 +54,56 @@ public partial class ParametersPageViewModelTests
         public string Text => ThrowOnText
             ? throw new InvalidOperationException("Extension went away")
             : "label";
+    }
+
+    private sealed partial class SelectionPage : ListPage, IBuiltInPresentationLifecycle
+    {
+        public TaskCompletionSource<Guid> Started { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<Guid> Stopped { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void OnPresentationStarted(Guid presentationId)
+        {
+            Started.SetResult(presentationId);
+        }
+
+        public void OnPresentationEnded(Guid presentationId)
+        {
+            Stopped.SetResult(presentationId);
+        }
+    }
+
+    [TestMethod]
+    public async Task OnlyTheSelectedListOnAVisibleParametersPageIsPresented()
+    {
+        var a = new SelectionPage();
+        var b = new SelectionPage();
+        var model = new TestParametersPage
+        {
+            Command = new ListItem(new NoOpCommand()),
+            Parameters = [new CommandParameterRun { Command = a }, new CommandParameterRun { Command = b }],
+        };
+        using var page = CreateViewModel(model, new TestAppExtensionHost());
+        Assert.IsTrue(await page.InitializeAsync());
+        page.SetActiveListParameter((CommandParameterRunViewModel)page.Items[0]);
+        Assert.IsFalse(a.Started.Task.IsCompleted);
+        page.SetPresented(true);
+        var timeout = TimeSpan.FromSeconds(5);
+        var first = await a.Started.Task.WaitAsync(timeout);
+        Assert.IsFalse(b.Started.Task.IsCompleted);
+        page.SetActiveListParameter((CommandParameterRunViewModel)page.Items[1]);
+        Assert.AreEqual(first, await a.Stopped.Task.WaitAsync(timeout));
+        var second = await b.Started.Task.WaitAsync(timeout);
+        page.SetPresented(false);
+        Assert.AreEqual(second, await b.Stopped.Task.WaitAsync(timeout));
+
+        b.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        b.Stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.SetPresented(true);
+        var last = await b.Started.Task.WaitAsync(timeout);
+        Assert.AreNotEqual(second, last);
+        await page.CleanupAsync();
+        Assert.AreEqual(last, await b.Stopped.Task.WaitAsync(timeout));
     }
 
     [TestMethod]

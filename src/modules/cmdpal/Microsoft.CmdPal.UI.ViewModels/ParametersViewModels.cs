@@ -460,6 +460,7 @@ public partial class CommandParameterRunViewModel : ParameterValueRunViewModel, 
                 }
 
                 _listViewModel.InitializeProperties();
+                _listViewModel.AttachPresentation(_listViewModel.CreatePresentation());
             }
         }
         else if (command is IInvokableCommand invokable)
@@ -601,6 +602,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
                 return;
             }
 
+            _activeListViewModel?.SetPresented(false);
             _activeListViewModel?.SuspendForNavigation();
             if (_activeListViewModel is not null)
             {
@@ -619,6 +621,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
                 if (IsPageActive)
                 {
                     _ = _activeListViewModel.ResumeAfterNavigation();
+                    _activeListViewModel.SetPresented(IsPresented);
                 }
             }
 
@@ -996,9 +999,16 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
         SafeCleanup();
     }
 
+    internal override void SetPresented(bool presented)
+    {
+        base.SetPresented(presented);
+        ActiveListViewModel?.SetPresented(IsPresented && IsPageActive);
+    }
+
     internal override void SuspendForNavigation()
     {
         base.SuspendForNavigation();
+        ActiveListViewModel?.SetPresented(false);
         lock (_listLock)
         {
             foreach (var item in Items.OfType<CommandParameterRunViewModel>())
@@ -1012,7 +1022,9 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
     {
         base.ResumeAfterNavigation();
         UpdateCommand();
-        return ActiveListViewModel?.ResumeAfterNavigation() ?? Task.CompletedTask;
+        var resume = ActiveListViewModel?.ResumeAfterNavigation() ?? Task.CompletedTask;
+        ActiveListViewModel?.SetPresented(IsPresented);
+        return resume;
     }
 
     protected override void OnCleanupRequested()

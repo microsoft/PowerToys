@@ -348,10 +348,13 @@ internal sealed partial class DockPageFlyoutController :
         }
     }
 
-    private void Flyout_Opened(object? sender, object e) =>
+    private void Flyout_Opened(object? sender, object e)
+    {
+        _control?.SetHostVisible(true);
         _dispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.Low,
             () => _control?.FocusSearch());
+    }
 
     private void Flyout_Closed(object? sender, object e)
     {
