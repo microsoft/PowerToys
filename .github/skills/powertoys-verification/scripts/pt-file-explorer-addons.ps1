@@ -62,8 +62,48 @@ public static class PtFeaNative {
     [DllImport("user32.dll")]
     public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
 
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    public static int[] GetDefaultExplorerPhysicalSize(IntPtr hwnd, int targetDipWidth, int targetDipHeight) {
+        var prev = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try {
+            uint dpi = GetDpiForWindow(hwnd);
+            if (dpi == 0) dpi = 96;
+            int w = (int)Math.Round(targetDipWidth * (dpi / 96.0));
+            int h = (int)Math.Round(targetDipHeight * (dpi / 96.0));
+            IntPtr mon = MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+            if (mon != IntPtr.Zero) {
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (GetMonitorInfo(mon, ref mi)) {
+                    int maxW = Math.Max(400, (mi.rcWork.Right - mi.rcWork.Left) - 120);
+                    int maxH = Math.Max(300, (mi.rcWork.Bottom - mi.rcWork.Top) - 100);
+                    w = Math.Min(w, maxW);
+                    h = Math.Min(h, maxH);
+                }
+            }
+            return new[] { w, h };
+        } finally {
+            if (prev != IntPtr.Zero) SetThreadDpiAwarenessContext(prev);
+        }
+    }
 
     public static void NotifyAssocChanged() {
         SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
@@ -468,7 +508,7 @@ function Assert-PtOwnedExplorerWindowIdentity {
 
 function Set-PtExplorerWindowPhysicalBounds {
     <# .SYNOPSIS
-    Position and resize an owned Explorer window in physical pixels so Preview Pane and XL thumbnails are unclipped.
+    Position and resize an owned Explorer window in physical pixels (defaulting to ~1100x650 DIPs scaled for monitor DPI and clamped to work area).
     #>
     [CmdletBinding()]
     param(
@@ -476,11 +516,16 @@ function Set-PtExplorerWindowPhysicalBounds {
         [long]$Hwnd = 0,
         [int]$X = 80,
         [int]$Y = 60,
-        [int]$Width = 1600,
-        [int]$Height = 950
+        [int]$Width = 0,
+        [int]$Height = 0
     )
     Initialize-PtFileExplorerAddonsNative
     $id = Assert-PtOwnedExplorerWindowIdentity -WindowIdentity $WindowIdentity -Hwnd $Hwnd
+    if ($Width -le 0 -or $Height -le 0) {
+        $sz = [PtFeaNative]::GetDefaultExplorerPhysicalSize([IntPtr][long]$id.hwnd, 1100, 650)
+        if ($Width -le 0)  { $Width  = $sz[0] }
+        if ($Height -le 0) { $Height = $sz[1] }
+    }
     [PtFeaNative]::MoveWindowPhysical([IntPtr][long]$id.hwnd, $X, $Y, $Width, $Height)
     Start-Sleep -Milliseconds 350
     [PtFeaNative]::GetPhysicalWindowRect([IntPtr][long]$id.hwnd)
