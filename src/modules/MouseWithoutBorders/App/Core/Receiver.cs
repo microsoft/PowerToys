@@ -109,7 +109,7 @@ internal static class Receiver
                         return;
                     }
 
-                    InputSimulation.SendKey(package.Kd);
+                    InputSimulation.SendRemoteKey(package.Kd, Setting.Values.SuppressKeyboardManager);
                 }
 
                 break;
