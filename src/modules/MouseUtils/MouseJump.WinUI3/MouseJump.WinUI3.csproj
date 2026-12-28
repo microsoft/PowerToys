@@ -73,6 +73,7 @@
         <ProjectReference Include="..\MouseJump.HotKeys\MouseJump.HotKeys.csproj" />
         <ProjectReference Include="..\MouseJump.Models\MouseJump.Models.csproj" />
         <ProjectReference Include="..\MouseJump.Telemetry\MouseJump.Telemetry.csproj" />
+        <ProjectReference Include="..\MouseJump.Windows\MouseJump.Windows.csproj" />
     </ItemGroup>
 
     <ItemGroup>

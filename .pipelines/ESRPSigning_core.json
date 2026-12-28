@@ -204,6 +204,7 @@
             "WinUI3Apps\\PowerToys.MouseJump.HotKeys.dll",
             "PowerToys.MouseJump.Models.dll",
             "PowerToys.MouseJump.Telemetry.dll",
+            "WinUI3Apps\\PowerToys.MouseJump.Windows.dll",
             "WinUI3Apps\\PowerToys.MouseJump.WinUI3.dll",
             "WinUI3Apps\\PowerToys.MouseJump.WinUI3.exe",
             "PowerToys.MousePointerCrosshairs.dll",

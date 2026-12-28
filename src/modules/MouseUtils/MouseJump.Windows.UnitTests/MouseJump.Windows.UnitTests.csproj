@@ -4,11 +4,11 @@
 
     <PropertyGroup>
         <ProjectGuid>{D5E42C63-57C5-4EF6-AECE-1E2FCA725B77}</ProjectGuid>
-        <AssemblyName>PowerToys.MouseJump.Common.UnitTests</AssemblyName>
-        <AssemblyTitle>PowerToys.MouseJump.Common.UnitTests</AssemblyTitle>
-        <AssemblyDescription>PowerToys MouseJump.Common.UnitTests</AssemblyDescription>
+        <AssemblyName>PowerToys.MouseJump.Windows.UnitTests</AssemblyName>
+        <AssemblyTitle>PowerToys.MouseJump.Windows.UnitTests</AssemblyTitle>
+        <AssemblyDescription>PowerToys MouseJump.Windows.UnitTests</AssemblyDescription>
         <OutputType>Library</OutputType>
-        <OutputPath>..\..\..\..\$(Platform)\$(Configuration)\tests\MouseJump.Common.UnitTests\</OutputPath>
+        <OutputPath>..\..\..\..\$(Platform)\$(Configuration)\tests\MouseJump.Windows.UnitTests\</OutputPath>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
 
@@ -17,7 +17,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\MouseJump.Common\MouseJump.Common.csproj" />
+        <ProjectReference Include="..\MouseJump.Windows\MouseJump.Windows.csproj" />
     </ItemGroup>
 
     <ItemGroup>

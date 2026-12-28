@@ -26,9 +26,5 @@
 
     <ItemGroup>
         <PackageReference Include="System.Drawing.Common" />
-        <PackageReference Include="Microsoft.Windows.CsWin32">
-            <PrivateAssets>all</PrivateAssets>
-            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
     </ItemGroup>
 </Project>
