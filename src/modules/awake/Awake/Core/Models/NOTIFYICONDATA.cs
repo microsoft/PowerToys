@@ -3,20 +3,31 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Runtime.InteropServices;
 
 namespace Awake.Core.Models
 {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct NotifyIconData
+    /// <summary>
+    /// NOTIFYICONDATAW as defined since Windows Vista. The full structure is required for the
+    /// version 4 notification icon behavior (hover notifications and keyboard activation).
+    /// </summary>
+    internal unsafe struct NotifyIconData
     {
-        public int CbSize;
-        public IntPtr HWnd;
-        public int UId;
-        public int UFlags;
-        public int UCallbackMessage;
-        public IntPtr HIcon;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string SzTip;
+        internal const int TipCapacity = 128;
+
+        public uint CbSize;
+        public nint HWnd;
+        public uint UId;
+        public uint UFlags;
+        public uint UCallbackMessage;
+        public nint HIcon;
+        public fixed char SzTip[TipCapacity];
+        public uint DwState;
+        public uint DwStateMask;
+        public fixed char SzInfo[256];
+        public uint UVersion;
+        public fixed char SzInfoTitle[64];
+        public uint DwInfoFlags;
+        public Guid GuidItem;
+        public nint HBalloonIcon;
     }
 }

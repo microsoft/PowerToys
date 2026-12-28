@@ -4,10 +4,12 @@
 
 namespace Awake.Core.Models
 {
-    internal enum TrayIconAction
+    /// <summary>
+    /// TPMPARAMS: the part of the screen a menu is to stay clear of.
+    /// </summary>
+    internal struct TrackPopupMenuParameters
     {
-        Add,
-        Update,
-        Delete,
+        public uint CbSize;
+        public Rect Exclude;
     }
 }

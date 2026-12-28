@@ -255,6 +255,7 @@ CMN
 CMONITORS
 cmph
 CNF
+Coalescable
 coclass
 CODENAME
 codereview
@@ -933,6 +934,7 @@ KEYIMAGE
 keynum
 keyremaps
 keyring
+KEYSELECT
 keyvault
 kfull
 KILLFOCUS
@@ -1004,6 +1006,7 @@ lowlevel
 LOWORD
 lparam
 LPBITMAPINFOHEADER
+lpcb
 lpch
 LPCITEMIDLIST
 LPCLSID
@@ -1014,6 +1017,7 @@ LPCTSTR
 lpdw
 lpfn
 LPITEMIDLIST
+lplf
 lpmi
 LPMINMAXINFO
 LPMONITORINFO
@@ -1105,6 +1109,7 @@ minimizebox
 MINIMIZEEND
 MINIMIZESTART
 MINMAXINFO
+minwinbase
 minwindef
 Mip
 mkdn
@@ -1226,6 +1231,7 @@ newrow
 nicksnettravels
 NIF
 nightlight
+NIN
 NLSTEXT
 NMAKE
 NNN
@@ -1375,6 +1381,7 @@ pbi
 PBP
 pbrush
 pcb
+pcbe
 pcch
 pcelt
 pch
@@ -1403,13 +1410,16 @@ pesi
 pevent
 PEXCEPTION
 pfn
+pfnwa
 pfo
 pft
 pgp
 pguid
 phbm
 phbmp
+phico
 phicon
+phk
 Photoshop
 photoshop
 phwnd
@@ -1442,6 +1452,8 @@ POINTERID
 POINTERUPDATE
 Pokedex
 Pomodoro
+POPUPCLOSE
+POPUPOPEN
 popups
 POPUPWINDOW
 portfile
@@ -1555,6 +1567,7 @@ quickaccent
 quicklinks
 quickmask
 QUNS
+RADIOCHECK
 RAII
 randi
 rasterization
@@ -1958,8 +1971,10 @@ threadpool
 throughs
 TILEDWINDOW
 TILLSON
+TIMECHANGE
 timedate
 timediff
+TIMERV
 timeutil
 TITLEBARINFO
 Titlecase

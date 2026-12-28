@@ -27,11 +27,14 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 
 ### Components
 - **System Tray UI**: Provides user interface for controlling Awake settings
-- **Backend Threads**: Manages the power state prevention functionality
+- **Message Loop**: One thread runs everything. Tray input, timers, power and session events, the runner's exit event, the bound process and changes to the settings file all arrive as window messages
+- **Power Request**: Keeps the system, or the system and the display, awake while a mode asks for it
 - **Command Line Interface**: Supports various commands for controlling Awake functionality programmatically
 
 ## Technical Implementation
-Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that interfaces with the Windows power management system to keep the device awake according to user preferences.
+Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that holds a power request (`PowerCreateRequest` / `PowerSetRequest`) according to user preferences; `powercfg /requests` shows the request and the mode it stands for. The power plan is never changed.
+
+Awake is built to start fast and to cost nothing while it idles: it reads its settings file, the group policy and the command line with code of its own instead of loading the shared PowerToys libraries, and it waits for events without threads of its own. What a click on the tray icon would wait for is done when the pointer reaches the icon, and a choice in the tray menu takes effect before it is written to the settings file. See the [module README](../../../src/modules/awake/README.md) for the design and the key files.
 
 ## User Experience
 Users can access Awake through the PowerToys system tray icon. From there, they can:
@@ -42,6 +45,19 @@ Users can access Awake through the PowerToys system tray icon. From there, they 
 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.
+
+## Unit tests
+
+`src\modules\awake\Awake.UnitTests` covers the keep-awake state logic and every piece Awake implements itself in
+place of a shared library: the settings file (compared with `Settings.UI.Library` and `System.Text.Json`, byte for
+byte and on generated documents), the command line (compared with System.CommandLine), the log format and location
+(compared with `ManagedCommon.Logger`), group policy, shared constants, native structure layouts and the tray texts.
+When one of these tests fails after a change elsewhere in PowerToys, Awake's own copy has to follow that change.
+
+```powershell
+tools\build\build.cmd -Path src\modules\awake\Awake.UnitTests -Platform x64 -Configuration Release
+& .\x64\Release\tests\Awake.UnitTests\Awake.UnitTests.exe
+```
 
 ## Performance tests
 

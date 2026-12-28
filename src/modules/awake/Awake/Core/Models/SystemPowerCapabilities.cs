@@ -2,112 +2,47 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Runtime.InteropServices;
-using System.Text.Json.Serialization;
-
 namespace Awake.Core.Models
 {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
-    public struct SystemPowerCapabilities
+    /// <summary>
+    /// SYSTEM_POWER_CAPABILITIES as defined by winnt.h. BOOLEAN members are single bytes.
+    /// </summary>
+    internal unsafe struct SystemPowerCapabilities
     {
-        [MarshalAs(UnmanagedType.U1)]
-        public bool PowerButtonPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SleepButtonPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool LidPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemS1;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemS2;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemS3;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemS4;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemS5;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool HiberFilePresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool FullWake;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool VideoDimPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool ApmPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool UpsPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool ThermalControl;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool ProcessorThrottle;
-
+        public byte PowerButtonPresent;
+        public byte SleepButtonPresent;
+        public byte LidPresent;
+        public byte SystemS1;
+        public byte SystemS2;
+        public byte SystemS3;
+        public byte SystemS4;
+        public byte SystemS5;
+        public byte HiberFilePresent;
+        public byte FullWake;
+        public byte VideoDimPresent;
+        public byte ApmPresent;
+        public byte UpsPresent;
+        public byte ThermalControl;
+        public byte ProcessorThrottle;
         public byte ProcessorMinThrottle;
-        public byte ProcessorThrottleScale;
-
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)]
-        public byte[] Spare2;
-
         public byte ProcessorMaxThrottle;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool FastSystemS4;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool Hiberboot;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool WakeAlarmPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool AoAc;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool DiskSpinDown;
-
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
-        public byte[] Spare3;
-
+        public byte FastSystemS4;
+        public byte Hiberboot;
+        public byte WakeAlarmPresent;
+        public byte AoAc;
+        public byte DiskSpinDown;
         public byte HiberFileType;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool AoAcConnectivitySupported;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool SystemBatteriesPresent;
-
-        [MarshalAs(UnmanagedType.U1)]
-        public bool BatteriesAreShortTerm;
-
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
-        public BatteryReportingScale[] BatteryScale;
-
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public byte AoAcConnectivitySupported;
+        public fixed byte Spare3[6];
+        public byte SystemBatteriesPresent;
+        public byte BatteriesAreShortTerm;
+        public BatteryReportingScale BatteryScale0;
+        public BatteryReportingScale BatteryScale1;
+        public BatteryReportingScale BatteryScale2;
         public SystemPowerState AcOnLineWake;
-
-        [JsonConverter(typeof(JsonStringEnumConverter))]
         public SystemPowerState SoftLidWake;
-
-        [JsonConverter(typeof(JsonStringEnumConverter))]
         public SystemPowerState RtcWake;
-
-        [JsonConverter(typeof(JsonStringEnumConverter))]
         public SystemPowerState MinDeviceWakeState;
-
-        [JsonConverter(typeof(JsonStringEnumConverter))]
         public SystemPowerState DefaultLowLatencyWake;
     }
 }

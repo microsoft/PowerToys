@@ -3,12 +3,11 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Runtime.Versioning;
-using Microsoft.Win32;
+
+using Awake.Core.Native;
 
 namespace Awake.Core;
 
-[SupportedOSPlatform("windows")]
 internal static class SessionStateController
 {
     internal static bool InitializeLockState(Func<bool> getCurrentState)
@@ -16,12 +15,17 @@ internal static class SessionStateController
         return getCurrentState();
     }
 
-    internal static bool ApplySessionSwitch(SessionSwitchReason reason, bool currentState)
+    /// <summary>
+    /// Returns whether the session is locked after a session change.
+    /// </summary>
+    /// <param name="reason">The status code of WM_WTSSESSION_CHANGE.</param>
+    /// <param name="currentState">Whether the session was locked before the change.</param>
+    internal static bool ApplySessionSwitch(int reason, bool currentState)
     {
         return reason switch
         {
-            SessionSwitchReason.SessionLock => true,
-            SessionSwitchReason.SessionUnlock => false,
+            Native.Constants.WTS_SESSION_LOCK => true,
+            Native.Constants.WTS_SESSION_UNLOCK => false,
             _ => currentState,
         };
     }

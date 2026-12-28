@@ -5,7 +5,6 @@
 using System.Runtime.Versioning;
 using Awake.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Microsoft.Win32;
 
 namespace Awake.UnitTests;
 
@@ -13,6 +12,11 @@ namespace Awake.UnitTests;
 [TestClass]
 public class SessionStateControllerTests
 {
+    // The status codes WM_WTSSESSION_CHANGE reports a locked and an unlocked session with
+    // (WinUser.h).
+    private const int WtsSessionLock = 0x7;
+    private const int WtsSessionUnlock = 0x8;
+
     [TestMethod]
     public void InitializeLockState_UsesProvidedCurrentState()
     {
@@ -26,7 +30,7 @@ public class SessionStateControllerTests
     [TestMethod]
     public void ApplySessionSwitch_WhenSessionLockEventOccurs_UpdatesStateToLocked()
     {
-        bool locked = SessionStateController.ApplySessionSwitch(SessionSwitchReason.SessionLock, currentState: false);
+        bool locked = SessionStateController.ApplySessionSwitch(WtsSessionLock, currentState: false);
 
         Assert.IsTrue(locked);
     }
@@ -34,7 +38,7 @@ public class SessionStateControllerTests
     [TestMethod]
     public void ApplySessionSwitch_WhenSessionUnlockEventOccurs_UpdatesStateToUnlocked()
     {
-        bool locked = SessionStateController.ApplySessionSwitch(SessionSwitchReason.SessionUnlock, currentState: true);
+        bool locked = SessionStateController.ApplySessionSwitch(WtsSessionUnlock, currentState: true);
 
         Assert.IsFalse(locked);
     }
@@ -42,12 +46,12 @@ public class SessionStateControllerTests
     [TestMethod]
     public void ApplySessionSwitch_WhenOtherSessionEventOccurs_PreservesCurrentState()
     {
-        bool locked = SessionStateController.ApplySessionSwitch((SessionSwitchReason)999, currentState: true);
-
-        Assert.IsTrue(locked);
-
-        locked = SessionStateController.ApplySessionSwitch((SessionSwitchReason)999, currentState: false);
-
-        Assert.IsFalse(locked);
+        // Every other code there is, from a console connect (1) to a session terminate (11), and one
+        // there is not.
+        foreach (int reason in new[] { 1, 2, 3, 4, 5, 6, 9, 10, 11, 999 })
+        {
+            Assert.IsTrue(SessionStateController.ApplySessionSwitch(reason, currentState: true));
+            Assert.IsFalse(SessionStateController.ApplySessionSwitch(reason, currentState: false));
+        }
     }
 }
