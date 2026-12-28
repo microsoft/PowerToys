@@ -6,11 +6,11 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 
-using MouseJump.Common.Bezels;
+using MouseJump.Drawing.Bezels;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Drawing.Helpers;
 
 public static class DrawingHelper
 {

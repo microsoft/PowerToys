@@ -10,7 +10,7 @@ using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Drawing.Helpers;
 
 public static class LayoutHelper
 {

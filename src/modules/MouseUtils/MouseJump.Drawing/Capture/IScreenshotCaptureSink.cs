@@ -6,7 +6,7 @@ using System.Drawing;
 
 using MouseJump.Models.Layout;
 
-namespace MouseJump.Common.Capture;
+namespace MouseJump.Drawing.Capture;
 
 /// <summary>
 /// Receives screenshots as <see cref="ScreenshotCapturePipeline"/> captures them, one screen at

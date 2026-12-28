@@ -5,7 +5,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-using MouseJump.Common.Blurring;
+using MouseJump.Drawing.Blurring;
 using MouseJump.Models.Display;
 using MouseJump.Models.Layout;
 using MouseJump.Telemetry;

@@ -6,7 +6,7 @@ using System.Drawing;
 
 using MouseJump.Models.Layout;
 
-namespace MouseJump.Common.Capture;
+namespace MouseJump.Drawing.Capture;
 
 /// <summary>
 /// Captures screenshot images for screens for a single preview activation.

@@ -6,12 +6,12 @@ using System.Drawing;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Blurring;
+using MouseJump.Drawing.Blurring;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Telemetry;
 
-namespace MouseJump.Common.UnitTests.Blurring;
+namespace MouseJump.Drawing.UnitTests.Blurring;
 
 [TestClass]
 public sealed class ScreenshotBlurPipelineTests

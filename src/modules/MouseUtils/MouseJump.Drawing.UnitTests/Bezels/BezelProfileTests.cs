@@ -4,9 +4,9 @@
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Bezels;
+using MouseJump.Drawing.Bezels;
 
-namespace MouseJump.Common.UnitTests.Bezels;
+namespace MouseJump.Drawing.UnitTests.Bezels;
 
 public static class BezelProfileTests
 {

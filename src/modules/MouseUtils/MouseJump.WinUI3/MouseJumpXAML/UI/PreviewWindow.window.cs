@@ -12,6 +12,8 @@ using Microsoft.UI.Xaml.Media;
 
 using MouseJump.Common.Capture;
 using MouseJump.Common.Helpers;
+using MouseJump.Drawing.Capture;
+using MouseJump.Drawing.Helpers;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;

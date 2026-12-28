@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 
 using MouseJump.Common.Win32Gen;
+using MouseJump.Drawing.Capture;
 using MouseJump.Models.Drawing;
 
 using Windows.Win32.Foundation;

@@ -7,7 +7,7 @@ using System.Drawing.Drawing2D;
 
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 /// <summary>
 /// A drawing utility that can draw borders and bezels using a

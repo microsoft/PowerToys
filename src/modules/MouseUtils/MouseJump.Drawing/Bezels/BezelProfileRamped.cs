@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 /// <summary>
 /// Models the cross-sectional surface geometry of a bezel ring as a flat

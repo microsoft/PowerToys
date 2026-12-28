@@ -5,8 +5,6 @@
     <PropertyGroup>
         <ProjectGuid>{FA32C841-3BDE-4A14-83C2-02689674CB5F}</ProjectGuid>
         <AssemblyName>PowerToys.MouseJump.Drawing.UnitTests</AssemblyName>
-        <!-- matches the namespace of the test classes, which the embedded image names are looked up by -->
-        <RootNamespace>MouseJump.Common.UnitTests</RootNamespace>
         <AssemblyTitle>PowerToys.MouseJump.Drawing.UnitTests</AssemblyTitle>
         <AssemblyDescription>PowerToys MouseJump.Drawing.UnitTests</AssemblyDescription>
         <OutputType>Library</OutputType>

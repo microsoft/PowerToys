@@ -5,7 +5,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Drawing.Blurring;
 
 /// <summary>
 /// Helpers to apply a blur to an image and return the result as a new image.

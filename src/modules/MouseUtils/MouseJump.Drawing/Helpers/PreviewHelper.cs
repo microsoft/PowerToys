@@ -5,12 +5,12 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 
-using MouseJump.Common.Capture;
+using MouseJump.Drawing.Capture;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Drawing.Helpers;
 
 /// <summary>
 /// Composes a <see cref="PreviewStyle"/> into a single flattened bitmap - border, background,

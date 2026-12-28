@@ -6,7 +6,7 @@ using System.Drawing;
 
 using MouseJump.Models.Drawing;
 
-namespace MouseJump.Common.Capture;
+namespace MouseJump.Drawing.Capture;
 
 /// <summary>
 /// Represents a screenshot capture implementation for a specific device. A caller may issue

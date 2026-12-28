@@ -4,11 +4,10 @@
 
 using System.Drawing;
 
-using MouseJump.Common.Helpers;
 using MouseJump.Models.Display;
 using MouseJump.Telemetry;
 
-namespace MouseJump.Common.Blurring;
+namespace MouseJump.Drawing.Blurring;
 
 /// <summary>
 /// Generates and caches the blurred stand-in screenshots that are shown

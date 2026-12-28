@@ -4,7 +4,7 @@
 
 using System.Drawing;
 
-using MouseJump.Common.Capture;
+using MouseJump.Drawing.Capture;
 using MouseJump.Models.Layout;
 
 namespace MouseJump.WinUI3.UI;

@@ -4,7 +4,7 @@
 
 using System.Drawing;
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 /// <summary>
 /// Lighting effect helpers shared by all <see cref="IBezelProfile"/>

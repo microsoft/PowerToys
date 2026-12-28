@@ -7,10 +7,10 @@ using System.Drawing.Imaging;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Bezels;
+using MouseJump.Drawing.Bezels;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.UnitTests.Bezels;
+namespace MouseJump.Drawing.UnitTests.Bezels;
 
 public static class BezelRendererTests
 {

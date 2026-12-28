@@ -4,7 +4,7 @@
 
 using System.Drawing;
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 internal static class BezelPrimitives
 {

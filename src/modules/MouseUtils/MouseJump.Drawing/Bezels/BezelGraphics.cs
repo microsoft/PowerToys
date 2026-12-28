@@ -5,7 +5,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 public static class BezelGraphics
 {

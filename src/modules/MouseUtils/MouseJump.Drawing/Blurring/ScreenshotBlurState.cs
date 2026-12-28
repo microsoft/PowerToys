@@ -4,7 +4,7 @@
 
 using System.Drawing;
 
-namespace MouseJump.Common.Blurring;
+namespace MouseJump.Drawing.Blurring;
 
 /// <summary>
 /// Represents the state of the blurred screenshot images for one physical screen

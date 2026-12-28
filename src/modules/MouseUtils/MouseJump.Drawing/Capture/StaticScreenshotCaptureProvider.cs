@@ -8,7 +8,7 @@ using System.Drawing.Imaging;
 
 using MouseJump.Models.Drawing;
 
-namespace MouseJump.Common.Capture;
+namespace MouseJump.Drawing.Capture;
 
 /// <summary>
 /// Implements an <see cref="IScreenshotCaptureProvider"/> that captures from a fixed source

@@ -6,13 +6,13 @@ using System.Drawing;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Capture;
+using MouseJump.Drawing.Capture;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.UnitTests.Capture;
+namespace MouseJump.Drawing.UnitTests.Capture;
 
 [TestClass]
 public sealed class ScreenshotCapturePipelineTests

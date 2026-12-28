@@ -6,9 +6,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 
-using static MouseJump.Common.Bezels.BezelPrimitives;
+using static MouseJump.Drawing.Bezels.BezelPrimitives;
 
-namespace MouseJump.Common.Bezels;
+namespace MouseJump.Drawing.Bezels;
 
 internal static class CornerTemplates
 {

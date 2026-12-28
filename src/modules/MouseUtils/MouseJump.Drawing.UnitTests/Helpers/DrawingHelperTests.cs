@@ -7,14 +7,15 @@ using System.Drawing.Imaging;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Capture;
 using MouseJump.Common.Helpers;
+using MouseJump.Drawing.Capture;
+using MouseJump.Drawing.Helpers;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.UnitTests.Helpers;
+namespace MouseJump.Drawing.UnitTests.Helpers;
 
 public static class DrawingHelperTests
 {
