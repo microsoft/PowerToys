@@ -74,6 +74,9 @@ public abstract class UITestBase : IDisposable
     /// </summary>
     protected virtual bool ReuseScopeAcrossTests => false;
 
+    /// <summary>Disable desktop-wide hygiene when an explicitly authorized host run borrows a live scope.</summary>
+    protected virtual bool PerformDesktopHygiene => true;
+
     /// <summary>
     /// Prepare test-owned state after stale processes have stopped and immediately before the scope
     /// launches. Override when constructor-created fixtures can be overwritten during process cleanup.
@@ -129,7 +132,10 @@ public abstract class UITestBase : IDisposable
                     firstRunSettingsSnapshot = SettingsConfigHelper.PreserveFirstRunSettings();
                 }
 
-                PreTestHygiene();
+                if (PerformDesktopHygiene)
+                {
+                    PreTestHygiene();
+                }
 
                 // Seed a deterministic module on/off baseline before the runner reads settings.json.
                 if (enableModules is not null)

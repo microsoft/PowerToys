@@ -12,6 +12,11 @@ namespace KeyboardManagerInput
 
 namespace KeyboardEventHandlers
 {
+    // Called after the hook's locking, settings-loading and editor-capture gates.
+    intptr_t DispatchRemappingEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept;
+
+    bool IsMouseCombinationEvent(WPARAM message) noexcept;
+
     namespace ProgramLauncher
     {
         // Override only the OS launch boundary, after path resolution and already-running actions.

@@ -4,7 +4,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using KeyboardManagerEditorUI.Domain;
 using KeyboardManagerEditorUI.Interop;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -131,10 +131,10 @@ namespace KeyboardManagerEditorUI.Controls
         private void KeySearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         {
             // TextChanged is deferred, so ItemsSource may still reflect an older query; filter the submitted text directly.
-            var filtered = FilterKeyList(args.QueryText);
-            if (filtered.Count > 0)
+            KeyNameEntry? entry = KeyPickerListPolicy.SubmittedEntry(GetKeyList(), args.QueryText);
+            if (entry is not null)
             {
-                SelectEntry(filtered[0]);
+                SelectEntry(entry);
             }
         }
 
@@ -165,7 +165,7 @@ namespace KeyboardManagerEditorUI.Controls
 
                         // Filter out the synthetic "None" entry (keycode 0) that the native layer
                         // injects for shortcut lists; selecting it would store an invalid key code.
-                        cached = list.Where(e => e.KeyCode != 0).ToList();
+                        cached = KeyPickerListPolicy.SelectableEntries(list);
                     }
                 }
                 catch
@@ -179,10 +179,7 @@ namespace KeyboardManagerEditorUI.Controls
 
         private List<KeyNameEntry> FilterKeyList(string? query)
         {
-            query = query?.Trim() ?? string.Empty;
-            return query.Length == 0
-                ? GetKeyList()
-                : GetKeyList().Where(k => k.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            return KeyPickerListPolicy.Filter(GetKeyList(), query);
         }
 
         internal void RefreshKeyList()

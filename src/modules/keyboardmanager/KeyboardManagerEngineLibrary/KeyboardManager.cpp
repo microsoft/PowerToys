@@ -151,18 +151,9 @@ LRESULT CALLBACK KeyboardManager::MouseHookProc(int nCode, const WPARAM wParam, 
         // Only a deliberate button-press or wheel means a held alone key is being used in
         // combination. Mouse MOVE must NOT count, or an incidental move would swallow the tap.
         // Mouse events are never suppressed here — we only promote the held key, then pass through.
-        switch (wParam)
+        if (KeyboardEventHandlers::IsMouseCombinationEvent(wParam))
         {
-        case WM_LBUTTONDOWN:
-        case WM_RBUTTONDOWN:
-        case WM_MBUTTONDOWN:
-        case WM_XBUTTONDOWN:
-        case WM_MOUSEWHEEL:
-        case WM_MOUSEHWHEEL:
             keyboardManagerObjectPtr->HandleMouseHookEvent();
-            break;
-        default:
-            break;
         }
     }
 
@@ -314,50 +305,5 @@ intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) n
         return 0;
     }
 
-    // If key has suppress flag, then suppress it
-    if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
-    {
-        return 1;
-    }
-
-    // Remap a key tapped alone (dual-key). Runs before the regular single-key remap so it can hold
-    // the key-down (lazy) and decide tap-vs-combination; if it handles the event, suppress the original.
-    intptr_t SingleKeyAloneRemapResult = KeyboardEventHandlers::HandleSingleKeyAloneRemapEvent(inputHandler, data, state);
-    if (SingleKeyAloneRemapResult == 1)
-    {
-        return 1;
-    }
-
-    // Remap a key
-    intptr_t SingleKeyRemapResult = KeyboardEventHandlers::HandleSingleKeyRemapEvent(inputHandler, data, state);
-
-    // Single key remaps have priority. If a key is remapped, only the remapped version should be visible to the shortcuts and hence the event should be suppressed here.
-    if (SingleKeyRemapResult == 1)
-    {
-        return 1;
-    }
-
-    /* This feature has not been enabled (code from proof of concept stage)
-        // Remap a key to behave like a modifier instead of a toggle
-        intptr_t SingleKeyToggleToModResult = KeyboardEventHandlers::HandleSingleKeyToggleToModEvent(inputHandler, data, keyboardManagerState);
-    */
-
-    // Handle an app-specific shortcut remapping
-    intptr_t AppSpecificShortcutRemapResult = KeyboardEventHandlers::HandleAppSpecificShortcutRemapEvent(inputHandler, data, state);
-
-    // If an app-specific shortcut is remapped then the os-level shortcut remapping should be suppressed.
-    if (AppSpecificShortcutRemapResult == 1)
-    {
-        return 1;
-    }
-
-    intptr_t SingleKeyToTextRemapResult = KeyboardEventHandlers::HandleSingleKeyToTextRemapEvent(inputHandler, data, state);
-
-    if (SingleKeyToTextRemapResult == 1)
-    {
-        return 1;
-    }
-
-    // Handle an os-level shortcut remapping
-    return KeyboardEventHandlers::HandleOSLevelShortcutRemapEvent(inputHandler, data, state);
+    return KeyboardEventHandlers::DispatchRemappingEvent(inputHandler, data, state);
 }

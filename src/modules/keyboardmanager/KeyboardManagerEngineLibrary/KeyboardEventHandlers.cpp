@@ -92,6 +92,54 @@ namespace
 
 namespace KeyboardEventHandlers
 {
+    bool IsMouseCombinationEvent(WPARAM message) noexcept
+    {
+        switch (message)
+        {
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN:
+        case WM_XBUTTONDOWN:
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    intptr_t DispatchRemappingEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept
+    {
+        if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
+        {
+            return 1;
+        }
+
+        // Alone must see the physical key before unconditional single-key remaps.
+        if (HandleSingleKeyAloneRemapEvent(ii, data, state) == 1)
+        {
+            return 1;
+        }
+
+        // Only the generated replacement should reach the shortcut handlers.
+        if (HandleSingleKeyRemapEvent(ii, data, state) == 1)
+        {
+            return 1;
+        }
+
+        if (HandleAppSpecificShortcutRemapEvent(ii, data, state) == 1)
+        {
+            return 1;
+        }
+
+        if (HandleSingleKeyToTextRemapEvent(ii, data, state) == 1)
+        {
+            return 1;
+        }
+
+        return HandleOSLevelShortcutRemapEvent(ii, data, state);
+    }
+
     namespace ProgramLauncher
     {
         namespace

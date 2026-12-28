@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using KeyboardManagerEditorUI.Controls;
+using KeyboardManagerEditorUI.Domain;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
@@ -105,15 +106,9 @@ namespace KeyboardManagerEditorUI.Pages
         private readonly List<ProgramShortcut> _allProgramShortcuts = new();
         private readonly List<URLShortcut> _allUrlShortcuts = new();
 
-        // Virtual-key codes for each modifier family (both generic and left/right specific).
-        private static readonly int[] _ctrlVkCodes = { 0x11, 0xA2, 0xA3 };
-        private static readonly int[] _altVkCodes = { 0x12, 0xA4, 0xA5 };
-        private static readonly int[] _shiftVkCodes = { 0x10, 0xA0, 0xA1 };
-        private static readonly int[] _winVkCodes = { 0x5B, 0x5C };
-
         // Sentinel stored in _appFilter for the "Global only" option (item index 1 in the combo).
         // Uses a control character so it can never collide with a real app name.
-        private const string GlobalOnlyToken = "global-only";
+        private const string GlobalOnlyToken = MappingQuery.GlobalOnlyToken;
 
         // Ephemeral (never persisted) filter state.
         private string _searchText = string.Empty;
@@ -598,7 +593,8 @@ namespace KeyboardManagerEditorUI.Pages
                 List<string> triggerKeys = UnifiedMappingControl.GetTriggerKeys();
                 if (triggerKeys?.Count > 0)
                 {
-                    ValidationErrorType error = ValidateMapping(UnifiedMappingControl.CurrentActionType, triggerKeys);
+                    EditorDraftSession session = CaptureDraftSession();
+                    ValidationErrorType error = session.Validate(new NativeMappingDraftValidation(_mappingService, session));
                     if (error != ValidationErrorType.NoError)
                     {
                         UnifiedMappingControl.ShowValidationErrorFromType(error);
@@ -640,16 +636,10 @@ namespace KeyboardManagerEditorUI.Pages
 
             try
             {
-                List<string> triggerKeys = UnifiedMappingControl.GetTriggerKeys();
+                EditorDraftSession session = CaptureDraftSession();
 
-                if (triggerKeys == null || triggerKeys.Count == 0)
-                {
-                    UnifiedMappingControl.ShowValidationErrorFromType(ValidationErrorType.EmptyOriginalKeys);
-                    args.Cancel = true;
-                    return;
-                }
-
-                ValidationErrorType validationError = ValidateMapping(UnifiedMappingControl.CurrentActionType, triggerKeys);
+                ValidationErrorType validationError = session.TryAccept(
+                    new NativeMappingDraftValidation(_mappingService, session), out AcceptedMappingCommand? command);
                 if (validationError != ValidationErrorType.NoError)
                 {
                     UnifiedMappingControl.ShowValidationErrorFromType(validationError);
@@ -657,7 +647,7 @@ namespace KeyboardManagerEditorUI.Pages
                     return;
                 }
 
-                bool saved = SaveMappingTransaction(triggerKeys);
+                bool saved = command is not null && SaveMappingTransaction(command);
 
                 if (saved)
                 {
@@ -684,32 +674,12 @@ namespace KeyboardManagerEditorUI.Pages
             }
         }
 
-        private ValidationErrorType ValidateMapping(UnifiedMappingControl.ActionType actionType, List<string> triggerKeys)
-        {
-            bool isAppSpecific = UnifiedMappingControl.GetIsAppSpecific();
-            string appName = UnifiedMappingControl.GetAppName();
+        private EditorDraftSession CaptureDraftSession() => new(
+            UnifiedMappingControl.CaptureDraft(),
+            _isEditMode,
+            _isEditMode ? (_editingItem?.Item as IToggleableShortcut)?.Id : null);
 
-            // Identify the row being edited (any mapping type) so validation can exclude it by identity
-            // instead of a count tolerance — its Id is its key in ShortcutSettingsDictionary.
-            string? editingId = _isEditMode ? (_editingItem?.Item as IToggleableShortcut)?.Id : null;
-
-            return actionType switch
-            {
-                UnifiedMappingControl.ActionType.KeyOrShortcut => ValidationHelper.ValidateKeyMapping(
-                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
-                UnifiedMappingControl.ActionType.Text => ValidationHelper.ValidateTextMapping(
-                    triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
-                UnifiedMappingControl.ActionType.OpenUrl => ValidationHelper.ValidateUrlMapping(
-                    triggerKeys, UnifiedMappingControl.GetUrl(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
-                UnifiedMappingControl.ActionType.OpenApp => ValidationHelper.ValidateAppMapping(
-                    triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
-                UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
-                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
-                _ => ValidationErrorType.NoError,
-            };
-        }
-
-        private bool SaveMappingTransaction(List<string> triggerKeys)
+        private bool SaveMappingTransaction(AcceptedMappingCommand command)
         {
             if (_mappingService == null)
             {
@@ -724,7 +694,6 @@ namespace KeyboardManagerEditorUI.Pages
 
             KeyboardMappingService? originalService = null;
             KeyboardMappingService? candidateService = null;
-            bool candidateSaveAttempted = false;
             try
             {
                 originalService = new KeyboardMappingService();
@@ -761,28 +730,21 @@ namespace KeyboardManagerEditorUI.Pages
                     }
                 }
 
-                ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(candidateService, triggerKeys, exactMatch);
-                if (replacementMapping == null ||
-                    HasDuplicateEditorMapping(replacementMapping, replacingId) ||
+                ShortcutKeyMapping replacementMapping = command.BuildMapping(exactMatch);
+                if (HasDuplicateEditorMapping(replacementMapping, replacingId) ||
                     !AddMapping(candidateService, replacementMapping))
                 {
                     return false;
                 }
 
-                candidateSaveAttempted = true;
-                if (!candidateService.SaveSettingsAndVerify())
+                MappingCommitResult commitResult = MappingTransaction.Commit(
+                    candidateService.SaveSettingsAndVerify,
+                    () => SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId),
+                    () => RestoreOriginalMappingSettings(originalService));
+                if (commitResult != MappingCommitResult.Committed)
                 {
-                    RestoreOriginalMappingSettings(originalService);
                     KeyboardManagerTelemetryHelper.TryWriteEvent(
-                        new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "SaveSettingsFailed"));
-                    return false;
-                }
-
-                if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId))
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    KeyboardManagerTelemetryHelper.TryWriteEvent(
-                        new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, "CommitMetadataFailed"));
+                        new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", 0u, commitResult.ToString()));
                     return false;
                 }
 
@@ -802,11 +764,6 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error saving mapping transaction: " + ex.Message);
-                if (candidateSaveAttempted && originalService != null)
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                }
-
                 KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", ex));
                 return false;
             }
@@ -815,82 +772,6 @@ namespace KeyboardManagerEditorUI.Pages
                 candidateService?.Dispose();
                 originalService?.Dispose();
             }
-        }
-
-        private ShortcutKeyMapping? CreateShortcutKeyMapping(KeyboardMappingService mappingService, List<string> triggerKeys, bool exactMatch)
-        {
-            string? originalKeys = GetKeyCodes(mappingService, triggerKeys);
-            if (string.IsNullOrEmpty(originalKeys))
-            {
-                return null;
-            }
-
-            var mapping = new ShortcutKeyMapping
-            {
-                OriginalKeys = originalKeys,
-                ExactMatch = exactMatch,
-                TargetApp = UnifiedMappingControl.GetIsAppSpecific() ? UnifiedMappingControl.GetAppName() : string.Empty,
-            };
-
-            switch (UnifiedMappingControl.CurrentActionType)
-            {
-                case UnifiedMappingControl.ActionType.KeyOrShortcut:
-                    mapping.OperationType = ShortcutOperationType.RemapShortcut;
-                    mapping.TargetKeys = GetKeyCodes(mappingService, UnifiedMappingControl.GetActionKeys()) ?? string.Empty;
-
-                    // The dual-key condition (Always / Alone-tap) only applies to a single-key trigger;
-                    // the control returns Always when the toggle is hidden for multi-key shortcuts.
-                    mapping.Condition = UnifiedMappingControl.GetCondition();
-                    break;
-
-                case UnifiedMappingControl.ActionType.Text:
-                    mapping.OperationType = ShortcutOperationType.RemapText;
-                    mapping.TargetText = UnifiedMappingControl.GetTextContent();
-                    break;
-
-                case UnifiedMappingControl.ActionType.OpenUrl:
-                    mapping.OperationType = ShortcutOperationType.OpenUri;
-                    mapping.UriToOpen = UnifiedMappingControl.GetUrl();
-                    break;
-
-                case UnifiedMappingControl.ActionType.OpenApp:
-                    mapping.OperationType = ShortcutOperationType.RunProgram;
-                    mapping.ProgramPath = UnifiedMappingControl.GetProgramPath();
-                    mapping.ProgramArgs = UnifiedMappingControl.GetProgramArgs();
-                    mapping.StartInDirectory = UnifiedMappingControl.GetStartInDirectory();
-                    mapping.IfRunningAction = UnifiedMappingControl.GetIfRunningAction();
-                    mapping.Visibility = UnifiedMappingControl.GetVisibility();
-                    mapping.Elevation = UnifiedMappingControl.GetElevationLevel();
-                    break;
-
-                case UnifiedMappingControl.ActionType.Disable:
-                    mapping.OperationType = ShortcutOperationType.RemapShortcut;
-                    mapping.TargetKeys = VkDisabledString;
-
-                    // A single-key disable can also be "alone" (tapping alone does nothing while the key
-                    // still works in combination); preserve the condition so it routes to the alone table.
-                    mapping.Condition = UnifiedMappingControl.GetCondition();
-                    break;
-
-                case UnifiedMappingControl.ActionType.MouseClick:
-                    throw new NotImplementedException("Mouse click remapping is not yet supported.");
-
-                default:
-                    return null;
-            }
-
-            return string.IsNullOrEmpty(mapping.TargetKeys) &&
-                     mapping.OperationType is not ShortcutOperationType.RunProgram and not ShortcutOperationType.OpenUri and not ShortcutOperationType.RemapText
-                ? null
-                : mapping;
-        }
-
-        private static string? GetKeyCodes(KeyboardMappingService mappingService, IEnumerable<string> keyNames)
-        {
-            var keyCodes = keyNames.Select(mappingService.GetKeyCodeFromName).ToList();
-            return keyCodes.Count == 0 || keyCodes.Any(keyCode => keyCode == 0)
-                ? null
-                : string.Join(";", keyCodes.Select(keyCode => keyCode.ToString(CultureInfo.InvariantCulture)));
         }
 
         private static bool AddMapping(KeyboardMappingService mappingService, ShortcutKeyMapping mapping)
@@ -1009,7 +890,7 @@ namespace KeyboardManagerEditorUI.Pages
             }
 
             RefreshServiceStatus();
-            if (_disposed || !IsServiceRunning || _mappingService == null)
+            if (!EditorCommandState.CanMutate(_disposed, IsServiceRunning, _mappingService is not null))
             {
                 return;
             }
@@ -1234,7 +1115,6 @@ namespace KeyboardManagerEditorUI.Pages
 
             KeyboardMappingService? originalService = null;
             KeyboardMappingService? candidateService = null;
-            bool candidateSaveAttempted = false;
             try
             {
                 originalService = new KeyboardMappingService();
@@ -1246,20 +1126,14 @@ namespace KeyboardManagerEditorUI.Pages
                     return false;
                 }
 
-                candidateSaveAttempted = true;
-                if (!candidateService.SaveSettingsAndVerify())
+                MappingCommitResult commitResult = MappingTransaction.Commit(
+                    candidateService.SaveSettingsAndVerify,
+                    commitMetadata,
+                    () => RestoreOriginalMappingSettings(originalService));
+                if (commitResult != MappingCommitResult.Committed)
                 {
-                    RestoreOriginalMappingSettings(originalService);
                     KeyboardManagerTelemetryHelper.TryWriteEvent(
-                        new KeyboardManagerErrorEvent(operationName, 0u, "SaveSettingsFailed"));
-                    return false;
-                }
-
-                if (!commitMetadata())
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    KeyboardManagerTelemetryHelper.TryWriteEvent(
-                        new KeyboardManagerErrorEvent(operationName, 0u, "CommitMetadataFailed"));
+                        new KeyboardManagerErrorEvent(operationName, 0u, commitResult.ToString()));
                     return false;
                 }
 
@@ -1272,11 +1146,6 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Error applying mapping transaction: " + ex.Message);
-                if (candidateSaveAttempted && originalService is not null)
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                }
-
                 KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent(operationName, ex));
                 return false;
             }
@@ -1397,7 +1266,7 @@ namespace KeyboardManagerEditorUI.Pages
                     // Round-trip the dual-key condition so the list badge and edit dialog reflect Alone.
                     Condition = mapping.Condition,
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Concat(isDisabled ? Enumerable.Empty<string>() : remappedKeyNames).Append(mapping.TargetApp ?? string.Empty)),
+                    SearchableText = MappingSearch.Project(mapping, originalKeyNames, remappedKeyNames),
                 };
 
                 if (isDisabled)
@@ -1442,7 +1311,7 @@ namespace KeyboardManagerEditorUI.Pages
                     Id = shortcutSettings.Id,
                     IsActive = shortcutSettings.IsActive,
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Append(mapping.TargetText).Append(mapping.TargetApp ?? string.Empty)),
+                    SearchableText = MappingSearch.Project(mapping, originalKeyNames),
                 });
             }
         }
@@ -1483,7 +1352,7 @@ namespace KeyboardManagerEditorUI.Pages
                     IfRunningAction = mapping.IfRunningAction.ToString(),
                     Visibility = mapping.Visibility.ToString(),
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Append(mapping.ProgramPath).Append(mapping.ProgramArgs).Append(mapping.TargetApp ?? string.Empty)),
+                    SearchableText = MappingSearch.Project(mapping, originalKeyNames),
                 });
             }
         }
@@ -1519,7 +1388,7 @@ namespace KeyboardManagerEditorUI.Pages
                     IsAllApps = string.IsNullOrEmpty(mapping.TargetApp),
                     AppName = mapping.TargetApp ?? string.Empty,
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Append(mapping.UriToOpen).Append(mapping.TargetApp ?? string.Empty)),
+                    SearchableText = MappingSearch.Project(mapping, originalKeyNames),
                 });
             }
         }
@@ -1550,28 +1419,6 @@ namespace KeyboardManagerEditorUI.Pages
             }
 
             return codes;
-        }
-
-        // Combine a row's human-readable parts into a single lowercased string for text search.
-        private static string BuildSearchableText(IEnumerable<string> parts)
-        {
-            var sb = new StringBuilder();
-            foreach (var part in parts)
-            {
-                if (string.IsNullOrEmpty(part))
-                {
-                    continue;
-                }
-
-                if (sb.Length > 0)
-                {
-                    sb.Append(' ');
-                }
-
-                sb.Append(part);
-            }
-
-            return sb.ToString().ToLowerInvariant();
         }
 
         #endregion
@@ -1620,58 +1467,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         // Returns true when a row passes the active filters. Filter categories combine with AND;
         // the modifier toggles combine with OR (selecting Win + Ctrl shows the Win OR Ctrl layers).
-        private bool RowMatches(IToggleableShortcut row)
-        {
-            if (_filterWin || _filterCtrl || _filterAlt || _filterShift)
-            {
-                bool modifierMatch =
-                    (_filterWin && ContainsAny(row.TriggerKeyCodes, _winVkCodes)) ||
-                    (_filterCtrl && ContainsAny(row.TriggerKeyCodes, _ctrlVkCodes)) ||
-                    (_filterAlt && ContainsAny(row.TriggerKeyCodes, _altVkCodes)) ||
-                    (_filterShift && ContainsAny(row.TriggerKeyCodes, _shiftVkCodes));
-
-                if (!modifierMatch)
-                {
-                    return false;
-                }
-            }
-
-            if (_appFilter == GlobalOnlyToken)
-            {
-                if (!row.IsAllApps)
-                {
-                    return false;
-                }
-            }
-            else if (_appFilter != null)
-            {
-                if (row.IsAllApps || !string.Equals(row.AppName, _appFilter, StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(_normalizedSearchText) &&
-                row.SearchableText.IndexOf(_normalizedSearchText, StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                return false;
-            }
-
-            return true;
-        }
-
-        private static bool ContainsAny(IReadOnlyList<int> codes, int[] vkSet)
-        {
-            for (int i = 0; i < codes.Count; i++)
-            {
-                if (Array.IndexOf(vkSet, codes[i]) >= 0)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        private bool RowMatches(IToggleableShortcut row) =>
+            new MappingQuery(_normalizedSearchText, _filterWin, _filterCtrl, _filterAlt, _filterShift, _appFilter).Matches(row);
 
         // Recomputes the app-filter combo's items from the backing lists, preserving the current selection.
         private void RefreshAppFilterOptions()
@@ -1829,7 +1626,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteSelectedBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsServiceRunning || _mappingService == null || SelectedCount == 0)
+            if (!EditorCommandState.CanMutate(_disposed, IsServiceRunning, _mappingService is not null) || SelectedCount == 0)
             {
                 return;
             }
@@ -1844,49 +1641,31 @@ namespace KeyboardManagerEditorUI.Pages
                 BulkDeleteConfirmationDialog,
                 nameof(BulkDeleteConfirmationDialog),
                 PrepareBulkDeleteDialog);
-            if (result != ContentDialogResult.Primary)
-            {
-                return;
-            }
-
-            RefreshServiceStatus();
-            if (_disposed || !IsServiceRunning || _mappingService == null)
-            {
-                return;
-            }
-
             try
             {
-                // Snapshot the selection first; deletion mutates the collections and settings underneath.
-                var remappings = RemappingsListView.SelectedItems.OfType<Remapping>().ToList();
-                var disabled = DisabledListView.SelectedItems.OfType<Remapping>().ToList();
-                var texts = TextListView.SelectedItems.OfType<TextMapping>().ToList();
-                var programs = ProgramsListView.SelectedItems.OfType<ProgramShortcut>().ToList();
-                var urls = UrlsListView.SelectedItems.OfType<URLShortcut>().ToList();
-
-                foreach (var item in remappings)
+                bool executed = MappingSelection.DeleteConfirmed(
+                    result == ContentDialogResult.Primary,
+                    canDelete: () =>
+                    {
+                        RefreshServiceStatus();
+                        return EditorCommandState.CanMutate(_disposed, IsServiceRunning, _mappingService is not null);
+                    },
+                    captureSelectedIds: () => MappingSelection.PlanDelete(
+                        RemappingsListView.SelectedItems.OfType<Remapping>(),
+                        DisabledListView.SelectedItems.OfType<Remapping>(),
+                        TextListView.SelectedItems.OfType<TextMapping>(),
+                        ProgramsListView.SelectedItems.OfType<ProgramShortcut>(),
+                        UrlsListView.SelectedItems.OfType<URLShortcut>()),
+                    delete: id =>
+                    {
+                        if (!DeleteMappingTransaction(id))
+                        {
+                            Logger.LogWarning($"Failed to delete mapping: {id}");
+                        }
+                    });
+                if (!executed)
                 {
-                    HandleRemappingDelete(item);
-                }
-
-                foreach (var item in disabled)
-                {
-                    HandleRemappingDelete(item);
-                }
-
-                foreach (var item in texts)
-                {
-                    HandleShortcutDelete(item);
-                }
-
-                foreach (var item in programs)
-                {
-                    HandleShortcutDelete(item);
-                }
-
-                foreach (var item in urls)
-                {
-                    HandleShortcutDelete(item);
+                    return;
                 }
             }
             catch (Exception ex)

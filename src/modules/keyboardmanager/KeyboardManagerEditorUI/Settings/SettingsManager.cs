@@ -8,7 +8,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Threading;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Telemetry;
 
@@ -18,15 +17,11 @@ namespace KeyboardManagerEditorUI.Settings
     {
         internal const string DisableInitializationSwitch = "PowerToys.KeyboardManagerEditorUI.DisableSettingsInitialization";
 
-        private static readonly string _settingsDirectory = Path.Combine(
+        private static readonly EditorSettingsStore _settingsStore = new(new EditorSettingsPaths(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Microsoft",
             "PowerToys",
-            "Keyboard Manager");
-
-        private static readonly string _settingsFilePath = Path.Combine(_settingsDirectory, "editorSettings.json");
-
-        private static readonly string _transactionLockFilePath = Path.Combine(_settingsDirectory, "editorTransaction.lock");
+            "Keyboard Manager")));
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
@@ -77,7 +72,7 @@ namespace KeyboardManagerEditorUI.Settings
         {
             try
             {
-                if (!File.Exists(_settingsFilePath))
+                if (!File.Exists(_settingsStore.Paths.SettingsFilePath))
                 {
                     if (_mappingService is not null)
                     {
@@ -89,10 +84,7 @@ namespace KeyboardManagerEditorUI.Settings
                     return new EditorSettings();
                 }
 
-                string json = File.ReadAllText(_settingsFilePath);
-                EditorSettings settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
-                NormalizeSettings(settings);
-                return settings;
+                return _settingsStore.TryReload(out EditorSettings settings) ? settings : new EditorSettings();
             }
             catch (Exception)
             {
@@ -100,84 +92,24 @@ namespace KeyboardManagerEditorUI.Settings
             }
         }
 
-        public static bool WriteSettings(EditorSettings editorSettings)
-        {
-            string? temporaryPath = null;
-            try
-            {
-                Directory.CreateDirectory(_settingsDirectory);
-                string json = JsonSerializer.Serialize(editorSettings, _jsonOptions);
-                temporaryPath = Path.Combine(_settingsDirectory, $"editorSettings.{Guid.NewGuid():N}.tmp");
-                File.WriteAllText(temporaryPath, json);
-                File.Move(temporaryPath, _settingsFilePath, overwrite: true);
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-            finally
-            {
-                try
-                {
-                    if (!string.IsNullOrEmpty(temporaryPath))
-                    {
-                        File.Delete(temporaryPath);
-                    }
-                }
-                catch (Exception)
-                {
-                }
-            }
-        }
+        public static bool WriteSettings(EditorSettings editorSettings) => _settingsStore.WriteSettings(editorSettings);
 
         internal static FileStream? TryAcquireMappingTransactionLock(int timeoutMS = 10_000)
-        {
-            Directory.CreateDirectory(_settingsDirectory);
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMS);
-            do
-            {
-                try
-                {
-                    return new FileStream(
-                        _transactionLockFilePath,
-                        FileMode.OpenOrCreate,
-                        FileAccess.ReadWrite,
-                        FileShare.None);
-                }
-                catch (IOException exception) when (IsFileLockContention(exception))
-                {
-                    Thread.Sleep(50);
-                }
-            }
-            while (DateTime.UtcNow < deadline);
-
-            return null;
-        }
+            => _settingsStore.TryAcquireMappingTransactionLock(timeoutMS);
 
         internal static bool TryReloadSettings()
         {
-            try
+            if (_settingsStore.TryReload(out EditorSettings settings))
             {
-                if (!File.Exists(_settingsFilePath))
-                {
-                    return false;
-                }
-
-                string json = File.ReadAllText(_settingsFilePath);
-                EditorSettings settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
-                NormalizeSettings(settings);
                 EditorSettings = settings;
                 return true;
             }
-            catch (Exception)
-            {
-                return false;
-            }
+
+            return false;
         }
 
         internal static bool HasSettingsChangedOnDisk() =>
-            !File.Exists(_settingsFilePath) || DiffersFromLoadedSettings(File.ReadAllText(_settingsFilePath));
+            _settingsStore.HasSettingsChangedOnDisk(EditorSettings);
 
         internal static bool DiffersFromLoadedSettings(string json)
         {
@@ -186,12 +118,6 @@ namespace KeyboardManagerEditorUI.Settings
 
             // Normalize both sides: the editor's own edits can leave index order that normalization rewrites.
             return JsonSerializer.Serialize(settings, _jsonOptions) != JsonSerializer.Serialize(CloneSettings(), _jsonOptions);
-        }
-
-        private static bool IsFileLockContention(IOException exception)
-        {
-            int errorCode = exception.HResult & 0xFFFF;
-            return errorCode is 32 or 33;
         }
 
         private static EditorSettings CreateSettingsFromKeyboardManagerService(KeyboardMappingService service)

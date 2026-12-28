@@ -10,6 +10,12 @@ namespace Microsoft.PowerToys.KeyboardManager.UITests;
 
 public abstract class KeyboardManagerTestBase : UITestBase
 {
+    internal static bool IsHostRun => Environment.GetEnvironmentVariable("KEYBOARD_MANAGER_HOST_RUN") == "1";
+
+    private static readonly Dictionary<int, DateTime> OwnedEditors = new();
+
+    protected override bool PerformDesktopHygiene => !IsHostRun;
+
     private static readonly string[] EnabledModules = { KeyboardManagerTestConstants.ModuleName };
     private static readonly Key[] KeysToRelease =
     {
@@ -49,7 +55,7 @@ public abstract class KeyboardManagerTestBase : UITestBase
     };
 
     protected KeyboardManagerTestBase()
-        : base(PowerToysModule.PowerToysSettings, enableModules: EnabledModules)
+        : base(PowerToysModule.PowerToysSettings, enableModules: IsHostRun ? null : EnabledModules)
     {
     }
 
@@ -63,6 +69,18 @@ public abstract class KeyboardManagerTestBase : UITestBase
             "PowerToys.Settings",
             PowerToysModule.PowerToysSettings,
             timeoutMS: 15_000);
+
+        // A borrowed Settings window may retain the classic editor preference in its current page.
+        // Leave that page so navigating back constructs a ViewModel from the prepared baseline.
+        Step("Opening General settings before reloading Keyboard Manager");
+        settings.Find<NavigationViewItem>(By.AccessibilityId("GeneralNavItem"), timeoutMS: 10_000)
+            .Click(msPostAction: 500);
+        Assert.IsTrue(
+            settings.WaitFor(
+                () => FindExact<ToggleSwitch>(settings, KeyboardManagerTestConstants.ModuleName, timeoutMS: 500) is null,
+                timeoutMS: 15_000,
+                pollIntervalMS: 250),
+            "Settings did not leave the existing Keyboard Manager page.");
 
         if (!settings.Has(By.AccessibilityId("KeyboardManagerNavItem"), timeoutMS: 500))
         {
@@ -83,6 +101,12 @@ public abstract class KeyboardManagerTestBase : UITestBase
             "Keyboard Manager settings did not expose the unified editor launch button.");
 
         var enabledToggle = settings.Find<ToggleSwitch>(By.Name(KeyboardManagerTestConstants.ModuleName), timeoutMS: 10_000);
+        if (IsHostRun && !enabledToggle.IsOn)
+        {
+            enabledToggle.Toggle(true);
+            Assert.IsTrue(settings.WaitFor(() => settings.Find<ToggleSwitch>(By.Name(KeyboardManagerTestConstants.ModuleName)).IsOn, timeoutMS: 10_000));
+        }
+
         Assert.IsTrue(enabledToggle.IsOn, "Keyboard Manager did not start from the deterministic enabled baseline.");
         return settings;
     }
@@ -90,6 +114,24 @@ public abstract class KeyboardManagerTestBase : UITestBase
     protected Session OpenEditor()
     {
         Assert.IsTrue(CloseEditor(), "A stale Keyboard Manager editor process remained before launch.");
+        Session? stagedEditor = null;
+        if (IsHostRun)
+        {
+            var executable = Environment.GetEnvironmentVariable("KEYBOARD_MANAGER_HOST_EDITOR");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(executable), "Host mode requires the coherent candidate editor payload.");
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = executable,
+                WorkingDirectory = Path.GetDirectoryName(executable),
+                UseShellExecute = true,
+            });
+            Assert.IsNotNull(process);
+            OwnedEditors[process.Id] = process.StartTime.ToUniversalTime();
+            stagedEditor = WindowsFinder.WaitForWindowByApp(process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate => candidate.Width > 0 && candidate.Height > 0, timeoutMS: 20_000);
+            Assert.IsNotNull(stagedEditor, "The coherent candidate editor did not start.");
+            WindowHelper.MinimizeWindow(new IntPtr(stagedEditor.WindowHandle));
+        }
+
         var settings = NavigateToKeyboardManagerSettings();
 
         Step("Launching the unified Keyboard Manager editor");
@@ -104,15 +146,44 @@ public abstract class KeyboardManagerTestBase : UITestBase
             window => window.Width > 0 && window.Height > 0,
             timeoutMS: 20_000);
         Assert.IsNotNull(editor, "The unified Keyboard Manager editor window did not open.");
+        if (stagedEditor is not null)
+        {
+            Assert.AreEqual(stagedEditor.ProcessId, editor!.ProcessId, "Settings activation selected a different editor instance.");
+            AssertStableForeground(
+                new IntPtr(editor.WindowHandle),
+                timeoutMS: 10_000,
+                "The real Settings launch did not activate the minimized candidate instance.");
+        }
+
+        using (var process = Process.GetProcessById(editor!.ProcessId))
+        {
+            OwnedEditors[process.Id] = process.StartTime.ToUniversalTime();
+        }
+
         Assert.IsTrue(
             editor!.WaitForElement(By.AccessibilityId("NewRemappingBtn"), timeoutMS: 15_000),
             "The Keyboard Manager editor did not expose its Add new remapping button.");
 
+        WindowHelper.MaximizeWindow(new IntPtr(editor.WindowHandle));
         editor.EnsureForeground();
         Assert.IsTrue(
             WindowControl.WaitForForeground(new IntPtr(editor.WindowHandle), timeoutMS: 10_000, requiredConsecutiveMatches: 2),
             $"The Keyboard Manager editor did not own foreground input. Current foreground: {WindowControl.GetForegroundWindowInfo()}.");
         return editor;
+    }
+
+    protected static void AssertStableForeground(IntPtr hwnd, int timeoutMS, string failureMessage)
+    {
+        // Observe the product's activation without repairing a foreground mismatch.
+        var result = WaitHelper.WaitForStable(
+            observe: WindowControl.GetForegroundWindowInfo,
+            isMatch: foreground => foreground.Hwnd == hwnd,
+            timeoutMS: timeoutMS,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 100);
+        Assert.IsTrue(
+            result.Succeeded,
+            $"{failureMessage} Expected HWND: {hwnd}. Last foreground: {result.LastObservation}. Consecutive matches: {result.ConsecutiveMatches}/2.");
     }
 
     protected static T? FindExact<T>(Session session, string name, int timeoutMS = 2_000)
@@ -122,6 +193,42 @@ public abstract class KeyboardManagerTestBase : UITestBase
 
     internal static bool CloseEditor()
     {
+        if (IsHostRun)
+        {
+            foreach (var (pid, started) in OwnedEditors.ToArray())
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(pid);
+                    if (process.StartTime.ToUniversalTime() != started)
+                    {
+                        return false;
+                    }
+
+                    if (process.MainWindowHandle != IntPtr.Zero)
+                    {
+                        WindowControl.TryCloseWindow(process.MainWindowHandle.ToInt64(), timeoutMS: 5_000);
+                    }
+
+                    if (!process.WaitForExit(5_000))
+                    {
+                        process.Kill(entireProcessTree: false);
+                        if (!process.WaitForExit(5_000))
+                        {
+                            return false;
+                        }
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+
+                OwnedEditors.Remove(pid);
+            }
+
+            return true;
+        }
+
         WindowControl.TryCloseByApp(KeyboardManagerTestConstants.EditorProcessName, timeoutMS: 5_000);
         WindowControl.TryKillProcessTreeByNameAndWait(KeyboardManagerTestConstants.EditorProcessName, timeoutMS: 5_000);
 
