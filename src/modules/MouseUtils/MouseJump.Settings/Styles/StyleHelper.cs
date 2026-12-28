@@ -7,7 +7,7 @@ using System.Drawing;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Styles;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Settings.Styles;
 
 public static class StyleHelper
 {

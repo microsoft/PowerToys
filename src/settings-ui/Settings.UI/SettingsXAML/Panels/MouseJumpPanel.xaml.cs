@@ -10,8 +10,9 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using MouseJump.Common.Helpers;
 using MouseJump.Models.Settings;
+using MouseJump.Settings.Helpers;
+using MouseJump.Settings.Styles;
 
 namespace Microsoft.PowerToys.Settings.UI.Panels
 {

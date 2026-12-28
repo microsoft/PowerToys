@@ -5,7 +5,7 @@
 using System.Drawing;
 using System.Globalization;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Settings.Helpers;
 
 public static class ColorHelper
 {
