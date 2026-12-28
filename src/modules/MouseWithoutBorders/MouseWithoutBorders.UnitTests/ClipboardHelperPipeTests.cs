@@ -14,7 +14,7 @@ namespace MouseWithoutBorders.UnitTests;
 [DoNotParallelize]
 public sealed class ClipboardHelperPipeTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MatchedAppAndHelperExchangeSyntheticData(bool startClientBeforeServer)
@@ -27,7 +27,7 @@ public sealed class ClipboardHelperPipeTests
         StringAssert.Contains(result.ClientOutput, "synthetic-handoff");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("OtherHelper.exe", null, null, "wrong-image")]
     [DataRow("PowerToys.MouseWithoutBordersHelper.exe", "S-1-5-18", null, "wrong-user")]
     [DataRow("PowerToys.MouseWithoutBordersHelper.exe", null, "-1", "wrong-session")]

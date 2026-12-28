@@ -7,8 +7,8 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:winuiex="using:WinUIEx"
     Title="Snapshot Creator"
-    Width="386"
-    Height="220"
+    Width="420"
+    Height="144"
     IsAlwaysOnTop="True"
     IsMaximizable="False"
     IsMinimizable="False"
@@ -17,7 +17,7 @@
     <winuiex:WindowEx.SystemBackdrop>
         <MicaBackdrop />
     </winuiex:WindowEx.SystemBackdrop>
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -28,9 +28,10 @@
             </TitleBar.IconSource>
         </TitleBar>
         <Grid
+            x:Name="ContentGrid"
             Grid.Row="1"
-            Margin="16,8,16,16"
-            RowSpacing="12">
+            Margin="16,12,16,16"
+            RowSpacing="16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />

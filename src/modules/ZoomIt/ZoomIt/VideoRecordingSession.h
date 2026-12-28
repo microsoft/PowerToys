@@ -44,13 +44,6 @@ public:
     // Return the crop rect (recording region in capture-item coordinates).
     RECT GetCropRect() const { return m_rcCrop; }
 
-    // Trim and save functionality
-    static std::wstring ShowSaveDialogWithTrim(
-        HWND hWnd,
-        const std::wstring& suggestedFileName,
-        const std::wstring& originalVideoPath,
-        std::wstring& trimmedVideoPath);
-
     // Transition type for connecting appended clips
     enum class AppendTransition
     {
@@ -59,7 +52,7 @@ public:
         FadeToWhite,    // Insert solid white frame
     };
 
-    struct TrimDialogData
+    struct TrimDialogData : std::enable_shared_from_this<TrimDialogData>
     {
         struct GifFrame
         {
@@ -82,8 +75,7 @@ public:
         winrt::Windows::Foundation::TimeSpan videoDuration{ 0 };
         winrt::Windows::Foundation::TimeSpan trimStart{ 0 };
         winrt::Windows::Foundation::TimeSpan trimEnd{ 0 };
-        winrt::Windows::Foundation::TimeSpan originalTrimStart{ 0 };  // Initial value to detect if trim needed
-        winrt::Windows::Foundation::TimeSpan originalTrimEnd{ 0 };    // Initial value to detect if trim needed
+        winrt::Windows::Foundation::TimeSpan originalTrimEnd{ 0 };
         winrt::Windows::Foundation::TimeSpan currentPosition{ 0 };
         // Playback loop anchor. This is set when the user explicitly positions the playhead
         // (e.g., dragging or using the jog buttons). Pausing/resuming should not change it.
@@ -103,6 +95,7 @@ public:
         winrt::Windows::Storage::StorageFile playbackFile{ nullptr };
         HBITMAP hPreviewBitmap{ nullptr };
         HWND hDialog{ nullptr };
+        std::atomic<bool> previewClosed{ false };
         std::atomic<bool> loadingPreview{ false };
         std::atomic<int64_t> latestPreviewRequest{ 0 };
         std::atomic<int64_t> lastRenderedPreview{ -1 };
@@ -141,6 +134,7 @@ public:
         bool isGif{ false };
         bool previewBitmapOwned{ true };
         std::vector<GifFrame> gifFrames;
+        std::vector<std::wstring> appendedGifs;
         bool gifFramesLoaded{ false };
         size_t gifLastFrameIndex{ 0 };
         std::chrono::steady_clock::time_point gifFrameStartTime{}; // When the current GIF frame started displaying
@@ -181,10 +175,7 @@ public:
         int lastPlayheadX{ -1 }; // Track last playhead pixel position for efficient invalidation
         MMRESULT mmTimerId{ 0 }; // Multimedia timer for smooth MP4 playback
         bool standaloneMode{ false }; // When true, OK becomes "Save As" and handles file saving directly
-        // Non-standalone (post-recording) mode: on OK the editor renders its edited
-        // composition (honoring interior deletes/appends and outer trim) to this temp
-        // file, which the outer save flow then moves to the user's chosen destination.
-        std::wstring renderedOutputPath;
+        bool standaloneSaveActive{ false };
 
         // Helper to convert time to pixel position
         int TimeToPixel(winrt::Windows::Foundation::TimeSpan time, int timelineWidth) const
@@ -211,37 +202,40 @@ public:
         }
     };
 
+    struct TrimEdits : TrimDialogData::EditorUndoSnapshot
+    {
+        std::vector<std::wstring> appendedGifs;
+        std::vector<TrimDialogData::EditorUndoSnapshot> undoStack;
+
+        bool NeedsRender() const
+        {
+            return trimStart.count() > 0 || trimEnd < videoDuration ||
+                   hasDeletes || !clipBoundaries.empty();
+        }
+    };
+
+    static std::wstring ShowSaveDialogWithTrim(
+        HWND hWnd,
+        const std::wstring& suggestedFileName,
+        const std::wstring& originalVideoPath,
+        TrimEdits& edits,
+        RECT& saveDialogBounds);
+    static bool SaveTrimmedVideo(HWND owner, const std::wstring& sourcePath,
+                                 const TrimEdits& edits, const std::wstring& destination,
+                                 const RECT& saveDialogBounds);
     static INT_PTR ShowTrimDialog(
         HWND hParent,
         const std::wstring& videoPath,
-        winrt::Windows::Foundation::TimeSpan& trimStart,
-        winrt::Windows::Foundation::TimeSpan& trimEnd,
-        bool standaloneMode = false,
-        std::wstring* pRenderedPath = nullptr);
+        TrimEdits& edits,
+        bool standaloneMode = false);
 
 private:
     static INT_PTR CALLBACK TrimDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam);
-
-    static winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrimVideoAsync(
-        const std::wstring& sourceVideoPath,
-        winrt::Windows::Foundation::TimeSpan trimTimeStart,
-        winrt::Windows::Foundation::TimeSpan trimTimeEnd);
-    static winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> RenderCompositionAsync(
-        winrt::Windows::Media::Editing::MediaComposition composition,
-        winrt::Windows::Foundation::TimeSpan trimTimeStart,
-        winrt::Windows::Foundation::TimeSpan trimTimeEnd,
-        const std::wstring& sourceVideoPath);
-    static winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> TrimGifAsync(
-        const std::wstring& sourceGifPath,
-        winrt::Windows::Foundation::TimeSpan trimTimeStart,
-        winrt::Windows::Foundation::TimeSpan trimTimeEnd);
     static INT_PTR ShowTrimDialogInternal(
         HWND hParent,
         const std::wstring& videoPath,
-        winrt::Windows::Foundation::TimeSpan& trimStart,
-        winrt::Windows::Foundation::TimeSpan& trimEnd,
-        bool standaloneMode = false,
-        std::wstring* pRenderedPath = nullptr);
+        TrimEdits& edits,
+        bool standaloneMode);
 
 private:
     VideoRecordingSession(

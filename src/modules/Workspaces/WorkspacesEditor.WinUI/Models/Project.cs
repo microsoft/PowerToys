@@ -110,7 +110,7 @@ namespace WorkspacesEditor.Models
 
         public bool CanBeSaved => !string.IsNullOrEmpty(Name) &&
             Applications?.Exists(app => app.IsIncluded) == true &&
-            Applications.TrueForAll(app => !app.IsIncluded || (app.Position.Width > 0 && app.Position.Height > 0)) &&
+            Applications.TrueForAll(app => !app.IsIncluded || !app.EditPositionEnabled || (app.Position.Width > 0 && app.Position.Height > 0)) &&
             !HasUnresolvedMonitors;
 
         public bool HasUnresolvedMonitors
@@ -132,10 +132,6 @@ namespace WorkspacesEditor.Models
 
         [ObservableProperty]
         public partial bool IsRevertEnabled { get; set; }
-
-        [ObservableProperty]
-        [JsonIgnore]
-        public partial bool IsPopupVisible { get; set; }
 
         public List<Application> Applications { get; set; }
 
@@ -347,7 +343,21 @@ namespace WorkspacesEditor.Models
         {
             try
             {
-                if (Applications == null || Applications.Count == 0 || Monitors == null || Monitors.Count == 0 || HasUnresolvedMonitors)
+                PreviewIcons = Utils.DrawHelper.DrawPreviewIcons(this);
+            }
+            catch (System.Exception ex)
+            {
+                ManagedCommon.Logger.LogError("Preview icons render failed", ex);
+            }
+
+            RefreshPreviewImage();
+        }
+
+        internal void RefreshPreviewImage()
+        {
+            try
+            {
+                if (Monitors == null || Monitors.Count == 0 || HasUnresolvedMonitors)
                 {
                     PreviewImage = null;
                     PreviewImageWidth = 0;
@@ -361,16 +371,16 @@ namespace WorkspacesEditor.Models
                 double bottom = Monitors.Max(m => m.MonitorDpiAwareBounds.Y + m.MonitorDpiAwareBounds.Height);
                 if (right <= left || bottom <= top)
                 {
+                    PreviewImage = null;
+                    PreviewImageWidth = 0;
                     return;
                 }
 
                 var bounds = new System.Drawing.Rectangle((int)left, (int)top, (int)(right - left), (int)(bottom - top));
-
                 bool isDarkTheme = Helpers.ThemeHelper.IsDarkTheme();
 
                 PreviewImage = Utils.DrawHelper.DrawPreview(this, bounds, isDarkTheme);
-                PreviewImageWidth = bounds.Width * 0.1;
-                PreviewIcons = Utils.DrawHelper.DrawPreviewIcons(this);
+                PreviewImageWidth = PreviewImage == null ? 0 : bounds.Width * 0.1;
             }
             catch (System.Exception ex)
             {

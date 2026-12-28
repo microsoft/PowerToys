@@ -123,7 +123,7 @@ public class ColorPickerEndToEndTests : UITestBase
         }
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreColorPickerState()
     {
         if (!snapshotsCaptured)

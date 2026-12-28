@@ -226,6 +226,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _isEnabled = value;
             OnPropertyChanged(nameof(IsEnabled));
             OnPropertyChanged(nameof(CanUseProfiles));
+            OnPropertyChanged(nameof(CanAddProfile));
             OnPropertyChanged(nameof(CanDragProfiles));
 
             GeneralSettingsConfig.Enabled.PowerDisplay = value;
@@ -387,7 +388,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             get => _settings.Properties.ActivationShortcut;
             set
             {
-                if (SetSettingsProperty(_settings.Properties.ActivationShortcut, value, v => _settings.Properties.ActivationShortcut = v))
+                // Pass value into SetSettingsProperty before coalescing so resetting with null
+                // still raises PropertyChanged even when already at the default; ShortcutControl depends on this.
+                if (SetSettingsProperty(
+                    _settings.Properties.ActivationShortcut,
+                    value,
+                    v => _settings.Properties.ActivationShortcut = v ?? _settings.Properties.DefaultActivationShortcut))
                 {
                     // Signal PowerDisplay.exe to re-register the hotkey
                     _signalNamedEvent(Constants.HotkeyUpdatedPowerDisplayEvent());
@@ -499,6 +505,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _hasMonitors = value;
                     OnPropertyChanged();
+                    OnPropertyChanged(nameof(CanAddProfile));
                 }
             }
         }
@@ -843,11 +850,14 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 _isProfilesLoading = value;
                 OnPropertyChanged(nameof(IsProfilesLoading));
                 OnPropertyChanged(nameof(CanUseProfiles));
+                OnPropertyChanged(nameof(CanAddProfile));
                 OnPropertyChanged(nameof(CanDragProfiles));
             }
         }
 
         public bool CanUseProfiles => IsEnabled && !IsProfilesLoading;
+
+        public bool CanAddProfile => CanUseProfiles && HasMonitors;
 
         // Like Mouse Without Borders, do not enter WinUI's native drag/drop path while elevated.
         // https://github.com/microsoft/microsoft-ui-xaml/issues/7690
@@ -873,6 +883,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             InitializeEnabledValue();
             OnPropertyChanged(nameof(IsEnabled));
             OnPropertyChanged(nameof(CanUseProfiles));
+            OnPropertyChanged(nameof(CanAddProfile));
             OnPropertyChanged(nameof(CanDragProfiles));
             OnPropertyChanged(nameof(IsProfileDragDisabledByElevation));
         }

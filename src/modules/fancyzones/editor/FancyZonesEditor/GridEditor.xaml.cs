@@ -371,10 +371,18 @@ namespace FancyZonesEditor
         private double _dragX;
         private double _dragY;
 
+        // Set only for pointer drags; keyboard moves call Resizer_DragDelta directly.
+        private bool _resizerPointerDrag;
+
+        // Sign (-1/1) of the axis direction that last hit a limit; 0 when not blocked.
+        private int _resizerBlockedDirection;
+
         private void Resizer_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
         {
             _dragX = 0;
             _dragY = 0;
+            _resizerPointerDrag = true;
+            _resizerBlockedDirection = 0;
         }
 
         private void Resizer_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
@@ -448,17 +456,34 @@ namespace FancyZonesEditor
                         PlaceResizer(resizerThumb);
                     }
                 }
+
+                // Rearm only after accepted movement away from the blocked limit.
+                int direction = Math.Sign(resizer.Orientation == Orientation.Vertical ? e.HorizontalChange : e.VerticalChange);
+                if (direction != 0 && direction != _resizerBlockedDirection)
+                {
+                    _resizerBlockedDirection = 0;
+                }
             }
             else
             {
                 // Undo changes
                 _dragX -= e.HorizontalChange;
                 _dragY -= e.VerticalChange;
+
+                int direction = Math.Sign(resizer.Orientation == Orientation.Vertical ? e.HorizontalChange : e.VerticalChange);
+                if (_resizerPointerDrag && resizerIndex != -1 && direction != 0 && direction != _resizerBlockedDirection)
+                {
+                    _resizerBlockedDirection = direction;
+                    HapticFeedback.TryPlay(HapticWaveform.Collide);
+                }
             }
         }
 
         private void Resizer_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
         {
+            _resizerPointerDrag = false;
+            _resizerBlockedDirection = 0;
+
             GridResizer resizer = (GridResizer)sender;
             int resizerIndex = AdornerLayer.Children.IndexOf(resizer);
             if (resizerIndex == -1)

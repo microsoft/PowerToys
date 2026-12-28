@@ -61,7 +61,7 @@ public class ApplyLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(FirstMonitorNumber, firstMonitorLayout.Device.MonitorNumber);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.ApplyLayoutsOnEachMonitor")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.ApplyLayoutsOnEachMonitor")]
     [TestCategory("FancyZones Editor #10")]
     public void ApplyLayoutsOnEachMonitor()
     {
@@ -102,7 +102,7 @@ public class ApplyLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(CustomLayoutUuid, secondMonitorLayout.AppliedLayout.Uuid);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.ApplyTemplateWithDifferentParametersOnEachMonitor")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.ApplyTemplateWithDifferentParametersOnEachMonitor")]
     [TestCategory("FancyZones Editor #10")]
     public void ApplyTemplateWithDifferentParametersOnEachMonitor()
     {

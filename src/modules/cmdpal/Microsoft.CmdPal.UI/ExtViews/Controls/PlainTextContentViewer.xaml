@@ -19,7 +19,7 @@
                 IsTextSelectionEnabled="True"
                 PointerWheelChanged="ContentTextBlock_PointerWheelChanged">
                 <TextBlock.ContextFlyout>
-                    <MenuFlyout>
+                    <MenuFlyout ShouldConstrainToRootBounds="False">
                         <MenuFlyoutItem
                             x:Name="CopySelectionItem"
                             x:Uid="PlainTextContentViewer_Copy"

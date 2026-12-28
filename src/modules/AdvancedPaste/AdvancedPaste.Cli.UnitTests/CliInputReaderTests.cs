@@ -93,7 +93,7 @@ public class CliInputReaderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ValidReplacementCharacter_IsTextWithOrWithoutUtf8Bom(bool bom)
@@ -113,7 +113,7 @@ public class CliInputReaderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0, false)]
     [DataRow(0, true)]
     [DataRow(10000, false)]
@@ -178,7 +178,7 @@ public class CliInputReaderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(".csv", "name,age\r\nAda,37", false)]
     [DataRow(".html", "<p>Hello <strong>world</strong></p>", true)]
     public async Task ClipboardFile_UsesSameTextAndHtmlClassification(string extension, string text, bool html)
@@ -204,7 +204,7 @@ public class CliInputReaderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ClipboardBinaryOrMalformedFile_PreservesOriginalFile(bool malformed)
@@ -229,7 +229,7 @@ public class CliInputReaderTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Text")]
     [DataRow("HTML Format")]
     [DataRow("Bitmap")]

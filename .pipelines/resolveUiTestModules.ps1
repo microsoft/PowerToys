@@ -26,9 +26,13 @@ $touchedModules = @(
         Sort-Object -Unique
 )
 
-$fixtureModules = @(
+$relatedModules = @(
     $ChangedFile | ForEach-Object {
-        if (($_ -replace '\\', '/') -match '^\.pipelines/(?:powerdisplay-idd-poc/|v2/templates/steps-build-umdf-display\.yml$)') {
+        # Monaco is bundled by FilePreviewCommon (Peek and File Explorer add-ons) and Registry Preview.
+        if (($_ -replace '\\', '/') -match '^src/(?:Monaco/|Monaco\.props$)') {
+            'peek', 'previewpane', 'registrypreview'
+        }
+        elseif (($_ -replace '\\', '/') -match '^\.pipelines/(?:powerdisplay-idd-poc/|v2/templates/steps-build-umdf-display\.yml$)') {
             'powerdisplay'
         }
         elseif (($_ -replace '\\', '/') -match '^\.pipelines/(?:umdf-hid-smoke/|v2/templates/steps-build-umdf-hid\.yml$)') {
@@ -39,7 +43,7 @@ $fixtureModules = @(
         }
     }
 )
-$touchedModules = @(@($touchedModules) + $fixtureModules | Sort-Object -Unique)
+$touchedModules = @(@($touchedModules) + $relatedModules | Sort-Object -Unique)
 
 $uiTestModules = foreach ($module in $touchedModules) {
     $moduleRoot = Join-Path $RepoRoot "src\modules\$module"

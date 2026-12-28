@@ -23,6 +23,13 @@ namespace FancyZonesEditor
 
         public int PixelToDataWithSnapping(double pixel, int low, int high)
         {
+            return PixelToDataWithSnapping(pixel, low, high, out _);
+        }
+
+        /// <param name="snapped">True when the result sits exactly on a key point.</param>
+        public int PixelToDataWithSnapping(double pixel, int low, int high, out bool snapped)
+        {
+            snapped = false;
             var keyPoints = _keyPoints.Where(x => low < x && x < high).ToList();
             var magnetZoneSizes = new List<int>();
 
@@ -57,6 +64,7 @@ namespace FancyZonesEditor
                 if (Math.Abs(data - keyPoints[snapId]) <= deadZoneWidth)
                 {
                     result = keyPoints[snapId];
+                    snapped = true;
                 }
                 else if (data < keyPoints[snapId])
                 {

@@ -13,6 +13,7 @@ using Common.UI;
 using FancyZoneEditor.Telemetry;
 using FancyZonesEditor.Utils;
 using ManagedCommon;
+using ManagedCommon.Threading;
 using Microsoft.PowerToys.Telemetry;
 
 namespace FancyZonesEditor
@@ -164,15 +165,16 @@ namespace FancyZonesEditor
 
         private void App_WaitExit()
         {
+            var dispatcher = Current.Dispatcher;
             NativeEventWaiter.WaitForEventLoop(
-            PowerToys.Interop.Constants.FZEExitEvent(),
-            () =>
-            {
-                Logger.LogInfo("Exit event triggered");
-                Application.Current.Shutdown();
-            },
-            Current.Dispatcher,
-            NativeThreadCTS.Token);
+                PowerToys.Interop.Constants.FZEExitEvent(),
+                () =>
+                {
+                    Logger.LogInfo("Exit event triggered");
+                    Application.Current.Shutdown();
+                },
+                action => dispatcher.BeginInvoke(action),
+                NativeThreadCTS.Token);
         }
 
         public void App_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)

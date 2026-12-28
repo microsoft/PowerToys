@@ -5,10 +5,11 @@ namespace PowerToys
         namespace Interop
         {
             [default_interface] runtimeclass ProcessResult {
-                ProcessResult(String name, UInt32 pid, String user, String[] files);
+                ProcessResult(String name, UInt32 pid, String user, String userSid, String[] files);
                 String name{ get; };
                 UInt32 pid{ get; };
                 String user{ get; };
+                String userSid{ get; };
                 String[] files{ get; };
             };
         }

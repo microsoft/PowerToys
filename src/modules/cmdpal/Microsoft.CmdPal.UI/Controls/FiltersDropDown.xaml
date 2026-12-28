@@ -83,11 +83,13 @@
             </StackPanel>
         </DropDownButton.Content>
         <DropDownButton.Flyout>
+            <!--  Let the filter extend beyond the Dock window.  -->
             <Flyout
                 x:Name="FilterFlyout"
                 Closed="FilterFlyout_Closed"
                 Opened="FilterFlyout_Opened"
-                Placement="BottomEdgeAlignedRight">
+                Placement="BottomEdgeAlignedRight"
+                ShouldConstrainToRootBounds="False">
                 <Flyout.FlyoutPresenterStyle>
                     <Style BasedOn="{StaticResource DefaultFlyoutPresenterStyle}" TargetType="FlyoutPresenter">
                         <Setter Property="Padding" Value="0" />

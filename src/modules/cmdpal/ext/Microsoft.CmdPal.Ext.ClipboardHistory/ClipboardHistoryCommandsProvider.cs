@@ -32,6 +32,9 @@ public partial class ClipboardHistoryCommandsProvider : CommandProvider
         Id = "Windows.ClipboardHistory";
 
         Settings = _settingsManager.Settings;
+
+        // Earlier versions cached previews on disk; remove any that were left behind.
+        LegacyImageCache.RemoveInBackground();
     }
 
     public override IListItem[] TopLevelCommands()

@@ -11,7 +11,7 @@ namespace Microsoft.Plugin.Program.UnitTests.ProgramArgumentParser
     [TestClass]
     public class ProgramArgumentParserTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Microsoft Edge", "Microsoft Edge", null)]
         [DataRow("Microsoft Edge ---inprivate", "Microsoft Edge ---inprivate", null)]
         [DataRow("Microsoft Edge -- -inprivate", "Microsoft Edge", "-inprivate")]

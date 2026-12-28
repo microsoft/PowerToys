@@ -12,14 +12,13 @@ using Microsoft.UI.Dispatching;
 namespace ColorPicker.Helpers
 {
     /// <summary>
-    /// WinUI 3 replacement for <c>Common.UI.NativeEventWaiter</c>. Waits on a Windows
+    /// WinUI 3 <see cref="DispatcherQueue"/>-based event waiter. Waits on a Windows
     /// named <see cref="EventWaitHandle"/> on a background thread and marshals the
     /// callback onto the captured UI-thread <see cref="DispatcherQueue"/> via
     /// <see cref="DispatcherQueue.TryEnqueue(DispatcherQueueHandler)"/>.
     /// </summary>
     /// <remarks>
-    /// The Common.UI original uses <c>System.Windows.Threading.Dispatcher.BeginInvoke</c>,
-    /// which has no WinUI 3 equivalent. This copy keeps the original
+    /// This helper keeps the
     /// <see cref="WaitHandle.WaitAny(WaitHandle[])"/> shape so the worker wakes the instant
     /// <paramref name="cancel"/> is signalled (ColorPicker's ExitToken is cancelled on runner
     /// exit / shutdown), rather than polling.

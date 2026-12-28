@@ -187,6 +187,29 @@ private:
         }
     }
 
+    // Update Win11 sparse MSIX package registration based on whether top-level Win11 menu should be active
+    void UpdateWin11PackageRegistration(bool shouldBeRegistered)
+    {
+        if (!package::IsWin11OrGreater())
+        {
+            return;
+        }
+
+        if (shouldBeRegistered)
+        {
+            std::wstring path = get_module_folderpath(g_hInst);
+            std::wstring packageUri = path + L"\\PowerRenameContextMenuPackage.msix";
+            if (!package::IsPackageRegisteredWithPowerToysVersion(PowerRenameConstants::ModulePackageDisplayName))
+            {
+                package::RegisterSparsePackage(path, packageUri);
+            }
+        }
+        else
+        {
+            package::UnRegisterPackage(PowerRenameConstants::ModulePackageDisplayName);
+        }
+    }
+
 public:
     // Return the localized display name of the powertoy
     virtual PCWSTR get_name() override
@@ -212,15 +235,7 @@ public:
         Logger::info(L"PowerRename enabled");
         m_enabled = true;
 
-        if (package::IsWin11OrGreater())
-        {
-            std::wstring path = get_module_folderpath(g_hInst);
-            std::wstring packageUri = path + L"\\PowerRenameContextMenuPackage.msix";
-            if (!package::IsPackageRegisteredWithPowerToysVersion(PowerRenameConstants::ModulePackageDisplayName))
-            {
-                package::RegisterSparsePackage(path, packageUri);
-            }
-        }
+        UpdateWin11PackageRegistration(m_enabled && !CSettingsInstance().GetExtendedContextMenuOnly());
         UpdateRegistration(m_enabled);
     }
 
@@ -229,6 +244,7 @@ public:
     {
         m_enabled = false;
         Logger::info(L"PowerRename disabled");
+        UpdateWin11PackageRegistration(false);
         UpdateRegistration(m_enabled);
     }
 
@@ -298,13 +314,21 @@ public:
             PowerToysSettings::PowerToyValues values =
                 PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
 
+            const bool prevExtendedOnly = CSettingsInstance().GetExtendedContextMenuOnly();
+            const bool extendedOnly = values.get_bool_value(L"bool_show_extended_menu").value();
+
             CSettingsInstance().SetPersistState(values.get_bool_value(L"bool_persist_input").value());
             CSettingsInstance().SetMRUEnabled(values.get_bool_value(L"bool_mru_enabled").value());
             CSettingsInstance().SetMaxMRUSize(values.get_int_value(L"int_max_mru_size").value());
             CSettingsInstance().SetShowIconOnMenu(values.get_bool_value(L"bool_show_icon_on_menu").value());
-            CSettingsInstance().SetExtendedContextMenuOnly(values.get_bool_value(L"bool_show_extended_menu").value());
+            CSettingsInstance().SetExtendedContextMenuOnly(extendedOnly);
             CSettingsInstance().SetUseBoostLib(values.get_bool_value(L"bool_use_boost_lib").value());
             CSettingsInstance().Save();
+
+            if (prevExtendedOnly != extendedOnly)
+            {
+                UpdateWin11PackageRegistration(m_enabled && !extendedOnly);
+            }
 
             Trace::SettingsChanged();
         }
@@ -340,10 +364,10 @@ public:
 
     PowerRenameModule()
     {
-        init_settings();
         app_name = GET_RESOURCE_STRING(IDS_POWERRENAME_APP_NAME);
         app_key = PowerRenameConstants::ModuleKey;
         LoggerHelpers::init_logger(app_key, L"ModuleInterface", LogSettings::powerRenameLoggerName);
+        init_settings();
     }
 
     ~PowerRenameModule(){};

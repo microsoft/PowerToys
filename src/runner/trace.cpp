@@ -2,6 +2,7 @@
 #include "trace.h"
 
 #include "general_settings.h"
+#include "powertoy_module.h"
 
 #include <common/Telemetry/TraceBase.h>
 
@@ -19,6 +20,25 @@ void Trace::EventLaunch(const std::wstring& versionNumber, bool isProcessElevate
         "Runner_Launch",
         TraceLoggingWideString(versionNumber.c_str(), "Version"),
         TraceLoggingBoolean(isProcessElevated, "Elevated"),
+        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
+        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
+        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
+}
+
+void Trace::ModuleStateSnapshot(const std::wstring& versionNumber, const StartupModulePlan& startupPlan)
+{
+    if (!IsDataDiagnosticsEnabled())
+    {
+        return;
+    }
+
+    const auto moduleStates = get_module_state_snapshot(startupPlan).Stringify();
+    TraceLoggingWriteWrapper(
+        g_hProvider,
+        "Runner_ModuleStateSnapshot",
+        TraceLoggingWideString(versionNumber.c_str(), "Version"),
+        TraceLoggingUInt32(1, "SchemaVersion"),
+        TraceLoggingWideString(moduleStates.c_str(), "ModuleStates"),
         ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
         TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));

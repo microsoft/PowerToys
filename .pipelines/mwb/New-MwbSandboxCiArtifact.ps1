@@ -89,7 +89,8 @@ function Get-MwbCiRuntimeVersion {
 }
 
 function Get-MwbCiCrossgen2 {
-    param([string] $RuntimeVersion, [string] $Directory, [ValidateSet('x64', 'arm64')][string] $TargetArchitecture = 'x64')
+    param([string] $RuntimeVersion, [string] $Directory, [Parameter(Mandatory)][string] $NuGetConfigPath,
+        [ValidateSet('x64', 'arm64')][string] $TargetArchitecture = 'x64')
 
     if ($RuntimeVersion -notmatch '^\d+\.\d+\.\d+$') {
         throw 'MWB CI Crossgen2 requires an exact stable runtime package version.'
@@ -121,11 +122,8 @@ function Get-MwbCiCrossgen2 {
   <ItemGroup><PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="[$RuntimeVersion]" /></ItemGroup>
 </Project>
 "@ | Set-Content -LiteralPath $project
-    $config = Join-Path $Directory 'NuGet.Config'
-    '<configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>' |
-        Set-Content -LiteralPath $config
     $packages = Join-Path $Directory 'packages'
-    $null = Invoke-MwbCiBuildCommand $DotNetPath @('restore', $project, '--configfile', $config,
+    $null = Invoke-MwbCiBuildCommand $DotNetPath @('restore', $project, '--configfile', $NuGetConfigPath,
         '--packages', $packages, '--nologo', '--verbosity', 'minimal') $Directory (Join-Path $Directory 'restore.log') 300
     $compiler = Join-Path $packages "microsoft.netcore.app.crossgen2.win-x64\$RuntimeVersion\tools\crossgen2.exe"
     if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
@@ -218,7 +216,8 @@ if ($ReadyToRun) {
     if (-not $DotNetPath) { $DotNetPath = (Get-Command dotnet.exe -ErrorAction Stop).Source }
     $runtimeVersion = Get-MwbCiRuntimeVersion $product
     $options.ReadyToRun = $true
-    $options.Crossgen2Path = Get-MwbCiCrossgen2 $runtimeVersion (Join-Path $work 'compiler') -TargetArchitecture $Platform
+    $options.Crossgen2Path = Get-MwbCiCrossgen2 $runtimeVersion (Join-Path $work 'compiler') `
+        -NuGetConfigPath (Join-Path $sourceRoot 'nuget.config') -TargetArchitecture $Platform
 }
 & (Join-Path $scriptsRoot 'New-MwbRuntimeArchive.ps1') -ProductRoot $product -ArchivePath $archive `
     -Platform $Platform -Configuration $Configuration -MwbUiTestBinaryPath $MwbUiTestBinaryPath `

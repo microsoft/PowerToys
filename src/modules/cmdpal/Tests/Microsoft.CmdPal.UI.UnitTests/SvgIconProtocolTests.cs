@@ -125,7 +125,7 @@ public class SvgIconProtocolTests
         StringAssert.Contains(dark, "id=\"overlay\" fill=\"#6CCB5F\"");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("danger", "#C42B1C", "#FF99A4")]
     [DataRow("subtle", "#616161", "#C5C5C5")]
     [DataRow("info", "#0067C0", "#60CDFF")]
@@ -148,7 +148,7 @@ public class SvgIconProtocolTests
         StringAssert.Contains(Encoding.UTF8.GetString(darkSvg), $"id=\"accent\" fill=\"{expectedDark}\"");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("#A4C")]
     [DataRow("#7A3E9D")]
     public void OpaqueCustomSvgHexAccentIsUsedVerbatim(string customAccent)
@@ -162,7 +162,7 @@ public class SvgIconProtocolTests
         StringAssert.Contains(Encoding.UTF8.GetString(darkSvg), $"id=\"accent\" fill=\"{customAccent}\"");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("transparent")]
     [DataRow("#A4C8")]
     [DataRow("#7A3E9DCC")]
@@ -232,7 +232,7 @@ public class SvgIconProtocolTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|Svg|C:\\Icons\\plain.svg", "PlainFile")]
     [DataRow("|Svg|<svg />", "PlainInline")]
     [DataRow("|ThemedSvg|C:\\Icons\\themed.svg", "ThemedFile")]
@@ -272,7 +272,7 @@ public class SvgIconProtocolTests
         Assert.AreSame(plain, SvgIconProtocol.GetCacheIdentity(plain));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("|ThemedSvg||<svg />")]
     [DataRow("|ThemedSvg|unknown|<svg />")]
     [DataRow("|ThemedSvg|UNKNOWN|<svg />")]
@@ -282,7 +282,7 @@ public class SvgIconProtocolTests
     public void UnrecognizedAccentsAndSvgPayloadsKeepTheirCacheIdentity(string value) =>
         Assert.AreSame(value, SvgIconProtocol.GetCacheIdentity(value));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("|svg|<svg />")]

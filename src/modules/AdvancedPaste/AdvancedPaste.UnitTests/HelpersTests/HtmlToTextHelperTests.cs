@@ -93,7 +93,7 @@ public sealed class HtmlToTextHelperTests
     [TestMethod]
     public void NullHtmlIsRejected()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => HtmlToTextHelper.ToPlainText(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => HtmlToTextHelper.ToPlainText(null!));
     }
 
     [TestMethod]
@@ -102,6 +102,6 @@ public sealed class HtmlToTextHelperTests
         var data = new DataPackage();
 
         Assert.AreEqual(string.Empty, await data.GetView().GetTextOrHtmlTextAsync());
-        await Assert.ThrowsExceptionAsync<PasteActionException>(() => data.GetView().GetClipboardTextOrThrowAsync());
+        await Assert.ThrowsExactlyAsync<PasteActionException>(() => data.GetView().GetClipboardTextOrThrowAsync());
     }
 }

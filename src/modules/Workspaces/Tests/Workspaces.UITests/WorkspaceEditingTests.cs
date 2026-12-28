@@ -57,14 +57,12 @@ namespace Microsoft.Workspaces.UITests
 
         [TestMethod]
         [Ignore(WinUiMigrationIgnoreReason)]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void WorkspaceCardAndEditMenuOpenEditingPage(bool useMenu)
+        public void WorkspaceCardOpensEditingPage()
         {
             var project = SeedOneWorkspace();
             var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
             OpenEditor();
-            EditWorkspace(WorkspaceTestState.Text(project, "name"), useMenu);
+            EditWorkspace(WorkspaceTestState.Text(project, "name"));
             Assert.IsTrue(Editor.Find<Button>(By.AccessibilityId("SaveButton")).IsEnabled);
             Assert.IsTrue(Editor.Find<Button>(By.AccessibilityId("CancelButton")).IsEnabled);
             CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Opening the editing page changed stored data.");
@@ -78,10 +76,10 @@ namespace Microsoft.Workspaces.UITests
             var names = projects.Select(project => WorkspaceTestState.Text(project, "name")).ToArray();
             OpenEditor();
             AssertWorkspaceNames(names);
-            OpenWorkspaceMenu(WaitForCard(names[1]));
-            Step("Deleting the selected workspace.");
-            Microsoft.PowerToys.UITest.Session.FromProcess(EditorProcess)
-                .Find<Button>(By.Name("Remove"), 10_000).Invoke(msPostAction: 0);
+            EditWorkspace(names[1]);
+            Step("Deleting the selected workspace from the editor page.");
+            Editor.Find<Button>(By.AccessibilityId("DeleteWorkspaceButton"), 10_000).Invoke(msPostAction: 0);
+            Editor.Find<Button>(By.AccessibilityId("PrimaryButton"), 10_000).Invoke(msPostAction: 0);
             AssertWorkspaceNames(names[0], names[2]);
             CollectionAssert.AreEquivalent(
                 new[] { WorkspaceTestState.Text(projects[0], "id"), WorkspaceTestState.Text(projects[2], "id") },
@@ -168,13 +166,11 @@ namespace Microsoft.Workspaces.UITests
             OpenEditor();
             EditWorkspace(WorkspaceTestState.Text(project, "name"));
             using var before = PreviewSnapshot.Capture(TestContext, Editor, "both-applications");
-            ToggleApplicationInclusion("Primary fixture");
-            Assert.IsFalse(Editor.Find(By.AccessibilityId("Primary fixture")).IsEnabled, "The removed application remained editable.");
+            SetApplicationInclusion("Primary fixture", include: false);
             PreviewSnapshot.AssertChanged(TestContext, Editor, before);
-            ToggleApplicationInclusion("Primary fixture");
-            Assert.IsTrue(Editor.Find(By.AccessibilityId("Primary fixture")).IsEnabled, "Add back did not restore the application.");
+            SetApplicationInclusion("Primary fixture", include: true);
             PreviewSnapshot.AssertRestored(TestContext, Editor, before);
-            ToggleApplicationInclusion("Primary fixture");
+            SetApplicationInclusion("Primary fixture", include: false);
             SaveWorkspace();
             var saved = WorkspaceTestState.WaitForProject(
                 WorkspaceTestState.Text(project, "id"),
@@ -278,10 +274,11 @@ namespace Microsoft.Workspaces.UITests
             Assert.IsTrue(checkBox.WaitForProperty("ToggleState", value ? "On" : "Off", 10_000));
         }
 
-        private void ToggleApplicationInclusion(string name)
+        private void SetApplicationInclusion(string name, bool include)
         {
-            Step($"Removing or adding back '{name}'.");
-            Editor.Find(By.AccessibilityId(name)).Find<Button>(By.Name("Remove")).Invoke(msPostAction: 0);
+            Step(include ? $"Adding back '{name}'." : $"Removing '{name}'.");
+            string expectedName = include ? $"Add back {name}" : $"Remove {name}";
+            Editor.Find<Button>(By.Name(expectedName), 5_000).Invoke(msPostAction: 0);
         }
 
         private void CancelEditing(bool useBreadcrumb = false)

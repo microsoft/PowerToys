@@ -152,6 +152,10 @@ The toolkit adapter rejects non-string arguments with `NotSupportedException`.
 For source searches, each WUP progress update replaces that source's visible item snapshot.
 The bridge does not append progress items to the previous snapshot.
 Final results replace the snapshot again.
+The bridge reuses rows with the same extension and item IDs within each source.
+The bridge updates the row data for the current query.
+If the icon data does not change, the bridge keeps the icon.
+The bridge can keep an icon when the source returns a new stream with the same bytes.
 The aggregate page merges the current snapshots.
 
 New searches cancel earlier queries.
