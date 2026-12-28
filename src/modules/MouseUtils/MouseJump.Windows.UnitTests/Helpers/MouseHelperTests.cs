@@ -4,10 +4,10 @@
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using MouseJump.Common.Helpers;
 using MouseJump.Models.Drawing;
+using MouseJump.Windows.Helpers;
 
-namespace MouseJump.Common.UnitTests.Helpers;
+namespace MouseJump.Windows.UnitTests.Helpers;
 
 public static class MouseHelperTests
 {

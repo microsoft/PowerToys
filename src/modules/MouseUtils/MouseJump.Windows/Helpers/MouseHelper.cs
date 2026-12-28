@@ -5,13 +5,13 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-using MouseJump.Common.Win32Gen;
 using MouseJump.Models.Drawing;
+using MouseJump.Windows.Win32Gen;
 
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Windows.Helpers;
 
 public static class MouseHelper
 {

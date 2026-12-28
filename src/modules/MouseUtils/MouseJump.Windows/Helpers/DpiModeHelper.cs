@@ -4,11 +4,11 @@
 
 using System.Runtime.Versioning;
 
-using MouseJump.Common.Win32Gen;
+using MouseJump.Windows.Win32Gen;
 
 using Windows.Win32.UI.HiDpi;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Windows.Helpers;
 
 /// <summary>
 /// Based on WinForms Application.HighDpiMode

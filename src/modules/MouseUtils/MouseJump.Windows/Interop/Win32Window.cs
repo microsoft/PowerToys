@@ -4,7 +4,7 @@
 
 using Windows.Win32.Foundation;
 
-namespace MouseJump.Common.Interop;
+namespace MouseJump.Windows.Interop;
 
 public sealed class Win32Window
 {

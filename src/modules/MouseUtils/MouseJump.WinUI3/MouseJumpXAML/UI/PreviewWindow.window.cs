@@ -10,13 +10,13 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
-using MouseJump.Common.Capture;
-using MouseJump.Common.Helpers;
 using MouseJump.Drawing.Capture;
 using MouseJump.Drawing.Helpers;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;
+using MouseJump.Windows.Capture;
+using MouseJump.Windows.Helpers;
 using MouseJump.WinUI3.Helpers;
 using MouseJump.WinUI3.Telemetry;
 using MouseJump.WinUI3.Win32Gen;

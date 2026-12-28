@@ -5,14 +5,14 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-using MouseJump.Common.Interop;
-using MouseJump.Common.Win32Gen;
+using MouseJump.Windows.Interop;
+using MouseJump.Windows.Win32Gen;
 
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Windows.Helpers;
 
 public static class Win32Helper
 {

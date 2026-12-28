@@ -9,8 +9,8 @@ using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.Windows.AppLifecycle;
-using MouseJump.Common.Helpers;
 using MouseJump.Telemetry;
+using MouseJump.Windows.Helpers;
 using PowerToys.GPOWrapper;
 
 namespace MouseJump.WinUI3;

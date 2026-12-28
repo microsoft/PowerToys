@@ -5,14 +5,14 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 
-using MouseJump.Common.Win32Gen;
 using MouseJump.Drawing.Capture;
 using MouseJump.Models.Drawing;
+using MouseJump.Windows.Win32Gen;
 
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
-namespace MouseJump.Common.Capture;
+namespace MouseJump.Windows.Capture;
 
 /// <summary>
 /// Implements an <see cref="IScreenshotCaptureProvider"/> that captures from the current

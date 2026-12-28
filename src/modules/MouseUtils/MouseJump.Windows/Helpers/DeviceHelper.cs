@@ -5,7 +5,7 @@
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Windows.Helpers;
 
 public static class DeviceHelper
 {

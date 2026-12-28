@@ -16,7 +16,7 @@ using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace MouseJump.Common.Win32Gen;
+namespace MouseJump.Windows.Win32Gen;
 
 internal static partial class User32
 {

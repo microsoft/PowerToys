@@ -5,7 +5,7 @@
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace MouseJump.Common.Interop;
+namespace MouseJump.Windows.Interop;
 
 /// <summary>
 /// Wrapper around a Windows window class that can be passed to

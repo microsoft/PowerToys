@@ -4,16 +4,16 @@
 
 using System.Runtime.InteropServices;
 
-using MouseJump.Common.Win32Gen;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
+using MouseJump.Windows.Win32Gen;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace MouseJump.Common.Helpers;
+namespace MouseJump.Windows.Helpers;
 
 public static class ScreenHelper
 {

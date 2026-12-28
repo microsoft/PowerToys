@@ -4,7 +4,7 @@
 
 using System.Runtime.InteropServices;
 
-namespace MouseJump.Common.Interop;
+namespace MouseJump.Windows.Interop;
 
 public sealed class Win32SafeHandle : SafeHandle
 {
