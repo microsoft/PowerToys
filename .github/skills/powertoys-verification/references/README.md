@@ -34,6 +34,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Always On Top | [always-on-top.md](modules/always-on-top.md) | Pin state, native windows and composed captures |
 | Awake | [awake.md](modules/awake.md) | Settings, tray, CLI and power-state observations |
 | Color Picker | [color-picker.md](modules/color-picker.md) | Sampling, history, editor and format settings |
+| Command Palette | [command-palette.md](modules/command-palette.md) | Global activation, built-in extensions, Settings search, Extensions Manager and Dock |
 | Crop And Lock | [crop-and-lock.md](modules/crop-and-lock.md) | Mode events, selector lifetime and physical drag |
 | Environment Variables | [environment-variables.md](modules/environment-variables.md) | Standard-user UI checks, private reads and guarded rollback |
 | FancyZones | [fancyzones.md](modules/fancyzones.md) | Editor, overlays, placement, persistence and recovery |
@@ -41,6 +42,8 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Hosts File Editor | [hosts-file-editor.md](modules/hosts-file-editor.md) | Owned entries and conflict-aware file restoration |
 | Image Resizer | [image-resizer.md](modules/image-resizer.md) | Explorer selection, options and output files |
 | Keyboard Manager | [keyboard-manager.md](modules/keyboard-manager.md) | Editors, input fixtures and dual-store restoration |
+| Light Switch | [light-switch.md](modules/light-switch.md) | Schedule modes, timeline, location dialog, physical/Quick Access/CLI theme toggles and theme registry restoration |
+| Mouse Utilities | [mouse-utils.md](modules/mouse-utils.md) | Find My Mouse, Highlighter, Crosshairs/Gliding Cursor, Mouse Jump, CursorWrap, Auto Hide Cursor and Mouse Button Lock |
 | New+ | [new-plus.md](modules/new-plus.md) | Menu registration, templates and creation |
 | Peek | [peek.md](modules/peek.md) | Explorer activation and preview surfaces |
 | Power Display | [power-display.md](modules/power-display.md) | Monitor identity, independent hardware readings and profiles |

@@ -241,9 +241,21 @@ public static class PtTaskbarNative {
             input.data.mi.mouseData=kind=="WheelUp" ? 120u : unchecked((uint)-120);
             return SendInput(1, new[] {input}, Marshal.SizeOf<INPUT>());
         }
-        if (kind=="Down" || kind=="Up" || kind=="RightDown" || kind=="RightUp") {
-            input.data.mi.dwFlags=kind=="Down" ? 0x0002u : kind=="Up" ? 0x0004u : kind=="RightDown" ? 0x0008u : 0x0010u;
+        if (kind=="Down" || kind=="Up" || kind=="RightDown" || kind=="RightUp" || kind=="MiddleDown" || kind=="MiddleUp") {
+            input.data.mi.dwFlags=kind=="Down" ? 0x0002u : kind=="Up" ? 0x0004u : kind=="RightDown" ? 0x0008u : kind=="RightUp" ? 0x0010u : kind=="MiddleDown" ? 0x0020u : 0x0040u;
             return SendInput(1, new[] {input}, Marshal.SizeOf<INPUT>());
+        }
+        if (kind=="MoveRelative") {
+            var prevRel=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if (prevRel==IntPtr.Zero) throw new Win32Exception();
+            try {
+                input.data.mi.dx=x;
+                input.data.mi.dy=y;
+                input.data.mi.dwFlags=0x0001u;
+                return SendInput(1, new[] {input}, Marshal.SizeOf<INPUT>());
+            } finally {
+                if (SetThreadDpiAwarenessContext(prevRel)==IntPtr.Zero) throw new Win32Exception();
+            }
         }
         if (kind!="Move") throw new ArgumentException("Unknown mouse operation.");
         var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -272,7 +284,7 @@ function Get-PtTaskbarPointer {
 }
 
 function Send-PtTaskbarMouse {
-    param([ValidateSet('Move','Down','Up','RightDown','RightUp','WheelUp','WheelDown')][string]$Kind,[int]$X,[int]$Y)
+    param([ValidateSet('Move','MoveRelative','Down','Up','RightDown','RightUp','MiddleDown','MiddleUp','WheelUp','WheelDown')][string]$Kind,[int]$X,[int]$Y)
     Initialize-PtTaskbarNative
     [PtTaskbarNative]::Mouse($Kind, $X, $Y)
 }

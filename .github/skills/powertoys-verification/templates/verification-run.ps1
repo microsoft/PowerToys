@@ -49,13 +49,16 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'colorpicker'{'color-picker'} 'workspaces'{'workspaces'} 'shortcutguide'{'shortcut-guide'}
     'environmentvariables'{'environment-variables'} 'quickaccent'{'quick-accent'}
     'keyboardmanager'{'keyboard-manager'} 'powerdisplay'{'power-display'}
+    'light-switch'{'light-switch'} 'lightswitch'{'light-switch'}
     'fancyzones'{'fancyzones'} 'fz'{'fancyzones'}
     'textextractor'{'text-extractor'} 'powerocr'{'text-extractor'}
     'registrypreview'{'registry-preview'}
     'screenruler'{'screen-ruler'} 'measuretool'{'screen-ruler'}
     'hosts'{'hosts-file-editor'} 'hostsfileeditor'{'hosts-file-editor'}
+    'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
+    'mouse-utils'{'mouse-utils'} 'mouseutils'{'mouse-utils'} 'mouseutilities'{'mouse-utils'}
 }
-$profileKey=if($inventoryKey -in 'color-picker','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
+$profileKey=if($inventoryKey -in 'color-picker','command-palette','light-switch','mouse-utils','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
 if($Scenario -eq 'A' -and $profileKey -and (-not $ResourcePlan -or $Cleanup)){
     throw 'Aligned module runs require ResourcePlan and CleanupPlan; legacy Cleanup cannot substitute for resource wiring.'
 }

@@ -143,6 +143,35 @@ public sealed class RegistryPreviewEditorTests : RegistryPreviewTestBase
         AssertExactElement(window, "01 02 03 04", "Normalized binary value data");
     }
 
+    [TestMethod(DisplayName = "RegistryPreview.Editor.QuotedTypePrefixIsString")]
+    [TestCategory("RegistryPreview")]
+    public void QuotedValueStartingWithATypePrefixIsAString()
+    {
+        // Issue #30713: regedit imports "Test"="hex:ff" as the REG_SZ text hex:ff, not as binary data.
+        var folder = CreateTestFolder();
+        var keyPath = CreateIsolatedRegistryKeyPath();
+        var fixture = Path.Combine(folder, "quoted.reg");
+        var content = "Windows Registry Editor Version 5.00\r\n\r\n" +
+            $"[{keyPath}]\r\n" +
+            "\"QuotedHex\"=\"hex:ff\"\r\n" +
+            "\"QuotedDword\"=\"dword:00000001\"\r\n";
+        File.WriteAllText(fixture, content, Encoding.Unicode);
+        var window = LaunchRegistryPreview(fixture);
+        var leafName = Path.GetFileName(keyPath);
+
+        var key = FindExact<TextBlock>(window, leafName, ActionTimeoutMS);
+        Assert.IsNotNull(key, $"The visual tree did not expose key '{leafName}'.");
+        key!.Click(msPostAction: 500);
+
+        AssertExactElement(window, "QuotedHex", "Quoted hex value name");
+        AssertExactElement(window, "hex:ff", "Quoted hex value data");
+        AssertExactElement(window, "QuotedDword", "Quoted dword value name");
+        AssertExactElement(window, "dword:00000001", "Quoted dword value data");
+        AssertExactElement(window, "REG_SZ", "String value type");
+        Assert.IsNull(FindExact<Element>(window, "REG_BINARY", 2_000), "A quoted hex: value was shown as REG_BINARY.");
+        Assert.IsNull(FindExact<Element>(window, "REG_DWORD", 2_000), "A quoted dword: value was shown as REG_DWORD.");
+    }
+
     [TestMethod(DisplayName = "RegistryPreview.Editor.WriteToRegistry")]
     [TestCategory("RegistryPreview")]
     public void WriteToRegistryImportsOnlyTheIsolatedHkcuFixture()

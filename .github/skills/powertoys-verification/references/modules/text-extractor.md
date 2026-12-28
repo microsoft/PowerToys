@@ -148,7 +148,7 @@ belonging to the exact OCR process ID.
 | OCR overlays | Activation | No pre-existing overlay; track newly observed identities under borrowed resident process. | Owned Cancel/Escape, not process kill. | All owned overlays absent; original enablement restored. |
 | Clipboard guard | Capture / cancellation | Declared policy and known input; retain original provider for Preserve. | Complete policy after observations. | Check disposition and any keeper exit. History is separate. |
 | Borrowed Settings | Navigation / configuration | Snapshot page, expansion, scroll and native placement before navigation. | Shared Settings UI restore; never close borrowed window. | Fresh original-state comparison after final navigation. |
-| General/module settings | Enablement / shortcut / preference | Preserve general settings separately. The OCR state adapter encrypts the complete existing module file, including empty preference, version and original formatting, before navigation. | Restore enablement separately; the state adapter composes selected-file rollback and unchanged-shortcut UI writeback without closing Settings/Runner. | Byte hash equals the durable original after final UI operations; cache writeback matches all declared fields. Unknown changes are conflicts, not new baselines. |
+| General/module settings | Enablement / shortcut / preference | Preserve general settings separately. The OCR state adapter preserves the complete existing module file, including empty preference, version and original formatting, before navigation. | Restore enablement separately; the state adapter composes selected-file rollback and unchanged-shortcut UI writeback without closing Settings/Runner. | Byte hash equals the durable original after final UI operations; cache writeback matches all declared fields. Unknown changes are conflicts, not new baselines. |
 | Input / desktop | Physical gestures | Desktop/layout snapshots and original cursor clip; actual process integrity. | Release owned input; pointer before scene close; final Settings, foreground and layout restoration. | Fresh physical pointer, original foreground/layout and clip rectangle after all writes. |
 | External provider / tab | Palette / attribution | Declare exact executable before activation; preserve borrowed UI and own only new tabs/windows. | Supported normal close after clipboard dependencies. | No owned provider/tab survives; borrowed hosts remain. |
 
@@ -172,12 +172,12 @@ For preference changes, `scripts\pt-text-extractor-state.ps1` provides:
 
 | API | Contract |
 |---|---|
-| `New-PtTextExtractorState -SettingsPath -RecoveryPath` | Before navigation, capture the existing `settings.json` with the shared selected-file snapshot. Persist a current-user DPAPI-encrypted original in an existing private directory **outside** evidence. Returns metadata only; never replaces an existing baseline. |
+| `New-PtTextExtractorState -SettingsPath -RecoveryPath` | Before navigation, capture the existing `settings.json` with the shared selected-file snapshot. Persist a private original snapshot in an existing private directory **outside** evidence. Returns metadata only; never replaces an existing baseline. |
 | `Invoke-PtTextExtractorPreferenceChange -RecoveryPath -PreferredLanguage -Action [-ArgumentList]` | Persist intent, execute one supplied UI action, then validate the complete document: only the requested preference and known serialization version may differ. The callback waits for persistence. Errors retain recoverable intent/owned writes without replay. |
 | `Restore-PtTextExtractorState -RecoveryPath -SettingsTarget -Workspace` | Use the exact borrowed Settings identity and run workspace. Navigate to General, restore original bytes, recreate OCR, verify unchanged-shortcut Save retains the original preference, and restore bytes again. Caller still owns final page/desktop/runtime observation. |
 | `Restore-PtTextExtractorFile -RecoveryPath` | File-only recovery stage for a quiescent writer. Supports process-boundary recovery and idempotence, but does **not** certify cache/UI restoration. |
 
-Do not record decrypted recovery objects or place the journal in a run archive.
+Do not record private recovery objects or place the journal in a run archive.
 Selected-file rollback is conflict-aware, not a filesystem transaction; quiesce
 selected writers and preserve the journal on errors. Missing originals, unsupported
 shortcut schemas, disabled controls and unknown concurrent writes are refused rather
