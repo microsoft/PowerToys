@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Native.Kernel32;
 
 namespace Awake.Core
 {
@@ -25,10 +26,6 @@ namespace Awake.Core
     /// </remarks>
     internal static unsafe class PowerRequest
     {
-        // POWER_REQUEST_TYPE
-        private const int DisplayRequired = 0;
-        private const int SystemRequired = 1;
-
         private static nint _request;
         private static PowerRequestTypes _types;
 
@@ -99,8 +96,8 @@ namespace Awake.Core
             }
 
             // The system first: a request for the display counts together with one for the system.
-            if (Bridge.PowerSetRequest(request, SystemRequired) == 0 ||
-                ((types & PowerRequestTypes.DisplayRequired) != 0 && Bridge.PowerSetRequest(request, DisplayRequired) == 0))
+            if (Bridge.PowerSetRequest(request, Native.Constants.PowerRequestSystemRequired) == 0 ||
+                ((types & PowerRequestTypes.DisplayRequired) != 0 && Bridge.PowerSetRequest(request, Native.Constants.PowerRequestDisplayRequired) == 0))
             {
                 error = Marshal.GetLastSystemError();
                 _ = Bridge.CloseHandle(request);
@@ -121,10 +118,10 @@ namespace Awake.Core
 
             if ((types & PowerRequestTypes.DisplayRequired) != 0)
             {
-                _ = Bridge.PowerClearRequest(request, DisplayRequired);
+                _ = Bridge.PowerClearRequest(request, Native.Constants.PowerRequestDisplayRequired);
             }
 
-            _ = Bridge.PowerClearRequest(request, SystemRequired);
+            _ = Bridge.PowerClearRequest(request, Native.Constants.PowerRequestSystemRequired);
             _ = Bridge.CloseHandle(request);
         }
     }

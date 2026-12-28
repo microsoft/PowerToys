@@ -37,6 +37,9 @@ namespace Awake.Core.Native
         internal const uint SPI_GETNONCLIENTMETRICS = 0x0029;
         internal const uint SPI_SETWORKAREA = 0x002F;
 
+        // Window styles
+        internal const uint WS_POPUP = 0x80000000;
+
         // Keys. The virtual keys below this one are the buttons of the mouse.
         internal const int VK_BACK = 0x08;
 
@@ -62,7 +65,9 @@ namespace Awake.Core.Native
         internal const uint MFS_DISABLED = 0x00000003;
         internal const uint MFS_CHECKED = 0x00000008;
 
-        // Power requests
+        // Power requests (POWER_REQUEST_TYPE, REASON_CONTEXT)
+        internal const int PowerRequestDisplayRequired = 0;
+        internal const int PowerRequestSystemRequired = 1;
         internal const uint POWER_REQUEST_CONTEXT_VERSION = 0;
         internal const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x00000001;
 

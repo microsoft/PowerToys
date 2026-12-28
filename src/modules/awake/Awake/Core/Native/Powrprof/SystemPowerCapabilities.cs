@@ -2,11 +2,14 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+namespace Awake.Core.Native.Powrprof
 {
     /// <summary>
     /// SYSTEM_POWER_CAPABILITIES as defined by winnt.h. BOOLEAN members are single bytes.
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct SystemPowerCapabilities
     {
         public byte PowerButtonPresent;

@@ -3,13 +3,15 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Runtime.InteropServices;
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Shell32
 {
     /// <summary>
     /// NOTIFYICONDATAW as defined since Windows Vista. The full structure is required for the
     /// version 4 notification icon behavior (hover notifications and keyboard activation).
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct NotifyIconData
     {
         internal const int TipCapacity = 128;

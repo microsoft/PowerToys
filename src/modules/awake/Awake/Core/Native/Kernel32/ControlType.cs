@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Kernel32
 {
     /// <summary>
     /// The type of control signal received by the handler.
@@ -10,7 +10,7 @@ namespace Awake.Core.Models
     /// <remarks>
     /// See <see href="https://learn.microsoft.com/windows/console/handlerroutine">HandlerRoutine callback function</see>.
     /// </remarks>
-    public enum ControlType
+    internal enum ControlType
     {
         CTRL_C_EVENT = 0,
         CTRL_BREAK_EVENT = 1,

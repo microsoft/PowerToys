@@ -2,11 +2,14 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+namespace Awake.Core.Native.Gdi32
 {
     /// <summary>
-    /// LOGFONTW.
+    /// LOGFONTW: describes a font.
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct LogFont
     {
         public int LfHeight;

@@ -2,8 +2,14 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+namespace Awake.Core.Native.User32
 {
+    /// <summary>
+    /// WNDCLASSEXW: describes a window class.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct WndClassEx
     {
         public uint CbSize;

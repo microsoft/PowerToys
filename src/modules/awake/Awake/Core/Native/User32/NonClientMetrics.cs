@@ -2,11 +2,16 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+using Awake.Core.Native.Gdi32;
+
+namespace Awake.Core.Native.User32
 {
     /// <summary>
-    /// NONCLIENTMETRICSW.
+    /// NONCLIENTMETRICSW: the sizes and fonts of window frames and menus.
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal struct NonClientMetrics
     {
         public uint CbSize;

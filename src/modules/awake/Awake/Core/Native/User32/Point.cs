@@ -2,14 +2,17 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+namespace Awake.Core.Native.User32
 {
     /// <summary>
-    /// TPMPARAMS: the part of the screen a menu is to stay clear of.
+    /// POINT: a place on the screen.
     /// </summary>
-    internal struct TrackPopupMenuParameters
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Point
     {
-        public uint CbSize;
-        public Rect Exclude;
+        public int X;
+        public int Y;
     }
 }

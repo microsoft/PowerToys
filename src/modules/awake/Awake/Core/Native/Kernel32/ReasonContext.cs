@@ -2,11 +2,14 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+using System.Runtime.InteropServices;
+
+namespace Awake.Core.Native.Kernel32
 {
     /// <summary>
     /// REASON_CONTEXT, filled in the form that carries the reason as plain text.
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal unsafe struct ReasonContext
     {
         public uint Version;

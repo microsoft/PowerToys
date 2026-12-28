@@ -10,6 +10,8 @@ using System.Runtime.InteropServices;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Native.Shell32;
+using Awake.Core.Native.User32;
 using Awake.Core.Settings;
 using Awake.Properties;
 
@@ -51,22 +53,11 @@ namespace Awake.Core
         private const uint TrayIconId = 1000;
         private const uint TrayCallbackMessage = Native.Constants.WM_USER;
 
-        // The functions of uxtheme.dll through which an application says that its menus may be
-        // dark, and has them follow when Windows changes between light and dark. They have no
-        // names, only these numbers.
-        private const int RefreshImmersiveColorPolicyStateOrdinal = 104;
-        private const int SetPreferredAppModeOrdinal = 135;
-        private const int FlushMenuThemesOrdinal = 136;
-        private const int AllowDarkAppMode = 1;
-
         // What a WM_SETTINGCHANGE message names when the colors of Windows changed.
         private const string ColorSettingName = "ImmersiveColorSet";
 
         // The name tray commands are logged under, as it always has been.
         private const string TrayCommandCallerName = "WndProc";
-
-        // A popup window that is never shown: no caption, no frame, nothing to draw.
-        private const uint WindowStyle = 0x80000000;
 
         // Showing the icon can fail while Explorer is starting or restarting. It is tried again
         // after 500 ms, then 1000 ms, then every 2000 ms.
@@ -119,12 +110,10 @@ namespace Awake.Core
         private static long _iconSoughtAt;
         private static bool _hiddenIconSteady;
 
-        // Whether the menu has been told that it may be dark, whether the colors of Windows have
-        // changed since it was last shown, and the functions that make it follow.
+        // Whether the menu has been told that it may be dark, and whether the colors of Windows
+        // have changed since it was last shown.
         private static bool _menuThemeSet;
         private static bool _menuThemeStale;
-        private static delegate* unmanaged<void> _refreshColorPolicy;
-        private static delegate* unmanaged<void> _flushMenuThemes;
         private static bool _sessionTracked;
 
         /// <summary>
@@ -156,7 +145,8 @@ namespace Awake.Core
 
                 Bridge.RegisterClassExW(&windowClass);
 
-                _window = Bridge.CreateWindowExW(0, className, title, WindowStyle, 0, 0, 0, 0, 0, 0, instance, null);
+                // A popup window that is never shown: no caption, no frame, nothing to draw.
+                _window = Bridge.CreateWindowExW(0, className, title, Native.Constants.WS_POPUP, 0, 0, 0, 0, 0, 0, instance, null);
 
                 if (_window == 0)
                 {
@@ -387,7 +377,7 @@ namespace Awake.Core
                         // The taskbar changed its size or went to another display.
                         RefreshIconSize();
                     }
-                    else if (_flushMenuThemes != null && lParam != 0 &&
+                    else if (MenuTheme.IsActive && lParam != 0 &&
                              MemoryMarshal.CreateReadOnlySpanFromNullTerminated((char*)lParam).SequenceEqual(ColorSettingName))
                     {
                         // Windows went from light to dark or back. The menu follows the next
@@ -974,44 +964,19 @@ namespace Awake.Core
             return false;
         }
 
-        // Lets the menu be dark when Windows is. A menu is light unless its application has said
-        // that it can be dark as well, which Awake does the first time it shows its menu. When
-        // Windows has changed between light and dark since the menu was last shown, Awake has
-        // it look again, and drop what it remembers about the look of menus.
+        // Lets the menu be dark when Windows is, from the first time it is shown. When Windows has
+        // changed between light and dark since the menu was last shown, the menu looks again.
         private static void UpdateMenuTheme()
         {
             if (!_menuThemeSet)
             {
                 _menuThemeSet = true;
-
-                nint theme;
-                fixed (char* name = "uxtheme.dll")
-                {
-                    theme = Bridge.LoadLibraryExW(name, 0, Native.Constants.LOAD_LIBRARY_SEARCH_SYSTEM32);
-                }
-
-                if (theme != 0)
-                {
-                    delegate* unmanaged<void> refreshColorPolicy = (delegate* unmanaged<void>)Bridge.GetProcAddress(theme, (byte*)RefreshImmersiveColorPolicyStateOrdinal);
-                    delegate* unmanaged<int, int> setPreferredAppMode = (delegate* unmanaged<int, int>)Bridge.GetProcAddress(theme, (byte*)SetPreferredAppModeOrdinal);
-                    delegate* unmanaged<void> flushMenuThemes = (delegate* unmanaged<void>)Bridge.GetProcAddress(theme, (byte*)FlushMenuThemesOrdinal);
-
-                    if (refreshColorPolicy != null && setPreferredAppMode != null && flushMenuThemes != null)
-                    {
-                        _ = setPreferredAppMode(AllowDarkAppMode);
-                        flushMenuThemes();
-
-                        _refreshColorPolicy = refreshColorPolicy;
-                        _flushMenuThemes = flushMenuThemes;
-                    }
-                }
+                MenuTheme.AllowDark();
             }
             else if (_menuThemeStale)
             {
                 _menuThemeStale = false;
-
-                _refreshColorPolicy();
-                _flushMenuThemes();
+                MenuTheme.Refresh();
             }
         }
 

@@ -5,7 +5,12 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-using Awake.Core.Models;
+using Awake.Core.Native.Gdi32;
+using Awake.Core.Native.Kernel32;
+using Awake.Core.Native.Ntdll;
+using Awake.Core.Native.Powrprof;
+using Awake.Core.Native.Shell32;
+using Awake.Core.Native.User32;
 
 // Nothing in Awake relies on the runtime to convert data on the way to or from native code.
 // Saying so lets the runtime, and compilers that work ahead of time, call native functions directly.

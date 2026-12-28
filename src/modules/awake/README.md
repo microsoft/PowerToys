@@ -115,7 +115,10 @@ PowerToys.Awake.exe --pid 1234
 | `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
 | `Core/FastArgumentParser.cs`, `Core/CommandLineFallback.cs` | CLI parsing: the usual forms directly, everything else through System.CommandLine |
 | `Core/Logger.cs` | Buffered log in the shared PowerToys format |
-| `Core/Native/Bridge.cs` | Win32 P/Invoke declarations |
+| `Core/Models/` | Awake's own types: modes, tray commands, timers |
+| `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
+| `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
+| `Core/Native/MenuTheme.cs` | Dark menus |
 | `Core/Native/NativeWait.cs` | Thread pool waits that post to the message loop |
 
 ## Building

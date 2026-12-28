@@ -2,7 +2,12 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Awake.Core.Models;
+using Awake.Core.Native.Gdi32;
+using Awake.Core.Native.Kernel32;
+using Awake.Core.Native.Ntdll;
+using Awake.Core.Native.Powrprof;
+using Awake.Core.Native.Shell32;
+using Awake.Core.Native.User32;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
