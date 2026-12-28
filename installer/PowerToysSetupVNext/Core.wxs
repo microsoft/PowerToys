@@ -124,7 +124,7 @@
           <RegistryValue Type="string" Name="MachineInstallFolder" Value="" KeyPath="yes" />
         </RegistryKey>
         <CreateFolder>
-          <PermissionEx Sddl="$(var.MachineInstallFolderSddl)" Condition="PowerToysInstallFolderMissing = &quot;1&quot;" />
+          <PermissionEx Sddl="$(var.MachineInstallFolderSddl)" Condition="PowerToysApplyInstallFolderPolicy = &quot;1&quot;" />
         </CreateFolder>
       </Component>
       <?endif?>

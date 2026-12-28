@@ -24,6 +24,7 @@
             <Variable Name="InstallFolder" Type="formatted" Value="[LocalAppDataFolder]PowerToys" bal:Overridable="yes" />
         <?else?>
             <Variable Name="InstallFolder" Type="formatted" Value="$(var.PlatformProgramFiles)PowerToys" bal:Overridable="yes" />
+            <Variable Name="ForceFolderPermissions" Type="numeric" Value="0" bal:Overridable="yes" />
         <?endif?>
 
         <Log Disable="no" Prefix="powertoys-bootstrapper-msi-$(var.Version)" Extension=".log" />
@@ -60,6 +61,9 @@
             </ExePackage>
             <MsiPackage DisplayName="PowerToys MSI" SourceFile="$(var.PowerToysPlatform)\Release\$(var.MSIPath)\$(var.MSIName)" Compressed="yes" bal:DisplayInternalUICondition="false">
                 <MsiProperty Name="BOOTSTRAPPERINSTALLFOLDER" Value="[InstallFolder]" />
+                <?if $(var.PerUser) = "false" ?>
+                <MsiProperty Name="FORCEFOLDERPERMISSIONS" Value="[ForceFolderPermissions]" />
+                <?endif?>
                 <MsiProperty Name="MSIRESTARTMANAGERCONTROL" Value="Disable" />
                 <MsiProperty Name="BUNDLEINFO" Value="[BundleUpgradeCode]" />
             </MsiPackage>
