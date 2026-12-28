@@ -107,7 +107,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, Light Switch, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
@@ -329,7 +329,7 @@ Quick one-liners for modules without dedicated profiles (will be moved to per-mo
 - **Advanced Paste**: `Invoke-PtSharedEvent -Name 'AdvancedPaste.ShowUI'` + `Set-PtClipboardRich` + `Compare-PtClipboardFormatDiff` (see `scripts/pt-clipboard.ps1` and `references/modules/advanced-paste.md`).
 - **PowerToys Run**: `Invoke-PtSharedEvent -Name 'PowerLauncher.Invoke'` + `winapp ui set-value QueryTextBox`. Window has 2 HWNDs — filter by width ≥ 800.
 - **FancyZones**: `Invoke-PtSharedEvent -Name 'FancyZones.ToggleEditor'` for downstream editor entry. Use the profile's guarded drag flow and actual MoveBegin/MoveEnd plus geometry observations for snapping; do not pre-classify drags as blocked. Settings claims use their actual UI/commit path.
-- **Light Switch**: `Invoke-PtSharedEvent -Name 'LightSwitch.Toggle' | LightSwitch.Light | LightSwitch.Dark`. Verify via `HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`.
+- **Light Switch**: see `references/modules/light-switch.md` for Settings/CLI/Quick Access/physical-chord entry paths and paired theme-registry restoration (`LightSwitch.Toggle` signals a toggle; `LightSwitch.Light`/`LightSwitch.Dark` are outbound PowerDisplay notifications, not theme-change commands).
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.
 - **Hosts File Editor** (admin): `Invoke-PtSharedEvent -Name 'Hosts.Show' | Hosts.ShowAdmin`.
 - **GPO** (authorized admin): preserve the exact policy values/kinds/existence, apply only the case's values, and use the shared `Restart-PtRunner` contract when policy loading requires it. Restore only those values and verify effective state; never delete the whole policy key as generic cleanup.
