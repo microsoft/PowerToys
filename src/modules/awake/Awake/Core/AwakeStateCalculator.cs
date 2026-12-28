@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Awake.Core.Models;
+using Awake.Core.Native.Kernel32;
 
 namespace Awake.Core;
 

@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Powrprof
 {
     /// <summary>
     /// Represents the system power state.
@@ -10,7 +10,7 @@ namespace Awake.Core.Models
     /// <remarks>
     /// See <see href="https://learn.microsoft.com/windows/win32/power/system-power-states">System power states</see>.
     /// </remarks>
-    public enum SystemPowerState
+    internal enum SystemPowerState
     {
         PowerSystemUnspecified = 0,
         PowerSystemWorking = 1,

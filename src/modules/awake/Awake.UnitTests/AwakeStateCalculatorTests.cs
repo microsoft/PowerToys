@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Awake.Core;
-using Awake.Core.Models;
+using Awake.Core.Native.Kernel32;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
