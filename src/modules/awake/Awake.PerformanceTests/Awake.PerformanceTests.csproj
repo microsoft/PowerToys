@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Look at Directory.Build.props in root for common stuff as well -->
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <Import Project="$(RepoRoot)src\Common.SelfContained.props" />
+
+  <!--
+    Black-box performance harness for PowerToys.Awake.exe. It does not reference the Awake project on purpose:
+    it measures whichever build it is pointed at, so the same binary can compare any two versions of Awake.
+    See README.md in this folder.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Awake.PerformanceTests</AssemblyName>
+    <RootNamespace>Awake.PerformanceTests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>$(SolutionDir)$(Platform)\$(Configuration)\tests\Awake.PerformanceTests\</OutputPath>
+  </PropertyGroup>
+</Project>

@@ -43,6 +43,20 @@ Users can access Awake through the PowerToys system tray icon. From there, they 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.
 
+## Performance tests
+
+`src\modules\awake\Awake.PerformanceTests` is a harness that measures a build of `PowerToys.Awake.exe` from the
+outside (startup, memory, idle cost, reaction times) and compares builds with a significance test. It does not
+reference Awake, so the same harness measures any version. Measure the build before and after a change that could
+affect performance, side by side, and attach the comparison; see the
+[harness README](../../../src/modules/awake/Awake.PerformanceTests/README.md) for the scenarios and the method.
+Two of the scenarios click the tray icon with the mouse pointer, so run it on a desktop nobody is working on.
+
+```powershell
+tools\build\build.cmd -Path src\modules\awake\Awake.PerformanceTests -Platform x64 -Configuration Release
+& .\x64\Release\tests\Awake.PerformanceTests\Awake.PerformanceTests.exe compare --build main=C:\builds\main\x64\Release --build mine=.\x64\Release --out results
+```
+
 ## UI tests
 
 `src\modules\awake\Awake.UITests` uses `Microsoft.PowerToys.UITest` and winappcli.
