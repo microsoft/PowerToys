@@ -30,7 +30,8 @@ function Assert-PtResourceSession {
     $baseline=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($Session.BaselinePath))
     if($baseline.RunId -cne $Session.RunId){throw 'Resource baseline run identity changed.'}
     if($Session.RunId -cne $stored.RunId -or $Session.Schema -cne 'PtResources.v1'){throw 'Invalid resource session.'}
-    foreach($scope in @($Session.AdditionalProcessScopes)){
+    $extraScopes = if($Session.PSObject.Properties['AdditionalProcessScopes']){@($Session.AdditionalProcessScopes)}else{@()}
+    foreach($scope in $extraScopes){
         if($scope){Get-PtAdditionalProcessScope -Session $Session -Reference $scope|Out-Null}
     }
 }
@@ -100,7 +101,7 @@ function New-PtResourceSession {
     $session=[pscustomobject]@{
         Schema='PtResources.v1';RunId=$Run.Id;Path=$sessionPath
         BaselinePath=$baselinePath;BaselineHash=Get-PtReportHash ([IO.File]::ReadAllBytes($baselinePath))
-        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null
+        Processes=@();Windows=@();Obligations=@();Settings=@();Desktop=$null;AdditionalProcessScopes=@()
         ResourcePlan=$(if($ResourcePlan){ConvertFrom-PtReportJson (ConvertTo-Json $ResourcePlan -Depth 20)})
     }
     Write-PtReportText $sessionPath (ConvertTo-Json $session -Depth 30)
@@ -329,6 +330,87 @@ function Stop-PtOwnedProcess {
         -not $current -or $current.processStartTicks -ne $record.ProcessStartTicks
     }|Out-Null
     [pscustomobject]@{ProcessId=$record.ProcessId;Exited=$true;AlreadyExited=$false}
+}
+
+function Close-PtOwnedProcessWindow {
+    <#
+    .SYNOPSIS
+    Register all native sibling windows of a dedicated owned creation, close its visible owned windows via WM_CLOSE, and wait for process exit.
+    .NOTES
+    Convenience wrapper over Register-PtCreatedProcessWindows + Stop-PtOwnedProcess + Close-PtTrackedWindow
+    for dedicated single-app processes (such as WinUI 3 apps that create hidden helper HWNDs). Does not
+    adopt baseline windows or force-kill survivors; shared hosts remain protected by ownership checks.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Creation,
+        $PrimaryWindowIdentity = $null,
+        [ValidateRange(0.1,300)][double]$TimeoutSeconds = 15
+    )
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'A resource session is required.' }
+    Assert-PtResourceSession $session
+    if ($null -ne $PrimaryWindowIdentity) {
+        if ($PrimaryWindowIdentity.hwnd -le 0 -or
+            $PrimaryWindowIdentity.processId -ne $Creation.ProcessId -or
+            $PrimaryWindowIdentity.processStartTicks -ne $Creation.ProcessStartTicks) {
+            throw 'PrimaryWindowIdentity does not belong to the supplied owned process creation.'
+        }
+    }
+    $reg = Register-PtCreatedProcessWindows -Creation $Creation
+    if ($reg.AlreadyExited) {
+        return [pscustomobject]@{ ProcessId = $Creation.ProcessId; Exited = $true; AlreadyExited = $true; RegisteredSiblings = 0 }
+    }
+    $stop = Stop-PtOwnedProcess -Creation $Creation -TimeoutSeconds $TimeoutSeconds -RequestExit {
+        param($procIdentity, $mainId)
+        $isWindowClosed = {
+            param($winId)
+            if (-not [PtDesktop]::IsWindow([IntPtr][long]$winId.hwnd)) { return $true }
+            $curProc = Get-PtResourceProcessIdentity -ProcessId $winId.processId
+            if (-not $curProc -or $curProc.processStartTicks -ne $winId.processStartTicks) { return $true }
+            try {
+                $curWin = Get-PtWindowIdentity -Hwnd $winId.hwnd
+                return ($curWin.processId -ne $winId.processId -or $curWin.processStartTicks -ne $winId.processStartTicks)
+            } catch {
+                if (-not [PtDesktop]::IsWindow([IntPtr][long]$winId.hwnd)) { return $true }
+                throw
+            }
+        }
+        $closedAny = $false
+        if ($null -ne $mainId -and $mainId.hwnd -gt 0) {
+            if (-not (& $isWindowClosed $mainId)) {
+                Close-PtTrackedWindow -Identity $mainId | Out-Null
+                $closedAny = $true
+            }
+        }
+        $visibleIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId -Visible)) {
+            if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
+                try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
+            }
+        })
+        foreach ($id in $visibleIds) {
+            if (& $isWindowClosed $id) { continue }
+            Close-PtTrackedWindow -Identity $id | Out-Null
+            $closedAny = $true
+        }
+        if (-not $closedAny) {
+            $allIds = @(foreach ($w in @(Get-PtNativeWindow -ProcessId $procIdentity.processId)) {
+                if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) {
+                    try { Get-PtWindowIdentity -Hwnd $w.Hwnd } catch { if ([PtDesktop]::IsWindow([IntPtr][long]$w.Hwnd)) { throw } }
+                }
+            })
+            foreach ($id in $allIds) {
+                if (& $isWindowClosed $id) { continue }
+                Close-PtTrackedWindow -Identity $id | Out-Null
+            }
+        }
+    } -ArgumentList @($PrimaryWindowIdentity)
+    [pscustomobject]@{
+        ProcessId          = $stop.ProcessId
+        Exited             = $stop.Exited
+        AlreadyExited      = $stop.AlreadyExited
+        RegisteredSiblings = $reg.Registered
+    }
 }
 
 function Assert-PtRunResourcePlan {
@@ -674,7 +756,8 @@ function Complete-PtResourceSession {
     $baseline=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($session.BaselinePath))
     foreach($resource in @($session.ResourcePlan.Resources|Where-Object Kind -EQ 'Process')){
         $scope=@($baseline.ProcessScopes|Where-Object FilePath -IEQ $resource.FilePath)
-        $scope+=@(foreach($reference in @($session.AdditionalProcessScopes|Where-Object FilePath -IEQ $resource.FilePath)){
+        $extraScopes = if($session.PSObject.Properties['AdditionalProcessScopes']){@($session.AdditionalProcessScopes)}else{@()}
+        $scope+=@(foreach($reference in @($extraScopes|Where-Object FilePath -IEQ $resource.FilePath)){
             Get-PtAdditionalProcessScope -Session $session -Reference $reference
         })
         if($scope.Count -ne 1){

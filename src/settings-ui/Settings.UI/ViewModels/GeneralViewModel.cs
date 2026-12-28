@@ -786,7 +786,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
                     _themeIndex = value;
 
-                    App.ThemeService.ApplyTheme();
+                    App.ThemeService?.ApplyTheme();
 
                     NotifyPropertyChanged();
                 }
