@@ -20,8 +20,8 @@ internal sealed partial class DataManager : IDisposable
 
     private readonly SystemData _systemData = SystemData.Shared;
     private readonly DataType _dataType;
-    private readonly Timer _updateTimer;
     private readonly Action _updateAction;
+    private Timer? _updateTimer;
     private bool _updateFailureLogged;
 
     private const int OneSecondInMilliseconds = 1000;
@@ -30,11 +30,6 @@ internal sealed partial class DataManager : IDisposable
     {
         _updateAction = updateWidget;
         _dataType = type;
-
-        _updateTimer = new Timer(OneSecondInMilliseconds);
-        _updateTimer.Elapsed += UpdateTimer_Elapsed;
-        _updateTimer.AutoReset = true;
-        _updateTimer.Enabled = false;
     }
 
     private void GetMemoryData()
@@ -121,8 +116,14 @@ internal sealed partial class DataManager : IDisposable
 
     private static bool ShouldSample(object stats) => ShouldSample(stats, Environment.TickCount64);
 
-    private void UpdateTimer_Elapsed(object? sender, System.Timers.ElapsedEventArgs e)
+    private void Update(Timer timer)
     {
+        // A queued tick may belong to a visit that already ended.
+        if (Volatile.Read(ref _updateTimer) != timer)
+        {
+            return;
+        }
+
         var firstUpdateBlockSuffix = GetFirstUpdateBlockSuffix();
         var isTracked = firstUpdateBlockSuffix is not null && PerformanceMonitorCommandsProvider.CrashSentinel.BeginBlock(firstUpdateBlockSuffix);
 
@@ -177,7 +178,10 @@ internal sealed partial class DataManager : IDisposable
                 PerformanceMonitorCommandsProvider.CrashSentinel.CompleteBlock(firstUpdateBlockSuffix!);
             }
 
-            _updateAction?.Invoke();
+            if (Volatile.Read(ref _updateTimer) == timer)
+            {
+                _updateAction();
+            }
         }
         catch (Exception ex)
         {
@@ -186,7 +190,11 @@ internal sealed partial class DataManager : IDisposable
                 PerformanceMonitorCommandsProvider.CrashSentinel.CancelBlock(firstUpdateBlockSuffix!);
             }
 
-            _updateTimer.Stop();
+            if (Interlocked.CompareExchange(ref _updateTimer, null, timer) == timer)
+            {
+                timer.Dispose();
+            }
+
             if (!_updateFailureLogged)
             {
                 _updateFailureLogged = true;
@@ -259,19 +267,25 @@ internal sealed partial class DataManager : IDisposable
 
     public void Start()
     {
-        _updateTimer.Start();
+        var timer = new Timer(OneSecondInMilliseconds);
+        timer.Elapsed += (_, _) => Update(timer);
+        if (Interlocked.CompareExchange(ref _updateTimer, timer, null) is not null)
+        {
+            timer.Dispose();
+            return;
+        }
 
-        // Show current values as soon as the page opens, instead of after the first interval.
-        ThreadPool.QueueUserWorkItem(static manager => manager.UpdateTimer_Elapsed(null, null!), this, preferLocal: false);
+        timer.Start();
+        ThreadPool.QueueUserWorkItem(Update, timer, preferLocal: false);
     }
 
     public void Stop()
     {
-        _updateTimer.Stop();
+        Interlocked.Exchange(ref _updateTimer, null)?.Dispose();
     }
 
     public void Dispose()
     {
-        _updateTimer.Dispose();
+        Stop();
     }
 }

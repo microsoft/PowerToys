@@ -42,8 +42,11 @@ internal sealed partial class SystemOverviewWidgetPage : WidgetPage, IDisposable
 
         _timer.Elapsed += (_, _) =>
         {
-            _timer.Interval = UpdateIntervalMilliseconds;
-            UpdateWidget();
+            if (_timer.Enabled)
+            {
+                _timer.Interval = UpdateIntervalMilliseconds;
+                UpdateWidget();
+            }
         };
 
         // Content pages can't navigate from inside a card, so the detail pages are commands.
@@ -159,6 +162,7 @@ internal sealed partial class SystemOverviewWidgetPage : WidgetPage, IDisposable
 
     public void Dispose()
     {
+        StopActivations();
         _timer.Dispose();
     }
 }

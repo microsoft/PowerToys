@@ -41,17 +41,17 @@ internal enum PerformanceMetricKind
 /// <summary>
 ///  Page for displaying performance monitor widgets. Can be used as both a list
 /// in the main window, or as a band in the dock.
-/// By using OnLoadStaticListPage, we can get onload/onunload events to start/stop
-/// the data gathering.
+/// The first visible view starts sampling and the last one stops it.
 ///
 /// When <code>singleMetric</code> is supplied, the page only initializes
 /// and surfaces a single metric — used to back per-metric dock bands. When
 /// null, the main list page surfaces all metrics, while the default dock band
 /// surfaces only CPU and memory. Other metrics have their own dock bands.
 /// </summary>
-internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDisposable
+internal sealed partial class PerformanceWidgetsPage : ListPage, IPresentationLifecycle, IDisposable
 {
     private const string BaseId = "com.microsoft.cmdpal.performanceWidget";
+    private readonly PresentationTracker _presentations;
 
     public override string Id => _id;
 
@@ -107,6 +107,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
 
     public PerformanceWidgetsPage(SettingsManager settingsManager, bool isBandPage = false, PerformanceMetricKind? singleMetric = null)
     {
+        _presentations = new(StartSampling, StopSampling);
         _isBandPage = isBandPage;
         _singleMetric = singleMetric;
         _id = GetBandId(singleMetric);
@@ -280,7 +281,17 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
         }
     }
 
-    protected override void Loaded()
+    public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
+    {
+        _presentations.Start(presentationId);
+    }
+
+    public void OnPresentationEnded(Guid presentationId)
+    {
+        _presentations.End(presentationId);
+    }
+
+    private void StartSampling()
     {
         // The overview band is a button: its metrics start when the overview opens.
         if (_singleMetric == PerformanceMetricKind.Overview)
@@ -296,7 +307,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
         _batteryPage?.PushActivate();
     }
 
-    protected override void Unloaded()
+    private void StopSampling()
     {
         if (_singleMetric == PerformanceMetricKind.Overview)
         {
@@ -458,10 +469,15 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
 /// This handles common stuff like loading their widget JSON
 /// and updating it when needed.
 /// </summary>
-internal abstract partial class WidgetPage : OnLoadContentPage
+internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
 {
+    private readonly PresentationTracker _presentations;
     private readonly Lock _activationLock = new();
     private int _loadCount;
+
+    // Each visit gets a fresh token so a late update cannot overwrite a reopened chart.
+    private volatile object? _visibleVisit;
+    private bool _disposed;
 
     // null means that the last transition failed and the applied state is unknown.
     private bool? _isActive = false;
@@ -496,6 +512,21 @@ internal abstract partial class WidgetPage : OnLoadContentPage
 
     private readonly FormContent _formContent = new();
 
+    protected WidgetPage()
+    {
+        _presentations = new(() => SetViewActive(true), () => SetViewActive(false));
+    }
+
+    void IPresentationLifecycle.OnPresentationStarted(Guid presentationId, IPresentationContext? context)
+    {
+        _presentations.Start(presentationId);
+    }
+
+    void IPresentationLifecycle.OnPresentationEnded(Guid presentationId)
+    {
+        _presentations.End(presentationId);
+    }
+
     public void UpdateWidget()
     {
         lock (ContentData)
@@ -503,9 +534,27 @@ internal abstract partial class WidgetPage : OnLoadContentPage
             LoadContentData();
         }
 
-        _formContent.DataJson = ContentDataJson.ToJsonString();
+        PublishVisibleChart();
 
         Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PublishVisibleChart()
+    {
+        var visit = _visibleVisit;
+        if (visit is null)
+        {
+            return;
+        }
+
+        var json = GetDataSnapshot().ToJsonString();
+        lock (_activationLock)
+        {
+            if (ReferenceEquals(visit, _visibleVisit))
+            {
+                _formContent.DataJson = json;
+            }
+        }
     }
 
     protected abstract void LoadContentData();
@@ -540,23 +589,75 @@ internal abstract partial class WidgetPage : OnLoadContentPage
     public override IContent[] GetContent()
     {
         _formContent.TemplateJson = GetTemplateForPage(WidgetPageState.Content);
+        _formContent.DataJson = GetDataSnapshot().ToJsonString();
 
         return [_formContent];
     }
 
-    /// <summary>
-    /// Increment our tracker of how many pages have needed us active. This is a
-    /// little wackier than just OnLoad/Unload. Both the ListPage for
-    /// PerformanceWidgetsPage itself, AND the widget itself need the stats to
-    /// be updating. So we use a counter to track how many "clients" need us
-    /// active. When either is activated, we'll start updating. When both are
-    /// removed, we'll stop updating.
-    /// </summary>
+    // The list and overview can still need samples while this chart is hidden.
+    private void SetViewActive(bool active)
+    {
+        (Exception Exception, bool Activating)? failure;
+        lock (_activationLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SetDetailVisibility(active);
+            failure = ReconcileActivation();
+        }
+
+        LogTransitionFailure(failure);
+        if (active)
+        {
+            PublishVisibleChart();
+        }
+    }
+
+    private void SetDetailVisibility(bool active)
+    {
+        if ((_visibleVisit is not null) != active)
+        {
+            RequestDetails(active);
+            _visibleVisit = active ? new object() : null;
+        }
+    }
+
+    protected virtual void RequestDetails(bool active)
+    {
+    }
+
+    protected void StopActivations()
+    {
+        (Exception Exception, bool Activating)? failure;
+        lock (_activationLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SetDetailVisibility(false);
+            _disposed = true;
+            _loadCount = 0;
+            failure = ReconcileActivation();
+        }
+
+        LogTransitionFailure(failure);
+    }
+
     internal void PushActivate()
     {
         (Exception Exception, bool Activating)? failure;
         lock (_activationLock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _loadCount++;
             failure = ReconcileActivation();
         }
@@ -569,6 +670,11 @@ internal abstract partial class WidgetPage : OnLoadContentPage
         (Exception Exception, bool Activating)? failure;
         lock (_activationLock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             if (_loadCount > 0)
             {
                 _loadCount--;
@@ -590,7 +696,7 @@ internal abstract partial class WidgetPage : OnLoadContentPage
 
     private (Exception Exception, bool Activating)? ReconcileActivation()
     {
-        var shouldBeActive = _loadCount > 0;
+        var shouldBeActive = _visibleVisit is not null || _loadCount > 0;
         if (_isActive == shouldBeActive)
         {
             return null;
@@ -632,23 +738,38 @@ internal abstract partial class WidgetPage : OnLoadContentPage
             transitionFailure.Exception);
     }
 
-    protected override void Loaded()
-    {
-        PushActivate();
-    }
-
-    protected override void Unloaded()
-    {
-        PopActivate();
-    }
-
     internal static string FloatToPercentString(float value)
     {
         return ((int)(value * 100)).ToString(CultureInfo.InvariantCulture) + "%";
     }
 
     /// <summary>Gets a copy of the page's current template data, for the overview card.</summary>
-    internal JsonObject GetDataSnapshot() => ContentDataJson;
+    internal JsonObject GetDataSnapshot()
+    {
+        lock (ContentData)
+        {
+            var data = ContentDataJson;
+            if (data.Count == 0 || data.ContainsKey("errorMessage"))
+            {
+                return data;
+            }
+
+            try
+            {
+                LoadChartData(data);
+                return data;
+            }
+            catch (Exception ex)
+            {
+                return new JsonObject { ["errorMessage"] = ex.Message };
+            }
+        }
+    }
+
+    // Only a detail card or an overview needs chart payloads.
+    protected virtual void LoadChartData(JsonObject data)
+    {
+    }
 
     /// <summary>Formats memory use against its size in binary units, as Task Manager does, such as <c>1.2 / 8.0 GB</c>.</summary>
     internal static string FormatUsedOfTotal(ulong used, ulong total)
@@ -704,12 +825,6 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
             ContentData["cpuHandles"] = currentData.HandleCount.ToString("N0", CultureInfo.CurrentCulture);
             ContentData["cpuUptime"] = UptimeToString(CPUStats.Uptime);
             ContentData["cpuLogicalProcessors"] = CPUStats.LogicalProcessorCount.ToString(CultureInfo.CurrentCulture);
-            ContentData["cpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
-                Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
-                PerformanceChartData.CpuColor,
-                PerformanceChartData.Snapshot(currentData.CpuChartValues)));
-            ContentData["cpuCores"] = CreateCoreBars(currentData.CoreUsage);
-            ContentData["cpuTopProcesses"] = CreateTopProcesses(currentData.TopProcesses);
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
@@ -726,6 +841,17 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
             // DataState = WidgetDataState.Failed;
             return;
         }
+    }
+
+    protected override void LoadChartData(JsonObject data)
+    {
+        var currentData = _dataManager.GetCPUStats();
+        data["cpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+            Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
+            PerformanceChartData.CpuColor,
+            PerformanceChartData.Snapshot(currentData.CpuChartValues)));
+        data["cpuCores"] = CreateCoreBars(currentData.CoreUsage);
+        data["cpuTopProcesses"] = CreateTopProcesses(currentData.TopProcesses);
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -806,16 +932,9 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
 
     // The card shows per-processor utilization and the busiest processes, which the dock and the
     // overview don't need, so they're read only while the card is open.
-    protected override void Loaded()
+    protected override void RequestDetails(bool active)
     {
-        _dataManager.GetCPUStats().RequestDetails(true);
-        base.Loaded();
-    }
-
-    protected override void Unloaded()
-    {
-        base.Unloaded();
-        _dataManager.GetCPUStats().RequestDetails(false);
+        _dataManager.GetCPUStats().RequestDetails(active);
     }
 
     protected override void OnActivated() => _dataManager.Start();
@@ -824,6 +943,7 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 }
@@ -895,11 +1015,6 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
             ContentData["cachedMem"] = MemUlongToString(currentData.MemCached);
             ContentData["pagedPoolMem"] = MemUlongToString(currentData.MemPagedPool);
             ContentData["nonPagedPoolMem"] = MemUlongToString(currentData.MemNonPagedPool);
-            ContentData["memSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
-                Resources.GetResource("Memory_Widget_Template/Chart_Y_Axis"),
-                PerformanceChartData.MemoryColor,
-                PerformanceChartData.Snapshot(currentData.MemChartValues)));
-            ContentData["memComposition"] = CreateComposition(currentData);
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
@@ -937,6 +1052,16 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
         };
 
         return new JsonArray { (JsonNode)new JsonObject { ["data"] = parts } };
+    }
+
+    protected override void LoadChartData(JsonObject data)
+    {
+        var currentData = _dataManager.GetMemoryStats();
+        data["memSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+            Resources.GetResource("Memory_Widget_Template/Chart_Y_Axis"),
+            PerformanceChartData.MemoryColor,
+            PerformanceChartData.Snapshot(currentData.MemChartValues)));
+        data["memComposition"] = CreateComposition(currentData);
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -990,6 +1115,7 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 }
@@ -1045,18 +1171,6 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
                 ContentData["diskType"] = diskType;
             }
 
-            var history = currentData.GetHistory(_diskIndex);
-            var read = history.Read.Snapshot();
-            var written = history.Write.Snapshot();
-            var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.DiskSpeedUnit, PerformanceChartData.Max(read, written));
-            ContentData["diskChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("DiskUsage_Widget_Template/Chart_Y_Axis"), unit);
-            ContentData["diskSeries"] = PerformanceChartData.Create(
-                new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Read"), PerformanceChartData.InColor, PerformanceChartData.Scale(read, divisor)),
-                new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Write"), PerformanceChartData.OutColor, PerformanceChartData.Scale(written, divisor)));
-            ContentData["diskActiveSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
-                Resources.GetResource("DiskUsage_Widget_Template/Disk_Usage"),
-                PerformanceChartData.DiskColor,
-                history.ActiveTime.Snapshot()));
             ContentData["volumes"] = DiskVolumes.Create(diskName);
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
@@ -1069,6 +1183,23 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
             ContentData["errorMessage"] = e.Message;
             return;
         }
+    }
+
+    protected override void LoadChartData(JsonObject data)
+    {
+        var currentData = _dataManager.GetDiskStats();
+        var history = currentData.GetHistory(_diskIndex);
+        var read = history.Read.Snapshot();
+        var written = history.Write.Snapshot();
+        var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.DiskSpeedUnit, PerformanceChartData.Max(read, written));
+        data["diskChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("DiskUsage_Widget_Template/Chart_Y_Axis"), unit);
+        data["diskSeries"] = PerformanceChartData.Create(
+            new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Read"), PerformanceChartData.InColor, PerformanceChartData.Scale(read, divisor)),
+            new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Write"), PerformanceChartData.OutColor, PerformanceChartData.Scale(written, divisor)));
+        data["diskActiveSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+            Resources.GetResource("DiskUsage_Widget_Template/Disk_Usage"),
+            PerformanceChartData.DiskColor,
+            history.ActiveTime.Snapshot()));
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -1154,6 +1285,7 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 
@@ -1282,15 +1414,6 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
                 }
             }
 
-            var history = currentData.GetHistory(_networkIndex);
-            var sent = history.Sent.Snapshot();
-            var received = history.Received.Snapshot();
-            var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.NetworkSpeedUnit, PerformanceChartData.Max(sent, received));
-            ContentData["netChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("NetworkUsage_Widget_Template/Chart_Y_Axis"), unit);
-            ContentData["netSeries"] = PerformanceChartData.Create(
-                new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Received"), PerformanceChartData.InColor, PerformanceChartData.Scale(received, divisor)),
-                new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Sent"), PerformanceChartData.OutColor, PerformanceChartData.Scale(sent, divisor)));
-
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
             // CoreLogger.LogDebug($"Network stats retrieved in {dataDuration} ms, content prepared in {contentDuration} ms. (Total {timer.ElapsedMilliseconds} ms)");
@@ -1338,6 +1461,19 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
     {
         var separator = adapterId.LastIndexOf(':');
         return separator >= 0 && Guid.TryParse(adapterId.AsSpan(separator + 1), out var id) ? id : null;
+    }
+
+    protected override void LoadChartData(JsonObject data)
+    {
+        var currentData = _dataManager.GetNetworkStats();
+        var history = currentData.GetHistory(_networkIndex);
+        var sent = history.Sent.Snapshot();
+        var received = history.Received.Snapshot();
+        var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.NetworkSpeedUnit, PerformanceChartData.Max(sent, received));
+        data["netChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("NetworkUsage_Widget_Template/Chart_Y_Axis"), unit);
+        data["netSeries"] = PerformanceChartData.Create(
+            new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Received"), PerformanceChartData.InColor, PerformanceChartData.Scale(received, divisor)),
+            new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Sent"), PerformanceChartData.OutColor, PerformanceChartData.Scale(sent, divisor)));
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -1416,6 +1552,7 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 
@@ -1522,11 +1659,6 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
             ContentData["gpuName"] = _gpuDisplayInfo.Name;
             ContentData["gpuShortName"] = _gpuDisplayInfo.ShortName;
             ContentData["gpuTemp"] = stats.GetGPUTemperature(_gpuActiveIndex);
-            ContentData["gpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
-                Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
-                PerformanceChartData.GpuColor,
-                stats.GetGPUHistory(_gpuActiveIndex)));
-            ContentData["gpuEngines"] = CreateEngines(stats, _gpuActiveIndex);
 
             var memory = stats.GetGPUMemory(_gpuActiveIndex);
             var dedicated = FormatUsedOfTotal(memory.DedicatedUsed, memory.DedicatedTotal);
@@ -1560,6 +1692,16 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
             ContentData["errorMessage"] = e.Message;
             return;
         }
+    }
+
+    protected override void LoadChartData(JsonObject data)
+    {
+        var stats = _dataManager.GetGPUStats();
+        data["gpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+            Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
+            PerformanceChartData.GpuColor,
+            stats.GetGPUHistory(_gpuActiveIndex)));
+        data["gpuEngines"] = CreateEngines(stats, _gpuActiveIndex);
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -1628,6 +1770,7 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 
@@ -1871,6 +2014,7 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
 
     public void Dispose()
     {
+        StopActivations();
         _dataManager.Dispose();
     }
 }

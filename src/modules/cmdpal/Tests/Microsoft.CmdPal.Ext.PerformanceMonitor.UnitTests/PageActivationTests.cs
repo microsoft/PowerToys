@@ -5,6 +5,9 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 using CoreWidgetProvider.Widgets.Enums;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -17,27 +20,50 @@ public partial class PageActivationTests
 {
     private static readonly int[] _expectedItemCounts = [1, 2, 3];
 
-    private sealed partial class TrackingPage : OnLoadBasePage
-    {
-        public int LoadCount { get; private set; }
-
-        public int UnloadCount { get; private set; }
-
-        public void TriggerItemsChanged(int totalItems = -1) => RaiseItemsChanged(totalItems);
-
-        protected override void Loaded() => LoadCount++;
-
-        protected override void Unloaded() => UnloadCount++;
-    }
-
     private sealed partial class TrackingWidgetPage : WidgetPage
     {
         public int ActivationCount { get; private set; }
 
+        public bool ShowingDetails { get; private set; }
+
+        public int Sample { get; set; }
+
+        public int ChartLoads { get; private set; }
+
+        public Action LoadingChart { get; set; }
+
         public int DeactivationCount { get; private set; }
+
+        public TrackingWidgetPage()
+        {
+            Template[WidgetPageState.Content] = "{}";
+        }
+
+        public void ShutDown()
+        {
+            StopActivations();
+        }
+
+        protected override void RequestDetails(bool active)
+        {
+            ShowingDetails = active;
+        }
+
+        public void TriggerItemsChanged(int totalItems)
+        {
+            RaiseItemsChanged(totalItems);
+        }
 
         protected override void LoadContentData()
         {
+            ContentData["sample"] = Sample;
+        }
+
+        protected override void LoadChartData(JsonObject data)
+        {
+            LoadingChart?.Invoke();
+            ChartLoads++;
+            data["chart"] = Sample;
         }
 
         protected override string GetTemplatePath(WidgetPageState page) => string.Empty;
@@ -45,37 +71,6 @@ public partial class PageActivationTests
         protected override void OnActivated() => ActivationCount++;
 
         protected override void OnDeactivated() => DeactivationCount++;
-    }
-
-    private sealed partial class ThrowingTrackingPage : OnLoadBasePage
-    {
-        public int LoadAttempts { get; private set; }
-
-        public int UnloadAttempts { get; private set; }
-
-        public int RemainingLoadFailures { get; set; }
-
-        public int RemainingUnloadFailures { get; set; }
-
-        protected override void Loaded()
-        {
-            LoadAttempts++;
-            if (RemainingLoadFailures > 0)
-            {
-                RemainingLoadFailures--;
-                throw new InvalidOperationException("Load failed.");
-            }
-        }
-
-        protected override void Unloaded()
-        {
-            UnloadAttempts++;
-            if (RemainingUnloadFailures > 0)
-            {
-                RemainingUnloadFailures--;
-                throw new InvalidOperationException("Unload failed.");
-            }
-        }
     }
 
     private sealed partial class ThrowingTrackingWidgetPage : WidgetPage
@@ -116,12 +111,15 @@ public partial class PageActivationTests
     }
 
     [TestMethod]
-    [DataRow(unchecked((int)0x800706BA))]
-    [DataRow(unchecked((int)0x80010108))]
-    [DataRow(unchecked((int)0x80004005))]
-    public void ItemsChanged_ContinuesAfterSubscriberFailureWithoutChangingPageLifetime(int hresult)
+    [DataRow(unchecked((int)0x800706BA), 1)]
+    [DataRow(unchecked((int)0x80010108), 1)]
+    [DataRow(unchecked((int)0x80004005), 2)]
+    public void ItemsChanged_SubscriberFailuresDoNotAffectActivation(int hresult, int expectedFailures)
     {
-        var page = new TrackingPage();
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var id = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(id, null);
         var failures = 0;
         List<int> notifications = [];
         TypedEventHandler<object, IItemsChangedEventArgs> broken = (_, _) =>
@@ -138,65 +136,151 @@ public partial class PageActivationTests
         page.ItemsChanged -= broken;
         page.TriggerItemsChanged(3);
 
-        Assert.AreEqual(2, failures);
+        Assert.AreEqual(expectedFailures, failures);
         CollectionAssert.AreEqual(_expectedItemCounts, notifications);
-        Assert.AreEqual(1, page.LoadCount);
-        Assert.AreEqual(0, page.UnloadCount);
-
         page.ItemsChanged -= healthy;
-        Assert.AreEqual(1, page.UnloadCount);
+        Assert.AreEqual(1, page.ActivationCount);
+        Assert.AreEqual(0, page.DeactivationCount);
+
+        lifecycle.OnPresentationEnded(id);
+        Assert.AreEqual(1, page.DeactivationCount);
     }
 
     [TestMethod]
-    public void RemovingUnknownHandler_DoesNotUnloadPage()
+    public void WidgetSharesSamplingBetweenListAndIndependentViews()
     {
-        var page = new TrackingPage();
-        TypedEventHandler<object, IItemsChangedEventArgs> handler = (_, _) => { };
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        page.PushActivate();
+        lifecycle.OnPresentationStarted(a, null);
+        lifecycle.OnPresentationStarted(b, null);
+        lifecycle.OnPresentationEnded(a);
+        lifecycle.OnPresentationEnded(a);
+        page.PopActivate();
+        Assert.AreEqual(1, page.ActivationCount);
+        Assert.AreEqual(0, page.DeactivationCount);
 
-        page.ItemsChanged -= handler;
-
-        Assert.AreEqual(0, page.LoadCount);
-        Assert.AreEqual(0, page.UnloadCount);
+        lifecycle.OnPresentationEnded(b);
+        Assert.AreEqual(1, page.DeactivationCount);
     }
 
     [TestMethod]
-    public void RemovingDifferentHandler_KeepsPageLoadedAndSubscribed()
+    public void ClosingTheLastDetailViewLeavesOverviewSamplingActive()
     {
-        var page = new TrackingPage();
-        var notifications = 0;
-        TypedEventHandler<object, IItemsChangedEventArgs> subscribed = (_, _) => notifications++;
-        TypedEventHandler<object, IItemsChangedEventArgs> unknown = (_, _) => { };
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        page.PushActivate();
+        Assert.IsFalse(page.ShowingDetails);
+        lifecycle.OnPresentationStarted(a, null);
+        lifecycle.OnPresentationStarted(b, null);
+        lifecycle.OnPresentationEnded(a);
+        Assert.IsTrue(page.ShowingDetails);
+        lifecycle.OnPresentationEnded(b);
+        Assert.IsFalse(page.ShowingDetails);
+        Assert.AreEqual(0, page.DeactivationCount);
 
-        page.ItemsChanged += subscribed;
-        page.ItemsChanged -= unknown;
-        page.TriggerItemsChanged();
-
-        Assert.AreEqual(1, page.LoadCount);
-        Assert.AreEqual(0, page.UnloadCount);
-        Assert.AreEqual(1, notifications);
-
-        page.ItemsChanged -= subscribed;
-        Assert.AreEqual(1, page.UnloadCount);
+        page.PopActivate();
+        Assert.AreEqual(1, page.DeactivationCount);
     }
 
     [TestMethod]
-    public void DuplicateHandler_UnloadsOnlyAfterFinalRemoval()
+    public async Task ChartBuiltDuringHideIsNotPublishedAfterDeactivation()
     {
-        var page = new TrackingPage();
-        TypedEventHandler<object, IItemsChangedEventArgs> handler = (_, _) => { };
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        var visit = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(visit, null);
+        page.Sample = 1;
+        page.UpdateWidget();
+        var displayed = form.DataJson;
 
-        page.ItemsChanged += handler;
-        page.ItemsChanged += handler;
-        page.ItemsChanged -= handler;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        page.LoadingChart = () =>
+        {
+            entered.SetResult();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        page.Sample = 2;
+        var update = Task.Run(page.UpdateWidget);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            lifecycle.OnPresentationEnded(visit);
+        }
+        finally
+        {
+            release.Set();
+            await update;
+        }
 
-        Assert.AreEqual(1, page.LoadCount);
-        Assert.AreEqual(0, page.UnloadCount);
+        Assert.AreEqual(displayed, form.DataJson);
+    }
 
-        page.ItemsChanged -= handler;
-        page.ItemsChanged -= handler;
+    [TestMethod]
+    public void LabelOnlySamplingDoesNotBuildChartPayloads()
+    {
+        var page = new TrackingWidgetPage();
+        page.PushActivate();
+        for (var i = 1; i <= 5; i++)
+        {
+            page.Sample = i;
+            page.UpdateWidget();
+        }
 
-        Assert.AreEqual(1, page.LoadCount);
-        Assert.AreEqual(1, page.UnloadCount);
+        Assert.AreEqual(0, page.ChartLoads);
+        Assert.AreEqual(5, page.GetDataSnapshot()["chart"]!.GetValue<int>());
+        Assert.AreEqual(1, page.ChartLoads);
+        page.PopActivate();
+    }
+
+    [TestMethod]
+    public void HiddenChartStaysStillWhileTheOverviewContinuesSampling()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        page.PushActivate();
+        var visit = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(visit, null);
+        page.Sample = 1;
+        page.UpdateWidget();
+        Assert.AreEqual(1, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+
+        lifecycle.OnPresentationEnded(visit);
+        page.Sample = 2;
+        page.UpdateWidget();
+        Assert.AreEqual(2, page.GetDataSnapshot()["sample"]!.GetValue<int>());
+        Assert.AreEqual(1, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+
+        var next = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(next, null);
+        Assert.AreEqual(2, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+        lifecycle.OnPresentationEnded(next);
+        page.PopActivate();
+    }
+
+    [TestMethod]
+    public void LateCallbacksCannotRestartDisposedWidgets()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        page.PushActivate();
+        lifecycle.OnPresentationStarted(Guid.NewGuid(), null);
+        Assert.IsTrue(page.ShowingDetails);
+        page.ShutDown();
+        page.PopActivate();
+        page.PushActivate();
+        lifecycle.OnPresentationStarted(Guid.NewGuid(), null);
+
+        Assert.IsFalse(page.ShowingDetails);
+        Assert.AreEqual(1, page.ActivationCount);
+        Assert.AreEqual(1, page.DeactivationCount);
     }
 
     [TestMethod]
@@ -222,40 +306,6 @@ public partial class PageActivationTests
 
         Assert.AreEqual(2, page.ActivationCount);
         Assert.AreEqual(1, page.DeactivationCount);
-    }
-
-    [TestMethod]
-    public void LoadFailure_IsContainedAndRetriedOnNextSubscriptionChange()
-    {
-        var page = new ThrowingTrackingPage { RemainingLoadFailures = 1 };
-        TypedEventHandler<object, IItemsChangedEventArgs> first = (_, _) => { };
-        TypedEventHandler<object, IItemsChangedEventArgs> second = (_, _) => { };
-
-        page.ItemsChanged += first;
-        Assert.AreEqual(1, page.LoadAttempts);
-
-        page.ItemsChanged += second;
-        Assert.AreEqual(2, page.LoadAttempts);
-
-        page.ItemsChanged -= first;
-        Assert.AreEqual(0, page.UnloadAttempts);
-
-        page.ItemsChanged -= second;
-        Assert.AreEqual(1, page.UnloadAttempts);
-    }
-
-    [TestMethod]
-    public void UnloadFailure_IsContainedAndRetriedOnNextSubscriptionChange()
-    {
-        var page = new ThrowingTrackingPage { RemainingUnloadFailures = 1 };
-        TypedEventHandler<object, IItemsChangedEventArgs> handler = (_, _) => { };
-
-        page.ItemsChanged += handler;
-        page.ItemsChanged -= handler;
-        Assert.AreEqual(1, page.UnloadAttempts);
-
-        page.ItemsChanged -= handler;
-        Assert.AreEqual(2, page.UnloadAttempts);
     }
 
     [TestMethod]
