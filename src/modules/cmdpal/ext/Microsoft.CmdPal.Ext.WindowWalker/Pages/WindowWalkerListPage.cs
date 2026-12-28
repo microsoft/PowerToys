@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
@@ -16,25 +15,33 @@ using Microsoft.CommandPalette.Extensions;
 
 namespace Microsoft.CmdPal.Ext.WindowWalker.Pages;
 
-internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposable, IRecipient<RefreshWindowsMessage>
+internal sealed partial class WindowWalkerListPage : DynamicListPage, IBuiltInPresentationLifecycle, IDisposable, IRecipient<RefreshWindowsMessage>
 {
     private static readonly TimeSpan IconLoadDelay = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan MinimumRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WarmRefreshDelay = TimeSpan.FromMilliseconds(250);
 
-    private readonly Lock _cacheLock = new();
+    private readonly ISettingsInterface _settings;
+    private readonly Func<CancellationToken, WindowEntry[]> _enumerate;
+    private readonly HashSet<Guid> _presentations = [];
     private readonly Lock _iconLoadLock = new();
     private readonly Lock _refreshLock = new();
     private readonly WindowWalkerListItem _explorerInfoItem = ResultHelper.GetExplorerInfoResult();
     private Dictionary<WindowKey, WindowWalkerListItem> _itemCache = [];
-    private WindowEntry[] _windowEntries = [];
+    private WindowEntry[]? _windowEntries;
     private CancellationTokenSource? _iconLoadCancellationTokenSource;
     private CancellationTokenSource? _refreshCancellationTokenSource;
-    private long _lastRefreshTimestamp;
-    private bool _disposed;
+    private bool _refreshPending;
+    private volatile bool _disposed;
 
     public WindowWalkerListPage()
+        : this(SettingsManager.Instance)
     {
+    }
+
+    internal WindowWalkerListPage(ISettingsInterface settings, Func<CancellationToken, WindowEntry[]>? enumerate = null)
+    {
+        _settings = settings;
+        _enumerate = enumerate ?? EnumerateWindows;
         Icon = Icons.WindowWalkerIcon;
         Name = Resources.windowwalker_name;
         Id = BuiltInCommandIds.WindowWalker;
@@ -57,16 +64,43 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
 
     public override IListItem[] GetItems()
     {
-        var query = SearchText;
-        var entries = GetCachedEntries();
-        if (entries.Length == 0 || (string.IsNullOrWhiteSpace(query) && IsSnapshotStale()))
+        var results = Filter(Volatile.Read(ref _windowEntries) ?? [], SearchText);
+        lock (_refreshLock)
         {
-            RequestRefresh(force: false);
+            if (_presentations.Count > 0)
+            {
+                QueueIconLoads(results);
+            }
         }
 
-        var results = Filter(entries, query);
-        QueueIconLoads(results);
         return results;
+    }
+
+    public void OnPresentationStarted(Guid presentationId)
+    {
+        lock (_refreshLock)
+        {
+            if (!_disposed && _presentations.Add(presentationId))
+            {
+                RequestRefresh();
+            }
+        }
+    }
+
+    public void OnPresentationEnded(Guid presentationId)
+    {
+        lock (_refreshLock)
+        {
+            if (_presentations.Remove(presentationId) && _presentations.Count == 0)
+            {
+                _refreshPending = false;
+                _refreshCancellationTokenSource?.Cancel();
+                lock (_iconLoadLock)
+                {
+                    _iconLoadCancellationTokenSource?.Cancel();
+                }
+            }
+        }
     }
 
     public void Receive(RefreshWindowsMessage message)
@@ -78,7 +112,7 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
 
         if (!message.Delay)
         {
-            RequestRefresh(force: true);
+            RequestRefresh(immediate: true);
         }
         else
         {
@@ -88,7 +122,7 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
                     await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
                     if (!_disposed)
                     {
-                        RequestRefresh(force: true);
+                        RequestRefresh(immediate: true);
                     }
                 },
                 CancellationToken.None);
@@ -107,7 +141,7 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
 
         if (string.IsNullOrWhiteSpace(query))
         {
-            if (!SettingsManager.Instance.InMruOrder)
+            if (!_settings.InMruOrder)
             {
                 entries = (WindowEntry[])entries.Clone();
                 Array.Sort(
@@ -128,116 +162,109 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
         return AddExplorerInfoIfNeeded(filteredEntries);
     }
 
-    private WindowEntry[] GetCachedEntries()
+    private void RequestRefresh(bool immediate = false)
     {
-        lock (_cacheLock)
-        {
-            return _windowEntries;
-        }
-    }
-
-    private bool IsSnapshotStale()
-    {
-        var lastRefreshTimestamp = Volatile.Read(ref _lastRefreshTimestamp);
-        return lastRefreshTimestamp == 0 || Stopwatch.GetElapsedTime(lastRefreshTimestamp) >= MinimumRefreshInterval;
-    }
-
-    private void RequestRefresh(bool force)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        var cancellationTokenSource = new CancellationTokenSource();
-        CancellationTokenSource? previousCancellationTokenSource;
         lock (_refreshLock)
         {
-            previousCancellationTokenSource = _refreshCancellationTokenSource;
-            if (previousCancellationTokenSource is not null && !force)
+            if (_disposed || _presentations.Count == 0)
             {
-                cancellationTokenSource.Dispose();
                 return;
             }
 
-            _refreshCancellationTokenSource = cancellationTokenSource;
+            // A new visit can arrive after enumeration captured the previous set of windows.
+            if (_refreshCancellationTokenSource is not null)
+            {
+                _refreshPending = true;
+                return;
+            }
+
+            var source = new CancellationTokenSource();
+            _refreshCancellationTokenSource = source;
+            _ = Task.Run(() => RefreshAsync(source, immediate), CancellationToken.None);
         }
-
-        previousCancellationTokenSource?.Cancel();
-
-        var hasCachedEntries = GetCachedEntries().Length > 0;
-        if (!hasCachedEntries)
-        {
-            IsLoading = true;
-        }
-
-        var delay = !force && hasCachedEntries ? WarmRefreshDelay : TimeSpan.Zero;
-        _ = Task.Run(() => RefreshAsync(cancellationTokenSource, delay), CancellationToken.None);
     }
 
-    private async Task RefreshAsync(CancellationTokenSource cancellationTokenSource, TimeSpan delay)
+    private async Task RefreshAsync(CancellationTokenSource source, bool immediate)
     {
-        var cancellationToken = cancellationTokenSource.Token;
-        try
+        using (source)
         {
-            if (delay > TimeSpan.Zero)
+            var token = source.Token;
+            try
             {
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-            }
-
-            WindowWalkerCommandsProvider.VirtualDesktopHelperInstance.UpdateDesktopList();
-            cancellationToken.ThrowIfCancellationRequested();
-
-            OpenWindows.Instance.UpdateOpenWindowsList(cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var entries = Reconcile(OpenWindows.Instance.Windows, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            lock (_cacheLock)
-            {
-                _windowEntries = entries;
-            }
-
-            Volatile.Write(ref _lastRefreshTimestamp, Stopwatch.GetTimestamp());
-            SetLoadingComplete(cancellationTokenSource);
-            RaiseItemsChanged(entries.Length);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            ExtensionHost.LogMessage(new LogMessage { Message = $"Failed to refresh the Window Walker list: {ex.Message}" });
-        }
-        finally
-        {
-            var isCurrentRefresh = false;
-            lock (_refreshLock)
-            {
-                if (ReferenceEquals(_refreshCancellationTokenSource, cancellationTokenSource))
+                var firstScan = Volatile.Read(ref _windowEntries) is null;
+                if (!immediate && !firstScan)
                 {
-                    _refreshCancellationTokenSource = null;
-                    isCurrentRefresh = true;
+                    await Task.Delay(WarmRefreshDelay, token).ConfigureAwait(false);
                 }
-            }
 
-            if (isCurrentRefresh)
+                WindowEntry[] entries;
+                for (var attempt = 0; ; attempt++)
+                {
+                    lock (_refreshLock)
+                    {
+                        token.ThrowIfCancellationRequested();
+
+                        // Requests during the delay are covered by this scan.
+                        _refreshPending = false;
+                        if (_presentations.Count == 0 || _disposed)
+                        {
+                            return;
+                        }
+                    }
+
+                    IsLoading = firstScan;
+                    try
+                    {
+                        entries = _enumerate(token);
+                        break;
+                    }
+                    catch (Exception ex) when (firstScan && attempt == 0 && ex is not OperationCanceledException)
+                    {
+                        // A process can exit during enumeration. Typing won't trigger another scan.
+                        await Task.Delay(WarmRefreshDelay, token).ConfigureAwait(false);
+                    }
+                }
+
+                token.ThrowIfCancellationRequested();
+                lock (_refreshLock)
+                {
+                    if (token.IsCancellationRequested || _refreshPending || _disposed || _presentations.Count == 0)
+                    {
+                        return;
+                    }
+
+                    Volatile.Write(ref _windowEntries, entries);
+                }
+
+                IsLoading = false;
+                RaiseItemsChanged(entries.Length);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                ExtensionHost.LogMessage(new LogMessage { Message = $"Failed to refresh the Window Walker list: {ex.Message}" });
+            }
+            finally
             {
                 IsLoading = false;
+                lock (_refreshLock)
+                {
+                    _refreshCancellationTokenSource = null;
+                    if (_refreshPending)
+                    {
+                        RequestRefresh(immediate: true);
+                    }
+                }
             }
-
-            cancellationTokenSource.Dispose();
         }
     }
 
-    private WindowEntry[] Reconcile(IReadOnlyList<Window> windows, CancellationToken cancellationToken)
+    private WindowEntry[] EnumerateWindows(CancellationToken cancellationToken)
     {
-        Dictionary<WindowKey, WindowWalkerListItem> currentCache;
-        lock (_cacheLock)
-        {
-            currentCache = _itemCache;
-        }
+        var windows = OpenWindows.Instance.GetWindows(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var nextCache = new Dictionary<WindowKey, WindowWalkerListItem>(windows.Count);
         var entries = new WindowEntry[windows.Count];
@@ -247,26 +274,23 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
 
             var window = windows[i];
             var key = new WindowKey(window.Hwnd, WindowProcess.GetProcessIDFromWindowHandle(window.Hwnd));
-            if (!currentCache.TryGetValue(key, out var item))
+            if (!_itemCache.TryGetValue(key, out var item))
             {
                 item = ResultHelper.CreateResult(window);
             }
             else
             {
-                ResultHelper.UpdateResult(item, window);
+                ResultHelper.UpdateResult(item, window, cancellationToken);
             }
 
             nextCache.Add(key, item);
             entries[i] = new WindowEntry(
-                window,
                 item,
                 string.Equals(window.Process.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) && window.Process.IsShellProcess);
         }
 
-        lock (_cacheLock)
-        {
-            _itemCache = nextCache;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        _itemCache = nextCache;
 
         return entries;
     }
@@ -283,11 +307,15 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
             }
         }
 
-        CancellationTokenSource? previousCancellationTokenSource;
         CancellationTokenSource? cancellationTokenSource = null;
         lock (_iconLoadLock)
         {
-            previousCancellationTokenSource = _iconLoadCancellationTokenSource;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _iconLoadCancellationTokenSource?.Cancel();
             if (needsIconLoad)
             {
                 cancellationTokenSource = new CancellationTokenSource();
@@ -296,7 +324,6 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
             _iconLoadCancellationTokenSource = cancellationTokenSource;
         }
 
-        previousCancellationTokenSource?.Cancel();
         if (cancellationTokenSource is null)
         {
             return;
@@ -345,7 +372,7 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
     private WindowWalkerListItem[] AddExplorerInfoIfNeeded(IReadOnlyList<WindowEntry> entries)
     {
         var addExplorerInfo = false;
-        if (!SettingsManager.Instance.HideExplorerSettingInfo)
+        if (!_settings.HideExplorerSettingInfo)
         {
             for (var i = 0; i < entries.Count; i++)
             {
@@ -375,50 +402,37 @@ internal sealed partial class WindowWalkerListPage : DynamicListPage, IDisposabl
     }
 
     private static int ScoreFunction(string query, WindowEntry entry)
-        => WindowSearchScorer.Score(query, entry.Item.Title, entry.Window.Process.Name);
-
-    private void SetLoadingComplete(CancellationTokenSource cancellationTokenSource)
     {
-        bool isCurrentRefresh;
-        lock (_refreshLock)
-        {
-            isCurrentRefresh = ReferenceEquals(_refreshCancellationTokenSource, cancellationTokenSource);
-        }
-
-        if (isCurrentRefresh)
-        {
-            IsLoading = false;
-        }
+        return WindowSearchScorer.Score(query, entry.Item.Title, entry.Item.Window?.Process.Name);
     }
 
     private void Dispose(bool disposing)
     {
-        if (_disposed)
+        if (!disposing)
         {
             return;
         }
 
-        if (disposing)
+        lock (_refreshLock)
         {
-            WeakReferenceMessenger.Default.UnregisterAll(this);
-
-            lock (_refreshLock)
+            if (_disposed)
             {
-                _refreshCancellationTokenSource?.Cancel();
-                _refreshCancellationTokenSource = null;
+                return;
             }
 
-            lock (_iconLoadLock)
-            {
-                _iconLoadCancellationTokenSource?.Cancel();
-                _iconLoadCancellationTokenSource = null;
-            }
+            _disposed = true;
+            _presentations.Clear();
+            _refreshCancellationTokenSource?.Cancel();
         }
 
-        _disposed = true;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+        lock (_iconLoadLock)
+        {
+            _iconLoadCancellationTokenSource?.Cancel();
+        }
     }
 
     private readonly record struct WindowKey(IntPtr Hwnd, uint ProcessId);
 
-    private sealed record WindowEntry(Window Window, WindowWalkerListItem Item, bool IsShellExplorer);
+    internal sealed record WindowEntry(WindowWalkerListItem Item, bool IsShellExplorer);
 }

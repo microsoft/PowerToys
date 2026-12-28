@@ -35,11 +35,6 @@ internal sealed class OpenWindows
     private static OpenWindows? _instance;
 
     /// <summary>
-    /// Gets the list of all open windows
-    /// </summary>
-    internal List<Window> Windows => [.._windows];
-
-    /// <summary>
     /// Gets an instance property of this class that makes sure that
     /// the first instance gets created and that all the requests
     /// end up at that one instance
@@ -66,17 +61,28 @@ internal sealed class OpenWindows
     /// <summary>
     /// Updates the list of open windows
     /// </summary>
-    internal void UpdateOpenWindowsList(CancellationToken cancellationToken)
+    internal List<Window> GetWindows(CancellationToken cancellationToken, Func<EnumWindowsProc, IntPtr, int>? enumWindows = null)
     {
+        enumWindows ??= NativeMethods.EnumWindows;
         var tokenHandle = GCHandle.Alloc(cancellationToken);
         try
         {
             var tokenHandleParam = GCHandle.ToIntPtr(tokenHandle);
             lock (EnumWindowsLock)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                WindowWalkerCommandsProvider.VirtualDesktopHelperInstance.UpdateDesktopList();
+                cancellationToken.ThrowIfCancellationRequested();
                 _windows.Clear();
                 var callbackptr = new EnumWindowsProc(WindowEnumerationCallBack);
-                _ = NativeMethods.EnumWindows(callbackptr, tokenHandleParam);
+                if (enumWindows(callbackptr, tokenHandleParam) == 0)
+                {
+                    // Cancellation is the only reason our callback stops enumeration.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new InvalidOperationException("Failed to enumerate windows.");
+                }
+
+                return [.. _windows];
             }
         }
         finally

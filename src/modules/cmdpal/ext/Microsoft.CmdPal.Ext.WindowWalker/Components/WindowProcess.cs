@@ -37,14 +37,20 @@ internal sealed class WindowProcess
     {
         get
         {
+            // Process.Responding doesn't work on UWP apps.
+            if (ProcessType.Kind == ProcessPackagingKind.UwpApp)
+            {
+                return true;
+            }
+
             try
             {
-                // Process.Responding doesn't work on UWP apps
-                return ProcessType.Kind == ProcessPackagingKind.UwpApp || Process.GetProcessById((int)ProcessID).Responding;
+                using var process = Process.GetProcessById((int)ProcessID);
+                return process.Responding;
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
-                // Thrown when process not exist.
+                // The process can exit between window enumeration and the responsiveness check.
                 return true;
             }
             catch (NotSupportedException)
