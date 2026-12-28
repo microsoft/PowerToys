@@ -1,6 +1,6 @@
 ---
 name: release-note-generation
-description: Toolkit for generating PowerToys stable or preview release notes from GitHub milestones, commit ranges, or Azure DevOps release-candidate builds. Prepare draft preview releases with three-component GitHub tags while preserving four-component build and asset versions. Use when asked to create release notes, summarize milestone PRs, generate changelog, prepare a draft preview release, calculate PR deltas across main and stable, update release documentation, manage PR milestones, or prepare and validate release assets.
+description: Toolkit for generating PowerToys stable or preview release notes from GitHub milestones, commit ranges, or Azure DevOps release-candidate builds. Prepare draft preview releases with three-component GitHub tags while preserving four-component build and asset versions, with optional behavioral PR verification via powertoys-verification (Scenario B). Use when asked to create release notes, summarize milestone PRs, generate changelog, prepare a draft preview release, optionally verify Dev preview PRs, calculate PR deltas across main and stable, update release documentation, manage PR milestones, or prepare and validate release assets.
 license: Complete terms in LICENSE.txt
 ---
 
@@ -38,7 +38,11 @@ Generated Files/ReleaseNotes/preview-<buildId>/
 ├── hashes.md
 ├── release-manifest.json        # Local audit artifact; never uploaded
 ├── assets-manifest.json         # Local asset inventory; never uploaded
-└── final-review.md
+├── final-review.md
+└── pr-verification/             # Optional; created only when PR verification is requested
+    ├── selection.json           # Local scope, build provenance, and deferred queue
+    ├── index.html               # Scenario B batch report (when >= 1 PR is verified)
+    └── <Module>-PR<Number>.../  # Unique per-PR Scenario B archive (report.html, details.md, media)
 ```
 
 ## When to Use This Skill
@@ -51,6 +55,7 @@ Generated Files/ReleaseNotes/preview-<buildId>/
 - Update README.md for a new version
 - Prepare GitHub release assets (download installers/symbols + compute hashes)
 - Prepare a complete draft preview release from an ADO build URL or build ID
+- Optionally validate Dev preview PRs against the candidate ADO build using `powertoys-verification` (Scenario B)
 - Compare preview contents across `main` and `stable` branch transitions
 
 ## Prerequisites
@@ -58,6 +63,7 @@ Generated Files/ReleaseNotes/preview-<buildId>/
 - **GitHub CLI (`gh`) installed and authenticated** — The collection script uses `gh pr view` and `gh api graphql` to fetch PR metadata and co-author information. Run `gh auth status` to verify; if not logged in, run `gh auth login` first. See [Step 1.0.0](./references/step1-collection.md) for details.
 - MCP Server: github-mcp-server installed (used to fetch PR diffs/files for the local-agent review step)
 - For preview releases and [prepare-release-assets.ps1](./scripts/prepare-release-assets.ps1): **Azure CLI** authenticated against the Microsoft tenant (`az login`) with the `azure-devops` extension; access to the `microsoft/Dart` ADO project
+- For optional Dev preview PR verification ([preview-pr-verification.md](./references/preview-pr-verification.md)): the [powertoys-verification](../powertoys-verification/SKILL.md) skill (Scenario B) and its prerequisites (`winapp` CLI, interactive desktop when UI driving is required)
 
 ## Required Variables
 
@@ -158,12 +164,14 @@ Do not read all steps at once—only read the step you are executing.
 ## References
 
 - [Sample Output](./references/SampleOutput.md) - Example summary formatting
+- [Preview PR Verification](./references/preview-pr-verification.md) - Optional Dev preview PR verification handoff to `powertoys-verification` (Scenario B)
 - [Detailed Instructions](./references/Instruction.md) - Legacy full documentation
 
 ## Conventions
 
 - **Terminal usage**: Disabled by default; only run scripts when user explicitly requests
 - **Preview automation**: An explicit request to prepare a preview release, or invocation by the Prepare Preview Release agent, authorizes the canonical preview scripts
+- **Optional Dev preview PR verification**: Disabled by default. Run [preview-pr-verification.md](./references/preview-pr-verification.md) only when explicitly requested alongside a preview build. Keep packaging verification (`verify-draft-preview-release.ps1`) and behavioral verification separate, keep verification artifacts local (never upload them as release assets), and never publish a release.
 - **Preview tags**: Use `$context.tag`, containing only `v` and the first three numeric version components (for example, build `0.102.2991.0` maps to tag `v0.102.2991`). Do not append `.0` or `-preview`. Keep `$context.version`, installer filenames, and asset versions unchanged, and pass `-ReleaseTag $context.tag` when preparing asset download links.
 - **Release titles**: Use `Release <tag>` for a stable release, `Release preview <tag>` for a prerelease built from `stable`, and `Development preview <tag>` for a prerelease built from `main`. Use the requested GitHub release type and the build's `sourceBranch`, not its original intent/channel. Pass `-SourceBranch $context.sourceBranch` to preview draft creation and verification; previews remain prereleases regardless of branch.
 - **Preview manifests**: Keep `release-manifest.json` and `assets-manifest.json` in the local audit package; do not upload either file as a GitHub release asset
