@@ -1,26 +1,32 @@
 # File Explorer Add-ons (Preview Pane & Thumbnail Provider) helpers.
 # Observations and state restoration only; no verdicts, no unowned Explorer/process termination.
 
-$script:PtFeaPreviewHandlerGuid = '{8895b1c6-b41f-4c1c-a562-0d564250836f}'
-$script:PtFeaThumbnailProviderGuid = '{e357fccd-a995-4576-b01f-234630154e96}'
-
-$script:PtFeaCatalog = @{
-    Preview = @{
-        '.md'     = @{ Clsid = '{60789D87-9C3C-44AF-B18C-3DE2C2820ED3}'; Exe = 'PowerToys.MarkdownPreviewHandler.exe'; LogDir = 'MDPrevHandler'; Setting = 'md-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewMD'; GroupIndex = 0; ToggleName = 'Markdown' }
-        '.svg'    = @{ Clsid = '{FCDD4EED-41AA-492F-8A84-31A1546226E0}'; Exe = 'PowerToys.SvgPreviewHandler.exe';      LogDir = 'SvgPrevHandler'; Setting = 'svg-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewSVG'; GroupIndex = 0; ToggleName = 'Scalable Vector Graphics' }
-        '.pdf'    = @{ Clsid = '{A5A41CC7-02CB-41D4-8C9B-9087040D6098}'; Exe = 'PowerToys.PdfPreviewHandler.exe';      LogDir = 'PdfPrevHandler'; Setting = 'pdf-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewPDF'; GroupIndex = 0; ToggleName = 'Portable Document Format' }
-        '.gcode'  = @{ Clsid = '{A0257634-8812-4CE8-AF11-FA69ACAEAFAE}'; Exe = 'PowerToys.GcodePreviewHandler.exe';    LogDir = 'GcodePreviewHandler'; Setting = 'gcode-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewGCODE'; GroupIndex = 0; ToggleName = 'Geometric Code' }
-        '.cpp'    = @{ Clsid = '{D8034CFA-F34B-41FE-AD45-62FCBB52A6DA}'; Exe = 'PowerToys.MonacoPreviewHandler.exe';   LogDir = 'MonacoPrevHandler'; Setting = 'monaco-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewMonaco'; GroupIndex = 0; ToggleName = 'Source code files (Monaco)' }
-        '.bgcode' = @{ Clsid = '{0e6d5bdd-d5f8-4692-a089-8bb88cdd37f4}'; Exe = 'PowerToys.BgcodePreviewHandler.exe';   LogDir = 'BgcodePreviewHandler'; Setting = 'bgcode-previewer-toggle-setting'; ParentAid = $null; GroupIndex = 0; ToggleName = 'Binary Geometric Code' }
-        '.qoi'    = @{ Clsid = '{729B72CD-B72E-4FE9-BCBF-E954B33FE699}'; Exe = 'PowerToys.QoiPreviewHandler.exe';      LogDir = 'QoiPreviewHandler'; Setting = 'qoi-previewer-toggle-setting'; ParentAid = $null; GroupIndex = 0; ToggleName = 'Quite Ok Image' }
+function Get-PtFileExplorerShellexGuids {
+    @{
+        Preview   = '{8895b1c6-b41f-4c1c-a562-0d564250836f}'
+        Thumbnail = '{e357fccd-a995-4576-b01f-234630154e96}'
     }
-    Thumbnail = @{
-        '.svg'    = @{ Clsid = '{10144713-1526-46C9-88DA-1FB52807A9FF}'; Exe = 'PowerToys.SvgThumbnailProvider.exe';    LogDir = 'SvgThumbnailProvider';    Setting = 'svg-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailSVG'; GroupIndex = 1; ToggleName = 'Scalable Vector Graphics' }
-        '.pdf'    = @{ Clsid = '{D8BB9942-93BD-412D-87E4-33FAB214DC1A}'; Exe = 'PowerToys.PdfThumbnailProvider.exe';    LogDir = 'PdfThumbnailProvider';    Setting = 'pdf-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailPDF'; GroupIndex = 1; ToggleName = 'Portable Document Format' }
-        '.gcode'  = @{ Clsid = '{F2847CBE-CD03-4C83-A359-1A8052C1B9D5}'; Exe = 'PowerToys.GcodeThumbnailProvider.exe';  LogDir = 'GcodeThumbnailProvider';  Setting = 'gcode-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailGCODE'; GroupIndex = 1; ToggleName = 'Geometric Code' }
-        '.bgcode' = @{ Clsid = '{5c93a1e4-99d0-4fb3-991c-6c296a27be21}'; Exe = 'PowerToys.BgcodeThumbnailProvider.exe'; LogDir = 'BgcodeThumbnailProvider'; Setting = 'bgcode-thumbnail-toggle-setting'; ParentAid = $null; GroupIndex = 1; ToggleName = 'Binary Geometric Code' }
-        '.qoi'    = @{ Clsid = '{AD856B15-D25E-4008-AFB7-AFAA55586188}'; Exe = 'PowerToys.QoiThumbnailProvider.exe';    LogDir = 'QoiThumbnailProvider';    Setting = 'qoi-thumbnail-toggle-setting'; ParentAid = $null; GroupIndex = 1; ToggleName = 'Quite OK Image' }
-        '.stl'    = @{ Clsid = '{77257004-6F25-4521-B602-50ECC6EC62A6}'; Exe = 'PowerToys.StlThumbnailProvider.exe';    LogDir = 'StlThumbnailProvider';    Setting = 'stl-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailSTL'; GroupIndex = 1; ToggleName = 'Stereolithography' }
+}
+
+function Get-PtFileExplorerHandlerCatalog {
+    @{
+        Preview = @{
+            '.md'     = @{ Clsid = '{60789D87-9C3C-44AF-B18C-3DE2C2820ED3}'; Exe = 'PowerToys.MarkdownPreviewHandler.exe'; LogDir = 'MDPrevHandler'; Setting = 'md-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewMD'; GroupIndex = 0; ToggleName = 'Markdown' }
+            '.svg'    = @{ Clsid = '{FCDD4EED-41AA-492F-8A84-31A1546226E0}'; Exe = 'PowerToys.SvgPreviewHandler.exe';      LogDir = 'SvgPrevHandler'; Setting = 'svg-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewSVG'; GroupIndex = 0; ToggleName = 'Scalable Vector Graphics' }
+            '.pdf'    = @{ Clsid = '{A5A41CC7-02CB-41D4-8C9B-9087040D6098}'; Exe = 'PowerToys.PdfPreviewHandler.exe';      LogDir = 'PdfPrevHandler'; Setting = 'pdf-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewPDF'; GroupIndex = 0; ToggleName = 'Portable Document Format' }
+            '.gcode'  = @{ Clsid = '{A0257634-8812-4CE8-AF11-FA69ACAEAFAE}'; Exe = 'PowerToys.GcodePreviewHandler.exe';    LogDir = 'GcodePreviewHandler'; Setting = 'gcode-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewGCODE'; GroupIndex = 0; ToggleName = 'Geometric Code' }
+            '.cpp'    = @{ Clsid = '{D8034CFA-F34B-41FE-AD45-62FCBB52A6DA}'; Exe = 'PowerToys.MonacoPreviewHandler.exe';   LogDir = 'MonacoPrevHandler'; Setting = 'monaco-previewer-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchPreviewMonaco'; GroupIndex = 0; ToggleName = 'Source code files (Monaco)' }
+            '.bgcode' = @{ Clsid = '{0e6d5bdd-d5f8-4692-a089-8bb88cdd37f4}'; Exe = 'PowerToys.BgcodePreviewHandler.exe';   LogDir = 'BgcodePreviewHandler'; Setting = 'bgcode-previewer-toggle-setting'; ParentAid = $null; GroupIndex = 0; ToggleName = 'Binary Geometric Code' }
+            '.qoi'    = @{ Clsid = '{729B72CD-B72E-4FE9-BCBF-E954B33FE699}'; Exe = 'PowerToys.QoiPreviewHandler.exe';      LogDir = 'QoiPreviewHandler'; Setting = 'qoi-previewer-toggle-setting'; ParentAid = $null; GroupIndex = 0; ToggleName = 'Quite Ok Image' }
+        }
+        Thumbnail = @{
+            '.svg'    = @{ Clsid = '{10144713-1526-46C9-88DA-1FB52807A9FF}'; Exe = 'PowerToys.SvgThumbnailProvider.exe';    LogDir = 'SvgThumbnailProvider';    Setting = 'svg-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailSVG'; GroupIndex = 1; ToggleName = 'Scalable Vector Graphics' }
+            '.pdf'    = @{ Clsid = '{D8BB9942-93BD-412D-87E4-33FAB214DC1A}'; Exe = 'PowerToys.PdfThumbnailProvider.exe';    LogDir = 'PdfThumbnailProvider';    Setting = 'pdf-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailPDF'; GroupIndex = 1; ToggleName = 'Portable Document Format' }
+            '.gcode'  = @{ Clsid = '{F2847CBE-CD03-4C83-A359-1A8052C1B9D5}'; Exe = 'PowerToys.GcodeThumbnailProvider.exe';  LogDir = 'GcodeThumbnailProvider';  Setting = 'gcode-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailGCODE'; GroupIndex = 1; ToggleName = 'Geometric Code' }
+            '.bgcode' = @{ Clsid = '{5c93a1e4-99d0-4fb3-991c-6c296a27be21}'; Exe = 'PowerToys.BgcodeThumbnailProvider.exe'; LogDir = 'BgcodeThumbnailProvider'; Setting = 'bgcode-thumbnail-toggle-setting'; ParentAid = $null; GroupIndex = 1; ToggleName = 'Binary Geometric Code' }
+            '.qoi'    = @{ Clsid = '{AD856B15-D25E-4008-AFB7-AFAA55586188}'; Exe = 'PowerToys.QoiThumbnailProvider.exe';    LogDir = 'QoiThumbnailProvider';    Setting = 'qoi-thumbnail-toggle-setting'; ParentAid = $null; GroupIndex = 1; ToggleName = 'Quite OK Image' }
+            '.stl'    = @{ Clsid = '{77257004-6F25-4521-B602-50ECC6EC62A6}'; Exe = 'PowerToys.StlThumbnailProvider.exe';    LogDir = 'StlThumbnailProvider';    Setting = 'stl-thumbnail-toggle-setting'; ParentAid = 'FileExplorerPreviewToggleSwitchThumbnailSTL'; GroupIndex = 1; ToggleName = 'Stereolithography' }
+        }
     }
 }
 
@@ -155,10 +161,6 @@ public static class PtFeaNative {
 '@
 }
 
-function Get-PtFileExplorerHandlerCatalog {
-    $script:PtFeaCatalog
-}
-
 function Get-PtFileExplorerShellexClsid {
     <# .SYNOPSIS
     Read the effective HKCR or per-user HKCU shellex CLSID for a file extension and handler kind.
@@ -169,7 +171,8 @@ function Get-PtFileExplorerShellexClsid {
         [Parameter(Mandatory)][ValidateSet('Preview','Thumbnail')][string]$Kind,
         [ValidateSet('HKCR','HKCU')][string]$Hive = 'HKCR'
     )
-    $guid = if ($Kind -eq 'Preview') { $script:PtFeaPreviewHandlerGuid } else { $script:PtFeaThumbnailProviderGuid }
+    $guids = Get-PtFileExplorerShellexGuids
+    $guid = $guids[$Kind]
     $path = if ($Hive -eq 'HKCR') {
         "Registry::HKEY_CLASSES_ROOT\$Extension\shellex\$guid"
     } else {
@@ -425,22 +428,24 @@ function Get-PtFileExplorerAffectedRegistryTargets {
     }
     if ($monacoExts.Contains('.reg')) { [void]$previewClasses.Add('regfile') }
 
+    $guids = Get-PtFileExplorerShellexGuids
+    $catalog = Get-PtFileExplorerHandlerCatalog
     $thumbExts = @('.pdf', '.gcode', '.bgcode', '.stl')
     $keyTargets = @()
     foreach ($ext in ($fullExtTrees | Sort-Object)) {
         $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext" }
     }
     foreach ($cls in ($previewClasses | Sort-Object)) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$cls\shellex\$script:PtFeaPreviewHandlerGuid" }
+        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$cls\shellex\$($guids.Preview)" }
     }
     foreach ($ext in $thumbExts) {
-        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext\shellex\$script:PtFeaThumbnailProviderGuid" }
+        $keyTargets += [pscustomobject]@{ Kind = 'KeyTree'; Hive = 'HKCU'; SubKeyPath = "Software\Classes\$ext\shellex\$($guids.Thumbnail)" }
     }
     # All 13 handler CLSID trees under HKCU\Software\Classes\CLSID
     $clsidSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($kind in @('Preview','Thumbnail')) {
-        foreach ($ext in $script:PtFeaCatalog[$kind].Keys) {
-            [void]$clsidSet.Add($script:PtFeaCatalog[$kind][$ext].Clsid)
+        foreach ($ext in $catalog[$kind].Keys) {
+            [void]$clsidSet.Add($catalog[$kind][$ext].Clsid)
         }
     }
     foreach ($clsid in ($clsidSet | Sort-Object)) {
