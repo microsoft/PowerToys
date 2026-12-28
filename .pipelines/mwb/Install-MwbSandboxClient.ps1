@@ -9,7 +9,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Controller')][guid] $RunId,
     [Parameter(Mandatory, ParameterSetName = 'Controller')]
     [ValidateSet('x64Win10', 'x64Win11', 'arm64')][string] $Platform,
-    [Parameter(ParameterSetName = 'Controller')][ValidateRange(30, 300)][int] $InstallTimeoutSeconds = 300,
+    [Parameter(ParameterSetName = 'Controller')][ValidateRange(30, 600)][int] $InstallTimeoutSeconds = 540,
     [Parameter(Mandatory, ParameterSetName = 'Worker')][string] $RequestPath
 )
 
@@ -95,7 +95,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Worker') {
         $request = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json -AsHashtable
         if ($request.RunId -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' -or
             (Split-Path $PSScriptRoot -Leaf) -cne ([guid]$request.RunId).ToString('N') -or
-            $request.InstallTimeoutSeconds -lt 30 -or $request.InstallTimeoutSeconds -gt 300) { throw 'InvalidSetupRequest' }
+            $request.InstallTimeoutSeconds -lt 30 -or $request.InstallTimeoutSeconds -gt 600) { throw 'InvalidSetupRequest' }
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         $elevated = ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -216,7 +216,7 @@ try {
         (Join-Path $runRoot 'Install-MwbSandboxClient.ps1'), $requestPath
     $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments
     $principal = New-ScheduledTaskPrincipal -UserId $interactiveUser -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Seconds 630) `
+    $settings = New-ScheduledTaskSettingsSet -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Seconds 870) `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings | Out-Null
     $registered = $true
@@ -253,7 +253,7 @@ try {
             break
         }
         if (-not $launched -and $timer.Elapsed.TotalSeconds -gt 30) { throw 'TaskDidNotLaunch' }
-        if ($timer.Elapsed.TotalSeconds -gt 600) { throw 'SetupTaskTimeout' }
+        if ($timer.Elapsed.TotalSeconds -gt 840) { throw 'SetupTaskTimeout' }
     }
 }
 catch {
