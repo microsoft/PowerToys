@@ -214,10 +214,23 @@ public class ExpirationTimeParserTests
     [TestMethod]
     public void TryParse_Iso2400_PreservesNextDayCarry()
     {
-        TimeZoneInfo cuba = TimeZoneInfo.FindSystemTimeZoneById("Cuba Standard Time");
-        DateTimeOffset cubaFirst0030 = new(2026, 11, 1, 0, 30, 0, TimeSpan.FromHours(-4));
+        TimeZoneInfo midnightFallBackZone = TimeZoneInfo.CreateCustomTimeZone(
+            "MidnightFallBack",
+            TimeSpan.FromHours(-5),
+            "Midnight Fall-Back",
+            "Standard Time",
+            "Daylight Time",
+            [
+                TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+                    new DateTime(2000, 1, 1),
+                    new DateTime(9999, 12, 31),
+                    TimeSpan.FromHours(1),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 0, 0, 0), 3, 2, DayOfWeek.Sunday),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 1, 0, 0), 11, 1, DayOfWeek.Sunday)),
+            ]);
+        DateTimeOffset first0030 = new(2026, 11, 1, 0, 30, 0, TimeSpan.FromHours(-4));
 
-        AssertSuccess("24:00", cubaFirst0030, UsCulture, cuba, new DateTimeOffset(2026, 11, 2, 0, 0, 0, TimeSpan.FromHours(-5)));
+        AssertSuccess("24:00", first0030, UsCulture, midnightFallBackZone, new DateTimeOffset(2026, 11, 2, 0, 0, 0, TimeSpan.FromHours(-5)));
         AssertSuccess("24:00:00", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.FromHours(-5)));
         AssertSuccess("24:00Z", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero));
         AssertSuccess("24:00+02:00", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.FromHours(2)));
