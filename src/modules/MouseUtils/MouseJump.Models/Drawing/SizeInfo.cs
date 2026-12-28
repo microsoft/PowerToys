@@ -170,11 +170,11 @@ public sealed class SizeInfo
             case > 0:
                 // wide aspect ratio bounds - scale the current sizeinfo to fit the bounds height
                 //
-                // +------------+
-                // |   +----+   |
-                // |   |    |   |
-                // |   +----+   |
-                // +------------+
+                // +------------------+
+                // |      +----+      |
+                // |      |    |      |
+                // |      +----+      |
+                // +------------------+
                 scalingFactor = heightRatio;
                 return new(this.Width * heightRatio, bounds.Height);
         }
