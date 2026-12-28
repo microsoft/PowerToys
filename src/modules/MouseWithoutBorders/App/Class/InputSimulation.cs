@@ -54,6 +54,7 @@ namespace MouseWithoutBorders.Class
             Common.PaintCount = 0;
 
             uint rv = 0;
+            bool useNativeSend = true;
             if (Common.Is64bitOS)
             {
                 NativeMethods.INPUT64 input64 = default;
@@ -85,19 +86,23 @@ namespace MouseWithoutBorders.Class
                     try
                     {
                         Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) });
+                        useNativeSend = false;
                     }
                     catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
                     {
                         NativeMethods.InjectMouseInputAvailable = false;
                         Logger.Log(ex);
-                        NativeMethods.INPUT64[] inputs = { input64 };
-                        rv = NativeMethods.SendInput64(1, inputs, Marshal.SizeOf(input64));
                     }
                 }
-                else
+
+                if (useNativeSend)
                 {
                     NativeMethods.INPUT64[] inputs = { input64 };
                     rv = NativeMethods.SendInput64(1, inputs, Marshal.SizeOf(input64));
+                    if (rv == 0)
+                    {
+                        InputHook.RealData = true;
+                    }
                 }
             }
             else
@@ -107,19 +112,23 @@ namespace MouseWithoutBorders.Class
                     try
                     {
                         Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) });
+                        useNativeSend = false;
                     }
                     catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
                     {
                         NativeMethods.InjectMouseInputAvailable = false;
                         Logger.Log(ex);
-                        NativeMethods.INPUT[] inputs = { input };
-                        rv = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(input));
                     }
                 }
-                else
+
+                if (useNativeSend)
                 {
                     NativeMethods.INPUT[] inputs = { input };
                     rv = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(input));
+                    if (rv == 0)
+                    {
+                        InputHook.RealData = true;
+                    }
                 }
             }
 
