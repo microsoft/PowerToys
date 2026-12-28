@@ -15,6 +15,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ImageResizer.Properties;
+using ImageResizer.Utilities;
+using ImageResizer.ViewModels;
+using ImageResizer.Views;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32.SafeHandles;
 using Moq;
@@ -26,6 +29,7 @@ namespace ImageResizer.Models
     public class ResizeBatchTests
     {
         private static readonly string EOL = Environment.NewLine;
+        private static readonly byte[] WebpHeaderBytes = [0x52, 0x49, 0x46, 0x46];
 
         [TestMethod]
         public void FromCommandLineWorks()
@@ -53,6 +57,47 @@ namespace ImageResizer.Models
             CollectionAssert.AreEquivalent(new List<string> { "Test.jpg", "Test.png", "Test.gif" }, files);
 
             Assert.AreEqual("OutputDir", result.DestinationDirectory);
+        }
+
+        [TestMethod]
+        public void FromCommandLineAcceptsIcoAndSupportedWebpFiles()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var webpFile = Path.Combine(directory, "photo.webp");
+            File.WriteAllBytes(webpFile, WebpHeaderBytes);
+
+            var result = ResizeBatch.FromCommandLine(
+                new StringReader(webpFile),
+                [icoFile]);
+
+            var expected = CodecHelper.IsSupportedInputExtension(".webp")
+                ? new[] { icoFile, webpFile }
+                : new[] { icoFile };
+            CollectionAssert.AreEquivalent(expected, result.Files.ToArray());
+        }
+
+        [TestMethod]
+        public void FromCliOptionsWithDiagnostics_AcceptsIcoAndMatchesWicSupportForWebp()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var webpFile = Path.Combine(directory, "photo.webp");
+            File.WriteAllBytes(webpFile, WebpHeaderBytes);
+
+            var batch = ResizeBatch.FromCliOptionsWithDiagnostics(null, Options(icoFile, webpFile));
+
+            if (CodecHelper.IsSupportedInputExtension(".webp"))
+            {
+                Assert.AreEqual(0, batch.InputErrors.Count);
+                CollectionAssert.AreEqual(new[] { icoFile, webpFile }, batch.Files.ToArray());
+            }
+            else
+            {
+                Assert.AreEqual(1, batch.InputErrors.Count);
+                Assert.AreEqual(webpFile, batch.InputErrors[0].File);
+                CollectionAssert.AreEqual(new[] { icoFile }, batch.Files.ToArray());
+            }
         }
 
         [TestMethod]
@@ -93,6 +138,35 @@ namespace ImageResizer.Models
                 CancellationToken.None);
 
             Assert.AreEqual(2, calls.Count);
+        }
+
+        [TestMethod]
+        public async Task ProcessRecordsSavedCopyNoticeWhenOverwriteFallsBackToNewFormat()
+        {
+            using var directory = new TestDirectory();
+            var icoFile = CopyTestFile(directory, "Test.ico", "icon.ico");
+            var pngFile = CopyTestFile(directory, "Test.png", "photo.png");
+
+            var settings = new Settings
+            {
+                SelectedSizeIndex = 0,
+                Replace = true,
+                FallbackEncoder = new Guid("19e4a5aa-5662-4fc5-a0c0-1758028e1057"), // JPEG
+            };
+            settings.Sizes.Clear();
+            settings.Sizes.Add(new ResizeSize(0, "Small", ResizeFit.Fit, 64, 64, ResizeUnit.Pixel));
+
+            var batch = ResizeBatch.FromCliOptions(null, Options(icoFile, pngFile));
+            var errors = (await batch.ProcessAsync((_, __) => { }, settings, CancellationToken.None)).ToList();
+
+            Assert.AreEqual(0, errors.Count);
+            Assert.AreEqual(1, batch.SavedAsCopies.Count);
+            Assert.AreEqual("icon.ico", batch.SavedAsCopies[0].File);
+            StringAssert.Contains(batch.SavedAsCopies[0].Message, "icon (Small).jpg");
+
+            var resultsViewModel = new ResultsViewModel(new Mock<IMainView>().Object, errors, batch.SavedAsCopies);
+            Assert.IsFalse(resultsViewModel.HasErrors);
+            Assert.IsTrue(resultsViewModel.HasSavedCopies);
         }
 
         [TestMethod]
@@ -341,10 +415,13 @@ namespace ImageResizer.Models
         }
 
         private static string CopyTestImage(TestDirectory directory, string fileName)
+            => CopyTestFile(directory, "Test.jpg", fileName);
+
+        private static string CopyTestFile(TestDirectory directory, string sourceFileName, string destinationFileName)
         {
             var sourceDirectory = Path.GetDirectoryName(typeof(ResizeBatchTests).Assembly.Location);
-            var destination = Path.Combine(directory, fileName);
-            File.Copy(Path.Combine(sourceDirectory, "Test.jpg"), destination);
+            var destination = Path.Combine(directory, destinationFileName);
+            File.Copy(Path.Combine(sourceDirectory, sourceFileName), destination);
             return destination;
         }
 

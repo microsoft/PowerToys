@@ -72,7 +72,7 @@ namespace ImageResizer.ViewModels
             try
             {
                 _stopwatch.Restart();
-                var errors = await _batch.ProcessAsync(
+                var errors = (await _batch.ProcessAsync(
                     (completed, total) =>
                     {
                         var progress = completed / total;
@@ -86,13 +86,14 @@ namespace ImageResizer.ViewModels
                             TimeRemaining = timeRemaining;
                         });
                     },
-                    _cancellationTokenSource.Token);
+                    _cancellationTokenSource.Token)).ToList();
 
                 // After await we are back on the UI thread (SynchronizationContext),
                 // so we can update UI directly without DispatcherQueue.
-                if (errors.Any())
+                var savedCopies = _batch.SavedAsCopies;
+                if (errors.Count > 0 || savedCopies.Count > 0)
                 {
-                    _mainViewModel.CurrentPage = new ResultsViewModel(_mainView, errors);
+                    _mainViewModel.CurrentPage = new ResultsViewModel(_mainView, errors, savedCopies);
                 }
                 else
                 {

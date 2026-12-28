@@ -147,51 +147,8 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         RestartScope(ImageResizerModule);
         var settings = NavigateToImageResizerSettings();
 
-        var removableCard = FindExact<Element>(settings, "Edit the Remove Me preset");
-        Assert.IsNotNull(removableCard, "The removable preset was not shown in Image Resizer settings.");
-
-        // More options is repeated for each preset; choose the control inside the intended row.
-        var moreOptions = settings.FindAll<Button>(By.Name("More options"))
-            .SingleOrDefault(button =>
-                button.X >= removableCard.X &&
-                button.Y >= removableCard.Y &&
-                button.X + button.Width <= removableCard.X + removableCard.Width &&
-                button.Y + button.Height <= removableCard.Y + removableCard.Height);
-        Assert.IsNotNull(moreOptions, "The removable preset did not expose its More options button.");
-        moreOptions.Invoke(msPostAction: 0);
-        var settingsProcess = Session.FromProcess("PowerToys.Settings");
-        var deleteItem = ShellMenu.FindVisibleMenuItem(settingsProcess, "Delete");
-        Assert.IsNotNull(deleteItem, "The preset's More options menu did not expose Delete.");
-        deleteItem.Invoke(msPostAction: 0);
-
-        // The confirmation dialog can swallow the first click before its button is hit-testable, so
-        // re-press Yes on every poll until the preset is actually gone.
-        Assert.IsTrue(
-            settings.WaitFor(
-                () =>
-                {
-                    FindExact<Button>(settingsProcess, "Yes", timeoutMS: 500)?.Click();
-                    return FindExact<Element>(settings, "Edit the Remove Me preset", timeoutMS: 250) is null;
-                },
-                timeoutMS: 15_000,
-                pollIntervalMS: 500),
-            "The preset remained visible after confirming its removal.");
-
-        settings.Find<Button>(By.AccessibilityId("AddSizeButton")).Invoke(msPostAction: 0);
-        settingsProcess = Session.FromProcess("PowerToys.Settings");
-        var nameBox = FindExact<TextBox>(settingsProcess, "Name", timeoutMS: 15_000);
-        Assert.IsNotNull(nameBox, "The Add new size dialog did not expose its Name field.");
-        nameBox!.SetText("UITest Custom");
-        var save = FindExact<Button>(settingsProcess, "Save");
-        Assert.IsNotNull(save, "The Add new size dialog did not expose Save.");
-        save.Invoke(msPostAction: 0);
-
-        Assert.IsTrue(
-            settings.WaitFor(
-                () => FindExact<Button>(settings, "Edit the UITest Custom preset", timeoutMS: 250) is not null,
-                timeoutMS: 5_000,
-                pollIntervalMS: 250),
-            "The renamed custom preset was not persisted in Settings.");
+        DeletePresetInSettings(settings, "Remove Me");
+        AddPresetInSettings(settings, "UITest Custom");
 
         var fixture = CreateImageFixture("preset.png", 400, 200);
         var dialog = OpenResizeDialog(fixture);
@@ -206,6 +163,93 @@ public sealed class ImageResizerEndToEndTests : UITestBase
             "The removed preset was still populated in the Image Resizer window.");
         KeyboardHelper.SendKeys(Key.Esc);
         Assert.IsTrue(dialog.Has(By.AccessibilityId("SizeComboBox")), "The Image Resizer window closed unexpectedly.");
+    }
+
+    [TestMethod(DisplayName = "ImageResizer.Settings.PresetHotReload")]
+    [TestCategory("Image Resizer")]
+    public void HotReloadsPresetChangesWhileResizeWindowIsOpen()
+    {
+        var removablePreset = new ResizePreset("Remove Me", ResizeFitMode.Fit, 320, 200, ResizeUnitMode.Pixel);
+        var retainedPreset = new ResizePreset("Keep Me", ResizeFitMode.Fill, 200, 120, ResizeUnitMode.Pixel);
+        ConfigureResizeSettings(new[] { removablePreset, retainedPreset });
+        RestartScope(ImageResizerModule);
+        var settings = NavigateToImageResizerSettings();
+
+        // Keep the resize window open while editing presets in Settings.
+        var fixture = CreateImageFixture("hot-reload.png", 400, 200);
+        var dialog = OpenResizeDialog(fixture);
+        var initialDialogHandle = dialog.WindowHandle;
+        var dialogProcess = Session.FromProcess(ImageResizerProcessName);
+
+        // Select the second preset so removing the first shifts its index while keeping its ID.
+        dialogProcess.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).Click(msPostAction: 300);
+        var keepMeOption = FindExact<Element>(dialogProcess, "Keep Me");
+        Assert.IsNotNull(keepMeOption, "The 'Keep Me' preset was not populated in the Image Resizer window.");
+        keepMeOption!.Click(msPostAction: 300);
+        Assert.AreEqual(
+            "Keep Me",
+            dialog.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).SelectedText,
+            "Selecting 'Keep Me' did not update the Image Resizer dropdown selection.");
+
+        // Edit presets in Settings without closing the open Image Resizer window.
+        settings.EnsureForeground();
+        DeletePresetInSettings(settings, "Remove Me");
+        AddPresetInSettings(settings, "UITest Live");
+
+        Assert.IsTrue(
+            WindowsFinder.ListByApp(ImageResizerProcessName).Any(window => window.Hwnd == initialDialogHandle),
+            "The Image Resizer window closed while presets were edited in Settings.");
+
+        // Allow the 500 ms settings watcher debounce to settle while the dropdown is closed,
+        // then poll until the open dropdown reflects the hot-reloaded presets.
+        Thread.Sleep(1_000);
+        var reloadDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        var dropdownUpdated = false;
+        while (DateTime.UtcNow < reloadDeadline)
+        {
+            dialog.EnsureForeground();
+            WindowControl.WaitForForeground(new IntPtr(initialDialogHandle), timeoutMS: 5_000, requiredConsecutiveMatches: 2);
+            dialogProcess.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).Click(msPostAction: 300);
+
+            var hasAdded = FindExact<Element>(dialogProcess, "UITest Live", timeoutMS: 500) is not null;
+            var hasRetained = FindExact<Element>(dialogProcess, "Keep Me", timeoutMS: 500) is not null;
+            var hasRemoved = FindExact<Element>(dialogProcess, "Remove Me", timeoutMS: 300) is not null;
+
+            // Only send Esc while the dropdown popup is open; otherwise Esc triggers the Cancel accelerator.
+            if (FindExact<Element>(dialogProcess, "Custom", timeoutMS: 200) is not null)
+            {
+                KeyboardHelper.SendKeys(Key.Esc);
+                Thread.Sleep(200);
+            }
+
+            if (hasAdded && hasRetained && !hasRemoved)
+            {
+                dropdownUpdated = true;
+                break;
+            }
+
+            Thread.Sleep(300);
+        }
+
+        Assert.IsTrue(
+            dropdownUpdated,
+            "The open Image Resizer dropdown did not hot-reload the added and removed presets.");
+        Assert.IsTrue(
+            dialog.Has(By.AccessibilityId("SizeComboBox")),
+            "The Image Resizer window closed unexpectedly after dismissing the hot-reloaded dropdown.");
+        Assert.AreEqual(
+            "Keep Me",
+            dialog.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).SelectedText,
+            "The selected 'Keep Me' preset was lost after hot-reloading preset changes.");
+
+        // Confirm the preserved selection is used when resizing from the same open window.
+        ClickResizeAndWait(dialog);
+        var output = WaitForResizedCopies(new[] { fixture }, expectedCount: 1).Single();
+        Assert.AreEqual(
+            "hot-reload (Keep Me).png",
+            Path.GetFileName(output),
+            "Resizing after hot-reload did not use the preserved 'Keep Me' preset.");
+        AssertImageDimensions(output, 200, 120);
     }
 
     [TestMethod(DisplayName = "ImageResizer.Resize.SingleAndMultiple")]
@@ -390,6 +434,59 @@ public sealed class ImageResizerEndToEndTests : UITestBase
 
         var unswappedOutput = WaitForResizedCopies(new[] { unswappedSource }, expectedCount: 1).Single();
         AssertImageDimensions(unswappedOutput, 100, 200);
+    }
+
+    private static void DeletePresetInSettings(Session settings, string presetName)
+    {
+        var cardName = $"Edit the {presetName} preset";
+        var removableCard = FindExact<Element>(settings, cardName);
+        Assert.IsNotNull(removableCard, $"The '{presetName}' preset was not shown in Image Resizer settings.");
+
+        // More options is repeated for each preset; choose the control inside the intended row.
+        var moreOptions = settings.FindAll<Button>(By.Name("More options"))
+            .SingleOrDefault(button =>
+                button.X >= removableCard.X &&
+                button.Y >= removableCard.Y &&
+                button.X + button.Width <= removableCard.X + removableCard.Width &&
+                button.Y + button.Height <= removableCard.Y + removableCard.Height);
+        Assert.IsNotNull(moreOptions, $"The '{presetName}' preset did not expose its More options button.");
+        moreOptions.Invoke(msPostAction: 0);
+        var settingsProcess = Session.FromProcess("PowerToys.Settings");
+        var deleteItem = ShellMenu.FindVisibleMenuItem(settingsProcess, "Delete");
+        Assert.IsNotNull(deleteItem, "The preset's More options menu did not expose Delete.");
+        deleteItem.Invoke(msPostAction: 0);
+
+        // The confirmation dialog can swallow the first click before its button is hit-testable, so
+        // re-press Yes on every poll until the preset is actually gone.
+        Assert.IsTrue(
+            settings.WaitFor(
+                () =>
+                {
+                    FindExact<Button>(settingsProcess, "Yes", timeoutMS: 500)?.Click();
+                    return FindExact<Element>(settings, cardName, timeoutMS: 250) is null;
+                },
+                timeoutMS: 15_000,
+                pollIntervalMS: 500),
+            $"The '{presetName}' preset remained visible after confirming its removal.");
+    }
+
+    private static void AddPresetInSettings(Session settings, string presetName)
+    {
+        settings.Find<Button>(By.AccessibilityId("AddSizeButton")).Invoke(msPostAction: 0);
+        var settingsProcess = Session.FromProcess("PowerToys.Settings");
+        var nameBox = FindExact<TextBox>(settingsProcess, "Name", timeoutMS: 15_000);
+        Assert.IsNotNull(nameBox, "The Add new size dialog did not expose its Name field.");
+        nameBox!.SetText(presetName);
+        var save = FindExact<Button>(settingsProcess, "Save");
+        Assert.IsNotNull(save, "The Add new size dialog did not expose Save.");
+        save.Invoke(msPostAction: 0);
+
+        Assert.IsTrue(
+            settings.WaitFor(
+                () => FindExact<Button>(settings, $"Edit the {presetName} preset", timeoutMS: 250) is not null,
+                timeoutMS: 5_000,
+                pollIntervalMS: 250),
+            $"The '{presetName}' preset was not persisted in Settings.");
     }
 
     private static Session NavigateToImageResizerSettings()

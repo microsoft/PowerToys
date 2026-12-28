@@ -11,7 +11,9 @@ using System.Threading.Tasks;
 
 using ImageResizer.Models;
 using ImageResizer.Properties;
+using ImageResizer.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Windows.Graphics.Imaging;
 
 namespace ImageResizer.Cli
 {
@@ -329,6 +331,83 @@ namespace ImageResizer.Cli
 
             Assert.AreEqual(1, exitCode);
             Assert.AreEqual("error", executor.CommandName);
+        }
+
+        [TestMethod]
+        public void Run_WithReplaceOnIco_ReportsErrorWithoutModifyingSourceOrWritingCopy()
+        {
+            using var directory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(directory, "icon.ico");
+            File.Copy(Path.Combine(testDirectory, "Test.ico"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run(["--replace", "--width", "32", "--height", "32", source]);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("icon.ico", directory.FileNames.Single());
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+        }
+
+        [TestMethod]
+        public async Task Run_WithReplaceOnMixedPngAndIco_ReplacesPngAndFailsIco()
+        {
+            using var directory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var pngSource = Path.Combine(directory, "photo.png");
+            var icoSource = Path.Combine(directory, "icon.ico");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), pngSource);
+            File.Copy(Path.Combine(testDirectory, "Test.ico"), icoSource);
+            var icoBytesBefore = File.ReadAllBytes(icoSource);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run(["--replace", "--width", "48", "--height", "48", "--fit", "Stretch", pngSource, icoSource]);
+
+            Assert.AreEqual(1, exitCode);
+            var fileNames = directory.FileNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.AreEqual(2, fileNames.Count);
+            Assert.AreEqual("icon.ico", fileNames[0]);
+            Assert.AreEqual("photo.png", fileNames[1]);
+            CollectionAssert.AreEqual(icoBytesBefore, File.ReadAllBytes(icoSource));
+
+            using var stream = File.OpenRead(pngSource);
+            using var winrtStream = stream.AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(winrtStream);
+            Assert.AreEqual(BitmapDecoder.PngDecoderId, decoder.DecoderInformation.CodecId);
+            Assert.AreEqual(48u, decoder.PixelWidth);
+            Assert.AreEqual(48u, decoder.PixelHeight);
+        }
+
+        [TestMethod]
+        public void Run_WithReplaceOnWebp_ReportsErrorWithoutModifyingSourceOrWritingCopy()
+        {
+            if (!CodecHelper.IsSupportedInputExtension(".webp"))
+            {
+                Assert.Inconclusive("WIC WebP decoder is not installed on this machine.");
+            }
+
+            using var directory = new TestDirectory();
+            var source = Path.Combine(directory, "sample.webp");
+            byte[] webpBytes =
+            [
+                0x52, 0x49, 0x46, 0x46, 0x1A, 0x00, 0x00, 0x00,
+                0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C,
+                0x0D, 0x00, 0x00, 0x00, 0x2F, 0x1F, 0xC0, 0x07,
+                0x00, 0x28, 0x40, 0xFF, 0x0B, 0xD0, 0xFF, 0x02,
+                0x00, 0x00,
+            ];
+            File.WriteAllBytes(source, webpBytes);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run(["--replace", "--width", "16", "--height", "16", source]);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("sample.webp", directory.FileNames.Single());
+            CollectionAssert.AreEqual(webpBytes, File.ReadAllBytes(source));
         }
 
         private static Settings SettingsWithSize(ResizeUnit unit)

@@ -11,37 +11,59 @@
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock
-            x:Uid="Results_MainInstruction"
-            Margin="{StaticResource PageSectionMargin}"
-            Style="{StaticResource SubtitleTextBlockStyle}" />
-
         <ScrollViewer
-            Grid.Row="1"
+            Grid.Row="0"
             HorizontalAlignment="Stretch"
             VerticalScrollBarVisibility="Auto">
-            <ItemsControl Margin="12,4,12,0" ItemsSource="{x:Bind ViewModel.Errors, Mode=OneWay}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="m:ResizeError">
-                        <StackPanel>
-                            <TextBlock
-                                Margin="0,8,0,0"
-                                FontWeight="Bold"
-                                Text="{x:Bind File}" />
-                            <TextBlock Text="{x:Bind Error}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <StackPanel>
+                <StackPanel Visibility="{x:Bind ViewModel.HasErrors, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock
+                        x:Uid="Results_MainInstruction"
+                        Margin="{StaticResource PageSectionMargin}"
+                        Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ItemsControl Margin="12,4,12,0" ItemsSource="{x:Bind ViewModel.Errors, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:ResizeError">
+                                <StackPanel>
+                                    <TextBlock
+                                        Margin="0,8,0,0"
+                                        FontWeight="Bold"
+                                        Text="{x:Bind File}" />
+                                    <TextBlock Text="{x:Bind Error}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Visibility="{x:Bind ViewModel.HasSavedCopies, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock
+                        x:Uid="Results_SavedAsCopiesInstruction"
+                        Margin="{StaticResource PageSectionMargin}"
+                        Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <ItemsControl Margin="12,4,12,0" ItemsSource="{x:Bind ViewModel.SavedCopies, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:ResizeCopyNotice">
+                                <StackPanel>
+                                    <TextBlock
+                                        Margin="0,8,0,0"
+                                        FontWeight="Bold"
+                                        Text="{x:Bind File}" />
+                                    <TextBlock Text="{x:Bind Message}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
         </ScrollViewer>
 
         <Border
-            Grid.Row="2"
+            Grid.Row="1"
             Margin="0,12,0,0"
             Padding="12"
             Background="{ThemeResource LayerFillColorDefaultBrush}"
