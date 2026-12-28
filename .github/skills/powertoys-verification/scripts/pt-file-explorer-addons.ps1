@@ -186,14 +186,21 @@ function Resolve-PtRegistryHiveRoot {
 }
 
 function ConvertTo-PtTypedRegistryValue {
-    param([Parameter(Mandatory)]$RawValue, [Parameter(Mandatory)][Microsoft.Win32.RegistryValueKind]$Kind)
+    param([AllowNull()]$RawValue, [Parameter(Mandatory)][Microsoft.Win32.RegistryValueKind]$Kind)
     switch ($Kind) {
         'String'       { return [pscustomobject]@{ Kind = 'String';       Data = [string]$RawValue } }
         'ExpandString' { return [pscustomobject]@{ Kind = 'ExpandString'; Data = [string]$RawValue } }
         'DWord'        { return [pscustomobject]@{ Kind = 'DWord';        Data = [int]$RawValue } }
         'QWord'        { return [pscustomobject]@{ Kind = 'QWord';        Data = [long]$RawValue } }
-        'MultiString'  { return [pscustomobject]@{ Kind = 'MultiString';  Data = @([string[]]$RawValue) } }
-        'Binary'       { return [pscustomobject]@{ Kind = 'Binary';       Data = [Convert]::ToBase64String([byte[]]$RawValue) } }
+        'MultiString'  {
+            $items = @($RawValue | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
+            return [pscustomobject]@{ Kind = 'MultiString'; Data = $items }
+        }
+        { $_ -in 'Binary','None' } {
+            [byte[]]$bytes = [byte[]]::new(0)
+            if ($null -ne $RawValue) { [byte[]]$bytes = [byte[]]$RawValue }
+            return [pscustomobject]@{ Kind = $Kind.ToString(); Data = [Convert]::ToBase64String($bytes) }
+        }
         default        { throw "Unsupported registry value kind '$Kind' in borrowed baseline; refusing lossy snapshot." }
     }
 }
@@ -212,7 +219,7 @@ function ConvertFrom-PtTypedRegistryValue {
             for ($i = 0; $i -lt $items.Count; $i++) { $arr[$i] = $items[$i] }
             return [pscustomobject]@{ Kind = $kind; Data = $arr }
         }
-        'Binary'       {
+        { $_ -in 'Binary','None' } {
             $bytes = [byte[]]::new(0)
             if (-not [string]::IsNullOrEmpty($Entry.Data)) { $bytes = [Convert]::FromBase64String([string]$Entry.Data) }
             return [pscustomobject]@{ Kind = $kind; Data = $bytes }
@@ -380,18 +387,20 @@ function Get-PtFileExplorerAffectedRegistryTargets {
         throw "Installed Monaco language list not found: $monacoJsonPath"
     }
 
-    # Reject mixed-integrity runs where an elevated Runner can mutate HKLM KindMap that an unelevated shell cannot restore.
-    $shellElevated = (Get-Command Test-PtAdmin -ErrorAction Ignore) -and (Test-PtAdmin)
-    $runnerElevated = $false
-    if (Get-Command Test-PtRunnerAdmin -ErrorAction Ignore) {
-        $rInfo = Test-PtRunnerAdmin
-        if ($rInfo -and $rInfo.Found -and $rInfo.Elevated) { $runnerElevated = $true }
-    }
-    if ($runnerElevated -and -not $shellElevated) {
-        throw 'Mixed-integrity registry scope refused: PowerToys Runner is elevated and can mutate HKLM KindMap values that this non-elevated session cannot restore.'
-    }
+    # Positively verify Runner elevation before omitting HKLM KindMap from a non-elevated snapshot.
+    $shellElevated = [bool]((Get-Command Test-PtAdmin -ErrorAction Ignore) -and (Test-PtAdmin))
     if ($IncludeHklmKindMap.IsPresent -and -not $shellElevated) {
         throw 'IncludeHklmKindMap requires an elevated session capable of restoring HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\KindMap.'
+    }
+    if (-not $shellElevated) {
+        if (-not (Get-Command Test-PtRunnerAdmin -ErrorAction Ignore)) {
+            throw 'Cannot establish PowerToys Runner elevation (Test-PtRunnerAdmin unavailable); refusing incomplete non-elevated registry scope.'
+        }
+        $rInfo = Test-PtRunnerAdmin
+        if (-not $rInfo -or -not $rInfo.Found -or ($rInfo.Elevated -ne $false)) {
+            $stateDesc = if (-not $rInfo -or -not $rInfo.Found) { 'not found' } elseif ($null -eq $rInfo.Elevated) { 'unknown (token query failed)' } else { 'elevated' }
+            throw "Refusing non-elevated registry scope because PowerToys Runner elevation is $stateDesc; Runner could mutate HKLM KindMap without an authorized restoration path."
+        }
     }
 
     $extMarkdown = @('.md', '.markdown', '.mdown', '.mkdn', '.mkd', '.mdwn', '.mdtxt', '.mdtext')
@@ -544,21 +553,71 @@ function Get-PtFileExplorerShellexSnapshot {
 
 function Restore-PtFileExplorerShellexSnapshot {
     <# .SYNOPSIS
-    Restore complete typed registry key trees and PerceivedType/KindMap values in place and notify Shell on change.
+    Conflict-guarded in-place restoration of typed registry key trees and values against an attributed -ExpectedState post-snapshot.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Snapshot)
+    param(
+        [Parameter(Mandatory)]$Snapshot,
+        [Parameter(Mandatory)]$ExpectedState
+    )
     Initialize-PtFileExplorerAddonsNative
-    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v2') {
-        throw 'Restore-PtFileExplorerShellexSnapshot requires a PtFeaRegistrySnapshot.v2 baseline.'
+    if ($Snapshot.Schema -cne 'PtFeaRegistrySnapshot.v2' -or $ExpectedState.Schema -cne 'PtFeaRegistrySnapshot.v2') {
+        throw 'Restore-PtFileExplorerShellexSnapshot requires PtFeaRegistrySnapshot.v2 baseline and ExpectedState snapshots.'
     }
+    $baseKeys = @($Snapshot.Keys); $expKeys = @($ExpectedState.Keys)
+    $baseVals = @($Snapshot.Values); $expVals = @($ExpectedState.Values)
+    if ($baseKeys.Count -ne $expKeys.Count -or $baseVals.Count -ne $expVals.Count) {
+        throw 'Baseline and ExpectedState registry snapshots must cover the exact same target sets.'
+    }
+
+    # Pre-check every target before mutating any registry entry: reject concurrent changes that match neither baseline nor ExpectedState.
+    $conflicts = @()
+    $keysToRestore = @()
+    for ($i = 0; $i -lt $baseKeys.Count; $i++) {
+        $bk = $baseKeys[$i]; $ek = $expKeys[$i]
+        if ($bk.Hive -cne $ek.Hive -or $bk.SubKeyPath -ine $ek.SubKeyPath) {
+            throw "Target order mismatch between baseline and ExpectedState at key index $i."
+        }
+        $lbl = "$($bk.Hive)\$($bk.SubKeyPath)"
+        $cur = Get-PtRegistryKeyTreeSnapshot -Hive $bk.Hive -SubKeyPath $bk.SubKeyPath
+        if (@(Compare-PtRegistryKeyTreeSnapshot -Label $lbl -Expected $bk.Tree -Actual $cur).Count -eq 0) { continue }
+        $expDiff = @(Compare-PtRegistryKeyTreeSnapshot -Label $lbl -Expected $ek.Tree -Actual $cur)
+        if ($expDiff.Count -gt 0) {
+            $conflicts += "Concurrent registry conflict at ${lbl}: $($expDiff -join '; ')"
+            continue
+        }
+        $keysToRestore += $bk
+    }
+
+    $valsToRestore = @()
+    for ($i = 0; $i -lt $baseVals.Count; $i++) {
+        $bv = $baseVals[$i]; $ev = $expVals[$i]
+        if ($bv.Hive -cne $ev.Hive -or $bv.SubKeyPath -ine $ev.SubKeyPath -or $bv.ValueName -cne $ev.ValueName) {
+            throw "Target order mismatch between baseline and ExpectedState at value index $i."
+        }
+        $lbl = "$($bv.Hive)\$($bv.SubKeyPath)\$($bv.ValueName)"
+        $cur = Get-PtSingleRegistryValueSnapshot -Hive $bv.Hive -SubKeyPath $bv.SubKeyPath -ValueName $bv.ValueName
+        $matchesBase = ($bv.State.ValueExists -eq $cur.ValueExists) -and (-not $bv.State.ValueExists -or (Test-PtTypedRegistryValueEqual -Left $bv.State.Value -Right $cur.Value))
+        if ($matchesBase) { continue }
+        $matchesExp = ($ev.State.ValueExists -eq $cur.ValueExists) -and (-not $ev.State.ValueExists -or (Test-PtTypedRegistryValueEqual -Left $ev.State.Value -Right $cur.Value))
+        if (-not $matchesExp) {
+            $conflicts += "Concurrent registry conflict at ${lbl}: live state matches neither baseline nor ExpectedState."
+            continue
+        }
+        $valsToRestore += $bv
+    }
+
+    if ($conflicts.Count -gt 0) {
+        throw ("Registry restoration aborted before writing due to concurrent changes: " + ($conflicts -join ' | '))
+    }
+
     $changed = $false
-    foreach ($entry in @($Snapshot.Keys)) {
+    foreach ($entry in $keysToRestore) {
         if (Restore-PtRegistryKeyTreeSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -Tree $entry.Tree) {
             $changed = $true
         }
     }
-    foreach ($entry in @($Snapshot.Values)) {
+    foreach ($entry in $valsToRestore) {
         if (Restore-PtSingleRegistryValueSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -ValueName $entry.ValueName -Snapshot $entry.State) {
             $changed = $true
         }
