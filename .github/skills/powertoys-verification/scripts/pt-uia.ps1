@@ -316,6 +316,19 @@ function Read-PtUiObservationValue {
             }
             $value=$pattern.Current.IsSelected;$source='SelectionItemPattern.IsSelected'
         }
+        ToggleState {
+            if(-not $Element.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)){
+                Throw-PtUiObservationFailure Unsupported 'TogglePattern is not supported.' $Target $null $Property
+            }
+            $rawToggle=$pattern.Current.ToggleState
+            $value=switch([int]$rawToggle){
+                0 {'Off'}
+                1 {'On'}
+                2 {'Indeterminate'}
+                default {Throw-PtUiObservationFailure ReadError "Unexpected ToggleState value '$rawToggle'; no coercion was applied." $Target $null $Property}
+            }
+            $source='TogglePattern.ToggleState'
+        }
         RangeValue {
             if(-not $Element.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern,[ref]$pattern)){
                 Throw-PtUiObservationFailure Unsupported 'RangeValuePattern is not supported.' $Target $null $Property
@@ -340,6 +353,7 @@ function Read-PtUiObservationValue {
     $valid=switch($Property){
         {$_ -in 'Text','Name','HelpText'} {$value -is [string]}
         {$_ -in 'IsEnabled','IsSelected','HasKeyboardFocus','IsOffscreen'} {$value -is [bool]}
+        ToggleState {$value -is [string] -and $value -cin 'Off','On','Indeterminate'}
         LiveSetting {$value -is [int] -and $value -in 0,1,2}
         RangeValue {$value -is [double] -and -not [double]::IsNaN($value) -and -not [double]::IsInfinity($value)}
         BoundingRectangle {$value -is [Windows.Rect]}
@@ -373,7 +387,7 @@ function Get-PtUiObservation {
         [Parameter(Mandatory,ParameterSetName='Id')][Parameter(Mandatory,ParameterSetName='Name')]
         [ValidateSet('ComboBox','Button','Edit','Tab','TabItem','List','ListItem','Pane','Group','Text','Document','Custom','Hyperlink','CheckBox','RadioButton','Tree','TreeItem','Window','Slider','Spinner','ProgressBar')][string]$ControlType,
         [Parameter(ParameterSetName='Id')][Parameter(ParameterSetName='Name')][string]$WithinAutomationId,
-        [Parameter(Mandatory)][ValidateSet('Text','Name','HelpText','IsEnabled','IsSelected','HasKeyboardFocus','IsOffscreen','BoundingRectangle','RangeValue','LiveSetting')][string]$Property,
+        [Parameter(Mandatory)][ValidateSet('Text','Name','HelpText','IsEnabled','IsSelected','ToggleState','HasKeyboardFocus','IsOffscreen','BoundingRectangle','RangeValue','LiveSetting')][string]$Property,
         [ValidateRange(1,1048576)][int]$MaxTextLength=16384,[switch]$SkipRecording)
     $selector=if($PSCmdlet.ParameterSetName -eq 'Id'){@{AutomationId=$AutomationId;ControlType=$ControlType;WithinAutomationId=$WithinAutomationId}}
         elseif($PSCmdlet.ParameterSetName -eq 'Name'){@{Name=$Name;ControlType=$ControlType;WithinAutomationId=$WithinAutomationId}}

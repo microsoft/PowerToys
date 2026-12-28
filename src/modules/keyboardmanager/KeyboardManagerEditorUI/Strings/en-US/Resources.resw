@@ -392,6 +392,10 @@
   <data name="IfRunning_EndTask.Content" xml:space="preserve">
     <value>End task</value>
   </data>
+  <data name="IfRunning_CloseAndEndTask.Content" xml:space="preserve">
+    <value>Close and end task</value>
+    <comment>Option for the "If already running" dropdown: closes the running app gracefully and ends the task if it does not exit.</comment>
+  </data>
   <data name="VisibilityComboBox.Header" xml:space="preserve">
     <value>Window visibility</value>
   </data>

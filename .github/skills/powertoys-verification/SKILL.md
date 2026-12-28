@@ -31,7 +31,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
    for statistics, retrospective and final review. Do not recreate the exporter by hand.
 
 **On-demand references (load only when relevant):**
-- [References layout & profile catalog](references/README.md) — directory layout and 22-module profile catalog (see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../instructions/powertoys-verification-authoring.instructions.md) for profile/checklist authoring schemas).
+- [References layout & profile catalog](references/README.md) — directory layout and module profile catalog (see [`.github/instructions/powertoys-verification-authoring.instructions.md`](../../instructions/powertoys-verification-authoring.instructions.md) for profile/checklist authoring schemas).
 - [Recorder reference](references/guides/recorder-reference.md) — exact API signatures, corrections, recovery and archive internals.
 - **`references/guides/winapp-ui-testing.md`** — PowerToys-specific `winapp ui` gotchas (scoped queries, DataTemplate ListItem, PostMessage/SendInput, sparse UIA trees).
 - **`references/guides/explorer-context-menu-flow.md`** — when the module registers an Explorer right-click entry (PowerRename, File Locksmith, Image Resizer, New+, Preview Pane, Registry Preview).
@@ -41,13 +41,14 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 
 | File | Purpose |
 |---|---|
-| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, guarded install/uninstall/restore and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
+| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, validated local release-candidate installer resolution, guarded install/uninstall/upgrade/restore (single-baseline and two-phase baseline→target release comparison) and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
 | `scripts/pt-file-io.ps1` | Shared live-file reads (`Read-PtSharedFileBytes`/`Text`), atomic text writes (`Write-PtAtomicText`), and settings/log readers (`Get-PtSettings`, `Get-PtModuleSettings`, `Get-PtRunnerLogTail`). |
 | `scripts/pt-awake.ps1` | Read-only system-wide execution-state observation with optional Awake process-generation guards; no process-specific attribution, power mutation or physical sleep claim. |
 | `scripts/pt-always-on-top.ps1` | Read-only identity-checked pin/topmost/layered-alpha, physical frame, virtual-desktop and Game Mode observations. Does not drive the module or prove rendered border/audio behavior. |
 | `scripts/pt-text-extractor-state.ps1` | Private durable OCR originals, declared preference writes, exact file rollback and recreated-Settings cache writeback; see [Text Extractor state boundaries](references/modules/text-extractor.md#helper-boundaries). |
 | `scripts/pt-environment-variables.ps1` | [Private DPAPI journal](references/modules/environment-variables.md#private-baselines), exact file/HKCU raw-kind restoration, and [scoped UI adapters](references/modules/environment-variables.md#reusable-ui-adapters) for owned rows/menus, guarded drafts and private Applied value reads. |
 | `scripts/pt-fancyzones.ps1` | Display model, layout/work-area plans, scoped file/driver actions, Task View transitions, desktop-case flows and [FancyZones cleanup](references/modules/fancyzones.md#helper-boundaries). |
+| `scripts/pt-mouse-utils.ps1` | DPI-aware Mouse Utilities `SendInput` pointer/button/key gestures, pixel blending, overlay/preview probes, immediate RDP edge-crossing, Mouse Button Lock state, Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines. |
 | `scripts/pt-power-display.ps1` | Read-only WMI monitor-ID/brightness observation (`Get-PtPowerDisplayWmiBrightness`) and owned profile lookup by stable numeric ID (`Get-PtPowerDisplayOwnedProfile`). |
 | `scripts/pt-registry-preview-state.ps1` | Registry Preview private `settings.json`/`app-placement.json` baseline capture and guarded placement-only rollback. |
 | `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Guarded writes and [clipboard cleanup](references/guides/clipboard-guard.md) (`Preserve` via STA keeper by default, `Disposable` or `ClearOnExit` by explicit request), plus multi-format diff/rich fixture helpers (`Get-PtClipboardFormats`, `Compare-PtClipboardFormatDiff`, `Set-PtClipboardRich`). |
@@ -60,6 +61,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-quick-accent.ps1` | Quick Accent held-letter gestures, owned character dialogs and [input fixtures](references/modules/quick-accent.md#owned-input-and-copying). |
 | `scripts/pt-shortcut-recorder.ps1` | Common WinUI shortcut snapshot, safe readiness handshake, Save/Cancel and original-value restoration. Caller supplies the page/control/settings path; no module activation, Reset shortcut or JSON bypass. See [shortcut recorder](references/guides/shortcut-recorder.md). |
 | `scripts/pt-owned-fixtures.ps1` | `New/Remove-PtNotepadFixture` and `New/Remove-PtExplorerFixture`: persisted ownership receipts, explicit localized Notepad discard labels, asynchronous closure, isolated Explorer windows, unsaved-edit consent and partial-cleanup retry. See [owned fixtures](references/guides/owned-fixtures.md). |
+| `scripts/fixtures/Show-PtScreenRulerFixture.ps1` | Launch explicitly for [Screen Ruler measurements](references/modules/screen-ruler.md#execution-notes) against known physical edges and a changing width. |
 | `scripts/pt-state-snapshot.ps1` | Paired file/selected-HKCU-value/window/desktop snapshots; optional expected-state guarded existing-file rollback. Does not infer ownership or restart apps. |
 | `scripts/pt-input-layout.ps1` | Identity-checked foreground-thread layout snapshots and guarded original-layout restoration after final Settings/desktop operations; no installation or IME-composition claim. |
 | `scripts/pt-session-safety.ps1`, `pt-settings-session.ps1` | Borrowed/owned resources, pre-navigation Settings snapshots, release dependencies, and verified `Invoke-PtCleanupPlan` stages. Enabled by the thin template; see [session safety](references/guides/session-safety.md) and [API index](references/guides/recorder-reference.md#companion-session-safety--statistics-apis). |
@@ -105,7 +107,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
@@ -313,7 +315,7 @@ unavailable measurements explicitly, never as zero.
 
 **Look for `references/modules/<module>.md` FIRST.** Each per-module profile contains paths, entry-paths, item-by-item recipes, common BLOCKED traps, fixture lists, and source citations specific to that module.
 
-Catalog: see [`references/README.md`](references/README.md#module-profile-catalog) (22 module profiles authored, matching `references/release-checklist/index.md`).
+Catalog: see [`references/README.md`](references/README.md#module-profile-catalog) (matching `references/release-checklist/index.md`).
 
 If your module has NO profile yet:
 1. Fall back to the generic drive-stack in §2 above.
