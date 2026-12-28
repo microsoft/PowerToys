@@ -8,7 +8,7 @@
 
 ## Fixtures & conventions
 
-- Start with PowerToys Runner active and preserve `%LOCALAPPDATA%\Microsoft\PowerToys\File Explorer\settings.json`, the pre-run `HKCU\Software\Classes\<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}` and `{e357fccd-a995-4576-b01f-234630154e96}` entries (including any pre-existing third-party previewers such as `.svg` or `.pdf`), and borrowed Settings state.
+- Start with PowerToys Runner active and preserve `%LOCALAPPDATA%\Microsoft\PowerToys\File Explorer\settings.json`, the complete pre-run typed registry trees under `HKCU\Software\Classes\<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}` and `{e357fccd-a995-4576-b01f-234630154e96}` across all affected extensions (all eight Markdown extensions, `.svg`, `.pdf`, `.gcode`, `.bgcode`, `.qoi`, `.stl`, every extension listed in installed `Assets\Monaco\monaco_languages.json` plus `regfile`, `.svg`/`.qoi` `PerceivedType`, and optional elevated `HKLM\...\Explorer\KindMap`), and borrowed Settings state.
 - Use owned, isolated File Explorer windows and disposable file copies under the run workspace (unique paths/names avoid stale Windows thumbnail cache hits without clearing system caches or restarting `explorer.exe`).
 - Never kill `explorer.exe` or close pre-existing user Explorer windows; restore all toggled handlers, sub-options, registry overrides and Settings navigation afterward and verify against the captured run baseline.
 - Follow the [File Explorer Add-ons fixture and restoration rules](../modules/file-explorer-addons.md#fixtures-and-restoration). Unit-level HTML parsing, SVG preprocessing, stream wrapping, and thumbnail job-bounding details are covered in CI unit tests (`Preview.*UnitTests`, `UnitTests-CommonUtils`).
@@ -94,6 +94,8 @@
   - **FEA-DISABLE-PREV.pdf**: PowerToys PDF preview handler is unregistered from `HKCU` and selecting a `.pdf` file does not invoke `PowerToys.PdfPreviewHandler.exe`.
   - **FEA-DISABLE-PREV.gcode**: PowerToys G-code preview handler is unregistered from `HKCU` and selecting a `.gcode` file does not invoke `PowerToys.GcodePreviewHandler.exe` or show preview content.
   - **FEA-DISABLE-PREV.monaco**: PowerToys Monaco preview handler is unregistered from `HKCU` and selecting a `.cpp` file does not invoke `PowerToys.MonacoPreviewHandler.exe` (shows no preview or the default non-Monaco previewer).
+  - **FEA-DISABLE-PREV.bgcode**: PowerToys Binary G-code preview handler is unregistered from `HKCU` and selecting a `.bgcode` file does not invoke `PowerToys.BgcodePreviewHandler.exe` or show preview content.
+  - **FEA-DISABLE-PREV.qoi**: PowerToys QOI preview handler is unregistered from `HKCU` and selecting a `.qoi` file does not invoke `PowerToys.QoiPreviewHandler.exe` or show preview content.
   - **FEA-DISABLE-PREV.stl-no-preview**: With STL thumbnails also off, selecting a cold `.stl` copy shows no PowerToys preview and does not invoke `PowerToys.StlThumbnailProvider.exe`.
 
 - [ ] **Disable Icon Preview toggles** [ID: FEA-DISABLE-THUMB] [ADMIN: NO]
@@ -105,10 +107,10 @@
 ### Handler options and security
 
 - [ ] **Markdown local image rendering and path safety** [ID: FEA-MD-LOCAL-IMAGES] [ADMIN: NO]
-  With Markdown preview enabled, prepare an owned folder containing a Markdown file referencing a relative local PNG image (`images/test.png`), plus a second Markdown file referencing a parent traversal path (`../outside.png`) and an external HTTPS image. Toggle "Show local images" under the Markdown Settings expander.
+  With Markdown preview enabled, create an owned folder inside the run workspace containing a Markdown file referencing a relative local PNG image (`images/test.png`), create and verify a valid PNG at `../outside.png` outside that Markdown folder (still inside the owned workspace), and add a second Markdown file referencing `../outside.png` and an external HTTPS image. Toggle "Show local images" under the Markdown Settings expander.
   - **FEA-MD-LOCAL-IMAGES.default-off**: With "Show local images" off (default), previewing the local-image Markdown file blocks the image and displays the blocked-image info bar.
   - **FEA-MD-LOCAL-IMAGES.enabled-local**: Enabling "Show local images" persists `md-previewer-local-images-setting=true` and a fresh preview of the local-image Markdown file renders the local PNG without the blocked-image info bar.
-  - **FEA-MD-LOCAL-IMAGES.traversal-blocked**: With "Show local images" enabled, previewing the Markdown file referencing `../outside.png` and an `https://` image still blocks both images rather than leaking files outside the Markdown directory or fetching remote content.
+  - **FEA-MD-LOCAL-IMAGES.traversal-blocked**: With "Show local images" enabled and `../outside.png` verified on disk, previewing the Markdown file referencing `../outside.png` and an `https://` image still blocks both images rather than leaking the outside PNG or fetching remote content.
 
 - [ ] **Large multi-byte UTF-8 Markdown preview** [ID: FEA-MD-LARGE-UTF8] [ADMIN: NO]
   With Markdown preview enabled, create a disposable `.md` file containing multi-byte UTF-8 characters (such as CJK text) whose UTF-8 byte size exceeds 2 MB while its UTF-16 character count remains below 1.5 million. Select it in an owned Explorer Preview Pane and confirm `PowerToys.MarkdownPreviewHandler.exe` renders via the temp-file fallback without crashing or displaying an error state.
@@ -122,6 +124,6 @@
 ### Group Policy (GPO)
 
 - [ ] **Disable Markdown Preview via Group Policy** [ID: FEA-GPO-MD] [ADMIN: YES]
-  Set `HKLM\SOFTWARE\Policies\PowerToys\ConfigureEnabledUtilityMarkdownPreview` (`REG_DWORD`) to `0`, restart PowerToys Runner via the authorized restart flow, then inspect Explorer Preview Pane and Settings. Remove only that policy value and restart PowerToys to restore.
+  Capture the original existence, value kind, and data of `HKLM\SOFTWARE\Policies\PowerToys\ConfigureEnabledUtilityFileExplorerMarkdownPreview`, set it (`REG_DWORD`) to `0`, restart PowerToys Runner via the authorized restart flow, then inspect Explorer Preview Pane and Settings. Restore the original policy value (deleting it only if originally absent) and restart PowerToys before restoring Settings/registry state.
   - **FEA-GPO-MD.no-preview**: Markdown preview handler is unregistered/blocked and selecting a `.md` file in Explorer Preview Pane shows no PowerToys Markdown preview (or displays the GPO-disabled notice if invoked directly).
   - **FEA-GPO-MD.settings-locked**: PowerToys Settings File Explorer Add-ons page shows Markdown Preview turned off, disabled by Group Policy, with the GPO informational banner visible.

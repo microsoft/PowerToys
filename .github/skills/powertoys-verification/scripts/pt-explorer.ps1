@@ -282,9 +282,89 @@ function Get-PtContextMenuItems {
     }
 }
 
+function Get-PtExplorerPreviewPaneState {
+    <# .SYNOPSIS Inspect locale-independent Win11 Explorer Preview Pane UIA landmarks (PreviewThumbnailInner, RPaneCoverSheet_NoSel, PreviewPaneToggleButton). #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][long]$ExplorerHwnd)
+    if (-not (Get-Command Initialize-PtUiAutomation -ErrorAction Ignore)) { . "$PSScriptRoot\pt-uia.ps1" }
+    Initialize-PtUiAutomation
+    $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ExplorerHwnd)
+    $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    $region = $null
+    $noSel = $null
+    $toggleBtn = $null
+    foreach ($el in $all) {
+        try {
+            $aid = $el.Current.AutomationId
+            $cls = $el.Current.ClassName
+            $r = $el.Current.BoundingRectangle
+            if ($aid -eq 'PreviewThumbnailInner' -or $cls -eq 'PreviewThumbnailInner') {
+                if ($r.Width -gt 80 -and $r.Height -gt 80) {
+                    $region = [pscustomobject]@{ X = [int]$r.X; Y = [int]$r.Y; Width = [int]$r.Width; Height = [int]$r.Height }
+                }
+            } elseif ($aid -eq 'RPaneCoverSheet_NoSel') {
+                if ($r.Width -gt 20 -and $r.Height -gt 10) {
+                    $noSel = [pscustomobject]@{ Name = $el.Current.Name; X = [int]$r.X; Y = [int]$r.Y; Width = [int]$r.Width; Height = [int]$r.Height }
+                }
+            } elseif ($aid -eq 'PreviewPaneToggleButton') {
+                $toggleBtn = $el
+            }
+        } catch { }
+    }
+    [pscustomobject]@{
+        IsOpen = ($null -ne $region) -or ($null -ne $noSel)
+        PreviewRegion = $region
+        NoSelectionBanner = $noSel
+        HasToggleButton = ($null -ne $toggleBtn)
+    }
+}
+
+function Set-PtExplorerPreviewPaneOpen {
+    <# .SYNOPSIS Ensure Explorer Preview Pane is open or closed via UIA PreviewPaneToggleButton (fallback Alt+P). #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][long]$ExplorerHwnd,
+        [Parameter(Mandatory)][bool]$Open
+    )
+    Initialize-PtExplorerNative
+    if (-not (Get-Command Initialize-PtUiAutomation -ErrorAction Ignore)) { . "$PSScriptRoot\pt-uia.ps1" }
+    Initialize-PtUiAutomation
+    $before = Get-PtExplorerPreviewPaneState -ExplorerHwnd $ExplorerHwnd
+    $route = 'AlreadyDesired'
+    if ($before.IsOpen -ne $Open) {
+        $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ExplorerHwnd)
+        $btnCond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PreviewPaneToggleButton')
+        $btn = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $btnCond)
+        if ($btn) {
+            $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $route = 'UIA-PreviewPaneToggleButton'
+        } else {
+            if (-not (Get-Command Send-PtChord -ErrorAction Ignore)) { . "$PSScriptRoot\pt-sendinput-chord.ps1" }
+            [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd) | Out-Null
+            Start-Sleep -Milliseconds 250
+            Send-PtChord -Mods @(0x12) -Key 0x50 -Hwnd $ExplorerHwnd | Out-Null
+            $route = 'Chord-AltP'
+        }
+        Start-Sleep -Milliseconds 900
+    }
+    $after = Get-PtExplorerPreviewPaneState -ExplorerHwnd $ExplorerHwnd
+    [pscustomobject]@{
+        WasOpen = $before.IsOpen
+        IsOpen = $after.IsOpen
+        Toggled = ($before.IsOpen -ne $after.IsOpen)
+        Route = $route
+        PreviewRegion = $after.PreviewRegion
+    }
+}
+
 function Get-PtPreviewPaneOn {
     <# .SYNOPSIS Best-effort check whether Explorer's preview pane is currently open. #>
     param([Parameter(Mandatory)][int]$ExplorerHwnd)
+    try {
+        $state = Get-PtExplorerPreviewPaneState -ExplorerHwnd ([long]$ExplorerHwnd)
+        if ($state.IsOpen) { return $true }
+        if ($state.HasToggleButton) { return $false }
+    } catch { }
     try {
         $win = (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
             Where-Object { $_.hwnd -eq $ExplorerHwnd } | Select-Object -First 1
@@ -303,8 +383,11 @@ function Disable-PtPreviewPane {
     param([Parameter(Mandatory)][int]$ExplorerHwnd)
     for ($i = 0; $i -lt 2; $i++) {
         if (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd)) { return $true }
-        try { Invoke-PtWinApp -Arguments @('invoke','PreviewPaneToggleButton','-w',"$ExplorerHwnd") | Out-Null } catch { }
-        Start-Sleep -Milliseconds 900
+        try { Set-PtExplorerPreviewPaneOpen -ExplorerHwnd ([long]$ExplorerHwnd) -Open $false | Out-Null }
+        catch {
+            try { Invoke-PtWinApp -Arguments @('invoke','PreviewPaneToggleButton','-w',"$ExplorerHwnd") | Out-Null } catch { }
+            Start-Sleep -Milliseconds 900
+        }
     }
     return (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd))
 }
