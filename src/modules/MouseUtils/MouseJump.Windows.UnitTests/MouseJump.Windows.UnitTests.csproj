@@ -17,6 +17,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\MouseJump.Models\MouseJump.Models.csproj" />
         <ProjectReference Include="..\MouseJump.Windows\MouseJump.Windows.csproj" />
     </ItemGroup>
 
