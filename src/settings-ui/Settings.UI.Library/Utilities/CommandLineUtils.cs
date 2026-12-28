@@ -51,6 +51,11 @@ public class CommandLineUtils
     public static object GetPropertyValue(string propertyName, ISettingsConfig settingsConfig)
     {
         var (settingInfo, properties) = LocateSetting(propertyName, settingsConfig);
+        if (settingInfo == null)
+        {
+            return null;
+        }
+
         return settingInfo.GetValue(properties);
     }
 
