@@ -511,11 +511,7 @@ function Restore-PtSingleRegistryValueSnapshot {
     if ($null -eq $key) { return $false }
     try {
         $key.DeleteValue($ValueName, $false)
-        $empty = ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0)
     } finally { $key.Dispose() }
-    if (-not $Snapshot.KeyExists -and $empty) {
-        $root.DeleteSubKey($SubKeyPath, $false)
-    }
     $true
 }
 
@@ -590,11 +586,23 @@ function Restore-PtFileExplorerShellexSnapshot {
     }
 
     $valsToRestore = @()
+    $parentGroups = [ordered]@{}
     for ($i = 0; $i -lt $baseVals.Count; $i++) {
         $bv = $baseVals[$i]; $ev = $expVals[$i]
         if ($bv.Hive -cne $ev.Hive -or $bv.SubKeyPath -ine $ev.SubKeyPath -or $bv.ValueName -cne $ev.ValueName) {
             throw "Target order mismatch between baseline and ExpectedState at value index $i."
         }
+        $gKey = "$($bv.Hive)\$($bv.SubKeyPath)".ToLowerInvariant()
+        if (-not $parentGroups.Contains($gKey)) {
+            $parentGroups[$gKey] = [pscustomobject]@{
+                Hive = $bv.Hive; SubKeyPath = $bv.SubKeyPath
+                BaseKeyExists = [bool]$bv.State.KeyExists
+                ExpKeyExists = [bool]$ev.State.KeyExists
+                ValueNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            }
+        }
+        [void]$parentGroups[$gKey].ValueNames.Add($bv.ValueName)
+
         $lbl = "$($bv.Hive)\$($bv.SubKeyPath)\$($bv.ValueName)"
         $cur = Get-PtSingleRegistryValueSnapshot -Hive $bv.Hive -SubKeyPath $bv.SubKeyPath -ValueName $bv.ValueName
         $matchesBase = ($bv.State.ValueExists -eq $cur.ValueExists) -and (-not $bv.State.ValueExists -or (Test-PtTypedRegistryValueEqual -Left $bv.State.Value -Right $cur.Value))
@@ -605,6 +613,30 @@ function Restore-PtFileExplorerShellexSnapshot {
             continue
         }
         $valsToRestore += $bv
+    }
+
+    # Pre-check parent-key existence (and refuse removing a run-created parent key that now holds unrelated contents)
+    foreach ($grp in $parentGroups.Values) {
+        $root = Resolve-PtRegistryHiveRoot -Hive $grp.Hive
+        $k = $root.OpenSubKey($grp.SubKeyPath, $false)
+        $curKeyExists = ($null -ne $k)
+        $hasUnrelated = $false
+        if ($curKeyExists) {
+            try {
+                if ($k.SubKeyCount -gt 0) { $hasUnrelated = $true }
+                else {
+                    foreach ($vn in @($k.GetValueNames())) {
+                        if (-not $grp.ValueNames.Contains($vn)) { $hasUnrelated = $true; break }
+                    }
+                }
+            } finally { $k.Dispose() }
+        }
+        $pLbl = "$($grp.Hive)\$($grp.SubKeyPath)"
+        if ($curKeyExists -ne $grp.BaseKeyExists -and $curKeyExists -ne $grp.ExpKeyExists) {
+            $conflicts += "Concurrent registry conflict at parent key ${pLbl}: KeyExists=$curKeyExists matches neither baseline ($($grp.BaseKeyExists)) nor ExpectedState ($($grp.ExpKeyExists))."
+        } elseif (-not $grp.BaseKeyExists -and $curKeyExists -and $hasUnrelated) {
+            $conflicts += "Concurrent registry conflict at parent key ${pLbl}: unrelated values or subkeys exist in run-created key."
+        }
     }
 
     if ($conflicts.Count -gt 0) {
@@ -622,13 +654,34 @@ function Restore-PtFileExplorerShellexSnapshot {
             $changed = $true
         }
     }
+    # Reconcile shared parent-key existence once all grouped values are restored
+    foreach ($grp in $parentGroups.Values) {
+        $root = Resolve-PtRegistryHiveRoot -Hive $grp.Hive
+        $probe = $root.OpenSubKey($grp.SubKeyPath, $false)
+        $curKeyExists = ($null -ne $probe)
+        $isEmpty = $false
+        if ($curKeyExists) {
+            try { $isEmpty = ($probe.ValueCount -eq 0 -and $probe.SubKeyCount -eq 0) } finally { $probe.Dispose() }
+        }
+        if ($grp.BaseKeyExists -and -not $curKeyExists) {
+            $created = $root.CreateSubKey($grp.SubKeyPath, $true)
+            if ($null -ne $created) { $created.Dispose() }
+            $changed = $true
+        } elseif (-not $grp.BaseKeyExists -and $curKeyExists) {
+            if (-not $isEmpty) {
+                throw "Registry restore conflict: unrelated contents remain in $($grp.Hive)\$($grp.SubKeyPath)."
+            }
+            $root.DeleteSubKey($grp.SubKeyPath, $false)
+            $changed = $true
+        }
+    }
     if ($changed) { [PtFeaNative]::NotifyAssocChanged() }
     $changed
 }
 
 function Test-PtFileExplorerShellexEqual {
     <# .SYNOPSIS
-    Compare current typed registry key trees and PerceivedType/KindMap values against a captured baseline; returns mismatches.
+    Compare current typed registry key trees and PerceivedType/PreviewHandlers/KindMap values (including parent key existence) against a captured baseline; returns mismatches.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshot)
@@ -640,9 +693,14 @@ function Test-PtFileExplorerShellexEqual {
         $curTree = Get-PtRegistryKeyTreeSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath
         $mismatches += @(Compare-PtRegistryKeyTreeSnapshot -Label "$($entry.Hive)\$($entry.SubKeyPath)" -Expected $entry.Tree -Actual $curTree)
     }
+    $checkedParents = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in @($Snapshot.Values)) {
         $curVal = Get-PtSingleRegistryValueSnapshot -Hive $entry.Hive -SubKeyPath $entry.SubKeyPath -ValueName $entry.ValueName
-        $lbl = "$($entry.Hive)\$($entry.SubKeyPath)\$($entry.ValueName)"
+        $pLbl = "$($entry.Hive)\$($entry.SubKeyPath)"
+        if ($checkedParents.Add($pLbl) -and ([bool]$entry.State.KeyExists -ne [bool]$curVal.KeyExists)) {
+            $mismatches += "${pLbl}: expected KeyExists=$($entry.State.KeyExists), actual KeyExists=$($curVal.KeyExists)"
+        }
+        $lbl = "${pLbl}\$($entry.ValueName)"
         if ($entry.State.ValueExists -ne $curVal.ValueExists) {
             $mismatches += "${lbl}: expected ValueExists=$($entry.State.ValueExists), actual ValueExists=$($curVal.ValueExists)"
         } elseif ($entry.State.ValueExists -and -not (Test-PtTypedRegistryValueEqual -Left $entry.State.Value -Right $curVal.Value)) {
@@ -736,22 +794,44 @@ function Test-PtThumbnailProviderLogFailure {
     ($LogText.IndexOf("$prefix failed.", [StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 
+function Assert-PtOwnedExplorerWindowIdentity {
+    param($WindowIdentity, [long]$Hwnd = 0)
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Owned Explorer window operation requires an active resource session.' }
+    Assert-PtResourceSession $session
+    if ($null -eq $WindowIdentity) {
+        if ($Hwnd -le 0) { throw 'Supply -WindowIdentity or a positive -Hwnd of a recorded owned Explorer window.' }
+        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $Hwnd })
+        if ($rec.Count -ne 1) { throw "No unique active owned Explorer record found for HWND $Hwnd." }
+        $WindowIdentity = $rec[0].Identity
+    } else {
+        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $WindowIdentity.hwnd })
+        if ($rec.Count -ne 1 -or (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $WindowIdentity -Compress)) {
+            throw 'Supplied WindowIdentity does not match an active recorded owned Explorer window.'
+        }
+    }
+    Assert-PtWindowIdentity $WindowIdentity
+    $WindowIdentity
+}
+
 function Set-PtExplorerWindowPhysicalBounds {
     <# .SYNOPSIS
     Position and resize an owned Explorer window in physical pixels so Preview Pane and XL thumbnails are unclipped.
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][long]$Hwnd,
+        $WindowIdentity,
+        [long]$Hwnd = 0,
         [int]$X = 80,
         [int]$Y = 60,
         [int]$Width = 1600,
         [int]$Height = 950
     )
     Initialize-PtFileExplorerAddonsNative
-    [PtFeaNative]::MoveWindowPhysical([IntPtr]$Hwnd, $X, $Y, $Width, $Height)
+    $id = Assert-PtOwnedExplorerWindowIdentity -WindowIdentity $WindowIdentity -Hwnd $Hwnd
+    [PtFeaNative]::MoveWindowPhysical([IntPtr][long]$id.hwnd, $X, $Y, $Width, $Height)
     Start-Sleep -Milliseconds 350
-    [PtFeaNative]::GetPhysicalWindowRect([IntPtr]$Hwnd)
+    [PtFeaNative]::GetPhysicalWindowRect([IntPtr][long]$id.hwnd)
 }
 
 function Set-PtExplorerIconView {
@@ -760,13 +840,15 @@ function Set-PtExplorerIconView {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][long]$Hwnd,
+        $WindowIdentity,
+        [long]$Hwnd = 0,
         [int]$ViewMode = 1,
         [int]$IconSize = 256
     )
+    $id = Assert-PtOwnedExplorerWindowIdentity -WindowIdentity $WindowIdentity -Hwnd $Hwnd
     $shell = New-Object -ComObject Shell.Application
-    $win = @($shell.Windows() | Where-Object { [long]$_.HWND -eq $Hwnd }) | Select-Object -First 1
-    if (-not $win) { throw "Explorer COM window not found for HWND $Hwnd" }
+    $win = @($shell.Windows() | Where-Object { [long]$_.HWND -eq [long]$id.hwnd }) | Select-Object -First 1
+    if (-not $win) { throw "Explorer COM window not found for owned HWND $($id.hwnd)" }
     $doc = $win.Document
     $doc.CurrentViewMode = $ViewMode
     $doc.IconSize = $IconSize
@@ -822,21 +904,7 @@ function Save-PtExplorerRegionCapture {
         [Parameter(Mandatory)][string]$Path
     )
     Initialize-PtFileExplorerAddonsNative
-    $session = Get-PtActiveResourceSession
-    if (-not $session) { throw 'Owned Explorer capture requires an active resource session.' }
-    Assert-PtResourceSession $session
-    if ($null -eq $WindowIdentity) {
-        if ($Hwnd -le 0) { throw 'Save-PtExplorerRegionCapture requires -WindowIdentity or a positive -Hwnd of a recorded owned Explorer window.' }
-        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $Hwnd })
-        if ($rec.Count -ne 1) { throw "No unique active owned Explorer record found for HWND $Hwnd." }
-        $WindowIdentity = $rec[0].Identity
-    } else {
-        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $WindowIdentity.hwnd })
-        if ($rec.Count -ne 1 -or (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $WindowIdentity -Compress)) {
-            throw 'Supplied WindowIdentity does not match an active recorded owned Explorer window.'
-        }
-    }
-    Assert-PtWindowIdentity $WindowIdentity
+    $WindowIdentity = Assert-PtOwnedExplorerWindowIdentity -WindowIdentity $WindowIdentity -Hwnd $Hwnd
     [PtFeaNative]::RaiseWindowTop([IntPtr][long]$WindowIdentity.hwnd)
     Start-Sleep -Milliseconds 300
     $region = [pscustomobject]@{ Left = $X; Top = $Y; Width = $Width; Height = $Height }
