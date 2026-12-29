@@ -2,7 +2,6 @@
 description: 'Exercises supplied PowerToys UI behaviors on Windows and records evidence for each observed result'
 name: 'PowerToys UI Verifier'
 tools: ['read', 'search', 'execute', 'edit']
-model: 'Claude Sonnet 4.5'
 infer: false
 ---
 

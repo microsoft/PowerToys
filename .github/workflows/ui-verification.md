@@ -26,7 +26,6 @@ checkout:
   repository: ${{ github.repository }}
   ref: ${{ github.workflow_sha }}
   pull-request: false
-model: small
 runs-on: ubuntu-latest
 max-turns: 5
 max-ai-credits: 10

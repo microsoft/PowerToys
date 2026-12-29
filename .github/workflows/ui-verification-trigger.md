@@ -27,7 +27,6 @@ engine:
     - "--no-custom-instructions"
     - "--deny-tool"
     - "write"
-model: small
 max-turns: 12
 max-ai-credits: 15
 network: {}
