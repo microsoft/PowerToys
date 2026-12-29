@@ -20,5 +20,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Awake\Awake.csproj" />
+    <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
   </ItemGroup>
 </Project>

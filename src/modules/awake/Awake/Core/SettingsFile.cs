@@ -9,7 +9,6 @@ using System.Threading;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
-using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 
 using static Awake.Core.Native.Constants;

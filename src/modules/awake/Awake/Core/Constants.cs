@@ -22,11 +22,16 @@ namespace Awake.Core
         // the pull request is issued.
         internal const string BuildId = "DIDACT_01182026";
 
+        // CommonSharedConstants::AWAKE_EXIT_EVENT in src/common/interop/shared_constants.h.
+        internal const string ExitEventName = @"Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe";
+
         internal static readonly string Version = typeof(Constants).Assembly.GetName().Version!.ToString();
 
         // The way PowerToys writes its version.
         internal static readonly string Title = $"{FullAppName} v{typeof(Constants).Assembly.GetName().Version!.ToString(3)}";
 
-        internal static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "PowerToys", AppName);
+        internal static readonly string PowerToysFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "PowerToys");
+
+        internal static readonly string DataFolder = Path.Combine(PowerToysFolder, AppName);
     }
 }

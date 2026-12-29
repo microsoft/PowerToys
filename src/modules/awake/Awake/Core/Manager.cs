@@ -13,7 +13,6 @@ using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Properties;
 using Awake.Telemetry;
-using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.Win32;

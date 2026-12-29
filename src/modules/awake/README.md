@@ -105,6 +105,7 @@ PowerToys.Awake.exe --pid 1234
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
+| `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
 | `Core/ConsoleView.cs` | The console window |
 | `Core/Models/` | Awake's own types: the choices and their commands |
@@ -139,10 +140,8 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 ## Dependencies
 
 - **System.CommandLine** - Command-line parsing
-- **PowerToys.ManagedCommon** - Shared PowerToys utilities
 - **PowerToys.ManagedTelemetry** - Telemetry events
 - `AwakeProperties` and `AwakeMode` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
-- **PowerToys.Interop** - Native interop layer
 
 ## Configuration
 
@@ -150,6 +149,8 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 ```
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
+
+Awake follows changes to this file. Its log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 
