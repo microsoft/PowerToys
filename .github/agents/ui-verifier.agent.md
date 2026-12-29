@@ -24,5 +24,6 @@ These examples are not an exhaustive list or fixed test plans. For any UI
 verification request, choose checks that fit the caller's goal and cover
 the claims they supply.
 
-Capture an annotated screenshot for each UI change exercised, keep the
-original, and record video of the interaction and its outcome.
+State what you tested and what you observed. For each UI change exercised,
+capture an annotated screenshot, keep the original, and record video of
+the interaction and its outcome.
