@@ -19,30 +19,36 @@
 - Preserve module settings, shortcut, pin/placement state and original windows. Track owned Peek,
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
 - See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
-- The profile's layered-coverage table maps each stable assertion to the smallest trustworthy
-  tests and its remaining live boundary. Run `Peek.Common.UnitTests`, `Peek.UI.UnitTests`,
-  `Peek.FilePreviewer.UnitTests`, and `UITestAutomation.UnitTests` before desktop verification.
-  Headless routing/placement requests
-  do not prove rendered content, actual pin/placement, Shell selection, focus or hotkeys.
-  All 18 live assertions remain required in 16 scenarios. Avoid two redundant launches: verify
-  `PEEK-IMAGE.behavior` in the initial unpinned preview of `PEEK-PIN-SWITCH`, and
-  `PEEK-CLI.behavior` in the first of the three `PEEK-CONCURRENT` launches. These are required
-  observations in executions already needed, not optional/on-demand checks. Do not count an
-  unavailable desktop as a pass.
-- The previewer suite verifies actual generated C++/Markdown content and published URI/modes.
-  The shared UI automation suite verifies the code/image-cue rejection controls. Use the matching
-  product revision and archive the TRX from both suites. These contracts are not routing-only
-  evidence. The desktop journey retains one shipped
-  code WebView witness, image pixels and actual archive-tree observations; lower tests own
-  Markdown preprocessing/HTML/mode contracts rather than repeating dependency rendering.
-  The manual PDF/HTML assertions below remain independent and required.
+- **Routine manual work: 7 scenarios / 9 assertions**, the uncovered clauses below.
+  The original **18 assertion IDs remain the release-coverage denominator**: nine assertions
+  have exact automated replacements in the profile's
+  [evidence gate and mandatory fallback table](../modules/peek.md#manual-work-substitution-gate).
+  They are not optional/on-demand coverage. Use the mapped assertion-bearing lower tests plus
+  desktop results from the **same revision and target platform**, with actual observations
+  enabled; a suite name, source inspection or a historical pass is insufficient.
+- Before sign-off, account for all 18 IDs in the evidence report: the nine below plus each
+  of the nine mapped replacements. If a replacement's required evidence is absent, skipped,
+  failed, from different bits/platform, or lacks its visual/native observations, **execute its
+  full manual fallback under the original ID**. An automated failure remains a failure to
+  investigate, not something a manual pass erases. If neither route can be completed, coverage
+  remains blocked/open. A report containing only these nine parsed assertions is not complete
+  Peek sign-off. With no qualifying replacement evidence the workload returns to **16 manual
+  scenarios / 18 assertions**, not a reduced sign-off.
+- Run the relevant `Peek.Common.UnitTests`, `Peek.UI.UnitTests`, `Peek.FilePreviewer.UnitTests`
+  and `UITestAutomation.UnitTests` plus the five desktop cases as described in the profile.
+  Routing/placement requests alone do not prove rendering, real pin state, Shell selection,
+  focus or hotkeys. The profile accounts for the complete original IDs and exact fallback
+  observations without changing the shared checklist parser.
+- The routine gaps intentionally retain **visible H1/bold/bullets in Markdown**, PDF/HTML
+  rendering, unsupported metadata, the source-sized 200×150 PNG/three-image pin sequence,
+  concurrent CLI and shortcut rebinding. Lower prepared-HTML tests or one visible Markdown
+  heading do not prove that whole formatting clause; two desktop pin images do not prove the
+  specified three-image sequence. Reuse the initial pin preview for `PEEK-IMAGE.behavior` and
+  the first concurrent launch for `PEEK-CLI.behavior`; do not add redundant preliminary launches.
 
-## Peek (16 items)
+## Peek (7 items)
 
 ### Previewers
-
-- [ ] **Syntax-highlighted text preview** [ID: PEEK-TEXT] [ADMIN: NO]
-  **Text or dev file** — Peek a source file (e.g. `Program.cs`). Confirm the **developer/text previewer** renders the code with **syntax highlighting and line numbers** (not raw plain text, not blank).
 
 - [ ] **Rendered Markdown** [ID: PEEK-MARKDOWN] [ADMIN: NO]
   **Markdown file** — Peek a `.md` file containing an H1, bold text, and a bullet list. Confirm the preview renders **formatted markdown** (H1 styled, bold applied, list bulleted) — not the raw `#`/`**` source.
@@ -52,9 +58,6 @@
 
 - [ ] **Rendered HTML** [ID: PEEK-HTML] [ADMIN: NO]
   **HTML** — Peek an `.html` file whose `<h1>` contains a marker. Confirm the HTML is **rendered** (heading shown as a styled heading), not shown as raw markup.
-
-- [ ] **Archive contents** [ID: PEEK-ARCHIVE] [ADMIN: NO]
-  **Archive files (.zip, .tar, .rar)** — Peek a `.zip` containing ≥1 file. Confirm the **archive previewer** lists the entries in a tree and shows directory/file counts + sizes (e.g. `0 directories | 1 files | … bytes`). The same previewer handles `.tar`/`.rar`.
 
 - [ ] **Unsupported-file metadata** [ID: PEEK-UNSUPPORTED] [ADMIN: NO]
   **Unsupported file** — Peek a file of an unhandled type (e.g. `unsupported.xyz` / `.exe`). Confirm the **unsupported-file view** is shown with **File Type / Size / Date Modified** metadata (and a generic icon) instead of a previewer, and Peek does not crash.
@@ -69,27 +72,6 @@
   - **PEEK-IMAGE.behavior**: The image previewer renders the 200×150 bitmap, sized to the source, with the pin and "Open with" buttons visible.
   - **PEEK-PIN-SWITCH.behavior**: After pinning and moving, the same resident window stays at the same position and size across every different-sized image switch; it does not re-center or resize to each image.
 
-- [ ] **Pinned placement after reopen** [ID: PEEK-PIN-REOPEN] [ADMIN: NO]
-  **Pin, close and reopen** — With the window pinned at a known place/size, close Peek (`Esc`) and reopen it on the same selection. Confirm the new window opens at the **same pinned place and size**.
-
-- [ ] **Unpinned placement across files** [ID: PEEK-UNPIN-SWITCH] [ADMIN: NO] [CLARITY: REWRITTEN]
-  **Unpin, switch file** — From the pinned window, **unpin**, then switch within that same
-  resident window to a different-sized image. Confirm it **resizes for the new preview**, rather
-  than retaining the pinned size. With Peek in foreground, resizing keeps its current center
-  where possible, clamped inside the monitor work area; it does not unconditionally recenter.
-  Record native bounds before/after, the foreground HWND and the monitor work area.
-
-- [ ] **Unpinned placement after reopen** [ID: PEEK-UNPIN-REOPEN] [ADMIN: NO]
-  **Unpin, close and reopen** — With the window unpinned, close (`Esc`) and reopen Peek. Confirm the new window opens at the **default place/size**, not the previously-pinned coordinates.
-
-### Opening the default application
-
-- [ ] **Open through the button** [ID: PEEK-OPEN-CLICK] [ADMIN: NO]
-  **By clicking a button** — With a file peeked, click the **"Open with <default app>"** button. Confirm the file opens in its default application (a new app process/window for that file appears; match by the file's window title).
-
-- [ ] **Open through Enter** [ID: PEEK-OPEN-ENTER] [ADMIN: NO]
-  **By pressing Enter** — With the Peek window focused, press **Enter**. Confirm the file opens in its default application (same result as L712).
-
 ### Activation and sessions
 
 - [ ] **Multiple open sessions** [ID: PEEK-CONCURRENT] [ADMIN: NO]
@@ -102,11 +84,3 @@
 
 - [ ] **Change the activation shortcut** [ID: PEEK-REBIND] [ADMIN: NO]
   **Change the activation shortcut** — In Settings → Peek, change the activation shortcut (e.g. `Ctrl+Space` → `Ctrl+Shift+Space`). After the change takes effect (the runner re-registers the hook — it is **not** hot-reloaded), confirm the **new** chord opens Peek and the **old** chord no longer does. Restore the original shortcut afterward.
-
-### File navigation
-
-- [ ] **Folder-wide navigation** [ID: PEEK-FOLDER-NAVIGATION] [ADMIN: NO]
-  **Folder navigation with Left/Right arrows** — With a **single** file selected in a folder, open Peek and press `RightArrow` / `LeftArrow`. Confirm you can cycle through **all files in the folder** (in order, wrapping at the ends).
-
-- [ ] **Selection-scoped navigation** [ID: PEEK-SELECTION-NAVIGATION] [ADMIN: NO]
-  **Selection-scoped navigation** — Select **multiple** files (a subset of a folder), open Peek and press `RightArrow` / `LeftArrow`. Confirm navigation cycles **only among the selected files** and never escapes into the folder's other files.
