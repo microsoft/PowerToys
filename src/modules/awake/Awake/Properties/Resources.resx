@@ -177,7 +177,7 @@
     <value>Keep the screen on as well.</value>
   </data>
   <data name="AWAKE_CMD_HELP_NO_CONSOLE_OPTION" xml:space="preserve">
-    <value>Do not open the console window. The tray icon has the same choices.</value>
+    <value>Do not show the choices in a console. The tray icon has them as well.</value>
   </data>
   <data name="AWAKE_CMD_HELP_EXPIRE_AT_OPTION" xml:space="preserve">
     <value>Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00".</value>

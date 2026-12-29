@@ -47,6 +47,10 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetConsoleMode(nint hConsoleHandle, out uint lpMode);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetConsoleMode(nint hConsoleHandle, uint dwMode);
 
         // kernel32: files
