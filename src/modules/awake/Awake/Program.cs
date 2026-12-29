@@ -11,12 +11,10 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using Awake.Core;
 using Awake.Core.Native;
-using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Properties;
@@ -115,6 +113,7 @@ namespace Awake
 
                     if (result == 0)
                     {
+                        ShowInConsole();
                         LogCLITelemetry(successful: true);
                         MessageLoop.Run();
                     }
@@ -277,15 +276,19 @@ namespace Awake
             }
         }
 
-        [UnmanagedCallersOnly]
-        private static int ExitHandler(ControlType ctrlType)
+        private static void ShowInConsole()
         {
-            Logger.LogInfo($"Exited through handler with control type: {ctrlType}");
-
-            // Windows ends Awake when this returns, so it leaves that to the main thread.
-            Bridge.PostMessageW(MessageLoop.Window, Core.Native.Constants.WM_CLOSE, 0, 0);
-            Thread.Sleep(Timeout.Infinite);
-            return 1;
+            if (Manager.BoundProcessId == 0)
+            {
+                Bridge.FreeConsole();
+                ConsoleView.Open();
+            }
+            else if (!Manager.IsOwnedByPowerToys)
+            {
+                // Do not stay in the console: Ctrl+C there is meant for something else.
+                Console.WriteLine(TrayIcon.Text);
+                Bridge.FreeConsole();
+            }
         }
 
         private static int Fail(string reason)
@@ -327,17 +330,6 @@ namespace Awake
 
         private static int HandleCommandLineArguments(bool usePtConfig, bool displayOn, uint timeLimit, int pid, string expireAt, bool useParentPid)
         {
-            if (pid == 0 && !useParentPid)
-            {
-                Logger.LogInfo("No PID specified. Allocating console...");
-                Bridge.FreeConsole();
-                AllocateLocalConsole();
-            }
-            else
-            {
-                Logger.LogInfo("Starting with PID binding.");
-            }
-
             Logger.LogInfo($"The value for --use-pt-config is: {usePtConfig}");
             Logger.LogInfo($"The value for --display-on is: {displayOn}");
             Logger.LogInfo($"The value for --time-limit is: {timeLimit}");
@@ -436,14 +428,6 @@ namespace Awake
             Manager.BoundProcessId = targetPid;
             Manager.SetIndefiniteKeepAwake();
             return 0;
-        }
-
-        private static unsafe void AllocateLocalConsole()
-        {
-            Manager.AllocateConsole();
-            Bridge.SetConsoleCtrlHandler(&ExitHandler, true);
-
-            Trace.Listeners.Add(new ConsoleTraceListener());
         }
     }
 }

@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
@@ -37,6 +36,9 @@ namespace Awake.Core
 
         // On the clock of Stopwatch: nobody can set it, and it goes on while the computer sleeps.
         private static long _timedEnd;
+
+        // The time there was when Awake started to keep the computer awake.
+        private static TimeSpan? _total;
 
         /// <summary>
         /// Gets the settings in effect. Awake keeps them in the settings file of PowerToys only when it was started that way.
@@ -83,6 +85,22 @@ namespace Awake.Core
             }
         }
 
+        /// <summary>
+        /// Gets how things stand, such as the time that is left.
+        /// </summary>
+        internal static string State => Settings.Mode switch
+        {
+            AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
+            AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
+            AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
+            _ => Resources.AWAKE_SCREEN_OFF,
+        };
+
+        /// <summary>
+        /// Gets how much of the time is left, from 1 to 0, or null when Awake does not stop by itself.
+        /// </summary>
+        internal static double? RemainingShare => Remaining / _total;
+
         // In seconds by name.
         private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
@@ -94,25 +112,6 @@ namespace Awake.Core
             AwakeMode.EXPIRABLE => Settings.ExpirationDateTime - DateTimeOffset.Now,
             _ => null,
         };
-
-        private static string State => Settings.Mode switch
-        {
-            AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
-            AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
-            AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
-            _ => Resources.AWAKE_SCREEN_OFF,
-        };
-
-        internal static void AllocateConsole()
-        {
-            Bridge.AllocConsole();
-
-            nint outputFilePointer = Bridge.CreateFileW("CONOUT$", Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, FileShare.Write, 0, FileMode.OpenOrCreate, 0, 0);
-
-            Bridge.SetStdHandle(Native.Constants.STD_OUTPUT_HANDLE, outputFilePointer);
-
-            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), Console.OutputEncoding) { AutoFlush = true });
-        }
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
@@ -235,7 +234,7 @@ namespace Awake.Core
 
             if (remaining is TimeSpan time)
             {
-                double wait = TrayIcon.IsTooltipOpen ? time.Milliseconds : Math.Min(time.TotalMilliseconds, IdleRefreshMilliseconds);
+                double wait = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen ? time.Milliseconds : Math.Min(time.TotalMilliseconds, IdleRefreshMilliseconds);
                 Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)wait + 1, 0);
             }
             else
@@ -279,6 +278,7 @@ namespace Awake.Core
         private static void SetMode(AwakeMode mode)
         {
             Settings.Mode = mode;
+            _total = Remaining;
             ReapplyAwakeState();
             Logger.LogInfo($"Mode: {Settings.Mode}, ends in: {Remaining?.ToString() ?? "-"}, screen kept on: {Settings.KeepDisplayOn}");
         }
@@ -382,6 +382,11 @@ namespace Awake.Core
             }
 
             TrayIcon.Update(image, tooltip);
+
+            if (ConsoleView.IsOpen)
+            {
+                ConsoleView.Draw();
+            }
         }
 
         private static string GetReason() => Settings.Mode switch
