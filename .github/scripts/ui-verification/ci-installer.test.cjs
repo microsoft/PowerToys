@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { admitDispatch, downloadInstaller, validateResult } = require('./ci-installer.cjs');
+const { admitDispatch, downloadInstaller, normalizeResult } = require('./ci-installer.cjs');
 
 async function temporary(t) {
   const root = path.join(__dirname, `.test-ui-${randomUUID()}`);
@@ -90,28 +90,42 @@ test('a passing manifest covers each admitted behavior and supplies decodable di
   const claims = [{ behavior: 'Clear checkbox', expected: 'Off', paths }];
   const second = { behavior: 'Set checkbox', expected: 'On', paths };
   const decoded = [];
-  const validate = scope => validateResult(root, scope, file => decoded.push(path.basename(file)));
+  const decode = async file => {
+    decoded.push(path.basename(file));
+    return createHash('sha256').update(await fs.readFile(file)).digest('hex');
+  };
+  const validate = scope => normalizeResult(root, scope, decode);
   const check = { status: 'PASS', claim: 'Clear checkbox', expected: 'Off', observed: 'Off',
     paths, video: 'test.mp4', screenshot: 'story.png', original: 'original.png' };
   await fs.writeFile(path.join(root, 'test.mp4'), Buffer.from('0000ftyp0000'));
   const image = suffix => Buffer.from(`89504e470d0a1a0a0000000${suffix}`, 'hex');
   await fs.writeFile(path.join(root, check.screenshot), image(1));
   await fs.writeFile(path.join(root, check.original), image(0));
-  const result = (checks = [check]) => fs.writeFile(path.join(root, 'result.json'), JSON.stringify({ status: 'PASS', checks }));
+  const result = (checks = [check]) => fs.writeFile(path.join(root, 'result.json'),
+    JSON.stringify({ status: 'PASS', summary: 'Tested the checkbox', findings: [], checks }));
   await result();
-  await validate(claims);
+  assert.equal((await validate(claims)).status, 'PASS');
   assert.deepEqual(decoded, ['test.mp4', 'story.png', 'original.png']);
-  await assert.rejects(validate([...claims, second]), /did not cover/);
-  await result([check, check]);
-  await assert.rejects(validate([...claims, second]), /Incomplete PASS evidence for admitted claim 2/);
+  const fail = { claim: second.behavior, expected: second.expected, paths, status: 'FAIL', observed: 'Stayed off' };
+  await result([check, fail]);
+  const mixed = await normalizeResult(root, [...claims, second], decode);
+  assert.equal(mixed.status, 'FAIL');
+  assert.deepEqual(mixed.checks.map(item => item.status), ['PASS', 'FAIL']);
+  await result([{ ...fail, claim: 'Unrelated' }]);
+  assert.equal((await normalizeResult(root, [second], () => {})).status, 'BLOCKED');
   await result();
-  await assert.rejects(validateResult(root, claims, () => { throw Error('decode failed'); }), /decode failed/);
+  await assert.rejects(validate([...claims, second]), /Incomplete UI result manifest/);
+  await result([check, check]);
+  assert.equal((await validate([...claims, second])).checks[1].status, 'BLOCKED');
+  await result();
+  assert.equal((await normalizeResult(root, claims, () => { throw Error('decode failed'); })).status, 'BLOCKED');
+  assert.equal((await normalizeResult(root, claims, () => 'same decoded pixels')).status, 'BLOCKED');
   await fs.writeFile(path.join(root, check.original), image(1));
-  await assert.rejects(validate(claims), /identical to the original/);
+  assert.equal((await validate(claims)).status, 'BLOCKED');
   check.original = '../outside.png';
   await result();
-  await assert.rejects(validate(claims), /Invalid original evidence path/);
+  assert.equal((await validate(claims)).status, 'BLOCKED');
   check.original = check.screenshot.toUpperCase();
   await result();
-  await assert.rejects(validate(claims), /Incomplete PASS evidence/);
+  assert.equal((await validate(claims)).status, 'BLOCKED');
 });

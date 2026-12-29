@@ -61,7 +61,7 @@ jobs:
       pull-requests: read
     outputs:
       snapshot: ${{ steps.gate.outputs.snapshot }}
-      head: ${{ steps.gate.outputs.head }}
+      merge: ${{ steps.gate.outputs.merge }}
       prior_run: ${{ steps.gate.outputs.prior_run }}
       prior_attempt: ${{ steps.gate.outputs.prior_attempt }}
       prior_artifact: ${{ steps.gate.outputs.prior_artifact }}
@@ -82,10 +82,10 @@ jobs:
         if: steps.gate.outputs.snapshot != ''
         run: ':'
 steps:
-  - name: Stage exact PR source as data only
+  - name: Stage exact CI source as data only
     uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
     with:
-      ref: ${{ needs.preflight.outputs.head }}
+      ref: ${{ needs.preflight.outputs.merge }}
       persist-credentials: false
       path: ui-candidate
       sparse-checkout: /src/

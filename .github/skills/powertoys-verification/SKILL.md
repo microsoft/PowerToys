@@ -16,7 +16,12 @@ helpers, taxonomy and report format — and differ only on what the checklist is
 | **A — Module checklist** | "verify all `<Module>` items", "sign off Color Picker" | Supplied file (`references/release-checklist/<module>.md`) | Installed shipped artifact (read-only) |
 | **B — PR validation** | "validate PR #N" (open or merged), "build it and test the fix", "verify the PRs in this release/hotfix", "sign off 0.X.Y" | **Derived** from each PR's description + diff | **Installed** shipped artifact if the code is already in the build; **build + sideload** if it isn't (unmerged / not-yet-released) |
 
-> **Step 0 for runs without a supplied checklist and build — pick the scenario.** Read **`references/scenarios/index.md`** (the
+> **If the caller supplies the behaviors to test and the exact installed build**, that satisfies
+> Step 0: declare those installed, read-only `BITS`, skip scenario routing, checklist discovery,
+> and build setup, and start at required read 2. Use the caller's output requirements instead of
+> the default report and archive when specified; shared testing and cleanup still apply.
+>
+> **Otherwise, Step 0 — pick the scenario.** Read **`references/scenarios/index.md`** (the
 > router + the "bits under test" contract + the verdict-vocabulary mapping), then read the one
 > matching scenario doc (`references/scenarios/{module-checklist,pr-validation}.md`). For **B**, also
 > resolve the bits sub-decision ("is the PR's code in the build under test?") before driving.
@@ -26,34 +31,7 @@ Each item produces a PASS / FAIL / BLOCKED verdict with evidence. For **A** the 
 supplied; for **B** you derive it from the PR(s). The skill is the *how* — independent of any
 specific checklist.
 
-When the caller supplies both a checklist and the exact installed build,
-use the [supplied-checklist path](#verify-a-supplied-checklist) instead of
-discovering or deriving another checklist. That path does not choose Scenario A or
-B or read either scenario playbook.
-
-## Verify a supplied checklist
-
-1. Establish the build identity and actual executable or window. Apply the
-   [installed/read-only rules](references/scenarios/index.md#the-one-contract-that-differs--declare-bits-first)
-   whether the installed artifact is released or not. If identity or a required
-   surface or capability cannot be established, mark the affected item BLOCKED.
-2. Read the [winapp mechanics](references/winapp-ui-testing.md),
-   [preflight](references/pre-flight.md), [environment setup](references/environment-setup.md),
-   and the relevant [module profiles](references/modules/README.md). Drive the
-   given actions with WinApp CLI, assert the visible outcomes, and restore
-   any changed state. Follow the [reporting guidance](references/reporting-format.md)
-   for expected versus observed results and actionable findings. Do not
-   add, drop or re-derive checklist items.
-3. When video and annotated evidence are requested, foreground the tested
-   window and record its actual interaction from pre-state through assertion.
-   Read `winapp ui record --help` before use. Save and inspect an untouched
-   screenshot and a separate annotated PNG marking the relevant control,
-   action, and outcome. Require a finalized playable recording and both
-   screenshots for PASS when this evidence is requested. Preserve relevant
-   logs and failure evidence; omit full-desktop captures, credentials and
-   unrelated profile data.
-
-## Required reads for Scenario A or B (in order)
+## Required reads (in order)
 
 1. **`references/scenarios/index.md`** — **read FIRST**: the scenario router (A/B), the
    **"bits under test" contract** (installed-and-immutable, vs build-and-sideload for a PR whose code

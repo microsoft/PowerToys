@@ -98,60 +98,84 @@ async function downloadInstaller(route, directory, request = get) {
   return { filename, size, sha256: expected };
 }
 
-async function validateResult(directory, claims, decode = file => {
-  const progress = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-progress', 'pipe:1',
-    '-i', file, '-map', '0:v:0', '-f', 'null', '-'],
+function decodeMedia(file) {
+  const image = path.extname(file) === '.png';
+  const args = image ? ['-frames:v', '1', '-pix_fmt', 'rgba', '-f', 'hash', '-hash', 'sha256', '-'] :
+    ['-progress', 'pipe:1', '-f', 'null', '-'];
+  const output = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', file, '-map', '0:v:0', ...args],
     { encoding: 'utf8', timeout: 120_000, stdio: 'pipe', windowsHide: true });
-  if (!/^frame=[1-9]\d*\r?$/m.test(progress)) throw new Error(`No decodable frames: ${path.basename(file)}`);
-}) {
-  const manifest = path.join(directory, 'result.json');
-  const stat = await fs.lstat(manifest);
+  const hash = /^SHA256=([a-f0-9]{64})\r?$/im.exec(output)?.[1];
+  if (image ? !hash : !/^frame=[1-9]\d*\r?$/m.test(output)) {
+    throw new Error(`No decodable frames: ${path.basename(file)}`);
+  }
+  return hash;
+}
+
+async function validatePassedCheck(directory, check, decode) {
+  const images = [];
+  if (typeof check.screenshot !== 'string' || typeof check.original !== 'string' ||
+      check.screenshot.toLowerCase() === check.original.toLowerCase()) {
+    throw new Error('Incomplete PASS evidence');
+  }
+  for (const [key, extension] of [['video', 'mp4'], ['screenshot', 'png'], ['original', 'png']]) {
+    const name = check[key];
+    if (typeof name !== 'string' || !new RegExp(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*\\.${extension}$`).test(name)) {
+      throw new Error(`Invalid ${key} evidence path`);
+    }
+    const file = path.join(directory, name);
+    const info = await fs.lstat(file);
+    if (!info.isFile() || info.size < 12) throw new Error(`Missing ${key} evidence`);
+    const fd = await fs.open(file, 'r');
+    try {
+      const header = Buffer.alloc(12);
+      await fd.read(header, 0, header.length, 0);
+      if (extension === 'mp4' ? header.toString('ascii', 4, 8) !== 'ftyp'
+        : header.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+        throw new Error(`Invalid ${extension} evidence: ${name}`);
+      }
+    } finally {
+      await fd.close();
+    }
+    const hash = await decode(file);
+    if (extension === 'png') images.push(hash);
+  }
+  if (images.length !== 2 || !images.every(Boolean) || images[0] === images[1]) {
+    throw new Error('Annotated screenshot is identical to the original');
+  }
+}
+
+async function normalizeResult(directory, claims, decode = decodeMedia) {
+  const file = path.join(directory, 'result.json');
+  const stat = await fs.lstat(file);
   if (!stat.isFile() || stat.size > 256000) throw new Error('Missing or invalid result manifest');
-  const result = JSON.parse(await fs.readFile(manifest, 'utf8'));
-  if (result?.status !== 'PASS' || !Array.isArray(result.checks) || !claims.length) {
-    throw new Error('Windows verification did not produce a PASS result');
+  const result = JSON.parse(await fs.readFile(file, 'utf8'));
+  const statuses = ['PASS', 'FAIL', 'BLOCKED'];
+  if (typeof result?.summary !== 'string' || !result.summary.trim() || !Array.isArray(result.findings) ||
+      !Array.isArray(result.checks) || result.checks.length !== claims.length) {
+    throw new Error('Incomplete UI result manifest');
   }
-  if (result.checks.length !== claims.length) throw new Error('PASS did not cover all admitted UI claims');
-  const decoded = new Set();
-  const images = new Map();
-  for (const [index, check] of result.checks.entries()) {
-    const { behavior, paths, expected } = claims[index];
-    if (check?.status !== 'PASS' || check.claim !== behavior || check.expected !== expected ||
-        typeof check.observed !== 'string' || !check.observed.trim() ||
-        !Array.isArray(check.paths) || check.paths.length !== paths.length ||
-        !paths.every((p, i) => p === check.paths[i]) || typeof check.screenshot !== 'string' ||
-        typeof check.original !== 'string' || check.screenshot.toLowerCase() === check.original.toLowerCase()) {
-      throw new Error(`Incomplete PASS evidence for admitted claim ${index + 1}`);
-    }
-    for (const [key, extension] of [['video', 'mp4'], ['screenshot', 'png'], ['original', 'png']]) {
-      const name = check[key];
-      if (typeof name !== 'string' || !new RegExp(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*\\.${extension}$`).test(name)) {
-        throw new Error(`Invalid ${key} evidence path`);
-      }
-      const file = path.join(directory, name);
-      const info = await fs.lstat(file);
-      if (!info.isFile() || info.size < 12) throw new Error(`Missing ${key} evidence`);
-      const fd = await fs.open(file, 'r');
+  const checks = [];
+  for (const [i, { behavior, paths, expected }] of claims.entries()) {
+    const check = result.checks[i];
+    const fallback = { claim: behavior, expected, paths, status: 'BLOCKED' };
+    if (check?.claim !== behavior || check.expected !== expected || !Array.isArray(check.paths) ||
+        check.paths.length !== paths.length || !paths.every((p, j) => p === check.paths[j]) ||
+        typeof check.observed !== 'string' || !check.observed.trim() || !statuses.includes(check.status)) {
+      checks.push({ ...fallback, observed: 'Missing or mismatched claim result.' });
+    } else if (check.status === 'PASS') {
       try {
-        const header = Buffer.alloc(12);
-        await fd.read(header, 0, header.length, 0);
-        if (extension === 'mp4' ? header.toString('ascii', 4, 8) !== 'ftyp'
-          : header.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
-          throw new Error(`Invalid ${extension} evidence: ${name}`);
-        }
-      } finally {
-        await fd.close();
+        await validatePassedCheck(directory, check, decode);
+        checks.push(check);
+      } catch {
+        checks.push({ ...fallback, observed: 'Passing result lacks valid video or screenshot evidence.' });
       }
-      if (!decoded.has(name.toLowerCase())) {
-        decode(file);
-        if (extension === 'png') images.set(name.toLowerCase(), await sha256(file));
-        decoded.add(name.toLowerCase());
-      }
-    }
-    if (images.get(check.screenshot.toLowerCase()) === images.get(check.original.toLowerCase())) {
-      throw new Error('Annotated screenshot is identical to the original');
+    } else {
+      checks.push(check);
     }
   }
+  const status = checks.some(c => c.status === 'FAIL') ? 'FAIL' :
+    checks.every(c => c.status === 'PASS') ? 'PASS' : 'BLOCKED';
+  return { status, summary: result.summary, checks, findings: result.findings };
 }
 
 async function main() {
@@ -170,7 +194,9 @@ async function main() {
       ![head, base, merge].every(sha)) throw new Error('Invalid admitted scope');
   parseClaims(JSON.stringify(claims));
   if (process.argv.includes('--result')) {
-    await validateResult(UI_EVIDENCE, claims);
+    const result = await normalizeResult(UI_EVIDENCE, claims);
+    await fs.writeFile(path.join(UI_EVIDENCE, 'verified-result.json'), JSON.stringify(result), { flag: 'wx' });
+    if (result.status !== 'PASS') throw new Error(`Windows verification: ${result.status}`);
     await fs.writeFile(path.join(UI_CONTEXT, 'success.json'),
       JSON.stringify({ pr, head, base, merge, buildId, claims, runAttempt: Number(GITHUB_RUN_ATTEMPT) }), { flag: 'wx' });
     return;
@@ -200,4 +226,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { admitDispatch, downloadInstaller, validateResult };
+module.exports = { admitDispatch, downloadInstaller, normalizeResult };

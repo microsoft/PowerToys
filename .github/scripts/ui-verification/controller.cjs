@@ -38,7 +38,6 @@ async function runController(api, event, eventName, { githubRef = process.env.GI
 
 async function priorSuccess(api, { pr, defaultBranch }) {
   const prefix = `repos/${api.repository}/actions`;
-  const absent = { reason: 'No prior verifier run for this PR was found in the bounded history.' };
   const unavailable = reason => ({ reason });
   try {
     const { data: workflow } = await api.request(`${prefix}/workflows/${VERIFIER}`);
@@ -46,25 +45,24 @@ async function priorSuccess(api, { pr, defaultBranch }) {
     if (workflow.path !== workflowPath || !positiveInt(workflow.id)) {
       return unavailable('Verifier workflow identity could not be established.');
     }
-    const query = `branch=${encodeURIComponent(defaultBranch)}&event=workflow_dispatch&per_page=100`;
-    const { data: { workflow_runs: runs } } = await api.request(`${prefix}/workflows/${workflow.id}/runs?${query}`);
-    const related = runs.filter(run => positiveInt(run.id) && run.display_title === `UI verification for PR ${pr}` &&
-      run.workflow_id === workflow.id && run.path?.split('@')[0] === workflowPath && run.event === 'workflow_dispatch' &&
-      run.head_branch === defaultBranch && run.repository?.full_name === api.repository &&
-      run.head_repository?.full_name === api.repository);
-    if (!related.length) return absent;
     const name = `ui-success-pr${pr}`;
     const { data: { artifacts } } = await api.request(`${prefix}/artifacts?name=${name}&per_page=100`);
-    const ordered = related.filter(item => item.status === 'completed')
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
-    for (const run of ordered) {
-      const matches = artifacts.filter(item => item.name === name && item.workflow_run?.id === run.id);
-      const artifact = matches.length === 1 && matches[0];
-      if (!positiveInt(run.run_attempt) || artifact?.expired !== false || !positiveInt(artifact.id) ||
-          !positiveInt(artifact.size_in_bytes) || artifact.size_in_bytes > 65536) continue;
-      const jobs = await api.pages(`${prefix}/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs');
+    const ordered = artifacts.filter(a => a.name === name && a.expired === false &&
+      positiveInt(a.id) && positiveInt(a.size_in_bytes) && a.size_in_bytes <= 65536 &&
+      positiveInt(a.workflow_run?.id) && Number.isFinite(Date.parse(a.created_at)))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+    for (const artifact of ordered) {
+      const id = artifact.workflow_run.id;
+      const route = `${prefix}/runs/${id}`;
+      const { data: run } = await api.request(route);
+      if (run.id !== id || run.display_title !== `UI verification for PR ${pr}` ||
+          run.workflow_id !== workflow.id || run.path?.split('@')[0] !== workflowPath ||
+          run.event !== 'workflow_dispatch' || run.head_branch !== defaultBranch ||
+          run.repository?.full_name !== api.repository || run.head_repository?.full_name !== api.repository) continue;
+      // Only attempt one can run Windows; a later report-only rerun cannot replace its proof.
+      const jobs = await api.pages(`${route}/attempts/1/jobs`, 'jobs');
       if (!jobs.some(job => job.name === 'windows' && job.conclusion === 'success')) continue;
-      return { run: run.id, attempt: run.run_attempt, artifact: artifact.id,
+      return { run: id, attempt: 1, artifact: artifact.id,
         reason: 'The latest verified Windows pass offered a receipt.' };
     }
     return unavailable('No completed verifier attempt has a usable Windows success receipt in the bounded history.');
@@ -105,8 +103,8 @@ function stage(result, env) {
   const candidate = path.resolve('ui-candidate');
   const git = (...args) => execFileSync('git', ['--no-pager', '-C', candidate, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (git('rev-parse', 'HEAD').trim() !== result.head) throw new Error('Wrong candidate source checkout');
-  git('fetch', '--no-tags', '--depth=1', 'origin', result.base, result.merge);
+  if (git('rev-parse', 'HEAD').trim() !== result.merge) throw new Error('Checkout does not match the CI source revision');
+  git('fetch', '--no-tags', '--depth=1', 'origin', result.base);
   const diff = (from, to, dest) => git('diff', '--no-ext-diff', '--no-textconv', '--find-renames',
     `--output=${path.join(root, dest)}`, from, to, '--');
   // The validated test merge and its base provide the complete effective PR diff without shallow merge-base lookup.
@@ -167,7 +165,7 @@ async function main(env) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### UI verification admission\n\n- ${result.reason}\n`);
     if (!result.eligible) return;
     const prior = await priorSuccess(api, result);
-    output({ snapshot: result.snapshot, head: result.head, prior_run: prior.run || '', prior_attempt: prior.attempt || '',
+    output({ snapshot: result.snapshot, merge: result.merge, prior_run: prior.run || '', prior_attempt: prior.attempt || '',
       prior_artifact: prior.artifact || '',
       prior_reason: prior.reason });
     return;

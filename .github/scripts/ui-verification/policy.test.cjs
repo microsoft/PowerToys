@@ -367,33 +367,33 @@ test('dispatch snapshot must match successful preflight step from this exact att
   await assertPreflight(api, env, expected);
   await assert.rejects(() => assertPreflight(api, env, 'b'.repeat(64)), /does not match/);
 });
-test('reuse the latest verified Windows pass even if reporting failed', async () => {
+test('find the latest PR receipt without scanning global runs or using a later attempt', async () => {
   const goodRun = { id: 8, run_attempt: 2, workflow_id: 7, display_title: 'UI verification for PR 1',
     event: 'workflow_dispatch', head_branch: 'main', repository, head_repository: repository,
     path: '.github/workflows/ui-verification.lock.yml', status: 'completed', conclusion: 'success' };
-  let runs = [{ ...goodRun, id: 12, conclusion: 'failure' }, { ...goodRun, id: 11, head_branch: 'other' },
-    { ...goodRun, id: 10, display_title: 'UI verification for PR 2' }, goodRun, { ...goodRun, id: 6 }];
+  const runs = new Map([[12, { ...goodRun, id: 12, conclusion: 'failure' }],
+    [11, { ...goodRun, id: 11, head_branch: 'other' }], [8, goodRun]]);
   let artifacts = [];
   const api = { repository: 'a/b', request: async route => {
     if (route.endsWith('/ui-verification.lock.yml')) return { data: { id: 7, path: goodRun.path } };
-    if (route.includes('/workflows/7/runs?')) return { data: { workflow_runs: runs } };
+    const id = /\/runs\/(\d+)$/.exec(route)?.[1];
+    if (id) return { data: runs.get(Number(id)) };
     assert.match(route, /\/actions\/artifacts\?name=ui-success-pr1/);
     return { data: { artifacts } };
   }, pages: async (route, key) => {
     assert.equal(key, 'jobs');
-    return [{ name: 'windows', conclusion: route.includes('/runs/12/') ? 'success' : 'failure' }];
+    assert.match(route, /\/attempts\/1\/jobs$/);
+    return [{ name: 'windows', conclusion: /\/runs\/(?:12|8)\//.test(route) ? 'success' : 'failure' }];
   } };
   const scope = { pr: 1, defaultBranch: 'main' };
   assert.match((await priorSuccess(api, scope)).reason, /no completed verifier attempt/i);
-  artifacts = [{ name: 'ui-success-pr1', id: 59, size_in_bytes: 300, expired: false, workflow_run: { id: 12 } }];
+  const receipt = (id, run, date) => ({ name: 'ui-success-pr1', id, size_in_bytes: 300, expired: false,
+    created_at: `2026-12-${date}T00:00:00Z`, workflow_run: { id: run } });
+  artifacts = [receipt(58, 8, 24), receipt(59, 12, 25), receipt(60, 11, 26)];
   const prior = await priorSuccess(api, scope);
   assert.equal(prior.run, 12);
-  assert.equal(prior.attempt, 2);
+  assert.equal(prior.attempt, 1);
   assert.equal(prior.artifact, 59);
-  artifacts[0].workflow_run.id = 8;
-  assert.match((await priorSuccess(api, scope)).reason, /no completed verifier attempt/i);
-  runs = [];
-  assert.match((await priorSuccess(api, scope)).reason, /No prior verifier run/);
 });
 test('incremental context keeps the full diff and needs proof from the selected run attempt', async () => {
   const result = await admit(mockApi());

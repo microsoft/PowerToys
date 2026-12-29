@@ -1,10 +1,11 @@
 # Post-CI UI verification
 
 `ui-verification-trigger` admits only a successful official PowerToys
-Azure CI check completion. Its preflight verifies the current PR head and
+Azure CI check completion for a PR targeting the default branch. Its preflight verifies the current PR head and
 matching build, then stops if Copilot has not finished cleanly on that head
-or if review requests, pending reviews, or unresolved threads remain. A push,
-later review, or thread resolution cannot wake it.
+or if review requests, pending reviews, or unresolved threads remain.
+GitHub must also report the PR ready at that moment; a later passing check
+other than PowerToys CI, push, review, or thread resolution cannot wake it.
 
 The trigger's AI step compares the PR intent and source with the last successful
 UI verification for this PR, or with the full PR diff on the first run. It
@@ -14,8 +15,11 @@ nor a replacement for live proof. No qualifying behavior means no Windows run.
 
 `ui-verification` validates the handoff's origin and freshness, installs the
 matching CI artifact without rebuilding, and tests the selected behavior
-using PowerToys' verification skill on Windows. Its Linux reporting step posts the
-outcome through a native gh-aw review. Video, annotated PNGs, originals, and
+using PowerToys' verification skill on Windows. It verifies the evidence for
+each passing check before writing the result used by the Linux reporting step.
+Mixed outcomes retain the individual verdicts and cannot produce a success
+checkpoint. The reporting step posts the outcome through a native gh-aw
+review. Video, annotated PNGs, originals, and
 logs are downloadable Actions artifacts. Neither workflow pushes product code.
 
 GitHub delivers the `check_run: completed` event for both passing and failing
@@ -29,7 +33,7 @@ with `gh aw compile ui-verification-trigger ui-verification`, and run
 The workflows own admission, AI selection, input preparation, dispatch, and
 reporting. `ui-verifier` is the only custom agent. Select it directly in
 Copilot for local testing and supply the exact installed build, your claims,
-and a destination for `result.json` and media. It uses `powertoys-verification`
+and any output requirements. It uses `powertoys-verification`
 without depending on workflow scripts.
 
 If you ran the verifier locally, put a **Local UI verification** note inside
