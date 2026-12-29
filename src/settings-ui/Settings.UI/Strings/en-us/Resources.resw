@@ -2667,6 +2667,9 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_TraySettingsGroup.Header" xml:space="preserve">
     <value>System tray</value>
   </data>
+  <data name="Awake_ShowTrayIconSettingsCard.Header" xml:space="preserve">
+    <value>Show system tray icon</value>
+  </data>
   <data name="Awake_TrayTimesSettingsExpander.Header" xml:space="preserve">
     <value>Interval presets</value>
   </data>

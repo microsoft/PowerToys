@@ -24,6 +24,7 @@ internal static unsafe class TrayIcon
     private const uint IconId = 1000;
     private const int MaximumAttempts = 10;
 
+    private static bool _isVisible;
     private static string _image = string.Empty;
     private static nint _icon;
     private static bool _isAdded;
@@ -34,24 +35,24 @@ internal static unsafe class TrayIcon
     internal static bool IsTooltipOpen { get; private set; }
 
     /// <summary>
-    /// Sets which of the pictures in Assets\Awake the icon has, and its tooltip.
+    /// Sets whether there is an icon, which of the pictures in Assets\Awake it has, and its tooltip.
     /// </summary>
-    internal static void Update(string image, string text)
+    internal static void Update(bool isVisible, string image, string text)
     {
-        if (image == _image && text == Text)
+        if ((isVisible, image, text) == (_isVisible, _image, Text))
         {
             return;
         }
 
-        Text = text;
+        bool isSameImage = image == _image;
+        (_isVisible, _image, Text) = (isVisible, image, text);
 
-        if (image == _image)
+        if (isSameImage)
         {
             Show();
         }
         else
         {
-            _image = image;
             Load();
         }
     }
@@ -78,10 +79,16 @@ internal static unsafe class TrayIcon
     }
 
     /// <summary>
-    /// Shows the current picture and tooltip.
+    /// Shows the current picture and tooltip, if there is to be an icon.
     /// </summary>
     internal static void Show()
     {
+        if (!_isVisible)
+        {
+            Remove();
+            return;
+        }
+
         if (!_isAdded)
         {
             Bridge.KillTimer(MessageLoop.Window, TimerId);
@@ -108,7 +115,12 @@ internal static unsafe class TrayIcon
         }
     }
 
-    internal static void Remove() => Notify(NIM_DELETE, Text);
+    internal static void Remove()
+    {
+        Bridge.KillTimer(MessageLoop.Window, TimerId);
+        Notify(NIM_DELETE, Text);
+        _isAdded = false;
+    }
 
     internal static void ReturnFocus() => Notify(NIM_SETFOCUS, Text);
 

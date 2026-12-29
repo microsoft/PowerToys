@@ -461,7 +461,7 @@ namespace Awake.Core
                 tooltip += $"\nPID: {BoundProcessId}";
             }
 
-            TrayIcon.Update(image, tooltip);
+            TrayIcon.Update(Settings.ShowTrayIcon, image, tooltip);
 
             if (ConsoleView.IsOpen)
             {

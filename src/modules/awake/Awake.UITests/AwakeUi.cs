@@ -314,6 +314,13 @@ internal sealed class AwakeUi(TestContext context)
 
     internal Element TrayIcon(Func<string, bool>? matches = null)
     {
+        var icon = FindTrayIcon(30_000, matches);
+        Assert.IsNotNull(icon, "Awake's notification icon did not become visible with the expected state.");
+        return icon;
+    }
+
+    internal Element? FindTrayIcon(int timeoutMS, Func<string, bool>? matches = null)
+    {
         Step("Finding Awake's real notification icon.");
         var explorer = Session.FromProcess("explorer");
         var screen = System.Windows.Forms.SystemInformation.PrimaryMonitorSize;
@@ -326,7 +333,7 @@ internal sealed class AwakeUi(TestContext context)
             icon => icon is not null && WindowsFinder.ListByApp("explorer").Any(window =>
                 window.ClassName is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland" &&
                 WindowControl.IsPointOwnedByWindow(new IntPtr(window.Hwnd), icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2))),
-            30_000,
+            timeoutMS,
             2,
             pollIntervalMS: 250,
             recover: _ =>
@@ -351,8 +358,7 @@ internal sealed class AwakeUi(TestContext context)
                 }
             },
             shouldRetryException: ShellMenu.IsTransientElementException);
-        Assert.IsTrue(result.Succeeded, $"Awake's notification icon did not become visible with the expected state. {result.LastException?.Message}");
-        return result.LastObservation!;
+        return result.Succeeded ? result.LastObservation : null;
     }
 
     internal Session OpenTrayMenu(bool rightClick = true)

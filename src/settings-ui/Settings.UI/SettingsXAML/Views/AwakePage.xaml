@@ -116,6 +116,13 @@
                 </controls:SettingsGroup>
 
                 <controls:SettingsGroup x:Uid="Awake_TraySettingsGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                    <tkcontrols:SettingsCard
+                        Name="AwakeShowTrayIconSettingsCard"
+                        x:Uid="Awake_ShowTrayIconSettingsCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE75B;}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.ShowTrayIcon, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+
                     <tkcontrols:SettingsExpander
                         Name="AwakeTrayTimesSettingsExpander"
                         x:Uid="Awake_TrayTimesSettingsExpander"

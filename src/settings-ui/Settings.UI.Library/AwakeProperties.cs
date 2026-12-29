@@ -22,6 +22,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             IntervalHours = 0;
             IntervalMinutes = 1;
             ExpirationDateTime = DateTimeOffset.Now;
+            ShowTrayIcon = true;
         }
 
         [JsonPropertyName("keepDisplayOn")]
@@ -52,6 +53,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("expirationDateTime")]
         public DateTimeOffset ExpirationDateTime { get; set; }
+
+        [JsonPropertyName("showTrayIcon")]
+        public bool ShowTrayIcon { get; set; }
 
         [JsonPropertyName("customTrayTimes")]
         [CmdConfigureIgnore]

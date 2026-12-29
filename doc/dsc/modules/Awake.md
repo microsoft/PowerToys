@@ -89,6 +89,13 @@ The date and time when Awake should automatically disable (used when mode is `3`
 **Format:** `"YYYY-MM-DDTHH:mm:ss.fffffffzzz"`  
 **Example:** `"2025-12-31T23:59:59.0000000-08:00"`
 
+### showTrayIcon
+
+Controls whether Awake has an icon in the system tray.
+
+**Type:** boolean  
+**Default:** `true`
+
 ### customTrayTimes
 
 Custom time intervals displayed in the system tray context menu for quick activation.

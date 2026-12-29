@@ -222,6 +222,23 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void TrayIconCanBeHidden()
+    {
+        ui.SelectMode(AwakeUi.Indefinite, 1);
+        ui.TrayIcon();
+        var toggle = ui.Settings.Find<ToggleSwitch>(By.Name("Show system tray icon"));
+        AwakeUi.SetToggle(toggle, false);
+        ui.WaitForSettings(properties => properties["showTrayIcon"]?.GetValue<bool>() == false, "hidden tray icon");
+        Assert.IsNull(ui.FindTrayIcon(5_000), "Awake's notification icon is still there.");
+        AwakeUi.WaitForPowerState(true, false);
+
+        AwakeUi.SetToggle(toggle, true);
+        ui.TrayIcon();
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void TraySettingsOpensTheAwakePage()
     {
         ui.Settings.Find<NavigationViewItem>(By.AccessibilityId("DashboardNavItem")).Invoke(msPostAction: 0);

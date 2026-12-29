@@ -93,6 +93,7 @@
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
   - **AWAKE-TRAY.until**: The expiration entry offers the next twelve full hours in the time format of Windows; selecting one persists that hour with its date, activates expiration mode and shows both in Settings.
   - **AWAKE-TRAY.settings**: Settings in the integrated menu opens the Awake page of PowerToys Settings.
+  - **AWAKE-TRAY.hidden**: Turning off "Show system tray icon" removes the icon at once while the mode and the requests stay; turning it on brings the icon back with the current state.
   - **AWAKE-TRAY.remaining**: While an interval runs, the first line of the menu shows the time that is left; without an end there is no such line.
 
 - [ ] **Custom intervals** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]

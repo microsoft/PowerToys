@@ -38,6 +38,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     KeepDisplayOn = Properties.KeepDisplayOn,
                     AllowDisplayOffWhileLocked = Properties.AllowDisplayOffWhileLocked,
                     TurnOffAtRestart = Properties.TurnOffAtRestart,
+                    ShowTrayIcon = Properties.ShowTrayIcon,
                     IntervalMinutes = Properties.IntervalMinutes,
                     IntervalHours = Properties.IntervalHours,
                     IntervalStartDateTime = Properties.IntervalStartDateTime,
