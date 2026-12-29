@@ -194,11 +194,11 @@ replaced the failed renderer or rendered metadata.
 
 The tables keep the live troubleshooting route even where a lower layer proves part of the
 claim. Test names are in `Peek.UI.UnitTests` unless qualified otherwise. No desktop witness is
-replaced by routing alone. The routine manual checklist contains **2 scenarios / 4 assertions**;
-**14 assertions are assigned to the automated layers below**, not repeated manually. The original
-18 IDs remain the coverage denominator. Unsupported metadata, actual concurrent CLI ownership and
-rebinding remain routine gaps; document preparation is a lower-layer Peek contract, not a second
-manual test of WebView's PDF reader or HTML layout.
+replaced by routing alone. The routine manual checklist contains **1 scenario / 1 assertion**;
+**17 assertions are assigned to the automated layers below**, not repeated manually. The original
+18 IDs remain the coverage denominator. Only shortcut rebinding remains a routine gap. Actual
+unsupported metadata/concurrent CLI ownership are desktop probes; document preparation is a
+lower-layer Peek contract, not a second manual test of WebView's PDF reader or HTML layout.
 
 ### Manual-work substitution gate
 
@@ -223,8 +223,8 @@ per assertion before omitting duplicate manual execution:
    pure view-model tests, direct CLI or Named Events cannot replace them. Pin tooltip/locale,
    OS association and display preconditions must match the test. Do not change settings or
    interrupt a borrowed session to manufacture evidence.
-4. Account for **all 18 stable assertion IDs**: four routine observations from the checklist,
-   and fourteen automated assertions below. The shared parser imports only the routine **2/4**,
+4. Account for **all 18 stable assertion IDs**: one routine observation from the checklist,
+   and seventeen automated assertions below. The shared parser imports only the routine **1/1**,
    so its green report alone is **not complete Peek coverage**; link the per-ID automated
    evidence ledger. Missing, skipped, wrong-platform/revision or non-observing evidence means
    **not verified**. Obtain matching evidence or report the gap open; do not convert covered
@@ -253,21 +253,20 @@ test evidence is missing. Do not equate an implemented test with an observed pas
 | `PEEK-OPEN-ENTER` → `PEEK-OPEN-ENTER.behavior` | Same method → independent physical Enter phase: fresh Peek generation, second distinct byte-identical ZIP not already open, actual Peek foreground/button Focus/Enter, exact second destination title/Shell path and four stable samples. The button result cannot satisfy Enter. | With Peek focused, press Enter and independently observe that file in its associated app. Use a distinct owned marker file or safely close only the first owned document so the earlier button destination cannot produce a false pass. |
 | `PEEK-FOLDER-NAVIGATION` → `PEEK-FOLDER-NAVIGATION.behavior` | `TestSwitchFilesWithArrowKeys`: real single-selection Explorer activation, all six folder files forward in Shell order, first physical Left, exact native continuity and PNG caption/four-sample focus recovery without selection repair; **plus** `SessionTests.FolderCyclePreservesOrderAndDeferredSelectionInBothDirections` (1/2/6-item rows, two cycles each direction including both wraps) and `SingleSelectionUsesFolderOrderAndSynchronizesSelectionAfterPreview`. Lower wrap permutations compose with real Shell/key delivery; no claim that the desktop method physically wraps at both ends. | Select one file in a known ordered folder, activate through the physical shortcut, use Right/Left to visit **every** file in order and wrap at both ends. Observe selected/focused Shell paths. Preserve the real caption-click/four-stable-sample Explorer focus-recovery check with the original Peek still open when replacing the whole automated journey. |
 | `PEEK-SELECTION-NAVIGATION` → `PEEK-SELECTION-NAVIGATION.behavior` | Same desktop method's **distinct** three-file 2/4/5 subset activation: physical hotkey/Left visits all selected files and no others, unchanged exact Shell subset/focused path and same original Explorer/resident HWND/PID; plus `SessionTests.MultipleSelectionKeepsShellOrderWrapsBothWaysAndNeverWritesSelection` for supplied order, both wraps and no selection writes. Single-selection folder proof alone does not qualify. | Select a proper multi-file subset in a larger folder, activate Peek, use both Right/Left to cycle only through the selected files (including wraps); never escape to unselected files. Observe exact Shell subset/focus, not just titles. |
+| `PEEK-UNSUPPORTED` → `PEEK-UNSUPPORTED.behavior` | `PeekFolderFilePreview` → `RunCliSessionWitnessAsync`/`AssertUnsupportedCliContent`: actual unsupported view for the deterministic owned 4,097-byte file, exact title/metadata name, OS DisplayType, byte count and modified time, visible nonblank `FileIcon` pixels; normal exit and no new fatal/unhandled log entry. `PeekCliIconCueContractTests` rejects blank/low-contrast/invalid captures. The original folder-type assertion remains but is not used as unsupported-file proof. | Open an owned unsupported file with known type/bytes/time; inspect actual File Type/Size/Date Modified and visible icon. A folder, title or empty Image peer alone is insufficient. |
+| `PEEK-CLI` → `PEEK-CLI.behavior` | Same method's first actual `PowerToys.Peek.UI.exe "<owned 8.png>"` process: exact native PID/HWND/title and actual full image-body comparison. `CommandLineHelper` unit classification alone does not qualify. | Launch an owned file directly by quoted path; observe that exact document/content in its owned Peek. Numeric base names must remain files, not be mistaken for runner IDs. |
+| `PEEK-CONCURRENT` → `PEEK-CONCURRENT.behavior` | Same CLI phase actually launches `8.png`, `2.jpg`, then the unsupported file, retaining three distinct processes/windows. After every launch re-observe every prior PID/HWND/title and actual image pixels; the third window has exact metadata/icon. Require no new fatal/unhandled log entries, normal closure and zero exit codes. This reuses the unsupported visit and existing image goldens, not another renderer-conformance runner. | Keep the first direct window open, launch two more distinct owned files and recheck all prior document contents/identities after each launch. Inspect only relevant new log entries; close only the owned windows normally. One resident window or three generic titles is insufficient. |
 
-Four routine assertion IDs remain: `PEEK-UNSUPPORTED.behavior`, `PEEK-CLI.behavior`,
-`PEEK-CONCURRENT.behavior` and `PEEK-REBIND.behavior`. The legacy `PEEK-UNSUPPORTED` and
-`PEEK-CLI` observations use the same three launches in `PEEK-CONCURRENT`, preserving their IDs,
-metadata/icon and actual entry/ownership claims. Each previous window must remain open and correct
-after the next launch. Close those owned windows normally before testing absence of the old shortcut.
+The only remaining routine assertion is `PEEK-REBIND.behavior`: actual Settings registration and
+both physical old/new chords are not proved by default Explorer activation or argument/policy tests.
+The legacy unsupported/CLI/concurrent scenario actions remain above as diagnostics, not mandatory
+manual duplicates or fallbacks.
 
-`PeekFolderFilePreview` contains a phased candidate replacement: three real CLI processes for
+`PeekFolderFilePreview` retains the real folder-type input, then phases three direct processes for
 byte-preserved `8.png`, `2.jpg` and an owned 4,097-byte `.peekunsupported` file. It rechecks every
 prior PID/HWND/title and actual image after each launch, then exact metadata/visible icon, new-log
-fatal errors and normal process exit. The three routine CLI/metadata IDs must not be retired until
-this assertion-bearing phase is verified on matching bits/platform. Compilation, icon-comparator
-unit controls and the older folder-type assertion alone do not prove these native boundaries.
-This is the remaining implementation-verification gate to one routine scenario; shortcut
-registration still needs Settings and both physical old/new chords.
+fatal errors and normal process exit. This is native entry/ownership proof, not unit routing or
+compilation presented as execution. Require its assertion-bearing evidence under the gate above.
 
 The default desktop suite has 5 methods/cases, down from 16. One real Explorer journey
 retains meaningful image/code/archive content and both folder/subset input scenarios.
@@ -341,14 +340,14 @@ from the UI-test maintenance skill. Never run the ordinary harness on a borrowed
 After focused evidence passes, run the complete five-method suite with `$ui --report-trx`.
 Archive per-phase results and restoration, not merely the total:
 
-| Replaced or candidate check | Focused executable/filter | Authoritative fixture and expected signal |
+| Automated check | Focused executable/filter | Authoritative fixture and expected signal |
 |---|---|---|
 | PDF/HTML preparation and Markdown/C++ content contracts | `$previewers --filter 'FullyQualifiedName~WebPreviewContentContractTests' --report-trx` | Inline UTF-8/Markdown inputs and shipped assets/options in that class. Direct `.pdf/.html/.htm` preserve exact escaped original URI/bytes, reset developer modes and remain Loading; generated code/Markdown have asserted actual content/assets/semantic HTML. The opaque PDF bytes deliberately do not test PDF parsing. |
 | Actual image/code/archive/Markdown and both Explorer scopes | `$ui --filter 'FullyQualifiedName~TestSwitchFilesWithArrowKeys' --report-trx` | Original `TestAssets` order `2.jpg → 4.qoi → 5.cpp → 6.md → 7.zip → 8.png`; unscaled whole-body image goldens, separate code text/gutter/syntax, visible Markdown H1, ZIP row names/raw bytes/counts/totals; original Shell/PID/HWND, PNG focus recovery and distinct 2/4/5 subset. |
 | Native resident Pin/Unpin/switch/reopen | `$ui --filter 'FullyQualifiedName~TestPinWindowAndSwitchImages' --report-trx` | Original byte-preserved `8.png` and `2.jpg`, actually different dimensions; physical Pin tooltip, same resident identity, stable pinned bounds, actual unpinned resize and normal Escape/reopen reset. Placement-policy lower tests do not replace these observations. |
 | Both cold resets | `$ui --filter 'FullyQualifiedName~TestUnpinWindowAndReopenThenSwitchFiles' --report-trx` | Original PNG/JPEG, both independently exited generations, fresh PIDs/start times and original placement/size assertions. |
 | Button and independent Enter association routes | `$ui --filter 'FullyQualifiedName~TestOpenWithDefaultProgramByButtonAndEnter' --report-trx` | Two distinct owned ZIP paths; exact associated-document Shell path and stable HWND/PID, not just an application appearing. Keep STA execution for live Shell COM inspection. |
-| Candidate CLI/concurrency/unsupported replacement | `$ui --filter 'FullyQualifiedName~PeekFolderFilePreview' --report-trx` | Original folder-type assertion, then three actual direct launches `8.png`, `2.jpg`, deterministic 4,097-byte unsupported file (local modified time `2020-02-03 04:05:06`). Every earlier native window/content remains correct; actual OS DisplayType, exact size/date/name and visible nonblank icon, appended-log fatal checks and normal exit. The icon is a visibility cue, not OS icon artwork conformance. |
+| CLI/concurrency/unsupported | `$ui --filter 'FullyQualifiedName~PeekFolderFilePreview' --report-trx` | Original folder-type assertion, then three actual direct launches `8.png`, `2.jpg`, deterministic 4,097-byte unsupported file (local modified time `2020-02-03 04:05:06`). Every earlier native window/content remains correct; actual OS DisplayType, exact size/date/name and visible nonblank icon, appended-log fatal checks and normal exit. The icon is a visibility cue, not OS icon artwork conformance. |
 | Comparator controls | `$framework --filter 'FullyQualifiedName~Peek' --report-trx` | Existing platform image/code goldens reject blank/changed content, missing gutter and lost syntax. Source-linked `PeekCliIconCueContractTests` reject uniform light/dark and low-contrast backgrounds, accept known ink, and reject invalid crops. |
 
 When red, first inspect the owned screenshot/UIA, native identity and configured OS/DPI/theme,

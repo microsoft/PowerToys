@@ -21,7 +21,7 @@ One file per module; a verification run loads only its module's file.
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
 | Mouse Utilities | 25 / 56 | `mouse-utils.md` |
 | New+ | 9 / 9 | `new-plus.md` |
-| Peek | 2 / 4 routine gaps; 14 automated assertions (18 IDs total; 5 desktop cases; optional diagnostics in profile) | `peek.md` |
+| Peek | 1 / 1 routine gap; 17 automated assertions (18 IDs total; 5 desktop cases; optional diagnostics in profile) | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
 | PowerRename | 2 / 4 (2 desktop checks; engine/settings in CI unit tests) | `power-rename.md` |
 | PowerToys Settings | 25 / 50 | `settings.md` |
