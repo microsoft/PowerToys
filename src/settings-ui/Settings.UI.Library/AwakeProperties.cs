@@ -39,6 +39,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("intervalMinutes")]
         public uint IntervalMinutes { get; set; }
 
+        /// <summary>
+        /// Gets or sets when the interval began, so that it goes on when Awake is started again.
+        /// </summary>
+        [JsonPropertyName("intervalStartDateTime")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [CmdConfigureIgnore]
+        public DateTimeOffset? IntervalStartDateTime { get; set; }
+
         [JsonPropertyName("expirationDateTime")]
         public DateTimeOffset ExpirationDateTime { get; set; }
 

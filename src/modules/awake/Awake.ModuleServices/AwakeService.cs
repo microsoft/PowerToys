@@ -91,6 +91,7 @@ public sealed class AwakeService : ModuleServiceBase, IAwakeService
                 settings.Properties.Mode = AwakeMode.TIMED;
                 settings.Properties.IntervalHours = (uint)(minutes / 60);
                 settings.Properties.IntervalMinutes = (uint)(minutes % 60);
+                settings.Properties.IntervalStartDateTime = DateTimeOffset.Now;
             },
             cancellationToken);
     }

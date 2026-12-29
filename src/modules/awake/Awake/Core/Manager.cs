@@ -35,7 +35,7 @@ namespace Awake.Core
         // On the clock of Stopwatch: nobody can set it, and it goes on while the computer sleeps.
         private static long _timedEnd;
 
-        // The time there was when Awake started to keep the computer awake.
+        // The time there was at the beginning.
         private static TimeSpan? _total;
 
         /// <summary>
@@ -131,10 +131,18 @@ namespace Awake.Core
             PowerToysTelemetry.Log.WriteEvent(new AwakeIndefinitelyKeepAwakeEvent());
         }
 
-        internal static void SetTimedKeepAwake(uint seconds)
+        /// <summary>
+        /// Keeps the computer awake for an interval, which may have begun earlier.
+        /// </summary>
+        internal static void SetTimedKeepAwake(uint seconds, DateTimeOffset? start = null)
         {
+            DateTimeOffset now = DateTimeOffset.Now;
+            DateTimeOffset begin = start < now ? start.Value : now;
+            TimeSpan remaining = begin.AddSeconds(seconds) - now;
+
             (Settings.IntervalHours, Settings.IntervalMinutes) = Math.DivRem(ToMinutes(seconds), 60);
-            _timedEnd = Stopwatch.GetTimestamp() + (seconds * Stopwatch.Frequency);
+            Settings.IntervalStartDateTime = begin;
+            _timedEnd = Stopwatch.GetTimestamp() + (long)(remaining.TotalSeconds * Stopwatch.Frequency);
             SetMode(AwakeMode.TIMED);
             PowerToysTelemetry.Log.WriteEvent(new AwakeTimedKeepAwakeEvent());
         }
@@ -279,13 +287,16 @@ namespace Awake.Core
         private static void SetMode(AwakeMode mode)
         {
             Settings.Mode = mode;
-            _total = Remaining;
+            Settings.IntervalStartDateTime = mode == AwakeMode.TIMED ? Settings.IntervalStartDateTime : null;
+            _total = Remaining + (DateTimeOffset.Now - Settings.IntervalStartDateTime ?? TimeSpan.Zero);
             ReapplyAwakeState();
             Logger.LogInfo($"Mode: {Settings.Mode}, ends in: {Remaining?.ToString() ?? "-"}, screen kept on: {Settings.KeepDisplayOn}");
         }
 
-        private static void ProcessSettings()
+        private static void ProcessSettings(DateTimeOffset? currentEnd = null)
         {
+            DateTimeOffset? start = Settings.IntervalStartDateTime;
+
             switch (Settings.Mode)
             {
                 case AwakeMode.INDEFINITE:
@@ -293,13 +304,18 @@ namespace Awake.Core
                     break;
 
                 case AwakeMode.TIMED:
-                    SetTimedKeepAwake((Settings.IntervalHours * 3600) + (Settings.IntervalMinutes * 60));
+                    SetTimedKeepAwake((Settings.IntervalHours * 3600) + (Settings.IntervalMinutes * 60), start);
                     break;
 
                 case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime <= DateTimeOffset.Now:
                     // Never leave users in a state where the expirable keep-awake is in the past.
                     SetExpirableKeepAwake(DateTimeOffset.Now.AddMinutes(5));
                     SaveSettings();
+                    break;
+
+                case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime == currentEnd:
+                    // Something else has changed.
+                    ReapplyAwakeState();
                     break;
 
                 case AwakeMode.EXPIRABLE:
@@ -309,6 +325,12 @@ namespace Awake.Core
                 default:
                     SetPassiveKeepAwake();
                     break;
+            }
+
+            // Not everybody who changes the file knows about the start.
+            if (Settings.IntervalStartDateTime != start)
+            {
+                SaveSettings();
             }
         }
 
@@ -321,20 +343,9 @@ namespace Awake.Core
             }
 
             Logger.LogInfo("Detected a settings file change. Updating configuration...");
-            bool isSameTime = (settings.Mode, settings.IntervalHours, settings.IntervalMinutes) == (Settings.Mode, Settings.IntervalHours, Settings.IntervalMinutes);
-            bool isSameScreen = (settings.KeepDisplayOn, settings.AllowDisplayOffWhileLocked) == (Settings.KeepDisplayOn, Settings.AllowDisplayOffWhileLocked);
+            DateTimeOffset? currentEnd = Settings.Mode == AwakeMode.EXPIRABLE ? Settings.ExpirationDateTime : null;
             Settings = settings;
-
-            if (isSameTime && !isSameScreen)
-            {
-                // The time that is left goes on.
-                ReapplyAwakeState();
-            }
-            else
-            {
-                ProcessSettings();
-            }
-
+            ProcessSettings(currentEnd);
             return true;
         }
 

@@ -135,6 +135,25 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void IntervalGoesOnWhenAwakeIsStartedAgain()
+    {
+        ui.SelectMode(AwakeUi.Timed, 2);
+        ui.Enable(false);
+        AwakeUi.UpdateProperties(properties =>
+        {
+            properties["intervalHours"] = 1;
+            properties["intervalMinutes"] = 0;
+            properties["intervalStartDateTime"] = DateTimeOffset.Now.AddMinutes(-30).ToString("O", CultureInfo.InvariantCulture);
+        });
+        ui.Enable(true);
+        AwakeUi.WaitForPowerState(true, false);
+        ui.TrayIcon(name => name.Contains("29:", StringComparison.Ordinal));
+        ShellMenu.Dismiss();
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void ExpirableModeEditsDateAndTimeAndAppliesDisplaySetting()
     {
         ui.SelectMode(AwakeUi.Expirable, 3);
