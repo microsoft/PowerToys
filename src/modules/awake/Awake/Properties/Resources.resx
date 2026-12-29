@@ -159,25 +159,39 @@
     <comment>The keys for the console window. ↑ ↓ ← → are the arrow keys. There is room for about 70 characters.</comment>
   </data>
   <data name="AWAKE_CMD_HELP_CONFIG_OPTION" xml:space="preserve">
-    <value>Specifies whether Awake will be using the PowerToys configuration file for managing the state.</value>
+    <value>Use the settings of PowerToys. Awake then ignores every other option except --pid and --use-parent-pid.</value>
   </data>
   <data name="AWAKE_CMD_HELP_DISPLAY_OPTION" xml:space="preserve">
-    <value>Determines whether the display should be kept awake.</value>
+    <value>Keep the screen on as well.</value>
   </data>
   <data name="AWAKE_CMD_HELP_EXPIRE_AT_OPTION" xml:space="preserve">
-    <value>Determines the end date and time when Awake will back off and let the system manage the current sleep and display state.</value>
+    <value>Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00".</value>
   </data>
   <data name="AWAKE_CMD_HELP_PID_OPTION" xml:space="preserve">
-    <value>Bind the execution of Awake to another process. When the process ends, the system will resume managing the current sleep and display state.</value>
+    <value>Keep the computer awake until the process with this ID ends.</value>
   </data>
   <data name="AWAKE_CMD_HELP_TIME_OPTION" xml:space="preserve">
-    <value>Determines the interval (in seconds) during which the computer is kept awake.</value>
+    <value>The same as &lt;duration&gt;.</value>
   </data>
   <data name="AWAKE_TRAY_TEXT_INDEFINITE" xml:space="preserve">
     <value>Indefinite</value>
   </data>
   <data name="AWAKE_CMD_PARENT_PID_OPTION" xml:space="preserve">
-    <value>Uses the parent process as the bound target - once the process terminates, Awake stops.</value>
+    <value>Keep the computer awake until the process that started Awake ends.</value>
+  </data>
+  <data name="AWAKE_CMD_HELP_DESCRIPTION" xml:space="preserve">
+    <value>Keeps your computer awake without changing its power plan.</value>
+  </data>
+  <data name="AWAKE_CMD_HELP_DURATION" xml:space="preserve">
+    <value>How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds. Without it, Awake keeps going until you exit it.</value>
+    <comment>30m, 2h and 1h30m are typed as they are and should not be translated.</comment>
+  </data>
+  <data name="AWAKE_CMD_HELP_EXAMPLES" xml:space="preserve">
+    <value>Examples:</value>
+  </data>
+  <data name="AWAKE_CMD_SEE_HELP" xml:space="preserve">
+    <value>Use --help to see all options.</value>
+    <comment>Shown below what is wrong with the arguments. {Locked="--help"}</comment>
   </data>
   <data name="AWAKE_SCREEN_ON" xml:space="preserve">
     <value>On</value>

@@ -43,7 +43,7 @@ Users can access Awake through the PowerToys system tray icon. From there, they 
 4. Access additional configuration options
 
 ## Command Line Support
-Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.
+Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features. `PowerToys.Awake.exe --help` lists the options.
 
 ## Logs
 Awake and the part of PowerToys that starts and stops it write to the same file, a new one for each day: `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`. They keep them for 30 days.

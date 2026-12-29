@@ -61,7 +61,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Specifies whether Awake will be using the PowerToys configuration file for managing the state..
+        ///   Looks up a localized string similar to Use the settings of PowerToys. Awake then ignores every other option except --pid and --use-parent-pid..
         /// </summary>
         internal static string AWAKE_CMD_HELP_CONFIG_OPTION {
             get {
@@ -70,7 +70,16 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Determines whether the display should be kept awake..
+        ///   Looks up a localized string similar to Keeps your computer awake without changing its power plan..
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_DESCRIPTION {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_DESCRIPTION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Keep the screen on as well..
         /// </summary>
         internal static string AWAKE_CMD_HELP_DISPLAY_OPTION {
             get {
@@ -79,7 +88,25 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Determines the end date and time when Awake will back off and let the system manage the current sleep and display state..
+        ///   Looks up a localized string similar to How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds. Without it, Awake keeps going until you exit it..
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_DURATION {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_DURATION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Examples:.
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_EXAMPLES {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_EXAMPLES", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00"..
         /// </summary>
         internal static string AWAKE_CMD_HELP_EXPIRE_AT_OPTION {
             get {
@@ -88,7 +115,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Bind the execution of Awake to another process. When the process ends, the system will resume managing the current sleep and display state..
+        ///   Looks up a localized string similar to Keep the computer awake until the process with this ID ends..
         /// </summary>
         internal static string AWAKE_CMD_HELP_PID_OPTION {
             get {
@@ -97,7 +124,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Determines the interval (in seconds) during which the computer is kept awake..
+        ///   Looks up a localized string similar to The same as &lt;duration&gt;..
         /// </summary>
         internal static string AWAKE_CMD_HELP_TIME_OPTION {
             get {
@@ -106,11 +133,20 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Uses the parent process as the bound target - once the process terminates, Awake stops..
+        ///   Looks up a localized string similar to Keep the computer awake until the process that started Awake ends..
         /// </summary>
         internal static string AWAKE_CMD_PARENT_PID_OPTION {
             get {
                 return ResourceManager.GetString("AWAKE_CMD_PARENT_PID_OPTION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use --help to see all options..
+        /// </summary>
+        internal static string AWAKE_CMD_SEE_HELP {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_SEE_HELP", resourceCulture);
             }
         }
         

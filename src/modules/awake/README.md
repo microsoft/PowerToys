@@ -40,21 +40,24 @@ The request names the active mode, so `powercfg /requests` shows why the compute
 
 ## Command-Line Usage
 
-Awake can be run standalone with the following options:
+Awake can also run without PowerToys:
 
 ```
-PowerToys.Awake.exe [options]
+PowerToys.Awake.exe [<duration>] [options]
+
+Arguments:
+  <duration>  How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds.
 
 Options:
-  -c, --use-pt-config    Use PowerToys configuration file
-  -d, --display-on       Keep display on (default: false)
-  -t, --time-limit       Time limit in seconds
-  -p, --pid              Process ID to bind to
-  -e, --expire-at        Expiration date/time
-  -u, --use-parent-pid   Bind to parent process
+  -t, --time-limit <duration>      The same as <duration>
+  -e, --expire-at, --until <time>  Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00"
+  -d, --display-on                 Keep the screen on as well
+  -p, --pid <id>                   Keep the computer awake until the process with this ID ends
+  -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends
+  -c, --use-pt-config              Use the settings of PowerToys
 ```
 
-Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background.
+Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
 
 ### Examples
 
@@ -63,14 +66,14 @@ Keep system awake indefinitely:
 PowerToys.Awake.exe
 ```
 
-Keep awake for 1 hour with display on:
+Keep awake for an hour and a half with the screen on:
 ```powershell
-PowerToys.Awake.exe --time-limit 3600 --display-on
+PowerToys.Awake.exe 1h30m --display-on
 ```
 
 Keep awake until a specific time:
 ```powershell
-PowerToys.Awake.exe --expire-at "2024-12-31 23:59:59"
+PowerToys.Awake.exe --until 18:00
 ```
 
 Keep awake while another process is running:
@@ -100,7 +103,8 @@ PowerToys.Awake.exe --pid 1234
 
 | File | Purpose |
 |------|---------|
-| `Program.cs` | Entry point & CLI parsing |
+| `Program.cs` | Entry point, startup and exit |
+| `CommandLine.cs` | The arguments and their validation |
 | `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
@@ -176,4 +180,5 @@ Per [Microsoft's documentation](https://learn.microsoft.com/en-us/windows/win32/
 
 The module emits telemetry events for:
 - Keep-awake mode changes (indefinite, timed, expirable, passive)
+- Commands on the command line, by name, and whether they worked
 - Privacy-compliant event tagging via `Microsoft.PowerToys.Telemetry`

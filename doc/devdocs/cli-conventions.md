@@ -69,7 +69,7 @@ Add the reference to your project:
 ## Examples
 
 Reference implementations:
-- Awake: `src/modules/Awake/Awake/Program.cs`
+- Awake: `src/modules/awake/Awake/CommandLine.cs`
 - ImageResizer: `src/modules/imageresizer/ui/Cli/`
 
 ## Help Output

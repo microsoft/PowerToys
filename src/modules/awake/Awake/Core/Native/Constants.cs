@@ -74,6 +74,7 @@ namespace Awake.Core.Native
         // Standard Handles
         internal const int STD_INPUT_HANDLE = -10;
         internal const int STD_OUTPUT_HANDLE = -11;
+        internal const int STD_ERROR_HANDLE = -12;
 
         // Console Modes
         internal const uint ENABLE_PROCESSED_INPUT = 0x0001;

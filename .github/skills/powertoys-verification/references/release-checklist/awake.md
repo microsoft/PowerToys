@@ -102,11 +102,13 @@
   documented options and returns zero without starting a resident instance. Independently run
   `--time-limit -1`, `--pid not-a-pid` and `--expire-at not-a-date`; each visibly explains the
   invalid argument, returns nonzero and leaves no new resident process or power request.
-  Redirected output alone does not establish text visibility in a parent console.
-  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays documented options in an owned parent terminal, returns zero and creates no resident instance.
+  Redirected output alone does not establish text visibility in a parent console. In Command
+  Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder.
+  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version and the documented options in an owned parent terminal, returns zero and creates no resident instance.
   - **AWAKE-CLI-TEXT.time-error**: --time-limit -1 visibly reports an invalid interval, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.pid-error**: --pid not-a-pid visibly reports an invalid PID, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.date-error**: --expire-at not-a-date visibly reports an invalid deadline, exits nonzero and leaves no new process/power request.
+  - **AWAKE-CLI-TEXT.file**: --help > help.txt writes the help into the file and nothing into the terminal.
 
 - [ ] **Standalone modes and precedence** [ID: AWAKE-CLI-MODES] [ADMIN: NO]
   With integrated Awake disabled, launch without arguments: system sleep is inhibited but display
@@ -122,10 +124,10 @@
   - **AWAKE-CLI-MODES.isolation**: Standalone arguments leave integrated preferences and active Windows power-plan settings unchanged.
 
 - [ ] **Console window** [ID: AWAKE-CLI-WINDOW] [ADMIN: NO]
-  With integrated Awake disabled, run `--time-limit 5400` from an owned terminal. The console window
-  shows the mode, the time and the choices of the tray menu. Choose another interval and another
-  mode with the arrow keys and Enter, then press Ctrl+C.
-  - **AWAKE-CLI-WINDOW.state**: The time counts down from 1:30:00.
+  With integrated Awake disabled, run `1h30m` and separately `--until` with a time on the 24-hour clock
+  from an owned terminal. The console window shows the mode, the time and the choices of the tray menu.
+  Choose another interval and another mode with the arrow keys and Enter, then press Ctrl+C.
+  - **AWAKE-CLI-WINDOW.state**: 1h30m counts down from 1:30:00, and --until shows the given time, tomorrow when it has passed today.
   - **AWAKE-CLI-WINDOW.keys**: The arrow keys and Enter change the mode in the window, the tray icon and the power request alike.
   - **AWAKE-CLI-WINDOW.close**: Ctrl+C ends Awake, removes its tray icon and releases its requests.
 
