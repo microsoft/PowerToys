@@ -98,6 +98,7 @@ namespace Awake.Core.Native
         internal const int NIM_SETFOCUS = 0x00000003;
         internal const int NIM_SETVERSION = 0x00000004;
         internal const int NOTIFYICON_VERSION_4 = 4;
+        internal const uint NIN_SELECT = WM_USER + 0;
         internal const uint NIN_KEYSELECT = WM_USER + 1;
         internal const uint NIN_POPUPOPEN = WM_USER + 6;
         internal const uint NIN_POPUPCLOSE = WM_USER + 7;

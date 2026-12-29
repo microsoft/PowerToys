@@ -250,6 +250,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool ToggleOnLeftClick
+        {
+            get => ModuleSettings.Properties.ToggleOnLeftClick;
+            set
+            {
+                if (ModuleSettings.Properties.ToggleOnLeftClick != value)
+                {
+                    ModuleSettings.Properties.ToggleOnLeftClick = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
         /// <summary>
         /// Gets the names of the intervals in the tray menu.
         /// </summary>
@@ -299,6 +312,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(ExpirationDateTime));
             OnPropertyChanged(nameof(ExpirationTime));
             OnPropertyChanged(nameof(ShowTrayIcon));
+            OnPropertyChanged(nameof(ToggleOnLeftClick));
             RefreshTrayTimes();
         }
 

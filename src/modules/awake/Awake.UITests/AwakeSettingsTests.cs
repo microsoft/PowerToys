@@ -239,6 +239,24 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void LeftClickCanTurnAwakeOnAndOff()
+    {
+        AwakeUi.SetToggle(ui.Settings.Find<ToggleSwitch>(By.Name("Turn on or off with a left-click")), true);
+        ui.WaitForSettings(properties => properties["toggleOnLeftClick"]?.GetValue<bool>() == true, "toggle on left click");
+
+        foreach (var isOn in (bool[])[true, false])
+        {
+            var icon = ui.TrayIcon();
+            MouseHelper.LeftClickAt(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
+            ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == (isOn ? 1 : 0), $"left click, on={isOn}");
+            AwakeUi.WaitForPowerState(isOn, false);
+        }
+
+        ui.OpenTrayMenu();
+        ShellMenu.Dismiss();
+    }
+
+    [TestMethod]
     public void TraySettingsOpensTheAwakePage()
     {
         ui.Settings.Find<NavigationViewItem>(By.AccessibilityId("DashboardNavItem")).Invoke(msPostAction: 0);

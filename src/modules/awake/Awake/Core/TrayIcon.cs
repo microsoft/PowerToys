@@ -140,7 +140,11 @@ internal static unsafe class TrayIcon
     {
         switch ((uint)lParam & 0xFFFF)
         {
-            case WM_LBUTTONDOWN:
+            case NIN_SELECT when Manager.Settings.ToggleOnLeftClick:
+                Manager.Toggle();
+                break;
+
+            case WM_LBUTTONDOWN when !Manager.Settings.ToggleOnLeftClick:
             case WM_RBUTTONDOWN:
             case WM_CONTEXTMENU:
             case NIN_KEYSELECT:
