@@ -120,6 +120,10 @@
   <data name="AWAKE_EXIT" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="AWAKE_SETTINGS" xml:space="preserve">
+    <value>Settings</value>
+    <comment>In the menu. Opens the settings of Awake in PowerToys.</comment>
+  </data>
   <data name="AWAKE_HOUR" xml:space="preserve">
     <value>{0} hour</value>
     <comment>{0} shouldn't be removed. It will be replaced by the number 1 at runtime by the application. Used for defining a period to keep the PC awake.</comment>

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
@@ -85,7 +86,19 @@ namespace Awake.Core
                     new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, isKeptAwake && Settings.KeepDisplayOn),
                 ];
 
-                return IsOwnedByPowerToys ? [modes, screen] : [modes, screen, [new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT)]];
+                List<Choice> application = [];
+
+                if (_isUsingPowerToysConfig)
+                {
+                    application.Add(new(TrayCommands.TC_SETTINGS, Resources.AWAKE_SETTINGS));
+                }
+
+                if (!IsOwnedByPowerToys)
+                {
+                    application.Add(new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT));
+                }
+
+                return [modes, screen, [.. application]];
             }
         }
 
@@ -169,6 +182,10 @@ namespace Awake.Core
             {
                 case TrayCommands.TC_EXIT:
                     MessageLoop.Stop("chosen in the menu");
+                    return;
+
+                case TrayCommands.TC_SETTINGS:
+                    Process.Start(Path.Combine(AppContext.BaseDirectory, "PowerToys.exe"), "--open-settings=" + Constants.AppName);
                     return;
 
                 case TrayCommands.TC_DISPLAY_SETTING:

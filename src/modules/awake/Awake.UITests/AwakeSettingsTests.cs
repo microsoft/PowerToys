@@ -200,6 +200,16 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void TraySettingsOpensTheAwakePage()
+    {
+        ui.Settings.Find<NavigationViewItem>(By.AccessibilityId("DashboardNavItem")).Invoke(msPostAction: 0);
+        var left = WaitHelper.WaitForStable(() => ui.Settings.Has(By.AccessibilityId("AwakeEnableSettingsCard"), 0), isOpen => !isOpen, 10_000, 2);
+        Assert.IsTrue(left.Succeeded, "Settings did not leave the Awake page.");
+        ui.TrayCommand("Settings");
+        Assert.IsTrue(ui.Settings.Has(By.AccessibilityId("AwakeEnableSettingsCard"), 15_000), "The tray menu did not open the Awake page.");
+    }
+
+    [TestMethod]
     public void TrayOffersTheNextHoursAsExpiration()
     {
         var end = DateTime.Today.AddHours(DateTime.Now.Hour + 3);
