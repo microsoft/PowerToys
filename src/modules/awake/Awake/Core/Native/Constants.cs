@@ -57,6 +57,6 @@ namespace Awake.Core.Native
         internal const uint MIM_STYLE = 0x00000010;
 
         // Attach Console
-        internal const int ATTACH_PARENT_PROCESS = -1;
+        internal const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;
     }
 }

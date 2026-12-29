@@ -12,6 +12,7 @@ using System.Linq;
 using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,7 +42,6 @@ namespace Awake
 
         public static Mutex? LockMutex { get; set; }
 
-        private static ConsoleEventHandler? _handler;
         private static SystemPowerCapabilities _powerCapabilities;
 
         private static async Task<int> Main(string[] args)
@@ -264,11 +264,12 @@ namespace Awake
             }
         }
 
-        private static bool ExitHandler(ControlType ctrlType)
+        [UnmanagedCallersOnly]
+        private static int ExitHandler(ControlType ctrlType)
         {
             Logger.LogInfo($"Exited through handler with control type: {ctrlType}");
             Exit(Resources.AWAKE_EXIT_MESSAGE, Environment.ExitCode);
-            return false;
+            return 0;
         }
 
         private static void Exit(string message, int exitCode)
@@ -488,12 +489,10 @@ namespace Awake
             });
         }
 
-        private static void AllocateLocalConsole()
+        private static unsafe void AllocateLocalConsole()
         {
             Manager.AllocateConsole();
-
-            _handler = new ConsoleEventHandler(ExitHandler);
-            Manager.SetConsoleControlHandler(_handler, true);
+            Bridge.SetConsoleCtrlHandler(&ExitHandler, true);
 
             Trace.Listeners.Add(new ConsoleTraceListener());
         }
