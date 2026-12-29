@@ -24,8 +24,20 @@ using PowerToys' verification skill on Windows. It verifies the evidence for
 each passing check before writing the result used by the Linux reporting step.
 Mixed outcomes retain the individual verdicts and cannot produce a success
 checkpoint. The reporting step posts the outcome through a native gh-aw
-review. Video, annotated PNGs, originals, and
-logs are downloadable Actions artifacts. Neither workflow pushes product code.
+review. Video, annotated PNGs, originals, and logs remain downloadable.
+If `UI_MEDIA_UPLOAD_TOKEN` is configured, the reporting job embeds available
+screenshots and video for PASS and FAIL. Use an OAuth or personal access token
+with permission to attach assets to the target repository; the default Actions
+token cannot upload inline attachments. A missing token or failed upload
+leaves the artifact link in the review. Neither workflow pushes product code.
+
+Before enabling Windows execution, configure the `trusted-ui-verification`
+environment to require approval from maintainers and prevent self-review.
+Disable admin bypass and restrict it to the protected workflow branch. The
+preflight refuses an environment with no required reviewers. Approve only
+trusted candidate builds: the installer and verifier share the Windows runner.
+Tests that require authenticated IPC or shell package registration must report
+BLOCKED when those prerequisites are unavailable on the unsigned CI build.
 
 GitHub delivers the `check_run: completed` event for both passing and failing
 checks. The trigger's preflight job condition skips nonmatching deliveries;
