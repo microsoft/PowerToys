@@ -100,10 +100,10 @@
 
 - [ ] **Overlay presentation, focus highlight, click-through and pagination** [ID: WH-OVERLAY-VISUALS] [ADMIN: NO]
   Inspect the live overlay geometry, styles, and composed visuals on both a 3-window cycle and a
-  multi-page same-image window set exceeding one screenful (`pageSize + 1` owned unowned top-level
-  windows). Verify centered placement within the anchor monitor work area, dark card chrome with a
-  moving accent focus ring, non-activating click-through window styles, and multi-page pagination
-  without a solid opaque footer bar.
+  multi-page same-image window set exceeding the anchor monitor's uncapped single-page capacity
+  (`MaxSinglePageCapacity + 1` test-owned top-level windows with no Win32 owner window). Verify centered
+  placement within the anchor monitor work area, dark card chrome with a moving accent focus ring,
+  non-activating click-through window styles, and multi-page pagination without a solid opaque footer bar.
   - **WH-OVERLAY-VISUALS.chrome-and-focus**: The visible overlay is centered within the anchor monitor work area with dark rounded cards and a distinct accent focus highlight that moves to the next tile when stepping.
   - **WH-OVERLAY-VISUALS.click-through**: `AltWindowCycleThumbHost` exposes `WS_DISABLED` and `WS_EX_NOACTIVATE` while `AltWindowCycleOverlay` exposes `WS_EX_NOACTIVATE` and `WS_EX_LAYERED`, keeping focus on the anchor window.
   - **WH-OVERLAY-VISUALS.pagination**: With more same-image windows than fit on one page, the overlay paginates across pages, renders the `current / total` footer without a solid opaque bar across the bottom margin, and activates a page-2 window on release.
@@ -135,10 +135,12 @@
   primary monitor, and commits to the selected window cleanly.
 
 - [ ] **Group Policy enabled/disabled enforcement** [ID: WH-GPO-POLICY] [ADMIN: YES]
-  *(Requires authorized elevated policy access)* Configure `ConfigureEnabledUtilityAltWindowCycle` under
+  *(Requires authorized elevated policy access; declare `AllowRunnerRestart=$true` on the Settings
+  resource before capture)* Configure `ConfigureEnabledUtilityAltWindowCycle` under
   `HKLM\Software\Policies\PowerToys` to Disabled (`0`) and Enabled (`1`) in turn, reloading Runner policy
   via the shared `Restart-PtRunner` contract after each registry write (and again after restoring the
-  exact original registry value/absence). Verify Settings displays the GPO warning and locks the Window
-  Hopper toggle accordingly, and confirm Runner honors each policy state.
+  exact original registry value/absence) and re-acquiring fresh post-restart Settings/Runner identities.
+  Verify Settings displays the GPO warning and locks the Window Hopper toggle accordingly, and confirm
+  Runner honors each policy state.
   - **WH-GPO-POLICY.enforced-disabled**: Policy value `0` (after policy reload via `Restart-PtRunner`) locks Window Hopper disabled in Settings with the GPO warning and prevents module runtime activation.
   - **WH-GPO-POLICY.enforced-enabled**: Policy value `1` (after policy reload via `Restart-PtRunner`) locks Window Hopper enabled in Settings with the GPO warning and allows module runtime activation; original registry state is restored and reloaded afterward.
