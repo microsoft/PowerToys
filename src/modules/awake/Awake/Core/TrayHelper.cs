@@ -4,19 +4,14 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
-using Awake.Core.Threading;
 using Awake.Properties;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -32,28 +27,21 @@ namespace Awake.Core
     /// </remarks>
     internal static unsafe class TrayHelper
     {
-        private static NotifyIconData _notifyIconData;
-        private static SingleThreadSynchronizationContext? _syncContext;
-        private static Thread? _mainThread;
-        private static uint _taskbarCreatedMessage;
+        internal const uint TimerId = 2;
+
+        private const uint TrayIconId = 1000;
+        private const int MaximumAttempts = 10;
+
+        private static bool _isIconAdded;
+        private static int _attempts;
 
         private static IntPtr TrayMenu { get; set; }
-
-        internal static IntPtr WindowHandle { get; private set; }
 
         internal static readonly Icon DefaultAwakeIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/awake.ico"));
         internal static readonly Icon TimedIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/timed.ico"));
         internal static readonly Icon ExpirableIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/expirable.ico"));
         internal static readonly Icon IndefiniteIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/indefinite.ico"));
         internal static readonly Icon DisabledIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/disabled.ico"));
-
-        private const int TrayIconId = 1000;
-
-        static TrayHelper()
-        {
-            TrayMenu = IntPtr.Zero;
-            WindowHandle = IntPtr.Zero;
-        }
 
         /// <summary>
         /// Disposes of all icon resources to prevent GDI handle leaks.
@@ -67,7 +55,7 @@ namespace Awake.Core
             DisabledIcon?.Dispose();
         }
 
-        private static void ShowContextMenu(IntPtr hWnd)
+        internal static void ShowContextMenu()
         {
             if (TrayMenu == IntPtr.Zero)
             {
@@ -75,7 +63,7 @@ namespace Awake.Core
                 return;
             }
 
-            Bridge.SetForegroundWindow(hWnd);
+            Bridge.SetForegroundWindow(MessageLoop.Window);
 
             // Get cursor position in screen coordinates
             Bridge.GetCursorPos(out Native.User32.Point cursorPos);
@@ -95,341 +83,143 @@ namespace Awake.Core
                   Native.Constants.TPM_LEFT_ALIGN | Native.Constants.TPM_BOTTOMALIGN | Native.Constants.TPM_LEFT_BUTTON,
                   cursorPos.X,
                   cursorPos.Y,
-                  hWnd,
+                  MessageLoop.Window,
                   IntPtr.Zero);
         }
 
-        public static Task InitializeTray(Icon icon, string text)
+        /// <summary>
+        /// Shows the icon, or changes it when it is there already.
+        /// </summary>
+        internal static void SetShellIcon(string text, Icon icon)
         {
-            TaskCompletionSource<bool> trayInitialized = new();
+            NotifyIconData data = CreateIconData();
+            data.UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE;
+            data.UCallbackMessage = Native.Constants.WM_USER;
+            data.HIcon = icon.Handle;
 
-            IntPtr hWnd = IntPtr.Zero;
+            // One character less than there is room for: the text ends with a null character.
+            text.AsSpan(0, Math.Min(text.Length, NotifyIconData.TipCapacity - 1)).CopyTo(new Span<char>(data.SzTip, NotifyIconData.TipCapacity));
 
-            // Start the message loop asynchronously
-            _mainThread = new Thread(() =>
+            if (_isIconAdded)
             {
-                _syncContext = new SingleThreadSynchronizationContext();
-                SynchronizationContext.SetSynchronizationContext(_syncContext);
-
-                RunOnMainThread(() =>
-                {
-                    try
-                    {
-                        fixed (char* className = Constants.TrayWindowId)
-                        {
-                            Bridge.RegisterClassExW(new WndClassEx
-                            {
-                                CbSize = (uint)sizeof(WndClassEx),
-                                LpfnWndProc = &WndProc,
-                                HInstance = Marshal.GetHINSTANCE(typeof(Program).Module),
-                                LpszClassName = className,
-                            });
-                        }
-
-                        hWnd = Bridge.CreateWindowExW(
-                            0,
-                            Constants.TrayWindowId,
-                            text,
-                            0x00CF0000 | 0x00000001 | 0x00000008, // WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MINIMIZEBOX
-                            0,
-                            0,
-                            0,
-                            0,
-                            IntPtr.Zero,
-                            IntPtr.Zero,
-                            Marshal.GetHINSTANCE(typeof(Program).Module),
-                            IntPtr.Zero);
-
-                        if (hWnd == IntPtr.Zero)
-                        {
-                            int errorCode = Marshal.GetLastWin32Error();
-                            throw new Win32Exception(errorCode, "Failed to add tray icon. Error code: " + errorCode);
-                        }
-
-                        // Keep this as a reference because we will need it when we update
-                        // the tray icon in the future.
-                        WindowHandle = hWnd;
-
-                        // Computers with Modern Standby tell only those who ask that they are awake again.
-                        Bridge.RegisterSuspendResumeNotification(hWnd, Native.Constants.DEVICE_NOTIFY_WINDOW_HANDLE);
-
-                        Bridge.ShowWindow(hWnd, 0); // SW_HIDE
-                        Bridge.UpdateWindow(hWnd);
-                        Logger.LogInfo($"Created HWND for the window: {hWnd}");
-
-                        SetShellIcon(hWnd, text, icon);
-
-                        trayInitialized.SetResult(true);
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError($"Failed to properly initialize the tray. {ex.Message}");
-                        trayInitialized.SetException(ex);
-                    }
-                });
-
-                RunOnMainThread(() =>
-                {
-                    RunMessageLoop();
-                });
-
-                _syncContext!.BeginMessageLoop();
-            });
-
-            // A foreground thread: Awake runs for as long as its message loop does.
-            _mainThread.Start();
-
-            return trayInitialized.Task;
-        }
-
-        internal static void SetShellIcon(IntPtr hWnd, string text, Icon? icon, TrayIconAction action = TrayIconAction.Add, [CallerMemberName] string callerName = "")
-        {
-            // For Delete operations, we don't need an icon - only hWnd is required
-            // For Add/Update operations, we need both hWnd and icon
-            bool canProceed = hWnd != IntPtr.Zero && (action == TrayIconAction.Delete || icon != null);
-
-            if (canProceed)
-            {
-                uint message = Native.Constants.NIM_ADD;
-
-                switch (action)
-                {
-                    case TrayIconAction.Update:
-                        message = Native.Constants.NIM_MODIFY;
-                        break;
-                    case TrayIconAction.Delete:
-                        message = Native.Constants.NIM_DELETE;
-                        break;
-                    case TrayIconAction.Add:
-                    default:
-                        break;
-                }
-
-                if (action is TrayIconAction.Add or TrayIconAction.Update)
-                {
-                    NotifyIconData data = new()
-                    {
-                        CbSize = (uint)sizeof(NotifyIconData),
-                        HWnd = hWnd,
-                        UId = TrayIconId,
-                        UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE,
-                        UCallbackMessage = Native.Constants.WM_USER,
-                        HIcon = icon?.Handle ?? IntPtr.Zero,
-                    };
-
-                    // One character less than there is room for: the text ends with a null character.
-                    text.AsSpan(0, Math.Min(text.Length, NotifyIconData.TipCapacity - 1)).CopyTo(new Span<char>(data.SzTip, NotifyIconData.TipCapacity));
-                    _notifyIconData = data;
-                }
-                else if (action == TrayIconAction.Delete)
-                {
-                    _notifyIconData = new NotifyIconData
-                    {
-                        CbSize = (uint)sizeof(NotifyIconData),
-                        HWnd = hWnd,
-                        UId = TrayIconId,
-                        UFlags = 0,
-                    };
-                }
-
-                // Retry configuration based on action type
-                // Add operations need longer delays as Explorer may still be initializing after Windows updates
-                int maxRetryAttempts;
-                int baseDelayMs;
-
-                if (action == TrayIconAction.Add)
-                {
-                    maxRetryAttempts = 10;
-                    baseDelayMs = 500;  // 500, 1000, 2000, 2000, 2000... (capped)
-                }
-                else
-                {
-                    maxRetryAttempts = 3;
-                    baseDelayMs = 100;  // 100, 200, 400 (existing behavior)
-                }
-
-                const int maxDelayMs = 2000;  // Cap delay at 2 seconds
-
-                for (int attempt = 1; attempt <= maxRetryAttempts; attempt++)
-                {
-                    if (Bridge.Shell_NotifyIconW(message, _notifyIconData))
-                    {
-                        if (attempt > 1)
-                        {
-                            Logger.LogInfo($"Successfully set shell icon on attempt {attempt}. Action: {action}");
-                        }
-
-                        break;
-                    }
-                    else
-                    {
-                        int errorCode = Marshal.GetLastWin32Error();
-                        Logger.LogInfo($"Could not set the shell icon. Action: {action}, error code: {errorCode}, attempt: {attempt}/{maxRetryAttempts}. HIcon handle is {icon?.Handle} and HWnd is {hWnd}. Invoked by {callerName}.");
-
-                        if (attempt == maxRetryAttempts)
-                        {
-                            Logger.LogError($"Failed to change tray icon after {maxRetryAttempts} attempts. Action: {action} and error code: {errorCode}. Invoked by {callerName}.");
-                            break;
-                        }
-
-                        // Exponential backoff with cap
-                        int delayMs = Math.Min(baseDelayMs * (1 << (attempt - 1)), maxDelayMs);
-                        Thread.Sleep(delayMs);
-                    }
-                }
-
-                if (action == TrayIconAction.Delete)
-                {
-                    _notifyIconData = default;
-                }
+                Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, data);
+                return;
             }
-            else
+
+            Bridge.KillTimer(MessageLoop.Window, TimerId);
+
+            // An icon that cannot be added may be there already, when Explorer took too long to answer.
+            _isIconAdded = Bridge.Shell_NotifyIconW(Native.Constants.NIM_ADD, data) || Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, data);
+            if (!_isIconAdded)
             {
-                Logger.LogInfo($"Cannot set the shell icon - parent window handle is zero{(action != TrayIconAction.Delete && icon == null ? " or icon is not available" : string.Empty)}. Text: {text} Action: {action}");
+                OnAddFailed();
             }
         }
 
-        private static void RunMessageLoop()
+        internal static void RemoveShellIcon()
         {
-            while (Bridge.GetMessageW(out Msg msg, IntPtr.Zero, 0, 0))
-            {
-                Bridge.TranslateMessage(msg);
-                Bridge.DispatchMessageW(msg);
-            }
-
-            Logger.LogInfo("Message loop terminated.");
+            Bridge.Shell_NotifyIconW(Native.Constants.NIM_DELETE, CreateIconData());
+            DisposeIcons();
         }
 
-        [UnmanagedCallersOnly]
-        private static nint WndProc(nint hWnd, uint message, nuint wParam, nint lParam)
+        /// <summary>
+        /// Adds the icon again after Explorer has restarted.
+        /// </summary>
+        internal static void OnTaskbarCreated()
         {
-            switch (message)
+            Logger.LogInfo("Taskbar re-created");
+            _isIconAdded = false;
+            _attempts = 0;
+            Manager.SetModeShellIcon();
+        }
+
+        private static NotifyIconData CreateIconData() => new()
+        {
+            CbSize = (uint)sizeof(NotifyIconData),
+            HWnd = MessageLoop.Window,
+            UId = TrayIconId,
+        };
+
+        // Explorer may still be starting: try again after 500 ms, 1 s, and then every 2 s.
+        private static void OnAddFailed()
+        {
+            if (_attempts == MaximumAttempts)
             {
-                case Native.Constants.WM_USER:
-                    if (lParam is Native.Constants.WM_LBUTTONDOWN or Native.Constants.WM_RBUTTONDOWN)
+                return;
+            }
+
+            _attempts++;
+            Logger.LogError($"Could not add the tray icon. Error code: {Marshal.GetLastPInvokeError()}, attempt: {_attempts}/{MaximumAttempts}");
+
+            if (_attempts < MaximumAttempts)
+            {
+                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)Math.Min(250 << _attempts, 2000), 0);
+            }
+        }
+
+        internal static void OnCommand(uint targetCommandValue)
+        {
+            switch (targetCommandValue)
+            {
+                case (uint)TrayCommands.TC_EXIT:
                     {
-                        // Show the context menu associated with the tray icon
-                        ShowContextMenu(hWnd);
+                        MessageLoop.Stop("chosen in the menu");
+                        break;
                     }
 
-                    break;
-
-                case Native.Constants.WM_CREATE:
+                case (uint)TrayCommands.TC_DISPLAY_SETTING:
                     {
-                        _taskbarCreatedMessage = Bridge.RegisterWindowMessageW("TaskbarCreated");
+                        Manager.SetDisplay();
+                        break;
                     }
 
-                    break;
-                case Native.Constants.WM_DESTROY:
-                    // Clean up resources when the window is destroyed
-                    Bridge.PostQuitMessage(0);
-                    break;
-                case Native.Constants.WM_COMMAND:
-                    uint targetCommandValue = (uint)wParam & 0xFFFF;
-
-                    switch (targetCommandValue)
+                case (uint)TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
                     {
-                        case (uint)TrayCommands.TC_EXIT:
-                            {
-                                Manager.CompleteExit(Environment.ExitCode);
-                                break;
-                            }
-
-                        case (uint)TrayCommands.TC_DISPLAY_SETTING:
-                            {
-                                Manager.SetDisplay();
-                                break;
-                            }
-
-                        case (uint)TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
-                            {
-                                Manager.ToggleAllowDisplayOffWhileLocked();
-                                break;
-                            }
-
-                        case (uint)TrayCommands.TC_MODE_INDEFINITE:
-                            {
-                                AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                                Manager.SetIndefiniteKeepAwake(keepDisplayOn: settings.Properties.KeepDisplayOn);
-                                break;
-                            }
-
-                        case (uint)TrayCommands.TC_MODE_PASSIVE:
-                            {
-                                Manager.SetPassiveKeepAwake();
-                                break;
-                            }
-
-                        default:
-                            {
-                                // Custom tray time commands start at TC_TIME and increment by 1 for each entry.
-                                // Check if this command falls within the custom time range.
-                                if (targetCommandValue >= (uint)TrayCommands.TC_TIME)
-                                {
-                                    AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                                    if (settings.Properties.CustomTrayTimes.Count == 0)
-                                    {
-                                        settings.Properties.CustomTrayTimes.AddRange(Manager.GetDefaultTrayOptions());
-                                    }
-
-                                    int index = (int)targetCommandValue - (int)TrayCommands.TC_TIME;
-
-                                    if (index >= 0 && index < settings.Properties.CustomTrayTimes.Count)
-                                    {
-                                        uint targetTime = settings.Properties.CustomTrayTimes.Values.Skip(index).First();
-                                        Manager.SetTimedKeepAwake(targetTime, keepDisplayOn: settings.Properties.KeepDisplayOn);
-                                    }
-                                    else
-                                    {
-                                        Logger.LogError($"Custom tray time index {index} is out of range. Available entries: {settings.Properties.CustomTrayTimes.Count}");
-                                    }
-                                }
-
-                                break;
-                            }
+                        Manager.ToggleAllowDisplayOffWhileLocked();
+                        break;
                     }
 
-                    break;
-                case Native.Constants.WM_POWERBROADCAST:
-                    uint eventType = (uint)wParam;
-                    if (eventType == Native.Constants.PBT_APMRESUMEAUTOMATIC ||
-                        eventType == Native.Constants.PBT_APMRESUMESUSPEND ||
-                        eventType == Native.Constants.PBT_APMPOWERSTATUSCHANGE)
+                case (uint)TrayCommands.TC_MODE_INDEFINITE:
                     {
-                        Manager.ReapplyAwakeState();
+                        AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
+                        Manager.SetIndefiniteKeepAwake(keepDisplayOn: settings.Properties.KeepDisplayOn);
+                        break;
                     }
 
-                    break;
+                case (uint)TrayCommands.TC_MODE_PASSIVE:
+                    {
+                        Manager.SetPassiveKeepAwake();
+                        break;
+                    }
+
                 default:
-                    if (message == _taskbarCreatedMessage)
                     {
-                        Logger.LogInfo("Taskbar re-created");
-                        Manager.SetModeShellIcon(forceAdd: true);
-                    }
+                        // Custom tray time commands start at TC_TIME and increment by 1 for each entry.
+                        // Check if this command falls within the custom time range.
+                        if (targetCommandValue >= (uint)TrayCommands.TC_TIME)
+                        {
+                            AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
+                            if (settings.Properties.CustomTrayTimes.Count == 0)
+                            {
+                                settings.Properties.CustomTrayTimes.AddRange(Manager.GetDefaultTrayOptions());
+                            }
 
-                    // Let the default window procedure handle other messages
-                    return Bridge.DefWindowProcW(hWnd, message, wParam, lParam);
+                            int index = (int)targetCommandValue - (int)TrayCommands.TC_TIME;
+
+                            if (index >= 0 && index < settings.Properties.CustomTrayTimes.Count)
+                            {
+                                uint targetTime = settings.Properties.CustomTrayTimes.Values.Skip(index).First();
+                                Manager.SetTimedKeepAwake(targetTime, keepDisplayOn: settings.Properties.KeepDisplayOn);
+                            }
+                            else
+                            {
+                                Logger.LogError($"Custom tray time index {index} is out of range. Available entries: {settings.Properties.CustomTrayTimes.Count}");
+                            }
+                        }
+
+                        break;
+                    }
             }
-
-            return Bridge.DefWindowProcW(hWnd, message, wParam, lParam);
-        }
-
-        internal static void RunOnMainThread(Action action)
-        {
-            _syncContext!.Post(
-                _ =>
-                {
-                    try
-                    {
-                        Logger.LogInfo($"Thread execution is on: {Environment.CurrentManagedThreadId}");
-                        action();
-                    }
-                    catch (Exception e)
-                    {
-                        Logger.LogError($"Error in tray thread execution: {e.Message}");
-                    }
-                },
-                null);
         }
 
         internal static void SetTray(AwakeSettings settings, bool startedFromPowerToys)

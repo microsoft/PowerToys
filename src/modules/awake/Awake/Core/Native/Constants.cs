@@ -10,17 +10,42 @@ namespace Awake.Core.Native
         // Window Messages
         internal const uint WM_COMMAND = 0x0111;
         internal const uint WM_USER = 0x0400U;
+        internal const uint WM_NULL = 0x0000;
         internal const uint WM_CLOSE = 0x0010;
-        internal const int WM_CREATE = 0x0001;
-        internal const int WM_DESTROY = 0x0002;
+        internal const uint WM_QUIT = 0x0012;
+        internal const uint WM_TIMECHANGE = 0x001E;
+        internal const uint WM_SYSCOMMAND = 0x0112;
+        internal const uint WM_TIMER = 0x0113;
+        internal const uint WM_ENTERIDLE = 0x0121;
         internal const int WM_LBUTTONDOWN = 0x0201;
         internal const int WM_RBUTTONDOWN = 0x0204;
         internal const uint WM_POWERBROADCAST = 0x0218;
+        internal const uint WM_WTSSESSION_CHANGE = 0x02B1;
 
         // Power Broadcast Event Types
         internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
         internal const int PBT_APMRESUMESUSPEND = 0x0007;
         internal const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
+
+        // Message Parameters
+        internal const uint SC_CLOSE = 0xF060;
+
+        // Session Changes
+        internal const int WTS_SESSION_LOCK = 0x7;
+        internal const int WTS_SESSION_UNLOCK = 0x8;
+
+        // Windows and Waiting
+        internal const uint WS_POPUP = 0x80000000;
+        internal const uint PM_REMOVE = 0x0001;
+        internal const uint QS_ALLINPUT = 0x04FF;
+        internal const uint MWMO_INPUTAVAILABLE = 0x0004;
+        internal const uint WAIT_TIMEOUT = 0x00000102;
+        internal const uint WAIT_FAILED = 0xFFFFFFFF;
+        internal const uint INFINITE = 0xFFFFFFFF;
+        internal const uint SYNCHRONIZE = 0x00100000;
+        internal const nint INVALID_HANDLE_VALUE = -1;
+        internal const uint FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
+        internal const uint FILE_NOTIFY_CHANGE_LAST_WRITE = 0x00000010;
 
         // Power Requests
         internal const int PowerRequestDisplayRequired = 0;

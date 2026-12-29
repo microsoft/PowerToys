@@ -8,15 +8,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Reactive.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
-using Awake.Core.Models;
 using Awake.Core.Native;
-using Awake.Core.Native.Ntdll;
 using Awake.Properties;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -29,13 +25,21 @@ namespace Awake.Core
     /// Helper class that allows talking to Win32 APIs without having to rely on PInvoke in other parts
     /// of the codebase.
     /// </summary>
-    public class Manager : IDisposable
+    internal static class Manager
     {
-        private bool _disposed;
+        internal const uint TimerId = 1;
+
+        // A timer cannot wait for longer than some weeks.
+        private const double MaximumWaitMilliseconds = 60_000;
+
+        // On the clock of Stopwatch: nobody can set it, and it goes on while the computer sleeps.
+        private static long _timedEnd;
+
+        private static bool _isTrackingSession;
 
         internal static bool IsUsingPowerToysConfig { get; set; }
 
-        internal static SettingsUtils? ModuleSettings { get; set; }
+        internal static SettingsUtils? ModuleSettings { get; set; } = SettingsUtils.Default;
 
         internal static AwakeMode CurrentOperatingMode { get; private set; }
 
@@ -45,35 +49,23 @@ namespace Awake.Core
 
         private static bool AllowDisplayOffWhileLocked { get; set; } = true;
 
-        private static uint TimeRemaining { get; set; }
-
         private static string ScreenStateString => IsDisplayOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF;
 
         private static int ProcessId { get; set; }
 
         private static DateTimeOffset ExpireAt { get; set; }
 
+        private static TimeSpan? Remaining => CurrentOperatingMode switch
+        {
+            AwakeMode.TIMED => Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _timedEnd),
+            AwakeMode.EXPIRABLE => ExpireAt - DateTimeOffset.Now,
+            _ => null,
+        };
+
         private static readonly CompositeFormat AwakeMinute = CompositeFormat.Parse(Resources.AWAKE_MINUTE);
         private static readonly CompositeFormat AwakeMinutes = CompositeFormat.Parse(Resources.AWAKE_MINUTES);
         private static readonly CompositeFormat AwakeHour = CompositeFormat.Parse(Resources.AWAKE_HOUR);
         private static readonly CompositeFormat AwakeHours = CompositeFormat.Parse(Resources.AWAKE_HOURS);
-
-        // Serializes shared awake-state mutations so that OnSessionSwitch (raised on the SystemEvents
-        // thread) and the timer callbacks cannot interleave with the Set* methods. Reentrant (Monitor),
-        // so a caller that already holds it may call into another guarded method.
-        private static readonly Lock StateLock = new();
-
-        private static IDisposable? _timerSubscription;
-
-        static Manager()
-        {
-            ModuleSettings = SettingsUtils.Default;
-            lock (StateLock)
-            {
-                SystemEvents.SessionSwitch += OnSessionSwitch;
-                IsScreenLocked = SessionStateController.InitializeLockState(SessionStateDetector.IsWorkstationLocked);
-            }
-        }
 
         internal static void AllocateConsole()
         {
@@ -88,10 +80,13 @@ namespace Awake.Core
 
         internal static void SetAllowDisplayOffWhileLocked(bool value)
         {
-            lock (StateLock)
-            {
-                AllowDisplayOffWhileLocked = value;
-            }
+            AllowDisplayOffWhileLocked = value;
+        }
+
+        internal static void OnScreenLocked(bool isLocked)
+        {
+            IsScreenLocked = isLocked;
+            ReapplyAwakeState();
         }
 
         /// <summary>
@@ -100,20 +95,55 @@ namespace Awake.Core
         /// </summary>
         internal static void ReapplyAwakeState()
         {
-            lock (StateLock)
+            if (CurrentOperatingMode != AwakeMode.PASSIVE && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(IsDisplayOn, AllowDisplayOffWhileLocked, IsScreenLocked)))
             {
-                if (CurrentOperatingMode != AwakeMode.PASSIVE && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(IsDisplayOn, AllowDisplayOffWhileLocked, IsScreenLocked)))
-                {
-                    Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
-                    CurrentOperatingMode = AwakeMode.PASSIVE;
-                    SetModeShellIcon();
-                }
+                Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
+                CurrentOperatingMode = AwakeMode.PASSIVE;
+            }
 
-                if (CurrentOperatingMode == AwakeMode.PASSIVE)
+            if (CurrentOperatingMode == AwakeMode.PASSIVE)
+            {
+                PowerRequest.Clear();
+            }
+
+            Tick();
+
+            // Whether the screen is locked matters only while Awake keeps it on.
+            if (IsDisplayOn && !_isTrackingSession)
+            {
+                _isTrackingSession = Bridge.WTSRegisterSessionNotification(MessageLoop.Window, 0);
+
+                if (_isTrackingSession && SessionStateDetector.IsWorkstationLocked())
                 {
-                    PowerRequest.Clear();
+                    OnScreenLocked(true);
                 }
             }
+        }
+
+        /// <summary>
+        /// Shows how things stand, and comes back when that changes or the time is up.
+        /// </summary>
+        internal static void Tick()
+        {
+            TimeSpan? remaining = Remaining;
+
+            if (remaining <= TimeSpan.Zero)
+            {
+                HandleTimerCompletion();
+                return;
+            }
+
+            if (remaining is TimeSpan time)
+            {
+                double wait = CurrentOperatingMode == AwakeMode.TIMED ? time.Milliseconds : Math.Min(time.TotalMilliseconds, MaximumWaitMilliseconds);
+                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)wait + 1, 0);
+            }
+            else
+            {
+                Bridge.KillTimer(MessageLoop.Window, TimerId);
+            }
+
+            SetModeShellIcon();
         }
 
         internal static bool IsDisplayRequired(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked) =>
@@ -126,18 +156,10 @@ namespace Awake.Core
             _ => Resources.AWAKE_KEEP_INDEFINITELY + (ProcessId == 0 ? null : $" (PID: {ProcessId})"),
         };
 
-        internal static void CancelTimer()
+        internal static void SetModeShellIcon()
         {
-            // Deliberately kept outside StateLock to avoid holding the lock across Dispose (called
-            // from timer callbacks).
-            _timerSubscription?.Dispose();
-            _timerSubscription = null;
-        }
-
-        internal static void SetModeShellIcon(bool forceAdd = false)
-        {
-            string iconText = string.Empty;
-            Icon? icon = null;
+            string iconText;
+            Icon icon;
 
             switch (CurrentOperatingMode)
             {
@@ -149,34 +171,28 @@ namespace Awake.Core
                     icon = TrayHelper.IndefiniteIcon;
                     break;
 
-                case AwakeMode.PASSIVE:
-                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_SCREEN_OFF}";
-                    icon = TrayHelper.DisabledIcon;
-                    break;
-
                 case AwakeMode.EXPIRABLE:
                     iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_TRAY_UNTIL} {ExpireAt:M}, {ExpireAt:t}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}";
                     icon = TrayHelper.ExpirableIcon;
                     break;
 
                 case AwakeMode.TIMED:
-                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_TRAY_TEXT_TIMED}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}";
+                    iconText = $"{Constants.FullAppName}\n{Remaining!.Value.ToHumanReadableString()} {Resources.AWAKE_TRAY_REMAINING}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}";
                     icon = TrayHelper.TimedIcon;
+                    break;
+
+                default:
+                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_SCREEN_OFF}";
+                    icon = TrayHelper.DisabledIcon;
                     break;
             }
 
-            TrayHelper.SetShellIcon(
-                TrayHelper.WindowHandle,
-                iconText,
-                icon,
-                forceAdd ? TrayIconAction.Add : TrayIconAction.Update);
+            TrayHelper.SetShellIcon(iconText, icon);
         }
 
         internal static void SetIndefiniteKeepAwake(bool keepDisplayOn = false, int processId = 0, [CallerMemberName] string callerName = "")
         {
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
-
-            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -206,23 +222,16 @@ namespace Awake.Core
 
             Logger.LogInfo($"Indefinite keep-awake starting, invoked by {callerName}...");
 
-            lock (StateLock)
-            {
-                IsDisplayOn = keepDisplayOn;
-                CurrentOperatingMode = AwakeMode.INDEFINITE;
-                ProcessId = processId;
-                ReapplyAwakeState();
-            }
-
-            SetModeShellIcon();
+            IsDisplayOn = keepDisplayOn;
+            CurrentOperatingMode = AwakeMode.INDEFINITE;
+            ProcessId = processId;
+            ReapplyAwakeState();
         }
 
         internal static void SetExpirableKeepAwake(DateTimeOffset expireAt, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
         {
             Logger.LogInfo($"Expirable keep-awake invoked by {callerName}. Expected expiration date/time: {expireAt} with display on setting set to {keepDisplayOn}.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeExpirableKeepAwakeEvent());
-
-            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -262,28 +271,16 @@ namespace Awake.Core
 
             Logger.LogInfo($"Starting expirable log for {expireAt}");
 
-            lock (StateLock)
-            {
-                IsDisplayOn = keepDisplayOn;
-                CurrentOperatingMode = AwakeMode.EXPIRABLE;
-                ExpireAt = expireAt;
-                ReapplyAwakeState();
-            }
-
-            SetModeShellIcon();
-
-            TimeSpan remainingTime = expireAt - DateTimeOffset.Now;
-
-            _timerSubscription = Observable.Timer(remainingTime).Subscribe(
-                _ => HandleTimerCompletion("expirable"));
+            IsDisplayOn = keepDisplayOn;
+            CurrentOperatingMode = AwakeMode.EXPIRABLE;
+            ExpireAt = expireAt;
+            ReapplyAwakeState();
         }
 
         internal static void SetTimedKeepAwake(uint seconds, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
         {
             Logger.LogInfo($"Timed keep-awake invoked by {callerName}. Expected runtime: {seconds} seconds with display on setting set to {keepDisplayOn}.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeTimedKeepAwakeEvent());
-
-            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -322,42 +319,20 @@ namespace Awake.Core
 
             Logger.LogInfo($"Timed keep-awake starting...");
 
-            lock (StateLock)
-            {
-                IsDisplayOn = keepDisplayOn;
-                CurrentOperatingMode = AwakeMode.TIMED;
-                ReapplyAwakeState();
-            }
-
-            SetModeShellIcon();
-
-            var targetExpiryTime = DateTimeOffset.Now.AddSeconds(seconds);
-
-            _timerSubscription = Observable.Interval(TimeSpan.FromSeconds(1))
-                .Select(_ => targetExpiryTime - DateTimeOffset.Now)
-                .TakeWhile(remaining => remaining.TotalSeconds > 0)
-                .Subscribe(
-                    remainingTimeSpan =>
-                    {
-                        TimeRemaining = (uint)remainingTimeSpan.TotalSeconds;
-
-                        TrayHelper.SetShellIcon(
-                            TrayHelper.WindowHandle,
-                            $"{Constants.FullAppName}\n{remainingTimeSpan.ToHumanReadableString()} {Resources.AWAKE_TRAY_REMAINING}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}",
-                            TrayHelper.TimedIcon,
-                            TrayIconAction.Update);
-                    },
-                    () => HandleTimerCompletion("timed"));
+            _timedEnd = Stopwatch.GetTimestamp() + (seconds * Stopwatch.Frequency);
+            IsDisplayOn = keepDisplayOn;
+            CurrentOperatingMode = AwakeMode.TIMED;
+            ReapplyAwakeState();
         }
 
         /// <summary>
         /// Handles the common logic that should execute when a keep-awake timer completes. Resets
         /// the application state to Passive if configured; otherwise it exits.
         /// </summary>
-        private static void HandleTimerCompletion(string timerType)
+        private static void HandleTimerCompletion()
         {
-            Logger.LogInfo($"Completed {timerType} keep-awake.");
-            CancelTimer();
+            Logger.LogInfo($"Completed keep-awake. Mode: {CurrentOperatingMode}");
+            Bridge.KillTimer(MessageLoop.Window, TimerId);
 
             if (IsUsingPowerToysConfig)
             {
@@ -367,35 +342,22 @@ namespace Awake.Core
             else
             {
                 // If running as a standalone process, exit cleanly.
-                Logger.LogInfo($"Exiting after {timerType} keep-awake.");
-                CompleteExit(Environment.ExitCode);
+                MessageLoop.Stop("the time is up");
             }
         }
 
         /// <summary>
-        /// Performs a clean exit from Awake.
+        /// Lets the computer sleep again, before Awake exits.
         /// </summary>
-        /// <param name="exitCode">Exit code to exit with.</param>
-        internal static void CompleteExit(int exitCode)
+        internal static void Stop()
         {
             SetPassiveKeepAwake(updateSettings: false);
+            TrayHelper.RemoveShellIcon();
 
-            // Dispose tray icons
-            TrayHelper.DisposeIcons();
-
-            if (TrayHelper.WindowHandle != IntPtr.Zero)
+            if (_isTrackingSession)
             {
-                // Delete the icon.
-                TrayHelper.SetShellIcon(TrayHelper.WindowHandle, string.Empty, null, TrayIconAction.Delete);
-
-                // Close the message window that we used for the tray.
-                Bridge.SendMessageW(TrayHelper.WindowHandle, Native.Constants.WM_CLOSE, 0, 0);
-
-                Bridge.DestroyWindow(TrayHelper.WindowHandle);
+                Bridge.WTSUnRegisterSessionNotification(MessageLoop.Window);
             }
-
-            Bridge.PostQuitMessage(exitCode);
-            Environment.Exit(exitCode);
         }
 
         /// <summary>
@@ -450,8 +412,6 @@ namespace Awake.Core
             Logger.LogInfo($"Operating in passive mode (computer's standard power plan). Invoked by {callerName}. No custom keep awake settings enabled.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeNoKeepAwakeEvent());
 
-            CancelTimer();
-
             if (IsUsingPowerToysConfig && updateSettings)
             {
                 try
@@ -477,13 +437,8 @@ namespace Awake.Core
 
             Logger.LogInfo("Passive keep-awake starting...");
 
-            lock (StateLock)
-            {
-                CurrentOperatingMode = AwakeMode.PASSIVE;
-                ReapplyAwakeState();
-            }
-
-            SetModeShellIcon();
+            CurrentOperatingMode = AwakeMode.PASSIVE;
+            ReapplyAwakeState();
         }
 
         /// <summary>
@@ -500,17 +455,10 @@ namespace Awake.Core
                     currentSettings.Properties.KeepDisplayOn = !currentSettings.Properties.KeepDisplayOn;
 
                     // For TIMED mode: update state directly without restarting timer
-                    // This preserves the existing timer Observable subscription and targetExpiryTime
-                    if (CurrentOperatingMode == AwakeMode.TIMED && TimeRemaining > 0)
+                    if (CurrentOperatingMode == AwakeMode.TIMED)
                     {
-                        lock (StateLock)
-                        {
-                            // Update internal state
-                            IsDisplayOn = currentSettings.Properties.KeepDisplayOn;
-
-                            // Update the request without canceling the timer
-                            ReapplyAwakeState();
-                        }
+                        IsDisplayOn = currentSettings.Properties.KeepDisplayOn;
+                        ReapplyAwakeState();
 
                         // Save settings - ProcessSettings will skip reinitialization
                         // since we're already in TIMED mode
@@ -546,53 +494,6 @@ namespace Awake.Core
             {
                 Logger.LogError($"Failed to toggle lock display policy: {ex.Message}");
             }
-        }
-
-        private static void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
-        {
-            lock (StateLock)
-            {
-                IsScreenLocked = SessionStateController.ApplySessionSwitch(e.Reason, IsScreenLocked);
-                ReapplyAwakeState();
-            }
-        }
-
-        public static Process? GetParentProcess()
-        {
-            return GetParentProcess(Process.GetCurrentProcess().Handle);
-        }
-
-        private static Process? GetParentProcess(IntPtr handle)
-        {
-            int status = Bridge.NtQueryInformationProcess(handle, 0, out ProcessBasicInformation pbi, Unsafe.SizeOf<ProcessBasicInformation>(), out _);
-
-            return status != 0 ? null : Process.GetProcessById(pbi.InheritedFromUniqueProcessId.ToInt32());
-        }
-
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        protected virtual void Dispose(bool disposing)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            if (disposing)
-            {
-                SystemEvents.SessionSwitch -= OnSessionSwitch;
-            }
-
-            _disposed = true;
-        }
-
-        ~Manager()
-        {
-            Dispose(false);
         }
     }
 }

@@ -46,6 +46,20 @@ namespace Awake.Core.Native
         [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
         internal static partial nint CreateFileW(string lpFileName, uint dwDesiredAccess, FileShare dwShareMode, nint lpSecurityAttributes, FileMode dwCreationDisposition, FileAttributes dwFlagsAndAttributes, nint hTemplateFile);
 
+        [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint FindFirstChangeNotificationW(string lpPathName, [MarshalAs(UnmanagedType.Bool)] bool bWatchSubtree, uint dwNotifyFilter);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool FindNextChangeNotification(nint hChangeHandle);
+
+        // kernel32: processes
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
         // kernel32: power requests
         [LibraryImport("kernel32.dll", SetLastError = true)]
         internal static partial nint PowerCreateRequest(in ReasonContext context);
@@ -66,18 +80,6 @@ namespace Awake.Core.Native
         internal static partial nint CreateWindowExW(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
 
         [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool ShowWindow(nint hWnd, int nCmdShow);
-
-        [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool UpdateWindow(nint hWnd);
-
-        [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool DestroyWindow(nint hWnd);
-
-        [LibraryImport("user32.dll")]
         internal static partial nint DefWindowProcW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
@@ -88,20 +90,27 @@ namespace Awake.Core.Native
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool GetMessageW(out Msg lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
-
-        [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool TranslateMessage(in Msg lpMsg);
+        internal static partial bool PeekMessageW(out Msg lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
         [LibraryImport("user32.dll")]
         internal static partial nint DispatchMessageW(in Msg lpMsg);
 
         [LibraryImport("user32.dll")]
-        internal static partial nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
         [LibraryImport("user32.dll")]
         internal static partial void PostQuitMessage(int nExitCode);
+
+        [LibraryImport("user32.dll", SetLastError = true)]
+        internal static partial uint MsgWaitForMultipleObjectsEx(int nCount, nint* pHandles, uint dwMilliseconds, uint dwWakeMask, uint dwFlags);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool KillTimer(nint hWnd, nuint uIDEvent);
 
         // user32: tray menu
         [LibraryImport("user32.dll")]
@@ -125,6 +134,10 @@ namespace Awake.Core.Native
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool EndMenu();
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetForegroundWindow(nint hWnd);
 
         [LibraryImport("user32.dll")]
@@ -137,6 +150,14 @@ namespace Awake.Core.Native
         internal static partial bool Shell_NotifyIconW(uint dwMessage, in NotifyIconData lpData);
 
         // wtsapi32
+        [LibraryImport("wtsapi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
+
+        [LibraryImport("wtsapi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool WTSUnRegisterSessionNotification(nint hWnd);
+
         [LibraryImport("wtsapi32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool WTSQuerySessionInformationW(nint hServer, int sessionId, int wtsInfoClass, out int* ppBuffer, out int pBytesReturned);

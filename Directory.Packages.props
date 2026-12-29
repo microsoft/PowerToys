@@ -127,7 +127,6 @@
     <PackageVersion Include="System.Numerics.Tensors" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="System.Resources.Extensions" Version="$(DotNetRuntimePackageVersion)" />
-    <PackageVersion Include="System.Runtime.Caching" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Text.Encoding.CodePages" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Text.Json" Version="$(DotNetRuntimePackageVersion)" />

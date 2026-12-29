@@ -1,0 +1,203 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+using Awake.Core.Native;
+using Awake.Core.Native.User32;
+using ManagedCommon;
+
+using static Awake.Core.Native.Constants;
+
+namespace Awake.Core;
+
+/// <summary>
+/// The one thread of Awake. It sleeps until its hidden window gets a message or something it waits for happens.
+/// </summary>
+internal static unsafe class MessageLoop
+{
+    private static readonly List<nint> Handles = [];
+    private static readonly List<Action> Callbacks = [];
+
+    private static uint _taskbarCreatedMessage;
+
+    internal static nint Window { get; private set; }
+
+    internal static void CreateWindow()
+    {
+        nint instance = NativeLibrary.GetMainProgramHandle();
+
+        fixed (char* className = Constants.TrayWindowId)
+        {
+            Bridge.RegisterClassExW(new WndClassEx
+            {
+                CbSize = (uint)sizeof(WndClassEx),
+                LpfnWndProc = &WindowProcedure,
+                HInstance = instance,
+                LpszClassName = className,
+            });
+        }
+
+        Window = Bridge.CreateWindowExW(0, Constants.TrayWindowId, Constants.FullAppName, WS_POPUP, 0, 0, 0, 0, 0, 0, instance, 0);
+        if (Window == 0)
+        {
+            throw new Win32Exception();
+        }
+
+        // Computers with Modern Standby tell only those who ask that they are awake again.
+        Bridge.RegisterSuspendResumeNotification(Window, DEVICE_NOTIFY_WINDOW_HANDLE);
+
+        _taskbarCreatedMessage = Bridge.RegisterWindowMessageW("TaskbarCreated");
+    }
+
+    /// <summary>
+    /// Calls back whenever the handle is signaled.
+    /// </summary>
+    internal static void WaitFor(nint handle, Action callback)
+    {
+        Handles.Add(handle);
+        Callbacks.Add(callback);
+    }
+
+    /// <summary>
+    /// Handles what happens until <see cref="Stop"/> is called.
+    /// </summary>
+    internal static void Run()
+    {
+        while (true)
+        {
+            while (Bridge.PeekMessageW(out Msg message, 0, 0, 0, PM_REMOVE))
+            {
+                if (message.Message == WM_QUIT)
+                {
+                    return;
+                }
+
+                Bridge.DispatchMessageW(message);
+            }
+
+            Sleep();
+        }
+    }
+
+    internal static void Stop(string reason)
+    {
+        Logger.LogInfo($"Exiting: {reason}.");
+
+        // An open tray menu would swallow the message.
+        Bridge.EndMenu();
+        Bridge.PostQuitMessage(0);
+    }
+
+    // Until there is a message, or something Awake waits for has happened and been handled.
+    private static void Sleep()
+    {
+        uint signaled;
+        fixed (nint* handles = CollectionsMarshal.AsSpan(Handles))
+        {
+            signaled = Bridge.MsgWaitForMultipleObjectsEx(Handles.Count, handles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+
+        if (signaled == WAIT_FAILED)
+        {
+            throw new Win32Exception();
+        }
+
+        if (signaled < Handles.Count)
+        {
+            try
+            {
+                Callbacks[(int)signaled]();
+            }
+            catch (Exception e)
+            {
+                // Whatever it was, the computer has to stay awake.
+                Logger.LogError($"Could not handle what handle {signaled} reported.", e);
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint WindowProcedure(nint window, uint message, nuint wParam, nint lParam)
+    {
+        try
+        {
+            if (HandleMessage(message, wParam, lParam))
+            {
+                return 0;
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.LogError($"Could not handle message 0x{message:X4}.", e);
+        }
+
+        return Bridge.DefWindowProcW(window, message, wParam, lParam);
+    }
+
+    private static bool HandleMessage(uint message, nuint wParam, nint lParam)
+    {
+        switch (message)
+        {
+            case WM_USER when lParam is WM_LBUTTONDOWN or WM_RBUTTONDOWN:
+                TrayHelper.ShowContextMenu();
+                return true;
+
+            case WM_COMMAND:
+                TrayHelper.OnCommand((uint)wParam & 0xFFFF);
+                return true;
+
+            case WM_TIMER when wParam == Manager.TimerId:
+                Manager.Tick();
+                return true;
+
+            case WM_TIMER when wParam == TrayHelper.TimerId:
+                Manager.SetModeShellIcon();
+                return true;
+
+            case WM_TIMER when wParam == Program.SettingsTimerId:
+                Program.HandleAwakeConfigChange();
+                return true;
+
+            case WM_ENTERIDLE:
+                // The open tray menu would now wait for messages only. Wait for everything else as well, then wake it.
+                Sleep();
+                Bridge.PostMessageW(Window, WM_NULL, 0, 0);
+                return true;
+
+            case WM_TIMECHANGE:
+                Manager.Tick();
+                break;
+
+            case WM_POWERBROADCAST when (uint)wParam is PBT_APMRESUMEAUTOMATIC or PBT_APMRESUMESUSPEND or PBT_APMPOWERSTATUSCHANGE:
+                Manager.ReapplyAwakeState();
+                break;
+
+            case WM_WTSSESSION_CHANGE when (uint)wParam is WTS_SESSION_LOCK or WTS_SESSION_UNLOCK:
+                Manager.OnScreenLocked((uint)wParam == WTS_SESSION_LOCK);
+                break;
+
+            case WM_SYSCOMMAND when ((uint)wParam & 0xFFF0) == SC_CLOSE:
+                // Alt+F4 while the window still has the focus the tray menu needed.
+                return true;
+
+            case WM_CLOSE:
+                Stop("the window was closed");
+                return true;
+
+            default:
+                if (message == _taskbarCreatedMessage)
+                {
+                    TrayHelper.OnTaskbarCreated();
+                }
+
+                break;
+        }
+
+        return false;
+    }
+}
