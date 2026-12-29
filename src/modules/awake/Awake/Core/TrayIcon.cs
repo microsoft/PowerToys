@@ -133,7 +133,7 @@ internal static unsafe class TrayIcon
             case WM_RBUTTONDOWN:
             case WM_CONTEXTMENU:
             case NIN_KEYSELECT:
-                TrayHelper.ShowContextMenu((short)wParam, (short)(wParam >> 16));
+                TrayMenu.Show((short)wParam, (short)(wParam >> 16));
                 break;
 
             case WM_MOUSEMOVE:

@@ -174,7 +174,7 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
 - Source: `Awake.Program.BuildRootCommand`,
   `Awake.Core.Manager.ProcessSettings` / `SetTimedKeepAwake` / `OnTimeIsUp`,
-  `Awake.Core.TrayHelper`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
+  `Awake.Core.TrayMenu`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
 - Disabled controls: `src\settings-ui\Settings.UI\SettingsXAML\Views\AwakePage.xaml`,
   Behavior `SettingsGroup.IsEnabled`. Process scopes: `scripts\pt-session-safety.ps1`,
   `Invoke-PtOwnedProcessActivation` and `Complete-PtResourceSession`.
