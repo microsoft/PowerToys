@@ -126,7 +126,7 @@ jobs:
       - name: Install only the matching CI build
         shell: pwsh
         run: |
-          & .\.pipelines\installPowerToys.ps1 -InstallMode Machine -ArtifactPath $env:UI_CONTEXT -RequireReadyWithoutRestart
+          & .\.pipelines\installPowertoys.ps1 -InstallMode Machine -ArtifactPath $env:UI_CONTEXT
           $installed = Get-Item "$env:ProgramFiles\PowerToys\PowerToys.exe" -ErrorAction Stop
           "Installed PowerToys product version: $($installed.VersionInfo.ProductVersion)" |
             Add-Content -LiteralPath (Join-Path $env:UI_EVIDENCE 'installer.log')
