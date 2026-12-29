@@ -244,7 +244,7 @@ public partial class PeekFilePreviewTests : UITestBase
         RunColdUnpinSwitchFromFreshPng(reopenedWindow, Path.GetFullPath(@".\TestAssets\2.jpg"));
     }
 
-    [TestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ButtonAndEnter")]
+    [STATestMethod(DisplayName = "Peek.OpenWithDefaultProgram.ButtonAndEnter")]
     [TestCategory("Open with default program")]
     public void TestOpenWithDefaultProgramByButtonAndEnter()
     {

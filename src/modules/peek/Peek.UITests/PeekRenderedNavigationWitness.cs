@@ -185,13 +185,18 @@ public partial class PeekFilePreviewTests
         using var archive = ZipFile.OpenRead(archivePath);
         var entries = archive.Entries.Where(entry => !entry.FullName.EndsWith('/')).ToArray();
         Assert.AreEqual(4, entries.Length, "Keep the original ZIP fixture; this is not a new archive conformance suite.");
-        var root = window.Find<Element>(By.Name("TestAssets"), 5_000);
+        var tree = window.Find<Element>(By.AccessibilityId("ListControl"), 5_000);
+        Assert.AreEqual("Tree", tree.ControlType);
+        AssertVisible(tree);
+        var root = window.FindWithin<Element>(tree, By.Name("TestAssets"));
         Assert.AreEqual("TreeItem", root.ControlType);
         Assert.AreEqual("TestAssets", root.Name);
         AssertVisible(root);
         foreach (var entry in entries)
         {
-            var item = window.FindWithin<Element>(root, By.Name(entry.Name));
+            // WinUI exposes expanded rows as siblings in the Tree's UIA collection,
+            // not as descendants of the directory TreeItem.
+            var item = window.FindWithin<Element>(tree, By.Name(entry.Name));
             Assert.AreEqual("TreeItem", item.ControlType);
             Assert.AreEqual(entry.Name, item.Name);
             AssertVisible(item);
