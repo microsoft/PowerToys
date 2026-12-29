@@ -41,9 +41,17 @@ namespace WorkspacesEditor.Utils
             _runProcess = runProcess;
         }
 
-        internal sealed record ToolResult(bool Succeeded, string Output = "");
+        internal sealed record ToolResult(bool Succeeded, string Output = "", int? ExitCode = null);
 
-        internal async Task<bool> LaunchAsync(string projectId, InvokePoint invokePoint, Guid? previewId = null)
+        internal enum LaunchOutcome
+        {
+            Succeeded,
+            Canceled,
+            Busy,
+            Failed,
+        }
+
+        internal async Task<LaunchOutcome> LaunchAsync(string projectId, InvokePoint invokePoint, Guid? previewId = null)
         {
             string arguments = $"{projectId} {(int)invokePoint}";
             if (previewId is Guid id)
@@ -52,7 +60,18 @@ namespace WorkspacesEditor.Utils
                 arguments += $" --preview={id:D}";
             }
 
-            return (await RunToolAsync("PowerToys.WorkspacesLauncher.exe", arguments, null, CancellationToken.None)).Succeeded;
+            var result = await RunToolAsync("PowerToys.WorkspacesLauncher.exe", arguments, null, CancellationToken.None);
+            if (result.Succeeded)
+            {
+                return LaunchOutcome.Succeeded;
+            }
+
+            return result.ExitCode switch
+            {
+                12 => LaunchOutcome.Canceled,
+                5 => LaunchOutcome.Busy,
+                _ => LaunchOutcome.Failed,
+            };
         }
 
         internal async Task<Guid> CaptureAsync(Guid requestId, bool recapturing, CancellationToken cancellationToken)
@@ -123,10 +142,10 @@ namespace WorkspacesEditor.Utils
                     }
 
                     await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                    return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false));
+                    return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false), process.ExitCode);
                 }
 
-                return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false));
+                return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false), process.ExitCode);
             }
             catch (Exception ex)
             {

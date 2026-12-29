@@ -428,6 +428,46 @@ public class WorkspaceEditSessionTests
     }
 
     [TestMethod]
+    public async Task CanceledLaunchReturnsCleanlyWithoutErrorBannerOrCapture()
+    {
+        using var session = new Session();
+        var original = session.OpenExisting("Original");
+        var draft = session.Draft;
+        session.LaunchExitCode = 12;
+        session.Run = _ => Task.FromResult(false);
+
+        await session.ViewModel.LaunchAndEditAsync(draft);
+        Assert.AreSame(draft, session.Draft);
+        Assert.AreEqual(0, session.SnapshotRequests);
+        Assert.IsNull(session.ViewModel.LastFailure);
+        Assert.IsFalse(session.ViewModel.HasStorageFailure);
+        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
+        Assert.IsEmpty(session.Store.Previews);
+
+        await session.ViewModel.SwitchToMainView();
+        await session.ViewModel.LaunchProjectAsync(original);
+        Assert.IsNull(session.ViewModel.LastFailure);
+        Assert.IsFalse(session.ViewModel.HasStorageFailure);
+    }
+
+    [TestMethod]
+    public async Task BusyLaunchReportsLaunchBusyInsteadOfGenericLaunchFailure()
+    {
+        using var session = new Session();
+        session.OpenExisting("Original");
+        var draft = session.Draft;
+        session.LaunchExitCode = 5;
+        session.Run = _ => Task.FromResult(false);
+
+        await session.ViewModel.LaunchAndEditAsync(draft);
+        Assert.AreSame(draft, session.Draft);
+        Assert.AreEqual(0, session.SnapshotRequests);
+        Assert.AreEqual("LaunchBusy", session.ViewModel.LastFailure.Stage);
+        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
+        Assert.IsEmpty(session.Store.Previews);
+    }
+
+    [TestMethod]
     public async Task FailedSaveAddAndDeleteRetainDraftAndCanBeRetried()
     {
         using var session = new Session();
@@ -563,7 +603,7 @@ public class WorkspaceEditSessionTests
                 }
 
                 bool success = await Run(start);
-                return new WorkspacesEditorIO.ToolResult(success, _captureOutput);
+                return new WorkspacesEditorIO.ToolResult(success, _captureOutput, IsLauncher(start) ? LaunchExitCode : null);
             });
             Run = start =>
             {
@@ -596,6 +636,8 @@ public class WorkspaceEditSessionTests
         internal Project Draft { get; private set; }
 
         internal Func<ProcessStartInfo, Task<bool>> Run { get; set; }
+
+        internal int? LaunchExitCode { get; set; }
 
         internal CancellationToken CaptureToken { get; private set; }
 

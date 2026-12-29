@@ -774,16 +774,23 @@ namespace WorkspacesEditor.ViewModels
                 project.NeedsApplicationIdRepair = false;
             }
 
+            var outcome = WorkspacesEditorIO.LaunchOutcome.Failed;
             if (!await TryOperationAsync(
                 async () =>
                 {
-                    if (!await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.EditorButton))
+                    outcome = await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.EditorButton);
+                    if (outcome == WorkspacesEditorIO.LaunchOutcome.Busy)
+                    {
+                        throw new ProtectedStorageException("LaunchBusy");
+                    }
+
+                    if (outcome == WorkspacesEditorIO.LaunchOutcome.Failed)
                     {
                         throw new ProtectedStorageException("LaunchFailed");
                     }
                 },
                 allowRetry: false,
-                isCurrent: () => IsCurrent(generation)) || _isDisposed)
+                isCurrent: () => IsCurrent(generation)) || _isDisposed || outcome == WorkspacesEditorIO.LaunchOutcome.Canceled)
             {
                 return;
             }
@@ -1047,16 +1054,23 @@ namespace WorkspacesEditor.ViewModels
                     return;
                 }
 
+                var outcome = WorkspacesEditorIO.LaunchOutcome.Failed;
                 if (await TryOperationAsync(
                     async () =>
                     {
-                        if (!await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.LaunchAndEdit, previewId))
+                        outcome = await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.LaunchAndEdit, previewId);
+                        if (outcome == WorkspacesEditorIO.LaunchOutcome.Busy)
+                        {
+                            throw new ProtectedStorageException("LaunchBusy");
+                        }
+
+                        if (outcome == WorkspacesEditorIO.LaunchOutcome.Failed)
                         {
                             throw new ProtectedStorageException("LaunchFailed");
                         }
                     },
                     allowRetry: false,
-                    isCurrent: () => IsCurrent(generation)) && IsCurrent(generation))
+                    isCurrent: () => IsCurrent(generation)) && IsCurrent(generation) && outcome == WorkspacesEditorIO.LaunchOutcome.Succeeded)
                 {
                     _snapshotBase = launchDraft;
                     EnterSnapshotMode(true);
