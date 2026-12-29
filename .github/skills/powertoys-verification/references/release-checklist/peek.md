@@ -35,8 +35,9 @@
   cover Peek's formatting/integration responsibility, not WebView conformance. The image golden
   comparisons and native two-size pin witness plus placement-policy tests cover image/pin
   behavior; a particular 200×150 bitmap and third image are incidental permutations, not gaps.
-  Actual PDF/HTML URI/bytes/modes have independent lower tests plus representative real WebView
-  integration; browser PDF parsing/toolbar and HTML/CSS conformance are not Peek logic.
+  PDF/HTML URI/bytes/modes have independent lower tests. Rendering requires the same desktop
+  journey to observe the PDF page marker and zoom control, and the styled HTML fixture heading.
+  Pending a matching live pass, report those assertions open or perform the profile's live checks.
   The folder test's three real direct CLI processes cover concurrent document ownership and exact
   unsupported metadata/visible icon, with normal exit and appended-log checks. The original
   folder-type assertion alone does not prove unsupported metadata. Only shortcut rebinding remains

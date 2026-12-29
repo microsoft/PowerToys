@@ -14,9 +14,15 @@ public partial class PeekFilePreviewTests
 {
     private void RunRenderedNavigationWitness(bool consolidateExplorer = false)
     {
+        const string PdfFixture = "6a.pdf";
+        const string HtmlFixture = "6b.html";
+
         // Keep the original folder-navigation entry and every physical transition.
         // C++/ZIP observations reuse visits already required; no extra activation/setup.
         var files = GetTestAssetFiles();
+        var names = files.Select(Path.GetFileName).ToArray();
+        CollectionAssert.Contains(names, PdfFixture);
+        CollectionAssert.Contains(names, HtmlFixture);
         var window = OpenPeekWindow(files[0]);
         if (consolidateExplorer)
         {
@@ -42,6 +48,14 @@ public partial class PeekFilePreviewTests
             else if (Path.GetExtension(files[index]).Equals(".md", StringComparison.OrdinalIgnoreCase))
             {
                 AssertMarkdownContent(window);
+            }
+            else if (names[index] == PdfFixture)
+            {
+                AssertPdfContent(window);
+            }
+            else if (names[index] == HtmlFixture)
+            {
+                AssertHtmlContent(window);
             }
             else if (Path.GetExtension(files[index]).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
@@ -187,6 +201,40 @@ public partial class PeekFilePreviewTests
         var heading = window.FindWithin<Element>(browser, By.Name(Heading), 10_000);
         Assert.AreEqual(Heading, heading.Name, "The rendered heading must not be raw Markdown or an unrelated document.");
         AssertVisible(heading);
+    }
+
+    private void AssertPdfContent(Session window)
+    {
+        var browser = window.Find<Element>(By.AccessibilityId("PreviewBrowser"), 5_000);
+        AssertVisible(browser);
+        var marker = FindVisibleDocumentText(window, browser, "Peek PDF rendering marker");
+        const string ZoomIn = "Zoom in";
+        var zoom = window.FindWithin<Button>(browser, By.Name(ZoomIn), 10_000);
+        Assert.IsTrue(
+            zoom.Name == ZoomIn || (zoom.Name.StartsWith(ZoomIn + " (", StringComparison.Ordinal) && zoom.Name.EndsWith(')')),
+            $"Expected the PDF viewer's {ZoomIn} button, with or without a shortcut hint; found '{zoom.Name}'.");
+        AssertVisible(zoom);
+        TestContext.WriteLine($"PDF page text '{marker.Name}' and viewer button '{zoom.Name}' visible in Peek HWND={window.WindowHandle}.");
+    }
+
+    private void AssertHtmlContent(Session window)
+    {
+        var browser = window.Find<Element>(By.AccessibilityId("PreviewBrowser"), 5_000);
+        AssertVisible(browser);
+        var heading = FindVisibleDocumentText(window, browser, "Peek HTML heading marker");
+        var body = FindVisibleDocumentText(window, browser, "Peek HTML body reference");
+
+        // Relative visible text sizes distinguish the styled H1 from plain text without a DPI-specific golden.
+        Assert.IsTrue(heading.Height >= 2 * body.Height, "The fixture heading must render larger than the body text, not as raw markup.");
+        TestContext.WriteLine($"HTML heading '{heading.Name}' ({heading.Height}px) and body '{body.Name}' ({body.Height}px) visible in Peek HWND={window.WindowHandle}.");
+    }
+
+    private static Element FindVisibleDocumentText(Session window, Element browser, string expectedText)
+    {
+        var text = window.FindWithin<Element>(browser, By.Name(expectedText), 10_000);
+        Assert.AreEqual(expectedText, text.Name, "The expected text must be rendered, not embedded in raw markup or replaced by an error.");
+        AssertVisible(text);
+        return text;
     }
 
     private static void AssertArchiveContent(Session window, string archivePath)

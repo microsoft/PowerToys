@@ -1,0 +1,2 @@
+# The PDF cross-reference uses byte offsets and is sensitive to line endings.
+TestAssets/6a.pdf text eol=lf -diff
