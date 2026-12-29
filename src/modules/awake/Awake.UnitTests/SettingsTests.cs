@@ -1,0 +1,71 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+using System.Text.Json;
+
+using Awake.Core.Models;
+using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Awake.UnitTests;
+
+[TestClass]
+public class SettingsTests
+{
+    [TestMethod]
+    public void Settings_SurviveBeingSavedAndRead()
+    {
+        AwakeProperties saved = new()
+        {
+            KeepDisplayOn = true,
+            AllowDisplayOffWhileLocked = false,
+            Mode = AwakeMode.TIMED,
+            IntervalHours = 2,
+            IntervalMinutes = 15,
+            ExpirationDateTime = new DateTimeOffset(2027, 1, 31, 18, 0, 0, TimeSpan.FromHours(1)),
+            CustomTrayTimes = { ["Lunch"] = 2700 },
+        };
+
+        string content = JsonSerializer.Serialize(new AwakeSettings { Properties = saved }, AwakeJsonContext.Default.AwakeSettings);
+        AwakeProperties read = Read(content);
+
+        Assert.AreEqual(saved.KeepDisplayOn, read.KeepDisplayOn);
+        Assert.AreEqual(saved.AllowDisplayOffWhileLocked, read.AllowDisplayOffWhileLocked);
+        Assert.AreEqual(saved.Mode, read.Mode);
+        Assert.AreEqual(saved.IntervalHours, read.IntervalHours);
+        Assert.AreEqual(saved.IntervalMinutes, read.IntervalMinutes);
+        Assert.AreEqual(saved.ExpirationDateTime, read.ExpirationDateTime);
+        Assert.AreEqual(2700u, read.CustomTrayTimes["Lunch"]);
+    }
+
+    [TestMethod]
+    public void Settings_OfAnotherVersion_KeepTheDefaultsForWhatIsMissing()
+    {
+        AwakeProperties read = Read("""{"properties":{"mode":1,"somethingNew":{"a":[1]}},"name":"Awake","version":"1.0"}""");
+
+        Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
+        Assert.IsTrue(read.AllowDisplayOffWhileLocked);
+        Assert.IsEmpty(read.CustomTrayTimes);
+    }
+
+    [TestMethod]
+    public void Settings_WithNullForLists_HaveEmptyOnes()
+    {
+        AwakeProperties read = Read("""{"properties":{"mode":1,"customTrayTimes":null}}""");
+
+        Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
+        Assert.IsEmpty(read.CustomTrayTimes);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("{\"properties\":{\"mode\":1")]
+    public void Settings_ThatAreHalfWrittenOrDamaged_AreNotUsed(string content)
+    {
+        Assert.ThrowsExactly<JsonException>(() => Read(content));
+    }
+
+    private static AwakeProperties Read(string content) => JsonSerializer.Deserialize(content, AwakeJsonContext.Default.AwakeSettings)!.Properties;
+}

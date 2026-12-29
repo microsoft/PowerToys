@@ -14,6 +14,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
 using Awake.Core;
+using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
@@ -31,7 +32,6 @@ namespace Awake
         // PowerToys can end one Awake and start the next right after.
         private const int InstanceHandoverMilliseconds = 250;
 
-        private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
         private static EventWaitHandle? _exitEventHandle;
@@ -106,7 +106,7 @@ namespace Awake
                     // To make it easier to diagnose future issues, let's get the
                     // system power capabilities and aggregate them in the log.
                     Bridge.GetPwrCapabilities(out _powerCapabilities);
-                    Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
+                    Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
 
                     MessageLoop.CreateWindow();
                     int result = parseResult.Invoke();
