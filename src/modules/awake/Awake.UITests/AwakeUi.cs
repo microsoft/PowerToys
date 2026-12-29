@@ -285,6 +285,18 @@ internal sealed class AwakeUi(TestContext context)
         Assert.IsTrue(result.Succeeded, $"Kernel execution state should be system={systemRequired}, display={displayRequired}; last flags=0x{result.LastObservation:X}.");
     }
 
+    /// <summary>
+    /// Runs Awake while another one is there, and returns what it says.
+    /// </summary>
+    internal static string RunCommand(string arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo(ExecutablePath, arguments) { UseShellExecute = false, RedirectStandardOutput = true })!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        Assert.IsTrue(process.WaitForExit(20_000), $"PowerToys.Awake.exe {arguments} did not return.");
+        Assert.AreEqual(0, process.ExitCode, $"PowerToys.Awake.exe {arguments} failed.");
+        return output.GetAwaiter().GetResult();
+    }
+
     internal static uint ReadPowerState()
     {
         var status = CallNtPowerInformation(16, IntPtr.Zero, 0, out var state, sizeof(uint));

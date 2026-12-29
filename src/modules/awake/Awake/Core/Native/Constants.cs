@@ -12,6 +12,7 @@ namespace Awake.Core.Native
         internal const uint WM_USER = 0x0400U;
         internal const uint WM_NULL = 0x0000;
         internal const uint WM_CLOSE = 0x0010;
+        internal const uint WM_GETTEXT = 0x000D;
         internal const uint WM_QUIT = 0x0012;
         internal const uint WM_ENDSESSION = 0x0016;
         internal const uint WM_SETTINGCHANGE = 0x001A;
@@ -41,6 +42,8 @@ namespace Awake.Core.Native
         internal const uint SC_MONITORPOWER = 0xF170;
         internal const uint SPI_SETWORKAREA = 0x002F;
         internal const nint ENDSESSION_CLOSEAPP = 0x00000001;
+        internal const uint SMTO_ABORTIFHUNG = 0x0002;
+        internal const uint MSGFLT_ALLOW = 1;
 
         // Virtual Keys
         internal const int VK_RETURN = 0x0D;

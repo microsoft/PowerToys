@@ -9,7 +9,7 @@
 | Settings UI | WinUI `PowerToys.Settings.exe`; `AwakeNavItem` under `SystemToolsNavItem` |
 | Preferences | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json`; parent `settings.json`: `enabled.Awake` |
 | Log | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`, also for Runner's side of Awake |
-| Lifecycle | Enabled: resident even when passive. Disabled: exits. Integrated and standalone share a singleton mutex |
+| Lifecycle | Enabled: resident even when passive. Disabled: exits. Integrated and standalone share a singleton mutex; a later start without `--pid`, `--use-parent-pid` or `--use-pt-config` changes the mode of the running one and returns |
 | Entry distinction | Integrated: Settings/tray. Standalone: arguments, or `--use-pt-config` to watch preferences. No activation hotkey |
 | Exit signal | `Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe`: shutdown only; never use on borrowed integrated Awake to create a CLI fixture |
 
@@ -112,7 +112,7 @@ disabled and absent before resident standalone CLI launches.
 
 | Symptom / condition | Diagnose / recover | Interpretation boundary |
 |---|---|---|
-| CLI exits immediately | Check singleton; disable integrated through Settings | Duplicate rejection is not mode evidence |
+| CLI exits immediately | A running Awake has taken over the mode, or rejected a process binding; disable integrated through Settings for a standalone one | Neither is evidence for the standalone modes |
 | Native menu Invoke fails | Resolve fresh row bounds; verify menu/foreground generation and native hit-test to menu. Recheck identities, bounds, pointer, hit-test and held buttons before down/up; release in `finally`. On `0.103.3431.0`, integrated Awake exposes `Keep awake indefinitely`, `Off (keep using the selected power plan)`, `Keep screen on`, and `Allow screen to turn off while locked` as **direct top-level items** (no `Mode` submenu), while default durations (`30 minutes`, `1 hour`, `2 hours`) live under the **`Keep awake on interval`** submenu. | Proven integrated row/submenu path; querying a non-existent `Mode` or `Keep awake temporarily` parent is a driver bug. |
 | Menu / hidden-target refusal | The hidden owner has the foreground while the menu is open; use guarded Escape above, not Settings focus | Stop input if exact identity/foreground changes |
 | Config CLI controls disabled | Behavior binds to `ViewModel.IsEnabled`; standalone cannot enable it | Known checklist reload conflict; no JSON/singleton bypass |

@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using Awake.Core.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
@@ -86,18 +87,30 @@ public class CommandLineTests
     }
 
     [TestMethod]
-    [DataRow("30m", false)]
+    [DataRow("30m", null)]
     [DataRow("30m --display-on", true)]
     [DataRow("--display-on 30m", true)]
     [DataRow("-d true 30m", true)]
     [DataRow("--display-on false 30m", false)]
     [DataRow("30m --display-on=false", false)]
-    public void DisplayOn_LeavesTheDurationAlone(string arguments, bool isDisplayOn)
+    public void DisplayOn_LeavesTheDurationAlone(string arguments, bool? isDisplayOn)
     {
         ParseResult result = ParseWithoutErrors(arguments);
 
         Assert.AreEqual(isDisplayOn, result.GetValue(CommandLine.DisplayOn));
         Assert.AreEqual(1800u, result.GetValue(CommandLine.Duration));
+    }
+
+    [TestMethod]
+    [DataRow("", nameof(TrayCommands.TC_MODE_INDEFINITE), 0)]
+    [DataRow("--time-limit 0 --display-on", nameof(TrayCommands.TC_MODE_INDEFINITE), 0)]
+    [DataRow("2h", nameof(TrayCommands.TC_MODE_TIMED), 7200)]
+    [DataRow("--time-limit 90", nameof(TrayCommands.TC_MODE_TIMED), 90)]
+    [DataRow("2h --until 2100-01-01T00:00:00Z", nameof(TrayCommands.TC_MODE_EXPIRABLE), 4102444800)]
+    [DataRow("off", nameof(TrayCommands.TC_MODE_PASSIVE), 0)]
+    public void Mode_FollowsFromTheArguments(string arguments, string mode, long value)
+    {
+        Assert.AreEqual((Enum.Parse<TrayCommands>(mode), value), CommandLine.GetMode(ParseWithoutErrors(arguments)));
     }
 
     [TestMethod]

@@ -15,6 +15,8 @@ namespace Awake.Core.Models
         TC_SETTINGS = Native.Constants.WM_USER + 0x8,
         TC_OFF_AT_RESTART = Native.Constants.WM_USER + 0x9,
         TC_ALLOW_SLEEP_ON_BATTERY = Native.Constants.WM_USER + 0xA,
+        TC_DISPLAY_ON = Native.Constants.WM_USER + 0xB,
+        TC_DISPLAY_OFF = Native.Constants.WM_USER + 0xC,
 
         // Plus one and the number of the action.
         TC_END_ACTION = Native.Constants.WM_USER + 0x10,

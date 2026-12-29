@@ -43,7 +43,7 @@ The request names the active mode, so `powercfg /requests` shows why the compute
 Awake can also run without PowerToys:
 
 ```
-PowerToys.Awake.exe [<duration>] [options]
+PowerToys.Awake.exe [<duration>] [command] [options]
 
 Arguments:
   <duration>  How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds.
@@ -56,6 +56,9 @@ Options:
   -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends or the time is up
   -n, --no-console                 Do not open the console window
   -c, --use-pt-config              Use the settings of PowerToys instead of a time or --display-on
+
+Commands:
+  off  Turn off the Awake that is running, so that the computer can sleep again
 ```
 
 Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
@@ -85,6 +88,14 @@ PowerToys.Awake.exe 9h --no-console
 Keep awake while another process is running, for two hours at most:
 ```powershell
 PowerToys.Awake.exe 2h --pid 1234
+```
+
+When Awake is already running, on its own or as part of PowerToys, it takes over the new time instead, or goes on without an end if there is none, and `PowerToys.Awake.exe` prints the new state and returns. The Awake of PowerToys also saves that in its settings. Without `--display-on`, the screen setting stays as it is, and so does what happens when the time is up. That does not work together with `--pid`, `--use-parent-pid` and `--use-pt-config`.
+
+Keep awake for the working hours, and turn it off early:
+```powershell
+PowerToys.Awake.exe 9h
+PowerToys.Awake.exe off
 ```
 
 ## Architecture
@@ -118,6 +129,7 @@ PowerToys.Awake.exe 2h --pid 1234
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
+| `Core/RunningAwake.cs` | Changes the Awake that is already running and reads its state |
 | `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
 | `Core/ConsoleView.cs` | The console window |

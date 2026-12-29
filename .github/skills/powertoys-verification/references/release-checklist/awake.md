@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (18 items)
+## Awake (19 items)
 
 ### Settings and power requests
 
@@ -160,6 +160,15 @@
   - **AWAKE-PID.explicit**: --pid keeps Awake active while an owned target lives and Awake exits/releases requests after that target exits naturally.
   - **AWAKE-PID.parent**: --use-parent-pid keeps Awake active while its owned parent lives and Awake exits/releases requests after the parent exits.
   - **AWAKE-PID.time**: With --time-limit 20 as well, Awake exits/releases requests when the time is up, although its parent still lives.
+
+- [ ] **Changing the running Awake from a terminal** [ID: AWAKE-CLI-CHANGE] [ADMIN: NO]
+  With integrated Awake enabled, run `2h --display-on`, `--until` with a later time, `off` and
+  `--pid` with an owned process from an owned terminal. Repeat the first three with a standalone Awake.
+  - **AWAKE-CLI-CHANGE.integrated**: 2h --display-on and --until each print the new state, return exit code 0, and change Settings, the persisted values, the tray icon and the power requests.
+  - **AWAKE-CLI-CHANGE.standalone**: A standalone Awake takes over the same arguments, and its console window shows the new mode.
+  - **AWAKE-CLI-CHANGE.off**: off turns either Awake off without ending it; when none is running, it prints Off and returns exit code 0.
+  - **AWAKE-CLI-CHANGE.elevated**: From a terminal without administrator rights, the same works for the Awake of a PowerToys that runs as administrator.
+  - **AWAKE-CLI-CHANGE.bound**: --pid is rejected with a message and a non-zero exit code while another Awake is running, and changes nothing.
 
 - [ ] **Configuration-bound CLI** [ID: AWAKE-CLI-CONFIG] [ADMIN: NO]
   With the integrated instance disabled and a preserved existing configuration, launch
