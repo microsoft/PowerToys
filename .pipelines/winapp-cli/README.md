@@ -159,12 +159,12 @@ blocks `Prepare`, even if the package became ready. Store-managed background
 updates are not cancelled. A leftover instance requires image/operator inspection,
 not an automatic broad cleanup.
 
-Installation polling is bounded to 300 seconds, registration to 120 seconds,
+Installation polling is bounded to 540 seconds, registration to 120 seconds,
 and version probes to 15 seconds. Cold first launch and guest self-shutdown
-share an eight-minute budget: package registration can finish before the guest
+share a twelve-minute budget: package registration can finish before the guest
 reaches its logon command, so early readiness must not shorten that budget. The
-controller has a 600-second task deadline with a 630-second scheduler limit;
-the pipeline step has 12 minutes. Child output draining is separately bounded
+controller has an 840-second task deadline with an 870-second scheduler limit;
+the pipeline step has 16 minutes. Child output draining is separately bounded
 (including inherited pipes). These bounds do not increase the test/CLI performance
 envelopes. Scheduler completion and exit code must corroborate the worker report.
 The task is unregistered and its protected per-job staging/DACL grants removed.

@@ -282,13 +282,13 @@ function Get-PtReportVideoCoverage {
     $videos=@($Events|Where-Object {
         $_.Type -eq 'ArtifactAdded' -and $_.Data.File.Kind -eq 'Video' -and
         $_.AttemptId -cin $normal -and $_.StepId -cin $completed -and
-        -not $_.Data.File.ReferenceOnly -and -not $_.Data.File.Synthetic
+        -not [bool](Get-PtReportOptionalProperty $_.Data.File 'ReferenceOnly') -and -not [bool](Get-PtReportOptionalProperty $_.Data.File 'Synthetic')
     }|ForEach-Object {$_.Data.File.Path})
     $blockers=@($Events|Where-Object Type -EQ VideoBlocked)
     foreach($blocker in $blockers){
         if($blocker.Data.FlowId -cnotin @($plan|Where-Object Requirement -CEQ Required|ForEach-Object Id) -or
             $blocker.AttemptId -cnotin $normal -or -not @($blocker.Data.Evidence).Count -or
-            -not @($blocker.Data.Evidence|Where-Object {-not $_.ReferenceOnly -and -not $_.Synthetic}).Count -or
+            -not @($blocker.Data.Evidence|Where-Object {-not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') -and -not [bool](Get-PtReportOptionalProperty $_ 'Synthetic')}).Count -or
             [string]::IsNullOrWhiteSpace($blocker.Data.Reason) -or $blocker.Data.Category -ceq 'BLK-INCOMPLETE'){
             throw 'Invalid video blocker history.'
         }
@@ -302,7 +302,7 @@ function Get-PtReportVideoCoverage {
             $child=$assertions[$reference]
             $qualified=@()
             if($child -and $child.Verdict -in 'PASS','FAIL'){
-                $paths=@($child.Evidence|Where-Object {$_.Kind -eq 'Video' -and $_.Path -cin $videos -and -not $_.ReferenceOnly -and -not $_.Synthetic}|ForEach-Object Path)
+                $paths=@($child.Evidence|Where-Object {$_.Kind -eq 'Video' -and $_.Path -cin $videos -and -not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') -and -not [bool](Get-PtReportOptionalProperty $_ 'Synthetic')}|ForEach-Object Path)
                 $qualified=@($child.MediaRanges|Where-Object {$null -ne $_ -and $_.Path -cin $paths})
             }
             if($qualified.Count){$covered+=@($reference);$ranges+=@($qualified)}else{$missing+=@($reference)}
@@ -345,7 +345,7 @@ function Add-PtVerificationVideoBlocker {
         throw 'Video blocker must identify a required flow in this run''s frozen plan.'
     }
     Assert-PtReportEvidence $Attempt $Evidence
-    if(-not @($Evidence|Where-Object {-not $_.ReferenceOnly -and -not $_.Synthetic}).Count){
+    if(-not @($Evidence|Where-Object {-not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') -and -not [bool](Get-PtReportOptionalProperty $_ 'Synthetic')}).Count){
         throw 'Video blockers require fresh observed evidence, not only historical or synthetic references.'
     }
     Add-PtReportEvent $Attempt.Run 'VideoBlocked' @{FlowId=$FlowId;Category=$Category;Reason=$Reason;Evidence=@($Evidence)} $Attempt
@@ -903,6 +903,31 @@ function Add-PtVerificationArtifactBundle {
     [pscustomobject]@{ Path = $root; Files = $files }
 }
 
+function Get-PtReportOptionalProperty {
+    param($Object, [Parameter(Mandatory)][string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [Collections.IDictionary]) {
+        return $(if ($Object.Contains($Name)) { $Object[$Name] } else { $null })
+    }
+    $prop = $Object.PSObject.Properties[$Name]
+    if ($null -eq $prop) { return $null }
+    return $prop.Value
+}
+
+function Resolve-PtReportDefaultMediaRanges {
+    param($Run, $Metadata, [object[]]$Evidence, [object[]]$MediaRanges, [bool]$Explicit)
+    if ($Explicit -or $MediaRanges.Count -or -not $Metadata.PSObject.Properties['VideoPolicy']) {
+        return $MediaRanges
+    }
+    @(foreach ($file in $Evidence) {
+        if ($null -eq $file -or $file.Kind -cne 'Video') { continue }
+        if ([bool](Get-PtReportOptionalProperty $file 'ReferenceOnly') -or [bool](Get-PtReportOptionalProperty $file 'Synthetic')) { continue }
+        $duration = Get-PtReportVideoDuration (Resolve-PtReportPath $Run $file.Path)
+        $label = if ([string]::IsNullOrWhiteSpace([string]$file.Description)) { 'Full clip' } else { [string]$file.Description }
+        @{ Path = $file.Path; Label = $label; StartSeconds = 0.0; EndSeconds = $duration }
+    })
+}
+
 function Assert-PtReportEvidence {
     param($Attempt, [object[]]$Evidence)
     $registered = @(Read-PtReportEvents $Attempt.Run | Where-Object { $_.Type -eq 'ArtifactAdded' -and $_.AttemptId -ceq $Attempt.Id })
@@ -913,8 +938,9 @@ function Assert-PtReportEvidence {
         }
         $sealed = $match[0].Data.File
         if ($file.Kind -cne $sealed.Kind -or $file.Description -cne $sealed.Description -or $file.OriginalName -cne $sealed.OriginalName -or
-            $file.OriginAttemptId -cne $sealed.OriginAttemptId -or $file.OriginStepId -cne $sealed.OriginStepId -or
-            $file.ReferenceOnly -ne $sealed.ReferenceOnly -or
+            (Get-PtReportOptionalProperty $file 'OriginAttemptId') -cne (Get-PtReportOptionalProperty $sealed 'OriginAttemptId') -or
+            (Get-PtReportOptionalProperty $file 'OriginStepId') -cne (Get-PtReportOptionalProperty $sealed 'OriginStepId') -or
+            [bool](Get-PtReportOptionalProperty $file 'ReferenceOnly') -ne [bool](Get-PtReportOptionalProperty $sealed 'ReferenceOnly') -or
             $file.Length -ne $sealed.Length -or $file.Synthetic -isnot [bool] -or $file.Synthetic -ne $sealed.Synthetic) {
             throw 'Evidence metadata differs from its sealed registration; do not relabel evidence or remove Synthetic.'
         }
@@ -1186,6 +1212,7 @@ function Add-PtVerificationAssertion {
     if (-not $item -or $AssertionId -cnotin @($item.Assertions.Id)) { throw "Unknown inventory assertion: $AssertionId" }
     $events = @(Read-PtReportEvents $Attempt.Run)
     if (Get-PtReportItemCompletion $events $Attempt.ItemId) { throw 'Item is completed; reopen it before reviewing more observations.' }
+    $hasExplicitRanges = $PSBoundParameters.ContainsKey('MediaRanges')
     if ($ObservationSequence) {
         $raw = @($events | Where-Object { $_.Type -eq 'ObservationRecorded' -and $_.Sequence -eq $ObservationSequence -and
             $_.AttemptId -ceq $Attempt.Id -and $_.Data.AssertionId -ceq $AssertionId })
@@ -1194,19 +1221,21 @@ function Add-PtVerificationAssertion {
             throw 'Observation already reviewed; retain history and record a new observation for corrections.'
         }
         if (-not $Evidence.Count) { $Evidence = @($raw[0].Data.Evidence) }
-        if(-not $PSBoundParameters.ContainsKey('MediaRanges') -and $raw[0].Data.PSObject.Properties['MediaRanges']){
+        if(-not $hasExplicitRanges -and $raw[0].Data.PSObject.Properties['MediaRanges']){
             $MediaRanges=@($raw[0].Data.MediaRanges)
+            $hasExplicitRanges = $true
         }
     }
     Assert-PtVerificationVerdictCategory $Verdict $Category
     if ($Verdict -eq 'PASS' -and -not $Evidence.Count) { throw 'PASS requires explicit observed evidence, not a successful command.' }
     Assert-PtReportEvidence $Attempt $Evidence
-    $ranges=@(ConvertTo-PtReportMediaRanges $Attempt.Run $Evidence $MediaRanges)
-    if ($Verdict -eq 'PASS' -and -not @($Evidence | Where-Object { -not $_.ReferenceOnly }).Count) {
+    $effectiveRanges = @(Resolve-PtReportDefaultMediaRanges $Attempt.Run $metadata $Evidence $MediaRanges $hasExplicitRanges)
+    $ranges=@(ConvertTo-PtReportMediaRanges $Attempt.Run $Evidence $effectiveRanges)
+    if ($Verdict -eq 'PASS' -and -not @($Evidence | Where-Object { -not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') }).Count) {
         throw 'Cross-attempt references cannot establish a fresh PASS; observe the Normal path in this attempt.'
     }
     if ($Verdict -eq 'PASS' -and $metadata.Scenario -ne 'InfrastructureAcceptance' -and
-        -not @($Evidence | Where-Object { -not $_.ReferenceOnly -and -not $_.Synthetic }).Count) {
+        -not @($Evidence | Where-Object { -not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') -and -not [bool](Get-PtReportOptionalProperty $_ 'Synthetic') }).Count) {
         throw 'Product assertion PASS requires fresh, non-synthetic evidence of the behavior.'
     }
     Add-PtReportEvent $Attempt.Run 'AssertionObserved' @{
@@ -1237,7 +1266,8 @@ function Add-PtVerificationObservation {
     if (-not $item -or $AssertionId -cnotin @($item.Assertions.Id)) { throw "Unknown inventory assertion: $AssertionId" }
     if (Get-PtReportItemCompletion @(Read-PtReportEvents $Attempt.Run) $Attempt.ItemId) { throw 'Reopen the completed item before collecting observations.' }
     Assert-PtReportEvidence $Attempt $Evidence
-    $ranges=@(ConvertTo-PtReportMediaRanges $Attempt.Run $Evidence $MediaRanges)
+    $effectiveRanges = @(Resolve-PtReportDefaultMediaRanges $Attempt.Run $metadata $Evidence $MediaRanges $PSBoundParameters.ContainsKey('MediaRanges'))
+    $ranges=@(ConvertTo-PtReportMediaRanges $Attempt.Run $Evidence $effectiveRanges)
     Assert-PtReportSummaryText $Actual 'Actual'
     if ($PSBoundParameters.ContainsKey('Detail')) {
         $text = if ($Detail -is [string]) { $Detail } else { ConvertTo-Json -InputObject $Detail -Depth 100 -WarningAction Stop }
@@ -1386,7 +1416,7 @@ function Add-PtVerificationRestoration {
         throw 'Restoration PASS requires explicit Restoration evidence (including a no-mutation baseline comparison).'
     }
     Assert-PtReportEvidence $Attempt $Evidence
-    if ($Verdict -eq 'PASS' -and -not @($Evidence | Where-Object { $_.Kind -eq 'Restoration' -and -not $_.ReferenceOnly }).Count) {
+    if ($Verdict -eq 'PASS' -and -not @($Evidence | Where-Object { $_.Kind -eq 'Restoration' -and -not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') }).Count) {
         throw 'Restoration PASS requires fresh Restoration evidence from the current cleanup, not an earlier receipt.'
     }
     Add-PtReportEvent $Attempt.Run 'RestorationObserved' @{ Verdict = $Verdict; Reason = $Reason; Evidence = $Evidence } $Attempt
@@ -1404,6 +1434,31 @@ function Complete-PtVerificationItem {
     $events = @(Read-PtReportEvents $Run)
     if (Get-PtReportItemCompletion $events $ItemId) { throw 'Item already completed.' }
     Add-PtReportEvent $Run 'ItemCompleted' @{ ItemId = $ItemId; Reason = $Reason; Caveats = $Caveats }
+}
+
+function Resolve-PtRegisteredVideoArtifact {
+    param(
+        [Parameter(Mandatory)]$Run,
+        [Parameter(Mandatory)]$Video
+    )
+    Assert-PtReportReference $Run $Video
+    $events = @(Read-PtReportEvents -Run $Run -Fresh)
+    $added = @($events | Where-Object {
+        $_.Type -eq 'ArtifactAdded' -and $null -ne $_.Data.File -and $_.Data.File.Path -ceq $Video.Path -and
+        -not ($_.Data.File.PSObject.Properties['ReferenceOnly'] -and [bool]$_.Data.File.ReferenceOnly)
+    })
+    if ($added.Count -ne 1) {
+        throw "PresentationVideo must reference an exact registered ArtifactAdded Video entry in this run (found $($added.Count) for '$($Video.Path)')."
+    }
+    $canonical = $added[0].Data.File
+    if ($canonical.Kind -cne 'Video') {
+        throw "PresentationVideo must reference a registered Video artifact (registered Kind is '$($canonical.Kind)' for '$($canonical.Path)')."
+    }
+    if ($canonical.Sha256 -cne $Video.Sha256 -or $canonical.Length -ne $Video.Length) {
+        throw "PresentationVideo identity disagrees with registered ArtifactAdded Video metadata for '$($canonical.Path)'."
+    }
+    [void](Get-PtReportVideoDuration (Resolve-PtReportPath $Run $canonical.Path))
+    return $canonical
 }
 
 function Set-PtVerificationPrContext {
@@ -1429,7 +1484,9 @@ function Set-PtVerificationPrContext {
         [ValidateSet('','BeforeAfter','AfterOnly','NotApplicable')][string]$ComparisonMode = '',
         [string]$BaselineSummary = '',
         [string]$NonUiChecks = '',
-        $DraftComment = $null
+        $DraftComment = $null,
+        $PresentationVideo = $null,
+        [object[]]$PresentationMediaRanges = @()
     )
     Assert-PtReportOpen $Run
     $metadata = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $Run.Workspace 'run.json')))
@@ -1440,12 +1497,74 @@ function Set-PtVerificationPrContext {
     if ($null -ne $DraftComment) {
         Assert-PtReportReference $Run $DraftComment
     }
+    $canonicalPresentationVideo = $null
+    $normalizedPresentationRanges = @()
+    if ($null -ne $PresentationVideo) {
+        $canonicalPresentationVideo = Resolve-PtRegisteredVideoArtifact -Run $Run -Video $PresentationVideo
+        if ($PresentationMediaRanges.Count) {
+            $prepared = @(foreach ($r in $PresentationMediaRanges) {
+                if ($null -eq $r) { throw 'Presentation media range cannot be null.' }
+                $p = if ($r -is [Collections.IDictionary] -and $r.Contains('Path') -and $r['Path']) { [string]$r['Path'] }
+                    elseif ($r.PSObject.Properties['Path'] -and $r.Path) { [string]$r.Path }
+                    else { [string]$canonicalPresentationVideo.Path }
+                if ($p -cne $canonicalPresentationVideo.Path) {
+                    throw "Presentation media range Path '$p' must match PresentationVideo '$($canonicalPresentationVideo.Path)'."
+                }
+                [ordered]@{ Path = $p; Label = [string]$r.Label; StartSeconds = $r.StartSeconds; EndSeconds = $r.EndSeconds }
+            })
+            $normalizedPresentationRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($canonicalPresentationVideo) -MediaRanges $prepared)
+        }
+    } elseif ($PresentationMediaRanges.Count) {
+        throw 'PresentationMediaRanges requires PresentationVideo.'
+    }
     Add-PtReportEvent $Run 'PrContextRecorded' ([ordered]@{
         Number = $Number; Title = $Title; Url = $Url; Author = $Author; State = $State
         HeadSha = $HeadSha; BaseSha = $BaseSha; MergeCommit = $MergeCommit
         Modules = @($Modules | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         BuildProvenance = $BuildProvenance; ComparisonMode = $ComparisonMode; BaselineSummary = $BaselineSummary
         NonUiChecks = $NonUiChecks; DraftComment = $DraftComment
+        PresentationVideo = $canonicalPresentationVideo; PresentationMediaRanges = $normalizedPresentationRanges
+    })
+}
+
+function Set-PtVerificationPresentationVideo {
+    <#
+    .SYNOPSIS
+    Register the single featured, top-banner captioned presentation video for a Scenario B PR run.
+    .NOTES
+    Appends a hash-chained PresentationVideoRecorded event. Both single-PR report.html (major visual evidence)
+    and Export-PtBatchReport index.html (at most one primary video link per PR) resolve to this exact video,
+    while separate raw BEFORE/AFTER captures remain preserved in the same Visual evidence section as side materials.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Run,
+        [Parameter(Mandatory)]$Video,
+        [string]$Title = '',
+        [object[]]$MediaRanges = @()
+    )
+    Assert-PtReportOpen $Run
+    $metadata = ConvertFrom-PtReportJson ([IO.File]::ReadAllText((Join-Path $Run.Workspace 'run.json')))
+    if ($metadata.Scenario -cne 'B') { throw 'Set-PtVerificationPresentationVideo applies only to Scenario B runs.' }
+    $canonicalVideo = Resolve-PtRegisteredVideoArtifact -Run $Run -Video $Video
+    $normalizedRanges = @()
+    if ($MediaRanges.Count) {
+        $prepared = @(foreach ($r in $MediaRanges) {
+            if ($null -eq $r) { throw 'Presentation media range cannot be null.' }
+            $p = if ($r -is [Collections.IDictionary] -and $r.Contains('Path') -and $r['Path']) { [string]$r['Path'] }
+                elseif ($r.PSObject.Properties['Path'] -and $r.Path) { [string]$r.Path }
+                else { [string]$canonicalVideo.Path }
+            if ($p -cne $canonicalVideo.Path) {
+                throw "Presentation media range Path '$p' must match PresentationVideo '$($canonicalVideo.Path)'."
+            }
+            [ordered]@{ Path = $p; Label = [string]$r.Label; StartSeconds = $r.StartSeconds; EndSeconds = $r.EndSeconds }
+        })
+        $normalizedRanges = @(ConvertTo-PtReportMediaRanges -Run $Run -Evidence @($canonicalVideo) -MediaRanges $prepared)
+    }
+    Add-PtReportEvent $Run 'PresentationVideoRecorded' ([ordered]@{
+        Video = $canonicalVideo
+        Title = $Title
+        MediaRanges = $normalizedRanges
     })
 }
 
@@ -1466,7 +1585,13 @@ function ConvertTo-PtReportState {
             'ArtifactAdded' { $references.Add($event.Data.File) }
             'StepStarted' { foreach ($file in $event.Data.Sources) { $references.Add($file) } }
             'StepEnded' { foreach ($file in $event.Data.Files) { $references.Add($file) } }
-            'PrContextRecorded' { if ($null -ne $event.Data.DraftComment) { $references.Add($event.Data.DraftComment) } }
+            'PrContextRecorded' {
+                if ($null -ne $event.Data.DraftComment) { $references.Add($event.Data.DraftComment) }
+                if ($event.Data.PSObject.Properties['PresentationVideo'] -and $null -ne $event.Data.PresentationVideo) { $references.Add($event.Data.PresentationVideo) }
+            }
+            'PresentationVideoRecorded' {
+                if ($null -ne $event.Data.Video) { $references.Add($event.Data.Video) }
+            }
             { $_ -in 'AssertionObserved','RestorationObserved','ObservationRecorded','AssertionInvalidated','VideoBlocked' } { foreach ($file in $event.Data.Evidence) { $references.Add($file) } }
         }
     }
@@ -1553,7 +1678,8 @@ function ConvertTo-PtReportState {
             if ($latestIds.Count) { [void]$effectiveAttempts.Add($latestIds[0]) }
             $observations = @($events | Where-Object { $_.Type -eq 'AssertionObserved' -and $_.ItemId -ceq $item.Id })
             $corrections = @($events | Where-Object { $_.Type -eq 'AssertionInvalidated' -and $_.ItemId -ceq $item.Id })
-            $validObservations = @($observations | Where-Object { $_.Sequence -notin @($corrections.Data.Sequence) })
+            $invalidatedSeqs = @($corrections | ForEach-Object { $_.Data.Sequence })
+            $validObservations = @($observations | Where-Object { $_.Sequence -notin $invalidatedSeqs })
             $allNormal = @($validObservations | Where-Object AttemptId -CIn $normalIds)
             $completion = @(Get-PtReportItemCompletion $events $item.Id)
             $rawObservations = @($events | Where-Object { $_.Type -eq 'ObservationRecorded' -and $_.ItemId -ceq $item.Id })
@@ -1562,12 +1688,13 @@ function ConvertTo-PtReportState {
             })
             $assertionAttempts = @{}
             $currentRawObservations = @(foreach ($child in $item.Assertions) {
-                $touched = @($assertionEvents | Where-Object { $_.Data.AssertionId -ceq $child.Id })
-                $assertionAttempts[$child.Id] = $normalIds | Where-Object { $_ -cin $touched.AttemptId } | Select-Object -Last 1
+                $touchedIds = @($assertionEvents | Where-Object { $_.Data.AssertionId -ceq $child.Id } | ForEach-Object AttemptId)
+                $assertionAttempts[$child.Id] = $normalIds | Where-Object { $_ -cin $touchedIds } | Select-Object -Last 1
                 $rawObservations | Where-Object { $_.AttemptId -ceq $assertionAttempts[$child.Id] -and $_.Data.AssertionId -ceq $child.Id }
             })
+            $reviewedSeqs = @($observations | ForEach-Object { $_.Data.ObservationSequence })
             $pendingReviews = @($currentRawObservations | Where-Object {
-                $_.Sequence -notin @($observations.Data.ObservationSequence)
+                $_.Sequence -notin $reviewedSeqs
             })
             $effectiveNormal = [Collections.Generic.List[object]]::new()
             $assertions = @(
@@ -1619,7 +1746,7 @@ function ConvertTo-PtReportState {
                 } | ForEach-Object { $_.Data.File.Path })
                 $visual = @($effectiveNormal | Where-Object { $_.Data.Verdict -eq 'PASS' } | ForEach-Object { $_.Data.Evidence } |
                     Where-Object { $_.Kind -in 'Screenshot','Video' -and $_.Path -cin $capturedVisuals -and
-                        -not $_.ReferenceOnly -and (-not $_.Synthetic -or $metadata.Scenario -eq 'InfrastructureAcceptance') })
+                        -not [bool](Get-PtReportOptionalProperty $_ 'ReferenceOnly') -and (-not $_.Synthetic -or $metadata.Scenario -eq 'InfrastructureAcceptance') })
                 if (-not $visual.Count) { $issues.Add('Missing Normal-path screenshot or video evidence for user-visible behavior.') }
             }
             $allSkipped = $assertions.Count -gt 0 -and (@($assertions | Where-Object Verdict -eq 'SKIPPED').Count -eq $assertions.Count)
@@ -1678,6 +1805,16 @@ function ConvertTo-PtReportState {
     if (-not $finished.Count) { $problems.Add('Run has not been explicitly finalized; retrospective is NOT-OBSERVED.') }
     $prContextEvents = @($events | Where-Object Type -eq 'PrContextRecorded')
     $prContext = if ($prContextEvents.Count) { $prContextEvents[-1].Data } else { $null }
+    $presEvents = @($events | Where-Object Type -eq 'PresentationVideoRecorded')
+    $presentationVideo = if ($presEvents.Count) {
+        $presEvents[-1].Data
+    } elseif ($prContext -and $prContext.PSObject.Properties['PresentationVideo'] -and $null -ne $prContext.PresentationVideo) {
+        [pscustomobject]@{
+            Video = $prContext.PresentationVideo
+            Title = ''
+            MediaRanges = if ($prContext.PSObject.Properties['PresentationMediaRanges']) { @($prContext.PresentationMediaRanges) } else { @() }
+        }
+    } else { $null }
     [pscustomobject]@{
         SchemaVersion = 1; RunId = $Run.Id; Metadata = $metadata; Items = $items; Attempts = $attempts; Steps = $steps
         Restoration = $restoration; Events = $events; References = $references.ToArray()
@@ -1685,6 +1822,7 @@ function ConvertTo-PtReportState {
         RejectedArtifacts = $rejections
         VideoCoverage = $videoCoverage
         PrContext = $prContext
+        PresentationVideo = $presentationVideo
         HistoricalRestorationFailures = @($restoration | Where-Object { -not $effectiveAttempts.Contains($_.AttemptId) -and $_.Data.Verdict -ne 'PASS' })
         Signoff = $(if ($ForReview) { 'NOT-VALIDATED' } elseif ($problems.Count) { 'WITHHELD' } else { 'APPROVED' }); SignoffReasons = $problems.ToArray()
         Completion = $(if ($finished.Count) { $finished[-1].Data } else { $null })
@@ -1706,7 +1844,7 @@ function Get-PtReportStatistics {
     param([Parameter(Mandatory)]$Run,[Parameter(Mandatory)][object[]]$Events)
     $entry=@($Events|Where-Object {
         $_.Type -eq 'ArtifactAdded' -and $_.Data.File.Kind -eq 'Evidence' -and
-        -not $_.Data.File.ReferenceOnly -and
+        -not [bool](Get-PtReportOptionalProperty $_.Data.File 'ReferenceOnly') -and
         $_.Data.File.Path -match '(^|[\\/])(?:[a-f0-9]{32}-)?statistics\.json$'
     }|Select-Object -Last 1)
     if(-not $entry.Count){return $null}
@@ -1763,7 +1901,7 @@ function Get-PtVerificationReview {
         }
     }
     $cache.Sequence=$Run.EventCache.Count
-    $selected = if ($ItemId.Count) { @($cache.Metadata.Items | Where-Object Id -CIn $ItemId) } else { @($cache.Metadata.Items) }
+    $selected = if (@($ItemId).Count) { @($cache.Metadata.Items | Where-Object Id -CIn $ItemId) } else { @($cache.Metadata.Items) }
     $recomputed=0
     # A PR-wide flow can span selected and unselected items; cache only dirty projections.
     $projected=if($cache.Metadata.PSObject.Properties['VideoPolicy']){@($cache.Metadata.Items)}else{$selected}
@@ -2247,6 +2385,7 @@ function Export-PtBatchReport {
 
             $videoStatus = 'None'
             $primaryVideo = ''
+            $isPresentationVideo = $false
             if ($state.VideoCoverage) {
                 $flows = @($state.VideoCoverage.Flows)
                 $statuses = @($flows | ForEach-Object Status)
@@ -2255,7 +2394,14 @@ function Export-PtBatchReport {
                     elseif ($statuses -contains 'Produced') { 'Produced' }
                     elseif ($statuses.Count -and @($statuses | Where-Object { $_ -ne 'Exempt' }).Count -eq 0) { 'Exempt' }
                     else { 'None' }
-                $firstRange = @($flows | ForEach-Object MediaRanges | Where-Object { $null -ne $_ -and $_.Path }) | Select-Object -First 1
+            }
+            $presObj = if ($state.PSObject.Properties['PresentationVideo']) { $state.PresentationVideo } else { $null }
+            if ($null -ne $presObj -and $presObj.Video -and $presObj.Video.Path) {
+                $primaryVideo = "$($sub.Replace('\','/'))/$(([string]$presObj.Video.Path).Replace('\','/'))"
+                $isPresentationVideo = $true
+            }
+            if (-not $primaryVideo -and $state.VideoCoverage) {
+                $firstRange = @($state.VideoCoverage.Flows | ForEach-Object MediaRanges | Where-Object { $null -ne $_ -and $_.Path }) | Select-Object -First 1
                 if ($firstRange) { $primaryVideo = "$($sub.Replace('\','/'))/$($firstRange.Path.Replace('\','/'))" }
             }
             if (-not $primaryVideo) {
@@ -2298,6 +2444,7 @@ function Export-PtBatchReport {
                 VideoStatus = $videoStatus
                 ComparisonMode = if ($prCtx -and $prCtx.PSObject.Properties['ComparisonMode'] -and $prCtx.ComparisonMode) { [string]$prCtx.ComparisonMode } else { '' }
                 PrimaryVideoPath = $primaryVideo
+                IsPresentationVideo = $isPresentationVideo
                 Restoration = $restStatus
                 ReportPath = $reportRel
                 DraftCommentPath = $draftRel

@@ -41,13 +41,15 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 
 | File | Purpose |
 |---|---|
-| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, guarded install/uninstall/restore and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
+| `scripts/pt-baseline-installation.ps1` | Scenario B official baseline selection, validated local release-candidate installer resolution, guarded install/uninstall/upgrade/restore (single-baseline and two-phase baseline→target release comparison) and nonblocking target continuation; requires private state adapters and explicit installation authority. See [baseline lifecycle](references/guides/baseline-installation.md). |
 | `scripts/pt-file-io.ps1` | Shared live-file reads (`Read-PtSharedFileBytes`/`Text`), atomic text writes (`Write-PtAtomicText`), and settings/log readers (`Get-PtSettings`, `Get-PtModuleSettings`, `Get-PtRunnerLogTail`). |
 | `scripts/pt-awake.ps1` | Read-only system-wide execution-state observation with optional Awake process-generation guards; no process-specific attribution, power mutation or physical sleep claim. |
 | `scripts/pt-always-on-top.ps1` | Read-only identity-checked pin/topmost/layered-alpha, physical frame, virtual-desktop and Game Mode observations. Does not drive the module or prove rendered border/audio behavior. |
 | `scripts/pt-text-extractor-state.ps1` | Private durable OCR originals, declared preference writes, exact file rollback and recreated-Settings cache writeback; see [Text Extractor state boundaries](references/modules/text-extractor.md#helper-boundaries). |
-| `scripts/pt-environment-variables.ps1` | [Private DPAPI journal](references/modules/environment-variables.md#private-baselines), exact file/HKCU raw-kind restoration, and [scoped UI adapters](references/modules/environment-variables.md#reusable-ui-adapters) for owned rows/menus, guarded drafts and private Applied value reads. |
+| `scripts/pt-environment-variables.ps1` | [Private recovery journal](references/modules/environment-variables.md#private-baselines), exact file/HKCU raw-kind restoration, and [scoped UI adapters](references/modules/environment-variables.md#reusable-ui-adapters) for owned rows/menus, guarded drafts and private Applied value reads. |
 | `scripts/pt-fancyzones.ps1` | Display model, layout/work-area plans, scoped file/driver actions, Task View transitions, desktop-case flows and [FancyZones cleanup](references/modules/fancyzones.md#helper-boundaries). |
+| `scripts/pt-file-explorer-addons.ps1` | File Explorer Add-ons targeted in-place HKCU `shellex`/`PerceivedType` (and elevated `HKLM` `KindMap`) snapshot/restoration, LocalLow provider log cursors, owned Explorer window/icon-view helpers, `Save-PtOwnedScreenshot` region capture, and preview/thumbnail pixel metrics. |
+| `scripts/pt-mouse-utils.ps1` | DPI-aware Mouse Utilities `SendInput` pointer/button/key gestures, pixel blending, overlay/preview probes, immediate RDP edge-crossing, Mouse Button Lock state, Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines. |
 | `scripts/pt-power-display.ps1` | Read-only WMI monitor-ID/brightness observation (`Get-PtPowerDisplayWmiBrightness`) and owned profile lookup by stable numeric ID (`Get-PtPowerDisplayOwnedProfile`). |
 | `scripts/pt-registry-preview-state.ps1` | Registry Preview private `settings.json`/`app-placement.json` baseline capture and guarded placement-only rollback. |
 | `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Guarded writes and [clipboard cleanup](references/guides/clipboard-guard.md) (`Preserve` via STA keeper by default, `Disposable` or `ClearOnExit` by explicit request), plus multi-format diff/rich fixture helpers (`Get-PtClipboardFormats`, `Compare-PtClipboardFormatDiff`, `Set-PtClipboardRich`). |
@@ -106,7 +108,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
@@ -328,7 +330,7 @@ Quick one-liners for modules without dedicated profiles (will be moved to per-mo
 - **Advanced Paste**: `Invoke-PtSharedEvent -Name 'AdvancedPaste.ShowUI'` + `Set-PtClipboardRich` + `Compare-PtClipboardFormatDiff` (see `scripts/pt-clipboard.ps1` and `references/modules/advanced-paste.md`).
 - **PowerToys Run**: `Invoke-PtSharedEvent -Name 'PowerLauncher.Invoke'` + `winapp ui set-value QueryTextBox`. Window has 2 HWNDs — filter by width ≥ 800.
 - **FancyZones**: `Invoke-PtSharedEvent -Name 'FancyZones.ToggleEditor'` for downstream editor entry. Use the profile's guarded drag flow and actual MoveBegin/MoveEnd plus geometry observations for snapping; do not pre-classify drags as blocked. Settings claims use their actual UI/commit path.
-- **Light Switch**: `Invoke-PtSharedEvent -Name 'LightSwitch.Toggle' | LightSwitch.Light | LightSwitch.Dark`. Verify via `HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`.
+- **Light Switch**: see `references/modules/light-switch.md` for Settings/CLI/Quick Access/physical-chord entry paths and paired theme-registry restoration (`LightSwitch.Toggle` signals a toggle; `LightSwitch.Light`/`LightSwitch.Dark` are outbound PowerDisplay notifications, not theme-change commands).
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.
 - **Hosts File Editor** (admin): `Invoke-PtSharedEvent -Name 'Hosts.Show' | Hosts.ShowAdmin`.
 - **GPO** (authorized admin): preserve the exact policy values/kinds/existence, apply only the case's values, and use the shared `Restart-PtRunner` contract when policy loading requires it. Restore only those values and verify effective state; never delete the whole policy key as generic cleanup.

@@ -24,6 +24,7 @@ Duplicate exposures of the same runtime ID are deduplicated; distinct matching i
 | `Name`, `HelpText` | The explicitly requested UIA property |
 | `IsEnabled`, `HasKeyboardFocus`, `IsOffscreen` | UIA Boolean property with default substitution disabled |
 | `IsSelected` | `SelectionItemPattern.IsSelected` (not inferred from caption/color) |
+| `ToggleState` | `TogglePattern.ToggleState` (`'Off'`, `'On'`, or `'Indeterminate'`; never inferred from caption/color) |
 | `RangeValue` | `RangeValuePattern.Value`, only when supported |
 | `BoundingRectangle` | UIA geometry in physical-DPI context; zero dimensions and empty rectangle remain distinct |
 | `LiveSetting` | Native UIA property `30135` (`ignoreDefaultValue=true`); numeric `0/1/2`, not a speech observation |
