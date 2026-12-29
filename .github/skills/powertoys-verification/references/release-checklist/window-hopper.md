@@ -76,10 +76,12 @@
 
 - [ ] **Mid-cycle direction reversal without premature commit** [ID: WH-DIRECTION-SHIFT] [ADMIN: NO]
   Snapshot both shortcuts; if customized, collision-check and temporarily set the default ``Alt + ` ``
-  (Next window) and ``Alt + Shift + ` `` (Previous window) bindings through Settings (restoring originals
-  in cleanup). Start a forward cycle with ``Alt + ` ``, step forward again, then hold `Shift` and press
-  `` ` `` to reverse direction. Release only `Shift` while keeping `Alt` held and verify the overlay stays
-  visible without committing. Press `` ` `` once more and release `Alt` to verify final target activation.
+  (Next window) and ``Alt + Shift + ` `` (Previous window) bindings through Settings, and restore and
+  verify the original bindings inside this case's `finally` block (clearing completed receipts before any
+  later Runner restart). Start a forward cycle with ``Alt + ` ``, step forward again, then hold `Shift`
+  and press `` ` `` to reverse direction. Release only `Shift` while keeping `Alt` held and verify the
+  overlay stays visible without committing. Press `` ` `` once more and release `Alt` to verify final
+  target activation.
   - **WH-DIRECTION-SHIFT.shift-release-stays-open**: Releasing Shift while Alt stays held keeps the overlay visible and preserves the anchor foreground without prematurely committing.
   - **WH-DIRECTION-SHIFT.commit-after-reverse**: Stepping forward again and releasing Alt hides the overlay and activates the expected final window.
 
@@ -136,11 +138,12 @@
 
 - [ ] **Group Policy enabled/disabled enforcement** [ID: WH-GPO-POLICY] [ADMIN: YES]
   *(Requires authorized elevated policy access; declare `AllowRunnerRestart=$true` on the Settings
-  resource before capture)* Configure `ConfigureEnabledUtilityAltWindowCycle` under
-  `HKLM\Software\Policies\PowerToys` to Disabled (`0`) and Enabled (`1`) in turn, reloading Runner policy
-  via the shared `Restart-PtRunner` contract after each registry write (and again after restoring the
-  exact original registry value/absence) and re-acquiring fresh post-restart Settings/Runner identities.
-  Verify Settings displays the GPO warning and locks the Window Hopper toggle accordingly, and confirm
-  Runner honors each policy state.
+  resource before capture and record original existence, kind, and data of
+  `HKLM\Software\Policies\PowerToys\ConfigureEnabledUtilityAltWindowCycle`)* Configure
+  `ConfigureEnabledUtilityAltWindowCycle` to Disabled (`0`) and Enabled (`1`) in turn, reloading Runner
+  policy via the shared `Restart-PtRunner` contract after each registry write and re-acquiring fresh
+  post-restart Settings/Runner identities. Unconditionally restore the exact original registry
+  existence/kind/value and reload Runner before lifecycle cleanup even on failure. Verify Settings displays
+  the GPO warning and locks the Window Hopper toggle accordingly, and confirm Runner honors each policy state.
   - **WH-GPO-POLICY.enforced-disabled**: Policy value `0` (after policy reload via `Restart-PtRunner`) locks Window Hopper disabled in Settings with the GPO warning and prevents module runtime activation.
   - **WH-GPO-POLICY.enforced-enabled**: Policy value `1` (after policy reload via `Restart-PtRunner`) locks Window Hopper enabled in Settings with the GPO warning and allows module runtime activation; original registry state is restored and reloaded afterward.

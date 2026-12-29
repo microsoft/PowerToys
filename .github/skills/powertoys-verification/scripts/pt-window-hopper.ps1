@@ -257,65 +257,99 @@ function Open-PtWindowHopperOobeWindow {
     <#
     .SYNOPSIS
     Open or detect the secondary Welcome to PowerToys (OOBE) window from Settings using its
-    locale-independent AutomationId (AltWindowCycleOobeNavItem). Preserves pre-existing OOBE
-    windows as Borrowed (never closing them) and registers a newly created OOBE window with
-    CloseScope='Window' so Close-PtTrackedWindow closes only that window.
+    locale-independent AutomationId (AltWindowCycleOobeNavItem). Persists pending activation
+    and candidate window identities on failure, preserves pre-existing OOBE windows as Borrowed,
+    and registers a newly created OOBE window with CloseScope='Window'.
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)]$SettingsIdentity,
+        [Parameter(Mandatory)][Alias('SettingsIdentity')]$SettingsTarget,
         [ValidateRange(1,60)][int]$TimeoutSeconds = 10
     )
     . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
-    Assert-PtWindowIdentity -Identity $SettingsIdentity
+    Assert-PtWindowIdentity -Identity $SettingsTarget
     $session = Get-PtActiveResourceSession
     if (-not $session) { throw 'Opening OOBE requires an active resource session.' }
     Assert-PtResourceSession $session
 
-    $settingsHwnd = [long]$SettingsIdentity.hwnd
-    $preWindows = @(Get-PtNativeWindow -ProcessId $SettingsIdentity.processId | Where-Object { $_.ClassName -eq 'WinUIDesktopWin32WindowClass' })
+    $settingsHwnd = [long]$SettingsTarget.hwnd
+    $preWindows = @(Get-PtNativeWindow -ProcessId $SettingsTarget.processId | Where-Object { $_.ClassName -eq 'WinUIDesktopWin32WindowClass' })
     $existingOobe = @($preWindows | Where-Object {
         [long]$_.Hwnd -ne $settingsHwnd -and (Test-PtWindowHopperOobeSurface -Hwnd ([long]$_.Hwnd))
     })
     if ($existingOobe.Count -gt 1) {
-        throw "Ambiguous pre-existing OOBE windows ($($existingOobe.Count)) under PowerToys.Settings PID $($SettingsIdentity.processId)."
+        throw "Ambiguous pre-existing OOBE windows ($($existingOobe.Count)) under PowerToys.Settings PID $($SettingsTarget.processId)."
     }
     if ($existingOobe.Count -eq 1) {
         $borrowedId = Get-PtWindowIdentity -Hwnd $existingOobe[0].Hwnd
         return [pscustomobject]@{
-            Ownership = 'Borrowed'
-            Identity  = $borrowedId
-            Note      = 'A Welcome (OOBE) window was already open; treat as borrowed and do not close.'
+            Ownership   = 'Borrowed'
+            Identity    = $borrowedId
+            ReceiptPath = ''
+            Note        = 'A Welcome (OOBE) window was already open; treat as borrowed and do not close.'
         }
     }
 
     $preHwnds = @($preWindows | ForEach-Object { [long]$_.Hwnd })
-    Assert-PtWindowIdentity -Identity $SettingsIdentity
+    $receiptDir = Split-Path -Path $session.Path -Parent
+    $receiptPath = Join-Path $receiptDir ("oobe-activation-{0}.json" -f ([Guid]::NewGuid().ToString('N')))
+    $receipt = [ordered]@{
+        Schema             = 'PtWhOobeActivation.v1'
+        SettingsTarget     = $SettingsTarget
+        PreWindowHwnds     = @($preHwnds)
+        State              = 'Pending'
+        ObservedCandidates = @()
+        ResolvedIdentity   = $null
+        Error              = ''
+    }
+
+    Assert-PtWindowIdentity -Identity $SettingsTarget
     if (-not (Force-PtForeground -Hwnd $settingsHwnd)) {
         throw "Could not bring Settings HWND $settingsHwnd to foreground before clicking OOBENavItem."
     }
     Start-Sleep -Milliseconds 120
-    Assert-PtWindowIdentity -Identity $SettingsIdentity
+    Assert-PtWindowIdentity -Identity $SettingsTarget
     Assert-PtForegroundOrAbort -Hwnd $settingsHwnd
-    [void](Invoke-PtWinApp -Arguments @('click', 'OOBENavItem', '-w', "$settingsHwnd"))
 
-    $script:newOobeHwnd = 0L
-    [void](Wait-PtCondition -Description 'Unique newly created Welcome (OOBE) HWND with AltWindowCycleOobeNavItem' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds 150 -Probe {
-        $candidates = @(Get-PtNativeWindow -ProcessId $SettingsIdentity.processId -Visible | Where-Object {
-            $_.ClassName -eq 'WinUIDesktopWin32WindowClass' -and ([long]$_.Hwnd -notin $preHwnds)
+    Write-PtAtomicText -Path $receiptPath -Content (ConvertTo-Json -InputObject $receipt -Depth 12) -Create
+    try {
+        [void](Invoke-PtWinApp -Arguments @('click', 'OOBENavItem', '-w', "$settingsHwnd"))
+        $script:newOobeHwnd = 0L
+        [void](Wait-PtCondition -Description 'Unique newly created Welcome (OOBE) HWND with AltWindowCycleOobeNavItem' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds 150 -Probe {
+            $candidates = @(Get-PtNativeWindow -ProcessId $SettingsTarget.processId -Visible | Where-Object {
+                $_.ClassName -eq 'WinUIDesktopWin32WindowClass' -and ([long]$_.Hwnd -notin $preHwnds)
+            })
+            $matched = @($candidates | Where-Object { Test-PtWindowHopperOobeSurface -Hwnd ([long]$_.Hwnd) })
+            if ($matched.Count -gt 1) { throw "Ambiguous newly created OOBE windows ($($matched.Count))." }
+            if ($matched.Count -eq 1) { $script:newOobeHwnd = [long]$matched[0].Hwnd; return $true }
+            $false
         })
-        $matched = @($candidates | Where-Object { Test-PtWindowHopperOobeSurface -Hwnd ([long]$_.Hwnd) })
-        if ($matched.Count -gt 1) { throw "Ambiguous newly created OOBE windows ($($matched.Count))." }
-        if ($matched.Count -eq 1) { $script:newOobeHwnd = [long]$matched[0].Hwnd; return $true }
-        $false
-    })
-    $oobeId = Get-PtWindowIdentity -Hwnd $script:newOobeHwnd
-    Register-PtOwnedWindowRecord $session $oobeId 'Case' "oobe-click:$settingsHwnd" 'Window' | Out-Null
-    [pscustomobject]@{
-        Ownership = 'Owned'
-        Identity  = $oobeId
-        Note      = 'Newly created Welcome window registered with window-scoped ownership; close via Close-PtTrackedWindow.'
+        $oobeId = Get-PtWindowIdentity -Hwnd $script:newOobeHwnd
+        Register-PtOwnedWindowRecord $session $oobeId 'Case' "oobe-click:$settingsHwnd" 'Window' | Out-Null
+        $receipt.State = 'Resolved'
+        $receipt.ResolvedIdentity = $oobeId
+        Write-PtAtomicText -Path $receiptPath -Content (ConvertTo-Json -InputObject $receipt -Depth 12)
+        [pscustomobject]@{
+            Ownership   = 'Owned'
+            Identity    = $oobeId
+            ReceiptPath = $receiptPath
+            Note        = 'Newly created Welcome window registered with window-scoped ownership; close via Close-PtTrackedWindow.'
+        }
+    } catch {
+        $err = $_
+        $candidates = @()
+        try {
+            $candidates = @(Get-PtNativeWindow -ProcessId $SettingsTarget.processId | Where-Object {
+                $_.ClassName -eq 'WinUIDesktopWin32WindowClass' -and ([long]$_.Hwnd -notin $preHwnds)
+            } | ForEach-Object { Get-PtWindowIdentity -Hwnd $_.Hwnd })
+        } catch {}
+        $receipt.State = 'Failed'
+        $receipt.ObservedCandidates = @($candidates)
+        $receipt.Error = $err.Exception.Message
+        Write-PtAtomicText -Path $receiptPath -Content (ConvertTo-Json -InputObject $receipt -Depth 12)
+        $err.Exception.Data['OobeActivationReceipt'] = $receiptPath
+        throw
     }
 }
 
@@ -446,29 +480,15 @@ function Get-PtWindowHopperOverlayLayout {
     }
 }
 
-function Assert-PtWindowHopperCaptureScene {
+function Get-PtWindowHopperOwnedPreviewSources {
     param(
-        [Parameter(Mandatory)][long]$OverlayHwnd,
-        [Parameter(Mandatory)]$AnchorIdentity,
-        [Parameter(Mandatory)]$OpaqueBackgroundIdentity
+        [Parameter(Mandatory)]$Session,
+        [Parameter(Mandatory)]$AnchorIdentity
     )
-    . Initialize-PtWindowHopperDependencies
-    Initialize-PtWindowHopperNative
-    $session = Get-PtActiveResourceSession
-    if (-not $session) { throw 'Validated overlay capture requires an active resource session.' }
-    Assert-PtResourceSession $session
-
-    foreach ($ownedId in @($AnchorIdentity, $OpaqueBackgroundIdentity)) {
-        Assert-PtWindowIdentity -Identity $ownedId
-        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $ownedId.hwnd })
-        if ($rec.Count -ne 1 -or (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $ownedId -Compress)) {
-            throw "Capture identity HWND $($ownedId.hwnd) must match an active owned window record in the current resource session."
-        }
-    }
-
-    $fg = [PtDesktop]::GetForegroundWindow().ToInt64()
-    if ($fg -ne [long]$AnchorIdentity.hwnd) {
-        throw "Overlay capture requires owned AnchorIdentity HWND $($AnchorIdentity.hwnd) to hold foreground (actual=$fg)."
+    Assert-PtWindowIdentity -Identity $AnchorIdentity
+    $anchorRec = @($Session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $AnchorIdentity.hwnd })
+    if ($anchorRec.Count -ne 1 -or (ConvertTo-Json $anchorRec[0].Identity -Compress) -cne (ConvertTo-Json $AnchorIdentity -Compress)) {
+        throw "AnchorIdentity HWND $($AnchorIdentity.hwnd) must match an active owned window record in the current resource session."
     }
     $anchorProc = Get-PtResourceProcessIdentity -ProcessId ([int]$AnchorIdentity.processId)
     if (-not $anchorProc -or [string]::IsNullOrWhiteSpace($anchorProc.path)) {
@@ -478,25 +498,124 @@ function Assert-PtWindowHopperCaptureScene {
     $previewSources = [Collections.Generic.List[object]]::new()
     foreach ($win in @(Get-PtNativeWindow -Visible)) {
         if ($sameImagePids -contains [int]$win.ProcessId -and -not (Test-PtWindowCloaked $win.Hwnd)) {
-            $ownedSrc = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $win.Hwnd })
+            $ownedSrc = @($Session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $win.Hwnd })
             if ($ownedSrc.Count -ne 1) {
-                throw "Capture rejected unowned same-image preview source HWND $($win.Hwnd) (PID $($win.ProcessId), image '$($anchorProc.path)')."
+                throw "Rejected unowned same-image preview source HWND $($win.Hwnd) (PID $($win.ProcessId), image '$($anchorProc.path)')."
             }
             Assert-PtWindowIdentity -Identity $ownedSrc[0].Identity
             $previewSources.Add([pscustomobject]@{ Hwnd = [long]$win.Hwnd; ProcessId = [int]$win.ProcessId })
         }
     }
-    if ($previewSources.Count -lt 2) {
-        throw "Overlay capture expected at least 2 owned same-image preview sources for '$($anchorProc.path)' (found $($previewSources.Count))."
+    [pscustomobject]@{
+        ImagePath      = $anchorProc.path
+        PreviewSources = @($previewSources)
+    }
+}
+
+function Invoke-PtWindowHopperOwnedCycle {
+    <#
+    .SYNOPSIS
+    Start a Window Hopper cycle strictly from a verified owned anchor fixture while no overlay
+    is already visible, record its owned preview sources in a cycle receipt, invoke the caller's
+    Action with that receipt while hold modifiers remain down, and release keys in finally.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int]$RunnerPid,
+        [Parameter(Mandatory)]$AnchorIdentity,
+        [Parameter(Mandatory)][uint16[]]$HoldModifiers,
+        [Parameter(Mandatory)][uint16]$MainKey,
+        [Parameter(Mandatory)][scriptblock]$Action,
+        [ValidateRange(0.5,30)][double]$TimeoutSeconds = 5
+    )
+    . Initialize-PtWindowHopperDependencies
+    Initialize-PtWindowHopperNative
+    if (-not (Get-Command Invoke-PtHeldKeys -ErrorAction Ignore)) {
+        . (Join-Path $script:PtWindowHopperRoot 'pt-sendinput-chord.ps1')
+    }
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Starting an owned Window Hopper cycle requires an active resource session.' }
+    Assert-PtResourceSession $session
+
+    $preOverlay = Get-PtWindowHopperOverlayState -RunnerPid $RunnerPid
+    if ($preOverlay.OverlayVisible) {
+        throw 'Cannot start an owned cycle while AltWindowCycleOverlay is already visible from another source.'
+    }
+    $sources = Get-PtWindowHopperOwnedPreviewSources -Session $session -AnchorIdentity $AnchorIdentity
+    if ($sources.PreviewSources.Count -lt 2) {
+        throw "Owned cycle requires at least 2 owned same-image preview sources for '$($sources.ImagePath)' (found $($sources.PreviewSources.Count))."
+    }
+    $anchorHwnd = [long]$AnchorIdentity.hwnd
+    Assert-PtForegroundOrAbort -Hwnd $anchorHwnd
+
+    $receipt = $null
+    Invoke-PtHeldKeys -Keys $HoldModifiers -Hwnd $anchorHwnd -Action {
+        if ([PtChord]::Tap($MainKey) -ne 2) {
+            throw "SendInput tap failed for main key $MainKey."
+        }
+        $shown = Wait-PtWindowHopperOverlay -RunnerPid $RunnerPid -Visible $true -TimeoutSeconds $TimeoutSeconds
+        if (-not $shown.Matched) {
+            throw "AltWindowCycleOverlay did not appear within $TimeoutSeconds seconds for owned anchor HWND $anchorHwnd."
+        }
+        $receipt = [pscustomobject]@{
+            Schema         = 'PtWhOwnedCycle.v1'
+            RunnerPid      = $RunnerPid
+            AnchorIdentity = $AnchorIdentity
+            OverlayHwnd    = [long]$shown.State.OverlayHwnd
+            ImagePath      = $sources.ImagePath
+            PreviewSources = @($sources.PreviewSources)
+        }
+        & $Action $receipt
+    }
+    $receipt
+}
+
+function Assert-PtWindowHopperCaptureScene {
+    param(
+        [Parameter(Mandatory)]$CycleReceipt,
+        [Parameter(Mandatory)]$OpaqueBackgroundIdentity
+    )
+    . Initialize-PtWindowHopperDependencies
+    Initialize-PtWindowHopperNative
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Validated overlay capture requires an active resource session.' }
+    Assert-PtResourceSession $session
+
+    if (-not $CycleReceipt -or $CycleReceipt.Schema -cne 'PtWhOwnedCycle.v1' -or [long]$CycleReceipt.OverlayHwnd -le 0) {
+        throw 'Validated overlay capture requires a PtWhOwnedCycle.v1 receipt started from an owned anchor via Invoke-PtWindowHopperOwnedCycle.'
+    }
+    $overlayHwnd = [long]$CycleReceipt.OverlayHwnd
+    $anchorIdentity = $CycleReceipt.AnchorIdentity
+
+    foreach ($ownedId in @($anchorIdentity, $OpaqueBackgroundIdentity)) {
+        Assert-PtWindowIdentity -Identity $ownedId
+        $rec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $ownedId.hwnd })
+        if ($rec.Count -ne 1 -or (ConvertTo-Json $rec[0].Identity -Compress) -cne (ConvertTo-Json $ownedId -Compress)) {
+            throw "Capture identity HWND $($ownedId.hwnd) must match an active owned window record in the current resource session."
+        }
     }
 
-    $ov = Invoke-PtWindowHopperPerMonitorV2 { Get-PtNativeWindow -Hwnd $OverlayHwnd }
-    if (-not $ov -or -not $ov.Visible -or $ov.ClassName -cne 'AltWindowCycleOverlay') {
-        throw "Overlay HWND $OverlayHwnd is not a visible AltWindowCycleOverlay window."
+    $fg = [PtDesktop]::GetForegroundWindow().ToInt64()
+    if ($fg -ne [long]$anchorIdentity.hwnd) {
+        throw "Overlay capture requires owned AnchorIdentity HWND $($anchorIdentity.hwnd) to hold foreground (actual=$fg)."
+    }
+    $currentSources = Get-PtWindowHopperOwnedPreviewSources -Session $session -AnchorIdentity $anchorIdentity
+    if ($currentSources.ImagePath -ine $CycleReceipt.ImagePath -or $currentSources.PreviewSources.Count -lt 2) {
+        throw 'Owned preview sources no longer match the recorded cycle receipt.'
+    }
+    $recordedHwnds = @($CycleReceipt.PreviewSources | ForEach-Object { [long]$_.Hwnd } | Sort-Object)
+    $currentHwnds = @($currentSources.PreviewSources | ForEach-Object { [long]$_.Hwnd } | Sort-Object)
+    if (($recordedHwnds -join ',') -cne ($currentHwnds -join ',')) {
+        throw "Preview source set changed since cycle start (recorded=[$($recordedHwnds -join ',')], current=[$($currentHwnds -join ',')])."
+    }
+
+    $ov = Invoke-PtWindowHopperPerMonitorV2 { Get-PtNativeWindow -Hwnd $overlayHwnd }
+    if (-not $ov -or -not $ov.Visible -or $ov.ClassName -cne 'AltWindowCycleOverlay' -or [int]$ov.ProcessId -ne [int]$CycleReceipt.RunnerPid) {
+        throw "Overlay HWND $overlayHwnd is not the recorded visible AltWindowCycleOverlay window."
     }
     $r = $ov.Rect
     $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-    if ($w -le 0 -or $h -le 0) { throw "Empty overlay bounds for HWND $OverlayHwnd." }
+    if ($w -le 0 -or $h -le 0) { throw "Empty overlay bounds for HWND $overlayHwnd." }
 
     $bgInfo = Get-PtCaptureBackgroundInfo -Identity $OpaqueBackgroundIdentity
     if (-not $bgInfo.Window.Visible -or $bgInfo.Window.Minimized -or
@@ -518,7 +637,7 @@ function Assert-PtWindowHopperCaptureScene {
         if ($win.Minimized -or $win.Rect.Right -le $r.Left -or $win.Rect.Left -ge $r.Right -or
             $win.Rect.Bottom -le $r.Top -or $win.Rect.Top -ge $r.Bottom) { continue }
         if ([int]$win.ProcessId -eq $runnerPid -and $win.ClassName -cin @('AltWindowCycleOverlay', 'AltWindowCycleThumbHost')) {
-            if ([long]$win.Hwnd -eq $OverlayHwnd) { $seenOverlay = $true }
+            if ([long]$win.Hwnd -eq $overlayHwnd) { $seenOverlay = $true }
             $aboveBackdrop.Add([pscustomobject]@{
                 Hwnd = [long]$win.Hwnd; ClassName = $win.ClassName
                 Left = $win.Rect.Left; Top = $win.Rect.Top; Right = $win.Rect.Right; Bottom = $win.Rect.Bottom
@@ -536,16 +655,16 @@ function Assert-PtWindowHopperCaptureScene {
         })
     }
     if (-not $seenBg) { throw 'Owned opaque backdrop was not encountered in visible Z-order.' }
-    if (-not $seenOverlay) { throw "Overlay HWND $OverlayHwnd was not positioned above the owned opaque backdrop in Z-order." }
+    if (-not $seenOverlay) { throw "Overlay HWND $overlayHwnd was not positioned above the owned opaque backdrop in Z-order." }
 
     [pscustomobject]@{
-        OverlayHwnd    = $OverlayHwnd
+        OverlayHwnd    = $overlayHwnd
         RunnerPid      = $runnerPid
         Foreground     = $fg
         Bounds         = [pscustomobject]@{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom; Width = $w; Height = $h }
         BackdropBounds = [pscustomobject]@{ Left = $client.Left; Top = $client.Top; Right = $client.Right; Bottom = $client.Bottom }
         AboveBackdrop  = @($aboveBackdrop)
-        PreviewSources = @($previewSources)
+        PreviewSources = @($currentSources.PreviewSources)
     }
 }
 
@@ -553,14 +672,13 @@ function Get-PtWindowHopperOverlayPixels {
     <#
     .SYNOPSIS
     Capture the visible AltWindowCycleOverlay using PtDesktop.CopyLayeredScreen under a
-    Per-Monitor-V2 DPI context. Requires owned AnchorIdentity and OpaqueBackgroundIdentity
-    windows and validates owned preview sources plus before/after Z-order and geometry before
-    writing any PNG to disk.
+    Per-Monitor-V2 DPI context. Requires a PtWhOwnedCycle.v1 receipt from
+    Invoke-PtWindowHopperOwnedCycle plus an owned OpaqueBackgroundIdentity, and validates owned
+    preview sources plus before/after Z-order and geometry before writing any PNG to disk.
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][long]$OverlayHwnd,
-        [Parameter(Mandatory)]$AnchorIdentity,
+        [Parameter(Mandatory)]$CycleReceipt,
         [Parameter(Mandatory)]$OpaqueBackgroundIdentity,
         [object[]]$RgbTargets = @(),
         [int]$Tolerance = 10,
@@ -571,7 +689,7 @@ function Get-PtWindowHopperOverlayPixels {
     . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
     Add-Type -AssemblyName System.Drawing
-    $before = Assert-PtWindowHopperCaptureScene -OverlayHwnd $OverlayHwnd -AnchorIdentity $AnchorIdentity -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
+    $before = Assert-PtWindowHopperCaptureScene -CycleReceipt $CycleReceipt -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
     $b = $before.Bounds
     $w = $b.Width; $h = $b.Height
     $accentRgb = Get-PtWindowHopperAccentRgb
@@ -587,7 +705,7 @@ function Get-PtWindowHopperOverlayPixels {
             } finally { $g.Dispose() }
         }
 
-        $after = Assert-PtWindowHopperCaptureScene -OverlayHwnd $OverlayHwnd -AnchorIdentity $AnchorIdentity -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
+        $after = Assert-PtWindowHopperCaptureScene -CycleReceipt $CycleReceipt -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
         if ((ConvertTo-Json $before -Depth 10 -Compress) -cne (ConvertTo-Json $after -Depth 10 -Compress)) {
             throw 'Overlay capture scene changed during capture; unvalidated pixels were discarded.'
         }
