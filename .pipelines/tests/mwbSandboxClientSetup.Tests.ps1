@@ -393,7 +393,7 @@ Describe 'Explicit setup policy and precise owned cleanup' {
         $report.Cleanup.Status | Should Be 'Passed'
         Assert-MockCalled Complete-MwbClientFirstLaunch -Times 1 -Exactly -Scope It
         Assert-MockCalled Complete-MwbClientFirstLaunch -Times 1 -Exactly -Scope It -ParameterFilter {
-            $TimeoutSeconds -gt 400 -and $TimeoutSeconds -le 480
+            $TimeoutSeconds -gt 640 -and $TimeoutSeconds -le 720
         }
         Assert-MockCalled New-MwbClientProcessTracker -Times 1 -Exactly -Scope It
         Assert-MockCalled Get-MwbClientReadiness -Times 1 -Exactly -Scope It -ParameterFilter { $null -ne $ProcessTracker }
@@ -495,6 +495,44 @@ Describe 'Cleanup observes but never terminates an uncorrelated instance' {
         Mock Assert-MwbClientNoInstances {}
         { Complete-MwbClientFirstLaunch $process $directory $id 0 } | Should Throw 'FirstLaunchCleanupUnconfirmed'
         Assert-MockCalled Assert-MwbClientNoInstances -Times 0 -Exactly -Scope It
+    }
+
+    It 'accepts an exited launcher without guest startup only after a sustained empty settle window' {
+        Mock Assert-MwbClientEmptyProvider {}
+        Mock Assert-MwbClientNoInstances {}
+        Mock Start-Sleep { [Threading.Thread]::Sleep(250) }
+        $result = Complete-MwbClientFirstLaunch $process $directory $id 5 -QuietExitSettleSeconds 1
+        $result.Status | Should Be 'Passed'
+        $result.GuestObserved | Should Be $false
+        $result.LauncherStopped | Should Be $true
+        Assert-MockCalled Assert-MwbClientEmptyProvider -Scope It
+        Assert-MockCalled Assert-MwbClientNoInstances -ParameterFilter { $ProbeProvider } -Scope It
+    }
+
+    It 'stops an idle owned launcher after a sustained empty settle window when no other Sandbox process exists' {
+        $idleLauncher = [pscustomobject]@{ Id = 4242; HasExited = $false; Killed = $false }
+        $idleLauncher | Add-Member ScriptMethod Kill { $this.Killed = $true; $this.HasExited = $true }
+        $idleLauncher | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $true }
+        Mock Get-MwbClientDesktopProcesses {
+            if (-not $idleLauncher.HasExited) {
+                [pscustomobject]@{ Name = 'WindowsSandbox.exe'; ProcessId = 4242 }
+            }
+        }
+        Mock Assert-MwbClientEmptyProvider {}
+        Mock Assert-MwbClientNoInstances {}
+        Mock Start-Sleep { [Threading.Thread]::Sleep(250) }
+        $result = Complete-MwbClientFirstLaunch $idleLauncher $directory $id 5 -QuietExitSettleSeconds 1
+        $result.Status | Should Be 'Passed'
+        $result.GuestObserved | Should Be $false
+        $result.LauncherStopped | Should Be $true
+        $idleLauncher.Killed | Should Be $true
+        Assert-MockCalled Assert-MwbClientNoInstances -ParameterFilter { $ProbeProvider } -Scope It
+    }
+
+    It 'resets the quiet settle window and fails if an unknown instance exists' {
+        Mock Assert-MwbClientEmptyProvider { throw 'ExistingSandboxInstance' }
+        { Complete-MwbClientFirstLaunch $process $directory $id 1 -QuietExitSettleSeconds 1 } | Should Throw 'FirstLaunchCleanupUnconfirmed'
+        $process.Killed | Should Be $false
     }
 
     It 'fails without stopping an unknown remaining instance' {
