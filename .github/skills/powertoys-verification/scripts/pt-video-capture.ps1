@@ -72,7 +72,9 @@ function Start-PtWindowRecording {
             if ($null -eq $line) { throw "winapp ui record ended before recording-started: $startupLog" }
             [void]$startupLog.AppendLine($line)
             try { $message = ConvertFrom-PtReportJson $line } catch { continue }
-            if ($message.event -ceq 'recording-started' -and $message.path -ieq $videoPath) { break }
+            $evtProp = if ($null -ne $message) { $message.PSObject.Properties['event'] } else { $null }
+            $pathProp = if ($null -ne $message) { $message.PSObject.Properties['path'] } else { $null }
+            if ($evtProp -and $pathProp -and $evtProp.Value -ceq 'recording-started' -and $pathProp.Value -ieq $videoPath) { break }
         }
         $stderrTask = $proc.StandardError.ReadToEndAsync()
         if ($proc.HasExited) { throw "winapp ui record exited during startup ($($proc.ExitCode)): $startupLog" }

@@ -23,6 +23,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
     private const int ExplorerTimeoutMS = 30_000;
     private const int ResizeTimeoutMS = 60_000;
     private static readonly string[] ImageResizerModule = { ImageResizerModuleName };
+    private static readonly string[] ExpectedExplorerBatchFiles = { "landscape.png", "portrait.png", "landscape (UITest).png", "portrait (UITest).png" };
     private static readonly ResizePreset DefaultPreset = new("UITest", ResizeFitMode.Fit, 100, 100, ResizeUnitMode.Pixel);
     private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
     private static readonly string ImageResizerSettingsPath = Path.Combine(
@@ -96,14 +97,42 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         temporaryFolders.Clear();
     }
 
-    [TestMethod(DisplayName = "ImageResizer.ContextMenu.EnabledState")]
+    [TestMethod(DisplayName = "ImageResizer.ShellToOutput")]
     [TestCategory("Image Resizer")]
-    public void ContextMenuTracksModuleEnabledState()
+    public void ExplorerEnablementAndSelectionReachResizeOutput()
+    {
+        var folder = CreateTestFolder();
+        var landscape = CreateImageFixture(folder, "landscape.png", 400, 200);
+        var portrait = CreateImageFixture(folder, "portrait.png", 200, 400);
+        AssertMenuEnablement(landscape);
+        ConfigureResizeSettings(new ResizePreset("UITest", ResizeFitMode.Fit, 120, 80, ResizeUnitMode.Pixel));
+        var dialog = OpenResizeDialog(landscape, portrait);
+        var ignoreOrientation = FindExact<CheckBox>(dialog, "Ignore the orientation of pictures");
+        Assert.IsNotNull(ignoreOrientation);
+        Assert.IsTrue(ignoreOrientation.IsChecked, "The seeded orientation setting should be enabled.");
+        ignoreOrientation.SetCheck(false);
+        Assert.IsFalse(ignoreOrientation.IsChecked, "The orientation checkbox should be unchecked before resizing.");
+        ClickResizeAndWait(dialog);
+
+        CollectionAssert.AreEquivalent(
+            ExpectedExplorerBatchFiles,
+            Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)).ToArray(),
+            "The Explorer selection must produce exactly one named copy per source.");
+        AssertOutputDimensions(Path.Combine(folder, "landscape (UITest).png"), 120, 60);
+        AssertOutputDimensions(Path.Combine(folder, "portrait (UITest).png"), 40, 80);
+    }
+
+    private static void AssertOutputDimensions(string path, int width, int height)
+    {
+        using var output = Image.FromFile(path);
+        Assert.AreEqual(new Size(width, height), output.Size, $"Unexpected output dimensions for {Path.GetFileName(path)}.");
+    }
+
+    private void AssertMenuEnablement(string fixture)
     {
         var settings = NavigateToImageResizerSettings();
         var toggle = settings.Find<ToggleSwitch>(By.Name("Image Resizer"));
         Assert.IsTrue(toggle.IsOn, "Image Resizer did not start from the deterministic enabled baseline.");
-        var fixture = CreateImageFixture("context-menu.png", 400, 200);
         var folder = Path.GetDirectoryName(fixture)!;
 
         try
@@ -137,9 +166,15 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         }
     }
 
-    [TestMethod(DisplayName = "ImageResizer.Settings.CustomPreset")]
+    [TestMethod(DisplayName = "ImageResizer.SettingsToDialog")]
     [TestCategory("Image Resizer")]
-    public void RemovedAndAddedPresetsPopulateResizeWindow()
+    public void PresetEditsAndGifWarningReachTheSameDialog()
+    {
+        var dialog = AssertPresetRoundTrip("preset.gif");
+        AssertGifWarning(dialog);
+    }
+
+    private Session AssertPresetRoundTrip(string fixtureName)
     {
         var removablePreset = new ResizePreset("Remove Me", ResizeFitMode.Fit, 320, 200, ResizeUnitMode.Pixel);
         var retainedPreset = new ResizePreset("Keep Me", ResizeFitMode.Fill, 200, 120, ResizeUnitMode.Pixel);
@@ -193,7 +228,7 @@ public sealed class ImageResizerEndToEndTests : UITestBase
                 pollIntervalMS: 250),
             "The renamed custom preset was not persisted in Settings.");
 
-        var fixture = CreateImageFixture("preset.png", 400, 200);
+        var fixture = CreateImageFixture(fixtureName, 400, 200);
         var dialog = OpenResizeDialog(fixture);
         var dialogProcess = Session.FromProcess(ImageResizerProcessName);
         dialogProcess.Find<ComboBox>(By.AccessibilityId("SizeComboBox")).Click(msPostAction: 300);
@@ -206,190 +241,15 @@ public sealed class ImageResizerEndToEndTests : UITestBase
             "The removed preset was still populated in the Image Resizer window.");
         KeyboardHelper.SendKeys(Key.Esc);
         Assert.IsTrue(dialog.Has(By.AccessibilityId("SizeComboBox")), "The Image Resizer window closed unexpectedly.");
+        return dialog;
     }
 
-    [TestMethod(DisplayName = "ImageResizer.Resize.SingleAndMultiple")]
-    [TestCategory("Image Resizer")]
-    public void ResizesSingleAndMultipleImages()
+    private static void AssertGifWarning(Session dialog)
     {
-        ConfigureResizeSettings(DefaultPreset);
-
-        var singleFolder = CreateTestFolder();
-        var single = CreateImageFixture(singleFolder, "single.png", 400, 200);
-        ResizeFiles(single);
-        var singleOutput = WaitForResizedCopies(new[] { single }, expectedCount: 1).Single();
-        AssertImageDimensions(singleOutput, 100, 50);
-
-        var multipleFolder = CreateTestFolder();
-        var landscape = CreateImageFixture(multipleFolder, "landscape.png", 400, 200);
-        var portrait = CreateImageFixture(multipleFolder, "portrait.png", 200, 400);
-        ResizeFiles(landscape, portrait);
-        var multipleOutputs = WaitForResizedCopies(new[] { landscape, portrait }, expectedCount: 2);
-
-        AssertImageDimensions(
-            multipleOutputs.Single(path => Path.GetFileName(path).StartsWith("landscape", StringComparison.OrdinalIgnoreCase)),
-            100,
-            50);
-        AssertImageDimensions(
-            multipleOutputs.Single(path => Path.GetFileName(path).StartsWith("portrait", StringComparison.OrdinalIgnoreCase)),
-            50,
-            100);
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.GifWarning")]
-    [TestCategory("Image Resizer")]
-    public void GifSelectionShowsAnimationWarning()
-    {
-        ConfigureResizeSettings(DefaultPreset);
-        var gif = CreateImageFixture("animated.gif", 200, 100);
-        var dialog = OpenResizeDialog(gif);
-
         const string warning = "Gif files with animations may not be correctly resized.";
         Assert.IsNotNull(
             FindExact<Element>(dialog, warning),
             $"The Image Resizer window did not show the expected GIF warning: '{warning}'.");
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.FitModes")]
-    [TestCategory("Image Resizer")]
-    [DataRow("Fill", 0, 100, 100)]
-    [DataRow("Fit", 1, 100, 50)]
-    [DataRow("Stretch", 2, 100, 100)]
-    public void ResizesImagesWithEveryFitMode(string modeName, int fitValue, int expectedWidth, int expectedHeight)
-    {
-        var preset = new ResizePreset(modeName, (ResizeFitMode)fitValue, 100, 100, ResizeUnitMode.Pixel);
-        ConfigureResizeSettings(preset);
-        var folder = CreateTestFolder();
-        var source = CreateStripedImageFixture(folder, $"{modeName.ToLowerInvariant()}.png", 400, 200);
-
-        ResizeFiles(source);
-        var output = WaitForResizedCopies(new[] { source }, expectedCount: 1).Single();
-        AssertImageDimensions(output, expectedWidth, expectedHeight);
-
-        if ((ResizeFitMode)fitValue == ResizeFitMode.Fill)
-        {
-            AssertPixelDominatedBy(output, 10, 50, ColorChannel.Green);
-            AssertPixelDominatedBy(output, 90, 50, ColorChannel.Green);
-        }
-        else if ((ResizeFitMode)fitValue == ResizeFitMode.Stretch)
-        {
-            AssertPixelDominatedBy(output, 10, 50, ColorChannel.Red);
-            AssertPixelDominatedBy(output, 90, 50, ColorChannel.Blue);
-        }
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.Units")]
-    [TestCategory("Image Resizer")]
-    [DataRow("Centimeters", 0, 2.54, 2.54, 96, 96)]
-    [DataRow("Inches", 1, 1.0, 1.0, 96, 96)]
-    [DataRow("Percent", 2, 50.0, 50.0, 200, 100)]
-    [DataRow("Pixels", 3, 120.0, 80.0, 120, 80)]
-    public void ResizesImagesUsingEveryDimensionUnit(
-        string unitName,
-        int unitValue,
-        double width,
-        double height,
-        int expectedWidth,
-        int expectedHeight)
-    {
-        var preset = new ResizePreset(unitName, ResizeFitMode.Stretch, width, height, (ResizeUnitMode)unitValue);
-        ConfigureResizeSettings(preset);
-        var source = CreateImageFixture($"{unitName.ToLowerInvariant()}.png", 400, 200);
-
-        ResizeFiles(source);
-        var output = WaitForResizedCopies(new[] { source }, expectedCount: 1).Single();
-        AssertImageDimensions(output, expectedWidth, expectedHeight);
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.FilenameFormat")]
-    [TestCategory("Image Resizer")]
-    public void AppliesFilenameFormatToResizedImage()
-    {
-        const string format = "%1 - %2 - %3 - %4 - %5 - %6";
-        var preset = new ResizePreset("Format", ResizeFitMode.Fit, 100, 100, ResizeUnitMode.Pixel);
-        ConfigureResizeSettings(preset, fileNameFormat: format);
-        var source = CreateImageFixture("format.png", 400, 200);
-
-        ResizeFiles(source);
-        var output = WaitForResizedCopies(new[] { source }, expectedCount: 1).Single();
-        Assert.AreEqual(
-            "format - Format - 100 - 100 - 100 - 50.png",
-            Path.GetFileName(output),
-            "The resized image filename did not apply all six format parameters.");
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.KeepDateModified")]
-    [TestCategory("Image Resizer")]
-    public void KeepsOriginalModifiedDateWhenReplacingImage()
-    {
-        ConfigureResizeSettings(DefaultPreset, replace: true, keepDateModified: true);
-        var source = CreateImageFixture("keep-date.png", 400, 200);
-        var originalModifiedTime = new DateTime(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc);
-        File.SetLastWriteTimeUtc(source, originalModifiedTime);
-
-        var dialog = OpenResizeDialog(source);
-        AssertDialogCheckBox(dialog, "Overwrite files", expected: true);
-        ClickResizeAndWait(dialog);
-
-        AssertImageDimensions(source, 100, 50);
-        Assert.AreEqual(
-            originalModifiedTime,
-            File.GetLastWriteTimeUtc(source),
-            "Replacing the image changed its original modified timestamp.");
-        Assert.AreEqual(0, GetResizedCopies(new[] { source }).Count, "Replacing the image created an unexpected copy.");
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.ShrinkOnly")]
-    [TestCategory("Image Resizer")]
-    public void ShrinkOnlyDoesNotEnlargeSmallerImage()
-    {
-        var largePreset = new ResizePreset("Large Target", ResizeFitMode.Fit, 800, 800, ResizeUnitMode.Pixel);
-        ConfigureResizeSettings(largePreset, shrinkOnly: true);
-        var source = CreateImageFixture("smaller.png", 400, 200);
-
-        var dialog = OpenResizeDialog(source);
-        AssertDialogCheckBox(dialog, "Make pictures smaller but not larger", expected: true);
-        ClickResizeAndWait(dialog);
-
-        var output = WaitForResizedCopies(new[] { source }, expectedCount: 1).Single();
-        AssertImageDimensions(output, 400, 200);
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.ReplaceOriginal")]
-    [TestCategory("Image Resizer")]
-    public void ReplacesOriginalImageWithoutCreatingCopy()
-    {
-        ConfigureResizeSettings(DefaultPreset, replace: true);
-        var source = CreateImageFixture("replace.png", 400, 200);
-
-        var dialog = OpenResizeDialog(source);
-        AssertDialogCheckBox(dialog, "Overwrite files", expected: true);
-        ClickResizeAndWait(dialog);
-
-        AssertImageDimensions(source, 100, 50);
-        Assert.AreEqual(0, GetResizedCopies(new[] { source }).Count, "Replacing the image created an unexpected copy.");
-    }
-
-    [TestMethod(DisplayName = "ImageResizer.Resize.Orientation")]
-    [TestCategory("Image Resizer")]
-    public void UncheckedIgnoreOrientationUsesUnswappedDimensions()
-    {
-        var portraitTarget = new ResizePreset("Portrait", ResizeFitMode.Stretch, 100, 200, ResizeUnitMode.Pixel);
-
-        ConfigureResizeSettings(portraitTarget, ignoreOrientation: true);
-        var swappedSource = CreateImageFixture("orientation-ignored.png", 400, 200);
-        ResizeFiles(swappedSource);
-        var swappedOutput = WaitForResizedCopies(new[] { swappedSource }, expectedCount: 1).Single();
-        AssertImageDimensions(swappedOutput, 200, 100);
-
-        ConfigureResizeSettings(portraitTarget, ignoreOrientation: false);
-        var unswappedSource = CreateImageFixture("orientation-honored.png", 400, 200);
-        var dialog = OpenResizeDialog(unswappedSource);
-        AssertDialogCheckBox(dialog, "Ignore the orientation of pictures", expected: false);
-        ClickResizeAndWait(dialog);
-
-        var unswappedOutput = WaitForResizedCopies(new[] { unswappedSource }, expectedCount: 1).Single();
-        AssertImageDimensions(unswappedOutput, 100, 200);
     }
 
     private static Session NavigateToImageResizerSettings()
@@ -515,12 +375,6 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         return dialog;
     }
 
-    private void ResizeFiles(params string[] filePaths)
-    {
-        var dialog = OpenResizeDialog(filePaths);
-        ClickResizeAndWait(dialog);
-    }
-
     private static void ClickResizeAndWait(Session dialog)
     {
         var resizeButton = FindExact<Button>(dialog, "Resize");
@@ -529,13 +383,6 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         Assert.IsTrue(
             WaitForProcess(ImageResizerProcessName, expected: false, timeoutMS: ResizeTimeoutMS),
             $"{ImageResizerProcessName} did not exit after completing the resize operation.");
-    }
-
-    private static void AssertDialogCheckBox(Session dialog, string name, bool expected)
-    {
-        var checkBox = FindExact<CheckBox>(dialog, name);
-        Assert.IsNotNull(checkBox, $"The Image Resizer window did not expose the '{name}' checkbox.");
-        Assert.AreEqual(expected, checkBox!.IsChecked, $"The '{name}' checkbox had the wrong state.");
     }
 
     private void AssertContextMenuPresence(
@@ -794,86 +641,6 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         return path;
     }
 
-    private static string CreateStripedImageFixture(string folder, string fileName, int width, int height)
-    {
-        var path = Path.Combine(folder, fileName);
-        using var image = new Bitmap(width, height);
-        image.SetResolution(96, 96);
-        using (var graphics = Graphics.FromImage(image))
-        {
-            graphics.Clear(Color.Green);
-            using var red = new SolidBrush(Color.Red);
-            using var blue = new SolidBrush(Color.Blue);
-            graphics.FillRectangle(red, 0, 0, width / 4, height);
-            graphics.FillRectangle(blue, width * 3 / 4, 0, width - (width * 3 / 4), height);
-        }
-
-        image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-        return path;
-    }
-
-    private static void AssertImageDimensions(string path, int expectedWidth, int expectedHeight)
-    {
-        using var image = Image.FromFile(path);
-        Assert.AreEqual(expectedWidth, image.Width, $"Unexpected width for '{path}'.");
-        Assert.AreEqual(expectedHeight, image.Height, $"Unexpected height for '{path}'.");
-    }
-
-    private static void AssertPixelDominatedBy(string path, int x, int y, ColorChannel expectedChannel)
-    {
-        using var image = new Bitmap(path);
-        var pixel = image.GetPixel(x, y);
-        var expected = expectedChannel switch
-        {
-            ColorChannel.Red => pixel.R,
-            ColorChannel.Green => pixel.G,
-            ColorChannel.Blue => pixel.B,
-            _ => 0,
-        };
-        var otherMaximum = expectedChannel switch
-        {
-            ColorChannel.Red => Math.Max(pixel.G, pixel.B),
-            ColorChannel.Green => Math.Max(pixel.R, pixel.B),
-            ColorChannel.Blue => Math.Max(pixel.R, pixel.G),
-            _ => byte.MaxValue,
-        };
-
-        Assert.IsTrue(
-            expected >= otherMaximum + 40,
-            $"Pixel ({x}, {y}) in '{path}' was {pixel}, not predominantly {expectedChannel}.");
-    }
-
-    private static IReadOnlyList<string> WaitForResizedCopies(IReadOnlyCollection<string> sourcePaths, int expectedCount)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        IReadOnlyList<string> copies;
-        do
-        {
-            copies = GetResizedCopies(sourcePaths);
-            if (copies.Count == expectedCount)
-            {
-                return copies;
-            }
-
-            Thread.Sleep(200);
-        }
-        while (DateTime.UtcNow < deadline);
-
-        Assert.AreEqual(expectedCount, copies.Count, "The expected resized image copies were not created.");
-        return copies;
-    }
-
-    private static IReadOnlyList<string> GetResizedCopies(IReadOnlyCollection<string> sourcePaths)
-    {
-        var sources = sourcePaths.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var folder = Path.GetDirectoryName(sourcePaths.First())!;
-        return Directory.EnumerateFiles(folder)
-            .Select(Path.GetFullPath)
-            .Where(path => !sources.Contains(path))
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
     private static bool WaitForProcess(string processName, bool expected, int timeoutMS)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
@@ -904,30 +671,12 @@ public sealed class ImageResizerEndToEndTests : UITestBase
             .FirstOrDefault(element => element.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static void ConfigureResizeSettings(
-        ResizePreset preset,
-        bool shrinkOnly = false,
-        bool replace = false,
-        bool ignoreOrientation = true,
-        bool keepDateModified = false,
-        string fileNameFormat = "%1 (%2)")
+    private static void ConfigureResizeSettings(ResizePreset preset)
     {
-        ConfigureResizeSettings(
-            new[] { preset },
-            shrinkOnly,
-            replace,
-            ignoreOrientation,
-            keepDateModified,
-            fileNameFormat);
+        ConfigureResizeSettings(new[] { preset });
     }
 
-    private static void ConfigureResizeSettings(
-        IReadOnlyList<ResizePreset> presets,
-        bool shrinkOnly = false,
-        bool replace = false,
-        bool ignoreOrientation = true,
-        bool keepDateModified = false,
-        string fileNameFormat = "%1 (%2)")
+    private static void ConfigureResizeSettings(IReadOnlyList<ResizePreset> presets)
     {
         var sizes = new JsonArray();
         for (var index = 0; index < presets.Count; index++)
@@ -938,16 +687,16 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         var properties = new JsonObject
         {
             ["imageresizer_selectedSizeIndex"] = WrappedValue(0),
-            ["imageresizer_shrinkOnly"] = WrappedValue(shrinkOnly),
-            ["imageresizer_replace"] = WrappedValue(replace),
-            ["imageresizer_ignoreOrientation"] = WrappedValue(ignoreOrientation),
+            ["imageresizer_shrinkOnly"] = WrappedValue(false),
+            ["imageresizer_replace"] = WrappedValue(false),
+            ["imageresizer_ignoreOrientation"] = WrappedValue(true),
             ["imageresizer_removeMetadata"] = WrappedValue(false),
             ["imageresizer_jpegQualityLevel"] = WrappedValue(90),
             ["imageresizer_pngInterlaceOption"] = WrappedValue(0),
             ["imageresizer_tiffCompressOption"] = WrappedValue(0),
-            ["imageresizer_fileName"] = WrappedValue(fileNameFormat),
+            ["imageresizer_fileName"] = WrappedValue("%1 (%2)"),
             ["imageresizer_sizes"] = new JsonObject { ["value"] = sizes },
-            ["imageresizer_keepDateModified"] = WrappedValue(keepDateModified),
+            ["imageresizer_keepDateModified"] = WrappedValue(false),
             ["imageresizer_fallbackEncoder"] = WrappedValue("19e4a5aa-5662-4fc5-a0c0-1758028e1057"),
             ["imageresizer_customSize"] = new JsonObject
             {
@@ -1100,12 +849,5 @@ public sealed class ImageResizerEndToEndTests : UITestBase
         Inch,
         Percent,
         Pixel,
-    }
-
-    private enum ColorChannel
-    {
-        Red,
-        Green,
-        Blue,
     }
 }

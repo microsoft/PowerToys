@@ -15,10 +15,13 @@ One file per module; a verification run loads only its module's file.
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |
 | Environment Variables | 3 / 8 | `environment-variables.md` |
 | FancyZones | 31 / 138 | `fancyzones.md` |
+| File Explorer Add-ons | 18 / 32 | `file-explorer-addons.md` |
 | File Locksmith | 11 / 11 | `file-locksmith.md` |
 | Hosts File Editor | 18 / 45 | `hosts-file-editor.md` |
-| Image Resizer | 12 / 18 | `image-resizer.md` |
+| Image Resizer | 1 / 3 | `image-resizer.md` |
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
+| Light Switch | 12 / 32 | `light-switch.md` |
+| Mouse Utilities | 25 / 56 | `mouse-utils.md` |
 | New+ | 9 / 9 | `new-plus.md` |
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |

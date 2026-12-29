@@ -43,20 +43,23 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'awake'{'awake'}
     'alwaysontop'{'always-on-top'} 'aot'{'always-on-top'}
     'advancedpaste'{'advanced-paste'} 'cropandlock'{'crop-and-lock'}
+    'fileexploreradd-ons'{'file-explorer-addons'} 'fileexploreraddons'{'file-explorer-addons'} 'file-explorer-addons'{'file-explorer-addons'} 'powerpreview'{'file-explorer-addons'} 'fileexplorer'{'file-explorer-addons'}
     'filelocksmith'{'file-locksmith'} 'imageresizer'{'image-resizer'}
     'new+'{'new-plus'} 'newplus'{'new-plus'} 'peek'{'peek'} 'powerrename'{'power-rename'}
     'settings'{'settings'} 'powertoyssettings'{'settings'} 'zoomit'{'zoomit'}
     'colorpicker'{'color-picker'} 'workspaces'{'workspaces'} 'shortcutguide'{'shortcut-guide'}
     'environmentvariables'{'environment-variables'} 'quickaccent'{'quick-accent'}
     'keyboardmanager'{'keyboard-manager'} 'powerdisplay'{'power-display'}
+    'light-switch'{'light-switch'} 'lightswitch'{'light-switch'}
     'fancyzones'{'fancyzones'} 'fz'{'fancyzones'}
     'textextractor'{'text-extractor'} 'powerocr'{'text-extractor'}
     'registrypreview'{'registry-preview'}
     'screenruler'{'screen-ruler'} 'measuretool'{'screen-ruler'}
     'hosts'{'hosts-file-editor'} 'hostsfileeditor'{'hosts-file-editor'}
     'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
+    'mouse-utils'{'mouse-utils'} 'mouseutils'{'mouse-utils'} 'mouseutilities'{'mouse-utils'}
 }
-$profileKey=if($inventoryKey -in 'color-picker','command-palette','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
+$profileKey=if($inventoryKey -in 'color-picker','command-palette','file-explorer-addons','light-switch','mouse-utils','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
 if($Scenario -eq 'A' -and $profileKey -and (-not $ResourcePlan -or $Cleanup)){
     throw 'Aligned module runs require ResourcePlan and CleanupPlan; legacy Cleanup cannot substitute for resource wiring.'
 }
