@@ -3,8 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.IO;
-using System.IO.Abstractions;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -20,14 +18,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 {
     public sealed partial class AwakePage : NavigablePage, IRefreshablePage
     {
-        private readonly string _appName = "Awake";
-        private readonly SettingsUtils _settingsUtils;
-
         private readonly SettingsRepository<GeneralSettings> _generalSettingsRepository;
         private readonly SettingsRepository<AwakeSettings> _moduleSettingsRepository;
-
-        private readonly IFileSystem _fileSystem;
-        private readonly IFileSystemWatcher _fileSystemWatcher;
 
         private readonly DispatcherQueue _dispatcherQueue;
 
@@ -40,8 +32,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         public AwakePage()
         {
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-            _fileSystem = new FileSystem();
-            _settingsUtils = SettingsUtils.Default;
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
             ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString)
@@ -50,22 +40,17 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             };
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 
-            _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);
-            _moduleSettingsRepository = SettingsRepository<AwakeSettings>.GetInstance(_settingsUtils);
+            _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+            _moduleSettingsRepository = SettingsRepository<AwakeSettings>.GetInstance(SettingsUtils.Default);
 
             // We load the view model settings first.
             LoadSettings(_generalSettingsRepository, _moduleSettingsRepository);
 
             DataContext = ViewModel;
 
-            var settingsPath = _settingsUtils.GetSettingsFilePath(_appName);
-
-            _fileSystemWatcher = _fileSystem.FileSystemWatcher.New();
-            _fileSystemWatcher.Path = _fileSystem.Path.GetDirectoryName(settingsPath);
-            _fileSystemWatcher.Filter = _fileSystem.Path.GetFileName(settingsPath);
-            _fileSystemWatcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime;
-            _fileSystemWatcher.Changed += Settings_Changed;
-            _fileSystemWatcher.EnableRaisingEvents = true;
+            // The repository outlives the page, which would never be freed while it listens.
+            _moduleSettingsRepository.SettingsChanged += OnSettingsChanged;
+            Unloaded += (s, e) => _moduleSettingsRepository.SettingsChanged -= OnSettingsChanged;
 
             InitializeComponent();
         }
@@ -176,13 +161,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             }
         }
 
-        private void Settings_Changed(object sender, FileSystemEventArgs e)
+        private void OnSettingsChanged(AwakeSettings settings)
         {
-            bool taskAdded = _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () =>
-            {
-                _moduleSettingsRepository.ReloadSettings();
-                LoadSettings(_generalSettingsRepository, _moduleSettingsRepository);
-            });
+            _dispatcherQueue.TryEnqueue(() => LoadSettings(_generalSettingsRepository, _moduleSettingsRepository));
         }
 
         private void AddTrayTime_Click(object sender, RoutedEventArgs e)
