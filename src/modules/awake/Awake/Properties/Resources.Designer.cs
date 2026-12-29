@@ -61,7 +61,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Use the settings of PowerToys. Awake then ignores every other option except --pid and --use-parent-pid..
+        ///   Looks up a localized string similar to Use the settings of PowerToys instead of a time or --display-on..
         /// </summary>
         internal static string AWAKE_CMD_HELP_CONFIG_OPTION {
             get {
@@ -111,6 +111,15 @@ namespace Awake.Properties {
         internal static string AWAKE_CMD_HELP_EXPIRE_AT_OPTION {
             get {
                 return ResourceManager.GetString("AWAKE_CMD_HELP_EXPIRE_AT_OPTION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Do not open the console window. The tray icon has the same choices..
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_NO_CONSOLE_OPTION {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_NO_CONSOLE_OPTION", resourceCulture);
             }
         }
         

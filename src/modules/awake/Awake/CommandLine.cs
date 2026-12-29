@@ -68,11 +68,13 @@ internal static class CommandLine
 
     internal static readonly Option<bool> UseParentPid = new("--use-parent-pid", "-u") { Description = Resources.AWAKE_CMD_PARENT_PID_OPTION };
 
+    internal static readonly Option<bool> NoConsole = new("--no-console", "-n") { Description = Resources.AWAKE_CMD_HELP_NO_CONSOLE_OPTION };
+
     internal static readonly Option<bool> UsePtConfig = new("--use-pt-config", "-c") { Description = Resources.AWAKE_CMD_HELP_CONFIG_OPTION };
 
     internal static RootCommand BuildRootCommand(Func<ParseResult, int> run)
     {
-        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, UsePtConfig };
+        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig };
         command.SetAction(run);
 
         HelpOption help = command.Options.OfType<HelpOption>().Single();

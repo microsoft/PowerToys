@@ -54,10 +54,11 @@ Options:
   -d, --display-on                 Keep the screen on as well
   -p, --pid <id>                   Keep the computer awake until the process with this ID ends or the time is up
   -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends or the time is up
-  -c, --use-pt-config              Use the settings of PowerToys
+  -n, --no-console                 Do not open the console window
+  -c, --use-pt-config              Use the settings of PowerToys instead of a time or --display-on
 ```
 
-Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
+Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
 
 ### Examples
 
@@ -74,6 +75,11 @@ PowerToys.Awake.exe 1h30m --display-on
 Keep awake until a specific time:
 ```powershell
 PowerToys.Awake.exe --until 18:00
+```
+
+Keep awake for nine hours in the background, such as from Task Scheduler:
+```powershell
+PowerToys.Awake.exe 9h --no-console
 ```
 
 Keep awake while another process is running, for two hours at most:
