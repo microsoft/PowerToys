@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-11-29（UTC+08:00；E83同步main的Workspaces WinUI3迁移及.NET11，完成feature提交重放并迁移保护存储UI接线；组件级构建/回归已取得结果，但本机VS缺少.NET SDK集成，完整solution构建仍受阻。E82等旧候选人工PASS保留历史范围，不自动视为WinUI候选的安装/多用户验收）
+最后更新：2026-12-29（UTC+08:00；E91：使用 powertoys-verification 自动化安装并实测机器版 0.101.6021.0：`INST-08`（安装/Runner启动/inspect/sync/未预配CmdPal均不隐式预配或弹UAC）、`REM-02`（卸载→重启→重装6021 KeepData重连、3个工作区与历史回执无损且不重导旧明文）及 `DATA-16`（CmdPal扩展加载2条命令、无0x80004002、枚举并直接启动受保护工作区 Demo A Updated、seq 25→27）转 PASS；`REM-05` 补齐单用户 6020→6021 carrier 自动协调实证。）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -11,7 +11,7 @@
 
 ## 1. 当前基线与结论
 
-### 2026-11-29统计快照（E82记录用户确认的多用户安装/卸载隔离通过）
+### 2026-12-29统计快照（E91 补记 P-XM 0.101.6021.0 重装协调、INST-08、REM-02 与 CmdPal DATA-16 通过）
 
 保留126个唯一历史ID，其中125项为有效要求，DATA-17因用户未提出显式文件
 Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计入子项、风险、
@@ -19,22 +19,23 @@ Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计�
 
 | 状态 | 条数 |
 |---|---:|
-| PASS | 30 |
-| PARTIAL | 26 |
-| FAIL | 0 |
+| PASS | 37 |
+| PARTIAL | 33 |
+| FAIL | 1 |
 | RETEST | 2 |
 | BLOCKED | 1 |
-| NOT RUN | 66 |
+| NOT RUN | 51 |
 | N/A（已撤回） | 1 |
 | 合计 | 126 |
 
-30条PASS由AUTO 12条、UNIT 6条、LOCAL-01、PERF-02/03、E37关闭的
+37条PASS由AUTO 12条、UNIT 6条、LOCAL-01、PERF-02/03、E37关闭的
 CLI-01、E55关闭的DATA-01、CLI-03/07、E59关闭的INST-01、E68关闭的REM-11、
-E77关闭的REM-06及E82用户确认的INST-04/REM-01组成；
+E77关闭的REM-06、E82用户确认的INST-04/REM-01、E88关闭的
+INST-05/UX-02/ACL-03/BLOB-01，以及E91关闭的INST-08/REM-02/DATA-16组成；
 仍不代表核心架构和正式安装验收已完成。
-显式标P0的45条中，整项PASS 10条、PARTIAL 19条、FAIL 0条、RETEST 0条、BLOCKED 1条、
-NOT RUN 15条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已补E75静态重装恢复，
-仍为PARTIAL，完整业务与legacy不重导场景待验证；
+显式标P0的45条中，整项PASS 14条、PARTIAL 21条、FAIL 1条、RETEST 0条、BLOCKED 1条、
+NOT RUN 8条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已在E75/E87/E88/E89→E91完成
+KeepData卸载、重启、重装6021重连、不重导旧明文及读写启动闭环；
 E40将DATA-14补到PARTIAL，
 E40/E41分别记录CLI-03/CLI-07的历史FAIL，E55补记修复后的人工PASS；
 不要与E33的三个BLOCKED子项混淆。
@@ -82,23 +83,23 @@ E82用户确认另一测试机上此前安排的多用户测试通过，INST-04�
 
 ### 分类总览：125项有效要求，另保留1个N/A历史项
 
-目前有95条尚未整项关闭，但其中只有66条记为NOT RUN；另有26条已部分覆盖、
+目前有88条尚未整项关闭，但其中只有51条记为NOT RUN；另有33条已部分覆盖、1条失败、
 2条RETEST、1条受阻，不能全部当作“从零开始”。历史失败记录保留，
-DATA-17不再计入有效范围；30/125不是工作量完成百分比。
+DATA-17不再计入有效范围；37/125不是工作量完成百分比。
 
 下面按**主要验证目标**将有效ID归入一个类别；E56明确撤回DATA-17，不以此增加通过数。
 “未关闭”包含PARTIAL/FAIL/RETEST/BLOCKED/NOT RUN；“未跑”仅指NOT RUN。
 
 | 类别 | 总条数 | 整项PASS | 未关闭 | 其中未跑 |
 |---|---:|---:|---:|---:|
-| 工程基线与自动化 | 27 | 18 | 9 | 3 |
-| 日常功能、交互和性能 | 18 | 3 | 15 | 6 |
-| 跨权限执行与运行上下文 | 7 | 2 | 5 | 4 |
-| 写保护、授权和用户隔离 | 9 | 0 | 9 | 5 |
-| 数据迁移、一致性与恢复 | 17 | 1 | 16 | 13 |
-| 安装、升级、卸载与生命周期 | 36 | 6 | 30 | 26 |
+| 工程基线与自动化 | 27 | 18 | 9 | 2 |
+| 日常功能、交互和性能 | 18 | 5 | 13 | 3 |
+| 跨权限执行与运行上下文 | 7 | 3 | 4 | 2 |
+| 写保护、授权和用户隔离 | 9 | 1 | 8 | 3 |
+| 数据迁移、一致性与恢复 | 17 | 2 | 15 | 12 |
+| 安装、升级、卸载与生命周期 | 36 | 8 | 28 | 20 |
 | 生产信任、环境与发布门槛 | 11 | 0 | 11 | 9 |
-| 合计（有效项） | 125 | 30 | 95 | 66 |
+| 合计（有效项） | 125 | 37 | 88 | 51 |
 
 | 类别 | 唯一归属的正式ID |
 |---|---|
@@ -120,7 +121,7 @@ INST-01～06、UPD-01～15、REM-01～11共32条属于正式安装/升级/卸载
 PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）；
 部署核对1条（LOCAL-01）；正式首次预配1条（INST-01/P-XU）；外层卸载及profile清理2条（REM-11/06，限已记录P-XU场景）；多用户安装/卸载隔离2条（INST-04/REM-01，E82人工确认）。
 “整项0 PASS”不等于完全没测：写保护类已有4条PARTIAL，普通owner拒写和
-未注册caller拒绝已实测；日常功能另有9条PARTIAL。E82关闭了普通多用户安装/卸载
+未注册caller拒绝已实测；日常功能另有8条PARTIAL、1条FAIL（UX-01，E86）。E82关闭了普通多用户安装/卸载
 互不影响的场景；跨权限、跨VA直接访问、分批升级及异常恢复等仍是真实缺口。
 
 后续执行按第12节的工作包组织，原ID只作为每个阶段的验收检查点。
@@ -128,7 +129,7 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 项目 | 当前记录 |
 |---|---|
 | 待验收代码 | `feature/workspaces-protected-storage-main-20261028`；E83 WinUI3集成commit `bc427661f1158fc3af241ea7d3c26676768d85d8`已在main `abe9f4ebc6`上完成rebase并以精确lease推送origin/fork。原E81缓存回收与E82多用户结果保留；新WinUI候选需要安装/UI/多用户回归，不继承旧候选PASS作为新实机证明 |
-| 正式签名构建 | E83：6017 [165384858](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165384858)，固定源码`bc427661f1`、版本0.101.6017.0、Release x64/ARM64，队列已接受且参数独立核对，build API为notStarted，未宣称成功。6016/6015历史及本地完整solution构建限制单独保留 |
+| 正式签名构建 | E84：6017 [165384858](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165384858)，固定源码`bc427661f1`、版本0.101.6017.0；一次同commit Build-stage重试后，两平台job attempt2仍因Carrier ICE/WIX0217服务访问失败，最终completed/failed。x64/ARM64主项目编译及SDK通过，Publish跳过，只有SDK和平台failure诊断产物，无正常安装器产物 |
 | 主线基线 | E83新基线`abe9f4ebc6535ea71cf13c20c3ffba59f1505530`（2026-11-27）；含Editor/Launcher WinUI3迁移及后续修复、.NET11/SDK安装与签名流水线更新。旧基线`8056ba0972`及feature历史由backup/workspaces-before-winui-rebase-20261129保留 |
 | 集成 worktree | `D:\PowerToys-Workspaces-Integration` |
 | 待测本地包 | 完整x64 Debug **`0.101.6011.0`**文件及E57历史验证保留。E69按用户指定手动删除LocalTest服务，Code/Data未删，当前不再是已运行的LocalTest实例；后续需显式重新预配，不能拿历史状态冒充当前可用 |
@@ -140,7 +141,7 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 新包部署状态 | 6015真实卸载的profile延期重试在用户重启后完成，正式任务及操作stage已自清理；代理全程只读、未启动任务或补删profile。不能外推为不重启即可即时删除 |
 | 数据保护结果 | E77重启后index/blob SHA256与E75卸载前及E76卸载后完全一致，2个workspace、sequence18、epoch/init ID保留，Data/index/blob ACL也未变 |
 | 多用户测试结果 | E82：2026-11-29用户确认此前安排的同机A/B安装、卸载互不影响测试通过，INST-04/REM-01记人工PASS；测试在另一台机器执行，本轮无该机原始快照/日志或最终包版本，不覆盖本地环境现状 |
-| 当前验收结论 | INST-04/REM-01的E82人工PASS及原REM-11/06结果保留；30 PASS、26 PARTIAL、66 NOT RUN是历史条件状态，不是E83 WinUI候选已通过这些安装/UI测试。完整本地solution构建受环境阻塞，新候选实机回归、缓存回收/OTS及异常恢复仍待补 |
+| 当前验收结论 | INST-04/REM-01的E82人工PASS、原REM-11/06、E88 P-XM/6020单用户回归、E89→E90机器版卸载重启与E91 P-XM/6021重装/CmdPal验证保留；E86的UX-01失败待实机复测6021降级提示。37 PASS、33 PARTIAL、1 FAIL、51 NOT RUN是跨版本历史条件状态，不是单一WinUI候选的验收结果。 |
 
 `6003`、`6004`、`6005`、`6006`、`6008`、`6009` 都是合入 main 后的**本地 E2E 测试构建**，使用
 `ProtectedStorage.LocalLifecycle.exe` 和本地测试 bundle，不是正式 carrier MSI 部署。
@@ -243,7 +244,7 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | BUILD-01 | x64 production Common/Client/Bootstrap/Runtime 全部编译链接，无测试授权旁路 | PARTIAL | AUTO-01/05 有组件证据；需补齐本次生产配置图，不能拿 LocalTest verifier 代替生产 verifier |
 | BUILD-02 | Setup/Broker/Lifecycle/MsiAction/carrier 构建顺序、资源嵌入、正式签名和最终产物一致 | PARTIAL | native compile/mock 已有；真实 carrier/MSI/ESRP 最终链路待 B02 |
 | BUILD-03 | 所有 native/managed 消费方及分析器通过同一合同，含 CLI、CmdPal/ModuleServices | PARTIAL | 本地 UI/CLI 包已构建；本次完整生产消费方图仍待核验 |
-| BUILD-04 | 两种主安装 scope 的实际 MSI tables/嵌入 Lifecycle 正确；全机清理仅在正确条件下执行 | NOT RUN | AUTO-05/06 不能替代新包实际 MSI tables/字节和运行验证 |
+| BUILD-04 | 两种主安装 scope 的实际 MSI tables/嵌入 Lifecycle 正确；全机清理仅在正确条件下执行 | PARTIAL | E87证实6019→6020机器升级跳过RemoveProtectedStorageInstances，E89证实6020机器最终卸载实际执行内嵌PTStorageRemoval（`machine-remove --keep-data`）；仍待健康环境ICE及ARM64/双scope表核验 |
 | BUILD-05 | ARM64 编译、打包和 ARM64 机器运行 | NOT RUN | 上游 PR 或旧 ADO 的 ARM64 绿色不能代表本次集成 |
 | UNIT-01 | 非法长度、溢出、UTF-8、版本/命令、尾随/截断响应 fail-closed | PASS | AUTO；E19 的 native/managed 套件 |
 | UNIT-02 | native/managed golden vectors 一致，含 Unicode、64 位值和操作 ID | PASS | AUTO-02/03；仅 AUTO 范围 |
@@ -260,16 +261,16 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 |---|---|---|---|
 | LOCAL-01 / P0 | 核对新目录全部 PE 版本和 catalog；不得夹带旧 worktree 客户端 | PASS | E56的6011包内全部PE版本/catalog及pinned trust检查通过；E57补充service6011、recovery=0及真实CLI读取成功。仅匹配/读取证据，不扩大为全UI/升级验收 |
 | LOCAL-02 / P0 | 退出旧 UI；保留数据更新服务；记录 Code 前后版本、ready、index/blob 哈希及回退证据 | PARTIAL | E33已确认6006部署后状态，B04解除；本轮没有执行或完整见证该次更新的前后数据/回退流程，不能据此把整项判PASS。6004 -> 6005 的PASS保留E25 |
-| LOCAL-03 / P0 | 从新 Runner 的 Settings、Quick Access、热键打开 Editor；实际进程全部来自新包，读到正确集合 | PARTIAL | E33真实Settings入口恢复同一6006 Editor并读取原集合；当前版本的Quick Access/热键入口未全部重测，不再归因于部署阻塞 |
+| LOCAL-03 / P0 | 从新 Runner 的 Settings、Quick Access、热键打开 Editor；实际进程全部来自新包，读到正确集合 | PARTIAL | E33真实Settings入口恢复同一6006 Editor并读取原集合；E88用户确认P-XM/6020提权Runner下Settings/Quick Access/热键入口均可用（未逐入口采集PID，留待正式复核） |
 | LOCAL-04 / P1 | 开发构建的 settings/log/mutex/event 与正式安装隔离；不改正式配置、不自动更新/卸载正式版本 | NOT RUN | 部署前置已满足；新旧 LocalE2E 本身并非不同命名空间 |
 | INST-01 / P0 | A 的真实 per-user 首次预配；carrier 为 A 的 USERUNMANAGED/context 2，服务为对应 VA，不是 SYSTEM/管理员 owner | PASS | E59/P-XU/6010，Windows11 Enterprise26300/x64。用户报告完成首次Setup；原生MSI API独立确认carrier ProductCode及A/context2，实际Bootstrap/Runtime primary SID均为对应VA且Session0，正式CLI可读，signed Setup inspect Ready/native0。沿用E58残留profile，不宣称新profile首次创建或OTS |
 | INST-02 / P0 | 标准用户 B 在 Setup UAC 输入另一管理员凭据；业务 owner 全程仍是 B | NOT RUN | P；真实交互 OTS，不用 Session 0 合成 token 代替 |
 | INST-03 / P0 | 在**首次 Setup UI**取消/无法授权；受影响功能明确阻断、旧源保留、其他模块仍可用 | NOT RUN | P；本次开发 PowerShell 提权取消不等于本项已通过 |
 | INST-04 / P0 | A/B 同版本分别预配；同产品包、不同注册/VA/服务/Data，互不覆盖，无 MST | PASS | E82：用户2026-11-29确认此前提供的多用户测试通过，按该同机A/B UserSetup场景记录独立安装/预配互不影响的人工结果。另一测试机原始快照/日志及实际版本未提供，不冒充代理独立采证或所有环境通过 |
-| INST-05 / P0 | 已预配的普通用户正常使用；不重复预配、不反复请求服务授权 | NOT RUN | P；数据/应用启动 UAC 单独计数 |
+| INST-05 / P0 | 已预配的普通用户正常使用；不重复预配、不反复请求服务授权 | PASS | E88（P-XM/6020，用户A）：正常编辑保存、重开、快捷方式启动、CLI读取与提权PowerToys入口均未重复预配或弹Setup UAC；lifecycle.log确认自E87后再无安装/维护记录 |
 | INST-06 / P1 | 首次设置部分失败后 retry；识别自有 partial state，不删 established/peer 实例 | NOT RUN | P；先保留操作日志，未知结果先 inspect |
-| INST-07 / P0 | PowerToys 已提升时仍取得正确 owner 的普通 Editor/维护/执行上下文；不借用其他用户 shell | NOT RUN | L64：部署前置已满足；正式两种 scope 另记 |
-| INST-08 / P0 | 安装/启用模块、后台枚举或普通 inspect/sync 不隐式首次预配或弹设置 UAC | NOT RUN | L64：部署前置已满足；P 范围还需 B02 |
+| INST-07 / P0 | PowerToys 已提升时仍取得正确 owner 的普通 Editor/维护/执行上下文；不借用其他用户 shell | PARTIAL | E88（P-XM/6020）：用户确认管理员运行PowerToys后，经Settings/Quick Access/热键打开Editor仍绑定原普通用户store且无Setup UAC，并按保存标志启动普通/Admin应用；跨用户shell拒绝及P-XU仍待补 |
+| INST-08 / P0 | 安装/启用模块、后台枚举或普通 inspect/sync 不隐式首次预配或弹设置 UAC | PASS | E91（P-XM/6021，x64）：安装6021、启动PowerToys Runner、执行 `Setup.exe sync --json`（5023）与 `inspect --json`（1060）、以及未预配前CmdPal后台枚举均未隐式预配、未建服务/Code、未弹Setup UAC |
 | LIFE-01 / P0 | 退出重开 PowerToys，重启 Windows 后重新登录；服务 Auto、数据保留、不重复迁移/首次授权 | NOT RUN | L64：部署前置已满足；重启需安排，不自动打断用户工作 |
 
 ## 6. 数据、迁移与日常业务
@@ -282,16 +283,16 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | DATA-04 / P2 | 读取/迁移/清理之间替换源文件；提交验证过的同一快照，不能删除后来替换的源 | NOT RUN | 部署前置已满足；独立 fixture，记录文件 identity/hash |
 | DATA-05 / P2 | 提交后响应丢失；查询原 operation ID，不能重复导入覆盖成功迁移 | NOT RUN | 部署前置已满足；需确定性故障注入 |
 | DATA-06 / P1 | 阻止旧源清理；target 仍权威，显示 pending；Retry cleanup 只删除匹配源，不重复迁移 | NOT RUN | 部署前置已满足；不是 blob GC/服务修复 |
-| DATA-07 / P0 | 已初始化后重启/更新/KeepData 重装，或放回旧文件；不得再次自动导入旧副本 | PARTIAL | E37：真实Import合法空集合，放回不同ID的legacy marker，关闭并重新启动Editor、Reload后仍为0条，无再导入；marker恢复。更新/KeepData重装及OS重启组合未测 |
+| DATA-07 / P0 | 已初始化后重启/更新/KeepData 重装，或放回旧文件；不得再次自动导入旧副本 | PARTIAL | E37：合法空集合放回不同ID的legacy marker，重开、Reload后仍为0条。E87/E91：卸载→重启→重装6021 KeepData重连后原3条ID与index哈希保持不变，旧明文 `workspaces.json`（12-16）未被读取或覆盖；仍待安装态OS重启（LIFE-01）闭环 |
 | DATA-08 / P2 | 初始化记录存在但 record 缺失/损坏；明确 recovery-required，不回退明文、不初始化为空 | NOT RUN | 部署前置已满足；仅 disposable VM/数据 |
 | DATA-09 / P1 | 并发仅改变启动时间时自动保留最新历史并有限CAS重试；真正配置冲突拒绝覆盖且保留草稿；结果未知先查询原操作 | PARTIAL | E61用户确认6012测试1通过，含编辑期间CLI仅写启动时间后自动合并、不弹冲突；按P-XU人工结果记录。真实配置差异/epoch/未知结果有E56单测，完整UI边界未补；E37旧冲突预期不再算当前PASS |
-| DATA-10 / P0 | 创建、改名/参数/布局、保存、重开、删除；完整持久化；保存失败保留可恢复草稿 | PARTIAL | E61用户确认6012测试1的改名/布局保存、重开、CLI读回及启动通过；离线数据确认新名称Workspace 23已持久化。未扩展为删除/保存失败全部组合通过；E36/R06及E33旧记录保留 |
-| DATA-11 / P0 | Capture/取消；preview 归属正确、有大小/生命周期限制、可回收，不写可篡改临时计划 | PARTIAL | E33：6006实际Capture/取消/重新捕获；四个自有应用身份、DPI、最小化/最大化状态匹配，包含晚创建窗口；无LocalE2E legacy live文件。跨owner/大小/过期仍未测 |
-| DATA-12 / P0 | 已保存/未保存工作区 Launch & Edit；使用准确 preview，重新捕获/保存/取消符合预期 | PARTIAL | E50重复应用ID失败及修复红绿回归保留；E55用户确认测试2：已保存/未保存工作区Launch & Edit、Capture、Save、重开通过，不报错、不丢窗口、ID唯一。原Capture问题的L64修复回归已通过；取消属于未确认的测试4，不因测试2通过将其补PASS。R07独立保留 |
-| DATA-13 / P0 | Editor/快捷方式/CLI 启动普通工作区；目标、参数、布局、move-existing、最小化/最大化正确 | PARTIAL | E33：自有快捷方式启动3个Win32 fixture及包Paint，实际普通token、PNG参数、DPI布局/最小化正确；move-existing开关的同一原窗口行为正确。全入口/全部状态组合未覆盖 |
-| DATA-14 / P0 | Medium 执行核心 -> High Arranger；同账号提升和 OTS 分别测试；原 owner/会话/精确计划不变，目标应用 elevation 正确 | PARTIAL | E40：用户授权后，普通CLI20828 -> High Arranger24616，普通目标8420/High目标18376均同owner/session2并按保存布局排列，exit0；已有普通同映像29704保持原窗/位置，没有冒充High目标。OTS及其他入口未测；E27/E22历史保留 |
+| DATA-10 / P0 | 创建、改名/参数/布局、保存、重开、删除；完整持久化；保存失败保留可恢复草稿 | PARTIAL | E61历史保留；E88（P-XM/6020）用户确认改名保存、重开、删除临时工作区及重开持久化（sequence推进至25，Workspace XYZ/Demo BB updated/Demo A Updated已由CLI实测读回）；保存失败实机保留草稿未补 |
+| DATA-11 / P0 | Capture/取消；preview 归属正确、有大小/生命周期限制、可回收，不写可篡改临时计划 | PARTIAL | E33保留；E88（P-XM/6020）用户确认WinUI3 Create/Capture进度与Cancel正常；跨owner/大小/过期仍未测 |
+| DATA-12 / P0 | 已保存/未保存工作区 Launch & Edit；使用准确 preview，重新捕获/保存/取消符合预期 | PARTIAL | E50/E55保留；6020已修复WinUI3 `--preview={id:D}` 并实机通过Launch & Edit；取消分支及R07独立保留 |
+| DATA-13 / P0 | Editor/快捷方式/CLI 启动普通工作区；目标、参数、布局、move-existing、最小化/最大化正确 | PARTIAL | E33保留；E88（P-XM/6020）实测生成桌面快捷方式 `Workspace XYZ.lnk`（指向机器版Launcher）并经快捷方式启动成功；全入口/全部状态组合未完全覆盖 |
+| DATA-14 / P0 | Medium 执行核心 -> High Arranger；同账号提升和 OTS 分别测试；原 owner/会话/精确计划不变，目标应用 elevation 正确 | PARTIAL | E40保留；E88（P-XM/6020）用户确认提权PowerToys下启动含普通+Admin应用的Workspace X，普通/Admin目标权限区分正确；OTS仍未测 |
 | DATA-15 / P0 | 安装元数据与 last-launched 经可观察 CAS 写回；不覆盖新编辑，不在 destructor 静默 I/O，不因重试重复启动 | PARTIAL | E37：实际CLI报告persistenceStatus=updated并产生非零last-launched；随后编辑Save/Reload保留创建时间和该非零时间，且真实CAS冲突未覆盖native写回。安装元数据变更、写回失败/未知结果等组合未完整覆盖 |
-| DATA-16 / P1 | CmdPal/ModuleServices 枚举与启动使用同一 repository/owner；读取不预配，无 legacy escape | NOT RUN | 部署前置已满足；相关正式 host 还需新 catalog/构建证据 |
+| DATA-16 / P1 | CmdPal/ModuleServices 枚举与启动使用同一 repository/owner；读取不预配，无 legacy escape | PASS | E91（P-XM/6021，x64）：`Microsoft.PowerToys.SparseApp_0.101.6021.0` 加载2条命令（无E88的0x80004002），SHA256匹配ClientCatalog（`workspaces.reader`）；未预配时读取不触发Setup、不回退旧明文；预配后在CmdPal列出 `Demo A Updated`（`com.microsoft.powertoys.workspaces.launch.{e0de16b0-...}`）并双击直接启动成功（seq 25→27，零runtime错误） |
 | DATA-17 / P1 | 已撤回：用户选择文件的显式Import/Export产品功能 | N/A | E56：用户只要求固定旧文件自动迁移，未要求通用导入/导出。删除相应产品入口和专用API；E37测试仅保留历史，不再计PASS或发布门槛。本地测试备份工具不等于新增产品需求 |
 | DATA-18 / P2 | 已接受 save 时进入维护/停止/重启；已接受写入结果可确定，未接受请求可重试，不假成功 | NOT RUN | 部署前置已满足；保留 operation ID，未知结果先查询 |
 
@@ -303,8 +304,8 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | CLI-02 / P0 | GUI 和 CLI 的 Medium 入口使用共享执行核心；CLI 同步等最终 arrangement 结果，失败/部分成功不报全成功 | PARTIAL | E37：CLI普通启动exit0/completed/arranged/updated，真实新目标为普通token、参数及144 DPI位置匹配；deadline为exit9/timeout，未伪报成功。全部GUI入口和部分应用失败矩阵仍未覆盖 |
 | CLI-03 / P0 | High GUI/CLI launch 先交给同用户/会话的 Medium host；按保存的 elevation 标志启动，不因高权限终端把所有目标提权 | PASS | E55的L64人工结果保留；E61用户另确认P-XU/6012测试3普通/High CLI及GUI可用、普通目标不随入口整体提权。人工报告不冒充代理新PID/token采样；E40/E44失败历史保留，OTS/跨owner另测 |
 | CLI-04 / P1 | 拒绝错误 owner/会话、失效进程/映像、非法 private host 输入；普通调用不能注入任意 workspace snapshot | NOT RUN | 部署前置已满足；保护存储和 plan 的身份要求不得因合并而悄悄移除 |
-| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37的deadline/已有进程保留/新会话证据保留。E40计划取消UAC，但实际exit0并启动High目标，用户操作无法确认，未发生可证实的denial；不能改为取消PASS。该新启动仅证明此前High失败后会话可再次使用 |
-| CLI-06 / P1 | 控制台应用独立控制台；CLI stdin/stdout/JSON、退出码、code page、隐私遥测合同保持主线行为 | NOT RUN | 部署前置已满足；错误/警告不得污染 JSON 流，参数/工作区内容不进遥测 |
+| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37/E40保留。E88（P-XM/6020）：Launcher正确接受UI取消并返回退出码12，但6020 Editor误将exit 12包装为LaunchFailed并弹出红条与弹窗；已在本地修复按退出码12静默返回、5映射LaunchBusy（单测40/40），待进签名包复测 |
+| CLI-06 / P1 | 控制台应用独立控制台；CLI stdin/stdout/JSON、退出码、code page、隐私遥测合同保持主线行为 | PARTIAL | E88（P-XM/6020）：实测签名 `PowerToys.WorkspacesCLI.exe list --json` 退出码0，stdout为严格可解析JSON（view=summary、3条工作区）且无警告/杂音污染；独立控制台/code page/遥测项仍待补 |
 | CLI-07 / P0 | 普通与提升终端分别验证 list 的 owner 上下文和错误反馈 | PASS | E55 L64与E61用户确认的P-XU/6012普通/High list均通过；按人工结果记录，不新增代理High调用证据。E41失败历史保留，错误owner/失效桌面等负向上下文不外推通过 |
 
 ## 8. 权限、隔离与信任
@@ -312,9 +313,9 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | ID / 优先级 | 操作与通过标准 | 当前状态 | 证据 / 注意事项 |
 |---|---|---|---|
 | ACL-01 / P0 | 所属普通用户和管理员直接读取/list Data 的 index、blob、日志；其他普通用户/其他 VA 不获得读取权限 | PARTIAL | E37普通owner读取Data目录/index/blob成功；管理员与跨owner/VA矩阵未测。Code不属于此可读承诺，实际Code读取被拒；本轮额外要求Code可读的清单定义被判错，不放宽ACL |
-| ACL-02 / P0 | owner/admin 正常文件访问不能写、追加、删除、替换、更改 DACL/owner；SYSTEM/对应 VA 仍可写 | PARTIAL | E61用户确认6012测试3直接修改Data被拒、合法Editor保存成功；代理只读SDDL确认owner/Admins为FR、SYSTEM/VA为FA，未另做写入探针。E37旧探针保留，完整管理员删除/替换/DACL/owner矩阵不由概括确认自动关闭 |
-| ACL-03 / P1 | 既有 Data 启动迁移、嵌套文件、新 blob、原子 index 替换均保持只读策略；内容哈希/对象 owner 不变 | NOT RUN | 部署前置已满足；AUTO fixture 有覆盖但不等于完整服务实测 |
-| ACL-04 / P1 | Code/Policy/SCM 权限不因 Data 可读而放宽；排障以共享 read/write/delete 打开，不能阻塞正常提交 | NOT RUN | 部署前置已满足；不测试管理员主动 take ownership/backup privilege 并宣称 ACL 可阻止机器管理员 |
+| ACL-02 / P0 | owner/admin 正常文件访问不能写、追加、删除、替换、更改 DACL/owner；SYSTEM/对应 VA 仍可写 | PARTIAL | E61/E37保留。E88（P-XM/6020）：实测普通owner对DataDir/storage.index/active blob的WriteData/AppendData/Delete/WriteDac/WriteOwner全部返回5（AccessDenied），Read返回0；NTFS DACL核对BUILTIN\Administrators仅为Read,Synchronize且无外源写ACE（未另开提权进程做Admin写探针） |
+| ACL-03 / P1 | 既有 Data 启动迁移、嵌套文件、新 blob、原子 index 替换均保持只读策略；内容哈希/对象 owner 不变 | PASS | E88（P-XM/6020，seq 25）：实测Data根、原子替换后的storage.index、新生成blob.4da58954...及transactions嵌套文件全部归属SYSTEM或VA，根与index启用ProtectedDacl，Common.cpp突变掩码下外源写ACE均为0，探测前后index/blob SHA256未变 |
+| ACL-04 / P1 | Code/Policy/SCM 权限不因 Data 可读而放宽；排障以共享 read/write/delete 打开，不能阻塞正常提交 | PARTIAL | E88（P-XM/6020）：实测CodeDir及Bootstrap/Runtime/ClientCatalog读写删改全为5，PolicyFile写删改全为5，VA服务SCM的ChangeConfig/Stop/Delete/WriteDac/WriteOwner全为5，且Data支持共享Read|Write|Delete打开（返回0）；并发持读句柄期间Editor保存未另跑 |
 | SEC-01 / P0 | 普通用户不能修改 Code/Data/control；另一 VA 不能改其他 owner 的树 | PARTIAL | E37普通owner对Data/固定active Code目录及已知运行映像/catalog的40次修改/删除/ACL权限请求全为AccessDenied5；control及跨owner/VA矩阵仍未完成 |
 | SEC-02 / P0 | 错 SID、未授权映像/角色/目标、伪造 owner 请求被拒绝；CLI 身份列入正确 catalog | PARTIAL | E37未注册PowerShell进程使用真实本地client/验证server身份的transport，读与错误revision条件写均收到服务端Unauthorized/native5/retryNone，index未变；正确CLI可读/启动。只证明caller拒绝，不冒充已通过认证后的role/target/SID隔离测试 |
 | SEC-03 / P1 | 客户端拒绝伪造 VA/server image、错误 PID 或 PID 重用 | NOT RUN | 部署前置已满足；记录实际拒绝点 |
@@ -331,15 +332,15 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 
 | ID / 优先级 | 操作与通过标准 | 当前状态 | 证据 / 注意事项 |
 |---|---|---|---|
-| UX-01 / P0 | 区分未设置、服务停机、存储恢复、arranger 身份/通信、UAC 取消、应用启动失败；日志保留阶段/native error | PARTIAL | E37结果保留。E41 list的OwnerContextRequired/1346被泛化；E44 Medium host内的token DACL native5先映射Unauthorized，再被host的std::exception catch丢为internalError/exit1。原始错误传递仍需修复，不能把它们诊断成runtime停机 |
-| UX-02 / P0 | Launch & Edit 连点不产生第二次启动；页面 busy 可恢复，失败保留草稿，busy/failed 非“坏数据” | NOT RUN | 部署前置已满足；历史 H03 不直接沿用 |
-| UX-03 / P1 | 进度UI冷启动能收到状态、关闭/取消无挂死；正常界面无额外工具栏，待清理时仅显示旧源清理提示/重试 | NOT RUN | E56移除Import/Export和常驻Reload；pending由持久化迁移回执推导，下次打开先仅重试cleanup。清理不等于重新迁移、blob GC或服务/profile修复；UI失败/恢复完整路径仍需实机验证 |
+| UX-01 / P0 | 区分未设置、版本不兼容、服务停机、存储恢复、arranger 身份/通信、UAC 取消、应用启动失败；日志保留阶段/native error，界面给出可执行的恢复步骤 | FAIL | E86（2026-12-18，P-XU 6020 → P-XM 6019）：Setup 已返回 IncompatibleVersion/1638，Editor 却提示检查或重试且只有 Cancel，未说明需安装 6020 或更高版本。待修复复测。保留 E37、E41（OwnerContextRequired/1346 被泛化）、E44（Unauthorized/native5 丢为 internalError/exit1）历史。 |
+| UX-02 / P0 | Launch & Edit 连点不产生第二次启动；页面 busy 可恢复，失败保留草稿，busy/failed 非“坏数据” | PASS | E88（P-XM/6020）：用户实测快速双击Launch & Edit仅触发单次启动、按钮busy后可恢复；另有WorkspaceEditSessionTests自动化覆盖 |
+| UX-03 / P1 | 进度UI冷启动能收到状态、关闭/取消无挂死；正常界面无额外工具栏，待清理时仅显示旧源清理提示/重试 | NOT RUN | E56移除Import/Export和常驻Reload；E88实测6020进度UI取消不挂死但Editor误弹LaunchFailed错误条/框（已本地修exit 12），待进签名包并补旧源待清理提示实测 |
 | UX-04 / P1 | 中英文、长路径/错误文本等可读且本地化；无 console/JSON 内容泄漏或无响应错误循环 | NOT RUN | 部署前置已满足；真实 UI 观察另留证据 |
 | PERF-01 / P1 | 正常 launch/arranger 不重复全量枚举；记录 metadata/首应用/arrangement 分段耗时，legacy fallback 有说明 | NOT RUN | 部署前置已满足；另见 R03；用同机同数据比较，不凭印象认定更快 |
 | PERF-02 / P1 | Capture 独立量测全量枚举和 UI 响应；不得因 launch 优化宣称 Capture 已改善 | PASS | 量测范围：E26，清单 47.152 秒/整体约 47.293 秒，进度可见。**不表示性能达标或已加速**；R03 性能问题保留 |
 | PERF-03 / P0 | Capture恢复秒级可用，不靠只显示进度或丢失必要应用元数据；记录真实点击Capture到可编辑界面耗时 | PASS | L64 E33：6006实际点击到可编辑页面4982ms（含驱动开销）；自有Win32/包应用身份及状态匹配。限本次实机样本，不是固定延迟、P95或原版main二进制A/B；E29/E32函数计时单独保留 |
-| UX-05 / P0 | Create/Capture 等待期间显示进度和说明，不允许第二次 Capture；完成/失败后恢复可操作状态，进度窗不遮挡错误对话框 | PARTIAL | E37补齐正常Capture pending：Capture/Cancel禁用、progress可见、原生owner禁用；重复Invoke未完成，WM_CLOSE同步处理后窗口仍在且仅观察到一个snapshot子进程，随后正常完成/取消。实际Capture失败及错误窗遮挡/Retry仍未完整测 |
-| BLOB-01 / P1 | 正常保存先 durable 新 generation，再原子发布 index；旧 generation 正常可删除，保留 live 数据 | NOT RUN | 部署前置已满足；blob 不是每个 workspace 一份，也不是备份历史 |
+| UX-05 / P0 | Create/Capture 等待期间显示进度和说明，不允许第二次 Capture；完成/失败后恢复可操作状态，进度窗不遮挡错误对话框 | PARTIAL | E37保留；E88（P-XM/6020）用户确认WinUI3 Create/Capture进度UI及Cancel恢复正常；实际Capture失败及错误窗遮挡/Retry仍未完整测 |
+| BLOB-01 / P1 | 正常保存先 durable 新 generation，再原子发布 index；旧 generation 正常可删除，保留 live 数据 | PASS | E88（P-XM/6020）：多次编辑保存推进至sequence=25、generation=4da58954-7398-49f6-8582-89701f0922a6，Data目录仅保留唯一活跃blob且与storage.index匹配，旧generation已删除且全部3个工作区可读 |
 | BLOB-02 / P2 | 人为阻止旧 blob 删除/中断提交后重启；Recover 验证有效 index/live generations 后回收 orphan | NOT RUN | 部署前置已满足；当前无周期性 GC/每次删除失败诊断，不把即时全部删除当已实现承诺 |
 | BLOB-03 / P2 | index/live 数据损坏时先报告恢复状态，不在验证前误删仍需保留的文件 | NOT RUN | 部署前置已满足；仅 disposable 数据 |
 | CLEAN-01 / P1 | reset 的 WhatIf/备份/范围验证正确；备份成功后才删准确 owner 的测试服务/Code/Data；重复执行安全 | NOT RUN | 部署前置已满足；历史 H05 不证明新 helper 完整通过；默认不清所有历史 prototype |
@@ -361,12 +362,12 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | UPD-07 / P1 | 真实 MSI 1618/服务 busy；有限等待、明确 Retry，无嵌套 MSI/无限轮询 | NOT RUN | B02；欢迎页停留不算 MSI 事务占用 |
 | UPD-08 / P2 | Bootstrap 损坏；普通维护不假成功，显式授权恢复启动组件且保留数据 | NOT RUN | B02；不承诺修复任意坏业务记录 |
 | UPD-09 / P0 | per-user 主更新后，在原 owner 的正常上下文协调 carrier | PARTIAL | E60原owner/context2证据保留；E64签名Setup inspect确认6013 carrier及实时Ready，受保护事务表明6012→6013已提交，非只换主程序。未采集实际升级期间协调进程token/授权过程，不将后置检查扩充成完整过程验证 |
-| UPD-10 / P0 | per-machine 交互主更新；共享主文件更新，carrier 仍属于原普通业务用户 | NOT RUN | B02 |
+| UPD-10 / P0 | per-machine 交互主更新；共享主文件更新，carrier 仍属于原普通业务用户 | PARTIAL | E87：机器版6019→6020，主MSI为context 4，打开Editor后carrier为A/context 2。6019无活动carrier，仍需已预配实例的就地升级 |
 | UPD-11 / P2 | SYSTEM/企业无人值守主部署；不创建 SYSTEM-owned per-user carrier，owner 工作明确延期 | NOT RUN | B02；需要真实部署通道 |
 | UPD-12 / P1 | 另一 owner 离线；无强制全用户更新期限，登录后按其上下文协调兼容性 | NOT RUN | B02；机器版主文件共享，不要求主程序路径按用户保留旧版 |
 | UPD-13 / P1 | A 维护失败时其他模块/B 不受误伤；可诊断、可恢复，不要求重装整个 PowerToys | NOT RUN | B02 |
 | UPD-14 / P2 | MSI/VA 提交前后进程终止、重启/断电；恢复或明确 recovery-required，无伪原子性 | NOT RUN | B02；专用 VM/故障注入，未知结果不盲目重放 |
-| UPD-15 / P0 | 从**已含 machine-uninstall hook** 的旧版升级；旧 MSI 的升级卸载不得误清全部服务/数据 | NOT RUN | B02；仅 3000 -> 3001 不够，3000 无 hook；旧 3001 或等价基线 -> 后续版本才覆盖 |
+| UPD-15 / P0 | 从**已含 machine-uninstall hook** 的旧版升级；旧 MSI 的升级卸载不得误清全部服务/数据 | PARTIAL | E87：旧6019 MSI在UPGRADINGPRODUCTCODE下跳过RemoveProtectedStorageInstances，保留数据恢复；未覆盖活动服务及第二用户 |
 
 ## 11. 正式卸载、保留数据与清理
 
@@ -380,12 +381,12 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 | ID / 优先级 | 操作与通过标准 | 当前状态 | 前置 / 注意事项 |
 |---|---|---|---|
 | REM-01 / P0 | 正常卸载 B；B 的注册/服务按 scope 移除，A 的服务/版本/数据不变 | PASS | E82：用户2026-11-29确认此前A/B安装/卸载互不影响测试通过，按已提供的双向per-user测试方案记人工PASS；未取得目标机逐项快照，不新增虚构PID/hash，亦不外推机器级全owner卸载、升级或失败回滚 |
-| REM-02 / P0 | KeepData 卸载重装；原集合、epoch/初始化状态恢复，不从旧明文覆盖或重置为空 | PARTIAL | E75用户6015重装后日志为reattach-preserving-initialization，原2个workspace ID及epoch/init ID保留且新提交seq16–18存在。已补静态恢复/身份/ACL证据，但未观察重装后的完整UI读写及legacy不重导场景，不把静态检查扩充成整项PASS |
+| REM-02 / P0 | KeepData 卸载重装；原集合、epoch/初始化状态恢复，不从旧明文覆盖或重置为空 | PASS | E75/E87/E88保留；E89→E90→E91完成机器版6020卸载→重启→重装6021 KeepData重连：原epoch/init/3条工作区及seq 25逐字节保留，旧明文未重导，VA profile自动重建，重连后经CmdPal启动写入推进至seq 27（限x64已测场景） |
 | REM-03 / P2 | 显式 PurgeData 仅删授权 owner 的业务数据并记录 import suppression | NOT RUN | B02；破坏性，只用可丢弃数据；不删真实用户账号/profile |
-| REM-04 / P0 | 正常机器版卸载实际触发全 owner 清理；新 report 覆盖 A/B，默认 KeepData | NOT RUN | B02；检查新 operation/time，不能拿旧 report 或退出 0 代表零残留 |
-| REM-05 / P1 | owner 离线导致 carrier 注册无法清理时，准确报告 residual，不手删 MSI 内部注册、不冒充用户嵌套安装 | NOT RUN | B02；允许设计内 best-effort 残留，不等于全量清理 PASS |
-| REM-06 / P1 | VA profile loaded 时报告 pending/原生码，解除占用后实际删除并复核目录/注册记录消失，清除已完成标记；不强制 hive unload | PASS | E76→E77/P-XU/6015：卸载后Loaded/native32并真实安排/运行签名SYSTEM任务；用户重启后profile目录/ProfileList/hives、任务、worker/request/script及pending/id全部消失，Data不变，代理未补清理。限本机x64 per-user该场景，不覆盖无需重启或其他scope |
-| REM-07 / P1 | 仅清除已验证、当前 owner、terminal 的 helper stage；其他 stage 和未知结果证据保留 | NOT RUN | E79已实现并有本地contract覆盖，但SYSTEM live联调受阻、正式包尚未验证；不把编译/单测当作此正式安装条件已通过 |
+| REM-04 / P0 | 正常机器版卸载实际触发全 owner 清理；新 report 覆盖 A/B，默认 KeepData | PARTIAL | E89（P-XM/6020，单用户A，未重启）：实际触发 `RemoveProtectedStorageInstances` 并写入新鲜 `MachineRemovalReports\39F741F608E548DD9E6D637757C8250A.json` / `latest.json`（KeepData），服务/Code/主程序移除且Data哈希与ACL不变；仍缺多用户A/B覆盖 |
+| REM-05 / P1 | owner 离线导致 carrier 注册无法清理时，准确报告 residual，不手删 MSI 内部注册、不冒充用户嵌套安装 | PARTIAL | E89：SYSTEM `machine-remove` 未篡改用户A的context 2 carrier并准确上报residual；E91：重装6021后后台 `sync` 无UAC延迟（5023），显式Setup批准后将残留6020 carrier（`{37226F58-...}`）无损协调替换为6021（`{86A24C84-...}`，A/context 2）且无需手删注册/缓存；仍缺离线第二用户场景 |
+| REM-06 / P1 | VA profile loaded 时报告 pending/原生码，解除占用后实际删除并复核目录/注册记录消失，清除已完成标记；不强制 hive unload | PASS | E76→E77（P-XU/6015）与E89→E90（P-XM/6020）均已实测：卸载后Loaded/native32安排签名SYSTEM任务，重启后profile目录/ProfileList/HKU hives、任务、ProfileCleanup目录及pending/id全部消失，Data不变，代理未补清理。限x64已测场景，不覆盖无需重启或ARM64 |
+| REM-07 / P1 | 仅清除已验证、当前 owner、terminal 的 helper stage；其他 stage 和未知结果证据保留 | PARTIAL | E79本地contract；E87/E89正式包已清理成功阶段且零新增Staging残留，并完整保留E86未finalize的1638失败阶段。其他owner及结果未知场景未覆盖 |
 | REM-08 / P1 | 授权取消、访问拒绝或未知移除结果不误报成功/不存在；保留准确残留及恢复入口 | NOT RUN | B02 |
 | REM-09 / P1 | 已移除后重复清理幂等，不重建资源，不误删别的实例 | NOT RUN | B02 |
 | REM-10 / P2 | remove/rollback 失败仍有可恢复 Code/Data，不使成功的 peer 安装失效 | NOT RUN | B02；快照环境 |
@@ -405,7 +406,7 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 | 正式矩阵 | 当前状态 | 版本/OS/账号证据 |
 |---|---|---|
 | P-XU | PARTIAL | E59首装/E60升级及人工业务结果保留；E68/E76关闭REM-11，E77关闭6015重启后profile清理REM-06。E82补per-user多用户隔离人工结果，但本轮未确认目标机架构/版本，不作为新的完整x64矩阵证明。E75静态重装以外的业务/授权/异常组合仍待补 |
-| P-XM | NOT RUN | 同上 |
+| P-XM | PARTIAL | E86：6019降级提示失败（UX-01，已修进6021）。E87–E90：6020重连/单用户回归/卸载与重启后profile自清通过。E91：重装6021通过INST-08、REM-05单用户carrier协调、REM-02 KeepData重连与DATA-16 CmdPal枚举启动。INST-03（取消首次UAC）、安装态重启(LIFE-01)、活动carrier升级及第二用户仍待测。 |
 | P-AU | NOT RUN | 同上；必须 ARM64 实际执行 |
 | P-AM | NOT RUN | 同上；必须 ARM64 实际执行 |
 
@@ -2921,6 +2922,248 @@ definition76541，Release x64/ARM64，sourceVersion与上述产品commit完全�
 private6017-queue.json及private6017-verified.json保存原始核对结果。
 本台账后续单独提交不会改变该build固定的sourceVersion；完整本地solution尚受
 工具环境限制，因此ADO也承担完整构建验证，不能预先称为green或可安装产物。
+
+### E84：2026-11-29，监控6017与一次同源码基础设施重试
+
+用户要求监控ADO并处理发现的问题。本轮持续观察build165384858至最终完成，
+没有把排队、主项目编译成功或failure artifact误报为完整安装器构建成功。
+
+**第一轮：**
+SDK构建/签名/打包成功，x64和ARM64的Build PowerToys main project均成功。
+x64在Build Protected Storage Carrier的WindowsInstallerValidation目标失败
+（log198）；ARM64同一步失败（log308），并在约15分钟处记录task timeout。
+最先出现的错误均为WIX0217，ICE01等动作返回：
+`The Windows Installer Service could not be accessed.`
+不是WinUI源代码编译错误、NuGet restore失败或签名验证拒绝。
+x64 log197证明CarrierInputs的production签名校验成功；msiserver为Stopped/Manual，
+这本身是按需服务的正常可能状态，不能仅凭Stopped认定根因。
+
+main的#52371（305e85e035）已为其两个主MSI的CI构建临时设置SuppressValidation=true，
+说明上游也记录了agent的Windows Installer可用性问题；但本feature的carrier有单独
+明确的ICE门禁和Test-PipelineSigning回归。此处没有为强行变绿静默关闭carrier验证，
+没有改1105警告门禁、产品信任策略或安装器authoring。
+
+第一轮结束后，根据用户的监控/处理授权，对同一个build的Build stage执行一次
+`state=retry, forceRetryAllJobs=false`。源码仍为bc427661f1158fc3af241ea7d3c26676768d85d8，
+版本仍为0.101.6017.0；平台job进入attempt2，已成功的SDK维持attempt1，不重跑。
+原始stage重试响应保留，没有新建版本或用另一个commit掩盖失败。
+
+**第二轮和最终结果：**
+
+| 项目 | 结果 / 原始日志 |
+|---|---|
+| x64主项目编译 | succeeded，log455 |
+| ARM64主项目编译 | succeeded，log456 |
+| SDK | succeeded，原attempt1 |
+| x64 Carrier ICE | 再次相同WIX0217，log519 |
+| ARM64 Carrier ICE | 再次相同WIX0217，log605 |
+| Build stage | failed，attempt2 |
+| Publish | skipped，attempt2 |
+| 整体build | 2026-11-29 15:43:34 +08:00 completed/failed |
+
+最终artifact清单包含SDK、两轮x64/ARM64 failure诊断包及SDL产物；
+没有build-x64-Release/build-arm64-Release正常发布包或聚合安装器产物。
+因此不能像6015/6016的部分成功情况那样直接建议下载6017安装器测试。
+
+主项目编译在CI完整通过补充了E83的本地组件构建证据，但不证明安装、启动、
+profile/cache清理或A/B隔离已在WinUI候选上验收。原有验收统计不因CI编译自动变化。
+两轮一致失败后不继续盲目重试，不编造产品代码修复；当前需构建基础设施维护方
+修复该agent环境的Windows Installer可用性，或提供已验证可运行ICE的构建环境。
+底层究竟是哪条服务权限、登录上下文或agent镜像状态导致访问失败，本轮日志未能
+进一步唯一定位，不声称已经修复该基础设施问题。
+
+监控已停止，后续重跑需在环境有变化或明确决定后执行。没有第三次retry，
+没有新增private版本，也没有修改本机生产服务、数据或安全策略。
+本轮仅更新台账，尚未commit/push；源码HEAD仍为98c6cf2fca。
+
+原始证据在会话files的`nov29-private6017-monitor`：
+carrier-x64-failure-198.log、carrier-x64-preflight-197.log、
+carrier-arm64-failure-308.log、retry-carrier-failure-519.log、
+retry-arm64-carrier-failure-605.log、stage-retry-response.json、
+两轮时间戳build/timeline快照，以及final-build.json/final-timeline.json/
+final-artifacts.json/final-summary.json。
+
+### E85：2026-11-30，main与private6017的同类错误及验证策略对比
+
+用户要求检查main是否也有相同错误，并重新排查是否由本分支代码引入。
+查询同一Dart release pipeline（definition76541）的main运行，读取原始MSI日志，
+并比较运行固定source commit下的配置，而不是只依据main当前绿色图标。
+
+| main运行 | 结果 | 关键证据 |
+|---|---|---|
+| 165278909，2026-11-27，source9ddd86d755 | failed | x64主MSI log279与ARM64主MSI log194都执行wix.exe msi validate，ICE01报WIX0217及Windows Installer Service could not be accessed，与6017相同 |
+| 165291851，2026-11-27，source305e85e035 | succeeded | 对应#52371开始为两个主MSI CI构建设置SuppressValidation=true |
+| 165307506，2026-11-27，source994423d40a | succeeded | 同样已包含该跳过配置 |
+| 165347244，2026-11-28，sourceabe9f4ebc6 | succeeded | 最新main运行，源码恰为E83的rebase基线；x64 log213/ARM64 log220的实际MSBuild命令明确含/p:SuppressValidation=true，未执行msi validate |
+
+main失败日志原文为：
+`Error WIX0217: Error executing ICE action 'ICE01' ... The Windows Installer Service
+could not be accessed. This can occur if the Windows Installer is not correctly installed.`
+因此同类故障在不含本feature的main主MSI上已经发生，不是仅在我们的carrier上观察到。
+另检查main165210496，该次失败是Core ESRP签名步骤，不把所有main失败混称为ICE故障。
+
+**为什么当前main能绿而6017仍红：**
+
+main的#52371/commit305e85e035f05c490b292147ea6ee1eff4ffc7bd，于11-27加入
+`SuppressValidation=true`，并在源码注释说明agent不能稳定访问Windows Installer。
+这是临时绕开ICE步骤，不是日志证明Windows Installer访问已修好。
+6017已通过rebase继承主MSI的这两处配置；但在它们之前，本分支独有的
+steps-build-protected-storage.yml会构建Protected Storage Carrier。
+该Carrier没有SuppressValidation，且Test-PipelineSigning.ps1明确要求保留ICE，
+所以仍会触发相同agent问题，并在主MSI构建之前使job失败。
+main本身没有installer\PowerToysProtectedStorage项目，不能进行同一carrier的直接A/B。
+
+进一步比较确认：
+E83 rebase前后的Carrier Product.wxs与PowerToysProtectedStorage.wixproj没有变化；
+6017与其main基线的release.yml、SDK安装模板及SDK job没有差异。
+6017两架构的完整主项目编译、SDK以及CarrierInputs签名校验都成功，
+失败发生于独立MSI验证命令，不是WinUI迁移或缓存清理C++逻辑的编译/执行。
+
+对E84结论作精确限定：底层Windows Installer/ICE故障确有main实证，
+但“main绿、feature红”的直接分支差异是新增Carrier仍执行验证。
+不能只说完全与分支无关，也不能凭main绿色归咎于Workspaces业务代码。
+目前没有证据显示本轮WinUI/缓存代码制造了该服务访问错误；
+也未通过在健康ICE环境下验证这个Carrier来证明其所有authoring均无问题。
+
+若后续选择与main临时CI策略对齐，需要明确调整Carrier验证策略/相应检查并如实
+标记ICE未执行；或者继续保留门禁，使用已修复、可运行ICE的agent。
+本次用户只要求调查，不自行作出关闭门禁的决定；未改代码/策略、未重跑或排新build。
+E84未提交台账改动保留，验收统计不变。
+
+原始证据在会话files的`nov30-main-ice-comparison`：
+main-builds.json、各运行timeline、main-red-x64-279.log、
+main-red-arm64-194.log、main-green-x64-213.log、main-green-arm64-220.log。
+构建链接：
+[main失败165278909](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165278909)、
+[main成功165347244](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165347244)、
+[private6017](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165384858)。
+
+### E86：2026-12-18，保留 6020 数据后改装机器版 6019，版本不兼容提示错误（UX-01 / P0，FAIL）
+
+环境：Windows 11 Enterprise 26300，x64，同一业务用户 A。12-17 正常卸载
+per-user 0.101.6020.0（P-XU，KeepData），12-18 安装 per-machine 0.101.6019.0
+（P-XM，`C:\Program Files\PowerToys`）。打开 Workspaces Editor，选择 Set up。
+主程序已安装；预配前无该用户的 carrier、服务或 Code。保留记录的
+`minimum-reinstall-release` 为 `0.101.6020`。
+
+14:49（UTC+08:00）：普通用户发起，SYSTEM Broker 执行，操作
+`A191EC3364A9456B86C5EACC588456D7`。阶段目录 `PowerToysProtectedStorageSetup_<操作ID>`
+的 `evidence.txt`、`install-*.log`、`provision.result` 记录 `1638`（`ERROR_PRODUCT_VERSION`）：
+`retained store requires matching or newer signed release`。Editor 的
+`WorkspacesEditor\0.101.6019.0\Log_2026-12-18.log` 在 14:49:21 记录 `IncompatibleVersion`。
+用户截图 `copilot-image-97b2df.png` 显示界面却称维护结果需检查或恢复，提示 Retry，
+实际只有 Cancel。`WorkspacesFailureViewModel.ExecuteAsync` 的维护异常分支将该错误映射到
+`ProtectedStorageSetupUnknown`。已知版本冲突没有可操作的解释，故判 FAIL。
+
+拒绝降级本身符合预期。失败后服务仍不存在（SCM 1060），运行 Code 未创建；
+epoch、sequence 8、generation 和业务 blob 哈希与预配前一致。旧 profile 清理仍为
+native 32，不是本次拒绝原因。未删除数据或版本标记；不能据此判定安装范围切换不受支持。
+
+**待修复及复测：** 在请求 UAC 前提示保留数据所需的最低版本，明确引导安装同版或更高版本，
+不要求手删文件、不提示无效重试，保留服务端降级保护。复测上述降级路径，再用机器版
+6020 或更高版本验证同一用户可重新连接并读写原工作区，无重复迁移。该正向路径尚未验证。
+
+### E87：2026-12-19，机器版 6019 → 6020 后重新连接原用户保留数据（P-XM）
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。承接 E86，6019 未成功预配。
+用户安装机器版 0.101.6020.0（[167825579](https://dev.azure.com/microsoft/Dart/_build/results?buildId=167825579)，`05650e2da3`）并打开 Editor。
+本次只读核对，未代用户执行预配、启动工作区、清理或修改数据。
+
+- 14:10–14:12：`%TEMP%\powertoys-bootstrapper-msi-0.101.6020.0_20261219141018*.log`
+  识别 6019 PerMachine Upgrade，旧 MSI 设置 `UPGRADINGPRODUCTCODE` 并跳过
+  `RemoveProtectedStorageInstances`。Burn 返回 0，无需重启。Windows Installer API 确认
+  6020 主 MSI 为机器级 context 4，原 6019 主 MSI 未注册。
+- 14:13：`C:\Program Files\PowerToys\WinUI3Apps` 下的 Editor 初次报 `NotProvisioned`，
+  随后维护 `555e0122-3a77-4e83-8758-1b0e17acabf5` 完成，ensure 返回 0。
+  `lifecycle.log` 记录 `reattach-preserving-initialization` 和 `commit-install`；
+  `msi-actions.log` 记录 A、elevated=0、操作 `10AB3D98-1C60-4F53-9512-1DD72A9537C7`。
+  carrier 0.101.6020 仅在 A/context 2 注册。SCM 自动启动，Bootstrap/Runtime 的 VA、
+  Session 0、路径、PID 和创建时间均与配置及 ready 匹配，`data_recovery_required=0`。
+- **拒绝降级后恢复读取及启动：PASS（限此场景）**。与 E86 相比 epoch、初始化 ID 和迁移源哈希相同，
+  sequence 8→12，回执连续，非字节不变。签名 CLI list 返回 0，原 3 个工作区 ID 均存在，
+  读取前后 index 哈希一致。旧明文仅 1 条且不含新建工作区，时间未变；index/blob 仍仅 SYSTEM 和该 VA 可写。
+- 14:16:33：`WorkspacesLauncher\Logs\v0.101.6020\log_2026-12-19.log` 显示另一启动正在进行，
+  Editor 的 `LaunchFromOverviewAsync` 记为 `LaunchFailed`。14:14 及 14:16–14:17 有完成的启动，
+  `runtime-errors.log` 未新增错误。不是 E86 的版本错误，UX-01 仍 FAIL。
+- 仅剩 E86 的失败 Setup 目录（1638，无 finalized，临时服务 1060），本次成功阶段及 Staging 已移除。
+  旧 profile 清理标记已取消，旧 worker/request/script 尚在；未重启，不判定已完成自清理。
+
+UPD-10、UPD-15、REM-07 由 NOT RUN 转 PARTIAL；REM-02、DATA-07 保持 PARTIAL。
+尚未覆盖活动 6019 carrier 的升级、第二用户隔离或机器版卸载。
+
+### E88：2026-12-24，P-XM 0.101.6020.0 单用户非破坏性回归与 ACL/Code/SCM/BLOB/CLI 探针
+
+Windows 11 Enterprise 26300 x64，用户 A（Medium 非提权会话运行代理探针），UTC+08:00。
+用户在已安装的机器版 0.101.6020.0（`C:\Program Files\PowerToys`）上完成第 1 组非破坏性测试，
+反馈除两项已知问题外其余全部通过；代理随后在实机上执行只读/访问掩码探针（不修改任何数据或 ACL）。
+
+- **用户确认通过的 6020 业务与提权场景：**
+  - 编辑/改名保存、关闭重开持久化、生成并经桌面快捷方式 `Workspace XYZ.lnk` 启动、删除临时工作区并重开确认，全程无重复 Setup UAC（`INST-05` PASS，`DATA-10`/`DATA-13`/`REM-02` 补齐单用户实机证据）。
+  - 管理员运行 PowerToys 后，经 Settings / Quick Access / 热键打开 Editor 仍绑定普通用户 store 无 UAC，启动含普通 + Admin 应用的 Workspace X 权限区分正确（`INST-07` 转 PARTIAL，`LOCAL-03`/`DATA-14` 补证据）。
+  - 快速双击 Launch & Edit 仅触发单次启动、Create/Capture 进度与取消正常（`UX-02` PASS，`DATA-11`/`UX-05` 补证据）。
+- **代理实机探针（15:29 UTC+08:00，零变更）：**
+  - **BLOB-01（PASS）：** `storage.index` 推进至 `sequence=25`、`generation=4da58954-7398-49f6-8582-89701f0922a6`，`Data\<owner>` 下仅存在 1 个 `blob.*` 文件且与索引完全匹配；探测前后 index SHA256（`DF7E423E...`）与 blob SHA256（`4F39291E...`）完全一致。
+  - **ACL-02 / ACL-03（ACL-03 PASS，ACL-02 PARTIAL）：** 普通 owner 对 `DataDir`/`storage.index`/`active blob` 的 `Read=0`，`WriteData`/`AppendData`/`Delete`/`WriteDac`/`WriteOwner` 全部返回 `5`（`ERROR_ACCESS_DENIED`）。核对 Data 根、`storage.index`、新生成 `blob.4da58954...`、`transactions` 及嵌套事务文件：所有者均为 `SYSTEM` 或精确 VA，`Data` 根/`storage.index`/`transactions` 启用 `ProtectedDacl=True`，`BUILTIN\Administrators` 仅为 `Read, Synchronize`（目录含 `Traverse`），`Common.cpp` 突变掩码 `0x500D0156` 下外源写 ACE 数为 `0`（未另起提权进程做 Admin 写探针）。
+  - **ACL-04（PARTIAL）：** `CodeDir` 及 `Bootstrap.exe`/`Runtime.exe`/`ClientCatalog.json` 六项访问（含 Read）全返回 `5`；`Policy\policy.txt` Read=0、其余写删改全返回 `5`；VA 服务 SCM `QueryStatus`/`QueryConfig`=0、`ChangeConfig`/`Stop`/`Delete`/`WriteDac`/`WriteOwner` 全返回 `5`；`Data` 文件支持共享 `Read|Write|Delete` 打开（返回 `0`）。
+  - **CLI-06（PARTIAL）：** 签名 `PowerToys.WorkspacesCLI.exe list --json` 返回 `0`，stdout 严格解析为 JSON（`view=summary`、3 条工作区），无污染输出。
+- **本轮发现并记录的两项问题（均不标 PASS）：**
+  1. **启动立即取消误报（`CLI-05`/`UX-03`）：** `WorkspacesLauncher` 正确记录 UI 取消并返回退出码 `12`，但 6020 Editor 丢弃退出码，显示红条与“Workspaces protected storage”错误弹窗；已在本地修复（exit `12` 静默返回、`5` 映射 `LaunchBusy`，单测 40/40 通过），尚未进签名包。
+  2. **CmdPal（`DATA-16`）：** 6020 中 `Microsoft.CmdPal.Ext.PowerToys.exe` 已匹配 `ClientCatalog.json`（`workspaces.reader`）且无 runtime 错误，但 `CmdPal\Logs\0.101.6020.0\Log_2026-12-22.log` 证实上游 `.NET 11` CsWinRT 缺陷导致 `ICommandProvider.TopLevelCommands` 抛 `0x80004002`（加载 0 条命令）；上游 PR `#52610`/`#52097` 已合入 `6021`（[168827400](https://dev.azure.com/microsoft/Dart/_build/results?buildId=168827400)），待升级 `6021` 后实测。
+
+统计更新：PASS 30→34，PARTIAL 28→31，NOT RUN 63→56，FAIL 保持 1（UX-01）；P0 PASS 10→12，PARTIAL 20→21，NOT RUN 13→10。
+
+### E89：2026-12-29，P-XM 0.101.6020.0 正常卸载与 MachineRemovalReports 实机验证（未重启）
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00（上次重启 12-11 15:31:53，本次卸载后尚未重启）。
+用户在已安装应用中正常卸载机器版 0.101.6020.0；代理全程只读核查。
+
+- **主 MSI 卸载与内嵌钩子执行（`BUILD-04`/`REM-04`）：**
+  - `%TEMP%\powertoys-bootstrapper-msi-0.101.6020.0_20261229114605_000_PowerToysSetup_0.101.6020.0_x64.msi.log` 证实实际调度并执行 `RemoveProtectedStorageInstances`（`ActionType=3650`，`Target=machine-remove --keep-data`）；Burn 返回 `0x0`，MsiInstaller 事件 `1034`/`11724` 确认主产品移除成功。
+  - 原生 MSI API 确认主 MSI `{E07AB26E-0D78-4F7B-8F30-1C462B36CFC2}` 在 user/machine 均 `Absent(259)`；`C:\Program Files\PowerToys` 已无任何 PowerToys 文件（仅剩 2026-08 无关 `PtAliasProto`）。
+- **服务、进程与 Code 清理：**
+  - `PowerToysProtectedStorage_<owner>` 服务已删除（`sc.exe query` 返回 `1060`，CIM 为 `0`）；`0` 个 PowerToys/Workspaces/Bootstrap/Runtime 进程存活；`C:\Program Files\PowerToysProtectedStorage\Owners\<owner>`（含 `Code`）已删除。
+- **新鲜 `MachineRemovalReports` 与诚实残留上报（`REM-04`/`REM-05`）：**
+  - 11:49:48 写出 `MachineRemovalReports\39F741F608E548DD9E6D637757C8250A.json` 及原子替换的 `latest.json`（605 字节）：`mode=KeepData`，`serviceStopped=true`，`serviceRemoved=true`，`codeRemoved=true`，`dataRetained=true`，`msiRegistrationRemoved=false`，`profileRemoved=false`，`pendingItems=["owner-context-msi-reconciliation","virtual-account-profile-review"]`，`nativeErrors=[]`，`completeCleanup=false`。
+  - 独立复核用户 A 的 context 2 carrier `{37226F58-4E9B-594E-BEF8-4CF2CBA64540}`（0.101.6020）及 `LocalAppData\PowerToysProtectedStorage\Sources\...\Carrier.msi` 未被 SYSTEM 手动破坏或冒充卸载，符合设计合同。
+- **KeepData 字节保真与 ACL 不变：**
+  - `Data\<owner>\storage.index`（`DF7E423E...`，`sequence=25`）和 `blob.4da58954-7398-49f6-8582-89701f0922a6`（`4F39291E...`）与 E88 卸载前逐字节一致，`transactions` 中 `.exe` 残留为 `0`，ACL 仍仅 `SYSTEM:(F)` / `VA:(F)` / `owner:(R)` / `Admins:(R)`。
+  - `Installer\<owner>\retained` 为 `mode=keep`，`minimum-reinstall-release` 为 `0.101.6020`，`active` 已移除。
+- **VA profile 延期与 stage 隔离（`REM-07`）：**
+  - VA profile 仍处于 `Loaded=True`，已安排 `ProfileCleanup\472BB357E1A746FA80F92876A8FA5FA8`（`cleanup-pending` 记录 `nativeError=32`，`request` 精确绑定 owner/service/VA SID/volume/file）待重启后清理。
+  - `Installer\Staging` 不存在，无新增 Setup stage；E86 未 finalize 的失败诊断目录 `PowerToysProtectedStorageSetup_A191EC3364A9456B86C5EACC588456D7` 按规则保留。
+
+统计更新：REM-04、REM-05、BUILD-04 由 NOT RUN 转 PARTIAL；PASS 34、PARTIAL 31→34、NOT RUN 56→53、FAIL 1（P0：PASS 12、PARTIAL 21→22、NOT RUN 10→9）。
+
+### E90：2026-12-29，P-XM 0.101.6020.0 卸载后重启自动清理 VA Profile 验证（REM-06）
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。承接 E89（`ProfileCleanup\472BB357E1A746FA80F92876A8FA5FA8` 与 `cleanup-pending` `nativeError=32`）。用户重启系统（`LastBootUpTime=2026-12-29 13:30:18`）；代理于 13:54 全程只读核查，未执行任何手工清理或启动任务。
+
+- **VA profile 与注册表完全移除：** `HKLM\...\ProfileList\S-1-5-80-2913986250-2161936604-2062698944-3961643376-2157647746`、`HKEY_USERS\<vaSid>`、`<vaSid>_Classes`、`C:\Windows\ServiceProfiles\PowerToysProtectedStorage_<owner>`（及任意 `PowerToysProtectedStorage*` 目录）、`Win32_UserProfile` 全部为 `False` / `0`。
+- **清理任务与辅助文件完全自清：** `Installer\<owner>\ProfileCleanup` 整个目录（含本次 `472BB357...` 与此前已取消的 `F0CC2BAD...`）、`cleanup-pending`、`profile-cleanup-id` 及 `*ProtectedStorage*` 计划任务（`Get-ScheduledTask` 与 `schtasks` 均为 `0`）全部自动移除。
+- **服务/Code 与 KeepData 不变：** `sc.exe query` 仍为 `1060`，`0` 相关进程，`Code`/`Staging` 不存在；`storage.index`（`DF7E423E...`，`sequence=25`）和 `blob.4da58954-7398-49f6-8582-89701f0922a6`（`4F39291E...`）与 E88/E89 逐字节一致，ACL 仍仅 `SYSTEM:(F)` / `VA SID:(F)` / `owner:(R)` / `Admins:(R)`；`retained`（`mode=keep`）、`minimum-reinstall-release`（`0.101.6020`）和 `MachineRemovalReports\latest.json` 保留完好。
+
+验收统计不变（34 PASS、34 PARTIAL、1 FAIL、2 RETEST、1 BLOCKED、53 NOT RUN、1 N/A）；`REM-06` 正式覆盖范围扩展至 x64 `P-XU/6015` 与 `P-XM/6020`。
+
+### E91：2026-12-29，P-XM 0.101.6021.0 安装、REM-05 协调、KeepData 重连与 CmdPal 实机验证
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。经用户明确授权，代理使用 `powertoys-verification`（`winapp ui`、`pt-shared-events.ps1`、`pt-cmdpal-recycle.ps1`）驱动机器版 `PowerToysSetup-0.101.6021.0-x64.exe`（[168827400](https://dev.azure.com/microsoft/Dart/_build/results?buildId=168827400)，`eeb644bf0b`）安装与 UI 验证，用户配合批准 UAC。
+
+- **安装与无隐式预配（`INST-08` PASS）：**
+  - `/install /passive /norestart` 退出 `0`；`C:\Program Files\PowerToys\PowerToys.exe`、`WinUI3Apps\PowerToys.WorkspacesEditor.exe`、`PowerToys.ProtectedStorageSetup.exe` 均为 `0.101.6021.0` / `Valid`。
+  - 启动 PowerToys Runner（PID `9500`）后，VA 服务仍为 `1060`、`Code` 不存在。
+  - 执行 `Setup.exe sync --json` 返回 `5023`（`RecoveryRequired`，残留 6020 carrier `{37226F58-...}`，未弹 UAC）；`inspect --json` 返回 `1060`（未弹 UAC）。
+  - 14:08:19 CmdPal 后台启动加载 `Microsoft.PowerToys.SparseApp_0.101.6021.0`（2 条命令，零 `0x80004002`），在未预配状态下读取 Workspaces 未触发 Setup、未回退旧明文。
+- **`REM-05` 残留 carrier 协调与 `REM-02` KeepData 重连（`REM-02` PASS，`REM-05` 补单用户协调）：**
+  - 经 `Workspaces.LaunchEditor` 打开 WinUI3 Editor（PID `19704`），`winapp ui` 确认弹出 Setup 对话框（截图 `01-initial-setup-prompt.png`）并点击 `SecondaryButton`（"Set up"）。用户批准 UAC（注：因 Secure Desktop 遮挡终端，本轮未测 UAC 取消分支，`INST-03` 保持 `NOT RUN`）。
+  - 维护 `9df7fd26-1e78-4ca3-8391-29035b6d6a88` 退出 `0`（`cleanup pending: False`）。原生 MSI API 确认旧 6020 carrier `{37226F58-...}` 已移除（`Absent(259)`），新 6021 carrier `{86A24C84-FE1C-5786-B536-9C37366889E8}` 注册在 A/context 2（`0.101.6021`）。
+  - `ready.txt` 为 `version=0.101.6021.0`、`data_recovery_required=0`；`lifecycle.log` 记 `reattach-preserving-initialization` + `commit-install`；VA profile 自动重建；6021 Setup stage 与 `Installer\Staging` 自动自清。
+  - Editor 截图 `02-after-uac-cancel.png` 清晰呈现全部 3 个工作区（`Workspace XYZ`、`Demo A Updated`、`Demo BB updated`），重连前后 `storage.index`/`blob` SHA256 与 E88/E89/E90 逐字节一致，旧明文 `workspaces.json`（12-16）未动。
+- **CmdPal 枚举与启动受保护工作区（`DATA-16` PASS）：**
+  - 核对 `Microsoft.CmdPal.Ext.PowerToys.exe` SHA256 与 `0.101.6021.0` `ClientCatalog.json`（`workspaces.reader`）精确一致。
+  - `Reset-CmdPalAppX` 刷新扩展后，在 CmdPal（PID `22016`）全局搜索 `Demo A Updated` 与 `Workspaces`（截图 `07-cmdpal-demo-a-updated.png`、`08-cmdpal-workspaces-fallback.png`）：`PowerToys` 分组准确显示 `Demo A Updated`（`com.microsoft.powertoys.workspaces.launch.{e0de16b0-8598-4c9d-a062-59ede1f54b8c}`）、`Workspaces` 设置与 `Workspaces: Open editor`。
+  - 经 `winapp ui click --double` 在 CmdPal 直接启动 `Demo A Updated`：`PowerToys.WorkspacesLauncher.exe`（PID `16332`）完成共享会话（14.176 s），启动 Windows Terminal + Notepad 并通过 CAS 依次更新包元数据与启动时间（`sequence` `25→27`），`runtime-errors.log` 零新增错误。
+
+统计更新：`INST-08`、`DATA-16`（NOT RUN→PASS）、`REM-02`（PARTIAL→PASS）；总计 PASS 34→37、PARTIAL 34→33、NOT RUN 53→51、FAIL 1（P0：PASS 12→14、PARTIAL 22→21、NOT RUN 9→8）。证据目录：`files\dec29-6021-verify`。
 
 ### 本次证据
 
