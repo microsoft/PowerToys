@@ -99,6 +99,8 @@ PowerToys.Awake.exe --pid 1234
 
 6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
 
+7. **Native AOT** - The installer ships Awake as a native executable. See [Building](#building).
+
 ## Key Files
 
 | File | Purpose |
@@ -140,6 +142,14 @@ Or using MSBuild directly:
 
 ```powershell
 msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
+```
+
+### Native AOT
+
+The commands above make a managed build, which takes less time and is easier to debug. To make what the installer ships, publish Awake. The native executable replaces the managed build in the output folder:
+
+```powershell
+msbuild Awake\Awake.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:PublishProfile=InstallationPublishProfile
 ```
 
 ## Dependencies

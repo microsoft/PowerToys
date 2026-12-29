@@ -377,7 +377,7 @@ Describe 'Installer Smart Cabbing media' {
         }
     }
 
-    It 'passes lowercase runtime platforms to every preview-handler publish' {
+    It 'passes lowercase runtime platforms to every publish' {
         $publish = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\installer\PowerToysSetupVNext\publish.cmd') -Raw
         foreach ($platform in @('ARM64', 'arm64', 'x64', 'X64')) {
             $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -389,7 +389,7 @@ Describe 'Installer Smart Cabbing media' {
             $LASTEXITCODE | Should Be 0
 
             $calls = Get-Content -LiteralPath "$fixture\calls.txt"
-            $calls.Count | Should Be 4
+            $calls.Count | Should Be 5
             foreach ($call in $calls) {
                 $actualPlatform = [regex]::Match($call, '-p:Platform="([^"]+)"').Groups[1].Value
                 [string]::Equals($actualPlatform, $platform.ToLowerInvariant(), [StringComparison]::Ordinal) | Should Be $true
@@ -397,9 +397,9 @@ Describe 'Installer Smart Cabbing media' {
         }
     }
 
-    It 'stops publishing as soon as any preview-handler publish fails' {
+    It 'stops publishing as soon as any publish fails' {
         $publish = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\installer\PowerToysSetupVNext\publish.cmd') -Raw
-        foreach ($failureAt in 1..4) {
+        foreach ($failureAt in 1..5) {
             $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $null = New-Item -ItemType Directory -Path $fixture
             @'

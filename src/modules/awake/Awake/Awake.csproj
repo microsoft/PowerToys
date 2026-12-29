@@ -31,6 +31,31 @@
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" Trim="true" />
   </ItemGroup>
 
+  <!-- The installer publishes this project as a native executable. A plain build stays managed: it is quicker and easier to debug. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <PublishSingleFile>false</PublishSingleFile>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <ControlFlowGuard>Guard</ControlFlowGuard>
+    <!-- Telemetry needs it, and Native AOT leaves it out by default. -->
+    <EventSourceSupport>true</EventSourceSupport>
+    <!-- Not in the output folder, which all projects share. -->
+    <NativeOutputPath>$(BaseIntermediateOutputPath)$(Platform)\$(Configuration)\native\</NativeOutputPath>
+  </PropertyGroup>
+
+  <!-- Publishing goes to the output folder: the installer must not pick up the managed files a build left there. -->
+  <Target Name="RemoveManagedAwake" AfterTargets="Publish">
+    <ItemGroup>
+      <ManagedAwakeFile Include="$(PublishDir)$(AssemblyName).dll;$(PublishDir)$(AssemblyName).deps.json;$(PublishDir)$(AssemblyName).runtimeconfig.json;$(PublishDir)*\$(AssemblyName).resources.dll" />
+    </ItemGroup>
+    <Delete Files="@(ManagedAwakeFile)" />
+  </Target>
+
+  <!-- A build does not replace a newer executable, which a published one is. -->
+  <Target Name="RemoveNativeAwake" BeforeTargets="BeforeBuild" Condition="!Exists('$(OutDir)$(AssemblyName).dll')">
+    <Delete Files="$(OutDir)$(AssemblyName).exe" />
+  </Target>
+
   <ItemGroup>
     <None Remove="Assets\Awake\*.ico" />
     <Content Include="Assets\Awake\*.ico" CopyToOutputDirectory="Always" />
