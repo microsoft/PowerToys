@@ -4,6 +4,7 @@
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerLauncher.ViewModel;
+using Wox.Infrastructure.UserSettings;
 
 namespace Wox.Test
 {
@@ -262,6 +263,18 @@ namespace Wox.Test
 
             // Assert
             Assert.AreEqual(true, result);
+        }
+
+        [TestMethod]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.NonGlobal, "", 0, false)]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.All, "", 0, false)]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.NonGlobal, "", 1, true)]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.All, "  ", 1, true)]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.All, "query", 1, false)]
+        [DataRow(PowerToysRunSettings.ShowPluginsOverviewMode.None, "", 1, false)]
+        public void PluginsOverviewIsShownOnlyWhenThereAreHintsAndNoQuery(PowerToysRunSettings.ShowPluginsOverviewMode mode, string queryText, int pluginCount, bool expected)
+        {
+            Assert.AreEqual(expected, MainViewModel.ShouldShowPluginsOverview(mode, queryText, pluginCount));
         }
     }
 }

@@ -67,7 +67,8 @@ namespace Wox.Plugin
 
             bool refreshOverview = false;
             if (Metadata.Disabled != setting.Disabled
-                || Metadata.ActionKeyword != setting.ActionKeyword)
+                || Metadata.ActionKeyword != setting.ActionKeyword
+                || Metadata.IsGlobal != setting.IsGlobal)
             {
                 refreshOverview = true;
             }
