@@ -5,8 +5,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { API, evaluate, reviewGate, cleanSummary, changedPaths, parseClaims, digest } = require('./gate.cjs');
 const {
-  runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight, loadSelectionSource,
-} = require('./controller.cjs');
+  admitEvent, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight, loadSelectionSource,
+} = require('./trigger-inputs.cjs');
 const bot = { id: 99, login: 'copilot-pull-request-reviewer[bot]', type: 'Bot' };
 const head = 'a'.repeat(40);
 const clean = { id: 10, user: bot, commit_id: head, state: 'COMMENTED',
@@ -326,7 +326,7 @@ test('new pending review or newer CI check during admission blocks', async () =>
     ++checkReads === 1 ? [check] : [{ ...check, id: 22, conclusion: 'cancelled' }] }))).reason, 'official-pr-ci-moved');
 });
 const event = { repository, action: 'completed', check_run: check };
-const admit = (api, payload = event, kind = 'check_run', opts = options) => runController(api, payload, kind, opts);
+const admit = (api, payload = event, kind = 'check_run', opts = options) => admitEvent(api, payload, kind, opts);
 test('only the exact green Azure check in the trusted repo wakes admission', async () => {
   const noNetwork = { repository: 'a/b', azureBuild: () => assert.fail('Unexpected Azure call') };
   for (const kind of ['push', 'status', 'pull_request_review', 'workflow_dispatch', 'workflow_run', 'schedule']) {

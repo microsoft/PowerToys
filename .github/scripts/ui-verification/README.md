@@ -13,7 +13,7 @@ dispatches only if it can identify a concrete, new or no longer verified
 user-visible behavior. Unit tests alone are neither evidence of a UI change
 nor a replacement for live proof. No qualifying behavior means no Windows run.
 
-`controller.cjs` does not run AI or classify changes. It finds previous
+`trigger-inputs.cjs` does not run AI or classify changes. It finds previous
 evidence, prepares the diff for the trigger's AI step, and checks its handoff
 before dispatch. `gate.cjs` supplies the eligibility and input checks shared
 with the Windows workflow.

@@ -76,7 +76,7 @@ jobs:
         id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/ui-verification/controller.cjs
+        run: node .github/scripts/ui-verification/trigger-inputs.cjs
       - name: Admit UI snapshot ${{ steps.gate.outputs.snapshot }}
         if: steps.gate.outputs.snapshot != ''
         run: ':'
@@ -111,7 +111,7 @@ steps:
       PRIOR_REASON: ${{ needs.preflight.outputs.prior_reason }}
       PRIOR_DOWNLOADED: ${{ steps.prior.outcome == 'success' }}
     run: |
-      node .github/scripts/ui-verification/controller.cjs --stage
+      node .github/scripts/ui-verification/trigger-inputs.cjs --stage
       if [ -d ui-context/src ]; then
         find ui-context/src -type l -delete
       fi
@@ -157,7 +157,7 @@ safe-outputs:
           id: wire
           env:
             GITHUB_TOKEN: ${{ github.token }}
-          run: node .github/scripts/ui-verification/controller.cjs --dispatch
+          run: node .github/scripts/ui-verification/trigger-inputs.cjs --dispatch
         - name: Dispatch UI verification ${{ steps.wire.outputs.hash }}
           uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
           env:

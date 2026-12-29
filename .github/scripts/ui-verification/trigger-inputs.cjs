@@ -23,7 +23,7 @@ function greenSignal(api, event, eventName, ref) {
   return buildId ? { id: check.id, head: check.head_sha, buildId } : null;
 }
 
-async function runController(api, event, eventName, { githubRef = process.env.GITHUB_REF } = {}) {
+async function admitEvent(api, event, eventName, { githubRef = process.env.GITHUB_REF } = {}) {
   const signal = greenSignal(api, event, eventName, githubRef);
   if (!signal) return { eligible: false, reason: 'not-official-green-ci-event' };
   // The trusted build names one PR even if the check SHA belongs to several stacked PRs.
@@ -179,7 +179,7 @@ async function main(env) {
     }), env);
   }
   const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
-  const result = await runController(api, event, env.GITHUB_EVENT_NAME, { githubRef: env.GITHUB_REF });
+  const result = await admitEvent(api, event, env.GITHUB_EVENT_NAME, { githubRef: env.GITHUB_REF });
   const output = values => fs.appendFileSync(env.GITHUB_OUTPUT,
     Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
   if (!mode) {
@@ -211,6 +211,6 @@ if (require.main === module) main(process.env).catch(error => {
 });
 
 module.exports = {
-  greenSignal, runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight,
+  greenSignal, admitEvent, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight,
   loadSelectionSource,
 };
