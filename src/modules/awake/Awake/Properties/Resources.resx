@@ -168,7 +168,7 @@
     <value>Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00".</value>
   </data>
   <data name="AWAKE_CMD_HELP_PID_OPTION" xml:space="preserve">
-    <value>Keep the computer awake until the process with this ID ends.</value>
+    <value>Keep the computer awake until the process with this ID ends or the time is up.</value>
   </data>
   <data name="AWAKE_CMD_HELP_TIME_OPTION" xml:space="preserve">
     <value>The same as &lt;duration&gt;.</value>
@@ -177,7 +177,7 @@
     <value>Indefinite</value>
   </data>
   <data name="AWAKE_CMD_PARENT_PID_OPTION" xml:space="preserve">
-    <value>Keep the computer awake until the process that started Awake ends.</value>
+    <value>Keep the computer awake until the process that started Awake ends or the time is up.</value>
   </data>
   <data name="AWAKE_CMD_HELP_DESCRIPTION" xml:space="preserve">
     <value>Keeps your computer awake without changing its power plan.</value>

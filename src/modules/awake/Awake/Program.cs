@@ -169,7 +169,7 @@ namespace Awake
             }
         }
 
-        // The settings file goes before all arguments, a process before a time, and an end before a duration.
+        // The settings file goes before all arguments, and an end before a duration.
         private static void KeepAwake(ParseResult options, int processId)
         {
             Manager.BoundProcessId = processId;
@@ -179,11 +179,11 @@ namespace Awake
             {
                 Manager.UsePowerToysConfig();
             }
-            else if (processId == 0 && options.GetValue(CommandLine.ExpireAt) is DateTimeOffset end)
+            else if (options.GetValue(CommandLine.ExpireAt) is DateTimeOffset end)
             {
                 Manager.SetExpirableKeepAwake(end);
             }
-            else if (processId == 0 && (options.GetValue(CommandLine.Duration) ?? options.GetValue(CommandLine.TimeLimit)) is uint seconds and > 0)
+            else if ((options.GetValue(CommandLine.Duration) ?? options.GetValue(CommandLine.TimeLimit)) is uint seconds and > 0)
             {
                 Manager.SetTimedKeepAwake(seconds);
             }

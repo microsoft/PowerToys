@@ -136,8 +136,10 @@
   Bind Awake with `--pid` to an owned finite-lived process and separately use `--use-parent-pid`
   from an owned parent shell. Observe active requests while each target lives and Awake's own
   exit/request release after that target exits; do not terminate Awake to simulate the outcome.
+  Run `--use-parent-pid --time-limit 20` as well and keep the parent shell open.
   - **AWAKE-PID.explicit**: --pid keeps Awake active while an owned target lives and Awake exits/releases requests after that target exits naturally.
   - **AWAKE-PID.parent**: --use-parent-pid keeps Awake active while its owned parent lives and Awake exits/releases requests after the parent exits.
+  - **AWAKE-PID.time**: With --time-limit 20 as well, Awake exits/releases requests when the time is up, although its parent still lives.
 
 - [ ] **Configuration-bound CLI** [ID: AWAKE-CLI-CONFIG] [ADMIN: NO]
   With the integrated instance disabled and a preserved existing configuration, launch

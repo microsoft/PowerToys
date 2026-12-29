@@ -171,9 +171,11 @@ public sealed class AwakeCliTests : UITestBase
     }
 
     [TestMethod]
-    public void StandaloneTimeLimitExpiresAndReleasesDisplayRequest()
+    [DataRow("-t 20 -d")]
+    [DataRow("-t 20 -d --use-parent-pid")]
+    public void StandaloneTimeLimitExpiresAndReleasesDisplayRequest(string arguments)
     {
-        terminal!.Start("-t 20 -d");
+        terminal!.Start(arguments);
         ui.WaitForProcess(true);
         AwakeUi.WaitForPowerState(true, true);
         var activeTime = Stopwatch.StartNew();

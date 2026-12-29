@@ -115,7 +115,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Keep the computer awake until the process with this ID ends..
+        ///   Looks up a localized string similar to Keep the computer awake until the process with this ID ends or the time is up..
         /// </summary>
         internal static string AWAKE_CMD_HELP_PID_OPTION {
             get {
@@ -133,7 +133,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Keep the computer awake until the process that started Awake ends..
+        ///   Looks up a localized string similar to Keep the computer awake until the process that started Awake ends or the time is up..
         /// </summary>
         internal static string AWAKE_CMD_PARENT_PID_OPTION {
             get {
