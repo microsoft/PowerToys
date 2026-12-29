@@ -8,7 +8,9 @@ param(
     # full-build (buildNow) path passes the downloaded pipeline-artifact folder instead, since
     # the installer ships inside that build's own artifact.
     [Parameter()]
-    [string]$ArtifactPath = $ENV:BUILD_ARTIFACTSTAGINGDIRECTORY
+    [string]$ArtifactPath = $ENV:BUILD_ARTIFACTSTAGINGDIRECTORY,
+
+    [switch]$RequireReadyWithoutRestart
 )
 
 $ProgressPreference = 'SilentlyContinue'
@@ -28,6 +30,10 @@ Write-Host "Installing PowerToys: $($Installer.Name)"
 
 # Install PowerToys
 $Process = Start-Process -Wait -FilePath $Installer.FullName -ArgumentList "/passive", "/norestart" -PassThru -NoNewWindow
+
+if ($Process.ExitCode -eq 3010 -and $RequireReadyWithoutRestart) {
+    throw "PowerToys installation requires a restart before testing"
+}
 
 if ($Process.ExitCode -eq 0 -or $Process.ExitCode -eq 3010) {
     Write-Host "✅ PowerToys installation completed successfully"
