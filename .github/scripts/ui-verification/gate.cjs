@@ -1,9 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { VERSION, digest, reviewGate, directUI, projection, reusable } = require('./policy.cjs');
+const { digest, isDecimal, reviewGate, changedPaths } = require('./policy.cjs');
 
 const CI_CONTEXT = 'PowerToys CI';
 const AZURE_PROJECT = 'https://dev.azure.com/shine-oss/62769a65-d989-45e3-803c-9ad21fcf2ea2';
@@ -174,37 +172,13 @@ function validBuild(build, { buildId, pr, head, merge }) {
     isSha(merge) && build.sourceVersion === merge;
 }
 
-function policyDigest(root) {
-  const files = new Map();
-  function add(full) {
-    const relative = path.relative(root, full).split(path.sep).join('/');
-    files.set(relative, fs.readFileSync(full, 'utf8').replaceAll('\r\n', '\n'));
-  }
-  function walk(dir) {
-    if (!fs.existsSync(dir)) return;
-    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, item.name);
-      if (item.isDirectory()) walk(full);
-      else if (!item.name.endsWith('.test.cjs')) add(full);
-    }
-  }
-  for (const dir of ['.github/scripts/ui-verification', '.github/skills/powertoys-verification']) {
-    walk(path.join(root, dir));
-  }
-  for (const file of ['.github/workflows/ui-verification.md', '.github/workflows/ui-verification-worker.yml',
-    '.pipelines/InstallWinAppCli.ps1', '.pipelines/WinAppCli.Common.ps1', '.pipelines/winapp-cli/release.json',
-    '.pipelines/installPowertoys.ps1']) {
-    const full = path.join(root, file);
-    if (fs.existsSync(full)) add(full);
-  }
-  return digest([...files.keys()].sort().map(file => [file, files.get(file)]));
-}
-
-async function evaluate(api, pr, { expectedHead, expectedCommit, root = process.cwd(), checkReuse = true } = {}) {
+async function evaluate(api, pr, { expectedHead, expectedCommit, expectedSignal, eventBuild } = {}) {
   const prefix = `repos/${api.repository}`;
   const getPR = async () => (await api.request(`${prefix}/pulls/${pr}`)).data;
   const before = await getPR();
-  if (before.state !== 'open' || before.draft) return { eligible: false, reason: 'not-open-ready-pr' };
+  if (before.number !== pr || before.state !== 'open' || before.draft || !before.head?.repo) {
+    return { eligible: false, reason: 'not-open-ready-pr' };
+  }
   if (expectedHead && before.head.sha !== expectedHead) return { eligible: false, reason: 'head-moved' };
   const { head: { sha: headSha }, base: { sha: baseSha }, merge_commit_sha: merge } = before;
   if (expectedCommit && ![headSha, merge].includes(expectedCommit)) return { eligible: false, reason: 'event-commit-moved' };
@@ -234,59 +208,27 @@ async function evaluate(api, pr, { expectedHead, expectedCommit, root = process.
   if (files.length !== before.changed_files || files.length >= 3000) {
     throw new Error('Incomplete file pagination; UI scope unknown');
   }
-  // An absent patch in a source-code modification could hide a direct native UI edit.
-  if (files.some(f => [f.filename, f.previous_filename].filter(Boolean).some(p =>
-    /^src\//.test(p) && /\.(?:cs|cpp|hpp|h|c)$/i.test(p)) && !f.patch)) {
-    throw new Error('Missing source patch; direct UI scope unknown');
-  }
-  const uiFiles = files.filter(directUI);
-  if (!uiFiles.length) return { eligible: false, reason: 'no-direct-ui-changes' };
-  const [base, head] = await Promise.all([
-    api.request(`${prefix}/git/trees/${baseSha}?recursive=1`),
-    api.request(`${prefix}/git/trees/${headSha}?recursive=1`),
-  ]);
-  if (base.data.truncated || head.data.truncated) throw new Error('Incomplete tree; UI scope unknown');
-  const projected = projection(uiFiles, base.data.tree, head.data.tree);
-  const fingerprint = digest(projected);
-  const policy = policyDigest(root);
-  const result = { eligible: true, pr, head: headSha, base: baseSha, merge, fingerprint, policyDigest: policy,
-    directPaths: [...new Set(projected.flatMap(f => [f.path, f.previous].filter(Boolean)))].sort(),
-    reason: 'verification-required' };
   const ci = await ciEvidence(api, prefix, headSha);
   if (!ci) return { eligible: false, reason: 'official-pr-ci-not-green' };
+  if (expectedSignal && (expectedSignal.head !== headSha || expectedSignal.id !== ci.checkId ||
+      expectedSignal.buildId !== ci.buildId)) {
+    return { eligible: false, reason: 'event-not-latest-official-green-check' };
+  }
   const [build, { data: testMerge }] = await Promise.all([
-    api.azureBuild(ci.buildId), api.request(`${prefix}/git/commits/${merge}`),
+    eventBuild || api.azureBuild(ci.buildId), api.request(`${prefix}/git/commits/${merge}`),
   ]);
   if (testMerge.sha !== merge || testMerge.parents?.length !== 2 ||
       testMerge.parents[0].sha !== baseSha || testMerge.parents[1].sha !== headSha) {
     return { eligible: false, reason: 'test-merge-parents-mismatch' };
   }
-  if (!validBuild(build, { ...result, buildId: ci.buildId })) {
+  if (!validBuild(build, { pr, head: headSha, merge, buildId: ci.buildId })) {
     return { eligible: false, reason: 'official-ci-build-mismatch' };
   }
-  result.buildId = ci.buildId;
-  if (checkReuse) {
-    const workflow = (await api.request(`${prefix}/actions/workflows/ui-verification-worker.yml`)).data;
-    const name = `ui-success-v${VERSION}-pr${pr}-${fingerprint}-${policy}`;
-    const artifacts = await api.pages(`${prefix}/actions/artifacts?name=${encodeURIComponent(name)}`, 'artifacts');
-    const runs = new Map();
-    for (const artifact of artifacts) {
-      const id = artifact.workflow_run?.id;
-      if (artifact.name !== name || artifact.expired || !(artifact.size_in_bytes > 0) ||
-          !Number.isSafeInteger(id) || id < 1) continue;
-      if (!runs.has(id)) runs.set(id, (await api.request(`${prefix}/actions/runs/${id}`)).data);
-      const run = runs.get(id);
-      if (run.id === id && reusable(run, [artifact], { pr, fingerprint, policyDigest: policy,
-        workflowId: workflow.id, defaultBranch: repo.default_branch, repository: api.repository })) {
-        result.eligible = false;
-        result.reason = 'reused-successful-ui-verification';
-        result.reusedRun = run.id;
-        break;
-      }
-    }
-  }
-  const stillCurrent = p => p.state === 'open' && !p.draft && p.head.sha === headSha &&
-    p.base.sha === baseSha && p.base.ref === before.base.ref && p.merge_commit_sha === merge;
+  const stillCurrent = p => p.number === pr && p.state === 'open' && !p.draft &&
+    p.head?.repo?.full_name === before.head.repo.full_name && p.head.sha === headSha &&
+    p.base?.repo?.full_name === api.repository && p.base.sha === baseSha && p.base.ref === repo.default_branch &&
+    p.merge_commit_sha === merge && p.changed_files === before.changed_files &&
+    p.title === before.title && p.body === before.body;
   if (!stillCurrent(await getPR())) return { eligible: false, reason: 'head-base-or-merge-moved' };
   const [latestReviews, latestReadiness, latestCi] = await Promise.all([
     getReviews(), api.readiness(pr), ciEvidence(api, prefix, headSha),
@@ -297,7 +239,22 @@ async function evaluate(api, pr, { expectedHead, expectedCommit, root = process.
   if (digest(readiness) !== digest(latestReadiness)) return { eligible: false, reason: 'pr-readiness-moved' };
   if (digest(ci) !== digest(latestCi)) return { eligible: false, reason: 'official-pr-ci-moved' };
   if (!stillCurrent(await getPR())) return { eligible: false, reason: 'head-base-or-merge-moved' };
-  return result;
+  const paths = changedPaths(files);
+  return { eligible: true, reason: 'verification-required', pr, head: headSha, base: baseSha, merge,
+    buildId: ci.buildId, defaultBranch: repo.default_branch, paths, pull: before,
+    snapshot: digest([pr, headSha, baseSha, merge, ci, readiness, reviews, paths, before.title, before.body,
+      repo.default_branch, before.head.repo.full_name]) };
 }
 
-module.exports = { API, evaluate, policyDigest, AZURE_PROJECT, CI_CONTEXT, isAzureBot, isAzureApp, isSha, buildIdFromUrl };
+async function verifyCiSnapshot(api, { pr, head, base, merge, buildId }) {
+  if (![pr, buildId].every(value => isDecimal(String(value))) || ![head, base, merge].every(isSha)) {
+    throw new Error('Invalid CI snapshot');
+  }
+  const current = await evaluate(api, Number(pr), { expectedHead: head, expectedCommit: merge });
+  if (!current.eligible || current.base !== base || current.merge !== merge || current.buildId !== Number(buildId)) {
+    throw new Error(`PR/CI snapshot is stale or ineligible: ${current.reason}`);
+  }
+  return current.pull;
+}
+
+module.exports = { API, evaluate, verifyCiSnapshot, AZURE_PROJECT, CI_CONTEXT, isAzureBot, isAzureApp, isSha, buildIdFromUrl };

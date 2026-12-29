@@ -1,36 +1,27 @@
-# Post-CI live UI verification
+# Post-CI UI verification
 
-1. **Native Actions admission** re-reads current PR metadata: open, ready,
-   no unresolved threads or pending requests/reviews, clean current-head
-   Copilot review, passing GitHub readiness, and a successful matching public
-   PowerToys Azure CI build. Only direct UI changes qualify. A previous
-   successful checkpoint for the same UI fingerprint and policy skips execution.
-2. **Windows** downloads just the x64 machine installer and its checksum from
-   the Azure artifact manifest. The build's PR source SHA is checked separately
-   from its test-merge SHA. The hosted runner uses the repository's existing
-   installer and WinApp CLI helpers and one Windows Copilot CLI session, using
-   `powertoys-verification` Scenario B against the installed bits. No build,
-   second planner, dependency collector, or per-operation bridge. Unsupported
-   scenarios are BLOCKED; never substitute an official or older build.
-3. **Linux gh-aw reporting** reads the native result and evidence metadata,
-   publishes a PR report through a native safe output, and links the standard
-   Actions artifact containing MP4s, annotated PNGs, originals and logs.
-   The artifact link is not a GitHub inline upload. No attachment token is
-   required or passed to Windows, and Windows has no PR write permission.
-   If report publication fails, rerun the report workflow for the same
-   worker attempt while its evidence is retained; do not rerun Windows.
+`ui-verification-trigger` admits only a successful official PowerToys
+Azure CI check completion. Its preflight verifies the current PR head and
+matching build, then stops if Copilot has not finished cleanly on that head
+or if review requests, pending reviews, or unresolved threads remain. A push,
+later review, or thread resolution cannot wake it.
 
-The tiny read-only observer is only a wake-up for review changes on fork PRs.
-CI completions and the manual `pr` input also wake the same trusted gate; the
-trigger does not authorize a run. Resolving a thread alone has no Actions
-event. Manually recheck if that was the last gate to clear. Do not configure
-this post-CI workflow as a prerequisite of itself.
+The trigger's agent compares the PR intent and source with the last successful
+UI verification for this PR, or with the full PR diff on the first run. It
+dispatches only if it can identify a concrete, new or no longer verified
+user-visible behavior. Unit tests alone are neither evidence of a UI change
+nor a replacement for live proof. No qualifying behavior means no Windows run.
 
-The disposable runner executes candidate binaries. The installation/agent is
-not the authority for PR publication, and its result is evidence, not proof
-against malicious candidate code. The run is scoped to the current PR head
-but GitHub metadata rereads are not atomic.
+`ui-verification` validates the handoff's origin and freshness, installs the
+matching CI artifact without rebuilding, and tests the selected behavior
+using PowerToys' verification skill on Windows. Its Linux agent reports the
+outcome through a native gh-aw review. Video, annotated PNGs, originals, and
+logs are downloadable Actions artifacts. Neither agent pushes product code.
 
-Run `node --test .github/scripts/ui-verification/*.test.cjs` and regenerate
-`ui-verification.lock.yml` with `gh aw compile ui-verification` after changes to
-the reporting Markdown.
+GitHub delivers the `check_run: completed` event for both passing and failing
+checks. The trigger's preflight job condition skips nonmatching deliveries;
+they never start a classifier or a Windows run.
+
+GitHub artifacts are the only retained state. Verify both authored workflows
+with `gh aw compile ui-verification-trigger ui-verification`, and run
+`node --test .github/scripts/ui-verification/*.test.cjs` for helper regressions.

@@ -3,11 +3,9 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { reviewGate, cleanSummary, directUI, projection, digest, reusable } = require('./policy.cjs');
-const { API, evaluate, policyDigest } = require('./gate.cjs');
-const { candidates, runController } = require('./controller.cjs');
+const { reviewGate, cleanSummary, changedPaths, parseClaims, digest } = require('./policy.cjs');
+const { API, evaluate } = require('./gate.cjs');
+const { runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight } = require('./controller.cjs');
 const bot = { id: 99, login: 'copilot-pull-request-reviewer[bot]', type: 'Bot' };
 const head = 'a'.repeat(40);
 const clean = { id: 10, user: bot, commit_id: head, state: 'COMMENTED',
@@ -35,6 +33,12 @@ test('latest review per identity, never an old clean review or clean alias', () 
   assert.equal(reviewGate(input({ reviews: [{ ...clean, id: 12, state: 'DISMISSED' }, clean] })).eligible, false);
   assert.equal(reviewGate(input({ reviews: [clean, { ...clean, id: 11,
     user: { id: 100, login: 'copilot-pull-request-reviewer', type: 'Bot' }, commit_id: 'old' }] })).eligible, false);
+});
+test('latest submitted review takes precedence even when opened earlier', () => {
+  const approval = { ...clean, id: 11 };
+  const laterFinding = { ...clean, id: 9, state: 'CHANGES_REQUESTED', submitted_at: '2026-12-01T10:01:00Z' };
+  assert.equal(reviewGate(input({ reviews: [laterFinding, approval] })).eligible, false);
+  assert.equal(reviewGate(input({ reviews: [approval, laterFinding] })).eligible, false);
 });
 test('summary recognizes explicit zero findings but fails closed on unknown or contradictory summaries', () => {
   for (const body of ['## Pull request overview\nCopilot reviewed 2 out of 2 changed files and generated no comments.',
@@ -123,64 +127,6 @@ test('a human using a recognized bot login cannot supply a clean review or Bot r
   const human = { ...bot, type: 'User' };
   assert.equal(reviewGate(input({ reviews: [{ ...clean, user: human }] })).reason, 'no-copilot-review');
   assert.equal(reviewGate(input({ requestedReviewers: [human] })).reason, 'review-requested');
-});
-for (const filename of ['src/modules/peek/Peek.UI/Window.xaml',
-  'src/modules/fancyzones/editor/MainWindow.xaml.cs', 'src/modules/NewPlus/res/Menu.rc',
-  'src/modules/powerrename/PowerRenameUI.cpp', 'src/settings-ui/Settings.UI/Assets/icon.svg',
-  'src/modules/Hosts/Hosts/Resources/en-US/Resources.resw']) {
-  test(`direct UI: ${filename}`, () => assert.equal(directUI({ filename }), true));
-}
-for (const filename of ['src/common/utils/Foo.cpp', 'src/modules/Hosts/Hosts/Models/Host.cs',
-  'src/modules/AdvancedPaste/AdvancedPaste/ViewModels/MainViewModel.cs',
-  'src/modules/Hosts/Hosts.UnitTests/WindowTests.cs', 'tools/build/build.ps1', 'README.md']) {
-  test(`not indirect UI: ${filename}`, () => assert.equal(directUI({ filename }), false));
-}
-test('native changed UI call counts but context-only UI call does not', () => {
-  const filename = 'src/modules/widget/main.cpp';
-  assert.equal(directUI({ filename, patch: '@@ -1 +1 @@\n-ShowWindow(a, SW_HIDE);\n+ShowWindow(a, SW_SHOW);' }), true);
-  assert.equal(directUI({ filename, patch: '@@ -1 +1 @@\n ShowWindow(a, SW_HIDE);\n-int x=1;\n+int x=2;' }), false);
-  assert.equal(directUI({ filename, patch: '@@ -1 +1 @@ LRESULT MainWndProc(HWND hwnd)\n-int x=1;\n+int x=2;' }), true);
-  assert.equal(directUI({ filename: 'src/modules/ZoomIt/ZoomIt.cpp',
-    patch: '@@ -1 +1 @@\n-case WM_LBUTTONDOWN:\n+case WM_RBUTTONDOWN:' }), true);
-  assert.equal(directUI({ filename: 'src/modules/widget/Core/main.hpp',
-    patch: '@@ -1 +1 @@\n-ShowWindow(a, SW_HIDE);\n+ShowWindow(a, SW_SHOW);' }), true);
-  assert.equal(directUI({ filename: 'src/modules/widget/Core/main.hpp',
-    patch: '@@ -1 +1 @@\n ShowWindow(a, SW_HIDE);\n-int x=1;\n+int x=2;' }), false);
-});
-test('rename out of UI still direct; delete resource still direct', () => {
-  assert.equal(directUI({ filename: 'src/modules/a/Core/a.dat', previous_filename: 'src/modules/a/Views/a.xaml' }), true);
-  assert.equal(directUI({ filename: 'src/modules/a/Views/a.xaml', status: 'removed' }), true);
-});
-const tree = [{ path: 'src/modules/a/App/MainWindow.xaml', sha: 'old' }];
-test('UI fingerprint ignores non-UI-only commits but changes for UI additions/deletions/rename', () => {
-  const file = { filename: 'src/modules/a/App/MainWindow.xaml', status: 'modified' };
-  const next = tree.map(f => f.path === file.filename ? { ...f, sha: 'new' } : f);
-  const hash = digest(projection([file], tree, next));
-  assert.equal(hash, digest(projection([file, { filename: 'src/common/utils/Foo.cpp', status: 'modified' }], tree, next)));
-  assert.notEqual(hash, digest(projection([{ ...file, status: 'removed' }], tree, [])));
-  assert.notEqual(hash, digest(projection([{ ...file, status: 'added' }], [], next)));
-  assert.notEqual(hash, digest(projection([{ ...file, status: 'renamed', previous_filename: 'src/modules/a/App/Old.xaml' }], tree, next)));
-});
-const cache = { pr: 1, fingerprint: 'f', policyDigest: 'p', workflowId: 7, defaultBranch: 'main', repository: 'a/b' };
-const run = { conclusion: 'success', status: 'completed', workflow_id: 7, event: 'workflow_dispatch', head_branch: 'main',
-  repository: { full_name: 'a/b' }, head_repository: { full_name: 'a/b' } };
-const artifacts = [{ name: 'ui-success-v2-pr1-f-p', size_in_bytes: 10, expired: false }];
-test('reuse requires successful completed trusted workflow and explicit success receipt', () => {
-  assert.equal(reusable(run, artifacts, cache), true);
-  for (const conclusion of ['failure', 'cancelled', 'skipped', null, 'timed_out']) {
-    assert.equal(reusable({ ...run, conclusion }, artifacts, cache), false);
-  }
-  assert.equal(reusable({ ...run, status: 'in_progress' }, artifacts, cache), false);
-  assert.equal(reusable({ ...run, workflow_id: 99 }, artifacts, cache), false);
-  assert.equal(reusable({ ...run, event: 'workflow_run' }, artifacts, cache), true);
-  assert.equal(reusable({ ...run, event: 'pull_request_target' }, artifacts, cache), false);
-  assert.equal(reusable({ ...run, event: 'pull_request' }, artifacts, cache), false);
-  assert.equal(reusable({ ...run, head_branch: 'other' }, artifacts, cache), false);
-  assert.equal(reusable({ ...run, head_repository: { full_name: 'fork/b' } }, artifacts, cache), false);
-  assert.equal(reusable(run, [{ ...artifacts[0], name: 'ui-success-v1-pr1-f-p' }], cache), false);
-  assert.equal(reusable(run, [], cache), false);
-  assert.equal(reusable(run, [{ ...artifacts[0], expired: true }], cache), false);
-  assert.equal(reusable(run, artifacts, { ...cache, fingerprint: 'new-ui' }), false);
 });
 test('REST pagination reads every page; blocks foreign next links', async () => {
   const responses = [
@@ -274,10 +220,10 @@ test('readiness query rejects partial/error responses instead of assuming checks
 const base = 'b'.repeat(40);
 const merge = 'c'.repeat(40);
 const repository = { full_name: 'a/b', default_branch: 'main' };
-const pull = { number: 1, state: 'open', draft: false, head: { sha: head }, merge_commit_sha: merge,
+const pull = { number: 1, state: 'open', draft: false, head: { sha: head, repo: repository }, merge_commit_sha: merge,
   base: { sha: base, ref: 'main', repo: repository }, changed_files: 1, title: 'untrusted', body: 'also untrusted' };
 const old = 'src/common/UI/Old.xaml';
-const next = 'src/modules/NewPlus/View.xaml';
+const next = 'src/modules/NewPlus/ViewModels/NewName.cs';
 const file = { filename: next, previous_filename: old, status: 'renamed' };
 const buildUrl = 'https://dev.azure.com/shine-oss/62769a65-d989-45e3-803c-9ad21fcf2ea2/_build/results?buildId=396739';
 const check = { id: 12, name: 'PowerToys CI', head_sha: head, status: 'completed', conclusion: 'success', details_url: buildUrl,
@@ -286,57 +232,27 @@ const status = { id: 13, context: 'PowerToys CI', state: 'success', target_url: 
   creator: { id: 36771401, login: 'azure-pipelines[bot]', type: 'Bot' } };
 const build = { id: 396739, status: 'completed', result: 'succeeded', definition: { id: 3 },
   sourceBranch: 'refs/pull/1/merge', sourceVersion: merge, triggerInfo: { 'pr.sourceSha': head, 'pr.number': '1' } };
-const options = { root: path.resolve(__dirname, '..', '..', '..'), githubRef: 'refs/heads/main' };
+const options = { githubRef: 'refs/heads/main' };
 function mockApi({ pr = () => pull, reviews = () => [clean], checks = () => [check],
-  statuses = [], azure = build, associated = [pull], mergeParents = [{ sha: base }, { sha: head }] } = {}) {
+  statuses = [], azure = build, mergeParents = [{ sha: base }, { sha: head }] } = {}) {
   return {
     repository: 'a/b',
     request: async route => {
       if (/\/pulls\/[12]$/.test(route)) return { data: { ...pr(), number: Number(route.at(-1)) } };
-      if (route.includes('/git/trees/')) return { data: { tree: route.includes(base) ?
-        [{ path: old, sha: 'before' }] : [{ path: next, sha: 'after' }] } };
       if (route.endsWith(`/git/commits/${merge}`)) return { data: { sha: merge, parents: mergeParents } };
-      if (route.endsWith('/ui-verification-worker.yml')) return { data: { id: 7 } };
       assert.equal(route, 'repos/a/b');
       return { data: repository };
     },
     pages: async route => route.endsWith('/reviews') ? reviews() :
       route.endsWith('/files') ? [file] :
         route.endsWith('/statuses') ? statuses :
-          route.includes('/check-runs?') ? checks() : route.endsWith(`/commits/${head}/pulls`) ? associated : [],
+          route.includes('/check-runs?') ? checks() : [],
     threads: async () => [], reviewRequests: async () => [],
     readiness: async () => ({ headRefOid: head, baseRefOid: base, mergeStateStatus: 'CLEAN' }),
     azureBuild: async id => typeof azure === 'function' ? azure(id) : azure,
   };
 }
-const evaluateCurrent = api => evaluate(api, 1, { ...options, checkReuse: false });
-
-test('policy digest ignores checkout line endings and changes with runtime dependencies', t => {
-  const { root } = options;
-  const expected = policyDigest(root);
-  const readFile = fs.readFileSync;
-  let modified;
-  t.mock.method(fs, 'readFileSync', (file, encoding) => {
-    const text = readFile(file, encoding).replace(/\r?\n/g, '\r\n');
-    return file === modified ? `${text}\r\n# changed\r\n` : text;
-  });
-  assert.equal(policyDigest(root), expected);
-  for (const file of ['.github/skills/powertoys-verification/SKILL.md',
-    '.github/skills/powertoys-verification/scripts/pt-state.ps1', '.pipelines/InstallWinAppCli.ps1',
-    '.pipelines/WinAppCli.Common.ps1', '.pipelines/winapp-cli/release.json', '.pipelines/installPowertoys.ps1']) {
-    modified = path.join(root, file);
-    assert.notEqual(policyDigest(root), expected, file);
-  }
-});
-
-test('native admission exposes only pinned metadata and both rename paths, even without owning projects', async () => {
-  for (const api of [mockApi(), mockApi({ statuses: [status], checks: () => [] })]) {
-    const result = await runController(api, { inputs: { pr: '1' } }, 'workflow_dispatch', options);
-    assert.deepEqual(result.scope, { pr: 1, head, base, merge, fingerprint: result.scope.fingerprint,
-      policyDigest: result.scope.policyDigest, directPaths: [old, next], buildId: 396739 });
-    assert.deepEqual(result.reasons, ['PR #1: verification-required']);
-  }
-});
+const evaluateCurrent = api => evaluate(api, 1);
 test('latest exact status cannot be forged, stale, or point outside the pinned build URL', async () => {
   for (const override of [{ state: 'pending' }, { creator: { ...status.creator, id: 9 } },
     { target_url: `${buildUrl}&view=logs` }, { target_url: 'https://example.com?buildId=396739' }]) {
@@ -389,36 +305,105 @@ test('new pending review or newer CI check during admission blocks', async () =>
   assert.equal((await evaluateCurrent(mockApi({ checks: () =>
     ++checkReads === 1 ? [check] : [{ ...check, id: 22, conclusion: 'cancelled' }] }))).reason, 'official-pr-ci-moved');
 });
-const observer = { name: 'UI review state changed', path: '.github/workflows/ui-verification-observer.yml',
-  status: 'completed', conclusion: 'success', repository, head_sha: merge };
-test('observer fallback associates a fork test-merge SHA; own worker and forged observer cannot recurse', async () => {
-  const api = mockApi({ associated: [pull, { ...pull, number: 2, state: 'closed' }] });
-  const event = { repository, workflow_run: observer };
-  assert.deepEqual(await candidates(api, event, 'workflow_run'), [{ pr: 1, head, commit: merge }]);
-  assert.deepEqual(await candidates(api, { ...event, workflow_run: { ...observer,
-    path: '.github/workflows/ui-verification-worker.yml' } }, 'workflow_run'), []);
-  assert.deepEqual(await candidates(mockApi({ associated: [] }), { ...event,
-    workflow_run: { ...observer, head_sha: base, pull_requests: [{ number: 1, head: { sha: head } }] } },
-  'workflow_run'), [{ pr: 1, head }]);
+const event = { repository, action: 'completed', check_run: check };
+const admit = (api, payload = event, kind = 'check_run', opts = options) => runController(api, payload, kind, opts);
+test('only the exact green Azure check in the trusted repo wakes admission', async () => {
+  const noNetwork = { repository: 'a/b', azureBuild: () => assert.fail('Unexpected Azure call') };
+  for (const kind of ['push', 'status', 'pull_request_review', 'workflow_dispatch', 'workflow_run', 'schedule']) {
+    assert.equal((await admit(noNetwork, event, kind)).eligible, false);
+  }
+  for (const override of [{ conclusion: 'failure' }, { status: 'in_progress' }, { name: 'Other CI' },
+    { app: { ...check.app, id: 1 } }, { details_url: `${buildUrl}&view=logs` }]) {
+    assert.equal((await admit(noNetwork, { ...event, check_run: { ...check, ...override } })).eligible, false);
+  }
+  assert.equal((await admit(noNetwork, { ...event, action: 'rerequested' })).eligible, false);
+  assert.equal((await admit(noNetwork, { ...event, repository: { ...repository, full_name: 'fork/b' } })).eligible, false);
+  assert.equal((await admit(noNetwork, event, 'check_run', { githubRef: 'refs/heads/topic' })).eligible, false);
 });
-test('only green Azure status wakes admission; authoritative eligibility still rechecks CI', async () => {
-  const event = { repository, context: status.context, state: status.state, target_url: buildUrl,
-    sender: status.creator, sha: head };
-  assert.deepEqual(await candidates(mockApi(), event, 'status'), [{ pr: 1, head, commit: head }]);
-  assert.deepEqual(await candidates(mockApi(), { ...event, state: 'pending' }, 'status'), []);
-  assert.deepEqual(await candidates(mockApi(), { ...event, sender: { ...event.sender, id: 1 } }, 'status'), []);
-  assert.equal((await runController(mockApi({ checks: () => [] }), event, 'status', options)).scope, null);
+test('the event ID and build must still match the latest official green check', async () => {
+  for (const override of [{ id: check.id + 1 }, { details_url: buildUrl.replace('396739', '396740') }]) {
+    assert.equal((await admit(mockApi({ checks: () => [{ ...check, ...override }] }))).reason,
+      'event-not-latest-official-green-check');
+  }
+  assert.equal((await admit(mockApi({ checks: () => [], statuses: [status] }))).reason,
+    'event-not-latest-official-green-check');
 });
-test('multiple eligible candidates fail closed; manual dispatch requires a default-branch ref and numeric PR', async () => {
-  // The same head can be associated with two pull requests. Give each a distinct legitimate build.
-  let checks = 0;
-  const api = mockApi({ associated: [pull, { ...pull, number: 2 }],
-    checks: () => ++checks <= 2 ? [check] : [{ ...check, details_url: buildUrl.replace('396739', '396740') }],
-    azure: id => id === 396739 ? build : { ...build, id, sourceBranch: 'refs/pull/2/merge',
-      triggerInfo: { ...build.triggerInfo, 'pr.number': '2' } } });
-  const result = await runController(api, { repository, workflow_run: observer }, 'workflow_run', options);
-  assert.equal(result.scope, null);
-  assert.ok(result.reasons.includes('multiple-eligible-prs; no scope admitted'));
-  assert.equal((await runController(api, { inputs: { pr: '1' } }, 'workflow_dispatch', { githubRef: 'refs/heads/other' })).scope, null);
-  await assert.rejects(() => candidates(api, { inputs: { pr: '1;curl example' } }, 'workflow_dispatch'), /Invalid/);
+test('the Azure build selects one PR and preserves full changed scope including either side of renames', async () => {
+  const result = await admit(mockApi(), { ...event, check_run: { ...check, pull_requests: [{ number: 2 }] } });
+  assert.equal(result.eligible, true);
+  assert.equal(result.pr, 1);
+  assert.deepEqual(result.paths, [old, next]);
+  assert.deepEqual(changedPaths([{ filename: 'README.md' }, file]), ['README.md', old, next]);
+});
+test('resolving comments cannot wake admission or rescue a non-clean current-head Copilot review', async () => {
+  const api = mockApi();
+  api.threads = async () => [{ isResolved: false, comments: [{ reviewId: clean.id }] }];
+  assert.equal((await admit(api)).reason, 'unresolved-review-thread');
+  api.threads = async () => [{ isResolved: true, comments: [{ reviewId: clean.id }] }];
+  assert.equal((await admit(api, event, 'pull_request_review_thread')).reason, 'not-official-green-ci-event');
+  assert.equal((await admit(api)).reason, 'latest-copilot-review-has-findings');
+});
+const claim = { behavior: 'Open the menu', paths: [old, next], expected: 'New entry is visible' };
+test('handoff accepts only bounded changed-path claims and hashes all exact wire strings', async () => {
+  const result = await admit(mockApi());
+  const env = { GITHUB_RUN_ID: '23', GITHUB_RUN_ATTEMPT: '2' };
+  const { inputs, hash } = dispatchInputs(result, JSON.stringify([claim]), env);
+  assert.equal(hash, digest(['1', head, base, merge, '396739', '23', '2', inputs.claims]));
+  assert.notEqual(hash, dispatchInputs(result, JSON.stringify([{ ...claim, expected: 'Different result' }]), env).hash);
+  for (const invalid of [[], [{ ...claim, paths: ['src/unrelated.cs'] }], [{ ...claim, paths: ['../src/a'] }],
+    [{ ...claim, behavior: ' ' }], [{ ...claim, pr: 2 }], [{ ...claim, expected: 'x'.repeat(501) }]]) {
+    assert.throws(() => dispatchInputs(result, JSON.stringify(invalid), env), /claim/i);
+  }
+});
+test('dispatch snapshot must match successful preflight step from this exact attempt', async () => {
+  const env = { GITHUB_RUN_ID: '23', GITHUB_RUN_ATTEMPT: '2' };
+  const expected = 'a'.repeat(64);
+  const api = { repository: 'a/b', pages: async (route, key) => {
+    assert.equal(route, 'repos/a/b/actions/runs/23/attempts/2/jobs');
+    assert.equal(key, 'jobs');
+    return [{ name: 'preflight', conclusion: 'success',
+      steps: [{ name: `Admit UI snapshot ${expected}`, conclusion: 'success' }] }];
+  } };
+  await assertPreflight(api, env, expected);
+  await assert.rejects(() => assertPreflight(api, env, 'b'.repeat(64)), /does not match/);
+});
+test('reuse the latest verified Windows pass even if reporting failed', async () => {
+  const goodRun = { id: 8, run_attempt: 2, workflow_id: 7, display_title: 'UI verification for PR 1',
+    event: 'workflow_dispatch', head_branch: 'main', repository, head_repository: repository,
+    path: '.github/workflows/ui-verification.lock.yml', status: 'completed', conclusion: 'success' };
+  let runs = [{ ...goodRun, id: 12, conclusion: 'failure' }, { ...goodRun, id: 11, head_branch: 'other' },
+    { ...goodRun, id: 10, display_title: 'UI verification for PR 2' }, goodRun, { ...goodRun, id: 6 }];
+  let artifacts = [];
+  const api = { repository: 'a/b', request: async route => {
+    if (route.endsWith('/ui-verification.lock.yml')) return { data: { id: 7, path: goodRun.path } };
+    if (route.includes('/workflows/7/runs?')) return { data: { workflow_runs: runs } };
+    assert.match(route, /\/actions\/artifacts\?name=ui-success-pr1/);
+    return { data: { artifacts } };
+  }, pages: async (route, key) => {
+    assert.equal(key, 'jobs');
+    return [{ name: 'windows', conclusion: route.includes('/runs/12/') ? 'success' : 'failure' }];
+  } };
+  const scope = { pr: 1, defaultBranch: 'main' };
+  assert.match((await priorSuccess(api, scope)).reason, /no completed verifier attempt/i);
+  artifacts = [{ name: 'ui-success-pr1', id: 59, size_in_bytes: 300, expired: false, workflow_run: { id: 12 } }];
+  const prior = await priorSuccess(api, scope);
+  assert.equal(prior.run, 12);
+  assert.equal(prior.attempt, 2);
+  assert.equal(prior.artifact, 59);
+  artifacts[0].workflow_run.id = 8;
+  assert.match((await priorSuccess(api, scope)).reason, /no completed verifier attempt/i);
+  runs = [];
+  assert.match((await priorSuccess(api, scope)).reason, /No prior verifier run/);
+});
+test('incremental context keeps the full diff and needs proof from the selected run attempt', async () => {
+  const result = await admit(mockApi());
+  const receipt = { pr: 1, runAttempt: 2, head, base, merge, buildId: 396739, claims: [claim] };
+  assert.throws(() => validateReceipt(receipt, 1, 3), /Invalid prior/);
+  const context = reviewContext({ result, prior: { run: '1' }, receipt: validateReceipt(receipt, 1, 2),
+    diffSince: 'ui-context/incremental.diff' });
+  assert.deepEqual(context.previousVerification.claims, [claim]);
+  assert.deepEqual(context.changedPaths, [old, next]);
+  assert.equal(context.fullDiff, 'ui-context/full.diff');
+  assert.equal(context.previousVerification.incrementalDiff, 'ui-context/incremental.diff');
+  assert.equal(parseClaims(JSON.stringify([claim]), context.changedPaths).length, 1);
 });

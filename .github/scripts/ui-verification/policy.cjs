@@ -2,11 +2,12 @@
 // Licensed under the MIT license. No API calls or execution of PR-controlled code here.
 'use strict';
 const { createHash } = require('node:crypto');
-const path = require('node:path').posix;
-const VERSION = 2;
-const NATIVE_EVENTS = new Set(['workflow_dispatch', 'workflow_run', 'status', 'check_run']);
 const COPILOT = new Set(['copilot-pull-request-reviewer[bot]', 'copilot-pull-request-reviewer']);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const isDecimal = value => typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+const dispatchFields = ['pr', 'head', 'base', 'merge', 'build_id', 'trigger_run', 'trigger_attempt', 'claims'];
+const repoPath = value => typeof value === 'string' && value.length <= 512 &&
+  !/[\p{Cc}\\:]/u.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..' && part !== '.git');
 const isCopilot = user => user?.type === 'Bot' && COPILOT.has(user.login);
 const timestamp = value => typeof value === 'string' &&
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) ? Date.parse(value) : NaN;
@@ -59,8 +60,13 @@ function reviewGate({ head, reviews, reviewComments, threads, issueComments, req
   if (!botReviews.length) return { eligible: false, reason: 'no-copilot-review' };
   const latest = new Map();
   for (const review of botReviews) {
+    const submitted = timestamp(review.submitted_at);
+    if (!Number.isFinite(submitted)) return { eligible: false, reason: 'latest-copilot-review-not-clean-current-head' };
     const previous = latest.get(review.user.id);
-    if (!previous || Number(review.id) > Number(previous.id)) latest.set(review.user.id, review);
+    const previousAt = timestamp(previous?.submitted_at);
+    if (!previous || submitted > previousAt || (submitted === previousAt && Number(review.id) > Number(previous.id))) {
+      latest.set(review.user.id, review);
+    }
   }
   for (const review of latest.values()) {
     if (review.commit_id !== head || !Number.isFinite(timestamp(review.submitted_at)) ||
@@ -94,43 +100,39 @@ function reviewGate({ head, reviews, reviewComments, threads, issueComments, req
   return { eligible: true, reason: 'clean-current-head', reviewIds: [...latest.values()].map(r => r.id).sort() };
 }
 
-function directUI(file) {
-  const names = [file.filename, file.previous_filename].filter(Boolean);
-  return names.some(p => {
-    if (!p.startsWith('src/') || /(?:^|\/)(?:tests?|.*(?:UnitTests|UITests|FuzzTests))\//i.test(p)) return false;
-    if (/\.(?:xaml|rc|rc2|resx|resw|ico|cur|png|jpe?g|svg|bmp|html?|css|scss|tsx|jsx)$/i.test(p)) return true;
-    if (/\.xaml\.(?:cs|cpp|h)$/i.test(p)) return true;
-    // Direct native UI edits can also live in otherwise backend-looking directories.
-    if (/\.(?:cpp|h|hpp|c|cs)$/i.test(p) && (file.patch || '').split('\n').some(line =>
-      (/^[+-](?![+-])/.test(line) || /^@@.*@@/.test(line)) &&
-      !/^[+-]\s*(?:\/\/|\/\*|\*|<!--)/.test(line) &&
-      /\b(?:\w*(?:WndProc|WindowProc|DialogProc)|On(?:Paint|Size|Render|Click|Command)|Update(?:Tray|Menu|Taskbar)|CreateWindow(?:Ex)?[AW]?|SetWindowPos|ShowWindow|SetWindowText[AW]?|Draw(?:Text|Line|Bitmap|Rectangle|Ellipse)[AW]?|InvalidateRect|DwmSetWindowAttribute|SetDlgItem\w*|WM_(?:PAINT|SIZE|COMMAND|DRAWITEM|INITDIALOG|NCHITTEST|SETCURSOR|HOTKEY|CHAR|KEYDOWN|KEYUP|MOUSEMOVE|LBUTTONDOWN|LBUTTONUP|RBUTTONDOWN|RBUTTONUP)|ContentDialog|MessageBox[AW]?)\b/.test(line))) return true;
-    if (/(?:ViewModels?|Models?|Core|Engine|Services?)\//i.test(p) || /ViewModel[^/]*\.(?:cs|cpp|h)$/i.test(p)) return false;
-    if (/(?:^|\/)(?:Views?|Controls?|UserControls|Pages?|Dialogs?|UI|UIComponents|Assets|Resources|Strings)\//i.test(p) &&
-        /\.(?:cs|cpp|h|hpp|c|idl|json|xml|js|ts)$/i.test(p)) return true;
-    if (/(?:Window|Dialog|Control|Page|View|Menu|Tray|Flyout|Overlay|Editor|Renderer)[^/]*\.(?:cs|cpp|h|hpp)$/i.test(path.basename(p)) ||
-        /(?:UI|Gui)[^/]*\.(?:cs|cpp|h|hpp)$/.test(path.basename(p))) return true;
-    return false;
-  });
+function changedPaths(files) {
+  return [...new Set(files.flatMap(file => [file.filename, file.previous_filename].filter(repoPath)))].sort();
 }
 
-function projection(files, baseTree, headTree) {
-  const base = new Map(baseTree.map(f => [f.path, f.sha]));
-  const head = new Map(headTree.map(f => [f.path, f.sha]));
-  return files.filter(directUI).map(f => ({
-    path: f.filename, previous: f.previous_filename || '', status: f.status,
-    before: base.get(f.previous_filename || f.filename) || null,
-    after: head.get(f.filename) || null,
-  })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+function parseClaims(serialized, allowedPaths) {
+  if (typeof serialized !== 'string' || Buffer.byteLength(serialized) > 12000) {
+    throw new Error('Invalid claims payload size or type');
+  }
+  let claims;
+  try { claims = JSON.parse(serialized); } catch { throw new Error('Invalid claims JSON'); }
+  if (!Array.isArray(claims) || claims.length < 1 || claims.length > 3) throw new Error('Expected one to three claims');
+  const allowed = allowedPaths && new Set(allowedPaths);
+  const text = value => typeof value === 'string' && value.trim() !== '' && value.length <= 500 && !/\p{Cc}/u.test(value);
+  for (const claim of claims) {
+    if (!claim || Object.keys(claim).sort().join(',') !== 'behavior,expected,paths' ||
+        !text(claim.behavior) || !text(claim.expected) || !Array.isArray(claim.paths) ||
+        claim.paths.length < 1 || claim.paths.length > 6 || new Set(claim.paths).size !== claim.paths.length ||
+        claim.paths.some(file => !repoPath(file) || (allowed && !allowed.has(file)))) {
+      throw new Error('Invalid claim or path outside the PR diff');
+    }
+  }
+  return claims;
 }
 
-function reusable(run, artifacts, { pr, fingerprint, policyDigest, workflowId, defaultBranch, repository }) {
-  return run.conclusion === 'success' && run.status === 'completed' &&
-    run.workflow_id === workflowId && NATIVE_EVENTS.has(run.event) &&
-    run.head_branch === defaultBranch && run.repository?.full_name === repository &&
-    run.head_repository?.full_name === repository &&
-    artifacts.some(a => !a.expired && a.size_in_bytes > 0 &&
-      a.name === `ui-success-v${VERSION}-pr${pr}-${fingerprint}-${policyDigest}`);
+function dispatchDigest(inputs) {
+  const fields = dispatchFields.map(key => inputs[key]);
+  if (fields.some(value => typeof value !== 'string') ||
+      ![0, 4, 5, 6].every(index => isDecimal(fields[index])) ||
+      !fields.slice(1, 4).every(value => /^[a-f0-9]{40}$/.test(value))) {
+    throw new Error('Invalid dispatch inputs');
+  }
+  parseClaims(inputs.claims);
+  return digest(fields);
 }
 
-module.exports = { VERSION, COPILOT, digest, isCopilot, cleanSummary, reviewGate, directUI, projection, reusable };
+module.exports = { digest, isDecimal, cleanSummary, reviewGate, changedPaths, parseClaims, dispatchDigest };

@@ -3,12 +3,12 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
-const { createHash } = require('node:crypto');
-const { downloadInstaller, validateResult } = require('./ci-installer.cjs');
+const { createHash, randomUUID } = require('node:crypto');
+const { admitDispatch, downloadInstaller, validateResult } = require('./ci-installer.cjs');
 
 async function temporary(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'powertoys-ui-'));
+  const root = path.join(__dirname, `.test-ui-${randomUUID()}`);
+  await fs.mkdir(root);
   t.after(() => fs.rm(root, { force: true, recursive: true }));
   return root;
 }
@@ -46,27 +46,72 @@ for (const corrupt of [false, true]) {
   });
 }
 
-test('a passing claim requires decodable distinct media and covers all admitted paths', async t => {
+test('trusted dispatch binds the exact attempt and every original wire string', async () => {
+  const head = 'a'.repeat(40);
+  const base = 'b'.repeat(40);
+  const merge = 'c'.repeat(40);
+  const claims = [{ behavior: 'Clear checkbox', paths: ['src/a.xaml'], expected: 'Off' }];
+  const wire = { pr: '118', head, base, merge, build_id: '13', trigger_run: '42', trigger_attempt: '2',
+    claims: `${JSON.stringify(claims)} ` };
+  const digest = createHash('sha256').update(JSON.stringify(Object.values(wire))).digest('hex');
+  const path = '.github/workflows/ui-verification-trigger.lock.yml';
+  const repo = { id: 8, full_name: 'microsoft/PowerToys', default_branch: 'main' };
+  const run = { workflow_id: 11, path, id: 42, run_attempt: 2, repository: { id: repo.id },
+    head_repository: { id: repo.id }, head_branch: 'main', event: 'check_run', status: 'in_progress' };
+  const step = { name: `Dispatch UI verification ${digest}`, status: 'in_progress' };
+  const api = { repository: repo.full_name,
+    request: async route => ({ data: route.includes('/workflows/') ? { id: 11, path } : run }),
+    pages: async (route, key) => {
+      assert.match(route, /\/runs\/42\/attempts\/2\/jobs$/);
+      assert.equal(key, 'jobs');
+      return [{ name: 'dispatch', steps: [step] }];
+    } };
+  const scope = { pr: 118, head, base, merge, buildId: 13, claims };
+  let ciChecks = 0;
+  const admit = inputs => admitDispatch(api, repo, inputs, async (checkedAPI, checkedScope) => {
+    ciChecks++;
+    assert.equal(checkedAPI, api);
+    assert.deepEqual(checkedScope, scope);
+  });
+  assert.deepEqual(await admit(wire), scope);
+  await assert.rejects(admit({ ...wire, claims: wire.claims.trim() }), /exact inputs/);
+  await assert.rejects(admit({ ...wire, trigger_attempt: '1' }), /trigger and attempt/);
+  run.event = 'workflow_dispatch';
+  await assert.rejects(admit(wire), /trigger and attempt/);
+  run.event = 'check_run';
+  run.head_branch = 'pull-request-branch';
+  await assert.rejects(admit(wire), /trigger and attempt/);
+  assert.equal(ciChecks, 1);
+});
+
+test('a passing manifest covers each admitted behavior and supplies decodable distinct media', async t => {
   const root = await temporary(t);
   const paths = ['src/a.xaml'];
+  const claims = [{ behavior: 'Clear checkbox', expected: 'Off', paths }];
+  const second = { behavior: 'Set checkbox', expected: 'On', paths };
   const decoded = [];
   const validate = scope => validateResult(root, scope, file => decoded.push(path.basename(file)));
   const check = { status: 'PASS', claim: 'Clear checkbox', expected: 'Off', observed: 'Off',
     paths, video: 'test.mp4', screenshot: 'story.png', original: 'original.png' };
   await fs.writeFile(path.join(root, 'test.mp4'), Buffer.from('0000ftyp0000'));
-  for (const name of [check.screenshot, check.original]) {
-    await fs.writeFile(path.join(root, name), Buffer.from('89504e470d0a1a0a00000000', 'hex'));
-  }
-  const result = () => fs.writeFile(path.join(root, 'result.json'), JSON.stringify({ status: 'PASS', checks: [check] }));
+  const image = suffix => Buffer.from(`89504e470d0a1a0a0000000${suffix}`, 'hex');
+  await fs.writeFile(path.join(root, check.screenshot), image(1));
+  await fs.writeFile(path.join(root, check.original), image(0));
+  const result = (checks = [check]) => fs.writeFile(path.join(root, 'result.json'), JSON.stringify({ status: 'PASS', checks }));
   await result();
-  await validate(paths);
+  await validate(claims);
   assert.deepEqual(decoded, ['test.mp4', 'story.png', 'original.png']);
-  await assert.rejects(validate([...paths, 'src/b.xaml']), /did not cover/);
-  await assert.rejects(validateResult(root, paths, () => { throw Error('decode failed'); }), /decode failed/);
+  await assert.rejects(validate([...claims, second]), /did not cover/);
+  await result([check, check]);
+  await assert.rejects(validate([...claims, second]), /Incomplete PASS evidence for admitted claim 2/);
+  await result();
+  await assert.rejects(validateResult(root, claims, () => { throw Error('decode failed'); }), /decode failed/);
+  await fs.writeFile(path.join(root, check.original), image(1));
+  await assert.rejects(validate(claims), /identical to the original/);
   check.original = '../outside.png';
   await result();
-  await assert.rejects(validate(paths), /Invalid original evidence path/);
+  await assert.rejects(validate(claims), /Invalid original evidence path/);
   check.original = check.screenshot.toUpperCase();
   await result();
-  await assert.rejects(validate(paths), /Incomplete PASS evidence/);
+  await assert.rejects(validate(claims), /Incomplete PASS evidence/);
 });

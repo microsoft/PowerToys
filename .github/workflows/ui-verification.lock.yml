@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"b40c9e60cc260349fa80ec179d46641e14ba55e18171c45fff4fa71c27923494","body_hash":"cb24924aed7c0654c2457867d31c17dfa486d2d46bf2f6ed8760b68aed787f8a","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"small","engine_versions":{"copilot":"1.0.115"},"agent_image_runner":"ubuntu-latest"}
-# gh-aw-manifest: {"version":1,"secrets":["GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["noop","report_incomplete","report_missing_data","report_missing_tool","submit_pull_request_review"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"04b570a05bcbedc4925c":{"name":"Prepare Preview Release","tools":["read","edit","search","execute","github/*","agent"]},"3f3f43a113fae6697e97":{"name":"FixIssue","tools":["read","edit","search","execute","agent","usages","problems","changes","testFailure","github/*","github.vscode-pull-request-github/*"]},"df95ed3c32b8e3c90e86":{"name":"PlanIssue","tools":["execute","read","edit","search","web","github/*","agent","todo"]}}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"9fa4aa8d118ee0daea48b3b385cb34642ac0c38405b0c80d0f7b394deae0070f","body_hash":"4ea262dbfb6307e8450c91cdfd6ec772f86df8cc9d9d9e7ce1376c7a4b975924","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"small","engine_versions":{"copilot":"1.0.115"},"agent_image_runner":"ubuntu-latest"}
+# gh-aw-manifest: {"version":1,"secrets":["GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"11bd71901bbe5b1630ceea73d27597364c9af683","version":"11bd71901bbe5b1630ceea73d27597364c9af683"},{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-node","sha":"949feb2413d6458794dcd2491c4babbbce0c15c1","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"ea165f8d65b6e75b540449e92b4886f43607fa02"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["noop","report_incomplete","report_missing_data","report_missing_tool","submit_pull_request_review"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"04b570a05bcbedc4925c":{"name":"Prepare Preview Release","tools":["read","edit","search","execute","github/*","agent"]},"3f3f43a113fae6697e97":{"name":"FixIssue","tools":["read","edit","search","execute","agent","usages","problems","changes","testFailure","github/*","github.vscode-pull-request-github/*"]},"df95ed3c32b8e3c90e86":{"name":"PlanIssue","tools":["execute","read","edit","search","web","github/*","agent","todo"]}}}
 # This file was automatically generated by gh-aw (v1.4.8). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -23,7 +23,7 @@
 #
 # For more information: https://github.github.com/gh-aw/introduction/overview/
 #
-# Summarize evidence from the admitted native Windows worker; never run or approve a PR.
+# Exercise admitted claims against the exact Windows CI installer and publish a comment-only review.
 #
 # Secrets used:
 #   - GH_AW_DEFAULT_OTLP_ENDPOINT
@@ -33,11 +33,14 @@
 #   - GITHUB_TOKEN
 #
 # Custom actions used:
+#   - actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 #   - actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 #   - actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
 #   - actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+#   - actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
 #   - actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#   - actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
 #   - github/gh-aw-actions/setup@77d9990c6365a3aec005be071518ac236abafce5 # v1.4.8
 #
 # Container images used:
@@ -47,8 +50,9 @@
 #   - ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343
 #   - ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f
 
-name: "PowerToys UI verification report"
+name: "PowerToys UI verification"
 on:
+  # roles: all # Roles processed as role check in pre-activation job
   workflow_dispatch:
     inputs:
       aw_context:
@@ -57,31 +61,35 @@ on:
         required: false
         type: string
       base:
-        description: Exact tested PR base SHA
+        description: Exact PR base SHA
         required: true
         type: string
-      fingerprint:
-        description: Admitted direct UI fingerprint
+      build_id:
+        description: Official Azure CI build ID
+        required: true
+        type: string
+      claims:
+        description: Admitted UI claims as a bounded JSON array
         required: true
         type: string
       head:
-        description: Exact tested PR head SHA
+        description: Exact PR head SHA
+        required: true
+        type: string
+      merge:
+        description: Exact CI merge SHA
         required: true
         type: string
       pr:
         description: Pull request number
         required: true
         type: string
-      run_attempt:
-        description: Native Windows workflow run attempt
+      trigger_attempt:
+        description: Trusted trigger run attempt
         required: true
         type: string
-      run_id:
-        description: Native Windows workflow run ID
-        required: true
-        type: string
-      windows_result:
-        description: Native Windows job result
+      trigger_run:
+        description: Trusted trigger run ID
         required: true
         type: string
 
@@ -90,16 +98,16 @@ permissions: {}
 
 concurrency:
   cancel-in-progress: false
-  group: ui-verification-report-${{ github.run_id }}
+  group: ui-verification-${{ github.run_id }}
 
-run-name: "PowerToys UI verification report"
+run-name: UI verification for PR ${{ inputs.pr }}
 
 env:
   OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.GH_AW_DEFAULT_OTLP_ENDPOINT || vars.GH_AW_DEFAULT_OTLP_ENDPOINT }}
   OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.OTEL_EXPORTER_OTLP_PROTOCOL }}
   GH_AW_OTEL_METRICS: ${{ vars.GH_AW_OTEL_METRICS || 'true' }}
   OTEL_SERVICE_NAME: gh-aw.ui-verification
-  OTEL_RESOURCE_ATTRIBUTES: 'gh-aw.workflow.name=PowerToys%20UI%20verification%20report,gh-aw.repository=${{ github.repository }},gh-aw.run.id=${{ github.run_id }},github.run_id=${{ github.run_id }},gh-aw.engine.id=copilot'
+  OTEL_RESOURCE_ATTRIBUTES: 'gh-aw.workflow.name=PowerToys%20UI%20verification,gh-aw.repository=${{ github.repository }},gh-aw.run.id=${{ github.run_id }},github.run_id=${{ github.run_id }},gh-aw.engine.id=copilot'
   OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.GH_AW_DEFAULT_OTLP_HEADERS }}
   GH_AW_OTLP_LOGS_ENABLED: ${{ vars.GH_AW_OTLP_LOGS_ENABLED }}
   GH_AW_OTLP_LOGS_MAX_BYTES: ${{ vars.GH_AW_OTLP_LOGS_MAX_BYTES }}
@@ -112,7 +120,9 @@ jobs:
     needs:
       - pre_activation
       - preflight
-    if: needs.pre_activation.outputs.activated == 'true' && (needs.preflight.result == 'success')
+    if: >
+      needs.pre_activation.outputs.activated == 'true' && (always() && !cancelled() && github.run_attempt == '1' &&
+      needs.preflight.result == 'success')
     runs-on: ubuntu-slim
     # Permissions for the activation job (workflow permissions default to none).
     permissions:
@@ -151,7 +161,7 @@ jobs:
           parent-span-id: ${{ needs.pre_activation.outputs.setup-parent-span-id || needs.pre_activation.outputs.setup-span-id }}
           safe-output-artifact-client: ${{ env.GH_AW_MAX_DAILY_AI_CREDITS != '' }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
@@ -168,7 +178,7 @@ jobs:
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AGENT_VERSION: "1.0.115"
           GH_AW_INFO_CLI_VERSION: "v1.4.8"
-          GH_AW_INFO_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_INFO_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_INFO_WORKFLOW_ID: ${{ job.workflow_ref }}
           GH_AW_INFO_WORKFLOW_SHA: ${{ job.workflow_sha }}
           GH_AW_INFO_EXPERIMENTAL: "false"
@@ -214,7 +224,7 @@ jobs:
         if: ${{ env.GH_AW_ADMISSION_RESULT != 'admitted' && env.GH_AW_MAX_DAILY_AI_CREDITS != '' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_ID: "ui-verification"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_WORKFLOW_DISPATCH_AW_CONTEXT: ${{ github.event.inputs.aw_context || '' }}
@@ -281,7 +291,7 @@ jobs:
           GH_AW_COMPILED_VERSION: "v1.4.8"
           GH_AW_HAS_SAFE_OUTPUTS: "true"
           GH_AW_BLOCKED_VERSION_REPORT_AS_ISSUE: "false"
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
         with:
           script: |
             const path = require('path');
@@ -474,8 +484,10 @@ jobs:
     needs:
       - activation
       - preflight
+      - windows
     if: >
-      (needs.preflight.result == 'success') && (needs.activation.outputs.daily_ai_credits_exceeded != 'true' &&
+      (always() && !cancelled() && github.run_attempt == '1' && needs.preflight.result == 'success') &&
+      (needs.activation.outputs.daily_ai_credits_exceeded != 'true' &&
       needs.activation.outputs.daily_ai_credits_guardrail_status != 'quota_blocked')
     runs-on: ubuntu-latest
     # Permissions for the agent job (workflow permissions default to none).
@@ -539,7 +551,7 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
@@ -585,22 +597,21 @@ jobs:
           path: /tmp/gh-aw
       - continue-on-error: true
         id: evidence
-        if: needs.preflight.outputs.artifact-id != ''
-        name: Download only the validated artifact from the exact worker run
+        if: needs.windows.outputs.artifact-id != '' && needs.windows.outputs.evidence-attempt == github.run_attempt
+        name: Download evidence from this verification attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.preflight.outputs.artifact-id }}
-          github-token: ${{ github.token }}
+          artifact-ids: ${{ needs.windows.outputs.artifact-id }}
           path: ${{ runner.temp }}/ui-evidence
-          repository: ${{ github.repository }}
-          run-id: ${{ inputs.run_id }}
       - env:
-          ARTIFACT_ID: ${{ needs.preflight.outputs.artifact-id }}
+          ARTIFACT_ID: ${{ needs.windows.outputs.evidence-attempt == github.run_attempt && needs.windows.outputs.artifact-id || '' }}
           DOWNLOADED: ${{ steps.evidence.outcome == 'success' }}
+          UI_SCOPE: ${{ needs.preflight.outputs.scope }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         name: Prepare read-only report context without executing evidence
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          script: "const fs = require('node:fs');\nconst path = require('node:path');\nconst { pr, head, base, run_id, run_attempt, fingerprint, windows_result } = context.payload.inputs;\nconst workerRun = `${context.serverUrl}/${context.payload.repository.full_name}/actions/runs/${run_id}`;\nconst artifact = process.env.ARTIFACT_ID;\nconst evidence = { pr, head, base, fingerprint, run_attempt, windows_result, workerRun,\n  artifactUrl: artifact ? `${workerRun}/artifacts/${artifact}` : null };\ntry {\n  if (process.env.DOWNLOADED !== 'true') throw Error('Artifact missing or download unavailable.');\n  const root = path.join(process.env.RUNNER_TEMP, 'ui-evidence');\n  const file = path.join(root, 'result.json');\n  const stat = fs.lstatSync(file, { throwIfNoEntry: false });\n  if (!stat?.isFile() || stat.size > 256000) throw Error('Manifest missing or invalid.');\n  const result = JSON.parse(fs.readFileSync(file, 'utf8'));\n  if (!['PASS', 'FAIL', 'BLOCKED'].includes(result?.status) || !Array.isArray(result.checks))\n    throw Error('Invalid manifest status or missing checks.');\n  function media(ref, extension) {\n    if (typeof ref !== 'string' || path.extname(ref).toLowerCase() !== extension ||\n        !ref.split('/').every(part => /^[A-Za-z0-9_-][A-Za-z0-9_. -]*$/.test(part))) return null;\n    const file = path.join(root, ref);\n    try {\n      const info = fs.lstatSync(file);\n      return info.isFile() && info.size > 0 && fs.realpathSync(file).startsWith(`${fs.realpathSync(root)}/`)\n        ? ref : null;\n    } catch { return null; }\n  }\n  result.checks = result.checks.map(check => ({\n    claim: check?.claim, expected: check?.expected, observed: check?.observed, status: check?.status,\n    video: media(check?.video, '.mp4'), screenshot: media(check?.screenshot, '.png'),\n    original: media(check?.original, '.png'),\n  }));\n  for (const check of result.checks) {\n    if (check.status === 'PASS' && (windows_result !== 'success' || !check.video || !check.screenshot ||\n        !check.original || check.screenshot === check.original)) check.status = 'BLOCKED';\n  }\n  const pass = result.checks.length > 0 && result.checks.every(check => check.status === 'PASS');\n  evidence.result = { status: result.status === 'PASS' && !pass ? 'BLOCKED' : result.status,\n    summary: result.summary, checks: result.checks, findings: result.findings };\n  if (result.status === 'PASS' && !pass) evidence.blocked = 'PASS was not corroborated by the native job and its media.';\n} catch {\n  evidence.blocked = 'The worker artifact or its result manifest is missing, inaccessible, or invalid.';\n}\nfs.writeFileSync('ui-report-context.json', JSON.stringify(evidence), { flag: 'wx' });"
+          script: "const fs = require('node:fs');\nconst path = require('node:path');\nconst scope = JSON.parse(Buffer.from(process.env.UI_SCOPE, 'base64url'));\nconst workerRun = `${context.serverUrl}/${context.payload.repository.full_name}/actions/runs/${context.runId}`;\nconst artifact = process.env.ARTIFACT_ID;\nconst windowsResult = process.env.WINDOWS_RESULT;\nconst report = { ...scope, windowsResult, workerRun, attempt: process.env.GITHUB_RUN_ATTEMPT,\n  artifactUrl: /^\\d+$/.test(artifact) ? `${workerRun}/artifacts/${artifact}` : null };\ntry {\n  if (process.env.DOWNLOADED !== 'true') throw Error('Artifact missing or download unavailable.');\n  const root = path.join(process.env.RUNNER_TEMP, 'ui-evidence');\n  const manifest = path.join(root, 'result.json');\n  const stat = fs.lstatSync(manifest, { throwIfNoEntry: false });\n  if (!stat?.isFile() || stat.size > 256000) throw Error('Manifest missing or invalid.');\n  const result = JSON.parse(fs.readFileSync(manifest, 'utf8'));\n  const statuses = ['PASS', 'FAIL', 'BLOCKED'];\n  if (!statuses.includes(result?.status) || !Array.isArray(result.checks)) throw Error('Invalid result.');\n  const media = (name, extension) => {\n    if (typeof name !== 'string' || path.extname(name) !== extension ||\n        !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) return null;\n    const info = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });\n    return info?.isFile() && info.size > 0 ? name : null;\n  };\n  const checks = scope.claims.map(({ behavior, paths, expected }, i) => {\n    const check = result.checks[i];\n    const matches = check?.claim === behavior && check.expected === expected &&\n      Array.isArray(check.paths) && check.paths.length === paths.length &&\n      paths.every((name, j) => name === check.paths[j]) && statuses.includes(check.status);\n    if (!matches) return { claim: behavior, expected, paths, status: 'BLOCKED' };\n    const video = media(check.video, '.mp4');\n    const screenshot = media(check.screenshot, '.png');\n    const original = media(check.original, '.png');\n    const corroborated = windowsResult === 'success' && video && screenshot && original && screenshot !== original;\n    const status = check.status === 'PASS' && !corroborated ? 'BLOCKED' : check.status;\n    return { claim: behavior, expected, paths, observed: check.observed, status, video, screenshot, original };\n  });\n  const pass = windowsResult === 'success' && result.checks.length === checks.length &&\n    checks.every(check => check.status === 'PASS');\n  report.result = { status: result.status === 'PASS' && !pass ? 'BLOCKED' : result.status,\n    summary: result.summary, checks, findings: result.findings };\n} catch {\n  report.blocked = 'Windows evidence or its result manifest is missing, inaccessible, or invalid.';\n}\nfs.writeFileSync('ui-report-context.json', JSON.stringify(report), { flag: 'wx' });"
 
       - name: Configure Git credentials
         env:
@@ -1334,6 +1345,7 @@ jobs:
       - detection
       - preflight
       - safe_outputs
+      - windows
     if: >
       always() && (needs.agent.result != 'skipped' || needs.activation.result == 'failure' || needs.activation.outputs.lockdown_check_failed == 'true' ||
       needs.activation.outputs.oauth_token_check_failed == 'true' || needs.activation.outputs.stale_lock_file_failed == 'true' ||
@@ -1351,9 +1363,9 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      GH_AW_JOB_DISPLAY_NAMES: "{\"activation\":\"activation\",\"agent\":\"agent\",\"conclusion\":\"conclusion\",\"detection\":\"detection\",\"pre_activation\":\"pre_activation\",\"preflight\":\"preflight\",\"safe_outputs\":\"safe_outputs\"}"
-      GH_AW_JOB_RESULTS: "{\"activation\":{\"result\":\"${{ needs.activation.result }}\"},\"agent\":{\"result\":\"${{ needs.agent.result }}\"},\"detection\":{\"result\":\"${{ needs.detection.result }}\"},\"preflight\":{\"result\":\"${{ needs.preflight.result }}\"},\"safe_outputs\":{\"result\":\"${{ needs.safe_outputs.result }}\"}}"
-      GH_AW_JOB_TIMING_ELIGIBLE: "{\"activation\":true,\"agent\":true,\"conclusion\":true,\"detection\":true,\"pre_activation\":true,\"preflight\":true,\"safe_outputs\":true}"
+      GH_AW_JOB_DISPLAY_NAMES: "{\"activation\":\"activation\",\"agent\":\"agent\",\"conclusion\":\"conclusion\",\"detection\":\"detection\",\"pre_activation\":\"pre_activation\",\"preflight\":\"preflight\",\"safe_outputs\":\"safe_outputs\",\"windows\":\"windows\"}"
+      GH_AW_JOB_RESULTS: "{\"activation\":{\"result\":\"${{ needs.activation.result }}\"},\"agent\":{\"result\":\"${{ needs.agent.result }}\"},\"detection\":{\"result\":\"${{ needs.detection.result }}\"},\"preflight\":{\"result\":\"${{ needs.preflight.result }}\"},\"safe_outputs\":{\"result\":\"${{ needs.safe_outputs.result }}\"},\"windows\":{\"result\":\"${{ needs.windows.result }}\"}}"
+      GH_AW_JOB_TIMING_ELIGIBLE: "{\"activation\":true,\"agent\":true,\"conclusion\":true,\"detection\":true,\"pre_activation\":true,\"preflight\":true,\"safe_outputs\":true,\"windows\":true}"
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
     outputs:
       incomplete_count: ${{ steps.report_incomplete.outputs.incomplete_count }}
@@ -1371,7 +1383,7 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
@@ -1447,7 +1459,7 @@ jobs:
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_NOOP_MAX: "2"
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "small"
@@ -1472,7 +1484,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
@@ -1496,7 +1508,7 @@ jobs:
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_MISSING_TOOL_CREATE_ISSUE: "true"
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "small"
@@ -1516,7 +1528,7 @@ jobs:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
           GH_AW_REPORT_INCOMPLETE_CREATE_ISSUE: "false"
           GH_AW_REPORT_INCOMPLETE_TITLE_PREFIX: "[incomplete]"
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_ENGINE_MODEL: "small"
@@ -1535,7 +1547,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-          GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
           GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_AW_AGENT_CONCLUSION: ${{ needs.agent.result }}
@@ -1730,7 +1742,7 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
@@ -1869,8 +1881,8 @@ jobs:
           RUNNER_TEMP: ${{ runner.temp }}
           S2STOKENS: true
           TRACEPARENT: ${{ env.GITHUB_AW_OTEL_TRACE_ID != '' && env.GITHUB_AW_OTEL_PARENT_SPAN_ID != '' && format('00-{0}-{1}-01', env.GITHUB_AW_OTEL_TRACE_ID, env.GITHUB_AW_OTEL_PARENT_SPAN_ID) || '' }}
-          WORKFLOW_NAME: "PowerToys UI verification report"
-          WORKFLOW_DESCRIPTION: "Summarize evidence from the admitted native Windows worker; never run or approve a PR."
+          WORKFLOW_NAME: "PowerToys UI verification"
+          WORKFLOW_DESCRIPTION: "Exercise admitted claims against the exact Windows CI installer and publish a comment-only review."
           HAS_PATCH: ${{ needs.agent.outputs.has_patch }}
           GH_AW_DETECTION_CONTINUE_ON_ERROR: "true"
           GH_AW_DETECTION_INPUT_DIR: "/tmp/gh-aw/threat-detection-inputs"
@@ -2043,7 +2055,7 @@ jobs:
     env:
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
     outputs:
-      activated: ${{ steps.check_membership.outputs.is_team_member == 'true' }}
+      activated: "true"
       matched_command: ''
       setup-parent-span-id: ${{ steps.setup.outputs.parent-span-id || steps.setup.outputs.span-id }}
       setup-span-id: ${{ steps.setup.outputs.span-id }}
@@ -2056,26 +2068,12 @@ jobs:
           destination: ${{ runner.temp }}/gh-aw/actions
           job-name: ${{ github.job }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
           GH_AW_INFO_ENGINE_ID: "copilot"
           GH_AW_SETUP_AW_CONTEXT: ${{ inputs.aw_context }}
-      - name: Check team membership for workflow
-        id: check_membership
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_AW_REQUIRED_ROLES: "admin,maintainer,write"
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const path = require('path');
-            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
-            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require(path.join(actionsDir, 'check_membership.cjs'));
-            await main();
 
   preflight:
     name: preflight
@@ -2085,10 +2083,14 @@ jobs:
     # Permissions for the preflight job (workflow permissions default to none).
     permissions:
       actions: read # Read workflow runs and artifacts for workflow context.
+      checks: read # Read check runs for workflow context.
+      contents: read
+      issues: read # Read issues and comments for workflow context.
       pull-requests: read # Read pull requests and review comments for workflow context.
+      statuses: read # Read commit statuses for workflow context.
     timeout-minutes: 5
     outputs:
-      artifact-id: "${{ steps.source.outputs.artifact-id }}"
+      scope: "${{ steps.admit.outputs.scope }}"
     steps:
       - name: Configure GH_HOST for enterprise compatibility
         id: ghes-host-config
@@ -2099,58 +2101,15 @@ jobs:
           GH_HOST="${GITHUB_SERVER_URL#https://}"
           GH_HOST="${GH_HOST#http://}"
           echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
-      - name: Validate the worker run and current PR snapshot
-        id: source
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          script: |
-            const { pr, head, base, run_id, run_attempt, fingerprint, windows_result } = context.payload.inputs;
-            const decimal = value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
-            const sha = value => /^[a-f0-9]{40}$/.test(value);
-            if (![pr, run_id, run_attempt].every(decimal) || !sha(head) || !sha(base) ||
-                !/^[a-f0-9]{64}$/.test(fingerprint) ||
-                !['success', 'failure', 'cancelled', 'skipped'].includes(windows_result)) {
-              throw Error('Invalid report dispatch inputs.');
-            }
-            const repo = context.payload.repository;
-            const target = { ...context.repo, pull_number: Number(pr) };
-            const source = { ...context.repo, run_id: Number(run_id) };
-            const file = 'ui-verification-worker.yml';
-            const path = `.github/workflows/${file}`;
-            const [{ data: worker }, { data: run }, { data: pull }] = await Promise.all([
-              github.rest.actions.getWorkflow({ ...context.repo, workflow_id: file }),
-              github.rest.actions.getWorkflowRun(source),
-              github.rest.pulls.get(target),
-            ]);
-            const trustedSource = ['workflow_run', 'status', 'check_run', 'workflow_dispatch'].includes(run.event) &&
-              run.head_repository?.id === repo.id && run.head_branch === repo.default_branch;
-            if (worker.path !== path || worker.name !== 'Hosted Windows live UI verification' ||
-                run.workflow_id !== worker.id || run.name !== worker.name ||
-                run.path?.split('@')[0] !== path || run.id !== source.run_id ||
-                run.repository?.id !== repo.id || !trustedSource ||
-                run.run_attempt !== Number(run_attempt) || !['in_progress', 'completed'].includes(run.status)) {
-              throw Error('Worker run, repository or attempt does not match.');
-            }
-            if (pull.state !== 'open' || pull.draft || !pull.head.repo || pull.base.repo?.id !== repo.id ||
-                pull.base.ref !== repo.default_branch || pull.head.sha !== head || pull.base.sha !== base) {
-              throw Error('The PR snapshot is no longer current.');
-            }
-            // This step name is set by the trusted Linux dispatch job, never by the artifact.
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,
-              { ...source, attempt_number: Number(run_attempt), per_page: 100 });
-            if (!jobs.some(job => job.name === 'windows' && job.conclusion === windows_result)) {
-              throw Error('The Windows job result does not match the current worker attempt.');
-            }
-            const dispatch = `Dispatch UI report for PR ${pr} ${head} ${base}`;
-            if (!jobs.some(job => job.name === 'report' && job.steps?.some(step => step.name === dispatch &&
-                (step.status === 'in_progress' || step.conclusion === 'success')))) {
-              throw Error('The exact worker attempt did not dispatch this PR snapshot.');
-            }
-            const name = `ui-evidence-${run_id}-${run_attempt}`;
-            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts,
-              { ...source, name, per_page: 100 });
-            const matches = artifacts.filter(artifact => artifact.name === name && !artifact.expired);
-            if (matches.length === 1) core.setOutput('artifact-id', String(matches[0].id));
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Admit exact dispatch and official CI build
+        id: admit
+        run: node .github/scripts/ui-verification/ci-installer.cjs --admit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   safe_outputs:
     name: safe_outputs
@@ -2184,7 +2143,7 @@ jobs:
       GH_AW_RUN_DETECTION: ${{ needs.detection.outputs.run_detection }}
       GH_AW_THREAT_DETECTION_AIC: ${{ needs.detection.outputs.aic }}
       GH_AW_WORKFLOW_ID: "ui-verification"
-      GH_AW_WORKFLOW_NAME: "PowerToys UI verification report"
+      GH_AW_WORKFLOW_NAME: "PowerToys UI verification"
       GH_AW_WORKFLOW_SOURCE_URL: "${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/.github/workflows/ui-verification.md"
     outputs:
       code_push_failure_count: ${{ steps.process_safe_outputs.outputs.code_push_failure_count }}
@@ -2210,7 +2169,7 @@ jobs:
           trace-id: ${{ needs.activation.outputs.setup-trace-id }}
           parent-span-id: ${{ needs.activation.outputs.setup-parent-span-id || needs.activation.outputs.setup-span-id }}
         env:
-          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification report"
+          GH_AW_SETUP_WORKFLOW_NAME: "PowerToys UI verification"
           GH_AW_CURRENT_WORKFLOW_REF: ${{ github.repository }}/.github/workflows/ui-verification.lock.yml@${{ github.ref }}
           GH_AW_INFO_VERSION: "1.0.115"
           GH_AW_INFO_AWF_VERSION: "v0.29.23"
@@ -2248,11 +2207,12 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const { pr, head, base } = context.payload.inputs;
+            const { pr, head, base, merge } = context.payload.inputs;
             const repo = context.payload.repository;
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(pr) });
             if (pull.state !== 'open' || pull.draft || !pull.head.repo || pull.base.repo?.id !== repo.id ||
-                pull.base.ref !== repo.default_branch || pull.head.sha !== head || pull.base.sha !== base) {
+                pull.base.ref !== repo.default_branch || pull.head.sha !== head || pull.base.sha !== base ||
+                pull.merge_commit_sha !== merge) {
               throw Error('PR snapshot changed while preparing the report; publication blocked.');
             }
       - name: Process Safe Outputs
@@ -2289,3 +2249,122 @@ jobs:
             /tmp/gh-aw/safe-output-errors.json
           if-no-files-found: ignore
           retention-days: ${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '0' }}
+
+  windows:
+    name: windows
+    needs: preflight
+    if: github.run_attempt == '1' && needs.preflight.outputs.scope != ''
+    runs-on: windows-2025-vs2026
+    # Permissions for the windows job (workflow permissions default to none).
+    permissions:
+      checks: read # Read check runs for workflow context.
+      contents: read
+      copilot-requests: write # Authenticate requests to the Copilot engine.
+      issues: read # Read issues and comments for workflow context.
+      pull-requests: read # Read pull requests and review comments for workflow context.
+      statuses: read # Read commit statuses for workflow context.
+    timeout-minutes: 50
+    env:
+      UI_SCOPE: ${{ needs.preflight.outputs.scope }}
+    outputs:
+      artifact-id: "${{ steps.evidence.outputs.artifact-id }}"
+      evidence-attempt: "${{ steps.paths.outputs.attempt }}"
+    steps:
+      - name: Configure GH_HOST for enterprise compatibility
+        id: ghes-host-config
+        shell: bash
+        run: | # zizmor: ignore[github-env] - GITHUB_SERVER_URL is set by GitHub Actions, not user input.
+          # Derive GH_HOST from GITHUB_SERVER_URL so the gh CLI targets the correct
+          # GitHub instance (GHES/GHEC). On github.com this is a harmless no-op.
+          GH_HOST="${GITHUB_SERVER_URL#https://}"
+          GH_HOST="${GH_HOST#http://}"
+          echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Set evidence paths
+        id: paths
+        run: |
+          "UI_CONTEXT=$env:RUNNER_TEMP\ui-context" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "UI_EVIDENCE=$env:RUNNER_TEMP\ui-evidence" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "attempt=$env:GITHUB_RUN_ATTEMPT" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+        shell: pwsh
+      - name: Prepare exact CI installer and admitted claims
+        run: node .github/scripts/ui-verification/ci-installer.cjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: pwsh
+      - name: Prepare WinApp CLI, recording runtime, and Copilot CLI
+        run: |
+          & .\.pipelines\InstallWinAppCli.ps1 -Platform x64
+          "$env:TEMP\winappcli" | Add-Content -LiteralPath $env:GITHUB_PATH
+          if (!(Test-Path "$env:SystemRoot\System32\mfplat.dll") -or
+              !(Test-Path "$env:SystemRoot\System32\mfreadwrite.dll")) {
+            $feature = Install-WindowsFeature -Name Server-Media-Foundation -ErrorAction Stop
+            if (!$feature.Success -or $feature.RestartNeeded -eq 'Yes') { throw 'Recording prerequisite unavailable' }
+          }
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          npm install --prefix "$env:RUNNER_TEMP\ui-copilot" --registry=https://registry.npmjs.org `
+            @github/copilot@1.0.127-2 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        shell: pwsh
+      - name: Check PR freshness before executing the CI installer
+        run: node .github/scripts/ui-verification/ci-installer.cjs --recheck
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: pwsh
+      - name: Install only the matching CI build
+        run: |
+          & .\.pipelines\installPowerToys.ps1 -InstallMode Machine -ArtifactPath $env:UI_CONTEXT
+          $installed = Get-Item "$env:ProgramFiles\PowerToys\PowerToys.exe" -ErrorAction Stop
+          "Installed PowerToys product version: $($installed.VersionInfo.ProductVersion)" |
+            Add-Content -LiteralPath (Join-Path $env:UI_EVIDENCE 'installer.log')
+        shell: pwsh
+      - name: Run Scenario B verification on the installed CI bits
+        run: |
+          $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'ui-copilot-home'
+          $env:COPILOT_DISABLE_LOGIN_SHELL_ENV = 'true'
+          $prompt = Get-Content -Raw -LiteralPath '.github\scripts\ui-verification\windows-worker.md'
+          & "$env:RUNNER_TEMP\ui-copilot\node_modules\.bin\copilot.cmd" --no-auto-update `
+            --disable-builtin-mcps --no-custom-instructions --allow-tool shell --allow-tool read `
+            --allow-tool write --deny-tool url --deny-tool memory --secret-env-vars COPILOT_GITHUB_TOKEN `
+            --autopilot --max-autopilot-continues 1 -p $prompt 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:UI_EVIDENCE 'agent.log')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ github.token }}
+        shell: pwsh
+        timeout-minutes: 30
+      - name: Check every admitted claim and its actual media before marking success
+        id: result
+        run: node .github/scripts/ui-verification/ci-installer.cjs --result
+        shell: pwsh
+      - name: Upload UI evidence even on failure
+        id: evidence
+        if: always() && steps.paths.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          if-no-files-found: warn
+          name: ui-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ui-evidence/result.json
+            ${{ runner.temp }}/ui-evidence/*.log
+            ${{ runner.temp }}/ui-evidence/*.mp4
+            ${{ runner.temp }}/ui-evidence/*.png
+          retention-days: ${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '30' }}
+      - name: Upload success checkpoint only for validated PASS
+        if: steps.result.outcome == 'success' && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          if-no-files-found: error
+          name: ui-success-pr${{ inputs.pr }}
+          overwrite: true
+          path: ${{ runner.temp }}/ui-context/success.json
+          retention-days: ${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '30' }}

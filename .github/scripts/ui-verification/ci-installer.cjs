@@ -1,13 +1,54 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT license.
 'use strict';
 const fs = require('node:fs/promises');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const path = require('node:path');
-const { API, evaluate, AZURE_PROJECT } = require('./gate.cjs');
+const { API, verifyCiSnapshot, AZURE_PROJECT } = require('./gate.cjs');
+const { dispatchDigest, parseClaims } = require('./policy.cjs');
+
+const TRIGGER_FILE = 'ui-verification-trigger.lock.yml';
+const TRIGGER_PATH = `.github/workflows/${TRIGGER_FILE}`;
+const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+const decimal = value => typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+
+async function admitDispatch(api, repo, inputs, verify = verifyCiSnapshot) {
+  const { pr, head, base, merge, build_id, trigger_run, trigger_attempt, claims } = inputs ?? {};
+  if (![pr, build_id, trigger_run, trigger_attempt].every(decimal) || ![head, base, merge].every(sha)) {
+    throw new Error('Invalid verification dispatch inputs');
+  }
+  const scope = { pr: Number(pr), head, base, merge, buildId: Number(build_id), claims: parseClaims(claims) };
+  const dispatch = `Dispatch UI verification ${dispatchDigest(inputs)}`;
+  const prefix = `repos/${api.repository}/actions`;
+  const route = `${prefix}/runs/${trigger_run}`;
+  const [{ data: workflow }, { data: run }] = await Promise.all([
+    api.request(`${prefix}/workflows/${TRIGGER_FILE}`), api.request(route),
+  ]);
+  if (!repo.default_branch || repo.full_name !== api.repository || workflow.path !== TRIGGER_PATH ||
+      run.workflow_id !== workflow.id || run.path?.split('@')[0] !== TRIGGER_PATH ||
+      run.id !== Number(trigger_run) || run.run_attempt !== Number(trigger_attempt) ||
+      run.repository?.id !== repo.id || run.head_repository?.id !== repo.id ||
+      run.head_branch !== repo.default_branch || run.event !== 'check_run' ||
+      !['in_progress', 'completed'].includes(run.status)) {
+    throw new Error('Verification dispatch is not from the trusted check run trigger and attempt');
+  }
+  const jobs = await api.pages(`${route}/attempts/${trigger_attempt}/jobs`, 'jobs');
+  if (!jobs.some(job => job.name === 'dispatch' && job.steps?.some(step => step.name === dispatch &&
+      (step.status === 'in_progress' || step.conclusion === 'success')))) {
+    throw new Error('The trusted run attempt did not dispatch these exact inputs');
+  }
+  await verify(api, scope);
+  return scope;
+}
+
+async function sha256(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
 
 async function get(url, headers) {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(180_000) });
@@ -57,25 +98,31 @@ async function downloadInstaller(route, directory, request = get) {
   return { filename, size, sha256: expected };
 }
 
-async function validateResult(directory, directPaths, decode = file => {
+async function validateResult(directory, claims, decode = file => {
   const progress = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-progress', 'pipe:1',
     '-i', file, '-map', '0:v:0', '-f', 'null', '-'],
     { encoding: 'utf8', timeout: 120_000, stdio: 'pipe', windowsHide: true });
   if (!/^frame=[1-9]\d*\r?$/m.test(progress)) throw new Error(`No decodable frames: ${path.basename(file)}`);
 }) {
-  const result = JSON.parse(await fs.readFile(path.join(directory, 'result.json'), 'utf8'));
-  if (result.status !== 'PASS' || !Array.isArray(result.checks) || !result.checks.length) {
-    throw new Error(`Windows verification did not pass: ${result.status}`);
+  const manifest = path.join(directory, 'result.json');
+  const stat = await fs.lstat(manifest);
+  if (!stat.isFile() || stat.size > 256000) throw new Error('Missing or invalid result manifest');
+  const result = JSON.parse(await fs.readFile(manifest, 'utf8'));
+  if (result?.status !== 'PASS' || !Array.isArray(result.checks) || !claims.length) {
+    throw new Error('Windows verification did not produce a PASS result');
   }
-  const covered = new Set();
+  if (result.checks.length !== claims.length) throw new Error('PASS did not cover all admitted UI claims');
   const decoded = new Set();
-  for (const check of result.checks) {
-    if (check.status !== 'PASS' || !['claim', 'expected', 'observed'].every(key => check[key]?.trim()) ||
-        !check.screenshot || !check.original || check.screenshot.toLowerCase() === check.original.toLowerCase() ||
-        !Array.isArray(check.paths) || !check.paths.length || check.paths.some(p => !directPaths.includes(p))) {
-      throw new Error('Incomplete PASS evidence');
+  const images = new Map();
+  for (const [index, check] of result.checks.entries()) {
+    const { behavior, paths, expected } = claims[index];
+    if (check?.status !== 'PASS' || check.claim !== behavior || check.expected !== expected ||
+        typeof check.observed !== 'string' || !check.observed.trim() ||
+        !Array.isArray(check.paths) || check.paths.length !== paths.length ||
+        !paths.every((p, i) => p === check.paths[i]) || typeof check.screenshot !== 'string' ||
+        typeof check.original !== 'string' || check.screenshot.toLowerCase() === check.original.toLowerCase()) {
+      throw new Error(`Incomplete PASS evidence for admitted claim ${index + 1}`);
     }
-    check.paths.forEach(p => covered.add(p));
     for (const [key, extension] of [['video', 'mp4'], ['screenshot', 'png'], ['original', 'png']]) {
       const name = check[key];
       if (typeof name !== 'string' || !new RegExp(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*\\.${extension}$`).test(name)) {
@@ -97,49 +144,57 @@ async function validateResult(directory, directPaths, decode = file => {
       }
       if (!decoded.has(name.toLowerCase())) {
         decode(file);
+        if (extension === 'png') images.set(name.toLowerCase(), await sha256(file));
         decoded.add(name.toLowerCase());
       }
     }
+    if (images.get(check.screenshot.toLowerCase()) === images.get(check.original.toLowerCase())) {
+      throw new Error('Annotated screenshot is identical to the original');
+    }
   }
-  if (directPaths.some(p => !covered.has(p))) throw new Error('PASS did not cover all admitted UI paths');
 }
 
 async function main() {
-  const { UI_SCOPE, UI_CONTEXT, UI_EVIDENCE, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT } = process.env;
+  const { UI_SCOPE, UI_CONTEXT, UI_EVIDENCE, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT,
+    GITHUB_EVENT_PATH, GITHUB_RUN_ATTEMPT } = process.env;
+  const api = new API({ repository: GITHUB_REPOSITORY, token: GITHUB_TOKEN });
+  if (process.argv.includes('--admit')) {
+    const { repository, inputs } = JSON.parse(await fs.readFile(GITHUB_EVENT_PATH, 'utf8'));
+    const scope = await admitDispatch(api, repository, inputs);
+    await fs.appendFile(GITHUB_OUTPUT, `scope=${Buffer.from(JSON.stringify(scope)).toString('base64url')}\n`);
+    return;
+  }
   const scope = JSON.parse(Buffer.from(UI_SCOPE, 'base64url'));
-  const { pr, head, base, merge, buildId, fingerprint, policyDigest } = scope;
+  const { pr, head, base, merge, buildId, claims } = scope;
   if (![pr, buildId].every(n => Number.isSafeInteger(n) && n > 0) ||
-      ![head, base, merge].every(s => /^[a-f0-9]{40}$/.test(s)) ||
-      ![fingerprint, policyDigest].every(s => /^[a-f0-9]{64}$/.test(s))) throw new Error('Invalid admitted scope');
+      ![head, base, merge].every(sha)) throw new Error('Invalid admitted scope');
+  parseClaims(JSON.stringify(claims));
   if (process.argv.includes('--result')) {
-    await validateResult(UI_EVIDENCE, scope.directPaths);
-    await fs.writeFile(path.join(UI_CONTEXT, 'success.json'), JSON.stringify(scope));
-    await fs.appendFile(GITHUB_OUTPUT, `checkpoint=ui-success-v2-pr${pr}-${fingerprint}-${policyDigest}\n`);
+    await validateResult(UI_EVIDENCE, claims);
+    await fs.writeFile(path.join(UI_CONTEXT, 'success.json'),
+      JSON.stringify({ pr, head, base, merge, buildId, claims, runAttempt: Number(GITHUB_RUN_ATTEMPT) }), { flag: 'wx' });
     return;
   }
 
-  const api = new API({ repository: GITHUB_REPOSITORY, token: GITHUB_TOKEN });
-  const live = await evaluate(api, pr, { expectedHead: head, root: process.cwd(), checkReuse: false });
-  if (!live.eligible || ['base', 'merge', 'buildId', 'fingerprint', 'policyDigest'].some(key => live[key] !== scope[key])) {
-    throw new Error(`PR or CI no longer matches admission (${live.reason})`);
-  }
-  if (process.argv.includes('--recheck')) return;
-
   await fs.mkdir(UI_CONTEXT, { recursive: true });
   await fs.mkdir(UI_EVIDENCE, { recursive: true });
+  await verifyCiSnapshot(api, scope);
+  if (process.argv.includes('--recheck')) {
+    const { installer } = JSON.parse(await fs.readFile(path.join(UI_CONTEXT, 'pr.json'), 'utf8'));
+    const files = (await fs.readdir(UI_CONTEXT)).filter(name => /^PowerToys.*\.exe$/i.test(name));
+    if (files.length !== 1 || files[0] !== installer.filename ||
+        await sha256(path.join(UI_CONTEXT, files[0])) !== installer.sha256) {
+      throw new Error('The CI installer changed before installation');
+    }
+    return;
+  }
   const route = `${AZURE_PROJECT}/_apis/build/builds/${buildId}`;
   const installer = await downloadInstaller(route, UI_CONTEXT);
-  const prefix = `repos/${GITHUB_REPOSITORY}/pulls/${pr}`;
-  const [{ data: metadata }, files] = await Promise.all([api.request(prefix), api.pages(`${prefix}/files`)]);
-  if (metadata.head.sha !== head || metadata.base.sha !== base || files.length !== metadata.changed_files) {
-    throw new Error('PR moved while preparing UI context');
-  }
-  await fs.writeFile(path.join(UI_CONTEXT, 'pr.json'), JSON.stringify({
-    ...scope, installer, title: metadata.title, body: metadata.body,
-    files: files.filter(f => scope.directPaths.includes(f.filename) || scope.directPaths.includes(f.previous_filename)),
-  }, null, 2));
-  console.log(`Downloaded ${installer.filename} from Azure CI ${buildId}: ${installer.size} bytes, SHA256 ${installer.sha256}`);
+  await fs.writeFile(path.join(UI_CONTEXT, 'pr.json'), JSON.stringify({ ...scope, installer }, null, 2));
+  const summary = `Downloaded ${installer.filename} from Azure CI ${buildId}: ${installer.size} bytes, SHA256 ${installer.sha256}`;
+  await fs.writeFile(path.join(UI_EVIDENCE, 'installer.log'), `${summary}\n`);
+  console.log(summary);
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { downloadInstaller, validateResult };
+module.exports = { admitDispatch, downloadInstaller, validateResult };

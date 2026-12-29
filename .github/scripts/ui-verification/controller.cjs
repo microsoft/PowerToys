@@ -2,113 +2,196 @@
 // Licensed under the MIT license.
 'use strict';
 const fs = require('node:fs');
-const { API, evaluate, CI_CONTEXT, isAzureBot, isAzureApp, isSha, buildIdFromUrl } = require('./gate.cjs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { API, evaluate, CI_CONTEXT, isAzureApp, isSha, buildIdFromUrl } = require('./gate.cjs');
+const { isDecimal, parseClaims, dispatchDigest } = require('./policy.cjs');
 
-const OBSERVER = 'UI review state changed';
-const OBSERVER_PATH = '.github/workflows/ui-verification-observer.yml';
-const OWN_WORKFLOW = /(?:^|\/)ui-verification(?:[-.][^/]*)?\.(?:yml|yaml)(?:@.*)?$/;
-const prNumber = value => (typeof value === 'number' || typeof value === 'string') &&
-  /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+const VERIFIER = 'ui-verification.lock.yml';
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 
-async function candidates(api, event, eventName) {
-  if (eventName === 'workflow_dispatch') {
-    if (!prNumber(event.inputs?.pr)) throw new Error('Invalid PR number');
-    return [{ pr: Number(event.inputs.pr) }];
+function greenSignal(api, event, eventName, ref) {
+  const repo = event.repository;
+  const check = event.check_run;
+  if (repo?.full_name !== api.repository || !repo.default_branch || ref !== `refs/heads/${repo.default_branch}` ||
+      eventName !== 'check_run' || event.action !== 'completed' || check?.status !== 'completed' ||
+      check.conclusion !== 'success' || check.name !== CI_CONTEXT || !isAzureApp(check.app) ||
+      !positiveInt(check.id) || !isSha(check.head_sha)) return null;
+  const buildId = buildIdFromUrl(check.details_url);
+  return buildId ? { id: check.id, head: check.head_sha, buildId } : null;
+}
+
+async function runController(api, event, eventName, { githubRef = process.env.GITHUB_REF } = {}) {
+  const signal = greenSignal(api, event, eventName, githubRef);
+  if (!signal) return { eligible: false, reason: 'not-official-green-ci-event' };
+  // The trusted build names one PR even if the check SHA belongs to several stacked PRs.
+  const eventBuild = await api.azureBuild(signal.buildId);
+  const pr = eventBuild?.triggerInfo?.['pr.number'];
+  if (eventBuild?.id !== signal.buildId || eventBuild.status !== 'completed' || eventBuild.result !== 'succeeded' ||
+      eventBuild.definition?.id !== 3 || !isDecimal(pr) || eventBuild.sourceBranch !== `refs/pull/${pr}/merge` ||
+      eventBuild.triggerInfo?.['pr.sourceSha'] !== signal.head || !isSha(eventBuild.sourceVersion)) {
+    return { eligible: false, reason: 'event-build-not-current-pr-ci' };
   }
-  if (event.repository?.full_name !== api.repository) throw new Error('Unrecognized admission repository');
-  let sha, attached, observer = false;
-  if (eventName === 'workflow_run') {
-    const run = event.workflow_run;
-    observer = run?.name === OBSERVER && run.path === OBSERVER_PATH;
-    if (!observer && (OWN_WORKFLOW.test(run?.path) || run?.name === OBSERVER)) return [];
-    if (run?.status !== 'completed' || run.conclusion !== 'success' || !run.path?.startsWith('.github/workflows/') ||
-        run.repository?.full_name !== api.repository) return [];
-    sha = run.head_sha;
-    attached = run.pull_requests;
-  } else if (eventName === 'check_run') {
-    const check = event.check_run;
-    // Actions completions are covered by workflow_run; never wake on the worker's own checks.
-    if (event.action !== 'completed' || check?.conclusion !== 'success' ||
-        check.app?.slug === 'github-actions') return [];
-    if (check.name === CI_CONTEXT && (!isAzureApp(check.app) || !buildIdFromUrl(check.details_url))) return [];
-    sha = check.head_sha;
-    attached = check.pull_requests;
-  } else if (eventName === 'status') {
-    if (event.context !== CI_CONTEXT || event.state !== 'success' ||
-        !isAzureBot(event.sender) || !buildIdFromUrl(event.target_url)) return [];
-    sha = event.sha;
-  } else {
-    throw new Error('Unrecognized admission event');
-  }
-  if (!isSha(sha)) throw new Error('Unrecognized admission commit');
-  const found = new Map();
-  // When GitHub supplies an associated observer PR, its head can differ from the run SHA.
-  // Revalidate it against current metadata; fork associations can be absent.
-  for (const pull of attached || []) {
-    if (prNumber(pull.number) && isSha(pull.head?.sha) &&
-        (observer || pull.head.sha === sha || pull.merge_commit_sha === sha)) {
-      found.set(pull.number, { pr: pull.number, head: pull.head.sha, ...(observer ? {} : { commit: sha }) });
+  return evaluate(api, Number(pr), { expectedHead: signal.head, expectedCommit: eventBuild.sourceVersion,
+    expectedSignal: signal, eventBuild });
+}
+
+async function priorSuccess(api, { pr, defaultBranch }) {
+  const prefix = `repos/${api.repository}/actions`;
+  const absent = { reason: 'No prior verifier run for this PR was found in the bounded history.' };
+  const unavailable = reason => ({ reason });
+  try {
+    const { data: workflow } = await api.request(`${prefix}/workflows/${VERIFIER}`);
+    const workflowPath = `.github/workflows/${VERIFIER}`;
+    if (workflow.path !== workflowPath || !positiveInt(workflow.id)) {
+      return unavailable('Verifier workflow identity could not be established.');
     }
-  }
-  const prefix = `repos/${api.repository}`;
-  const associate = async commit => {
-    for (const pull of await api.pages(`${prefix}/commits/${commit}/pulls`)) {
-      if (prNumber(pull.number) && pull.state === 'open' && isSha(pull.head?.sha) &&
-          (pull.head.sha === commit || pull.merge_commit_sha === commit) &&
-          (pull.head.sha === sha || pull.merge_commit_sha === sha) && pull.base?.repo?.full_name === api.repository) {
-        found.set(pull.number, { pr: pull.number, head: pull.head.sha, commit: sha });
-      }
+    const query = `branch=${encodeURIComponent(defaultBranch)}&event=workflow_dispatch&per_page=100`;
+    const { data: { workflow_runs: runs } } = await api.request(`${prefix}/workflows/${workflow.id}/runs?${query}`);
+    const related = runs.filter(run => positiveInt(run.id) && run.display_title === `UI verification for PR ${pr}` &&
+      run.workflow_id === workflow.id && run.path?.split('@')[0] === workflowPath && run.event === 'workflow_dispatch' &&
+      run.head_branch === defaultBranch && run.repository?.full_name === api.repository &&
+      run.head_repository?.full_name === api.repository);
+    if (!related.length) return absent;
+    const name = `ui-success-pr${pr}`;
+    const { data: { artifacts } } = await api.request(`${prefix}/artifacts?name=${name}&per_page=100`);
+    const ordered = related.filter(item => item.status === 'completed')
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
+    for (const run of ordered) {
+      const matches = artifacts.filter(item => item.name === name && item.workflow_run?.id === run.id);
+      const artifact = matches.length === 1 && matches[0];
+      if (!positiveInt(run.run_attempt) || artifact?.expired !== false || !positiveInt(artifact.id) ||
+          !positiveInt(artifact.size_in_bytes) || artifact.size_in_bytes > 65536) continue;
+      const jobs = await api.pages(`${prefix}/runs/${run.id}/attempts/${run.run_attempt}/jobs`, 'jobs');
+      if (!jobs.some(job => job.name === 'windows' && job.conclusion === 'success')) continue;
+      return { run: run.id, attempt: run.run_attempt, artifact: artifact.id,
+        reason: 'The latest verified Windows pass offered a receipt.' };
     }
+    return unavailable('No completed verifier attempt has a usable Windows success receipt in the bounded history.');
+  } catch {
+    return unavailable('Prior verifier run or artifact metadata could not be verified.');
+  }
+}
+
+function readSmallJson(file, maxBytes) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.size > maxBytes) throw new Error('Invalid JSON file size/type');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function validateReceipt(receipt, pr, attempt) {
+  if (receipt?.pr !== Number(pr) || !positiveInt(receipt.runAttempt) || receipt.runAttempt !== Number(attempt) ||
+      !positiveInt(receipt.buildId) ||
+      ![receipt.head, receipt.base, receipt.merge].every(isSha) || !Array.isArray(receipt.claims)) {
+    throw new Error('Invalid prior verifier receipt');
+  }
+  return { ...receipt, claims: parseClaims(JSON.stringify(receipt.claims)) };
+}
+
+function reviewContext({ result, prior, receipt, diffSince }) {
+  return {
+    title: result.pull.title,
+    description: result.pull.body,
+    changedPaths: result.paths,
+    previousVerification: receipt ? { run: prior.run, claims: receipt.claims, head: receipt.head,
+      incrementalDiff: diffSince } : { status: 'no-verifiable-prior-result', reason: prior.reason },
+    fullDiff: 'ui-context/full.diff',
   };
-  await associate(sha);
-  if (!found.size && eventName === 'workflow_run') {
-    // GitHub's commit-to-PR API may return no PRs for the synthetic merge commit itself.
-    // Look up its immutable head parent, then still require an exact current test-merge match.
-    const { data: commit } = await api.request(`${prefix}/git/commits/${sha}`);
-    const headParent = commit.sha === sha && commit.parents?.length === 2 && commit.parents[1].sha;
-    if (isSha(headParent)) await associate(headParent);
-  }
-  return [...found.values()];
 }
 
-async function runController(api, event, eventName, { root, githubRef = process.env.GITHUB_REF } = {}) {
-  const results = [];
-  let scope = null;
-  if (eventName === 'workflow_dispatch') {
-    const { data: repo } = await api.request(`repos/${api.repository}`);
-    if (!repo.default_branch || githubRef !== `refs/heads/${repo.default_branch}`) {
-      return { scope, reasons: ['manual-dispatch-not-default-branch'] };
+function stage(result, env) {
+  const root = path.resolve('ui-context');
+  fs.mkdirSync(root);
+  const candidate = path.resolve('ui-candidate');
+  const git = (...args) => execFileSync('git', ['--no-pager', '-C', candidate, ...args],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (git('rev-parse', 'HEAD').trim() !== result.head) throw new Error('Wrong candidate source checkout');
+  git('fetch', '--no-tags', '--depth=1', 'origin', result.base, result.merge);
+  const diff = (from, to, dest) => git('diff', '--no-ext-diff', '--no-textconv', '--find-renames',
+    `--output=${path.join(root, dest)}`, from, to, '--');
+  // The validated test merge and its base provide the complete effective PR diff without shallow merge-base lookup.
+  diff(result.base, result.merge, 'full.diff');
+  const prior = { run: env.PRIOR_RUN, reason: env.PRIOR_REASON };
+  let receipt, incrementalDiff;
+  if (prior.run && env.PRIOR_DOWNLOADED === 'true') {
+    try {
+      const proof = validateReceipt(readSmallJson(path.join(env.RUNNER_TEMP, 'ui-prior-result', 'success.json'), 20000),
+        result.pr, env.PRIOR_ATTEMPT);
+      if (proof.merge !== result.merge) git('fetch', '--no-tags', '--depth=1', 'origin', proof.merge);
+      diff(proof.merge, result.merge, 'incremental.diff');
+      receipt = proof;
+      incrementalDiff = 'ui-context/incremental.diff';
+    } catch {
+      prior.reason = 'Latest successful run proof was malformed or its commit comparison was unavailable; review the full diff.';
     }
+  } else if (prior.run) {
+    prior.reason = 'Latest successful run proof could not be downloaded; review the full diff.';
   }
-  for (const { pr, head, commit } of await candidates(api, event, eventName)) {
-    results.push({ pr, ...await evaluate(api, pr, { expectedHead: head, expectedCommit: commit, root }) });
+  // Keep the candidate checkout outside the model's normal worktree and expose only inert source files.
+  const source = path.join(candidate, 'src');
+  if (fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) {
+    fs.renameSync(source, path.join(root, 'src'));
   }
-  const reasons = results.map(result => `PR #${result.pr}: ${result.reason}`);
-  const eligible = results.filter(result => result.eligible);
-  if (eligible.length > 1) reasons.push('multiple-eligible-prs; no scope admitted');
-  if (eligible.length === 1) {
-    const { pr, head, base, merge, fingerprint, policyDigest, directPaths, buildId } = eligible[0];
-    scope = { pr, head, base, merge, fingerprint, policyDigest, directPaths, buildId };
-  }
-  return { scope, reasons: reasons.length ? reasons : ['no-current-pr-for-event'] };
+  fs.rmSync(candidate, { recursive: true, force: true });
+  fs.writeFileSync(path.join(root, 'review.json'), JSON.stringify(reviewContext({ result, prior, receipt, diffSince: incrementalDiff })));
 }
 
-if (require.main === module) {
-  (async () => {
-    const api = new API({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN });
-    const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-    const { scope, reasons } = await runController(api, event, process.env.GITHUB_EVENT_NAME);
-    const encoded = scope ? Buffer.from(JSON.stringify(scope)).toString('base64url') : '';
-    if (encoded.length > 200000) throw new Error('Admitted scope exceeds output limit');
-    fs.appendFileSync(process.env.GITHUB_OUTPUT,
-      `scope=${encoded}\npr=${scope?.pr ?? ''}\nhead=${scope?.head ?? ''}\nbase=${scope?.base ?? ''}\n`);
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### UI verification admission\n\n${reasons.map(r => `- ${r}\n`).join('')}`);
-  })().catch(error => {
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### UI verification admission\n\n- Admission could not be verified.\n');
-    }
-    console.error(error.message);
-    process.exitCode = 1;
-  });
+function dispatchInputs(result, serialized, env) {
+  const inputs = {
+    pr: String(result.pr), head: result.head, base: result.base, merge: result.merge, build_id: String(result.buildId),
+    trigger_run: env.GITHUB_RUN_ID, trigger_attempt: env.GITHUB_RUN_ATTEMPT,
+    claims: JSON.stringify(parseClaims(serialized, result.paths)),
+  };
+  return { inputs, hash: dispatchDigest(inputs) };
 }
-module.exports = { candidates, runController };
+
+async function assertPreflight(api, env, snapshot) {
+  const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = env;
+  if (![run, attempt].every(isDecimal)) throw new Error('Invalid trigger run or attempt');
+  const jobs = await api.pages(`repos/${api.repository}/actions/runs/${run}/attempts/${attempt}/jobs`, 'jobs');
+  const step = `Admit UI snapshot ${snapshot}`;
+  if (!jobs.some(job => job.name === 'preflight' && job.conclusion === 'success' &&
+      job.steps?.some(item => item.name === step && item.conclusion === 'success'))) {
+    throw new Error('Current snapshot does not match the preflight of this trigger attempt');
+  }
+}
+
+async function main(env) {
+  const api = new API({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN });
+  const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  const result = await runController(api, event, env.GITHUB_EVENT_NAME, { githubRef: env.GITHUB_REF });
+  const output = values => fs.appendFileSync(env.GITHUB_OUTPUT,
+    Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
+  const mode = process.argv[2];
+  if (!mode) {
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### UI verification admission\n\n- ${result.reason}\n`);
+    if (!result.eligible) return;
+    const prior = await priorSuccess(api, result);
+    output({ snapshot: result.snapshot, head: result.head, prior_run: prior.run || '', prior_attempt: prior.attempt || '',
+      prior_artifact: prior.artifact || '',
+      prior_reason: prior.reason });
+    return;
+  }
+  if (!result.eligible) {
+    throw new Error(`PR/CI snapshot changed since preflight: ${result.reason}`);
+  }
+  if (mode === '--stage') {
+    if (result.snapshot !== env.ADMITTED_SNAPSHOT) throw new Error('PR/CI snapshot changed since preflight');
+    return stage(result, env);
+  }
+  if (mode !== '--dispatch') throw new Error('Unknown controller mode');
+  await assertPreflight(api, env, result.snapshot);
+  const { items } = readSmallJson(env.GH_AW_AGENT_OUTPUT, 65536);
+  const selected = items?.filter(item => item?.type === 'dispatch');
+  if (selected?.length !== 1) throw new Error('Expected exactly one claim submission');
+  const { inputs, hash } = dispatchInputs(result, selected[0].claims, env);
+  output({ hash, wire: JSON.stringify(inputs), ref: result.defaultBranch });
+}
+
+if (require.main === module) main(process.env).catch(error => {
+  // Never print candidate diff text, artifact contents, or model output to the Actions log.
+  console.error(error instanceof Error && !error.stderr ? error.message : 'Exact PR source could not be staged');
+  process.exitCode = 1;
+});
+
+module.exports = { greenSignal, runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight };
