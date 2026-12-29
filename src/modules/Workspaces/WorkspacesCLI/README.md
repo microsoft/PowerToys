@@ -93,9 +93,9 @@ $root = (Get-Location).Path
 ```
 
 Building the CLI builds the shared Launcher host and its UI/arranger dependencies and stages the
-shim in the output `bin` directory. Use matching binaries;
-do not replace the installed application merely to run a local build. Debug permits unsigned
-development peers while retaining path/version/session checks; Release does not.
+shim in the output `bin` directory. Use matching binaries; do not replace the installed application
+merely to run a local build. Commands that use authenticated peer IPC require Microsoft-signed
+binaries in both Debug and Release, in addition to the path, version, and session checks.
 
 ## Persistence and diagnostics
 
