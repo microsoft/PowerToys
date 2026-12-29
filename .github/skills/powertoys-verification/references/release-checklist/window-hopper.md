@@ -55,7 +55,7 @@
   color) and one owned process from a different executable image interleaved in Z-order. Focus the first
   same-image window and hold the next-window shortcut to inspect the composed overlay previews, then step
   through the cycle and confirm only same-image windows participate.
-  - **WH-SAME-APP-FILTER.previews**: Composed pixels of the visible overlay contain all three same-image window colors and exclude the interleaved different-image window color.
+  - **WH-SAME-APP-FILTER.previews**: Composed pixels of the visible overlay contain all three same-image window colors (aggregated across pages when the display's `PageSize` is smaller than 3) and exclude the interleaved different-image window color on every page.
   - **WH-SAME-APP-FILTER.cycle-only-same-app**: Cycling across all slots activates only the three same-image windows and never activates the interleaved different-image window.
 
 - [ ] **Forward cycling, hold-before-commit and wraparound** [ID: WH-CYCLE-FORWARD-WRAP] [ADMIN: NO]
@@ -75,10 +75,11 @@
   - **WH-CYCLE-REVERSE-WRAP.targets**: Releasing the hold modifier after 1, 2, 3, and 4 reverse presses hides the overlay and activates the exact expected reverse MRU same-image window (including wraparound).
 
 - [ ] **Mid-cycle direction reversal without premature commit** [ID: WH-DIRECTION-SHIFT] [ADMIN: NO]
-  Start a forward cycle with the default `Alt+\`` shortcut, step forward again, then hold `Shift` and
-  press `` ` `` to reverse direction. Release only `Shift` while keeping `Alt` held and verify the
-  overlay stays visible without committing. Press `` ` `` once more and release `Alt` to verify final
-  target activation.
+  Snapshot both shortcuts; if customized, collision-check and temporarily set the default ``Alt + ` ``
+  (Next window) and ``Alt + Shift + ` `` (Previous window) bindings through Settings (restoring originals
+  in cleanup). Start a forward cycle with ``Alt + ` ``, step forward again, then hold `Shift` and press
+  `` ` `` to reverse direction. Release only `Shift` while keeping `Alt` held and verify the overlay stays
+  visible without committing. Press `` ` `` once more and release `Alt` to verify final target activation.
   - **WH-DIRECTION-SHIFT.shift-release-stays-open**: Releasing Shift while Alt stays held keeps the overlay visible and preserves the anchor foreground without prematurely committing.
   - **WH-DIRECTION-SHIFT.commit-after-reverse**: Stepping forward again and releasing Alt hides the overlay and activates the expected final window.
 
@@ -135,8 +136,9 @@
 
 - [ ] **Group Policy enabled/disabled enforcement** [ID: WH-GPO-POLICY] [ADMIN: YES]
   *(Requires authorized elevated policy access)* Configure `ConfigureEnabledUtilityAltWindowCycle` under
-  `HKLM\Software\Policies\PowerToys` to Disabled (`1`) and Enabled (`2`) in turn, verify Settings displays
-  the GPO warning and locks the Window Hopper toggle accordingly, and confirm Runner honors the policy.
-  Restore exact original registry value/absence afterward.
-  - **WH-GPO-POLICY.enforced-disabled**: Policy value `1` locks Window Hopper disabled in Settings with the GPO warning and prevents module runtime activation.
-  - **WH-GPO-POLICY.enforced-enabled**: Policy value `2` locks Window Hopper enabled in Settings with the GPO warning and allows module runtime activation; original registry state is restored afterward.
+  `HKLM\Software\Policies\PowerToys` to Disabled (`0`) and Enabled (`1`) in turn, reloading Runner policy
+  via the shared `Restart-PtRunner` contract after each registry write (and again after restoring the
+  exact original registry value/absence). Verify Settings displays the GPO warning and locks the Window
+  Hopper toggle accordingly, and confirm Runner honors each policy state.
+  - **WH-GPO-POLICY.enforced-disabled**: Policy value `0` (after policy reload via `Restart-PtRunner`) locks Window Hopper disabled in Settings with the GPO warning and prevents module runtime activation.
+  - **WH-GPO-POLICY.enforced-enabled**: Policy value `1` (after policy reload via `Restart-PtRunner`) locks Window Hopper enabled in Settings with the GPO warning and allows module runtime activation; original registry state is restored and reloaded afterward.

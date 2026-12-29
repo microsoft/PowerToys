@@ -8,6 +8,27 @@ Observations and mechanical setup only; never assigns PASS/FAIL verdicts, edits 
 JSON, or terminates unowned processes. Defers Add-Type and assembly loads until invoked.
 #>
 
+$script:PtWindowHopperRoot = $PSScriptRoot
+$script:PtWindowHopperDependencies = @(
+    @{ File = 'pt-file-io.ps1';          Probe = 'Read-PtSharedFileText' }
+    @{ File = 'pt-desktop.ps1';          Probe = 'Get-PtNativeWindow' }
+    @{ File = 'pt-state-snapshot.ps1';   Probe = 'Get-PtWindowIdentity' }
+    @{ File = 'pt-foreground-guard.ps1'; Probe = 'Force-PtForeground' }
+    @{ File = 'pt-uia.ps1';              Probe = 'Resolve-PtUiElement' }
+    @{ File = 'pt-settings-session.ps1'; Probe = 'Read-PtSettingsUiState' }
+    @{ File = 'pt-session-safety.ps1';   Probe = 'Get-PtActiveResourceSession' }
+)
+
+function Initialize-PtWindowHopperDependencies {
+    foreach ($dep in $script:PtWindowHopperDependencies) {
+        if (-not (Get-Command $dep.Probe -ErrorAction Ignore)) {
+            $depPath = Join-Path $script:PtWindowHopperRoot $dep.File
+            if (-not (Test-Path -LiteralPath $depPath)) { throw "Required shared helper not found: $depPath" }
+            . $depPath
+        }
+    }
+}
+
 function Initialize-PtWindowHopperNative {
     if (-not ('PtWindowHopperNative' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -75,8 +96,9 @@ public static class PtWindowHopperNative {
 function New-PtWindowHopperFixtureBinaries {
     <#
     .SYNOPSIS
-    Compile two distinct DPI-aware WinForms fixture executables (WhAppA.exe and WhAppB.exe)
-    into a caller-owned directory for same-image vs different-image cycling verification.
+    Compile DPI-aware WinForms fixture executables (WhAppA.exe, WhAppB.exe, and WhBackdrop.exe)
+    into a caller-owned directory for same-image vs different-image cycling and opaque-backdrop
+    capture verification.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$OutputDirectory)
@@ -102,7 +124,10 @@ internal static class Program {
         string title = "WH-Fixture";
         string hex = "#B41E46";
         int x = 160, y = 140, w = 720, h = 420, extra = 0;
-        for (int i = 0; i < args.Length - 1; i++) {
+        bool borderless = false;
+        for (int i = 0; i < args.Length; i++) {
+            if (args[i] == "--borderless") { borderless = true; continue; }
+            if (i + 1 >= args.Length) break;
             if (args[i] == "--title") title = args[++i];
             else if (args[i] == "--color") hex = args[++i];
             else if (args[i] == "--x") x = int.Parse(args[++i]);
@@ -112,11 +137,11 @@ internal static class Program {
             else if (args[i] == "--extra") extra = int.Parse(args[++i]);
         }
         Application.EnableVisualStyles();
-        var main = MakeForm(title, hex, x, y, w, h);
+        var main = MakeForm(title, hex, x, y, w, h, borderless);
         var extras = new List<Form>();
         main.Shown += (s, e) => {
             for (int k = 1; k <= extra; k++) {
-                var f = MakeForm(title + "-P" + (k + 1), hex, x + ((k % 8) * 24), y + ((k / 8) * 24), w, h);
+                var f = MakeForm(title + "-P" + (k + 1), hex, x + ((k % 8) * 24), y + ((k / 8) * 24), w, h, borderless);
                 extras.Add(f);
                 f.Show();
             }
@@ -127,15 +152,16 @@ internal static class Program {
         };
         Application.Run(main);
     }
-    static Form MakeForm(string title, string hex, int x, int y, int w, int h) {
+    static Form MakeForm(string title, string hex, int x, int y, int w, int h, bool borderless) {
         return new Form {
             Text = title,
             BackColor = ColorTranslator.FromHtml(hex),
+            FormBorderStyle = borderless ? FormBorderStyle.None : FormBorderStyle.Sizable,
             StartPosition = FormStartPosition.Manual,
             Location = new Point(x, y),
             ClientSize = new Size(w, h),
             AutoScaleMode = AutoScaleMode.None,
-            ShowInTaskbar = true
+            ShowInTaskbar = !borderless
         };
     }
 }
@@ -144,15 +170,18 @@ internal static class Program {
     [IO.File]::WriteAllText($csPath, $source, [Text.UTF8Encoding]::new($false))
     $appA = Join-Path $dir 'WhAppA.exe'
     $appB = Join-Path $dir 'WhAppB.exe'
+    $backdrop = Join-Path $dir 'WhBackdrop.exe'
     $out = & $csc /nologo /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$appA" $csPath 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $appA)) {
         throw "Failed to compile Window Hopper fixture executable: $($out -join ' ')"
     }
     Copy-Item -LiteralPath $appA -Destination $appB -Force
+    Copy-Item -LiteralPath $appA -Destination $backdrop -Force
     [pscustomobject]@{
         Directory = $dir
         AppA      = $appA
         AppB      = $appB
+        Backdrop  = $backdrop
         Source    = $csPath
     }
 }
@@ -161,13 +190,14 @@ function Select-PtWindowHopperSettingsPage {
     <#
     .SYNOPSIS
     Restore a minimized borrowed Settings window if needed and select AltWindowCycleNavItem
-    under WindowingAndLayoutsNavItem.
+    under WindowingAndLayoutsNavItem using unique ListItem resolution.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][long]$Hwnd,
         [ValidateRange(1,60)][int]$TimeoutSeconds = 10
     )
+    . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
     Initialize-PtUiAutomation
     if ([PtWindowHopperNative]::IsIconic([IntPtr]$Hwnd)) {
@@ -178,23 +208,77 @@ function Select-PtWindowHopperSettingsPage {
         $w -and $w.Visible -and -not $w.Minimized
     })
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Hwnd)
-    $navCond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'AltWindowCycleNavItem')
-    $nav = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $navCond)
-    if (-not $nav) {
-        $grpCond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowingAndLayoutsNavItem')
-        $grp = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $grpCond)
-        if (-not $grp) { throw 'WindowingAndLayoutsNavItem was not found in Settings.' }
+    $navCond = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'AltWindowCycleNavItem'),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    )
+    if ($null -eq $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $navCond)) {
+        $grp = Resolve-PtUiElement -Hwnd $Hwnd -AutomationId 'WindowingAndLayoutsNavItem' -ControlType ListItem
         $grp.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
         [void](Wait-PtCondition -Description 'AltWindowCycleNavItem appeared after expanding WindowingAndLayoutsNavItem' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds 100 -Probe {
             $null -ne $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $navCond)
         })
-        $nav = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $navCond)
     }
+    $nav = Resolve-PtUiElement -Hwnd $Hwnd -AutomationId 'AltWindowCycleNavItem' -ControlType ListItem
     $nav.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     [void](Wait-PtCondition -Description 'Settings selected AltWindowCycleNavItem' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds 120 -Probe {
         (Read-PtSettingsUiState -Hwnd $Hwnd).PageAutomationId -ceq 'AltWindowCycleNavItem'
     })
     Read-PtSettingsUiState -Hwnd $Hwnd
+}
+
+function Open-PtWindowHopperOobeWindow {
+    <#
+    .SYNOPSIS
+    Open or detect the secondary Welcome to PowerToys (OOBE) window from Settings.
+    If Welcome was already open before clicking OOBENavItem, returns Ownership='Borrowed'
+    without adopting or closing it; if newly created, registers a window-scoped owned record
+    so Close-PtTrackedWindow can close only that Welcome HWND.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$SettingsIdentity,
+        [ValidateRange(1,60)][int]$TimeoutSeconds = 10
+    )
+    . Initialize-PtWindowHopperDependencies
+    Initialize-PtWindowHopperNative
+    Assert-PtWindowIdentity -Identity $SettingsIdentity
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Opening OOBE requires an active resource session.' }
+    Assert-PtResourceSession $session
+
+    $preWindows = @(Get-PtNativeWindow -ProcessId $SettingsIdentity.processId | Where-Object { $_.ClassName -eq 'WinUIDesktopWin32WindowClass' })
+    $existingWelcome = @($preWindows | Where-Object { [long]$_.Hwnd -ne [long]$SettingsIdentity.hwnd -and $_.Title -like '*Welcome*' })
+    if ($existingWelcome.Count -gt 0) {
+        $borrowedId = Get-PtWindowIdentity -Hwnd $existingWelcome[0].Hwnd
+        return [pscustomobject]@{
+            Ownership = 'Borrowed'
+            Identity  = $borrowedId
+            Note      = 'A Welcome to PowerToys window was already open; treat as borrowed and do not close.'
+        }
+    }
+
+    $preHwnds = @($preWindows | ForEach-Object { [long]$_.Hwnd })
+    $settingsHwnd = [long]$SettingsIdentity.hwnd
+    Force-PtForeground -Hwnd $settingsHwnd | Out-Null
+    Start-Sleep -Milliseconds 150
+    [void](Invoke-PtWinApp -Arguments @('click', 'OOBENavItem', '-w', "$settingsHwnd"))
+
+    $script:newOobeHwnd = 0L
+    [void](Wait-PtCondition -Description 'New Welcome to PowerToys secondary HWND opened' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds 150 -Probe {
+        $now = @(Get-PtNativeWindow -ProcessId $SettingsIdentity.processId -Visible | Where-Object {
+            $_.ClassName -eq 'WinUIDesktopWin32WindowClass' -and ([long]$_.Hwnd -notin $preHwnds)
+        })
+        if ($now.Count -eq 1) { $script:newOobeHwnd = [long]$now[0].Hwnd; return $true }
+        $false
+    })
+    $oobeId = Get-PtWindowIdentity -Hwnd $script:newOobeHwnd
+    Register-PtOwnedWindowRecord $session $oobeId 'Case' "oobe-click:$settingsHwnd" 'Window' | Out-Null
+    [pscustomobject]@{
+        Ownership = 'Owned'
+        Identity  = $oobeId
+        Note      = 'Newly created Welcome window registered with window-scoped ownership; close via Close-PtTrackedWindow.'
+    }
 }
 
 function Get-PtWindowHopperOverlayState {
@@ -205,6 +289,7 @@ function Get-PtWindowHopperOverlayState {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][int]$RunnerPid)
+    . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
     $overlays = @(Get-PtNativeWindow -ProcessId $RunnerPid -ClassName 'AltWindowCycleOverlay')
     $hosts = @(Get-PtNativeWindow -ProcessId $RunnerPid -ClassName 'AltWindowCycleThumbHost')
@@ -298,10 +383,12 @@ function Get-PtWindowHopperOverlayLayout {
     $tileH = $headerH + $inner + $previewH + $inner
     $workW = $work.Right - $work.Left; $workH = $work.Bottom - $work.Top
     $colsFromWork = [Math]::Max(1, [int][Math]::Floor(($workW - 2 * $pad + $gap) / ($tileW + $gap)))
-    $cols = [Math]::Max(1, [Math]::Min($WindowCount, [Math]::Min($MaxColumns, $colsFromWork)))
+    $maxColsOnMonitor = [Math]::Max(1, [Math]::Min($MaxColumns, $colsFromWork))
+    $cols = [Math]::Max(1, [Math]::Min($WindowCount, $maxColsOnMonitor))
     $totalRows = [int][Math]::Floor(($WindowCount + $cols - 1) / $cols)
     $rowsFromWork = [Math]::Max(1, [int][Math]::Floor(($workH - 2 * $pad + $gap) / ($tileH + $gap)))
     $rows = [Math]::Min($totalRows, $rowsFromWork)
+    $maxSinglePageCapacity = $maxColsOnMonitor * $rowsFromWork
     $pageSize = [Math]::Min($WindowCount, $cols * $rows)
     $panelW = 2 * $pad + $cols * $tileW + ($cols - 1) * $gap
     $panelH = 2 * $pad + $rows * $tileH + [Math]::Max(0, $rows - 1) * $gap
@@ -313,34 +400,97 @@ function Get-PtWindowHopperOverlayLayout {
         WorkArea = [pscustomobject]@{ Left = $work.Left; Top = $work.Top; Right = $work.Right; Bottom = $work.Bottom }
         Pad = $pad; Gap = $gap; TileW = $tileW; TileH = $tileH; HeaderH = $headerH
         Cols = $cols; Rows = $rows; PageSize = $pageSize; PageCount = $pageCount
+        MaxSinglePageCapacity = $maxSinglePageCapacity
         PanelX = $panelX; PanelY = $panelY; PanelW = $panelW; PanelH = $panelH
     }
 }
 
-function Get-PtWindowHopperOverlayPixels {
-    <#
-    .SYNOPSIS
-    Capture the visible AltWindowCycleOverlay bounding rectangle, optionally save a PNG,
-    sample inset interior pixels for target RGB colors, inspect per-tile focus-ring accent
-    pixels, and inspect bottom-margin footer uniformity (opaque bar vs translucent text).
-    #>
-    [CmdletBinding()]
+function Assert-PtWindowHopperCaptureScene {
     param(
         [Parameter(Mandatory)][long]$OverlayHwnd,
-        [object[]]$RgbTargets = @(),
-        [int]$Tolerance = 10,
-        [int]$InsetPixels = 16,
-        [string]$SavePath = '',
-        $Layout = $null
+        [Parameter(Mandatory)]$OpaqueBackgroundIdentity
     )
+    . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
-    Add-Type -AssemblyName System.Drawing
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Validated overlay capture requires an active resource session.' }
+    Assert-PtResourceSession $session
+    Assert-PtWindowIdentity -Identity $OpaqueBackgroundIdentity
+    $bgRec = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $OpaqueBackgroundIdentity.hwnd })
+    if ($bgRec.Count -ne 1 -or (ConvertTo-Json $bgRec[0].Identity -Compress) -cne (ConvertTo-Json $OpaqueBackgroundIdentity -Compress)) {
+        throw 'OpaqueBackgroundIdentity must match an active owned window record in the current resource session.'
+    }
+
+    $ov = Get-PtNativeWindow -Hwnd $OverlayHwnd
+    if (-not $ov -or -not $ov.Visible -or $ov.ClassName -cne 'AltWindowCycleOverlay') {
+        throw "Overlay HWND $OverlayHwnd is not a visible AltWindowCycleOverlay window."
+    }
     $r = New-Object PtWindowHopperNative+RECT
     if (-not [PtWindowHopperNative]::TryGetPhysicalRect($OverlayHwnd, [ref]$r)) {
         throw "GetWindowRect failed for overlay HWND $OverlayHwnd."
     }
     $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
     if ($w -le 0 -or $h -le 0) { throw "Empty overlay bounds for HWND $OverlayHwnd." }
+
+    $bgInfo = Get-PtCaptureBackgroundInfo -Identity $OpaqueBackgroundIdentity
+    if (-not $bgInfo.Window.Visible -or $bgInfo.Window.Minimized -or
+        (Test-PtWindowCloaked $OpaqueBackgroundIdentity.hwnd) -or ($bgInfo.ExtendedStyle -band 0x80020) -ne 0) {
+        throw 'Opaque backdrop must be visible, non-minimized, non-layered, and non-transparent.'
+    }
+    $client = $bgInfo.Client
+    if ($client.Left -gt $r.Left -or $client.Top -gt $r.Top -or $client.Right -lt $r.Right -or $client.Bottom -lt $r.Bottom) {
+        throw "Owned opaque backdrop client area ($($client.Left),$($client.Top),$($client.Right),$($client.Bottom)) does not cover overlay bounds ($($r.Left),$($r.Top),$($r.Right),$($r.Bottom))."
+    }
+
+    $runnerPid = [int]$ov.ProcessId
+    $seenBg = $false
+    foreach ($win in @(Get-PtNativeWindow -Visible)) {
+        if (Test-PtWindowCloaked $win.Hwnd) { continue }
+        if ([long]$win.Hwnd -eq [long]$OpaqueBackgroundIdentity.hwnd) { $seenBg = $true; break }
+        if ($win.Minimized -or $win.Rect.Right -le $r.Left -or $win.Rect.Left -ge $r.Right -or
+            $win.Rect.Bottom -le $r.Top -or $win.Rect.Top -ge $r.Bottom) { continue }
+        if ([int]$win.ProcessId -eq $runnerPid -and $win.ClassName -cin @('AltWindowCycleOverlay', 'AltWindowCycleThumbHost')) {
+            continue
+        }
+        $ownedMatch = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $win.Hwnd })
+        if ($ownedMatch.Count -ne 1) {
+            throw "Capture rejected unowned above-backdrop HWND $($win.Hwnd) (class '$($win.ClassName)')."
+        }
+        Assert-PtWindowIdentity -Identity $ownedMatch[0].Identity
+    }
+    if (-not $seenBg) { throw 'Owned opaque backdrop was not encountered in visible Z-order.' }
+
+    [pscustomobject]@{
+        OverlayHwnd = $OverlayHwnd
+        RunnerPid   = $runnerPid
+        Foreground  = [PtDesktop]::GetForegroundWindow().ToInt64()
+        Bounds      = [pscustomobject]@{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom; Width = $w; Height = $h }
+    }
+}
+
+function Get-PtWindowHopperOverlayPixels {
+    <#
+    .SYNOPSIS
+    Capture the visible AltWindowCycleOverlay using PtDesktop.CopyLayeredScreen under a
+    Per-Monitor-V2 DPI context. Requires an owned OpaqueBackgroundIdentity and validates the
+    before/after capture scene so unrelated user windows are never exposed in saved PNGs.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][long]$OverlayHwnd,
+        [Parameter(Mandatory)]$OpaqueBackgroundIdentity,
+        [object[]]$RgbTargets = @(),
+        [int]$Tolerance = 10,
+        [int]$InsetPixels = 16,
+        [string]$SavePath = '',
+        $Layout = $null
+    )
+    . Initialize-PtWindowHopperDependencies
+    Initialize-PtWindowHopperNative
+    Add-Type -AssemblyName System.Drawing
+    $before = Assert-PtWindowHopperCaptureScene -OverlayHwnd $OverlayHwnd -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
+    $b = $before.Bounds
+    $w = $b.Width; $h = $b.Height
 
     # Read Windows accent color from HKCU\Software\Microsoft\Windows\DWM\AccentColor (ABGR)
     $accentRgb = @(0, 120, 215)
@@ -350,12 +500,30 @@ function Get-PtWindowHopperOverlayPixels {
         $accentRgb = @([int]($u -band 0xFF), [int](($u -shr 8) -band 0xFF), [int](($u -shr 16) -band 0xFF))
     } catch {}
 
-    $bmp = [System.Drawing.Bitmap]::new($w, $h, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $bmp = [System.Drawing.Bitmap]::new($w, $h, [System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
     try {
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try { $g.CopyFromScreen($r.Left, $r.Top, 0, 0, [System.Drawing.Size]::new($w, $h)) }
-        finally { $g.Dispose() }
-        if ($SavePath) { $bmp.Save($SavePath, [System.Drawing.Imaging.ImageFormat]::Png) }
+        $prevDpi = [PtDesktop]::SetThreadDpiAwarenessContext([IntPtr](-4))
+        try {
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+                $dc = $g.GetHdc()
+                try { [PtDesktop]::CopyLayeredScreen($dc, $b.Left, $b.Top, $w, $h) }
+                finally { $g.ReleaseHdc($dc) }
+            } finally { $g.Dispose() }
+        } finally {
+            if ($prevDpi -ne [IntPtr]::Zero) { [void][PtDesktop]::SetThreadDpiAwarenessContext($prevDpi) }
+        }
+
+        $after = Assert-PtWindowHopperCaptureScene -OverlayHwnd $OverlayHwnd -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity
+        if ((ConvertTo-Json $before -Compress) -cne (ConvertTo-Json $after -Compress)) {
+            throw 'Overlay capture scene changed during capture; unvalidated pixels were discarded.'
+        }
+
+        if ($SavePath) {
+            $stream = [IO.File]::Open($SavePath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try { $bmp.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png) }
+            finally { $stream.Dispose() }
+        }
 
         $counts = New-Object int[] $RgbTargets.Count
         $xStart = [Math]::Min($InsetPixels, [int]($w / 4))
@@ -376,7 +544,6 @@ function Get-PtWindowHopperOverlayPixels {
             }
         }
 
-        # Optional per-tile focus-ring accent count around each visible tile border
         $tileAccentCounts = @()
         $footerStats = $null
         if ($Layout) {
@@ -405,7 +572,6 @@ function Get-PtWindowHopperOverlayPixels {
                 }
                 $tileAccentCounts += $hits
             }
-            # Inspect bottom margin (footer region) for translucent background vs solid CardRef(false) RGB(43,43,46) bar
             $fTop = [Math]::Max(0, $h - $Layout.Pad + 4)
             $fBot = [Math]::Max($fTop + 1, $h - 4)
             $brightTextPx = 0; $solidCardBarPx = 0; $totalFooterPx = 0
@@ -417,7 +583,6 @@ function Get-PtWindowHopperOverlayPixels {
                     if ($fx -ge $centerLeft -and $fx -le $centerRight -and $p.R -ge 150 -and $p.G -ge 150 -and $p.B -ge 150) {
                         $brightTextPx++
                     }
-                    # Side margins outside centered text should NOT be exact solid CardRef(false) RGB(43,43,46)
                     if (($fx -lt $centerLeft -or $fx -gt $centerRight) -and
                         [Math]::Abs([int]$p.R - 43) -le 2 -and [Math]::Abs([int]$p.G - 43) -le 2 -and [Math]::Abs([int]$p.B - 46) -le 2) {
                         $solidCardBarPx++
@@ -425,16 +590,16 @@ function Get-PtWindowHopperOverlayPixels {
                 }
             }
             $footerStats = [pscustomobject]@{
-                TotalSampled     = $totalFooterPx
-                BrightTextPixels = $brightTextPx
+                TotalSampled       = $totalFooterPx
+                BrightTextPixels   = $brightTextPx
                 SolidCardBarPixels = $solidCardBarPx
-                SolidCardBarRatio = if ($totalFooterPx -gt 0) { [Math]::Round($solidCardBarPx / $totalFooterPx, 4) } else { 0.0 }
+                SolidCardBarRatio  = if ($totalFooterPx -gt 0) { [Math]::Round($solidCardBarPx / $totalFooterPx, 4) } else { 0.0 }
             }
         }
 
         [pscustomobject]@{
             Width = $w; Height = $h
-            Bounds = [pscustomobject]@{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom }
+            Bounds = [pscustomobject]@{ Left = $b.Left; Top = $b.Top; Right = $b.Right; Bottom = $b.Bottom }
             AccentRgb = $accentRgb
             TargetCounts = @($counts)
             TileAccentCounts = @($tileAccentCounts)
@@ -449,23 +614,35 @@ function Get-PtWindowHopperOverlayPixels {
 function Set-PtWindowHopperWindowMinimized {
     <#
     .SYNOPSIS
-    Minimize or restore an explicitly owned window HWND and return its resulting IsIconic state.
+    Minimize or restore an explicitly owned window after verifying its active resource-session
+    ownership record and current native identity immediately before ShowWindow.
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][long]$Hwnd,
+        [Parameter(Mandatory)]$Identity,
         [Parameter(Mandatory)][bool]$Minimized
     )
+    . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
-    $cmd = if ($Minimized) { 6 } else { 9 } # SW_MINIMIZE / SW_RESTORE
-    [void][PtWindowHopperNative]::ShowWindow([IntPtr]$Hwnd, $cmd)
+    $session = Get-PtActiveResourceSession
+    if (-not $session) { throw 'Minimizing or restoring an owned fixture requires an active resource session.' }
+    Assert-PtResourceSession $session
+    $records = @($session.Windows | Where-Object { $_.Ownership -eq 'Owned' -and -not $_.Closed -and $_.Identity.hwnd -eq $Identity.hwnd })
+    if ($records.Count -ne 1 -or (ConvertTo-Json $records[0].Identity -Compress) -cne (ConvertTo-Json $Identity -Compress)) {
+        throw "Window HWND $($Identity.hwnd) is not an active owned fixture record in the current resource session."
+    }
+    Assert-PtWindowIdentity -Identity $Identity
+    $hwnd = [long]$Identity.hwnd
+    $cmd = if ($Minimized) { 6 } else { 9 }
+    [void][PtWindowHopperNative]::ShowWindow([IntPtr]$hwnd, $cmd)
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
-        $iconic = [PtWindowHopperNative]::IsIconic([IntPtr]$Hwnd)
+        Assert-PtWindowIdentity -Identity $Identity
+        $iconic = [PtWindowHopperNative]::IsIconic([IntPtr]$hwnd)
         if ($iconic -eq $Minimized) { return $iconic }
         Start-Sleep -Milliseconds 60
     } while ([DateTime]::UtcNow -lt $deadline)
-    [PtWindowHopperNative]::IsIconic([IntPtr]$Hwnd)
+    [PtWindowHopperNative]::IsIconic([IntPtr]$hwnd)
 }
 
 function Test-PtWindowHopperMinimized {
