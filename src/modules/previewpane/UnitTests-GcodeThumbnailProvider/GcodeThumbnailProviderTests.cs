@@ -13,7 +13,7 @@ namespace GcodeThumbnailProviderUnitTests
     [STATestClass]
     public class GcodeThumbnailProviderTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("HelperFiles/sample.gcode")]
         [DataRow("HelperFiles/sample_JPG.gcode")]
         [DataRow("HelperFiles/sample_QOI.gcode")]

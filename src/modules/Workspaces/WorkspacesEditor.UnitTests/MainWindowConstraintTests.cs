@@ -17,14 +17,14 @@ namespace WorkspacesEditor.UnitTests
         [TestCategory("Window.Constraints")]
         public void MinWindowWidth_IsAtLeast750()
         {
-            Assert.IsTrue(MainWindow.MinWindowWidth >= 750, "Min width must be at least 750 to fit all UI elements.");
+            Assert.IsGreaterThanOrEqualTo(750, MainWindow.MinWindowWidth, "Min width must be at least 750 to fit all UI elements.");
         }
 
         [TestMethod]
         [TestCategory("Window.Constraints")]
         public void MinWindowHeight_IsAtLeast680()
         {
-            Assert.IsTrue(MainWindow.MinWindowHeight >= 680, "Min height must be at least 680 to fit all UI elements.");
+            Assert.IsGreaterThanOrEqualTo(680, MainWindow.MinWindowHeight, "Min height must be at least 680 to fit all UI elements.");
         }
 
         [TestMethod]
@@ -32,8 +32,8 @@ namespace WorkspacesEditor.UnitTests
         public void MinWindowDimensions_AreReasonable()
         {
             // Ensure min size isn't accidentally set too large (e.g., exceeding common displays)
-            Assert.IsTrue(MainWindow.MinWindowWidth <= 1024, "Min width should not exceed 1024.");
-            Assert.IsTrue(MainWindow.MinWindowHeight <= 768, "Min height should not exceed 768.");
+            Assert.IsLessThanOrEqualTo(1024, MainWindow.MinWindowWidth, "Min width should not exceed 1024.");
+            Assert.IsLessThanOrEqualTo(768, MainWindow.MinWindowHeight, "Min height should not exceed 768.");
         }
 
         [TestMethod]
@@ -49,7 +49,7 @@ namespace WorkspacesEditor.UnitTests
             Assert.AreEqual(140, bounds.Y);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [TestCategory("Window.Constraints")]
         [DataRow(0, 0, 1920, 1040, 144u)] // 1080p @ 150% DPI (1100x760 DIPs = 1650x1140 px > 1040 px work area)
         [DataRow(0, 0, 1366, 720, 120u)] // 768p @ 125% DPI

@@ -121,7 +121,9 @@ namespace RunnerUnitTests
             auto* first = load_known_module(L"DeferredTestModule");
             Assert::IsNotNull(first);
             Assert::IsFalse((*first)->is_enabled());
-            Assert::IsTrue(first->json_config().HasKey(L"properties"));
+            const auto config = first->json_config();
+            Assert::IsTrue(config.has_value());
+            Assert::IsTrue(config->HasKey(L"properties"));
             Assert::IsTrue(first == load_known_module(L"DeferredTestModule"));
             Assert::IsTrue(first == find_loaded_module(L"DeferredTestModule"));
             Assert::AreEqual(1, factoryCalls);

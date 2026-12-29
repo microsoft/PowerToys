@@ -18,6 +18,7 @@ using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
 using PowerToys.GPOWrapper;
 using Settings.UI.Library;
 using Windows.Devices.Geolocation;
@@ -130,6 +131,25 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             }
 
             GC.SuppressFinalize(this);
+        }
+
+        protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+        {
+            base.OnNavigatingFrom(e);
+
+            if (e?.Cancel == true)
+            {
+                return;
+            }
+
+            this.CancelGeoLocationRequest();
+
+            // Hide any open ContentDialog before Frame replaces Content while the visual tree is still live.
+            // Hiding it inside Page.Unloaded during WinUI 3 window close triggers a native 0xC0000005 crash.
+            this.locationDialogController.TryHideOpenDialog(
+                hasXamlRoot: this.XamlRoot is not null && this.LocationDialog?.XamlRoot is not null,
+                hideDialog: () => this.LocationDialog?.Hide(),
+                logWarning: message => Logger.LogWarning(message));
         }
 
         internal static (IFileSystemWatcher Watcher, LightSwitchSettings Settings) InitializeSettings(
@@ -295,10 +315,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void LightSwitchPage_Unloaded(object sender, RoutedEventArgs e)
         {
+            // Keep LocationDialog.Hide() out of Page.Unloaded: calling it during WinUI 3 window teardown
+            // crashes with 0xC0000005. Open dialogs are hidden in OnNavigatingFrom instead.
             this.Dispose();
-            this.locationDialogController.TryHideOpenDialog(
-                hideDialog: () => this.LocationDialog?.Hide(),
-                logWarning: message => Logger.LogWarning(message));
         }
 
         private async void GetGeoLocation_Click(object sender, RoutedEventArgs e)
@@ -794,11 +813,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 }
             }
 
-            public bool TryHideOpenDialog(Action hideDialog, Action<string> logWarning = null)
+            public bool TryHideOpenDialog(bool hasXamlRoot, Action hideDialog, Action<string> logWarning = null)
             {
                 ArgumentNullException.ThrowIfNull(hideDialog);
 
-                if (!this.IsDialogOpen)
+                if (!this.IsDialogOpen || !hasXamlRoot)
                 {
                     return false;
                 }

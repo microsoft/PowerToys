@@ -47,6 +47,7 @@ namespace Peek.UI
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
         private bool _pendingInitialShow;
+        private bool _isPositioned;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
@@ -234,14 +235,14 @@ namespace Peek.UI
         private void PreviousNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             _launchMonitorTarget.Clear();
-            ViewModel.AttemptPreviousNavigation();
+            ViewModel.AttemptPreviousNavigation(byRow: sender.Key == Windows.System.VirtualKey.Up);
             args.Handled = true;
         }
 
         private void NextNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             _launchMonitorTarget.Clear();
-            ViewModel.AttemptNextNavigation();
+            ViewModel.AttemptNextNavigation(byRow: sender.Key == Windows.System.VirtualKey.Down);
             args.Handled = true;
         }
 
@@ -293,6 +294,8 @@ namespace Peek.UI
 
         private void Uninitialize()
         {
+            _isPositioned = false;
+
             try
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
@@ -377,13 +380,15 @@ namespace Peek.UI
             Size adjustedContentSize = scaledRequestedSize.Fit(monitorMaxContentSize, monitorMinContentSize);
 
             var titleBarHeight = TitleBarControl.ActualHeight;
-            var desiredWindowWidth = adjustedContentSize.Width;
-            var desiredWindowHeight = adjustedContentSize.Height + titleBarHeight;
+            var desiredWindowWidth = Math.Max(adjustedContentSize.Width, MinWidth);
+            var desiredWindowHeight = Math.Max(adjustedContentSize.Height + titleBarHeight, MinHeight);
 
             if (!TitleBarControl.Pinned)
             {
-                this.CenterOnMonitor(targetWindowHandle, desiredWindowWidth, desiredWindowHeight);
+                this.CenterOnMonitor(targetWindowHandle, desiredWindowWidth, desiredWindowHeight, keepCenter: _isPositioned);
             }
+
+            _isPositioned = true;
 
             ViewModel.ScalingFactor = this.GetMonitorScale();
 

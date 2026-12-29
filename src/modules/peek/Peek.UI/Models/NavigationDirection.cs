@@ -19,5 +19,15 @@ namespace Peek.UI.Models
         /// Return to the previous available item.
         /// </summary>
         Backwards,
+
+        /// <summary>
+        /// Move to the next row when Explorer supports row navigation.
+        /// </summary>
+        NextRow,
+
+        /// <summary>
+        /// Move to the previous row when Explorer supports row navigation.
+        /// </summary>
+        PreviousRow,
     }
 }

@@ -10,6 +10,9 @@
 #include <common/interop/shared_constants.h>
 
 #include "resource.h"
+#include "TouchpadMove.h"
+#include "TouchMove.h"
+#include "ResizeGeometry.h"
 
 #include <dwmapi.h>
 #include <array>
@@ -108,8 +111,12 @@ struct SettingsSnapshot
     OppositeResizeModifier oppositeResizeModifier = OppositeResizeModifier::Ctrl;
     bool shouldAbsorbAlt = true;
     bool showGeometry = false;
+    bool oneFingerMove = false;
+    bool twoFingerResize = false;
+    bool pinchSelected = false;
     bool doNotActivateOnGameMode = true;
     bool useAltResize = true;
+    bool GesturesEnabled() const { return oneFingerMove || twoFingerResize; }
     std::shared_ptr<const std::vector<std::wstring>> excludedApps =
         std::make_shared<const std::vector<std::wstring>>();
     std::shared_ptr<const std::vector<std::wstring>> modifierExcludedApps =
@@ -139,6 +146,7 @@ struct InteractionState
     InteractionPhase phase = InteractionPhase::Idle;
     InteractionAction action = InteractionAction::None;
     MouseButton button = MouseButton::None;
+    GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse;
     HWND target = nullptr;
     POINT startPoint{};
     POINT lastPoint{};
@@ -146,6 +154,7 @@ struct InteractionState
     ResizeHandle resizeHandle = ResizeHandle::None;
     bool oppositeEdgeResize = false;
     bool firstUpdate = false;
+    bool pinching = false; // pinch temporarily resizes a one-finger move
 };
 
 struct ActionTarget
@@ -184,7 +193,13 @@ static int g_segmentedRegionWidth = 0;
 static int g_segmentedRegionHeight = 0;
 static int g_segmentedRegionRadius = 0;
 static int g_segmentedRegionThickness = 0;
+static int g_segmentedRegionOffsetX = 0;
+static int g_segmentedRegionOffsetY = 0;
 static bool g_segmentedRegionsValid = false;
+static RECT g_resizeCoverRect{}; // screen rect the fill and border windows cover while resizing
+static bool g_resizeCoverActive = false;
+static HRGN g_resizeFillPaintedRgn = nullptr; // parts of the cover surfaces already painted
+static HRGN g_resizeBorderPaintedRgn = nullptr;
 
 // Current target window rect for overlay info display
 static int g_overlayInfoX = 0, g_overlayInfoY = 0;
@@ -549,7 +564,7 @@ static void ValidateInputState() noexcept
     const bool interactionStateIsValid =
         g_interaction.phase == InteractionPhase::Idle ||
         (g_interaction.action != InteractionAction::None &&
-         g_interaction.button != MouseButton::None &&
+         (g_interaction.source == GrabAndMoveInput::Source::Mouse) == (g_interaction.button != MouseButton::None) &&
          g_interaction.target != nullptr);
     const bool replayStateIsValid =
         !g_modifierSession.replayedDown || g_modifierSession.key.vk != 0;
@@ -574,12 +589,15 @@ enum class ModifierReplay
 };
 
 static void StopInteraction();
+static void UnwatchTargetLocation();
+static void ExitTargetSizeMove();
 static void FlushPendingClickOnModifierRelease();
 static UINT ReplayCapturedModifier(ModifierReplay replay);
 static void MarkButtonUpForSwallow(MouseButton button);
 static void FinalizeTargetUpdate();
 static HCURSOR CursorForHandle(ResizeHandle handle);
 static void EnsureOverlayWindow();
+static void UpdateTouchMove();
 
 static bool HasModifierSession()
 {
@@ -751,6 +769,10 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
             updated.showGeometry = *v;
         }
 
+        updated.oneFingerMove = values.get_bool_value(L"separateMove").value_or(false);
+        updated.twoFingerResize = values.get_bool_value(L"separateResize").value_or(false);
+        updated.pinchSelected = values.get_bool_value(L"separatePinch").value_or(false);
+
         if (auto v = values.get_bool_value(L"doNotActivateOnGameMode"))
         {
             updated.doNotActivateOnGameMode = *v;
@@ -760,7 +782,6 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
         {
             updated.useAltResize = *v;
         }
-
         if (auto v = values.get_int_value(L"modifierKey"))
         {
             updated.modifierKey = (*v == 1) ? GrabAndMoveModifier::Win : GrabAndMoveModifier::Alt;
@@ -1257,7 +1278,10 @@ static void EnsureResizeOverlayWindows()
     }
 }
 
-static bool SetResizeOverlayRegions(int width, int height)
+// offsetX/offsetY place the regions inside the overlay windows: 0 when the
+// windows follow the target, the target's position in the cover rect while
+// resizing (see RepositionResizeOverlayCovered).
+static bool SetResizeOverlayRegions(int width, int height, int offsetX = 0, int offsetY = 0)
 {
     const int radius = (std::min)(g_overlayCornerRadius, (std::min)(width, height) / 2);
     const int thickness = (std::min)(g_overlayBorderThickness, (std::min)(width, height) / 2);
@@ -1265,7 +1289,9 @@ static bool SetResizeOverlayRegions(int width, int height)
         width == g_segmentedRegionWidth &&
         height == g_segmentedRegionHeight &&
         radius == g_segmentedRegionRadius &&
-        thickness == g_segmentedRegionThickness)
+        thickness == g_segmentedRegionThickness &&
+        offsetX == g_segmentedRegionOffsetX &&
+        offsetY == g_segmentedRegionOffsetY)
     {
         return true;
     }
@@ -1324,6 +1350,12 @@ static bool SetResizeOverlayRegions(int width, int height)
         DeleteObject(inner);
     }
 
+    if (offsetX != 0 || offsetY != 0)
+    {
+        OffsetRgn(fillRegion, offsetX, offsetY);
+        OffsetRgn(outer, offsetX, offsetY);
+    }
+
     if (!SetWindowRgn(g_hResizeFillOverlay, fillRegion, FALSE))
     {
         DeleteObject(fillRegion);
@@ -1340,7 +1372,140 @@ static bool SetResizeOverlayRegions(int width, int height)
     g_segmentedRegionHeight = height;
     g_segmentedRegionRadius = radius;
     g_segmentedRegionThickness = thickness;
+    g_segmentedRegionOffsetX = offsetX;
+    g_segmentedRegionOffsetY = offsetY;
     g_segmentedRegionsValid = true;
+    return true;
+}
+
+// While resizing, the fill and border windows keep one position and size (the
+// monitor, the "cover rect") and only their regions follow the target. Resizing
+// two large layered windows on every frame reallocates their surfaces, which held
+// the mouse hook for 10+ ms per frame on large windows and made the cursor lag.
+// Their content is a solid color, so only the parts a region has not covered
+// before need painting.
+static void ResetResizeCover()
+{
+    g_resizeCoverActive = false;
+    if (g_resizeFillPaintedRgn)
+    {
+        DeleteObject(g_resizeFillPaintedRgn);
+        g_resizeFillPaintedRgn = nullptr;
+    }
+    if (g_resizeBorderPaintedRgn)
+    {
+        DeleteObject(g_resizeBorderPaintedRgn);
+        g_resizeBorderPaintedRgn = nullptr;
+    }
+}
+
+static void PaintUncoveredRegion(HWND hwnd, HRGN& painted)
+{
+    HRGN current = CreateRectRgn(0, 0, 0, 0);
+    if (!current || GetWindowRgn(hwnd, current) == ERROR)
+    {
+        if (current)
+        {
+            DeleteObject(current);
+        }
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        return;
+    }
+
+    if (!painted)
+    {
+        RedrawWindow(hwnd, nullptr, current, RDW_INVALIDATE | RDW_UPDATENOW);
+        painted = current;
+        return;
+    }
+
+    HRGN missing = CreateRectRgn(0, 0, 0, 0);
+    if (!missing)
+    {
+        RedrawWindow(hwnd, nullptr, current, RDW_INVALIDATE | RDW_UPDATENOW);
+    }
+    else
+    {
+        if (CombineRgn(missing, current, painted, RGN_DIFF) > NULLREGION)
+        {
+            RedrawWindow(hwnd, nullptr, missing, RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+        DeleteObject(missing);
+    }
+    CombineRgn(painted, painted, current, RGN_OR);
+    DeleteObject(current);
+}
+
+static bool RepositionResizeOverlayCovered(int visibleX, int visibleY, int visibleWidth, int visibleHeight)
+{
+    const RECT visible{ visibleX, visibleY, visibleX + visibleWidth, visibleY + visibleHeight };
+    const bool insideCover =
+        g_resizeCoverActive &&
+        visible.left >= g_resizeCoverRect.left &&
+        visible.top >= g_resizeCoverRect.top &&
+        visible.right <= g_resizeCoverRect.right &&
+        visible.bottom <= g_resizeCoverRect.bottom;
+
+    RECT cover = g_resizeCoverRect;
+    if (!insideCover)
+    {
+        MONITORINFO monitorInfo{ sizeof(monitorInfo) };
+        if (!GetMonitorInfoW(MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST), &monitorInfo))
+        {
+            return false;
+        }
+
+        cover = monitorInfo.rcMonitor;
+        if (g_resizeCoverActive)
+        {
+            UnionRect(&cover, &cover, &g_resizeCoverRect);
+        }
+        UnionRect(&cover, &cover, &visible);
+
+        const RECT virtualScreen{
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        };
+        if (!IntersectRect(&cover, &cover, &virtualScreen))
+        {
+            return false;
+        }
+    }
+
+    // Regions first, so the windows never show at the size of the cover rect.
+    if (!SetResizeOverlayRegions(visibleWidth, visibleHeight, visible.left - cover.left, visible.top - cover.top))
+    {
+        return false;
+    }
+
+    if (!insideCover)
+    {
+        PERF_SCOPE(ResizeLayout);
+        const UINT flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | (g_segmentedOverlayVisible ? SWP_NOZORDER : 0);
+        const HWND insertAfter = g_segmentedOverlayVisible ? nullptr : HWND_TOPMOST;
+        const int coverWidth = cover.right - cover.left;
+        const int coverHeight = cover.bottom - cover.top;
+        if (!SetWindowPos(g_hResizeFillOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags) ||
+            !SetWindowPos(g_hResizeBorderOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags))
+        {
+            g_segmentedRegionsValid = false;
+            return false;
+        }
+
+        // A new surface: nothing on it is painted yet.
+        ResetResizeCover();
+        g_resizeCoverRect = cover;
+        g_resizeCoverActive = true;
+        g_segmentedOverlayVisible = true;
+    }
+
+    {
+        PERF_SCOPE(ResizeBorderPaint);
+        PaintUncoveredRegion(g_hResizeFillOverlay, g_resizeFillPaintedRgn);
+        PaintUncoveredRegion(g_hResizeBorderOverlay, g_resizeBorderPaintedRgn);
+    }
     return true;
 }
 
@@ -1453,6 +1618,11 @@ static void RenderResizeGeometryOverlay()
     ReleaseDC(nullptr, screenDC);
 }
 
+static bool OverlayShowsResize()
+{
+    return g_interaction.action == InteractionAction::Resize || g_interaction.pinching;
+}
+
 static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR cursor)
 {
     EnsureResizeOverlayWindows();
@@ -1473,6 +1643,35 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
     if (visibleWidth <= 0 || visibleHeight <= 0)
     {
         return;
+    }
+
+    if (OverlayShowsResize())
+    {
+        if (g_hOverlay)
+        {
+            ShowWindow(g_hOverlay, SW_HIDE);
+        }
+        SetClassLongPtrW(g_hResizeFillOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        SetClassLongPtrW(g_hResizeBorderOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        if (g_hResizeGeometryOverlay)
+        {
+            SetClassLongPtrW(g_hResizeGeometryOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        }
+        SetCursor(cursor);
+
+        if (RepositionResizeOverlayCovered(visibleX, visibleY, visibleWidth, visibleHeight))
+        {
+            RenderResizeGeometryOverlay();
+            return;
+        }
+    }
+
+    // The windows follow the target from here on.
+    if (g_resizeCoverActive)
+    {
+        ResetResizeCover();
+        g_resizeFillPainted = false;
+        g_segmentedRegionsValid = false;
     }
 
     const int currentRadius = (std::min)(g_overlayCornerRadius, (std::min)(visibleWidth, visibleHeight) / 2);
@@ -1635,7 +1834,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
     const int width = rc.right - rc.left;
     const int height = rc.bottom - rc.top;
     const bool useSegmentedOverlay =
-        g_interaction.action == InteractionAction::Resize ||
+        OverlayShowsResize() ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -1669,7 +1868,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
 static void RepositionOverlay(int x, int y, int w, int h)
 {
     const bool useSegmentedOverlay =
-        g_interaction.action == InteractionAction::Resize ||
+        OverlayShowsResize() ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -1718,6 +1917,16 @@ static void RepositionOverlay(int x, int y, int w, int h)
 
 static void HideOverlay()
 {
+    if (g_resizeCoverActive)
+    {
+        // Give back the monitor-sized surfaces until the next resize.
+        ResetResizeCover();
+        g_resizeFillPainted = false;
+        g_segmentedRegionsValid = false;
+        const UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW;
+        SetWindowPos(g_hResizeFillOverlay, nullptr, 0, 0, 1, 1, flags);
+        SetWindowPos(g_hResizeBorderOverlay, nullptr, 0, 0, 1, 1, flags);
+    }
     g_segmentedOverlayVisible = false;
     g_resizeGeometryVisible = false;
     if (g_hOverlay)
@@ -1743,6 +1952,7 @@ static void StopInteraction()
     const bool wasActive = g_interaction.phase == InteractionPhase::Active;
     const bool wasIdle = g_interaction.phase == InteractionPhase::Idle;
     const InteractionAction action = g_interaction.action;
+    UnwatchTargetLocation();
     if (wasActive)
     {
         FinalizeTargetUpdate();
@@ -1751,6 +1961,7 @@ static void StopInteraction()
     {
         g_targetUpdate = {};
     }
+    ExitTargetSizeMove();
     g_interaction = {};
     HideOverlay();
 #ifdef GRABANDMOVE_PERF_DIAGNOSTICS
@@ -1849,7 +2060,12 @@ static HCURSOR CursorForHandle(ResizeHandle handle)
     }
 }
 
-static constexpr ULONGLONG TARGET_UPDATE_TIMEOUT_MS = THROTTLE_INTERVAL_MS * 2;
+// How long to wait for the target to apply an update before sending the next one.
+// SWP_ASYNCWINDOWPOS requests queue up in the target's thread: an app that needs
+// 30-40 ms to lay out a new size (File Explorer on a large window) fell behind a
+// shorter wait, and the window kept resizing for up to half a second after the
+// cursor stopped. The wait only guards against a target that stopped responding.
+static constexpr ULONGLONG TARGET_UPDATE_TIMEOUT_MS = 100;
 
 static bool SubmitTargetUpdate(
     HWND target,
@@ -1928,6 +2144,66 @@ static void ObserveTargetUpdate()
         g_targetUpdate.hasPending = false;
         SubmitTargetUpdate(target, desired, action);
     }
+
+    // Resize: the frame is drawn where the window is now, not where the cursor
+    // asked it to be, so the frame and the window change size together. (The
+    // target can take tens of milliseconds to apply a new size; a frame drawn
+    // ahead of it looks out of step.)
+    if (haveCurrentRect &&
+        g_interaction.phase == InteractionPhase::Active &&
+        OverlayShowsResize() &&
+        g_interaction.target == g_targetUpdate.target)
+    {
+        RepositionOverlay(current.left, current.top, current.right - current.left, current.bottom - current.top);
+    }
+}
+
+// While resizing, a short timer looks at the target's rect, so the frame follows
+// the window and the next update goes out without waiting for the next mouse
+// move. (A location-change WinEvent hook did this before, but it also reports
+// every accessible object inside the window: Chromium and Electron apps send
+// thousands of them while they lay out a new size, which held this thread up
+// for seconds, input included.)
+static constexpr UINT_PTR TARGET_WATCH_TIMER_ID = 0x7472;
+static constexpr UINT TARGET_WATCH_TIMER_MS = 8;
+static bool g_targetWatchTimerOn = false;
+
+static void UnwatchTargetLocation()
+{
+    if (g_targetWatchTimerOn)
+    {
+        KillTimer(g_hMsgWnd, TARGET_WATCH_TIMER_ID);
+        g_targetWatchTimerOn = false;
+    }
+}
+
+static void WatchTargetLocation(HWND)
+{
+    if (!g_targetWatchTimerOn && g_hMsgWnd && SetTimer(g_hMsgWnd, TARGET_WATCH_TIMER_ID, TARGET_WATCH_TIMER_MS, nullptr))
+    {
+        g_targetWatchTimerOn = true;
+    }
+}
+
+// Tell the target a resize runs, as Windows does when its frame is dragged:
+// apps such as Chromium and Electron ones lay out and paint faster in this mode.
+static HWND g_sizeMoveTarget = nullptr;
+
+static void EnterTargetSizeMove(HWND hwnd)
+{
+    if (hwnd && hwnd != g_sizeMoveTarget && PostMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0))
+    {
+        g_sizeMoveTarget = hwnd;
+    }
+}
+
+static void ExitTargetSizeMove()
+{
+    if (g_sizeMoveTarget)
+    {
+        PostMessageW(g_sizeMoveTarget, WM_EXITSIZEMOVE, 0, 0);
+        g_sizeMoveTarget = nullptr;
+    }
 }
 
 static bool RequestTargetUpdate(
@@ -1995,6 +2271,12 @@ static void FinalizeTargetUpdate()
     g_targetUpdate = {};
 }
 
+static void FinishResizeInteraction()
+{
+    RequestTargetUpdate(g_interaction.target, g_interaction.windowRect, InteractionAction::Resize, true);
+    StopInteraction();
+}
+
 static UINT ReplayCapturedModifier(ModifierReplay replay)
 {
     INPUT inputs[2] = {};
@@ -2054,6 +2336,17 @@ static HookDisposition EnterModifierPassthrough(MouseButton button, bool latchHo
     return disposition;
 }
 
+static constexpr bool IsTouchResizeSource(GrabAndMoveInput::Source source)
+{
+    using GrabAndMoveInput::Source;
+    return source == Source::Touch || source == Source::Touchpad;
+}
+
+static bool KeepsStartingHandle(const InteractionState& interaction)
+{
+    return interaction.oppositeEdgeResize || IsTouchResizeSource(interaction.source);
+}
+
 // ---------------------------------------------------------------------------
 // Deferred activation helpers.
 // A modifier+button press does not start an interaction immediately; it is held
@@ -2061,10 +2354,18 @@ static HookDisposition EnterModifierPassthrough(MouseButton button, bool latchHo
 // real drag/resize) or the button is released first (then the absorbed input is
 // replayed so the target application receives a normal modifier+click).
 // ---------------------------------------------------------------------------
-static bool BeginInteraction(InteractionAction action, MouseButton button, HWND hwnd, POINT pt, bool oppositeEdgeResize)
+static bool BeginInteraction(
+    InteractionAction action,
+    MouseButton button,
+    HWND hwnd,
+    POINT pt,
+    bool oppositeEdgeResize,
+    GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse)
 {
     RECT windowRect{};
-    if (!GetWindowRect(hwnd, &windowRect))
+    if (!GetWindowRect(hwnd, &windowRect) ||
+        (action == InteractionAction::Resize && IsTouchResizeSource(source) &&
+         !g_settings.pinchSelected && GrabAndMoveInput::IsInResizeDeadZone(pt, windowRect)))
     {
         return false;
     }
@@ -2072,6 +2373,7 @@ static bool BeginInteraction(InteractionAction action, MouseButton button, HWND 
     g_interaction.phase = InteractionPhase::Active;
     g_interaction.action = action;
     g_interaction.button = button;
+    g_interaction.source = source;
     g_interaction.target = hwnd;
     g_interaction.startPoint = pt;
     g_interaction.lastPoint = pt;
@@ -2086,6 +2388,12 @@ static bool BeginInteraction(InteractionAction action, MouseButton button, HWND 
 
     g_modifierSession.consumed = true;
     g_modifierSession.disposition = ModifierHoldDisposition::Activated;
+
+    if (action == InteractionAction::Resize)
+    {
+        WatchTargetLocation(hwnd);
+        EnterTargetSizeMove(hwnd);
+    }
 
     PrepareOverlayMetrics(hwnd);
     ShowOverlay(
@@ -2343,6 +2651,8 @@ static LRESULT CompleteHook(
     LPARAM lParam)
 {
     ValidateInputState();
+    // Modifier and interaction state may have changed: show or hide the touch catcher.
+    UpdateTouchMove();
 
 #if defined(_DEBUG) && defined(GRABANDMOVE_TRACE_INPUT)
     wchar_t trace[256]{};
@@ -2635,6 +2945,25 @@ static LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
     return CompleteHook(g_hhkKeyboard, HandleKeyboardEvent(wParam, key), nCode, wParam, lParam);
 }
 
+static HWND TouchCatcherWindow();
+
+// WindowFromPoint, looking through the touch catcher: while the modifier is
+// held it covers the screen (touch move on), and the window under it is meant.
+static HWND WindowFromPointBelowTouchCatcher(POINT pt)
+{
+    const HWND catcher = TouchCatcherWindow();
+    if (!catcher || !IsWindowVisible(catcher))
+    {
+        return WindowFromPoint(pt);
+    }
+    // WindowFromPoint skips layered windows that are transparent to input.
+    const LONG_PTR exStyle = GetWindowLongPtrW(catcher, GWL_EXSTYLE);
+    SetWindowLongPtrW(catcher, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT);
+    const HWND hwnd = WindowFromPoint(pt);
+    SetWindowLongPtrW(catcher, GWL_EXSTYLE, exStyle);
+    return hwnd;
+}
+
 static HWND ResolveTargetWindow(POINT pt)
 {
     auto normalizeTarget = [](HWND candidate) -> HWND {
@@ -2653,6 +2982,7 @@ static HWND ResolveTargetWindow(POINT pt)
             candidate == g_hResizeFillOverlay ||
             candidate == g_hResizeBorderOverlay ||
             candidate == g_hResizeGeometryOverlay ||
+            candidate == TouchCatcherWindow() ||
             candidate == g_hMsgWnd ||
             IsSystemClass(candidate))
         {
@@ -2672,7 +3002,7 @@ static HWND ResolveTargetWindow(POINT pt)
         }
     }
 
-    HWND hwnd = WindowFromPoint(pt);
+    HWND hwnd = WindowFromPointBelowTouchCatcher(pt);
     hwnd = normalizeTarget(hwnd);
 
     if (!hwnd)
@@ -2815,6 +3145,349 @@ static void RecoverStaleInteraction(MouseButton incomingButton)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Touchpad move and resize (opt-in): see TouchpadMove.h.
+// The touchpad monitor runs only while the setting is on.
+// ---------------------------------------------------------------------------
+static GrabAndMoveInput::TouchpadMonitor g_touchpad;
+static GrabAndMoveInput::TouchpadMove g_touchpadMove;
+static constexpr UINT_PTR TOUCHPAD_TIMER_ID = 0x7470;
+static constexpr UINT TOUCHPAD_TIMER_MS = 15;
+static bool g_touchpadTimerOn = false;
+
+// Defined with the touch move below.
+static void StepTouchCatcherAside();
+
+class TouchpadMoveHost final : public GrabAndMoveInput::TouchpadMoveHost
+{
+public:
+    bool IsModifierHeld() override { return IsActivationModifierPressed(); }
+    bool IsIdle() override { return g_interaction.phase == InteractionPhase::Idle; }
+    bool TryGetCursorPosition(POINT& point) override { return GetCursorPos(&point) != FALSE; }
+
+    bool IsActive() override
+    {
+        return g_interaction.phase == InteractionPhase::Active &&
+               g_interaction.source == GrabAndMoveInput::Source::Touchpad;
+    }
+
+    bool BeginMove(POINT start) override { return BeginAction(InteractionAction::Move, start); }
+
+    bool BeginResize(POINT start) override
+    {
+        m_cursorTrackingFailed = false;
+        if (!BeginAction(InteractionAction::Resize, start))
+        {
+            return false;
+        }
+        m_baseline = g_interaction.windowRect;
+        return true;
+    }
+
+    bool MoveEnabled() const override { return g_settings.oneFingerMove; }
+    bool PinchSelected() const override { return g_settings.pinchSelected; }
+
+    void UpdatePinch(SIZE delta) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+        const SIZE minimum{ GetSystemMetrics(SM_CXMINTRACK), GetSystemMetrics(SM_CYMINTRACK) };
+        const SIZE maximum{ GetSystemMetrics(SM_CXMAXTRACK), GetSystemMetrics(SM_CYMAXTRACK) };
+        const POINT anchor = g_interaction.startPoint;
+        g_interaction.windowRect = GrabAndMoveInput::ResizeAroundAnchor(m_baseline, anchor.x, anchor.y, delta.cx, delta.cy, minimum, maximum);
+        ObserveTargetUpdate();
+        RequestTargetUpdate(g_interaction.target, g_interaction.windowRect, InteractionAction::Resize, false);
+    }
+
+    void UpdateMove(POINT point) override
+    {
+        HandleDragMove(point);
+    }
+
+    void UpdateResize(POINT point) override
+    {
+        if (!m_cursorTrackingFailed)
+        {
+            POINT cursor{};
+            if (SetCursorPos(point.x, point.y) && GetCursorPos(&cursor))
+            {
+                point = cursor; // Use the actual position if Windows clipped it.
+            }
+            else
+            {
+                const DWORD error = GetLastError();
+                wchar_t message[128]{};
+                swprintf_s(message, L"GrabAndMove touchpad resize cursor update failed (error=%lu).\n", error);
+                OutputDebugStringW(message);
+                m_cursorTrackingFailed = true;
+            }
+        }
+        HandleDragResize(point);
+    }
+
+    void CompleteResize() override
+    {
+        FinishResizeInteraction();
+    }
+
+    void CompleteMove(POINT end) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+
+        // Same as releasing the button at the end of a mouse move.
+        const int dx = end.x - g_interaction.startPoint.x;
+        const int dy = end.y - g_interaction.startPoint.y;
+        const int newX = g_interaction.windowRect.left + dx;
+        const int newY = g_interaction.windowRect.top + dy;
+        const int width = g_interaction.windowRect.right - g_interaction.windowRect.left;
+        const int height = g_interaction.windowRect.bottom - g_interaction.windowRect.top;
+        RequestTargetUpdate(g_interaction.target, RECT{ newX, newY, newX + width, newY + height }, InteractionAction::Move, true);
+        StopInteraction();
+    }
+
+private:
+    static bool BeginAction(InteractionAction action, POINT start)
+    {
+        if (IsSuppressedByGameMode())
+        {
+            return false;
+        }
+        StepTouchCatcherAside();
+        const ActionTarget target = ResolveActionTarget(start, action);
+        return target.eligibility == TargetEligibility::Eligible &&
+               BeginInteraction(action, MouseButton::None, target.window, start, false, GrabAndMoveInput::Source::Touchpad);
+    }
+
+    RECT m_baseline{};
+    bool m_cursorTrackingFailed = false;
+};
+static TouchpadMoveHost g_touchpadHost;
+
+// Cursor updates can be marked injected. Sample the cursor here instead of using
+// the mouse hook, paced by the timer that already checks for finger lifts.
+static void EnsureTouchpadTimer()
+{
+    if (!g_touchpadTimerOn && g_hMsgWnd && SetTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID, TOUCHPAD_TIMER_MS, nullptr))
+    {
+        g_touchpadTimerOn = true;
+    }
+}
+
+static void OnTouchpadTimer()
+{
+    if (g_interaction.source == GrabAndMoveInput::Source::Touchpad && g_interaction.action == InteractionAction::Move)
+    {
+        ObserveTargetUpdate();
+    }
+    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.twoFingerResize);
+    if (!g_touchpadMove.Busy() && g_touchpadTimerOn)
+    {
+        KillTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID);
+        g_touchpadTimerOn = false;
+    }
+}
+
+// Raw reports qualify one-finger cursor motion and drive two-finger resizing.
+static void OnTouchpadReport()
+{
+    if (!g_settings.GesturesEnabled())
+    {
+        return;
+    }
+    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.twoFingerResize);
+    if (g_touchpadMove.Busy())
+    {
+        EnsureTouchpadTimer();
+    }
+}
+
+static void UpdateTouchpadMonitor()
+{
+    if (g_settings.GesturesEnabled())
+    {
+        g_touchpad.Start(g_hMsgWnd);
+        return;
+    }
+
+    // Turned off mid-gesture: end the current touchpad interaction.
+    g_touchpadMove.Cancel(g_touchpadHost);
+    g_touchpad.Stop();
+}
+
+// ---------------------------------------------------------------------------
+// Touchscreen move and resize (opt-in): see TouchMove.h.
+// ---------------------------------------------------------------------------
+static GrabAndMoveInput::TouchMove g_touchMove;
+
+static HWND TouchCatcherWindow()
+{
+    return g_touchMove.Window();
+}
+
+static void StepTouchCatcherAside()
+{
+    g_touchMove.OnMouseButtonDown();
+}
+
+class TouchMoveHost final : public GrabAndMoveInput::TouchMoveHost
+{
+public:
+    bool IsModifierHeld() override { return IsActivationModifierPressed(); }
+    bool IsIdle() override { return g_interaction.phase == InteractionPhase::Idle; }
+
+    bool CanMoveAt(POINT pt) override
+    {
+        return !IsSuppressedByGameMode() &&
+               ResolveActionTarget(pt, InteractionAction::Move).eligibility == TargetEligibility::Eligible;
+    }
+
+    bool BeginMove(POINT start) override { return BeginAction(InteractionAction::Move, start); }
+    bool BeginResize(POINT start) override { return BeginAction(InteractionAction::Resize, start); }
+
+    bool IsActive() override
+    {
+        return g_interaction.phase == InteractionPhase::Active &&
+               g_interaction.source == GrabAndMoveInput::Source::Touch;
+    }
+
+    void UpdateDrag(POINT pt) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+        // Same pace as a mouse move.
+        ObserveTargetUpdate();
+        const ULONGLONG now = QpcMs();
+        const bool resize = g_interaction.action == InteractionAction::Resize;
+        if ((resize && g_interaction.firstUpdate) || now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
+        {
+            g_lastMoveTick = now;
+            if (resize)
+            {
+                HandleDragResize(pt);
+            }
+            else
+            {
+                HandleDragMove(pt);
+            }
+        }
+    }
+
+    void CompleteMove(POINT end) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+
+        // Same as releasing the button at the end of a mouse move.
+        const int dx = end.x - g_interaction.startPoint.x;
+        const int dy = end.y - g_interaction.startPoint.y;
+        const int newX = g_interaction.windowRect.left + dx;
+        const int newY = g_interaction.windowRect.top + dy;
+        const int width = g_interaction.windowRect.right - g_interaction.windowRect.left;
+        const int height = g_interaction.windowRect.bottom - g_interaction.windowRect.top;
+        RequestTargetUpdate(g_interaction.target, RECT{ newX, newY, newX + width, newY + height }, InteractionAction::Move, true);
+        StopInteraction();
+    }
+
+    void CompleteResize(POINT end) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+        if (end.x != g_interaction.lastPoint.x || end.y != g_interaction.lastPoint.y)
+        {
+            HandleDragResize(end);
+        }
+        FinishResizeInteraction();
+    }
+
+    bool BeginStandalonePinch(POINT start, RECT& current) override
+    {
+        if (!BeginResize(start))
+        {
+            return false;
+        }
+        current = g_interaction.windowRect;
+        return true;
+    }
+
+    bool BeginPinch(POINT point, RECT& current) override
+    {
+        if (!IsActive() || g_interaction.action != InteractionAction::Move ||
+            (GetWindowLongPtrW(g_interaction.target, GWL_STYLE) & WS_THICKFRAME) == 0)
+        {
+            return false;
+        }
+
+        // Bring the target to the last move position before taking the pinch baseline.
+        HandleDragMove(point);
+        current = g_interaction.windowRect;
+        OffsetRect(&current, point.x - g_interaction.startPoint.x, point.y - g_interaction.startPoint.y);
+        g_interaction.pinching = true;
+        WatchTargetLocation(g_interaction.target);
+        EnterTargetSizeMove(g_interaction.target);
+        return true;
+    }
+
+    void UpdatePinch(const RECT& rect) override
+    {
+        ObserveTargetUpdate();
+        const ULONGLONG now = QpcMs();
+        if (now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
+        {
+            g_lastMoveTick = now;
+            RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, false);
+        }
+    }
+
+    void CompletePinch(const RECT& rect) override
+    {
+        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, true);
+        StopInteraction();
+    }
+
+    void ResumeMoveAfterPinch(POINT point, const RECT& rect) override
+    {
+        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, true);
+        UnwatchTargetLocation();
+        ExitTargetSizeMove();
+        g_interaction.pinching = false;
+        g_interaction.windowRect = rect;
+        g_interaction.startPoint = point;
+        HideOverlay();
+        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    }
+
+private:
+    static bool BeginAction(InteractionAction action, POINT start)
+    {
+        if (IsSuppressedByGameMode())
+        {
+            return false;
+        }
+        const ActionTarget target = ResolveActionTarget(start, action);
+        return target.eligibility == TargetEligibility::Eligible &&
+               BeginInteraction(action, MouseButton::None, target.window, start, false, GrabAndMoveInput::Source::Touch);
+    }
+};
+static TouchMoveHost g_touchMoveHost;
+
+static void UpdateTouchMove()
+{
+    using GrabAndMoveInput::TouchResizeMode;
+    const auto mode = !g_settings.twoFingerResize ? TouchResizeMode::Disabled :
+                      g_settings.pinchSelected ? TouchResizeMode::Pinch : TouchResizeMode::Drag;
+    g_touchMove.Update(g_settings.oneFingerMove, mode);
+}
 static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mouse)
 {
     if (message == WM_MOUSEMOVE)
@@ -2903,6 +3576,10 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
 
     if (message == WM_MOUSEMOVE && g_interaction.phase == InteractionPhase::Active)
     {
+        if (g_interaction.source != GrabAndMoveInput::Source::Mouse)
+        {
+            return HookDisposition::Chain; // touch gestures update from their own input
+        }
         ObserveTargetUpdate();
 
         const ULONGLONG now = QpcMs();
@@ -2950,6 +3627,7 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
                 finalRect,
                 InteractionAction::Move,
                 true);
+            StopInteraction();
         }
         else
         {
@@ -2957,14 +3635,9 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
             {
                 HandleDragResize(mouse.pt);
             }
-            RequestTargetUpdate(
-                g_interaction.target,
-                g_interaction.windowRect,
-                InteractionAction::Resize,
-                true);
+            FinishResizeInteraction();
         }
 
-        StopInteraction();
         return HookDisposition::Swallow;
     }
 
@@ -2988,6 +3661,12 @@ static LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam)
     if (injected && !perfReplay)
     {
         return CallNextHookEx(g_hhkMouse, nCode, wParam, lParam);
+    }
+
+    // A mouse button press hides the touch catcher before the click is hit-tested.
+    if (ButtonFromDownMessage(wParam) != MouseButton::None)
+    {
+        g_touchMove.OnMouseButtonDown();
     }
 
     PERF_SCOPE(MouseHook);
@@ -3112,7 +3791,7 @@ static void HandleDragResize(POINT pt)
             PrepareOverlayMetrics(g_interaction.target);
 
             g_interaction.lastPoint = pt;
-            if (!g_interaction.oppositeEdgeResize)
+            if (!KeepsStartingHandle(g_interaction))
             {
                 g_interaction.resizeHandle = GetClosestHandle(pt, g_interaction.windowRect);
             }
@@ -3127,11 +3806,12 @@ static void HandleDragResize(POINT pt)
         dy = -dy;
     }
 
-    // Opposite-edge resizing keeps its original anchor even when the pointer
-    // crosses into another handle's region.
-    ResizeHandle newHandle = g_interaction.oppositeEdgeResize ?
-                                 g_interaction.resizeHandle :
-                                 GetClosestHandle(pt, g_interaction.windowRect);
+    // Two-finger drags keep their starting edge or corner. Opposite-edge resizing
+    // keeps its original anchor even when the pointer crosses into another
+    // handle's region.
+    const ResizeHandle newHandle = KeepsStartingHandle(g_interaction) ?
+                                       g_interaction.resizeHandle :
+                                       GetClosestHandle(pt, g_interaction.windowRect);
     if (newHandle != g_interaction.resizeHandle)
     {
         g_interaction.resizeHandle = newHandle;
@@ -3204,17 +3884,13 @@ static void HandleDragResize(POINT pt)
     g_interaction.windowRect = nr;
     g_interaction.lastPoint = pt;
 
-    int w = nr.right - nr.left;
-    int h = nr.bottom - nr.top;
-
-    // Move target + overlay (separate SetWindowPos – DeferWindowPos doesn't
-    // work reliably for cross-process target windows)
+    // Resize the target only: the frame follows once the target has the new
+    // size (ObserveTargetUpdate), so the two stay in step.
     RequestTargetUpdate(
         g_interaction.target,
         nr,
         InteractionAction::Resize,
         false);
-    RepositionOverlay(nr.left, nr.top, w, h);
 }
 
 static void ApplyPendingSettings()
@@ -3231,13 +3907,20 @@ static void ApplyPendingSettings()
     }
 
     const bool geometryChanged = settings->showGeometry != g_settings.showGeometry;
+    if ((g_touchpadMove.Resizing() && (!settings->twoFingerResize || settings->pinchSelected != g_settings.pinchSelected)) ||
+        (!settings->oneFingerMove && !g_touchpadMove.Resizing() && g_touchpadMove.Busy()))
+    {
+        g_touchpadMove.Cancel(g_touchpadHost);
+    }
     g_settings = std::move(*settings);
+    UpdateTouchpadMonitor();
+    UpdateTouchMove();
     g_excludedCache.clear();
     g_modifierExcludedCache.clear();
 
     if (geometryChanged && g_interaction.phase == InteractionPhase::Active)
     {
-        if (g_interaction.action == InteractionAction::Resize)
+        if (OverlayShowsResize())
         {
             RenderResizeGeometryOverlay();
         }
@@ -3274,6 +3957,26 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_APPLY_SETTINGS:
         ApplyPendingSettings();
         return 0;
+
+    case WM_INPUT:
+        if (g_touchpad.OnRawInput(reinterpret_cast<HRAWINPUT>(lParam)))
+        {
+            OnTouchpadReport();
+        }
+        break; // DefWindowProc frees the raw input
+
+    case WM_TIMER:
+        if (wParam == TOUCHPAD_TIMER_ID)
+        {
+            OnTouchpadTimer();
+            return 0;
+        }
+        if (wParam == TARGET_WATCH_TIMER_ID)
+        {
+            ObserveTargetUpdate();
+            return 0;
+        }
+        break;
 
     case WM_CLOSE:
         DestroyWindow(hwnd);
@@ -3350,6 +4053,7 @@ static void CleanupRuntime()
     FlushPendingPerfReport();
 #endif
 
+    g_touchMove.Destroy();
     if (g_hResizeGeometryOverlay)
     {
         DestroyWindow(g_hResizeGeometryOverlay);
@@ -3531,6 +4235,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         CleanupRuntime();
         return 1;
     }
+    UpdateTouchpadMonitor();
 
     // The message-only window does not receive session-end broadcasts. Keep a
     // hidden top-level overlay window so the process can exit its message loop.
@@ -3540,6 +4245,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         CleanupRuntime();
         return 1;
     }
+    // Optional feature: if this fails, touch move is unavailable but the rest runs.
+    g_touchMove.Create(hInstance, &g_touchMoveHost);
     // Pre-load system cursors (fix #6 – avoid LoadCursorW in hot path)
     g_curSizeAll = LoadCursorW(nullptr, IDC_SIZEALL);
     g_curSizeNWSE = LoadCursorW(nullptr, IDC_SIZENWSE);

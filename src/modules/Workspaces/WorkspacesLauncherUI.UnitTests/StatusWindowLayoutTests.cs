@@ -51,8 +51,8 @@ namespace WorkspacesLauncherUI.UnitTests
         {
             Assert.AreEqual(360, StatusWindow.DefaultWindowWidthDip);
             Assert.AreEqual(340, StatusWindow.DefaultWindowHeightDip);
-            Assert.IsTrue(StatusWindow.DefaultWindowWidthDip > 200);
-            Assert.IsTrue(StatusWindow.DefaultWindowHeightDip > 100);
+            Assert.IsGreaterThan(200, StatusWindow.DefaultWindowWidthDip);
+            Assert.IsGreaterThan(100, StatusWindow.DefaultWindowHeightDip);
 
             var doc = ReadXaml("StatusWindow.xaml");
             Assert.IsTrue(doc.Descendants().Any(e => e.Name.LocalName == "MicaBackdrop"));

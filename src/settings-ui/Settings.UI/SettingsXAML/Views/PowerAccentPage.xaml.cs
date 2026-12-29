@@ -12,6 +12,7 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
 {
@@ -27,7 +28,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             ViewModel = new PowerAccentViewModel(settingsUtils, SettingsRepository<GeneralSettings>.GetInstance(settingsUtils), ShellPage.SendDefaultIPCMessage);
             DataContext = ViewModel;
             this.InitializeComponent();
-            Unloaded += PowerAccentPage_Unloaded;
         }
 
         public void RefreshEnabledState()
@@ -39,9 +39,21 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private List<CharacterSetPickerGroup> _visibleCharacterSetGroups = [];
         private bool _suppressSelectionSync;
 
-        private void PowerAccentPage_Unloaded(object sender, RoutedEventArgs e)
+        protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
         {
+            base.OnNavigatingFrom(e);
+
+            if (e?.Cancel == true)
+            {
+                return;
+            }
+
+            // Hide the dialog before Frame replaces Content so both PowerAccentPage and its inline
+            // CharacterSetsDialog are still in the live visual tree with XamlRoot and PopupRoot alive.
+            // Do not call ContentDialog.Hide() from Page.Unloaded, which fires mid-teardown during
+            // window close and can crash WinUI ContentDialog with a native access violation.
             _characterSetsDialogController.TryHideOpenDialog(
+                hasXamlRoot: CharacterSetsDialog?.XamlRoot is not null,
                 hideDialog: () => CharacterSetsDialog?.Hide(),
                 logWarning: message => Logger.LogWarning(message));
         }
@@ -232,11 +244,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 }
             }
 
-            public bool TryHideOpenDialog(Action hideDialog, Action<string> logWarning = null)
+            public bool TryHideOpenDialog(bool hasXamlRoot, Action hideDialog, Action<string> logWarning = null)
             {
                 ArgumentNullException.ThrowIfNull(hideDialog);
 
-                if (!IsDialogOpen)
+                if (!IsDialogOpen || !hasXamlRoot)
                 {
                     return false;
                 }

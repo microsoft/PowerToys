@@ -203,9 +203,11 @@ namespace Peek.UI
             IsErrorVisible = false;
         }
 
-        public void AttemptPreviousNavigation() => RequestNavigate(NavigationDirection.Backwards);
+        public void AttemptPreviousNavigation(bool byRow = false) =>
+            RequestNavigate(byRow ? NavigationDirection.PreviousRow : NavigationDirection.Backwards);
 
-        public void AttemptNextNavigation() => RequestNavigate(NavigationDirection.Forwards);
+        public void AttemptNextNavigation(bool byRow = false) =>
+            RequestNavigate(byRow ? NavigationDirection.NextRow : NavigationDirection.Forwards);
 
         public void SuspendNavigation() => _navigationPacer.Suspend();
 
@@ -233,16 +235,28 @@ namespace Peek.UI
                 return;
             }
 
+            bool byRow = direction is NavigationDirection.NextRow or NavigationDirection.PreviousRow;
+
+            direction = direction switch
+            {
+                NavigationDirection.NextRow => NavigationDirection.Forwards,
+                NavigationDirection.PreviousRow => NavigationDirection.Backwards,
+                _ => direction,
+            };
+
             _navigationDirection = direction;
 
             int offset = direction == NavigationDirection.Forwards ? 1 : -1;
+            int steps = byRow && Items is NeighboringItems items ? items.GetStepsToNextRow(_currentIndex, offset) : 1;
 
-            do
+            for (int step = 0; step < steps; step++)
             {
-                // Items cannot be null here.
-                _currentIndex = MathHelper.Modulo(_currentIndex + offset, Items!.Count);
+                do
+                {
+                    _currentIndex = MathHelper.Modulo(_currentIndex + offset, Items.Count);
+                }
+                while (_deletedItemIndexes.Contains(_currentIndex));
             }
-            while (_deletedItemIndexes.Contains(_currentIndex));
 
             // If we're navigating forwards after a delete operation, the displayed index does not
             // change, e.g. "(2/3)" becomes "(2/2)".
@@ -251,8 +265,14 @@ namespace Peek.UI
                 offset = 0;
             }
 
-            DisplayIndex = MathHelper.Modulo(DisplayIndex + offset, DisplayItemCount);
+            DisplayIndex = MathHelper.Modulo(DisplayIndex + (offset * steps), DisplayItemCount);
             CurrentItem = Items[_currentIndex];
+
+            // Let the preview start first. Closing Peek clears Items, so keep them for the callback.
+            var neighboringItems = Items as NeighboringItems;
+            int index = _currentIndex;
+            DispatcherQueue.GetForCurrentThread().TryEnqueue(
+                DispatcherQueuePriority.Low, () => neighboringItems?.SelectInFileExplorer(index));
         }
 
         /// <summary>

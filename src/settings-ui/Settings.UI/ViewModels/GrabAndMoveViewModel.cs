@@ -157,6 +157,52 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool OneFingerMove
+        {
+            get => _moduleSettings.Properties.OneFingerMove.Value;
+
+            set
+            {
+                if (OneFingerMove != value)
+                {
+                    _moduleSettings.Properties.OneFingerMove.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(OneFingerMove));
+                }
+            }
+        }
+
+        public bool TwoFingerResize
+        {
+            get => _moduleSettings.Properties.TwoFingerResize.Value;
+
+            set
+            {
+                if (TwoFingerResize != value)
+                {
+                    _moduleSettings.Properties.TwoFingerResize.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TwoFingerResize));
+                }
+            }
+        }
+
+        // 0 = Drag, 1 = Pinch
+        public int ResizeGestureIndex
+        {
+            get => _moduleSettings.Properties.SeparatePinch.Value ? 1 : 0;
+
+            set
+            {
+                if ((value is 0 or 1) && ResizeGestureIndex != value)
+                {
+                    _moduleSettings.Properties.SeparatePinch.Value = value == 1;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(ResizeGestureIndex));
+                }
+            }
+        }
+
         public bool UseAltResize
         {
             get => _moduleSettings.Properties.UseAltResize.Value;

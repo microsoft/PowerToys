@@ -15,7 +15,7 @@ namespace WorkspacesLauncherUI.UnitTests
     [TestClass]
     public sealed class SignatureWarningLayoutTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("SignatureWarningApp", "DisplayAppName")]
         [DataRow("SignatureWarningPath", "DisplayPath")]
         [DataRow("SignatureWarningArguments", "DisplayArguments")]

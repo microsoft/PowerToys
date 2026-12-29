@@ -32,7 +32,7 @@ public sealed class PowerAccentEndToEndTests : UITestBase
     [ClassCleanup]
     public static void RestoreClassState() => DisposeAll(ModuleSettings, UsageInfo);
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("SP", "A")]
     [DataRow("ALL", "E")]
     [TestCategory("PowerAccent")]
@@ -326,7 +326,7 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             "The new selection must use the French list, not the retained two-item Currency list.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Left", "è")]
     [DataRow("Right", "ê")]
     [TestCategory("PowerAccent")]
@@ -425,7 +425,7 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)ActivationKey.LeftRightArrow, "Right")]
     [DataRow((int)ActivationKey.Space, "Space")]
     [DataRow((int)ActivationKey.Both, "Right")]
@@ -504,7 +504,7 @@ public sealed class PowerAccentEndToEndTests : UITestBase
         Assert.AreEqual("$", result, "Currency should commit the first S currency character.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Top center", "Center", "Top")]
     [DataRow("Bottom center", "Center", "Bottom")]
     [DataRow("Left", "Left", "Center")]

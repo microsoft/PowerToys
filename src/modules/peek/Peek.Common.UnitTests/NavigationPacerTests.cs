@@ -49,6 +49,27 @@ namespace Peek.Common.UnitTests
         }
 
         [TestMethod]
+        public void Request_MixedItemAndRowNavigation_PreservesLatestStep()
+        {
+            var timer = new TestTimer();
+            var navigations = new List<NavigationDirection>();
+            var pacer = new NavigationPacer(timer, navigations.Add);
+
+            pacer.Request(NavigationDirection.Forwards);
+            pacer.Request(NavigationDirection.Forwards);
+            pacer.Request(NavigationDirection.NextRow);
+            Assert.AreSequenceEqual(_initialNavigation, navigations);
+
+            timer.RaiseTick();
+            pacer.Request(NavigationDirection.PreviousRow);
+            pacer.Request(NavigationDirection.Backwards);
+            timer.RaiseTick();
+
+            NavigationDirection[] expected = [NavigationDirection.Forwards, NavigationDirection.NextRow, NavigationDirection.Backwards];
+            Assert.AreSequenceEqual(expected, navigations);
+        }
+
+        [TestMethod]
         public void Suspend_PendingNavigation_DropsStepAndBlocksRequestsUntilResume()
         {
             var timer = new TestTimer();

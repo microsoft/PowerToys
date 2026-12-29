@@ -384,7 +384,7 @@ internal static class DragDrop
         package.Des = MachineStuff.desMachineID;
         package.MachineName = Common.MachineName;
 
-        Common.SkSend(package, null, false);
+        Common.SkSend(package, null);
     }
 
     internal static void ChangeDropMachine()

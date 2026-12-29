@@ -64,7 +64,7 @@ public partial class ListViewModelTests
         Assert.AreEqual(Stretch.UniformToFill, viewModel.ImageStretch);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(GalleryImageFit.Cover, Stretch.UniformToFill, 0)]
     [DataRow(GalleryImageFit.Contain, Stretch.Uniform, 1)]
     public void GalleryImageFitMapsToImageStretch(GalleryImageFit imageFit, Stretch expected, int expectedAttribute)
@@ -76,12 +76,12 @@ public partial class ListViewModelTests
 
         var properties = ((IExtendedAttributesProvider)layout).GetProperties();
         Assert.IsNotNull(properties);
-        Assert.IsInstanceOfType<int>(properties[WellKnownExtensionAttributes.GalleryImageFit], out var attribute);
+        var attribute = Assert.IsInstanceOfType<int>(properties[WellKnownExtensionAttributes.GalleryImageFit]);
         Assert.AreEqual(expectedAttribute, attribute);
         Assert.AreEqual(expected, viewModel.ImageStretch);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void GalleryImageFitDefaultsToCoverWhenAttributeMissing(bool nullProperties)
@@ -98,7 +98,7 @@ public partial class ListViewModelTests
         Assert.AreEqual(1, layout.PropertyReads);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("Contain")]
     [DataRow(true)]
@@ -159,7 +159,7 @@ public partial class ListViewModelTests
         Assert.AreEqual(Stretch.UniformToFill, viewModel.ImageStretch);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(-1)]
     [DataRow(2)]
     public void GalleryImageFitFallsBackToCoverForUnknownValues(int attribute)
@@ -182,7 +182,7 @@ public partial class ListViewModelTests
         Assert.AreEqual(2, layout.PropertyReads);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(GalleryImageFit.Cover, Stretch.UniformToFill)]
     [DataRow(GalleryImageFit.Contain, Stretch.Uniform)]
     public async Task GalleryImageFitAppliesToNewAndCachedItems(GalleryImageFit imageFit, Stretch expected)

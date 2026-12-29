@@ -21,6 +21,7 @@ using Microsoft.PowerToys.Settings.UI.Services;
 using Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard;
 using Microsoft.PowerToys.Settings.UI.Views;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using PowerToys.Interop;
 using Windows.UI.Popups;
@@ -118,7 +119,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (settingsWindow == null)
             {
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
             }
 
             if (isNewWindowSession)
@@ -254,7 +255,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (!ShowOobe && !ShowScoobe)
             {
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
                 settingsWindow.Activate();
                 settingsWindow.NavigateToSection(StartupPage);
 
@@ -267,7 +268,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 // Create the Settings window hidden so that it's fully initialized and
                 // it will be ready to receive the notification if the user opens
                 // the Settings from the tray icon.
-                settingsWindow = new MainWindow(true);
+                settingsWindow = CreateMainWindow(createHidden: true);
 
                 if (ShowOobe)
                 {
@@ -312,7 +313,7 @@ namespace Microsoft.PowerToys.Settings.UI
 #if DEBUG
                 // For debugging purposes
                 // Window is also needed to show MessageDialog
-                settingsWindow = new MainWindow();
+                settingsWindow = CreateMainWindow();
                 settingsWindow.Activate();
                 settingsWindow.NavigateToSection(StartupPage);
 
@@ -346,12 +347,21 @@ namespace Microsoft.PowerToys.Settings.UI
             return 0;
         }
 
-        private static SettingsUtils settingsUtils = SettingsUtils.Default;
-        private static ThemeService themeService = new ThemeService(SettingsRepository<GeneralSettings>.GetInstance(settingsUtils));
-
-        public static ThemeService ThemeService => themeService;
+        public static ThemeService ThemeService { get; private set; }
 
         private static MainWindow settingsWindow;
+
+        private static MainWindow CreateMainWindow(bool createHidden = false)
+        {
+            if (ThemeService == null)
+            {
+                var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                var repository = SettingsRepository<GeneralSettings>.InitializeWithReloadDispatcher(SettingsUtils.Default, action => dispatcherQueue.TryEnqueue(() => action()));
+                ThemeService = new ThemeService(repository);
+            }
+
+            return new MainWindow(createHidden);
+        }
 
         public static void ClearSettingsWindow()
         {

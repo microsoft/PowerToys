@@ -122,7 +122,7 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.IsFalse(SignatureWarningKeyboardHelper.ShouldTriggerDefaultSkipOnEnter(RootPanelChain, RootPanelChain, isCopyErrorOpen: false, isDismissedOrClosed: true));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(typeof(HyperlinkButton))]
         [DataRow(typeof(CheckBox))]
         [DataRow(typeof(RepeatButton))]

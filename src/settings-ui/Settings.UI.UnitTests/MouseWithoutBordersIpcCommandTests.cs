@@ -16,7 +16,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     [TestClass]
     public sealed class MouseWithoutBordersIpcCommandTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(typeof(IOException))]
         [DataRow(typeof(InvalidDataException))]
         [DataRow(typeof(TimeoutException))]
@@ -249,7 +249,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         public async Task UiSuccessCallbackFailureIsNotHandledAsIpcFailure()
         {
             var errorVisible = true;
-            await Assert.ThrowsExceptionAsync<IOException>(() => MouseWithoutBordersPage.TryExecuteSettingsCommandAsync(
+            await Assert.ThrowsExactlyAsync<IOException>(() => MouseWithoutBordersPage.TryExecuteSettingsCommandAsync(
                 () => Task.CompletedTask,
                 visible => errorVisible = visible,
                 () => throw new IOException("Fixture UI callback failure")));

@@ -564,7 +564,7 @@ public class WorkspaceEditSessionTests
         Assert.AreEqual(2, session.SnapshotRequests);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void EndEditSession_WhileInSnapshotMode_ClosesSnapshotWindowAndReenablesActions(bool switchToMain)

@@ -78,6 +78,28 @@ public sealed class WorkspaceEditorStorageTests
     }
 
     [TestMethod]
+    public void AnAppSavedAsElevatedCanBeSwitchedToNormalLaunchAndBackAgain()
+    {
+        var workspace = TestHelpers.CreateProject("Work", 1, 0, "Tool");
+        workspace.Applications[0].IsElevated = true;
+        _io.SerializeWorkspaces([workspace]);
+        using var vm = new MainViewModel(_io, new WorkspacesSettings(), _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
+        Project draft = null;
+        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
+        Assert.IsTrue(_io.ParseWorkspaces(vm).Result);
+        vm.EditProject(vm.Workspaces.Single());
+        Assert.IsTrue(draft.Applications[0].CanLaunchElevated);
+
+        draft.Applications[0].IsElevated = false;
+        vm.SaveOrAddProject(draft);
+
+        Assert.IsFalse(vm.SaveFailed);
+        var saved = JsonNode.Parse(File.ReadAllText(_path))["workspaces"][0]["applications"][0];
+        Assert.IsFalse(saved["is-elevated"].GetValue<bool>());
+        Assert.IsTrue(saved["can-launch-elevated"].GetValue<bool>());
+    }
+
+    [TestMethod]
     public void FailedInitialAndSubsequentLoadsCanBeRetriedWithoutAnEmptyWorkspaceMessage()
     {
         using var vm = CreateViewModel();

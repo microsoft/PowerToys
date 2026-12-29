@@ -77,7 +77,7 @@ namespace Microsoft.Workspaces.UITests
             }
         }
 
-        [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+        [ClassCleanup]
         public static void CleanUpWorkspaceSuite()
         {
             using var journals = Interlocked.Exchange(ref existingShortcutJournals, null);

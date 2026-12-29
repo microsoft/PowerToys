@@ -32,7 +32,7 @@ namespace Peek.UI.Extensions
             return windowMonitor == otherMonitor;
         }
 
-        internal static void CenterOnMonitor(this Window window, HWND hwndDesktop, double? width = null, double? height = null)
+        internal static void CenterOnMonitor(this Window window, HWND hwndDesktop, double? width = null, double? height = null, bool keepCenter = false)
         {
             var hwndToCenter = new HWND(window.GetWindowHandle());
 
@@ -118,6 +118,13 @@ namespace Peek.UI.Extensions
                         : currentHeight;
                     var left = cx - (w / 2);
                     var top = cy - (h / 2);
+
+                    if (keepCenter && hwndDesktop == hwndToCenter)
+                    {
+                        // While navigating, resize around Peek's own center, inside the work area.
+                        left = Math.Max(info.rcWork.left, Math.Min(((windowRect.left + windowRect.right) >> 1) - (w / 2), info.rcWork.right - w));
+                        top = Math.Max(info.rcWork.top, Math.Min(((windowRect.top + windowRect.bottom) >> 1) - (h / 2), info.rcWork.bottom - h));
+                    }
 
                     SetWindowPosOrThrow(
                         hwndToCenter, default, left, top, w, h, placementFlags);

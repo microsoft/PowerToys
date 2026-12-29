@@ -101,8 +101,8 @@ public class FileLocksmithSettingsCommandLineTests
     {
         _settingsUtils.SaveSettings(content, FileLocksmithSettings.ModuleName, ModuleFileName);
 
-        Assert.ThrowsException<InvalidOperationException>(() => CommandLineUtils.GetSettingsConfigFor("FileLocksmith", _settingsUtils, CommandLineUtils.GetSettingsAssembly()));
-        Assert.ThrowsException<InvalidOperationException>(() => SetSettingCommandLineCommand.Execute("FileLocksmith.ConfirmOnlyForOthers", "true", _settingsUtils));
+        Assert.ThrowsExactly<InvalidOperationException>(() => CommandLineUtils.GetSettingsConfigFor("FileLocksmith", _settingsUtils, CommandLineUtils.GetSettingsAssembly()));
+        Assert.ThrowsExactly<InvalidOperationException>(() => SetSettingCommandLineCommand.Execute("FileLocksmith.ConfirmOnlyForOthers", "true", _settingsUtils));
 
         Assert.AreEqual(content, _fileSystem.File.ReadAllText(_settingsUtils.GetSettingsFilePath(FileLocksmithSettings.ModuleName, ModuleFileName)));
     }

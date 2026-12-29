@@ -45,7 +45,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         EditorTestData.WriteForLayoutHotkeysTests(Files);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Initialize")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Initialize")]
     [TestCategory("FancyZones Editor #11")]
     public void Initialize()
     {
@@ -73,7 +73,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Assign_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Assign_Save")]
     [TestCategory("FancyZones Editor #11")]
     public void Assign_Save()
     {
@@ -97,7 +97,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         CloseEditDialog(cancel: true);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Assign_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Assign_Cancel")]
     [TestCategory("FancyZones Editor #11")]
     public void Assign_Cancel()
     {
@@ -125,7 +125,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         CloseEditDialog(cancel: true);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Assign_AllPossibleValues")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Assign_AllPossibleValues")]
     [TestCategory("FancyZones Editor #11")]
     public void Assign_AllPossibleValues()
     {
@@ -152,7 +152,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Reset_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Reset_Save")]
     [TestCategory("FancyZones Editor #11")]
     public void Reset_Save()
     {
@@ -177,7 +177,7 @@ public class LayoutHotkeysTests : FancyZonesEditorTestBase
         CloseEditDialog(cancel: true);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.HotKey_Reset_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.HotKey_Reset_Cancel")]
     [TestCategory("FancyZones Editor #11")]
     public void Reset_Cancel()
     {

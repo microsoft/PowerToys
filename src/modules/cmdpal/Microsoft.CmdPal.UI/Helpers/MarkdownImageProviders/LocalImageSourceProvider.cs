@@ -27,7 +27,7 @@ internal sealed partial class LocalImageSourceProvider : IImageSourceProvider
 
     public async Task<ImageSourceInfo> GetImageSource(string url)
     {
-        if (!ShouldUseThisProvider(url))
+        if (!LocalImageUriValidator.IsAllowedLocalUri(url))
         {
             throw new ArgumentException("Not a local URL/path (file, ms-appx, ms-appdata).", nameof(url));
         }

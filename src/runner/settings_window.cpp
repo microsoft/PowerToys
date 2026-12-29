@@ -248,7 +248,10 @@ json::JsonObject get_power_toys_settings()
     {
         try
         {
-            result.SetNamedValue(name, powertoy.json_config());
+            if (const auto config = powertoy.json_config())
+            {
+                result.SetNamedValue(name, *config);
+            }
         }
         catch (...)
         {
