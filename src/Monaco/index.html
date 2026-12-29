@@ -25,10 +25,33 @@
 
         var editor;
 
-        // Code taken from https://stackoverflow.com/a/30106551/14774889
-        var code = decodeURIComponent(atob(base64code).split('').map(function (c) {
-            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        }).join(''));
+        var code = decodePreviewText(base64code);
+
+        function decodePreviewText(base64) {
+            let bytes;
+            if (typeof Uint8Array.fromBase64 === 'function') {
+                bytes = Uint8Array.fromBase64(base64);
+            } else {
+                // Older WebView2 runtimes only provide atob.
+                const binary = atob(base64);
+                bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+            }
+
+            // Match decodeURIComponent: preserve a leading BOM and reject malformed UTF-8.
+            const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+            try {
+                return decoder.decode(bytes);
+            } catch (error) {
+                if (error instanceof TypeError) {
+                    throw new URIError('URI malformed');
+                }
+
+                throw error;
+            }
+        }
 
         // Called by Peek's context menu through ExecuteScriptAsync.
         function runToggleTextWrapCommand() {
