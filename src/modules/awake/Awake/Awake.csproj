@@ -26,6 +26,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <!-- Windows formats dates and numbers itself. Loading ICU for that takes 13 ms of every start. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" Trim="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Remove="Assets\Awake\*.ico" />
     <Content Include="Assets\Awake\*.ico" CopyToOutputDirectory="Always" />

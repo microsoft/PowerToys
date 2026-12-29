@@ -15,7 +15,6 @@ using Awake.Properties;
 using Awake.Telemetry;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
-using Microsoft.Win32;
 
 namespace Awake.Core
 {
@@ -394,34 +393,6 @@ namespace Awake.Core
             AwakeMode.EXPIRABLE => Resources.AWAKE_KEEP_UNTIL_EXPIRATION,
             _ => Resources.AWAKE_KEEP_INDEFINITELY + (IsBoundByUser ? $" (PID: {BoundProcessId})" : null),
         };
-
-        /// <summary>
-        /// Gets the operating system for logging purposes.
-        /// </summary>
-        /// <returns>Returns the string representing the current OS build.</returns>
-        internal static string GetOperatingSystemBuild()
-        {
-            try
-            {
-                RegistryKey? registryKey = Registry.LocalMachine.OpenSubKey(Constants.BuildRegistryLocation);
-
-                if (registryKey != null)
-                {
-                    string versionString = $"{registryKey.GetValue("ProductName")} {registryKey.GetValue("DisplayVersion")} {registryKey.GetValue("BuildLabEx")}";
-                    return versionString;
-                }
-                else
-                {
-                    Logger.LogError("Registry key acquisition for OS failed.");
-                    return string.Empty;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Could not get registry key for the build number. Error: {ex.Message}");
-                return string.Empty;
-            }
-        }
 
         private static Dictionary<string, uint> GetDefaultTrayOptions()
         {
