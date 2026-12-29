@@ -9,7 +9,6 @@ using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Xml;
 
 using Awake.Core;
@@ -23,6 +22,9 @@ namespace Awake;
 /// </summary>
 internal static class CommandLine
 {
+    // What the installer puts on the PATH: it runs Awake and waits for it.
+    internal const string Name = "PowerToys.Awake.CLI";
+
     internal static readonly Argument<uint?> Duration = new("duration")
     {
         Description = Resources.AWAKE_CMD_HELP_DURATION,
@@ -77,15 +79,19 @@ internal static class CommandLine
 
     internal static readonly Command Status = new("status", Resources.AWAKE_CMD_HELP_STATUS);
 
-    internal static RootCommand BuildRootCommand(Func<ParseResult, int> run)
+    internal static Command BuildCommand(Func<ParseResult, int> run)
     {
-        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig, Off, Status };
+        HelpOption help = new();
+        help.Action = new HelpWithExamples((HelpAction)help.Action!);
+
+        Command command = new(Name, Resources.AWAKE_CMD_HELP_DESCRIPTION)
+        {
+            Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig, help, new VersionOption(), Off, Status,
+        };
+
         command.SetAction(run);
         Off.SetAction(run);
         Status.SetAction(run);
-
-        HelpOption help = command.Options.OfType<HelpOption>().Single();
-        help.Action = new HelpWithExamples((HelpAction)help.Action!);
 
         return command;
     }
@@ -210,14 +216,13 @@ internal static class CommandLine
             output.WriteLine();
 
             int exitCode = help.Invoke(parseResult);
-            string name = RootCommand.ExecutableName;
 
             output.WriteLine($"""
                 {Resources.AWAKE_CMD_HELP_EXAMPLES}
-                  {name} 1h30m
-                  {name} --until 18:00 --display-on
-                  {name} off
-                  {name} --pid 1234
+                  {Name} 1h30m
+                  {Name} --until 18:00 --display-on
+                  {Name} off
+                  {Name} --pid 1234
                 """);
 
             return exitCode;

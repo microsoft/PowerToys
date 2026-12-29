@@ -51,7 +51,7 @@ internal static unsafe class ConsoleView
             return;
         }
 
-        Bridge.SetConsoleCtrlHandler(&OnConsoleControl, true);
+        StopOnConsoleControl();
 
         nint input = UseForConsole("CONIN$", STD_INPUT_HANDLE);
         nint output = UseForConsole("CONOUT$", STD_OUTPUT_HANDLE);
@@ -70,6 +70,11 @@ internal static unsafe class ConsoleView
         Manager.Tick();
         MessageLoop.WaitFor(input, OnInput);
     }
+
+    /// <summary>
+    /// Ends Awake on Ctrl+C, or when the console is closed.
+    /// </summary>
+    internal static void StopOnConsoleControl() => Bridge.SetConsoleCtrlHandler(&OnConsoleControl, true);
 
     internal static void Draw()
     {
@@ -234,7 +239,7 @@ internal static unsafe class ConsoleView
         _selected = GetValue(Manager.Choices[0].First(choice => choice.IsChecked == true)).Command;
     }
 
-    // Ctrl+C, or the window is closed. Windows ends Awake when this returns, so it leaves that to the main thread.
+    // Windows ends Awake when this returns, so it leaves that to the main thread.
     [UnmanagedCallersOnly]
     private static int OnConsoleControl(uint controlType)
     {

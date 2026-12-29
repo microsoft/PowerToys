@@ -45,7 +45,7 @@ Users can access Awake through the PowerToys system tray icon. From there, they 
 4. Access additional configuration options
 
 ## Command Line Support
-Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features. `PowerToys.Awake.exe --help` lists the options.
+Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features. `PowerToys.Awake.CLI --help` lists the options.
 
 ## Versions
 Awake has the version of PowerToys. The help, `--version` and the log also name the build of Awake, such as `GUILTYSPARK_12312026`. `Awake.csproj` sets it: a name from Halo for every large update, and the day of the build. Names so far: ARBITER, LIBRARIAN, ATRIOX, DAISY023, VISEGRADRELAY, PROMETHEAN, TILLSON, DIDACT, GUILTYSPARK.

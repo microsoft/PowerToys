@@ -88,7 +88,7 @@ disabled and absent before resident standalone CLI launches.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Awake CLI executable | Installed `PowerToys.Awake.exe` with actual token (resident singleton absent; readable owned terminal for text assertions). | Run with explicit arguments and distinguish direct vs. indirect tracking per fixture limits. |
+| Awake CLI executable | Installed `PowerToys.Awake.exe`, or `bin\PowerToys.Awake.CLI.exe`, which waits for it, with actual token (resident singleton absent; readable owned terminal for text assertions). | Run with explicit arguments and distinguish direct vs. indirect tracking per fixture limits. |
 | System power requests | Controlled inactive/active states > native power query (not UIA). | Call `Get-PtAwakePowerObservation -ProcessIdentity` for live Awake; omit `-ProcessIdentity` only when absence is established. |
 | PowerToys extension commands | PowerToys Command Palette page > Awake Settings / status / mode commands. | Invoke, refresh, and compare Settings and runtime separately; no service/JSON substitute. |
 
@@ -179,7 +179,7 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 
 - [Awake checklist](../release-checklist/awake.md).
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
-- Source: `Awake.CommandLine.BuildRootCommand`,
+- Source: `Awake.CommandLine.BuildCommand`,
   `Awake.Core.Manager.ProcessSettings` / `SetTimedKeepAwake` / `OnTimeIsUp`,
   `Awake.Core.TrayMenu`, `Awake.Core.ConsoleView`, `AwakePage.OnSettingsChanged`; freeze source/build identities per run.
 - Disabled controls: `src\settings-ui\Settings.UI\SettingsXAML\Views\AwakePage.xaml`,
