@@ -8,21 +8,21 @@ Observations and mechanical setup only; never assigns PASS/FAIL verdicts, edits 
 JSON, or terminates unowned processes. Defers Add-Type and assembly loads until invoked.
 #>
 
-$script:PtWindowHopperRoot = $PSScriptRoot
-$script:PtWindowHopperDependencies = @(
-    @{ File = 'pt-file-io.ps1';          Probe = 'Read-PtSharedFileText' }
-    @{ File = 'pt-desktop.ps1';          Probe = 'Get-PtNativeWindow' }
-    @{ File = 'pt-state-snapshot.ps1';   Probe = 'Get-PtWindowIdentity' }
-    @{ File = 'pt-foreground-guard.ps1'; Probe = 'Force-PtForeground' }
-    @{ File = 'pt-uia.ps1';              Probe = 'Resolve-PtUiElement' }
-    @{ File = 'pt-settings-session.ps1'; Probe = 'Read-PtSettingsUiState' }
-    @{ File = 'pt-session-safety.ps1';   Probe = 'Get-PtActiveResourceSession' }
-)
-
 function Initialize-PtWindowHopperDependencies {
-    foreach ($dep in $script:PtWindowHopperDependencies) {
+    $helperRoot = $PSScriptRoot
+    $dependencies = @(
+        @{ File = 'pt-file-io.ps1';          Probe = 'Read-PtSharedFileText' }
+        @{ File = 'pt-desktop.ps1';          Probe = 'Get-PtNativeWindow' }
+        @{ File = 'pt-state-snapshot.ps1';   Probe = 'Get-PtWindowIdentity' }
+        @{ File = 'pt-foreground-guard.ps1'; Probe = 'Force-PtForeground' }
+        @{ File = 'pt-sendinput-chord.ps1';  Probe = 'Invoke-PtHeldKeys' }
+        @{ File = 'pt-uia.ps1';              Probe = 'Resolve-PtUiElement' }
+        @{ File = 'pt-settings-session.ps1'; Probe = 'Read-PtSettingsUiState' }
+        @{ File = 'pt-session-safety.ps1';   Probe = 'Get-PtActiveResourceSession' }
+    )
+    foreach ($dep in $dependencies) {
         if (-not (Get-Command $dep.Probe -ErrorAction Ignore)) {
-            $depPath = Join-Path $script:PtWindowHopperRoot $dep.File
+            $depPath = Join-Path $helperRoot $dep.File
             if (-not (Test-Path -LiteralPath $depPath)) { throw "Required shared helper not found: $depPath" }
             . $depPath
         }
@@ -283,11 +283,12 @@ function Open-PtWindowHopperOobeWindow {
     }
     if ($existingOobe.Count -eq 1) {
         $borrowedId = Get-PtWindowIdentity -Hwnd $existingOobe[0].Hwnd
+        Register-PtBorrowedWindow -Identity $borrowedId | Out-Null
         return [pscustomobject]@{
             Ownership   = 'Borrowed'
             Identity    = $borrowedId
             ReceiptPath = ''
-            Note        = 'A Welcome (OOBE) window was already open; treat as borrowed and do not close.'
+            Note        = 'A Welcome (OOBE) window was already open; registered as borrowed so Runner restarts guard it and cleanup never closes it.'
         }
     }
 
@@ -530,9 +531,6 @@ function Invoke-PtWindowHopperOwnedCycle {
     )
     . Initialize-PtWindowHopperDependencies
     Initialize-PtWindowHopperNative
-    if (-not (Get-Command Invoke-PtHeldKeys -ErrorAction Ignore)) {
-        . (Join-Path $script:PtWindowHopperRoot 'pt-sendinput-chord.ps1')
-    }
     $session = Get-PtActiveResourceSession
     if (-not $session) { throw 'Starting an owned Window Hopper cycle requires an active resource session.' }
     Assert-PtResourceSession $session
@@ -548,16 +546,16 @@ function Invoke-PtWindowHopperOwnedCycle {
     $anchorHwnd = [long]$AnchorIdentity.hwnd
     Assert-PtForegroundOrAbort -Hwnd $anchorHwnd
 
-    $receipt = $null
+    # Preserve caller callback under a non-shadowed name and share receipt across child scope.
+    $callerObserver = $Action
+    $holder = [pscustomobject]@{ Receipt = $null }
     Invoke-PtHeldKeys -Keys $HoldModifiers -Hwnd $anchorHwnd -Action {
-        if ([PtChord]::Tap($MainKey) -ne 2) {
-            throw "SendInput tap failed for main key $MainKey."
-        }
+        Invoke-PtHeldKeys -Keys @($MainKey) -KeyDownDelayMilliseconds 0 -Action {}
         $shown = Wait-PtWindowHopperOverlay -RunnerPid $RunnerPid -Visible $true -TimeoutSeconds $TimeoutSeconds
         if (-not $shown.Matched) {
             throw "AltWindowCycleOverlay did not appear within $TimeoutSeconds seconds for owned anchor HWND $anchorHwnd."
         }
-        $receipt = [pscustomobject]@{
+        $holder.Receipt = [pscustomobject]@{
             Schema         = 'PtWhOwnedCycle.v1'
             RunnerPid      = $RunnerPid
             AnchorIdentity = $AnchorIdentity
@@ -565,9 +563,9 @@ function Invoke-PtWindowHopperOwnedCycle {
             ImagePath      = $sources.ImagePath
             PreviewSources = @($sources.PreviewSources)
         }
-        & $Action $receipt
+        & $callerObserver $holder.Receipt
     }
-    $receipt
+    $holder.Receipt
 }
 
 function Assert-PtWindowHopperCaptureScene {
