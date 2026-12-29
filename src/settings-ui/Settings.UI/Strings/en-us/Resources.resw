@@ -2604,14 +2604,14 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Awake.ModuleTitle" xml:space="preserve">
     <value>Awake</value>
-    <comment>Awake is a product name, do not localize</comment>
+    <comment>{Locked}</comment>
   </data>
   <data name="Awake.ModuleDescription" xml:space="preserve">
     <value>A convenient way to keep your PC awake on-demand.</value>
   </data>
   <data name="Awake_EnableSettingsCard.Header" xml:space="preserve">
     <value>Awake</value>
-    <comment>Awake is a product name, do not loc</comment>
+    <comment>{Locked}</comment>
   </data>
   <data name="Awake_NoKeepAwakeSelector.Content" xml:space="preserve">
     <value>Keep using the selected power plan</value>
@@ -2660,19 +2660,19 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Oobe_Awake.Title" xml:space="preserve">
     <value>Awake</value>
-    <comment>Module name, do not loc</comment>
+    <comment>{Locked}</comment>
   </data>
   <data name="Oobe_Awake.Description" xml:space="preserve">
     <value>Awake is a Windows tool designed to keep your PC awake on-demand without having to manage its power settings. This behavior can be helpful when running time-consuming tasks while ensuring that your PC does not go to sleep or turn off its screens.</value>
-    <comment>Awake is a product name, do not localize</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="Oobe_Awake_HowToUse.Text" xml:space="preserve">
     <value>Open **PowerToys Settings** and enable Awake</value>
-    <comment>Awake is a product name, do not localize</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="Oobe_Awake_TipsAndTricks.Text" xml:space="preserve">
     <value>You can always change modes quickly by **right-clicking the Awake icon** in the system tray.</value>
-    <comment>Awake is a product name, do not localize</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="General_FailedToDownloadTheNewVersion.Title" xml:space="preserve">
     <value>An error occurred trying to install this update:</value>
@@ -2763,7 +2763,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Awake_ModeSettingsCard.Description" xml:space="preserve">
     <value>Manage the state of your device when Awake is active</value>
-    <comment>Awake is a product name, do not localize</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="ExcludedApps.Header" xml:space="preserve">
     <value>Excluded apps</value>
@@ -2787,7 +2787,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="LearnMore_Awake.Text" xml:space="preserve">
     <value>Learn more about Awake</value>
-    <comment>Awake is a product name, do not loc</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="LearnMore_CmdNotFound.Text" xml:space="preserve">
     <value>Learn more about Command Not Found</value>
@@ -2795,7 +2795,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="SecondaryLink_Awake.Text" xml:space="preserve">
     <value>Den Delimarsky's work on creating Awake</value>
-    <comment>Awake is a product name, do not loc</comment>
+    <comment>{Locked="Awake"}</comment>
   </data>
   <data name="LearnMore_ColorPicker.Text" xml:space="preserve">
     <value>Learn more about Color Picker</value>
