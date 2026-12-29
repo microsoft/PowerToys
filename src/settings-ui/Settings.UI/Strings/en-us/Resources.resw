@@ -2658,6 +2658,12 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
     <value>End time</value>
   </data>
+  <data name="Awake_TurnOffAtRestartSettingsCard.Header" xml:space="preserve">
+    <value>Turn off when Windows restarts</value>
+  </data>
+  <data name="Awake_TurnOffAtRestartSettingsCard.Description" xml:space="preserve">
+    <value>Go back to the selected power plan when you sign out, restart or shut down</value>
+  </data>
   <data name="Awake_TraySettingsGroup.Header" xml:space="preserve">
     <value>System tray</value>
   </data>

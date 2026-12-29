@@ -33,6 +33,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("mode")]
         public AwakeMode Mode { get; set; }
 
+        [JsonPropertyName("turnOffAtRestart")]
+        public bool TurnOffAtRestart { get; set; }
+
         [JsonPropertyName("intervalHours")]
         public uint IntervalHours { get; set; }
 

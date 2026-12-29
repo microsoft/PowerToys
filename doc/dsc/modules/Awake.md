@@ -50,6 +50,14 @@ Specifies the Awake operating mode.
 
 **Default:** `0`
 
+### turnOffAtRestart
+
+Controls whether Awake is off after you restart Windows or sign out.
+
+**Type:** boolean  
+**Default:** `false`  
+**Description:** When `false`, Awake goes on with the last `mode`.
+
 ### intervalHours
 
 Number of hours to keep the system awake (used when mode is `2`).

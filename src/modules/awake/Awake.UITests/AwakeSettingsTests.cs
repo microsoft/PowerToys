@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32;
 
 namespace Microsoft.PowerToys.Awake.UITests;
 
@@ -151,6 +152,27 @@ public sealed class AwakeSettingsTests : UITestBase
         ShellMenu.Dismiss();
         ui.SelectMode(AwakeUi.Passive, 0);
         AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
+    public void AwakeCanBeOffAfterSigningIn()
+    {
+        ui.SelectMode(AwakeUi.Indefinite, 1);
+        AwakeUi.SetToggle(ui.Settings.Find<ToggleSwitch>(By.Name("Turn off when Windows restarts")), true);
+        ui.WaitForSettings(properties => properties["turnOffAtRestart"]?.GetValue<bool>() == true, "turn off at restart");
+
+        ui.Enable(false);
+        ui.Enable(true);
+        AwakeUi.WaitForPowerState(true, false);
+
+        ui.Enable(false);
+        Registry.CurrentUser.DeleteSubKey(@"Software\Microsoft\PowerToys\AwakeSession");
+        ui.Enable(true);
+        ui.WaitForSettings(properties => properties["mode"]?.GetValue<int>() == 0, "off after signing in");
+        AwakeUi.WaitForPowerState(false, false);
+
+        ui.TrayCommand("Turn off when Windows restarts");
+        ui.WaitForSettings(properties => properties["turnOffAtRestart"]?.GetValue<bool>() == false, "the last mode at restart, from the tray menu");
     }
 
     [TestMethod]

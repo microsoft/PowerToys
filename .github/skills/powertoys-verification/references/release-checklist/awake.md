@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (16 items)
+## Awake (17 items)
 
 ### Settings and power requests
 
@@ -57,6 +57,14 @@
   - **AWAKE-TIMED.display-deadline**: Toggling display during the one-minute countdown changes its request without restarting the original deadline.
   - **AWAKE-TIMED.cancel**: Selecting passive cancels a running interval and releases requests before its deadline.
   - **AWAKE-TIMED.restart**: An interval that was running when Awake was disabled goes on with the rest of its time when Awake is enabled, or is passive when that time has passed.
+
+- [ ] **Start after a Windows restart** [ID: AWAKE-RESTART] [ADMIN: NO]
+  Select indefinite mode and turn on "Turn off when Windows restarts". Disable and enable Awake, then
+  sign out of Windows and in again. Repeat the sign-out with the setting off.
+  - **AWAKE-RESTART.off**: After signing in, Settings and runtime are passive.
+  - **AWAKE-RESTART.same-session**: Disabling and enabling Awake without signing out keeps indefinite mode.
+  - **AWAKE-RESTART.last-mode**: With the setting off, Awake goes on with indefinite mode after signing in.
+  - **AWAKE-RESTART.menu**: The tray menu shows whether the setting is on, and changes it.
 
 - [ ] **Expiration date and time** [ID: AWAKE-EXPIRATION] [ADMIN: NO]
   Select expiration mode and use its date/time pickers to commit a future deadline. Check both edited
