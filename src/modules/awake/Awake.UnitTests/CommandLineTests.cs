@@ -114,6 +114,12 @@ public class CommandLineTests
     }
 
     [TestMethod]
+    public void Status_IsACommand()
+    {
+        Assert.AreSame(CommandLine.Status, ParseWithoutErrors("status").CommandResult.Command);
+    }
+
+    [TestMethod]
     public void RunnerArguments_AreUnderstood()
     {
         ParseResult result = ParseWithoutErrors("--use-pt-config --pid 1234");

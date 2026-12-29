@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (19 items)
+## Awake (20 items)
 
 ### Settings and power requests
 
@@ -169,6 +169,14 @@
   - **AWAKE-CLI-CHANGE.off**: off turns either Awake off without ending it; when none is running, it prints Off and returns exit code 0.
   - **AWAKE-CLI-CHANGE.elevated**: From a terminal without administrator rights, the same works for the Awake of a PowerToys that runs as administrator.
   - **AWAKE-CLI-CHANGE.bound**: --pid is rejected with a message and a non-zero exit code while another Awake is running, and changes nothing.
+
+- [ ] **State of Awake in a terminal** [ID: AWAKE-CLI-STATUS] [ADMIN: NO]
+  From an owned terminal, run `status` while integrated Awake runs an interval, while it is passive,
+  and after it was disabled. Repeat the first one without administrator rights while PowerToys has them.
+  - **AWAKE-CLI-STATUS.active**: It prints the time that is left and the screen setting, and the exit code is 0.
+  - **AWAKE-CLI-STATUS.passive**: It prints Off, and the exit code is 1.
+  - **AWAKE-CLI-STATUS.absent**: It prints Off, the exit code is 1, and no Awake process stays behind.
+  - **AWAKE-CLI-STATUS.elevated**: Without administrator rights, it shows the state of an Awake that has them.
 
 - [ ] **Configuration-bound CLI** [ID: AWAKE-CLI-CONFIG] [ADMIN: NO]
   With the integrated instance disabled and a preserved existing configuration, launch

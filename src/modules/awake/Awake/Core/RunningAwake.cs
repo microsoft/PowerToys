@@ -22,6 +22,8 @@ internal static unsafe class RunningAwake
 
     internal static bool Exists => Window != 0;
 
+    internal static bool IsKeepingComputerAwake => Send(Message, (nuint)TrayCommands.TC_STATUS, 0, out nint isAwake) && isAwake != 0;
+
     private static nint Window => Bridge.FindWindowW(Constants.TrayWindowId, null);
 
     /// <summary>
@@ -31,10 +33,10 @@ internal static unsafe class RunningAwake
     {
         if (keepDisplayOn is bool isOn)
         {
-            Send(Message, (nuint)(isOn ? TrayCommands.TC_DISPLAY_ON : TrayCommands.TC_DISPLAY_OFF), 0);
+            Send(Message, (nuint)(isOn ? TrayCommands.TC_DISPLAY_ON : TrayCommands.TC_DISPLAY_OFF), 0, out _);
         }
 
-        Send(Message, (nuint)mode, (nint)value);
+        Send(Message, (nuint)mode, (nint)value, out _);
     }
 
     /// <summary>
@@ -48,21 +50,28 @@ internal static unsafe class RunningAwake
         }
 
         char* text = stackalloc char[MaximumTextLength];
-        return Send(WM_GETTEXT, MaximumTextLength, (nint)text) ? new string(text) : null;
+        return Send(WM_GETTEXT, MaximumTextLength, (nint)text, out _) ? new string(text) : null;
     }
 
     /// <summary>
-    /// Does what a later Awake has sent.
+    /// Does what a later Awake has sent, or tells it whether this one keeps the computer awake.
     /// </summary>
-    internal static void OnMessage(TrayCommands command, long value)
+    internal static nint OnMessage(TrayCommands command, long value)
     {
-        // Any program can send it, even to an Awake that runs as administrator.
-        if (command is TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_TIMED or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_DISPLAY_ON or TrayCommands.TC_DISPLAY_OFF)
+        switch (command)
         {
-            Manager.OnTrayCommand(command, value);
+            case TrayCommands.TC_STATUS:
+                return PowerRequest.IsSet ? 1 : 0;
+
+            // Any program can send it, even to an Awake that runs as administrator.
+            case TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_TIMED or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_DISPLAY_ON or TrayCommands.TC_DISPLAY_OFF:
+                Manager.OnTrayCommand(command, value);
+                break;
         }
+
+        return 0;
     }
 
-    private static bool Send(uint message, nuint wParam, nint lParam) =>
-        Bridge.SendMessageTimeoutW(Window, message, wParam, lParam, SMTO_ABORTIFHUNG, TimeoutMilliseconds, out _) != 0;
+    private static bool Send(uint message, nuint wParam, nint lParam, out nint result) =>
+        Bridge.SendMessageTimeoutW(Window, message, wParam, lParam, SMTO_ABORTIFHUNG, TimeoutMilliseconds, out result) != 0;
 }

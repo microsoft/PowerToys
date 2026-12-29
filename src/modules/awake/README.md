@@ -58,7 +58,8 @@ Options:
   -c, --use-pt-config              Use the settings of PowerToys instead of a time or --display-on
 
 Commands:
-  off  Turn off the Awake that is running, so that the computer can sleep again
+  off     Turn off the Awake that is running, so that the computer can sleep again
+  status  Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise
 ```
 
 Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
@@ -96,6 +97,12 @@ Keep awake for the working hours, and turn it off early:
 ```powershell
 PowerToys.Awake.exe 9h
 PowerToys.Awake.exe off
+```
+
+Find out in a script whether Awake keeps the computer awake:
+```powershell
+$awake = Start-Process PowerToys.Awake.exe status -NoNewWindow -Wait -PassThru
+if ($awake.ExitCode -eq 0) { "Awake" }
 ```
 
 ## Architecture

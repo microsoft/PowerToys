@@ -16,6 +16,8 @@ internal static unsafe class PowerRequest
 {
     private static nint _request;
 
+    internal static bool IsSet => _request != 0;
+
     /// <summary>
     /// Replaces the request, and returns whether Windows granted the new one.
     /// </summary>

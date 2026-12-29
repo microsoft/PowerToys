@@ -204,6 +204,9 @@
   <data name="AWAKE_CMD_HELP_EXAMPLES" xml:space="preserve">
     <value>Examples:</value>
   </data>
+  <data name="AWAKE_CMD_HELP_STATUS" xml:space="preserve">
+    <value>Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise.</value>
+  </data>
   <data name="AWAKE_CMD_HELP_OFF" xml:space="preserve">
     <value>Turn off the Awake that is running, so that the computer can sleep again.</value>
   </data>

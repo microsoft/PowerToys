@@ -75,11 +75,14 @@ internal static class CommandLine
 
     internal static readonly Command Off = new("off", Resources.AWAKE_CMD_HELP_OFF);
 
+    internal static readonly Command Status = new("status", Resources.AWAKE_CMD_HELP_STATUS);
+
     internal static RootCommand BuildRootCommand(Func<ParseResult, int> run)
     {
-        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig, Off };
+        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig, Off, Status };
         command.SetAction(run);
         Off.SetAction(run);
+        Status.SetAction(run);
 
         HelpOption help = command.Options.OfType<HelpOption>().Single();
         help.Action = new HelpWithExamples((HelpAction)help.Action!);
