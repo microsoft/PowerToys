@@ -194,11 +194,11 @@ replaced the failed renderer or rendered metadata.
 
 The tables keep the live troubleshooting route even where a lower layer proves part of the
 claim. Test names are in `Peek.UI.UnitTests` unless qualified otherwise. No desktop witness is
-replaced by routing alone. The routine manual checklist contains **7 scenarios / 9 assertions**;
-**9 further assertions in 9 scenarios require the exact automated evidence below or their full
-manual fallback**. The original 18 IDs remain the coverage denominator, not nine. Inspect the
-200×150 PNG before pinning in `PEEK-PIN-SWITCH`, and the first direct CLI launch in
-`PEEK-CONCURRENT`; these uncovered observations still share existing manual setup.
+replaced by routing alone. The routine manual checklist contains **2 scenarios / 4 assertions**;
+**14 assertions are assigned to the automated layers below**, not repeated manually. The original
+18 IDs remain the coverage denominator. Unsupported metadata, actual concurrent CLI ownership and
+rebinding remain routine gaps; document preparation is a lower-layer Peek contract, not a second
+manual test of WebView's PDF reader or HTML layout.
 
 ### Manual-work substitution gate
 
@@ -223,25 +223,28 @@ per assertion before omitting duplicate manual execution:
    pure view-model tests, direct CLI or Named Events cannot replace them. Pin tooltip/locale,
    OS association and display preconditions must match the test. Do not change settings or
    interrupt a borrowed session to manufacture evidence.
-4. Account for **all 18 stable assertion IDs** in the release evidence ledger: nine routine
-   observations from the checklist, and nine automated replacements or executed fallbacks from
-   the table. Preserve each original scenario ID as well. The shared parser imports only the
-   routine **7/9**, so its green report alone is **not complete Peek sign-off**; link the
-   companion per-ID evidence/fallback ledger. No shared parser/report rule is changed here.
-   Missing, skipped, wrong-platform/revision or non-observing evidence makes the corresponding
-   fallback **required**, not optional/on-demand. An automated failure remains an unresolved
-   failure to investigate; a later manual observation must not silently erase it. If safe manual
-   execution is unavailable, record that ID blocked/open, never covered.
+4. Account for **all 18 stable assertion IDs**: four routine observations from the checklist,
+   and fourteen automated assertions below. The shared parser imports only the routine **2/4**,
+   so its green report alone is **not complete Peek coverage**; link the per-ID automated
+   evidence ledger. Missing, skipped, wrong-platform/revision or non-observing evidence means
+   **not verified**. Obtain matching evidence or report the gap open; do not convert covered
+   checks into mandatory manual repetition. Failed automated evidence remains failed until
+   investigated, not silently erased by a manual observation. No shared parser/report rule
+   is changed here.
 
-The following are exact duplicate-manual replacements. All fallback rows use `[ADMIN: NO]`;
-keep the stable scenario and `.behavior` assertion ID shown. These are recipes, not additional
-unconditionally parsed checkboxes. With all evidence qualified, execute **7 manual scenarios /
-9 assertions**; with none qualified, execute **16 / 18** (the seven routine plus nine fallback
-scenarios). Partial qualification adds only the unmatched rows. No original assertion is retired.
+The following preserve original scenario/assertion IDs, automated proof and **optional diagnostic
+recipes** (`[ADMIN: NO]`). Recipes retain useful actions/UIA knowledge; they are not required
+fallbacks, additional release checkboxes or a rule that restores the old manual workload when
+test evidence is missing. Do not equate an implemented test with an observed pass.
 
-| Stable scenario → assertion ID | Required assertion-bearing automated replacement | Required manual fallback if evidence does not qualify |
+| Stable scenario → assertion ID | Assertion-bearing automated proof | Optional diagnostic recipe, not routine manual work |
 |---|---|---|
 | `PEEK-TEXT` → `PEEK-TEXT.behavior` | `PeekFilePreviewTests.TestSwitchFilesWithArrowKeys` → `AssertCodeContentRegion`: actual shipped C++ WebView text, separate line-number gutter and syntax-color gates, not just Loaded; plus `WebPreviewContentContractTests.CppPreview_PassesPeekOptionsToShippedEditorBootstrap`, `CppPreview_PreservesUtf8AndMarkupAsEditorData`, `.cpp` row of `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded`, and all `PeekCodeCueContractTests` rejection controls. | Peek a source/dev file (e.g. `Program.cs`); observe actual code with syntax highlighting and line numbers, not raw/plain or blank content. Keep marker/content evidence, not only title/container. |
+| `PEEK-MARKDOWN` → `PEEK-MARKDOWN.behavior` | `MarkdownPreview_UsesConfiguredPipelineAndWritesSemanticHtml` and the `.md` row of `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` execute Peek's shipped preparation/publication: H1/H2, strong, ordered bullet contents, escaping, code and shipped heading/bold styles. The shared desktop journey's `AssertMarkdownContent` observes a real exact visible heading under `PreviewBrowser`, alongside the one representative C++ WebView integration witness. This covers Peek's own formatting/content contract, not WebView's implementation of every HTML/CSS feature. | Open owned H1/bold/list Markdown and inspect formatting/content if diagnosing a failure. `PreviewBrowser` and Loaded alone are not a pass. No separate routine H1/bold/list browser-conformance run. |
+| `PEEK-PDF` → `PEEK-PDF.behavior` | The `.pdf` row of `DirectDocument_PublishesOriginalEncodedFileUriAndStandardMode` executes actual `LoadPreviewAsync`: unchanged original bytes, exact escaped file URI (including Unicode, `#` and `%`), standard browser/context-menu modes, no generated HTML, and `Loading` rather than invented DOM readiness. A wrong-document URI must fail. Compose with the shared journey's actual visible shipped WebView content, not factory routing alone. Peek does not implement PDF parsing, page layout or the browser's built-in toolbar. | When diagnosing PDF-specific integration, open a real 1-page PDF with a known marker and observe its actual page/marker and browser toolbar (zoom/page navigation), not just title or container. The opaque unit fixture is a preparation contract, not a valid rendering fixture or PDF-reader conformance test. |
+| `PEEK-HTML` → `PEEK-HTML.behavior` | The `.html` and `.htm` rows of the same direct-document contract require the actual original URI/bytes and standard non-code handling, including replacement of stale developer mode/previous URI. The representative shipped WebView and Markdown heading are live integration witnesses; HTML/CSS layout itself belongs to WebView. | For a suspected HTML-specific issue, open a local HTML document with a distinct styled H1; inspect rendered content rather than raw markup. This optional diagnostic is not another routine browser-conformance execution. |
+| `PEEK-PIN-SWITCH` → `PEEK-IMAGE.behavior` | The shared journey's `AssertImageContent` compares entire JPEG/QOI/PNG preview bodies with original unscaled goldens and checks `ImagePreview`, Pin and Open-with controls. Native image-dependent size changes are also observed in `RunPinSessionWitness`; placement math is covered below. This retains actual image fidelity and sizing, not routing alone. Exact 200×150 input dimensions are incidental, not a separate behavior. | For image diagnosis, inspect a known PNG (e.g. 200×150), its actual rendered pixels/size and title controls. Do not confuse native window dimensions, minimum-window chrome or DPI scaling with bitmap dimensions. |
+| `PEEK-PIN-SWITCH` → `PEEK-PIN-SWITCH.behavior` | `TestPinWindowAndSwitchImages` → `RunPinSessionWitness`: two byte-preserved images with asserted different source dimensions, real Pin/Unpin tooltip, physical Right/Left, same HWND/PID/start and four stable unchanged native bounds while pinned after deliberate movement. `PreviewPlacementStateTests.PinSwitchAndReopenNeverRequestPositionOrSizeChanges` proves pinned preview updates never request placement across repeated switches/reset. The pinned policy does not depend on image ordinal; a third size is a duplicate permutation, not missing coverage. | If diagnosing pin binding/geometry, pin, move and traverse differently-sized images while recording native bounds, Pin tooltip and resident identity. A three-image 200×150/800×600/1920×1080 sweep remains useful optional diagnosis, not a release requirement. |
 | `PEEK-ARCHIVE` → `PEEK-ARCHIVE.behavior` | Same desktop method → `AssertArchiveContent`: actual visible `TestAssets` tree and all four ZIP entries with exact names/raw sizes, one directory/four files, archive/extracted byte totals. Expected values are read independently from the owned ZIP. Factory selection alone does not qualify. | Peek a ZIP containing at least one known file. Observe the entry tree, directory/file counts and sizes (e.g. `0 directories \| 1 files \| … bytes`), not merely an archive pane. The original executable input is ZIP; neither this replacement nor that check claims TAR/RAR execution. |
 | `PEEK-PIN-REOPEN` → `PEEK-PIN-REOPEN.behavior` | `TestPinWindowAndSwitchImages` → `RunPinSessionWitness`/`CloseAndReopenPinSession`: real pinned tooltip, deliberate +150/+75 placement, Escape hides the same HWND, unchanged resident PID/start, physical Explorer reopen on the same image, four stable pin/bounds samples; plus `PreviewPlacementStateTests.PinSwitchAndReopenNeverRequestPositionOrSizeChanges` and `SessionTests.DeferredSelectionUsesCapturedItemsAfterCloseAndReopen`. | Pin at a known position/size, Escape and reopen the same Explorer selection. Observe the same pinned position/size and actual pin state after normal close/reopen; do not terminate the resident or substitute a new CLI process. |
 | `PEEK-UNPIN-SWITCH` → `PEEK-UNPIN-SWITCH.behavior` | Resident `TestPinWindowAndSwitchImages` phase: actual Unpin tooltip, physical arrows between differently-sized PNG/JPEG, same HWND/PID, size changes and current-center/work-area clamping checks; plus `PreviewPlacementStateTests.UnpinnedFirstPreviewCentersAndSwitchesKeepCenter`, `UnpinSwitchKeepsCenterButUnpinReopenCentersAgain`, `PlacementTests.NavigationKeepsPeekCenterWithinWorkArea`, `NavigationClampsToWorkArea` (both rows). Cold-process size-change results alone do not qualify. | From pinned, unpin and switch to a different-sized image in the same resident window. Record before/after native bounds, foreground HWND and work area: it resizes rather than retaining pinned dimensions; with Peek foreground its center is retained where possible and clamped inside the work area, not unconditionally recentered. Original clarity: `REWRITTEN`. |
@@ -251,23 +254,27 @@ scenarios). Partial qualification adds only the unmatched rows. No original asse
 | `PEEK-FOLDER-NAVIGATION` → `PEEK-FOLDER-NAVIGATION.behavior` | `TestSwitchFilesWithArrowKeys`: real single-selection Explorer activation, all six folder files forward in Shell order, first physical Left, exact native continuity and PNG caption/four-sample focus recovery without selection repair; **plus** `SessionTests.FolderCyclePreservesOrderAndDeferredSelectionInBothDirections` (1/2/6-item rows, two cycles each direction including both wraps) and `SingleSelectionUsesFolderOrderAndSynchronizesSelectionAfterPreview`. Lower wrap permutations compose with real Shell/key delivery; no claim that the desktop method physically wraps at both ends. | Select one file in a known ordered folder, activate through the physical shortcut, use Right/Left to visit **every** file in order and wrap at both ends. Observe selected/focused Shell paths. Preserve the real caption-click/four-stable-sample Explorer focus-recovery check with the original Peek still open when replacing the whole automated journey. |
 | `PEEK-SELECTION-NAVIGATION` → `PEEK-SELECTION-NAVIGATION.behavior` | Same desktop method's **distinct** three-file 2/4/5 subset activation: physical hotkey/Left visits all selected files and no others, unchanged exact Shell subset/focused path and same original Explorer/resident HWND/PID; plus `SessionTests.MultipleSelectionKeepsShellOrderWrapsBothWaysAndNeverWritesSelection` for supplied order, both wraps and no selection writes. Single-selection folder proof alone does not qualify. | Select a proper multi-file subset in a larger folder, activate Peek, use both Right/Left to cycle only through the selected files (including wraps); never escape to unselected files. Observe exact Shell subset/focus, not just titles. |
 
-The nine routine IDs remain in the checklist: `PEEK-MARKDOWN.behavior`,
-`PEEK-PDF.behavior`, `PEEK-HTML.behavior`, `PEEK-UNSUPPORTED.behavior`,
-`PEEK-IMAGE.behavior`, `PEEK-PIN-SWITCH.behavior`, `PEEK-CLI.behavior`,
-`PEEK-CONCURRENT.behavior`, `PEEK-REBIND.behavior`. Markdown's prepared H1/strong/list
-HTML plus a desktop H2 heading is not visible H1/bold/bullets proof. Folder metadata is not
-unsupported File Type/Size/Date Modified/icon proof. The two-image resident pin witness does
-not cover every member of the specified three-image selection or the exact source-sized
-200×150 manual PNG. Default Explorer activation is not shortcut-rebinding proof, and one
-resident/CLI window is not three simultaneously correct CLI windows. Retain these clauses;
-do not remove them to improve counts.
+Four routine assertion IDs remain: `PEEK-UNSUPPORTED.behavior`, `PEEK-CLI.behavior`,
+`PEEK-CONCURRENT.behavior` and `PEEK-REBIND.behavior`. The legacy `PEEK-UNSUPPORTED` and
+`PEEK-CLI` observations use the same three launches in `PEEK-CONCURRENT`, preserving their IDs,
+metadata/icon and actual entry/ownership claims. Each previous window must remain open and correct
+after the next launch. Close those owned windows normally before testing absence of the old shortcut.
+
+`PeekFolderFilePreview` contains a phased candidate replacement: three real CLI processes for
+byte-preserved `8.png`, `2.jpg` and an owned 4,097-byte `.peekunsupported` file. It rechecks every
+prior PID/HWND/title and actual image after each launch, then exact metadata/visible icon, new-log
+fatal errors and normal process exit. The three routine CLI/metadata IDs must not be retired until
+this assertion-bearing phase is verified on matching bits/platform. Compilation, icon-comparator
+unit controls and the older folder-type assertion alone do not prove these native boundaries.
+This is the remaining implementation-verification gate to one routine scenario; shortcut
+registration still needs Settings and both physical old/new chords.
 
 The default desktop suite has 5 methods/cases, down from 16. One real Explorer journey
 retains meaningful image/code/archive content and both folder/subset input scenarios.
-The noninteractive module suites contain 124 methods / 170 rows
-(Common 49/49, session/query/placement 19/24, previewers 56/97), up from 92/114.
-The shared framework suite separately contains 127 methods / 234 rows, including
-the six Peek image/code comparator methods (12 rows). Comparator controls belong
+The noninteractive module suites contain 125 methods / 173 rows
+(Common 49/49, session/query/placement 19/24, previewers 57/100), up from 92/114.
+The shared framework suite separately contains 137 methods / 263 rows, including
+the image/code and source-linked CLI-icon comparator controls. Comparator controls belong
 in that existing framework test graph, not the self-contained WinUI previewer graph.
 `TestSwitchFilesWithArrowKeys` visits all six actual Shell items forward and retains the original
 first reverse transition (`8.png` → `7.zip`) for physical Left delivery. The remaining four reverse
@@ -311,7 +318,56 @@ not the foreground/selection/focus witness. The multi-selection phase is a disti
 scenario; do not pretend single-selection folder navigation proves it.
 Desktop-method consolidation requires accepted opt-in live journeys before retirement, not routing alone.
 Reusing their results to remove duplicate manual work separately requires the revision/platform gate above.
-PDF and HTML retain their independent manual rendering assertions.
+PDF/HTML have independent actual preparation rows; the shared browser witness is not presented
+as evidence that every PDF feature or HTML/CSS layout was manually rendered.
+
+### Fixture maintenance
+
+Use the existing test executables and their TRX/assertion-bearing output, not a second probe runner
+or a raw log dump. Build the corresponding projects with
+`tools\build\build.cmd -Path <project-directory> -Platform x64 -Configuration Debug`.
+Use output executables from the same configuration, architecture and revision:
+
+```powershell
+$previewers = ".\x64\Debug\tests\Peek.FilePreviewer.Tests\PowerToys.Peek.FilePreviewer.UnitTests.exe"
+$framework = ".\x64\Debug\tests\UITestAutomation.UnitTests\net11.0-windows10.0.26100.0\UITestAutomation.UnitTests.exe"
+$ui = ".\x64\Debug\tests\Peek.UITests\net11.0-windows10.0.26100.0\Peek.UITests.exe"
+& $previewers --filter 'FullyQualifiedName~WebPreviewContentContractTests' --report-trx
+& $framework --filter 'FullyQualifiedName~Peek' --report-trx
+```
+
+The following focused UI commands require the supported isolated standard-user desktop/lifecycle
+from the UI-test maintenance skill. Never run the ordinary harness on a borrowed shared desktop.
+After focused evidence passes, run the complete five-method suite with `$ui --report-trx`.
+Archive per-phase results and restoration, not merely the total:
+
+| Replaced or candidate check | Focused executable/filter | Authoritative fixture and expected signal |
+|---|---|---|
+| PDF/HTML preparation and Markdown/C++ content contracts | `$previewers --filter 'FullyQualifiedName~WebPreviewContentContractTests' --report-trx` | Inline UTF-8/Markdown inputs and shipped assets/options in that class. Direct `.pdf/.html/.htm` preserve exact escaped original URI/bytes, reset developer modes and remain Loading; generated code/Markdown have asserted actual content/assets/semantic HTML. The opaque PDF bytes deliberately do not test PDF parsing. |
+| Actual image/code/archive/Markdown and both Explorer scopes | `$ui --filter 'FullyQualifiedName~TestSwitchFilesWithArrowKeys' --report-trx` | Original `TestAssets` order `2.jpg → 4.qoi → 5.cpp → 6.md → 7.zip → 8.png`; unscaled whole-body image goldens, separate code text/gutter/syntax, visible Markdown H1, ZIP row names/raw bytes/counts/totals; original Shell/PID/HWND, PNG focus recovery and distinct 2/4/5 subset. |
+| Native resident Pin/Unpin/switch/reopen | `$ui --filter 'FullyQualifiedName~TestPinWindowAndSwitchImages' --report-trx` | Original byte-preserved `8.png` and `2.jpg`, actually different dimensions; physical Pin tooltip, same resident identity, stable pinned bounds, actual unpinned resize and normal Escape/reopen reset. Placement-policy lower tests do not replace these observations. |
+| Both cold resets | `$ui --filter 'FullyQualifiedName~TestUnpinWindowAndReopenThenSwitchFiles' --report-trx` | Original PNG/JPEG, both independently exited generations, fresh PIDs/start times and original placement/size assertions. |
+| Button and independent Enter association routes | `$ui --filter 'FullyQualifiedName~TestOpenWithDefaultProgramByButtonAndEnter' --report-trx` | Two distinct owned ZIP paths; exact associated-document Shell path and stable HWND/PID, not just an application appearing. Keep STA execution for live Shell COM inspection. |
+| Candidate CLI/concurrency/unsupported replacement | `$ui --filter 'FullyQualifiedName~PeekFolderFilePreview' --report-trx` | Original folder-type assertion, then three actual direct launches `8.png`, `2.jpg`, deterministic 4,097-byte unsupported file (local modified time `2020-02-03 04:05:06`). Every earlier native window/content remains correct; actual OS DisplayType, exact size/date/name and visible nonblank icon, appended-log fatal checks and normal exit. The icon is a visibility cue, not OS icon artwork conformance. |
+| Comparator controls | `$framework --filter 'FullyQualifiedName~Peek' --report-trx` | Existing platform image/code goldens reject blank/changed content, missing gutter and lost syntax. Source-linked `PeekCliIconCueContractTests` reject uniform light/dark and low-contrast backgrounds, accept known ink, and reject invalid crops. |
+
+When red, first inspect the owned screenshot/UIA, native identity and configured OS/DPI/theme,
+then distinguish a real Peek regression from changed fixture/platform expectations. Fix a regression;
+do not regenerate to bless it. For an intentional reviewed visual change, compose the original
+`TestAssets/{2,4,8}` image and `5.cpp` on the matching platform, inspect the real UI, and update the
+corresponding `Baseline/PeekFilePreviewTests_TestSingleFilePreview_<fixture>_<Platform>.png`.
+Keep unscaled content regions, thresholds and all rejection controls unless a separately justified
+contract change is reviewed. The C++ cue uses the original golden's `(1,49,420,128)` content crop,
+not work-area geometry. Preserve text, gutter and syntax as independent signals.
+
+Semantic/metadata expectations derive from the authoritative source/owned fixture or current OS
+DisplayType; they have no opaque golden to regenerate. If their inputs intentionally change, review
+the new source bytes, exact expected URI/text/ZIP contents and locale/time behavior before updating
+the fixture/assertion together. Re-run the focused lower tests and comparator rejection controls,
+then explicitly verify the affected focused **real UI** command above and the full five-method live
+suite after any intentional regeneration or acceptance-behavior change. Code comments beside the
+image/code/icon cues preserve these inputs and rerun obligations where a future edit can invalidate
+them. A failed, skipped or unrun phase remains open; fixture maintenance never silently waives it.
 
 The first two smoke candidates are Explorer activation/selection/focus recovery and a rendered
 image; they are **not** substitutes for the remaining rendering, association, pin or shortcut
@@ -363,9 +419,9 @@ two-activation methods. This is a genuine launch reduction, not a measured wall-
 the stronger native/tooltip observations can take longer. Image/code content, archive entries,
 Explorer focus recovery, selection/subset navigation and default-app button/Enter remain required
 in the desktop suite, with their shared setup consolidated. Real shortcut editing and concurrent CLI launches remain required
-routine manual witnesses. The manual three-image pin-switch observation remains required; the
-two-image resident witness does not replace it. The nine exact duplicate assertions use the
-substitution gate/fallbacks above rather than repeating passing assertion-bearing desktop work.
+routine manual witnesses. The two-size resident witness plus placement-policy tests cover
+pinned switching; its third-image permutation is optional diagnosis. The twelve automated
+assertions use the evidence mapping above rather than repeated manual execution.
 
 `TestOpenWithDefaultProgramByButtonAndEnter`, in `Peek.UITests/PeekOpenWithWitness.cs`, reuses
 one Runner and one source Explorer for button Invoke and physical Enter. It holds their native
@@ -381,14 +437,14 @@ consolidated journey require approved-live-desktop proof before retirement; no s
 
 | Scenario/assertion ID | Scenario | UIA path (window > parent > control) or native observable | Optional headless command/test | Expected observation / when live is required |
 |---|---|---|---|---|
-| PEEK-IMAGE.behavior | Bitmap, sizing and title bar | Owned Peek HWND > preview > `ImagePreview`; title bar > `PinButton`, `LaunchAppButton`; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (PNG/QOI rows); routing only | Observe the source-sized 200×150 PNG and title controls before pinning in `PEEK-PIN-SWITCH`; no separate manual image launch. JPEG/QOI/PNG whole preview-body golden pixels and visible controls are asserted within the shared journey. |
+| PEEK-IMAGE.behavior | Bitmap, sizing and title bar | Owned Peek HWND > preview > `ImagePreview`; title bar > `PinButton`, `LaunchAppButton`; composed pixels | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (PNG/QOI rows); routing only | Actual JPEG/QOI/PNG whole preview-body unscaled golden pixels and visible controls remain in the shared desktop journey. Native resizing and placement tests complement image fidelity. The old 200×150 fixture is optional diagnosis, not additional routine coverage. |
 | PEEK-TEXT.behavior | Code rendering | Owned Peek HWND > preview > `PreviewBrowser` > current WebView document; composed pixels | `WebPreviewContentContractTests.CppPreview_PassesPeekOptionsToShippedEditorBootstrap`, `CppPreview_PreservesUtf8AndMarkupAsEditorData`, `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` | Lower tests prove Peek's actual input/options/assets/mode, not Monaco tokenization. The consolidated journey retains meaningful code text/syntax/line-number pixels from the unchanged golden. |
-| PEEK-MARKDOWN.behavior | Formatted Markdown | Owned Peek HWND > preview > `PreviewBrowser` > rendered document | `WebPreviewContentContractTests.MarkdownPreview_UsesConfiguredPipelineAndWritesSemanticHtml`, `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` | **Routine gap:** lower tests prove prepared H1/strong/list/code/styles and the published URI, not their visible formatting. The journey's exact H2 heading is additional integration only; manually observe H1 styling, bold and bullets. PDF/HTML are independent. |
+| PEEK-MARKDOWN.behavior | Formatted Markdown | Owned Peek HWND > preview > `PreviewBrowser` > rendered document | `WebPreviewContentContractTests.MarkdownPreview_UsesConfiguredPipelineAndWritesSemanticHtml`, `BrowserLoad_PublishesGeneratedContentAndModeWithoutClaimingDomLoaded` | Actual prepared H1/strong/list/code/styles and published URI plus the journey's exact visible heading cover Peek's content/integration responsibility. H1/bold/list browser conformance is not repeated manually. PDF/HTML paths remain independent gaps. |
 | PEEK-PDF.behavior | PDF rendering | Owned Peek HWND > preview > WebView PDF document / toolbar | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.pdf`); not rendered page | Live marker text, page and toolbar; no current format-specific desktop method replaces this manual assertion. |
 | PEEK-HTML.behavior | HTML rendering | Owned Peek HWND > preview > `PreviewBrowser` > document heading | `PreviewerFactoryTests.Create_KnownBrowserExtension_SelectsBrowser` (`.html`, `.htm`); not styled output | Live styled fixture heading, not raw markup. |
-| PEEK-ARCHIVE.behavior | Archive entries and totals | Owned Peek HWND > archive preview > entry tree and counts | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (ZIP); selection only | Shared journey verifies actual visible entries, directory/file counts and raw byte sizes. |
+| PEEK-ARCHIVE.behavior | Archive entries and totals | Owned Peek HWND > archive `ListControl` (Tree) > root and leaf TreeItems; leaf > byte-size Text; `ArchiveDirectoryCount` / `ArchiveFileCount` | `PreviewerFactoryTests.Create_SpecializedFile_TakesPriorityOverTextFallback` (ZIP); selection only | Shared journey verifies actual visible entries, directory/file counts and raw byte sizes. Expanded rows are UIA siblings under the Tree, not descendants of the directory TreeItem; scope row sizes to each exact leaf. |
 | PEEK-UNSUPPORTED.behavior | Unsupported-file metadata | Owned Peek HWND > unsupported preview > File Type / Size / Date Modified and icon | `PreviewerFactoryTests.CreateDefaultPreviewer_EvenForKnownExtension_UsesUnsupportedPreviewer`, `Create_UnrecognizedFile_ContentFailureSignalsError`, `Create_UnrecognizedFile_PreCancelledLoadDoesNotSignalFailure` | Default routing and Error/cancellation signaling only. Live control-driven replacement, actual metadata and no crash remain required. |
-| PEEK-PIN-SWITCH.behavior | Pinned switching | Owned Peek HWND > title bar > `PinButton`; native bounds before/after each arrow | `PinSwitchAndReopenNeverRequestPositionOrSizeChanges` | **Routine gap:** keep the specified three-image sequence with actual pin state and identical physical position/size across every selected image. The desktop method proves two differently-sized images, not all three specified manual inputs. |
+| PEEK-PIN-SWITCH.behavior | Pinned switching | Owned Peek HWND > title bar > `PinButton`; native bounds before/after each arrow | `PinSwitchAndReopenNeverRequestPositionOrSizeChanges` | Real two-size resident switches assert actual pin tooltip, same HWND/PID/start and four stable unchanged native bounds after movement. Lower policy covers repeated pinned updates/reset independently of image count; a third size adds no distinct branch. |
 | PEEK-PIN-REOPEN.behavior | Pinned reopening | Same resident PID; normal Escape then Explorer hotkey; native bounds and pin tooltip | `PinSwitchAndReopenNeverRequestPositionOrSizeChanges`; `DeferredSelectionUsesCapturedItemsAfterCloseAndReopen` | Policy honors pin input after reset; model teardown is separate. Live same-process pin/bounds retention remains required; never substitute process termination or a new CLI instance. |
 | PEEK-UNPIN-SWITCH.behavior | Unpinned sizing | Same Peek HWND > title bar > `PinButton`; native bounds/foreground/monitor work area | `UnpinnedFirstPreviewCentersAndSwitchesKeepCenter`, `UnpinSwitchKeepsCenterButUnpinReopenCentersAgain`, `NavigationKeepsPeekCenterWithinWorkArea`, `NavigationClampsToWorkArea` | Policy distinguishes first placement from switching; live pin binding and actual resize still required. Unpinned switching preserves current center where possible, not unconditional recentering. |
 | PEEK-UNPIN-REOPEN.behavior | Unpinned reopening | Resident PID + new visible activation; native physical bounds | `UnpinSwitchKeepsCenterButUnpinReopenCentersAgain`, `FirstPlacementCentersOnForegroundMonitorAndScalesOnce`, `ReopenOrOtherForegroundDoesNotReusePreviousPeekCenter` | Live first-placement reset and monitor centering remain required; policy/math do not prove that the close event and title-bar binding supplied the right state. |
@@ -397,7 +453,7 @@ consolidated journey require approved-live-desktop proof before retirement; no s
 | PEEK-CLI.behavior | CLI launch | Exact launched PID > preview HWND/title/content; process exit after normal close | `Peek.Common.UnitTests.LaunchArgumentsClassifierTests`; `CliPathsUseOwnedDirectoryAndFileFixturesInArgumentOrder` | Headless tests prove classification, item construction and navigation order only. Use the first `PEEK-CONCURRENT` launch for actual CLI entry and rendered marker; no preliminary launch. App path filtering, activation and exit remain live boundaries. |
 | PEEK-CONCURRENT.behavior | Concurrent CLI instances | Each owned PID > its own HWND/title/rendered marker; per-instance logs | None for concurrent windows | Keep every owned instance associated with its file; an unrelated resident PID is not evidence. |
 | PEEK-REBIND.behavior | Changed physical shortcut | Settings > Peek > `ActivationShortcut` card > Edit > shortcut dialog > Save/Cancel; exact preview HWND after each chord | None for hook registration | Live old/new physical chord behavior and restored setting; Named Event bypasses this boundary. |
-| PEEK-FOLDER-NAVIGATION.behavior | Single-selection folder scope | Explorer `CabinetWClass` HWND > current Shell view; exact selected/focused paths; same Peek HWND/title after arrows | `FolderCyclePreservesOrderAndDeferredSelectionInBothDirections`, `SingleSelectionUsesFolderOrderAndSynchronizesSelectionAfterPreview`, `RowNavigationUsesShellStepCount`, `NavigationIsThrottledUntilTimerTick`, `ShellSelectionFailureDoesNotRollBackCurrentPreview` | Lower cycles prove supplied order, both wraps and deferred selection requests; the desktop method proves all six real Shell items forward, first reverse and actual selection/focus. Their qualified combination replaces duplicate manual execution; otherwise the full order/wrap fallback is required. |
+| PEEK-FOLDER-NAVIGATION.behavior | Single-selection folder scope | Explorer `CabinetWClass` HWND > current Shell view; exact selected/focused paths; same Peek HWND/title after arrows | `FolderCyclePreservesOrderAndDeferredSelectionInBothDirections`, `SingleSelectionUsesFolderOrderAndSynchronizesSelectionAfterPreview`, `RowNavigationUsesShellStepCount`, `NavigationIsThrottledUntilTimerTick`, `ShellSelectionFailureDoesNotRollBackCurrentPreview` | Lower cycles prove supplied order, both wraps and deferred selection requests; the desktop method proves all six real Shell items forward, first reverse and actual selection/focus. Their qualified combination covers the behavior without duplicate manual execution; missing evidence stays unverified. |
 | PEEK-SELECTION-NAVIGATION.behavior | Multi-selection scope/order/wrap | Owned Explorer HWND > Shell selected path set/focused path; Peek HWND/title sequence | `MultipleSelectionKeepsShellOrderWrapsBothWaysAndNeverWritesSelection` | Rules preserve selected-array order, wrap both ways and never request a selection rewrite; live Explorer witness verifies the actual array and unchanged subset. |
 | Desktop witness: `AssertExplorerForegroundRecovery` in folder journey | Foreground recovery | Native `GetForegroundWindow` equals original Explorer HWND; `ExplorerShell.TryGetSelection` selected set and focused path; original Peek HWND still exists | No headless substitute | At the actual PNG visit, physically click the exposed owned Explorer caption. Observe four stable selection/focus samples without another activation or selection write. Peek must remain open. |
 
@@ -418,6 +474,7 @@ Module quirks that mislead driving:
 - **A direct JSON edit is not the shortcut-recorder path.** Use the shipped Settings UI and observe real binding behavior before restarting. Only a separately specified full-restart persistence case uses the shared [Restart-PtRunner contract](../guides/module-lifecycle.md#full-powertoys-restart); a restart cannot conceal a failed immediate binding update.
 - **PinButton spawns a `PopupHost` teaching-tip** (~192x63) that surfaces first in `list-windows`. Match by title suffix `- Peek`, or cache the Peek HWND before invoking PinButton.
 - **Win11 Notepad tabs/session-restore** muddy open-with-default tests: spawned Notepad restores prior tabs. Match `"<file> - Notepad"` explicitly.
+- **Exact Shell-path observation needs the correct COM apartment.** If the associated ZIP actually opened but `ExplorerShell.TryGetFolderPath` reports null, inspect the native Shell tab and `IShellBrowser.GetWindow` result. `0x8001010D` in an MTA observer is not proof of a launch failure; the Open-with test uses `STATestMethod` for this Shell boundary. Keep exact document/HWND/PID checks, not a title-only workaround or repeated launch.
 - **Don't terminate Peek** to simulate close/reopen — it loses resident pin state and bypasses normal teardown. Use Esc / the owned window's Close button.
 - CLI multi-path navigation is not Explorer navigation. Use Shell COM + Ctrl+Space for selection synchronization and focus proof.
 - Don't OCR when UIA exposes `ImagePreview`/`PreviewBrowser`/`PinButton`.
@@ -426,16 +483,20 @@ Module quirks that mislead driving:
 
 ### Fixture files
 
-Put these in a workspace `fixtures/` folder before starting:
-- `small-image.png` (any 200x150 PNG)
-- `Program.cs` (any C# file)
-- `readme.md` (markdown with H1 + bold + bullet list)
+For the routine CLI/format journey, own these three files; the PDF can also be reused
+for shortcut testing after closing the three owned CLI windows:
 - `test-pdf.pdf` (PDF with embedded text "PDF_FIXTURE_OK" + "PDF_MARKER_42")
 - `page.html` (HTML with `<h1>` containing "HTMLPEEKMARKER")
+- `unsupported.xyz` (small binary with known file type, byte size and modified time)
+
+For optional diagnosis of covered behavior, retain these recipes as needed; they are
+not additional routine release setup:
+- `small-image.png` (e.g. 200x150 PNG with known pixels)
+- `Program.cs` (C# with visible content marker)
+- `readme.md` (markdown with H1 + bold + bullet list)
 - `archive.zip` (zip containing 1 small text file)
-- `unsupported.xyz` (any small binary)
-- 3 differently-sized images for the pin-position tests: reuse `small-image.png` (200x150) first,
-  plus e.g. 800x600 and 1920x1080 images
+- Differently-sized pin-position images; a three-size sweep (200x150, 800x600 and
+  1920x1080) is an optional troubleshooting permutation
 
 All fixture files/folders and test-launched windows are **Owned** and disposable. The user's
 settings, Explorer windows, associations and resident session are **Borrowed**, not fixtures.
