@@ -110,7 +110,7 @@ disabled and absent before resident standalone CLI launches.
 | Menu / hidden-target refusal | Hidden owner retains foreground; use guarded Escape above, not Settings focus | Stop input if exact identity/foreground changes |
 | Config CLI controls disabled | Behavior binds to `ViewModel.IsEnabled`; standalone cannot enable it | Known checklist reload conflict; no JSON/singleton bypass |
 | `ES_DISPLAY_REQUIRED` absent while `keepDisplayOn=true` | Verify session attachment (`pt-session-diagnose.ps1`): on a disconnected RDP session (`STATE=Disc`, `Display WinDisc`), Windows/Awake suppresses `ES_DISPLAY_REQUIRED` (`Flags=1` instead of `3`) while keeping `ES_SYSTEM_REQUIRED`. Retest `DisplayRequired=True` (`Flags=3`) on an attached interactive desktop. | Suppressed display flag on `WinDisc` is `BLK-ENV`, not a product defect. |
-| Screen toggle moves deadline | Compare recorded commit/toggle/completion with untouched countdown. Confirmed on `0.103.3431.0`: toggling `Keep screen on` at `t=15s` during a 1-minute timed interval extends total expiry to `85–93s` (`AWAKE-TIMED.display-deadline` product FAIL). | Eventual expiry is insufficient; timer reset/extension on display toggle is a genuine product defect. |
+| Screen toggle moves deadline | Compare recorded commit/toggle/completion with untouched countdown. | Eventual expiry is insufficient; timer reset/extension on display toggle is a genuine product defect. |
 | Files match but UI differs | State-dependent UI restoration below, then guarded bytes/cache readback | No borrowed-window restart loop |
 | Picker loses seconds/offset | Prove exact file/cache rollback before editing | Missing restoration support; do not normalize originals |
 | Passive flags remain set | Check independent baseline/other owners where permitted | Global flags are not per-process |
@@ -172,8 +172,8 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 
 - [Awake checklist](../release-checklist/awake.md).
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
-- Source: `Awake.Program.BuildRootCommand` / `ProcessSettings`,
-  `Awake.Core.Manager.SetTimedKeepAwake` / `HandleTimerCompletion`,
+- Source: `Awake.Program.BuildRootCommand`,
+  `Awake.Core.Manager.ProcessSettings` / `SetTimedKeepAwake` / `OnTimeIsUp`,
   `Awake.Core.TrayHelper`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
 - Disabled controls: `src\settings-ui\Settings.UI\SettingsXAML\Views\AwakePage.xaml`,
   Behavior `SettingsGroup.IsEnabled`. Process scopes: `scripts\pt-session-safety.ps1`,

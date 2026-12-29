@@ -119,11 +119,16 @@ public sealed class AwakeSettingsTests : UITestBase
     public void IntegratedTimerReturnsToPassiveWithoutStoppingAwake()
     {
         ui.SelectMode(AwakeUi.Timed, 2);
+        var activeTime = Stopwatch.StartNew();
+        AwakeUi.WaitForPowerState(true, false);
+
+        // Some time after the start, to tell a timer that goes on from one that starts again.
+        Thread.Sleep(15_000);
         ui.SetDisplay(true);
         AwakeUi.WaitForPowerState(true, true);
-        var activeTime = Stopwatch.StartNew();
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "timer completion returned to passive", 80_000);
         Assert.IsTrue(activeTime.Elapsed >= TimeSpan.FromSeconds(45), $"The one-minute integrated timer ended prematurely after {activeTime.Elapsed}.");
+        Assert.IsTrue(activeTime.Elapsed < TimeSpan.FromSeconds(70), $"The display setting restarted the one-minute integrated timer: it took {activeTime.Elapsed}.");
         Assert.IsTrue(ui.ModeCombo().WaitForValue(AwakeUi.Passive, timeoutMS: 15_000), "The Settings mode selector did not reflect timer completion.");
         AwakeUi.WaitForPowerState(false, false);
         ui.WaitForProcess(true);
