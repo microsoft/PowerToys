@@ -10,9 +10,6 @@ if: github.run_attempt == '1' && needs.preflight.outputs.snapshot != ''
 permissions:
   contents: read
   actions: read
-  checks: read
-  statuses: read
-  issues: read
   pull-requests: read
   copilot-requests: write
 checkout:
@@ -61,7 +58,9 @@ jobs:
       pull-requests: read
     outputs:
       snapshot: ${{ steps.gate.outputs.snapshot }}
+      pr: ${{ steps.gate.outputs.pr }}
       merge: ${{ steps.gate.outputs.merge }}
+      context_hash: ${{ steps.gate.outputs.context_hash }}
       prior_run: ${{ steps.gate.outputs.prior_run }}
       prior_attempt: ${{ steps.gate.outputs.prior_attempt }}
       prior_artifact: ${{ steps.gate.outputs.prior_artifact }}
@@ -104,7 +103,9 @@ steps:
   - name: Stage PR description, full diff, and any verified incremental context
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      ADMITTED_SNAPSHOT: ${{ needs.preflight.outputs.snapshot }}
+      ADMITTED_PR: ${{ needs.preflight.outputs.pr }}
+      ADMITTED_MERGE: ${{ needs.preflight.outputs.merge }}
+      ADMITTED_CONTEXT: ${{ needs.preflight.outputs.context_hash }}
       PRIOR_RUN: ${{ needs.preflight.outputs.prior_run }}
       PRIOR_ATTEMPT: ${{ needs.preflight.outputs.prior_attempt }}
       PRIOR_REASON: ${{ needs.preflight.outputs.prior_reason }}

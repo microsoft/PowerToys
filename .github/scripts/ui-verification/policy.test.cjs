@@ -3,9 +3,10 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { reviewGate, cleanSummary, changedPaths, parseClaims, digest } = require('./policy.cjs');
-const { API, evaluate } = require('./gate.cjs');
-const { runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight } = require('./controller.cjs');
+const { API, evaluate, reviewGate, cleanSummary, changedPaths, parseClaims, digest } = require('./gate.cjs');
+const {
+  runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight, loadSelectionSource,
+} = require('./controller.cjs');
 const bot = { id: 99, login: 'copilot-pull-request-reviewer[bot]', type: 'Bot' };
 const head = 'a'.repeat(40);
 const clean = { id: 10, user: bot, commit_id: head, state: 'COMMENTED',
@@ -225,6 +226,25 @@ const pull = { number: 1, state: 'open', draft: false, head: { sha: head, repo: 
 const old = 'src/common/UI/Old.xaml';
 const next = 'src/modules/NewPlus/ViewModels/NewName.cs';
 const file = { filename: next, previous_filename: old, status: 'renamed' };
+test('selection reads only the admitted PR inputs and rejects edits after admission', async () => {
+  let current = pull;
+  const route = 'repos/a/b/pulls/1';
+  const api = {
+    repository: 'a/b',
+    request: async url => {
+      assert.equal(url, route);
+      return { data: current };
+    },
+    pages: async url => {
+      assert.equal(url, `${route}/files`);
+      return [file];
+    },
+  };
+  const pinned = { pr: '1', merge, contextHash: digest([head, base, merge, pull.title, pull.body, [old, next]]) };
+  assert.deepEqual((await loadSelectionSource(api, pinned)).paths, [old, next]);
+  current = { ...pull, body: 'Edited description' };
+  await assert.rejects(loadSelectionSource(api, pinned), /inputs changed/);
+});
 const buildUrl = 'https://dev.azure.com/shine-oss/62769a65-d989-45e3-803c-9ad21fcf2ea2/_build/results?buildId=396739';
 const check = { id: 12, name: 'PowerToys CI', head_sha: head, status: 'completed', conclusion: 'success', details_url: buildUrl,
   app: { id: 9426, slug: 'azure-pipelines' } };

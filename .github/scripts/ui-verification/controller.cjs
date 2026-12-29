@@ -4,8 +4,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { API, evaluate, CI_CONTEXT, isAzureApp, isSha, buildIdFromUrl } = require('./gate.cjs');
-const { isDecimal, parseClaims, dispatchDigest } = require('./policy.cjs');
+const {
+  API, evaluate, CI_CONTEXT, isAzureApp, isSha, buildIdFromUrl, isDecimal, parseClaims, dispatchDigest,
+  changedPaths, digest,
+} = require('./gate.cjs');
 
 const VERIFIER = 'ui-verification.lock.yml';
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
@@ -97,6 +99,20 @@ function reviewContext({ result, prior, receipt, diffSince }) {
   };
 }
 
+const contextDigest = (pull, paths) => digest([
+  pull.head.sha, pull.base.sha, pull.merge_commit_sha, pull.title, pull.body, paths,
+]);
+
+async function loadSelectionSource(api, { pr, merge, contextHash }) {
+  if (!isDecimal(pr) || !isSha(merge)) throw new Error('Invalid admitted source');
+  const route = `repos/${api.repository}/pulls/${pr}`;
+  const [{ data: pull }, files] = await Promise.all([api.request(route), api.pages(`${route}/files`)]);
+  const paths = changedPaths(files);
+  if (pull.number !== Number(pr) || pull.merge_commit_sha !== merge || files.length !== pull.changed_files ||
+      contextDigest(pull, paths) !== contextHash) throw new Error('PR inputs changed after admission');
+  return { pr: Number(pr), merge, base: pull.base.sha, pull, paths };
+}
+
 function stage(result, env) {
   const root = path.resolve('ui-context');
   fs.mkdirSync(root);
@@ -156,26 +172,28 @@ async function assertPreflight(api, env, snapshot) {
 
 async function main(env) {
   const api = new API({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN });
+  const mode = process.argv[2];
+  if (mode === '--stage') {
+    return stage(await loadSelectionSource(api, {
+      pr: env.ADMITTED_PR, merge: env.ADMITTED_MERGE, contextHash: env.ADMITTED_CONTEXT,
+    }), env);
+  }
   const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   const result = await runController(api, event, env.GITHUB_EVENT_NAME, { githubRef: env.GITHUB_REF });
   const output = values => fs.appendFileSync(env.GITHUB_OUTPUT,
     Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
-  const mode = process.argv[2];
   if (!mode) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### UI verification admission\n\n- ${result.reason}\n`);
     if (!result.eligible) return;
     const prior = await priorSuccess(api, result);
-    output({ snapshot: result.snapshot, merge: result.merge, prior_run: prior.run || '', prior_attempt: prior.attempt || '',
+    output({ snapshot: result.snapshot, pr: result.pr, merge: result.merge,
+      context_hash: contextDigest(result.pull, result.paths), prior_run: prior.run || '', prior_attempt: prior.attempt || '',
       prior_artifact: prior.artifact || '',
       prior_reason: prior.reason });
     return;
   }
   if (!result.eligible) {
     throw new Error(`PR/CI snapshot changed since preflight: ${result.reason}`);
-  }
-  if (mode === '--stage') {
-    if (result.snapshot !== env.ADMITTED_SNAPSHOT) throw new Error('PR/CI snapshot changed since preflight');
-    return stage(result, env);
   }
   if (mode !== '--dispatch') throw new Error('Unknown controller mode');
   await assertPreflight(api, env, result.snapshot);
@@ -192,4 +210,7 @@ if (require.main === module) main(process.env).catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { greenSignal, runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight };
+module.exports = {
+  greenSignal, runController, priorSuccess, validateReceipt, reviewContext, dispatchInputs, assertPreflight,
+  loadSelectionSource,
+};

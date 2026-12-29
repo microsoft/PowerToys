@@ -7,17 +7,14 @@ const { execFileSync } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const path = require('node:path');
-const { API, verifyCiSnapshot, AZURE_PROJECT } = require('./gate.cjs');
-const { dispatchDigest, parseClaims } = require('./policy.cjs');
+const { API, verifyCiSnapshot, AZURE_PROJECT, dispatchDigest, parseClaims, isSha, isDecimal } = require('./gate.cjs');
 
 const TRIGGER_FILE = 'ui-verification-trigger.lock.yml';
 const TRIGGER_PATH = `.github/workflows/${TRIGGER_FILE}`;
-const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
-const decimal = value => typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 
 async function admitDispatch(api, repo, inputs, verify = verifyCiSnapshot) {
   const { pr, head, base, merge, build_id, trigger_run, trigger_attempt, claims } = inputs ?? {};
-  if (![pr, build_id, trigger_run, trigger_attempt].every(decimal) || ![head, base, merge].every(sha)) {
+  if (![pr, build_id, trigger_run, trigger_attempt].every(isDecimal) || ![head, base, merge].every(isSha)) {
     throw new Error('Invalid verification dispatch inputs');
   }
   const scope = { pr: Number(pr), head, base, merge, buildId: Number(build_id), claims: parseClaims(claims) };
@@ -191,7 +188,7 @@ async function main() {
   const scope = JSON.parse(Buffer.from(UI_SCOPE, 'base64url'));
   const { pr, head, base, merge, buildId, claims } = scope;
   if (![pr, buildId].every(n => Number.isSafeInteger(n) && n > 0) ||
-      ![head, base, merge].every(sha)) throw new Error('Invalid admitted scope');
+      ![head, base, merge].every(isSha)) throw new Error('Invalid admitted scope');
   parseClaims(JSON.stringify(claims));
   if (process.argv.includes('--result')) {
     const result = await normalizeResult(UI_EVIDENCE, claims);
