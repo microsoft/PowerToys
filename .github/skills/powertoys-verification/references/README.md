@@ -38,6 +38,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Crop And Lock | [crop-and-lock.md](modules/crop-and-lock.md) | Mode events, selector lifetime and physical drag |
 | Environment Variables | [environment-variables.md](modules/environment-variables.md) | Standard-user UI checks, private reads and guarded rollback |
 | FancyZones | [fancyzones.md](modules/fancyzones.md) | Editor, overlays, placement, persistence and recovery |
+| File Explorer Add-ons | [file-explorer-addons.md](modules/file-explorer-addons.md) | Preview Pane handlers, thumbnail providers, Settings options and HKCU shellex restoration |
 | File Locksmith | [file-locksmith.md](modules/file-locksmith.md) | Shell entry, locking processes and elevation |
 | Hosts File Editor | [hosts-file-editor.md](modules/hosts-file-editor.md) | Owned entries and conflict-aware file restoration |
 | Image Resizer | [image-resizer.md](modules/image-resizer.md) | Explorer selection, options and output files |

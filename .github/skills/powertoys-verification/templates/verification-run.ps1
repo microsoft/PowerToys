@@ -43,6 +43,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'awake'{'awake'}
     'alwaysontop'{'always-on-top'} 'aot'{'always-on-top'}
     'advancedpaste'{'advanced-paste'} 'cropandlock'{'crop-and-lock'}
+    'fileexploreradd-ons'{'file-explorer-addons'} 'fileexploreraddons'{'file-explorer-addons'} 'file-explorer-addons'{'file-explorer-addons'} 'powerpreview'{'file-explorer-addons'} 'fileexplorer'{'file-explorer-addons'}
     'filelocksmith'{'file-locksmith'} 'imageresizer'{'image-resizer'}
     'new+'{'new-plus'} 'newplus'{'new-plus'} 'peek'{'peek'} 'powerrename'{'power-rename'}
     'settings'{'settings'} 'powertoyssettings'{'settings'} 'zoomit'{'zoomit'}
@@ -58,7 +59,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
     'mouse-utils'{'mouse-utils'} 'mouseutils'{'mouse-utils'} 'mouseutilities'{'mouse-utils'}
 }
-$profileKey=if($inventoryKey -in 'color-picker','command-palette','light-switch','mouse-utils','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
+$profileKey=if($inventoryKey -in 'color-picker','command-palette','file-explorer-addons','light-switch','mouse-utils','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
 if($Scenario -eq 'A' -and $profileKey -and (-not $ResourcePlan -or $Cleanup)){
     throw 'Aligned module runs require ResourcePlan and CleanupPlan; legacy Cleanup cannot substitute for resource wiring.'
 }
