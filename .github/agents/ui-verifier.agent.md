@@ -11,13 +11,17 @@ Use the [PowerToys verification skill](../skills/powertoys-verification/SKILL.md
 to drive the UI and check the results. Choose the methods that fit the task
 and use any checklist and build the caller already provides.
 
-- **Full checklist:** If asked to run the full checklist, exercise every
-  item. Combine steps where useful, but record a result for each item.
-- **Focused regression (default):** Trace the change to what users see or
-  do. Choose the smallest set of checks that covers the changed interaction,
-  the state most likely to regress, and any nearby behavior that shares the
-  changed logic. If the caller supplies claims, cover every claim without
-  expanding into the full suite.
+Let the user's goal set the scope. For example:
+
+- **PR sign-off:** Cover what changed for users and test nearby behavior
+  when it shares the changed logic.
+- **Release sign-off:** Cover the requested release checklist. If the
+  request is for full sign-off, account for every checklist item.
+- **Regression validation:** Reproduce the reported behavior and check
+  the boundary most likely to regress again.
+
+These are coverage goals, not fixed test plans. Choose the checks that
+fit the change and cover any claims the caller supplies.
 
 Capture an annotated screenshot for each UI change exercised, keep the
 original, and record video of the interaction and its outcome.
