@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -11,12 +10,12 @@ using System.Globalization;
 using System.IO;
 using System.Reactive.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using Awake.Core.Models;
 using Awake.Core.Native;
-using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Properties;
 using ManagedCommon;
@@ -58,66 +57,22 @@ namespace Awake.Core
         private static readonly CompositeFormat AwakeMinutes = CompositeFormat.Parse(Resources.AWAKE_MINUTES);
         private static readonly CompositeFormat AwakeHour = CompositeFormat.Parse(Resources.AWAKE_HOUR);
         private static readonly CompositeFormat AwakeHours = CompositeFormat.Parse(Resources.AWAKE_HOURS);
-        private static readonly BlockingCollection<ExecutionState> _stateQueue;
 
-        // Serializes shared awake-state mutations and _stateQueue writes so that OnSessionSwitch
-        // (raised on the SystemEvents thread) and the timer callbacks cannot interleave with the
-        // Set* / CancelExistingThread compute-and-enqueue sequences. Reentrant (Monitor), so a
-        // caller that already holds it may call into another guarded method.
+        // Serializes shared awake-state mutations so that OnSessionSwitch (raised on the SystemEvents
+        // thread) and the timer callbacks cannot interleave with the Set* methods. Reentrant (Monitor),
+        // so a caller that already holds it may call into another guarded method.
         private static readonly Lock StateLock = new();
 
-        private static CancellationTokenSource _monitorTokenSource;
         private static IDisposable? _timerSubscription;
 
         static Manager()
         {
-            _monitorTokenSource = new CancellationTokenSource();
-            _stateQueue = [];
             ModuleSettings = SettingsUtils.Default;
             lock (StateLock)
             {
                 SystemEvents.SessionSwitch += OnSessionSwitch;
                 IsScreenLocked = SessionStateController.InitializeLockState(SessionStateDetector.IsWorkstationLocked);
             }
-        }
-
-        internal static void StartMonitor()
-        {
-            Thread monitorThread = new(() =>
-            {
-                Thread.CurrentThread.IsBackground = false;
-                try
-                {
-                    while (!_monitorTokenSource.Token.IsCancellationRequested)
-                    {
-                        ExecutionState state = _stateQueue.Take(_monitorTokenSource.Token);
-
-                        Logger.LogInfo($"Setting state to {state}");
-
-                        if (!SetAwakeState(state))
-                        {
-                            Logger.LogError($"Failed to set execution state to {state}. Reverting to passive mode.");
-                            lock (StateLock)
-                            {
-                                CurrentOperatingMode = AwakeMode.PASSIVE;
-                            }
-
-                            SetModeShellIcon();
-                        }
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    Logger.LogInfo("Monitor thread received cancellation signal. Exiting gracefully.");
-                }
-            });
-            monitorThread.Start();
-        }
-
-        internal static void StopMonitor()
-        {
-            _monitorTokenSource.Cancel();
-            _monitorTokenSource.Dispose();
         }
 
         internal static void AllocateConsole()
@@ -131,32 +86,6 @@ namespace Awake.Core
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), Console.OutputEncoding) { AutoFlush = true });
         }
 
-        /// <summary>
-        /// Sets the computer awake state using the native Win32 SetThreadExecutionState API. This
-        /// function is just a nice-to-have wrapper that helps avoid tracking the success or failure of
-        /// the call.
-        /// </summary>
-        /// <param name="state">Single or multiple EXECUTION_STATE entries.</param>
-        /// <returns>true if successful, false if failed</returns>
-        private static bool SetAwakeState(ExecutionState state)
-        {
-            try
-            {
-                ExecutionState stateResult = Bridge.SetThreadExecutionState(state);
-                return stateResult != 0;
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to set awake state to {state}: {ex.Message}");
-                return false;
-            }
-        }
-
-        private static ExecutionState ComputeAwakeState(bool keepDisplayOn)
-        {
-            return AwakeStateCalculator.ComputeAwakeState(keepDisplayOn, IsScreenLocked, AllowDisplayOffWhileLocked);
-        }
-
         internal static void SetAllowDisplayOffWhileLocked(bool value)
         {
             lock (StateLock)
@@ -166,41 +95,43 @@ namespace Awake.Core
         }
 
         /// <summary>
-        /// Re-applies the current awake state after a power event.
-        /// Called when WM_POWERBROADCAST indicates system wake or power source change.
+        /// Asks Windows for what the current mode needs. Windows drops the request when somebody puts the
+        /// computer to sleep, and may do so on battery power.
         /// </summary>
         internal static void ReapplyAwakeState()
         {
             lock (StateLock)
             {
-                if (CurrentOperatingMode == AwakeMode.PASSIVE)
+                if (CurrentOperatingMode != AwakeMode.PASSIVE && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(IsDisplayOn, AllowDisplayOffWhileLocked, IsScreenLocked)))
                 {
-                    // No need to reapply in passive mode
-                    return;
+                    Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
+                    CurrentOperatingMode = AwakeMode.PASSIVE;
+                    SetModeShellIcon();
                 }
 
-                Logger.LogInfo($"Power event received. Reapplying awake state for mode: {CurrentOperatingMode}");
-                _stateQueue.Add(ComputeAwakeState(IsDisplayOn));
+                if (CurrentOperatingMode == AwakeMode.PASSIVE)
+                {
+                    PowerRequest.Clear();
+                }
             }
         }
 
-        internal static void CancelExistingThread()
+        internal static bool IsDisplayRequired(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked) =>
+            keepDisplayOn && !(isScreenLocked && allowDisplayOffWhileLocked);
+
+        private static string GetReason() => CurrentOperatingMode switch
         {
-            Logger.LogInfo("Canceling existing timer and resetting state...");
+            AwakeMode.TIMED => Resources.AWAKE_KEEP_ON_INTERVAL,
+            AwakeMode.EXPIRABLE => Resources.AWAKE_KEEP_UNTIL_EXPIRATION,
+            _ => Resources.AWAKE_KEEP_INDEFINITELY + (ProcessId == 0 ? null : $" (PID: {ProcessId})"),
+        };
 
-            // Reset the thread state. Kept under _stateLock so the ES_CONTINUOUS reset cannot
-            // interleave between a concurrent OnSessionSwitch / Set* compute-and-enqueue.
-            lock (StateLock)
-            {
-                _stateQueue.Add(ExecutionState.ES_CONTINUOUS);
-            }
-
-            // Dispose the timer subscription to stop any running timer. Deliberately kept outside
-            // _stateLock to avoid holding the lock across Dispose (called from timer callbacks).
+        internal static void CancelTimer()
+        {
+            // Deliberately kept outside StateLock to avoid holding the lock across Dispose (called
+            // from timer callbacks).
             _timerSubscription?.Dispose();
             _timerSubscription = null;
-
-            Logger.LogInfo("Timer subscription disposed.");
         }
 
         internal static void SetModeShellIcon(bool forceAdd = false)
@@ -245,7 +176,7 @@ namespace Awake.Core
         {
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
 
-            CancelExistingThread();
+            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -277,11 +208,10 @@ namespace Awake.Core
 
             lock (StateLock)
             {
-                _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
-
                 IsDisplayOn = keepDisplayOn;
                 CurrentOperatingMode = AwakeMode.INDEFINITE;
                 ProcessId = processId;
+                ReapplyAwakeState();
             }
 
             SetModeShellIcon();
@@ -292,7 +222,7 @@ namespace Awake.Core
             Logger.LogInfo($"Expirable keep-awake invoked by {callerName}. Expected expiration date/time: {expireAt} with display on setting set to {keepDisplayOn}.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeExpirableKeepAwakeEvent());
 
-            CancelExistingThread();
+            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -334,11 +264,10 @@ namespace Awake.Core
 
             lock (StateLock)
             {
-                _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
-
                 IsDisplayOn = keepDisplayOn;
                 CurrentOperatingMode = AwakeMode.EXPIRABLE;
                 ExpireAt = expireAt;
+                ReapplyAwakeState();
             }
 
             SetModeShellIcon();
@@ -354,7 +283,7 @@ namespace Awake.Core
             Logger.LogInfo($"Timed keep-awake invoked by {callerName}. Expected runtime: {seconds} seconds with display on setting set to {keepDisplayOn}.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeTimedKeepAwakeEvent());
 
-            CancelExistingThread();
+            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -395,10 +324,9 @@ namespace Awake.Core
 
             lock (StateLock)
             {
-                _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
-
                 IsDisplayOn = keepDisplayOn;
                 CurrentOperatingMode = AwakeMode.TIMED;
+                ReapplyAwakeState();
             }
 
             SetModeShellIcon();
@@ -429,7 +357,7 @@ namespace Awake.Core
         private static void HandleTimerCompletion(string timerType)
         {
             Logger.LogInfo($"Completed {timerType} keep-awake.");
-            CancelExistingThread();
+            CancelTimer();
 
             if (IsUsingPowerToysConfig)
             {
@@ -451,13 +379,6 @@ namespace Awake.Core
         internal static void CompleteExit(int exitCode)
         {
             SetPassiveKeepAwake(updateSettings: false);
-
-            // Stop the monitor thread gracefully
-            StopMonitor();
-
-            // Dispose the timer subscription
-            _timerSubscription?.Dispose();
-            _timerSubscription = null;
 
             // Dispose tray icons
             TrayHelper.DisposeIcons();
@@ -529,7 +450,7 @@ namespace Awake.Core
             Logger.LogInfo($"Operating in passive mode (computer's standard power plan). Invoked by {callerName}. No custom keep awake settings enabled.");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeNoKeepAwakeEvent());
 
-            CancelExistingThread();
+            CancelTimer();
 
             if (IsUsingPowerToysConfig && updateSettings)
             {
@@ -559,7 +480,7 @@ namespace Awake.Core
             lock (StateLock)
             {
                 CurrentOperatingMode = AwakeMode.PASSIVE;
-                _stateQueue.Add(ExecutionState.ES_CONTINUOUS);
+                ReapplyAwakeState();
             }
 
             SetModeShellIcon();
@@ -587,8 +508,8 @@ namespace Awake.Core
                             // Update internal state
                             IsDisplayOn = currentSettings.Properties.KeepDisplayOn;
 
-                            // Update execution state without canceling timer
-                            _stateQueue.Add(ComputeAwakeState(IsDisplayOn));
+                            // Update the request without canceling the timer
+                            ReapplyAwakeState();
                         }
 
                         // Save settings - ProcessSettings will skip reinitialization

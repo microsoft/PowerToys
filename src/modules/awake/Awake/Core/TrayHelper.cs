@@ -150,6 +150,9 @@ namespace Awake.Core
                         // the tray icon in the future.
                         WindowHandle = hWnd;
 
+                        // Computers with Modern Standby tell only those who ask that they are awake again.
+                        Bridge.RegisterSuspendResumeNotification(hWnd, Native.Constants.DEVICE_NOTIFY_WINDOW_HANDLE);
+
                         Bridge.ShowWindow(hWnd, 0); // SW_HIDE
                         Bridge.UpdateWindow(hWnd);
                         Logger.LogInfo($"Created HWND for the window: {hWnd}");
@@ -173,7 +176,7 @@ namespace Awake.Core
                 _syncContext!.BeginMessageLoop();
             });
 
-            _mainThread.IsBackground = true;
+            // A foreground thread: Awake runs for as long as its message loop does.
             _mainThread.Start();
 
             return trayInitialized.Task;
