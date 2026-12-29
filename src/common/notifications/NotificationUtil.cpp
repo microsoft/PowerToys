@@ -32,7 +32,7 @@ namespace notifications
 
     void NotificationUtil::WarnIfElevationIsRequired(std::wstring title, std::wstring message, std::wstring button1, std::wstring button2)
     {
-        if (m_warningsElevatedApps && !m_warningShown && !is_toast_disabled(ElevatedDontShowAgainRegistryPath, ElevatedDisableIntervalInDays))
+        if (m_warningsElevatedApps && !m_warningShown && !is_toast_permanently_disabled(ElevatedDontShowAgainRegistryPath))
         {
             std::vector<action_t> actions = {
                 link_button{ button1, NonLocalizable::RunAsAdminInfoPage },

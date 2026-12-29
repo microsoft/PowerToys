@@ -11,6 +11,7 @@
 
 #include <common/SettingsAPI/settings_helpers.h>
 #include "powertoy_module.h"
+#include <common/notifications/dont_show_again.h>
 #include <common/themes/windows_colors.h>
 
 #include "trace.h"
@@ -466,7 +467,13 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
     Logger::info(L"apply_general_settings: {}", std::wstring{ general_configs.ToString() });
     run_as_elevated = general_configs.GetNamedBoolean(L"run_elevated", false);
 
-    enable_warnings_elevated_apps = general_configs.GetNamedBoolean(L"enable_warnings_elevated_apps", true);
+    const bool new_enable_warnings_elevated_apps = general_configs.GetNamedBoolean(L"enable_warnings_elevated_apps", true);
+    if (!enable_warnings_elevated_apps && new_enable_warnings_elevated_apps)
+    {
+        // The "Don't show again" button on the warning doesn't change this setting, so turning it back on has to undo the dismissal.
+        notifications::enable_toast(notifications::ElevatedDontShowAgainRegistryPath);
+    }
+    enable_warnings_elevated_apps = new_enable_warnings_elevated_apps;
 
     bool new_enable_quick_access = general_configs.GetNamedBoolean(L"enable_quick_access", true);
     Logger::info(L"apply_general_settings: enable_quick_access={}, new_enable_quick_access={}", enable_quick_access, new_enable_quick_access);
