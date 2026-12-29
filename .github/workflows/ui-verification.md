@@ -213,7 +213,7 @@ jobs:
           retention-days: 30
   inline-video:
     needs: [safe_outputs, detection]
-    if: needs.safe_outputs.result == 'success'
+    if: "!cancelled() && needs.safe_outputs.result == 'success'"
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
