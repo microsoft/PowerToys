@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"9fa4aa8d118ee0daea48b3b385cb34642ac0c38405b0c80d0f7b394deae0070f","body_hash":"4ea262dbfb6307e8450c91cdfd6ec772f86df8cc9d9d9e7ce1376c7a4b975924","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"small","engine_versions":{"copilot":"1.0.115"},"agent_image_runner":"ubuntu-latest"}
-# gh-aw-manifest: {"version":1,"secrets":["GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"11bd71901bbe5b1630ceea73d27597364c9af683","version":"11bd71901bbe5b1630ceea73d27597364c9af683"},{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-node","sha":"949feb2413d6458794dcd2491c4babbbce0c15c1","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"ea165f8d65b6e75b540449e92b4886f43607fa02"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["noop","report_incomplete","report_missing_data","report_missing_tool","submit_pull_request_review"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"04b570a05bcbedc4925c":{"name":"Prepare Preview Release","tools":["read","edit","search","execute","github/*","agent"]},"3f3f43a113fae6697e97":{"name":"FixIssue","tools":["read","edit","search","execute","agent","usages","problems","changes","testFailure","github/*","github.vscode-pull-request-github/*"]},"df95ed3c32b8e3c90e86":{"name":"PlanIssue","tools":["execute","read","edit","search","web","github/*","agent","todo"]}}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"0a0fcde8bd58c55a29ac35d1d386974919843ba7db773cb6cf4768535cde3da7","body_hash":"a587717e9c43a149568dd00b48a0a6889403e2b663e0cf1bdcd1222c25964f05","compiler_version":"v1.4.8","strict":true,"agent_id":"copilot","agent_model":"small","engine_versions":{"copilot":"1.0.115"},"agent_image_runner":"ubuntu-latest"}
+# gh-aw-manifest: {"version":1,"secrets":["GH_AW_DEFAULT_OTLP_ENDPOINT","GH_AW_DEFAULT_OTLP_HEADERS","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"11bd71901bbe5b1630ceea73d27597364c9af683","version":"11bd71901bbe5b1630ceea73d27597364c9af683"},{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-node","sha":"949feb2413d6458794dcd2491c4babbbce0c15c1","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"actions/upload-artifact","sha":"ea165f8d65b6e75b540449e92b4886f43607fa02","version":"ea165f8d65b6e75b540449e92b4886f43607fa02"},{"repo":"github/gh-aw-actions/setup","sha":"77d9990c6365a3aec005be071518ac236abafce5","version":"v1.4.8"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23","digest":"sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.29.23@sha256:eadd6294db82f613ec5be5a5c281c7ca9860aed389b4ce9cd61a7e635d156709"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23","digest":"sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.29.23@sha256:d108c634a496c11cc62f579b0e05ef47295e91ae97cfeec9ae6b9798dfdc0347"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23","digest":"sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.29.23@sha256:b19f240211cbdeee913165252b91078a5dd1118c25292365ef5dea343adcc6f2"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.5.17","digest":"sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.5.17@sha256:729e3f7660f5111f89141e4f1797b3a96020cbcd581978482fb072e78e69a343"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["noop","report_incomplete","report_missing_data","report_missing_tool","submit_pull_request_review"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{"04b570a05bcbedc4925c":{"name":"Prepare Preview Release","tools":["read","edit","search","execute","github/*","agent"]},"3f3f43a113fae6697e97":{"name":"FixIssue","tools":["read","edit","search","execute","agent","usages","problems","changes","testFailure","github/*","github.vscode-pull-request-github/*"]},"43ddd6df15a59b0c3b9e":{"model":"Claude Sonnet 4.5","name":"UI Change Selector","tools":["read","search","execute"]},"89b808d599a16aa75e6e":{"model":"Claude Sonnet 4.5","name":"UI Verification Reporter","tools":["read","search"]},"c212b97e70d5305f3179":{"model":"Claude Sonnet 4.5","name":"PowerToys UI Verifier","tools":["read","search","execute","edit"]},"df95ed3c32b8e3c90e86":{"name":"PlanIssue","tools":["execute","read","edit","search","web","github/*","agent","todo"]}}}
 # This file was automatically generated by gh-aw (v1.4.8). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -24,6 +24,10 @@
 # For more information: https://github.github.com/gh-aw/introduction/overview/
 #
 # Exercise admitted claims against the exact Windows CI installer and publish a comment-only review.
+#
+# Resolved workflow manifest:
+#   Imports:
+#     - .github/agents/ui-verification-reporter.agent.md
 #
 # Secrets used:
 #   - GH_AW_DEFAULT_OTLP_ENDPOINT
@@ -172,6 +176,7 @@ jobs:
       - name: Generate agentic run info
         id: generate_aw_info
         env:
+          GH_AW_INFO_MARKDOWN_METADATA: '{"version":2,"records":[{"sha256":"89b808d599a16aa75e6ec11d9541e880b536ccfafb9f8b573b7fd1141e03cdac","kind":"artifact","value":{"model":"Claude Sonnet 4.5","name":"UI Verification Reporter","tools":["read","search"]}}]}'
           GH_AW_INFO_ENGINE_ID: "copilot"
           GH_AW_INFO_ENGINE_NAME: "GitHub Copilot CLI"
           GH_AW_INFO_MODEL: "small"
@@ -194,6 +199,7 @@ jobs:
           GH_AW_INFO_MODEL_CONFIG: '{"routing":{"enabled":false},"models":{"allowed":[],"blocked":[]},"max_ai_credits_source":"frontmatter"}'
           GH_AW_INFO_MAX_AI_CREDITS: "10"
           GH_AW_COMPILED_STRICT: "true"
+          GH_AW_INFO_SUB_AGENT_MODELS: "[{\"model\":\"Claude Sonnet 4.5\",\"name\":\"ui-verification-reporter.agent.md\",\"patterns\":null}]"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -258,17 +264,24 @@ jobs:
         env:
           GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           GH_AW_GITHUB_MCP_SERVER_TOKEN: ${{ secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN }}
-      - name: Checkout base repository snapshot
+      - name: Checkout .github and .agents folders
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github
+            .agents
+            .claude
+            .codex
+            .gemini
+            .pi
+            .github
+            .github/agents
+            .github/prompts
+            .github/instructions
+            .github/skills
+          sparse-checkout-cone-mode: true
           fetch-depth: 1
-      - name: Save agent config folders for base branch restoration
-        env:
-          GH_AW_AGENT_FOLDERS: ".agents .github"
-          GH_AW_AGENT_FILES: "AGENTS.md"
-        run: |
-          bash "${RUNNER_TEMP}/gh-aw/actions/save_base_github_folders.sh"
       - name: Check workflow lock file
         id: check-lock-file
         if: steps.daily-ai-credits-workflow-guardrail.outputs.daily_ai_credits_guardrail_status != 'quota_blocked'
@@ -320,7 +333,7 @@ jobs:
           GH_AW_OTLP_LOGS_ENABLED: ""
           GH_AW_OTLP_LOGS_MAX_BYTES: ""
           GH_AW_PROMPT: ${{ runner.temp }}/gh-aw/aw-prompts/prompt.txt
-          GH_AW_PROMPT_CONFIG: "{\"items\":[{\"content_env\":\"GH_AW_PROMPT_CONTENT_0000\"},{\"file\":\"xpia.md\"},{\"file\":\"temp_folder_prompt.md\"},{\"file\":\"markdown.md\"},{\"file\":\"safe_outputs_mcp_transport_prompt.md\"},{\"file\":\"safe_outputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0001\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0002\"},{\"file\":\"mcp_cli_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0003\"},{\"author_file\":\".github/workflows/ui-verification.md\"}],\"system_item_count\":10}"
+          GH_AW_PROMPT_CONFIG: "{\"items\":[{\"content_env\":\"GH_AW_PROMPT_CONTENT_0000\"},{\"file\":\"xpia.md\"},{\"file\":\"temp_folder_prompt.md\"},{\"file\":\"markdown.md\"},{\"file\":\"safe_outputs_mcp_transport_prompt.md\"},{\"file\":\"safe_outputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0001\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0002\"},{\"file\":\"mcp_cli_tools_with_safeoutputs_prompt.md\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0003\"},{\"content_env\":\"GH_AW_PROMPT_CONTENT_0004\"},{\"author_file\":\".github/workflows/ui-verification.md\"}],\"system_item_count\":10}"
           GH_AW_PROMPT_CONTENT_0000: |
             <system>
           GH_AW_PROMPT_CONTENT_0001: |
@@ -330,7 +343,9 @@ jobs:
             </safe-output-tools>
           GH_AW_PROMPT_CONTENT_0003: |
             </system>
-          GH_AW_PROMPT_ENV: "[\"GH_AW_ACTIONS_DIR\",\"GH_AW_PROMPT\",\"GH_AW_PROMPT_CONFIG\",\"GH_AW_PROMPT_CONTENT_0000\",\"GH_AW_PROMPT_CONTENT_0001\",\"GH_AW_PROMPT_CONTENT_0002\",\"GH_AW_PROMPT_CONTENT_0003\",\"GH_AW_SAFE_OUTPUTS\"]"
+          GH_AW_PROMPT_CONTENT_0004: |
+            {{#runtime-import .github/agents/ui-verification-reporter.agent.md}}
+          GH_AW_PROMPT_ENV: "[\"GH_AW_ACTIONS_DIR\",\"GH_AW_PROMPT\",\"GH_AW_PROMPT_CONFIG\",\"GH_AW_PROMPT_CONTENT_0000\",\"GH_AW_PROMPT_CONTENT_0001\",\"GH_AW_PROMPT_CONTENT_0002\",\"GH_AW_PROMPT_CONTENT_0003\",\"GH_AW_PROMPT_CONTENT_0004\",\"GH_AW_SAFE_OUTPUTS\"]"
           GH_AW_SAFE_OUTPUTS: ${{ runner.temp }}/gh-aw/safeoutputs/outputs.jsonl
           OTEL_EXPORTER_OTLP_ENDPOINT: ""
           OTEL_EXPORTER_OTLP_HEADERS: ""
@@ -521,8 +536,6 @@ jobs:
       ai_credits_rate_limit_error: ${{ steps.parse-mcp-gateway.outputs.ai_credits_rate_limit_error || 'false' }}
       aic: ${{ steps.parse-token-usage.outputs.aic }}
       ambient_context: ${{ steps.parse-token-usage.outputs.ambient_context }}
-      checkout_pr_invalidated: ${{ steps.checkout-pr.outputs.checkout_pr_invalidated || 'false' }}
-      checkout_pr_success: ${{ steps.checkout-pr.outputs.checkout_pr_success || 'true' }}
       has_patch: ${{ steps.collect_output.outputs.has_patch }}
       http_400_response_error: ${{ steps.detect-agent-errors.outputs.http_400_response_error || 'false' }}
       inference_access_error: ${{ steps.detect-agent-errors.outputs.inference_access_error || 'false' }}
@@ -578,6 +591,48 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Validate single checkout repository (0)
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_AW_CHECKOUT_REPOSITORY: "${{ github.repository }}"
+        with:
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { validateSingleRepository } = require(path.join(actionsDir, 'checkout_dynamic.cjs'));
+            validateSingleRepository(process.env.GH_AW_CHECKOUT_REPOSITORY);
+      - name: Checkout ${{ github.repository }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ github.repository }}
+          ref: "${{ github.workflow_sha }}"
+      - name: Build checkout manifest for safe-outputs handlers
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_AW_CHECKOUT_MANIFEST_COUNT: "1"
+          GH_AW_CHECKOUT_REPO_0: ${{ github.repository }}
+          GH_AW_CHECKOUT_PATH_0: ""
+        with:
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { main } = require(path.join(actionsDir, 'build_checkout_manifest.cjs'));
+            await main();
+      - name: Merge remote .github folder
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_AW_AGENT_FILE: ".github/agents/ui-verification-reporter.agent.md"
+          GH_AW_AGENT_IMPORT_SPEC: ".github/agents/ui-verification-reporter.agent.md"
+        with:
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
+            setupGlobals(core, github, context, exec, io, getOctokit);
+            const { main } = require(path.join(actionsDir, 'merge_remote_agent_github_folder.cjs'));
+            await main();
       - name: Initialize agent execution evidence
         run: |
           mkdir -p "/tmp/gh-aw"
@@ -619,22 +674,6 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "${RUNNER_TEMP}/gh-aw/actions/configure_git_credentials.sh"
-      - name: Checkout PR branch
-        id: checkout-pr
-        if: |
-          github.event.pull_request || github.event.issue.pull_request || github.event_name == 'workflow_dispatch'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const path = require('path');
-            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
-            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
-            setupGlobals(core, github, context, exec, io, getOctokit);
-            const { main } = require(path.join(actionsDir, 'checkout_pr_branch.cjs'));
-            await main();
       - name: Install GitHub Copilot CLI
         run: bash "${RUNNER_TEMP}/gh-aw/actions/install_copilot_cli.sh" 1.0.115 --checksums-sha256 ed34c70ab8194027aae48a728f80952fc10889bf4d81f21313b359acc8a8d034 --prefer-toolcache --cooldown-days 0
         env:
@@ -643,12 +682,6 @@ jobs:
           GH_AW_COPILOT_MIN_VERSION: 1.0.35
       - name: Install AWF binary
         run: bash "${RUNNER_TEMP}/gh-aw/actions/install_awf_binary.sh" v0.29.23 --rootless
-      - name: Restore agent config folders from base branch
-        if: steps.checkout-pr.outputs.checked_out == 'true'
-        env:
-          GH_AW_AGENT_FOLDERS: ".agents .github"
-          GH_AW_AGENT_FILES: "AGENTS.md"
-        run: bash "${RUNNER_TEMP}/gh-aw/actions/restore_base_github_folders.sh"
       - name: Restore inline sub-agents from activation artifact
         env:
           GH_AW_SUB_AGENT_DIR: ".github/agents"
@@ -1116,7 +1149,8 @@ jobs:
             const { main } = require(path.join(actionsDir, 'redact_secrets.cjs'));
             await main();
         env:
-          GH_AW_SECRET_NAMES: 'GITHUB_TOKEN'
+          GH_AW_SECRET_NAMES: 'GH_AW_GITHUB_TOKEN,GITHUB_TOKEN'
+          SECRET_GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
           SECRET_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Validate recovery envelopes before upload
         id: validate_recovery_envelopes
@@ -1555,8 +1589,6 @@ jobs:
           GH_AW_WORKFLOW_ID: "ui-verification"
           GH_AW_ACTION_FAILURE_ISSUE_EXPIRES_HOURS: "0"
           GH_AW_ENGINE_ID: "copilot"
-          GH_AW_CHECKOUT_PR_SUCCESS: ${{ needs.agent.outputs.checkout_pr_success }}
-          GH_AW_CHECKOUT_PR_INVALIDATED: ${{ needs.agent.outputs.checkout_pr_invalidated }}
           GH_AW_AI_CREDITS_RATE_LIMIT_ERROR: ${{ needs.agent.outputs.ai_credits_rate_limit_error || 'false' }}
           GH_AW_UNKNOWN_MODEL_AI_CREDITS: ${{ needs.agent.outputs.unknown_model_ai_credits || 'false' }}
           GH_AW_AIC: ${{ needs.agent.outputs.aic }}
@@ -2327,13 +2359,17 @@ jobs:
           "Installed PowerToys product version: $($installed.VersionInfo.ProductVersion)" |
             Add-Content -LiteralPath (Join-Path $env:UI_EVIDENCE 'installer.log')
         shell: pwsh
-      - name: Run Scenario B verification on the installed CI bits
+      - name: Run the PowerToys UI Verifier on the installed CI bits
         run: |
           $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'ui-copilot-home'
           $env:COPILOT_DISABLE_LOGIN_SHELL_ENV = 'true'
-          $prompt = Get-Content -Raw -LiteralPath '.github\scripts\ui-verification\windows-worker.md'
+          $prompt = @"
+          Read the checklist and build identity from "$env:UI_CONTEXT\verification.json".
+          The exact supplied build is installed at "$env:ProgramFiles\PowerToys".
+          Write result.json, media and reproducible WinApp logs in "$env:UI_EVIDENCE".
+          "@
           & "$env:RUNNER_TEMP\ui-copilot\node_modules\.bin\copilot.cmd" --no-auto-update `
-            --disable-builtin-mcps --no-custom-instructions --allow-tool shell --allow-tool read `
+            --agent ui-verifier --disable-builtin-mcps --no-custom-instructions --allow-tool shell --allow-tool read `
             --allow-tool write --deny-tool url --deny-tool memory --secret-env-vars COPILOT_GITHUB_TOKEN `
             --autopilot --max-autopilot-continues 1 -p $prompt 2>&1 |
             Tee-Object -FilePath (Join-Path $env:UI_EVIDENCE 'agent.log')

@@ -180,7 +180,7 @@ async function main() {
   await fs.mkdir(UI_EVIDENCE, { recursive: true });
   await verifyCiSnapshot(api, scope);
   if (process.argv.includes('--recheck')) {
-    const { installer } = JSON.parse(await fs.readFile(path.join(UI_CONTEXT, 'pr.json'), 'utf8'));
+    const { build: installer } = JSON.parse(await fs.readFile(path.join(UI_CONTEXT, 'verification.json'), 'utf8'));
     const files = (await fs.readdir(UI_CONTEXT)).filter(name => /^PowerToys.*\.exe$/i.test(name));
     if (files.length !== 1 || files[0] !== installer.filename ||
         await sha256(path.join(UI_CONTEXT, files[0])) !== installer.sha256) {
@@ -190,7 +190,10 @@ async function main() {
   }
   const route = `${AZURE_PROJECT}/_apis/build/builds/${buildId}`;
   const installer = await downloadInstaller(route, UI_CONTEXT);
-  await fs.writeFile(path.join(UI_CONTEXT, 'pr.json'), JSON.stringify({ ...scope, installer }, null, 2));
+  await fs.writeFile(path.join(UI_CONTEXT, 'verification.json'), JSON.stringify({
+    build: { ...installer, sourceRevision: merge, buildId },
+    claims,
+  }, null, 2));
   const summary = `Downloaded ${installer.filename} from Azure CI ${buildId}: ${installer.size} bytes, SHA256 ${installer.sha256}`;
   await fs.writeFile(path.join(UI_EVIDENCE, 'installer.log'), `${summary}\n`);
   console.log(summary);
