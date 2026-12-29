@@ -111,7 +111,6 @@ namespace Awake
                     Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
 
                     MessageLoop.CreateWindow();
-                    TrayHelper.SetShellIcon(Core.Constants.FullAppName, TrayHelper.DefaultAwakeIcon);
                     int result = parseResult.Invoke();
 
                     if (result == 0)

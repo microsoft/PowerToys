@@ -14,9 +14,13 @@ namespace Awake.Core.Native
         internal const uint WM_CLOSE = 0x0010;
         internal const uint WM_QUIT = 0x0012;
         internal const uint WM_ENDSESSION = 0x0016;
+        internal const uint WM_SETTINGCHANGE = 0x001A;
         internal const uint WM_TIMECHANGE = 0x001E;
+        internal const uint WM_CONTEXTMENU = 0x007B;
+        internal const uint WM_DISPLAYCHANGE = 0x007E;
         internal const uint WM_SYSCOMMAND = 0x0112;
         internal const uint WM_TIMER = 0x0113;
+        internal const uint WM_MOUSEMOVE = 0x0200;
         internal const uint WM_ENTERIDLE = 0x0121;
         internal const int WM_LBUTTONDOWN = 0x0201;
         internal const int WM_RBUTTONDOWN = 0x0204;
@@ -30,7 +34,12 @@ namespace Awake.Core.Native
 
         // Message Parameters
         internal const uint SC_CLOSE = 0xF060;
+        internal const uint SPI_SETWORKAREA = 0x002F;
         internal const nint ENDSESSION_CLOSEAPP = 0x00000001;
+
+        // Virtual Keys
+        internal const int VK_RETURN = 0x0D;
+        internal const int VK_ESCAPE = 0x1B;
 
         // Session Changes
         internal const int WTS_SESSION_LOCK = 0x7;
@@ -76,9 +85,22 @@ namespace Awake.Core.Native
         internal const int NIF_ICON = 0x00000002;
         internal const int NIF_MESSAGE = 0x00000001;
         internal const int NIF_TIP = 0x00000004;
+        internal const int NIF_SHOWTIP = 0x00000080;
         internal const int NIM_ADD = 0x00000000;
         internal const int NIM_DELETE = 0x00000002;
         internal const int NIM_MODIFY = 0x00000001;
+        internal const int NIM_SETFOCUS = 0x00000003;
+        internal const int NIM_SETVERSION = 0x00000004;
+        internal const int NOTIFYICON_VERSION_4 = 4;
+        internal const uint NIN_KEYSELECT = WM_USER + 1;
+        internal const uint NIN_POPUPOPEN = WM_USER + 6;
+        internal const uint NIN_POPUPCLOSE = WM_USER + 7;
+
+        // Icons and Displays
+        internal const uint IMAGE_ICON = 1;
+        internal const uint LR_LOADFROMFILE = 0x00000010;
+        internal const uint MONITOR_DEFAULTTOPRIMARY = 1;
+        internal const int SM_CXSMICON = 49;
 
         // Track Popup Menu Flags
         internal const uint TPM_LEFT_ALIGN = 0x0000;
