@@ -138,7 +138,7 @@ public partial class PeekFilePreviewTests : UITestBase
     public async Task CleanupPeekTest()
     {
         await CaptureFailureArtifactsBeforeCleanupAsync(TimeSpan.FromSeconds(2));
-        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null && pinSessionWitnessDirectory is null && openWithWitnessDirectory is null);
+        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null && pinSessionWitnessDirectory is null && openWithWitnessDirectory is null && cliWitnessDirectory is null);
         if (singleFilePreviewDirectory is not null)
         {
             Directory.Delete(singleFilePreviewDirectory, recursive: true);
@@ -156,16 +156,23 @@ public partial class PeekFilePreviewTests : UITestBase
             Directory.Delete(openWithWitnessDirectory, recursive: true);
             openWithWitnessDirectory = null;
         }
+
+        if (cliWitnessDirectory is not null)
+        {
+            Directory.Delete(cliWitnessDirectory, recursive: true);
+            cliWitnessDirectory = null;
+        }
     }
 
     [TestMethod(DisplayName = "Peek.FilePreview.Folder")]
     [TestCategory("Preview files")]
-    public void PeekFolderFilePreview()
+    public async Task PeekFolderFilePreview()
     {
         var folderPath = Path.GetFullPath(@".\TestAssets");
         var peekWindow = OpenPeekWindow(folderPath);
 
         peekWindow.Find<TextBlock>(By.Name("File Type: File folder"), 5_000);
+        await RunCliSessionWitnessAsync();
     }
 
     [TestMethod(DisplayName = "Peek.WindowPinning.PinAndSwitchImages")]

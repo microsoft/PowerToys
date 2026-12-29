@@ -119,6 +119,65 @@ namespace Peek.FilePreviewer.UnitTests
         }
 
         [TestMethod]
+        [DataRow(".pdf")]
+        [DataRow(".html")]
+        [DataRow(".htm")]
+        [DoNotParallelize]
+        public async Task DirectDocument_PublishesOriginalEncodedFileUriAndStandardMode(string extension)
+        {
+            // Peek forwards these documents; parsing PDF or laying out HTML belongs to WebView.
+            byte[] content = Encoding.UTF8.GetBytes(extension == ".pdf"
+                ? "%PDF-1.7\n% opaque Peek URI-contract fixture\n"
+                : "<!doctype html><h1>Owned direct document</h1><p>中文 &amp; text</p>");
+            string sourcePath = Path.Combine(fixtureDirectory, "direct 中文 # % document" + extension);
+            File.WriteAllBytes(sourcePath, content);
+            string originalUserProfile = Environment.GetEnvironmentVariable("USERPROFILE");
+            DispatcherQueueController controller = DispatcherQueueController.CreateOnDedicatedThread();
+            WebBrowserPreviewer previewer = null;
+            try
+            {
+                Environment.SetEnvironmentVariable("USERPROFILE", fixtureDirectory);
+                string generatedDirectory = TempFolderPath.Path;
+                Directory.CreateDirectory(generatedDirectory);
+                await controller.DispatcherQueue.RunOnUiThread(() =>
+                {
+                    previewer = new WebBrowserPreviewer(new FileItem(sourcePath, Path.GetFileName(sourcePath)), new TestPreviewSettings())
+                    {
+                        Preview = new Uri("https://invalid.example/previous-document"),
+                        IsDevFilePreview = true,
+                        CustomContextMenu = true,
+                    };
+                }).WaitAsync(TimeSpan.FromSeconds(15));
+
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                await previewer.LoadPreviewAsync(cancellation.Token);
+                Assert.AreEqual(PreviewState.Loading, previewer.State, "Preparation must not claim DOMContentLoaded.");
+                Assert.IsTrue(previewer.IsPreviewLoaded);
+                Assert.IsNotNull(previewer.Preview);
+                Assert.IsTrue(previewer.Preview.IsFile);
+                Assert.AreEqual(sourcePath, previewer.Preview.LocalPath, "Direct documents must not become generated HTML or another document.");
+                StringAssert.Contains(previewer.Preview.AbsoluteUri, "%23");
+                StringAssert.Contains(previewer.Preview.AbsoluteUri, "%25");
+                Assert.IsFalse(previewer.IsDevFilePreview, "PDF/HTML must not inherit the source-code mode.");
+                Assert.IsFalse(previewer.CustomContextMenu, "PDF/HTML must retain standard browser handling.");
+                CollectionAssert.AreEqual(content, File.ReadAllBytes(sourcePath), "Peek must not rewrite direct document bytes.");
+                Assert.IsFalse(Directory.EnumerateFileSystemEntries(generatedDirectory).Any(), "Direct documents need no generated HTML or Monaco assets.");
+            }
+            finally
+            {
+                try
+                {
+                    previewer?.Dispose();
+                    await controller.ShutdownQueueAsync();
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("USERPROFILE", originalUserProfile);
+                }
+            }
+        }
+
+        [TestMethod]
         [DataRow(".cpp", true)]
         [DataRow(".md", false)]
         [DoNotParallelize]

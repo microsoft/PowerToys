@@ -95,6 +95,11 @@ public partial class PeekFilePreviewTests
             return;
         }
 
+        // Golden inputs: original TestAssets/{fixture} bytes and matching
+        // TestSingleFilePreview_{fixture}_{Platform}.png, composed on that OS/DPI/theme.
+        // For intentional UI changes, review actual source pixels before regenerating;
+        // preserve unscaled crops/blank-image controls, then live-rerun this journey and
+        // the full Peek suite. See the Peek profile's Fixture maintenance steps.
         var assembly = typeof(PeekFilePreviewTests).Assembly;
         var resource = assembly.GetManifestResourceNames().Single(name =>
             name.EndsWith($"PeekFilePreviewTests_TestSingleFilePreview_{fixture}_{EnvironmentConfig.Platform}.png", StringComparison.Ordinal));
@@ -141,6 +146,10 @@ public partial class PeekFilePreviewTests
         // The existing golden's content starts below its title bar, not at a
         // work-area-dependent center. Keep syntax colors, text and line numbers;
         // exclude only the OS frame/title/association and unused white canvas.
+        // Intentional cue/golden changes must use TestAssets/5.cpp and the matching
+        // platform's composed TestSingleFilePreview_5 golden, retaining text/gutter/syntax
+        // negative controls. Review real UI first; rerun TestSwitchFilesWithArrowKeys
+        // and the full live suite after regeneration (profile: Fixture maintenance).
         var expectedRegion = new Rectangle(1, 49, CueWidth, CueHeight);
         var path = Path.Combine(TestContext.TestResultsDirectory ?? Path.GetTempPath(), "Peek-code-content.png");
         var deadline = DateTime.UtcNow.AddSeconds(15);
