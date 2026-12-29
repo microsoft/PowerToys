@@ -114,6 +114,32 @@ public sealed class SettingsPersistenceTests
     }
 
     [TestMethod]
+    public void SharingViolationIsRetriedUntilTheSnapshotIsPersisted()
+    {
+        var directory = Directory.CreateTempSubdirectory("PowerToys.MwbSettingsRetry.");
+        try
+        {
+            var writer = new TransientFailureSettingsUtils(directory.FullName);
+            var scheduler = new QueuedSaveScheduler();
+            var settings = new MwbSettings(writer, CreateSettings(PreviousKey), new PassthroughPairingKeyCodec(), scheduler);
+            settings.SaveSettings();
+
+            // The first attempt fails like a concurrent reader holding settings.json. The queued
+            // save must retry through the throwing SettingsUtils API and eventually persist the
+            // snapshot instead of treating the swallowed failure as a successful write.
+            scheduler.RunNext();
+
+            Assert.AreEqual(2, writer.SaveOrThrowAttempts);
+            using var saved = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.FullName, SettingsUtils.DefaultFileName)));
+            Assert.AreEqual(PreviousKey, GetKey(saved));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void QueuedSavePreservesPropertiesWhenLiveValuesChange()
     {
         var writer = new RecordingSettingsUtils();
@@ -259,7 +285,7 @@ public sealed class SettingsPersistenceTests
         {
         }
 
-        public override void SaveSettings(string json, string powertoy = "", string fileName = DefaultFileName)
+        public override void SaveSettingsOrThrow(string json, string powertoy = "", string fileName = DefaultFileName)
         {
             BeforeWrite?.Invoke();
             Writes.Add(json);
@@ -290,6 +316,39 @@ public sealed class SettingsPersistenceTests
 
             // Only route I/O to the fixture; use the real loader, upgrade and file writer.
             base.SaveSettings(json, moduleDirectory, fileName);
+        }
+
+        public override void SaveSettingsOrThrow(string json, string powertoy = "", string fileName = DefaultFileName)
+        {
+            Assert.IsTrue(powertoy == MouseWithoutBordersSettings.ModuleName || powertoy == moduleDirectory);
+            Assert.AreEqual(DefaultFileName, fileName);
+
+            base.SaveSettingsOrThrow(json, moduleDirectory, fileName);
+        }
+    }
+
+    private sealed class TransientFailureSettingsUtils : SettingsUtils
+    {
+        private readonly string moduleDirectory;
+
+        public int SaveOrThrowAttempts { get; private set; }
+
+        public TransientFailureSettingsUtils(string directory)
+            : base(new FileSystem())
+        {
+            var moduleRoot = Path.GetDirectoryName(GetSettingsFilePath())!;
+            moduleDirectory = Path.GetRelativePath(moduleRoot, directory);
+        }
+
+        public override void SaveSettingsOrThrow(string json, string powertoy = "", string fileName = DefaultFileName)
+        {
+            SaveOrThrowAttempts++;
+            if (SaveOrThrowAttempts == 1)
+            {
+                throw new IOException("Synthetic sharing violation.");
+            }
+
+            base.SaveSettingsOrThrow(json, moduleDirectory, fileName);
         }
     }
 

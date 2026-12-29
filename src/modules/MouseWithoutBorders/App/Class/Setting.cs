@@ -213,7 +213,10 @@ namespace MouseWithoutBorders.Class
                                 return;
                             }
 
-                            _settingsUtils.SaveSettings(serializedSettings, MouseWithoutBordersSettings.ModuleName);
+                            // SettingsUtils.SaveSettings swallows failures, which would make the loop above
+                            // believe the write succeeded. Use the throwing variant so sharing violations
+                            // (e.g. another PowerToys process reading settings.json) are actually retried.
+                            _settingsUtils.SaveSettingsOrThrow(serializedSettings, MouseWithoutBordersSettings.ModuleName);
                             _lastWrittenSequence = sequence;
                         }
 
