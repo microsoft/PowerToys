@@ -18,6 +18,7 @@ using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
@@ -65,15 +66,42 @@ public sealed partial class ListViewModelNavigationTests
         internal void Refresh() => RaiseItemsChanged();
     }
 
-    private sealed partial class StaticPage(IListItem[] items) : ListPage
+    private sealed partial class StaticPage(IListItem[] items) : ListPage, INotifyItemsChanged
     {
         private int _getItemsCount;
+        private int _addCount;
+        private int _removeCount;
 
         internal int GetItemsCount => Volatile.Read(ref _getItemsCount);
 
+        internal int AddCount => Volatile.Read(ref _addCount);
+
+        internal int RemoveCount => Volatile.Read(ref _removeCount);
+
+        internal Action<int>? OnGetItems { get; set; }
+
+        internal Action<int>? OnSubscribed { get; set; }
+
+        event TypedEventHandler<object, IItemsChangedEventArgs> INotifyItemsChanged.ItemsChanged
+        {
+            add
+            {
+                ItemsChanged += value;
+                var count = Interlocked.Increment(ref _addCount);
+                OnSubscribed?.Invoke(count);
+            }
+
+            remove
+            {
+                ItemsChanged -= value;
+                Interlocked.Increment(ref _removeCount);
+            }
+        }
+
         public override IListItem[] GetItems()
         {
-            Interlocked.Increment(ref _getItemsCount);
+            var count = Interlocked.Increment(ref _getItemsCount);
+            OnGetItems?.Invoke(count);
             return items;
         }
 
@@ -178,6 +206,392 @@ public sealed partial class ListViewModelNavigationTests
         {
             WeakReferenceMessenger.Default.UnregisterAll(shell);
             viewModel.Dispose();
+            viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [Timeout(15000)]
+    public async Task ReturningAfterFailedFirstFetchCompletesInitialization(bool isDynamic)
+    {
+        var ui = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+        ListPage page;
+        Func<int> fetchCount;
+        Action<IListItem[]> replaceItems;
+        if (isDynamic)
+        {
+            var search = new SearchPage { OnGetItems = FailFirstFetch };
+            search.ReplaceItems([CreateItem("Recovered")], notify: false);
+            page = search;
+            fetchCount = () => search.GetItemsCount;
+            replaceItems = items => search.ReplaceItems(items);
+        }
+        else
+        {
+            var list = new StaticPage([CreateItem("Recovered")]) { OnGetItems = FailFirstFetch };
+            page = list;
+            fetchCount = () => list.GetItemsCount;
+            replaceItems = list.ReplaceItems;
+        }
+
+        var viewModel = CreateViewModel(page, ui.Scheduler);
+        using var shell = CreateShell();
+        shell.CurrentPage = viewModel;
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            await ui.StartNew(() => Assert.Contains("First fetch failed", viewModel.ErrorMessage));
+            Assert.IsFalse(viewModel.IsInitialized);
+            Assert.IsTrue(viewModel.IsLoading);
+            Assert.IsFalse(viewModel.ModelIsLoading);
+
+            shell.CurrentPage = shell.NullPage;
+            await ObserveItemsAsync(viewModel, "Recovered", () => shell.CurrentPage = viewModel);
+            Assert.AreSame(viewModel, shell.CurrentPage);
+            Assert.AreEqual(2, fetchCount());
+            await ui.StartNew(() =>
+            {
+                Assert.IsTrue(viewModel.IsInitialized);
+                Assert.IsFalse(viewModel.IsLoading);
+                Assert.AreEqual(string.Empty, viewModel.ErrorMessage);
+            });
+
+            await ObserveItemsAsync(viewModel, "Updated", () => replaceItems([CreateItem("Updated")]));
+            Assert.AreEqual(3, fetchCount());
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(shell);
+            viewModel.Dispose();
+            viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task EmptyRetryAfterRepeatedFailuresRespectsModelLoadingAndOtherErrors()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var page = new SearchPage { IsLoading = true };
+        page.ReplaceItems([], notify: false);
+        page.OnGetItems = count =>
+        {
+            if (count <= 2)
+            {
+                throw new InvalidOperationException($"Fetch {count} failed");
+            }
+        };
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            scheduler.Drain();
+            Assert.Contains("Fetch 1 failed", viewModel.ErrorMessage);
+            var filters = viewModel.Filters;
+            viewModel.ShowException(new InvalidOperationException("Unrelated error"));
+            viewModel.SuspendForNavigation();
+            await viewModel.ResumeAfterNavigation();
+            scheduler.Drain();
+            Assert.IsFalse(viewModel.IsInitialized);
+            Assert.Contains("Fetch 2 failed", viewModel.ErrorMessage);
+
+            viewModel.SuspendForNavigation();
+            await viewModel.ResumeAfterNavigation();
+            scheduler.Drain();
+            Assert.IsTrue(viewModel.IsInitialized);
+            Assert.IsTrue(viewModel.IsLoading);
+            Assert.AreSame(filters, viewModel.Filters);
+            Assert.Contains("Unrelated error", viewModel.ErrorMessage);
+            Assert.DoesNotContain("Fetch 1 failed", viewModel.ErrorMessage);
+            Assert.DoesNotContain("Fetch 2 failed", viewModel.ErrorMessage);
+
+            page.IsLoading = false;
+            scheduler.Drain();
+            Assert.IsTrue(viewModel.ShowEmptyContent);
+            viewModel.SuspendForNavigation();
+            await viewModel.ResumeAfterNavigation();
+            page.ReplaceItems([CreateItem("Updated")]);
+            scheduler.Drain();
+            Assert.AreEqual(4, page.GetItemsCount);
+            Assert.AreEqual("Updated", viewModel.FilteredItems.Single().Title);
+        }
+        finally
+        {
+            viewModel.Dispose();
+            scheduler.Drain();
+            viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task CancelledFirstFetchWaitsForCurrentPublicationToInitialize()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var page = new SearchPage();
+        page.OnGetItems = count =>
+        {
+            if (count == 1)
+            {
+                throw new OperationCanceledException();
+            }
+        };
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            scheduler.Drain();
+            Assert.IsFalse(viewModel.IsInitialized);
+            Assert.AreEqual(string.Empty, viewModel.ErrorMessage);
+
+            viewModel.SuspendForNavigation();
+            await viewModel.ResumeAfterNavigation();
+            viewModel.SuspendForNavigation();
+            scheduler.Drain();
+            Assert.IsFalse(viewModel.IsInitialized);
+            Assert.IsEmpty(viewModel.FilteredItems);
+
+            await viewModel.ResumeAfterNavigation();
+            scheduler.Drain();
+            Assert.IsTrue(viewModel.IsInitialized);
+            Assert.AreEqual("Initial", viewModel.FilteredItems.Single().Title);
+            Assert.AreEqual(2, page.GetItemsCount, "The committed snapshot should be reused.");
+        }
+        finally
+        {
+            viewModel.Dispose();
+            scheduler.Drain();
+            viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    [DataRow("GetItems")]
+    [DataRow("ItemsChanged")]
+    [DataRow("Publication")]
+    [Timeout(15000)]
+    public async Task DiscardDuringRetryCannotCompleteInitialization(string discardAt)
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void BlockRetry()
+        {
+            entered.SetResult();
+            Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+        }
+
+        var scheduler = new QueuedTaskScheduler();
+        var page = new StaticPage([CreateItem("Recovered")]);
+        page.OnGetItems = count =>
+        {
+            FailFirstFetch(count);
+            if (discardAt == "GetItems")
+            {
+                BlockRetry();
+            }
+        };
+        page.OnSubscribed = discardAt == "ItemsChanged" ? _ => BlockRetry() : null;
+
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            scheduler.Drain();
+            Assert.AreEqual(0, page.AddCount);
+            viewModel.SuspendForNavigation();
+            var retry = viewModel.ResumeAfterNavigation();
+            await (discardAt == "Publication" ? retry : entered.Task).WaitAsync(TimeSpan.FromSeconds(3));
+            var cleanup = viewModel.CleanupAsync();
+            if (discardAt != "Publication")
+            {
+                Assert.IsFalse(cleanup.IsCompleted);
+            }
+
+            release.Set();
+            await Task.WhenAll(retry, cleanup);
+            scheduler.Drain();
+            Assert.IsFalse(viewModel.IsInitialized);
+            Assert.IsEmpty(viewModel.FilteredItems);
+            Assert.AreEqual(2, page.GetItemsCount);
+            Assert.AreEqual(discardAt == "GetItems" ? 0 : 1, page.AddCount);
+            Assert.AreEqual(page.AddCount, page.RemoveCount);
+        }
+        finally
+        {
+            release.Set();
+            await viewModel.CleanupAsync();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [Timeout(15000)]
+    public async Task ReturningDuringSubscriptionRetriesOnlyAFailedRegistration(bool failRegistration)
+    {
+        using var release = new ManualResetEventSlim();
+        var subscribing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refetched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = new StaticPage([]);
+        page.OnGetItems = count =>
+        {
+            FailFirstFetch(count);
+            if (count == 3)
+            {
+                refetched.SetResult();
+            }
+        };
+        page.OnSubscribed = attempt =>
+        {
+            if (attempt == 1)
+            {
+                subscribing.SetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+                if (failRegistration)
+                {
+                    throw new InvalidOperationException("Obsolete subscription failed");
+                }
+            }
+        };
+        var scheduler = new QueuedTaskScheduler();
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            scheduler.Drain();
+            viewModel.SuspendForNavigation();
+            var oldVisit = viewModel.ResumeAfterNavigation();
+            await subscribing.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            viewModel.SuspendForNavigation();
+            var currentVisit = viewModel.ResumeAfterNavigation();
+            await refetched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            release.Set();
+            await Task.WhenAll(oldVisit, currentVisit);
+            scheduler.Drain();
+
+            Assert.IsTrue(viewModel.IsInitialized);
+            Assert.AreEqual(string.Empty, viewModel.ErrorMessage);
+            Assert.AreEqual(failRegistration ? 2 : 1, page.AddCount);
+            page.ReplaceItems([CreateItem("Updated")]);
+            scheduler.Drain();
+            Assert.AreEqual(4, page.GetItemsCount);
+            Assert.AreEqual("Updated", viewModel.FilteredItems.Single().Title);
+        }
+        finally
+        {
+            release.Set();
+            await viewModel.CleanupAsync();
+        }
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task NotificationDuringRegistrationOnlyRefreshesAfterSuccess()
+    {
+        var page = new StaticPage([CreateItem("Initial")]);
+        page.OnSubscribed = attempt =>
+        {
+            page.ReplaceItems([CreateItem(attempt == 1 ? "Recovered" : "Updated")]);
+            if (attempt == 1)
+            {
+                throw new InvalidOperationException("Registration failed");
+            }
+        };
+        var ui = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+        var viewModel = CreateViewModel(page, ui.Scheduler);
+
+        try
+        {
+            Assert.IsFalse(await viewModel.InitializeAsync());
+            await ui.StartNew(() =>
+            {
+                Assert.IsFalse(viewModel.IsInitialized);
+                Assert.IsEmpty(viewModel.FilteredItems);
+                Assert.Contains("Registration failed", viewModel.ErrorMessage);
+            });
+            Assert.AreEqual(1, page.GetItemsCount);
+            Assert.AreEqual(1, page.RemoveCount);
+
+            viewModel.SuspendForNavigation();
+            await ObserveItemsAsync(viewModel, "Updated", () => _ = viewModel.ResumeAfterNavigation());
+            Assert.IsTrue(viewModel.IsInitialized);
+            Assert.AreEqual(string.Empty, viewModel.ErrorMessage);
+            Assert.AreEqual(2, page.AddCount);
+            Assert.AreEqual(3, page.GetItemsCount);
+        }
+        finally
+        {
+            await viewModel.CleanupAsync();
+        }
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task CleanupInsideRegistrationRemovesTheLateHandler()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var page = new Mock<IListPage>();
+        page.Setup(p => p.GetItems()).Returns([]);
+        var viewModel = CreateViewModel(page.Object, scheduler);
+        var subscribed = false;
+        page.SetupAdd(p => p.ItemsChanged += It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+            .Callback(() =>
+            {
+                viewModel.SafeCleanup();
+                subscribed = true;
+            });
+        page.SetupRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+            .Callback(() => subscribed = false);
+
+        Assert.IsFalse(await viewModel.InitializeAsync());
+        scheduler.Drain();
+        Assert.IsFalse(subscribed);
+        Assert.IsFalse(viewModel.IsInitialized);
+        page.VerifyRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>(), Times.Once);
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task FailedRefreshKeepsTheInitializedPageSubscribed()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var page = new SearchPage();
+        page.OnGetItems = count =>
+        {
+            if (count == 2)
+            {
+                throw new InvalidOperationException("Refresh failed");
+            }
+        };
+        var viewModel = CreateViewModel(page, scheduler);
+
+        try
+        {
+            await PageNavigationService.InitializePageAsync(viewModel, CancellationToken.None);
+            scheduler.Drain();
+            page.Refresh();
+            scheduler.Drain();
+            Assert.IsTrue(viewModel.IsInitialized);
+            Assert.IsFalse(viewModel.IsLoading);
+            Assert.Contains("Refresh failed", viewModel.ErrorMessage);
+            Assert.AreEqual("Initial", viewModel.FilteredItems.Single().Title);
+
+            page.ReplaceItems([CreateItem("Updated")]);
+            scheduler.Drain();
+            Assert.AreEqual(3, page.GetItemsCount);
+            Assert.AreEqual("Updated", viewModel.FilteredItems.Single().Title);
+        }
+        finally
+        {
+            viewModel.Dispose();
+            scheduler.Drain();
             viewModel.SafeCleanup();
         }
     }
@@ -1596,6 +2010,14 @@ public sealed partial class ListViewModelNavigationTests
             viewModel.Dispose();
             scheduler.Drain();
             viewModel.SafeCleanup();
+        }
+    }
+
+    private static void FailFirstFetch(int count)
+    {
+        if (count == 1)
+        {
+            throw new InvalidOperationException("First fetch failed");
         }
     }
 
