@@ -60,6 +60,32 @@ public class LayoutApplyHotKeyTests : UITestBase
     }
 
     /// <summary>
+    /// Verifies that Win+Ctrl+Alt+PageDown/PageUp cycle through the layouts in quick-key order and
+    /// wrap around at both ends.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    public void TestCycleLayoutHotKeys()
+    {
+        Arrange(quickLayoutSwitch: true);
+
+        AssertApplied(Key.Num0, LayoutFixtures.GridCustomLayoutUuid);
+        AssertApplied(Key.PageDown, LayoutFixtures.Grid9LayoutUuid);
+        AssertApplied(Key.PageDown, LayoutFixtures.CanvasCustomLayoutUuid);
+        AssertApplied(Key.PageDown, LayoutFixtures.GridCustomLayoutUuid);
+        AssertApplied(Key.PageUp, LayoutFixtures.CanvasCustomLayoutUuid);
+
+        void AssertApplied(Key key, string expectedLayoutUuid)
+        {
+            FancyZonesTestHelper.Step(this, $"Sending Win+Ctrl+Alt+{key}");
+            KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Alt, key);
+            Assert.IsTrue(
+                FancyZonesTestHelper.AppliedLayoutContains(expectedLayoutUuid, 15_000),
+                $"Win+Ctrl+Alt+{key} did not apply {expectedLayoutUuid}. Last content: {FancyZonesTestHelper.ReadAppliedLayouts()}");
+        }
+    }
+
+    /// <summary>
     /// Verifies that the quick-layout chord applies its layout while a window move loop is active.
     /// The checklist's historical "digit only" wording is obsolete; current FancyZones deliberately
     /// requires Win+Ctrl+Alt while dragging to avoid stealing number keys from applications.

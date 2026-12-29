@@ -2161,7 +2161,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>Enable quick layout switch</value>
   </data>
   <data name="FancyZones_QuickLayoutSwitch.Description" xml:space="preserve">
-    <value>Layout-specific shortcuts can be configured in the editor</value>
+    <value>Layout-specific shortcuts can be configured in the editor. Win + Ctrl + Alt + Page Down or Page Up cycles through layouts.</value>
   </data>
   <data name="Activation_Shortcut.Header" xml:space="preserve">
     <value>Activation shortcut</value>
