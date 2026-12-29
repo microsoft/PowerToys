@@ -181,6 +181,11 @@ namespace Peek.FilePreviewer.Previewers
                     await LoadIconPreviewAsync(currentItem, cancellationToken);
                 });
 
+                if (cancellationToken.IsCancellationRequested || Item != currentItem)
+                {
+                    return;
+                }
+
                 var progress = new Progress<FolderScanProgress>(update =>
                 {
                     EnqueueOnUIThread(() =>

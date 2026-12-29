@@ -170,6 +170,42 @@ namespace Peek.FilePreviewer.UnitTests
 
         // UnsupportedFilePreviewer out-of-order completion tests
         [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task UnsupportedFilePreviewer_RequestStaleBeforeDispatch_SkipsContentTypeLookup(bool cancel)
+        {
+            using var cts = new CancellationTokenSource();
+            var previewer = new TestableUnsupportedFilePreviewer(new MockFileSystemItem());
+            bool lookupStarted = false;
+            previewer.ContentTypeResolver = (_, _) =>
+            {
+                lookupStarted = true;
+                return Task.FromResult("Old type");
+            };
+
+            bool dispatched = false;
+            previewer.UiThreadRunner = action =>
+            {
+                if (cancel)
+                {
+                    cts.Cancel();
+                }
+                else
+                {
+                    previewer.Rebind(new MockFileSystemItem { Name = "replacement" }, 1.0);
+                }
+
+                dispatched = true;
+                return action();
+            };
+
+            await previewer.LoadPreviewAsync(cts.Token);
+
+            Assert.IsTrue(dispatched);
+            Assert.IsFalse(lookupStarted);
+        }
+
+        [TestMethod]
         public async Task UnsupportedFilePreviewer_CancelledTypeCompletesAfterItemB_DoesNotOverwriteMetadata()
         {
             // Simulate item A type/icon/folder-progress result completing after item B.
