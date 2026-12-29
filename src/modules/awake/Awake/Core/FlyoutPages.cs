@@ -23,6 +23,11 @@ internal static class FlyoutPages
     internal const int HeaderHeight = 160;
 
     /// <summary>
+    /// The command that starts with the time on the wheels.
+    /// </summary>
+    internal const uint Start = 0x2000;
+
+    /// <summary>
     /// The height of rows, of toggles without the text below, and of the bars at the top and the bottom.
     /// </summary>
     internal const int RowHeight = 48;
@@ -45,7 +50,7 @@ internal static class FlyoutPages
     internal static IEnumerable<FlyoutItem> GetMainPage(Style? style = null)
     {
         Choice[][] groups = Manager.Choices;
-        Choice timed = groups[0][0], indefinite = groups[0][2];
+        Choice timed = groups[0][0], expirable = groups[0][1], indefinite = groups[0][2];
         (FlyoutItem status, FlyoutItem sign) = GetState();
 
         yield return status;
@@ -64,6 +69,12 @@ internal static class FlyoutPages
         }
 
         y = PlaceInGrid(tiles.Length - 1, 4, y, 60).Bottom + Gap;
+
+        bool isCustom = timed.IsChecked == true && timed.Choices.All(choice => choice.IsChecked != true);
+        yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_DURATION, (uint)timed.Command, Style.GetIcon(timed.Command), isCustom);
+        y += RowHeight + Gap;
+        yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_TIME_OF_DAY, (uint)expirable.Command, Style.GetIcon(expirable.Command), expirable.IsChecked == true);
+        y += RowHeight + Gap;
 
         foreach (Choice choice in groups[1].Where(choice => !choice.IsSwitch))
         {
@@ -92,6 +103,29 @@ internal static class FlyoutPages
                 ? new(FlyoutLook.Button, Place(Edge, y + 8, 96, 32), choice.Text, (uint)choice.Command)
                 : new(FlyoutLook.Icon, Place(Width - 44, y + 4, 40, 40), choice.Text, (uint)choice.Command, Style.GetIcon(choice.Command));
         }
+    }
+
+    internal static IEnumerable<FlyoutItem> GetDurationPage(TimeWheel[] wheels, TimeSpan duration, int height) =>
+        GetTimePage(Resources.AWAKE_FLYOUT_DURATION, wheels, duration, DateTimeOffset.Now + duration, height);
+
+    internal static IEnumerable<FlyoutItem> GetTimeOfDayPage(TimeWheel[] wheels, TimeSpan time, int height) =>
+        GetTimePage(Resources.AWAKE_FLYOUT_TIME_OF_DAY, wheels, time, Manager.GetNext(time, DateTimeOffset.Now), height);
+
+    private static IEnumerable<FlyoutItem> GetTimePage(string title, TimeWheel[] wheels, TimeSpan time, DateTimeOffset end, int height)
+    {
+        string text = DescribeEnd(end);
+
+        // The wheels have what the button and the text above it leave. One row is in the middle, so their number is odd.
+        int button = height - Edge - 32, line = button - Edge - 20, wheelHeight = line - Edge - Top;
+        int rows = ((wheelHeight / 40) - 1) | 1;
+
+        return
+        [
+            .. GetTop(title),
+            .. wheels.Select((wheel, index) => new FlyoutItem(FlyoutLook.Wheel, PlaceInGrid(index, wheels.Length, Top, wheelHeight), wheel.GetRows(time, rows), Start, Name: $"{wheel.Write(time)}, {text}", Wheel: wheel)),
+            new(FlyoutLook.AccentButton, Place(Edge, button, InnerWidth, 32), Resources.AWAKE_FLYOUT_START, Start, IsEnabled: end > DateTimeOffset.Now),
+            new(FlyoutLook.Text, Place(Edge, line, InnerWidth, 20), text),
+        ];
     }
 
     internal static IEnumerable<FlyoutItem> GetEndActionPage()

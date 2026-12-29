@@ -226,6 +226,37 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void FlyoutOffersAnyDuration()
+    {
+        var flyout = ui.OpenFlyout();
+        flyout.Find<RadioButton>(By.Name("Custom duration")).MouseClick();
+        flyout.Find<Button>(By.Name("1 hour, "));
+        KeyboardHelper.SendKeySequence(Key.Num0, Key.Num1, Key.Num0, Key.Num5, Key.Enter);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 1 && properties["intervalMinutes"]!.GetValue<int>() == 5, "1:05 from the flyout");
+
+        flyout.Find<Button>(By.Name("Stop")).MouseClick();
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
+    public void FlyoutOffersAnyTimeOfDay()
+    {
+        var flyout = ui.OpenFlyout();
+        flyout.Find<RadioButton>(By.Name("Until a time of day")).MouseClick();
+        flyout.Find<Button>(By.Name(", Until "));
+
+        // Half past six in the morning, no matter whether the clock has 12 or 24 hours.
+        KeyboardHelper.SendKeySequence(Key.Num0, Key.Num6, Key.Num3, Key.Num0, Key.A, Key.Enter);
+        ui.WaitForSettings(
+            properties => properties["mode"]!.GetValue<int>() == 3 &&
+                DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture).LocalDateTime.TimeOfDay == new TimeSpan(6, 30, 0),
+            "6:30 from the flyout");
+
+        flyout.Find<Button>(By.Name("Stop")).MouseClick();
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void TrayMenuExposesIntegratedActions()
     {
         var menu = ui.OpenTrayMenu();

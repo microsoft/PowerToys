@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using Awake.Core;
@@ -24,6 +25,18 @@ public class FlyoutPagesTests
         using Style style = new(1);
         Assert.AreEqual(FlyoutPages.GetHeight() - 16, FlyoutPages.GetHeight(style));
     }
+
+    [TestMethod]
+    public void DurationPage_ItemsLieSideBySide() => AssertItemsLieSideBySide([.. GetDurationPage(1)]);
+
+    [TestMethod]
+    public void TimeOfDayPage_ItemsLieSideBySide() => AssertItemsLieSideBySide([.. FlyoutPages.GetTimeOfDayPage(TimeWheel.GetForTimeOfDay(), TimeSpan.Zero, FlyoutPages.GetHeight())]);
+
+    [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(1, true)]
+    public void DurationPage_StartsOnlyWhatTakesTime(int minutes, bool expected) =>
+        Assert.AreEqual(expected, GetDurationPage(minutes).Single(item => item.Look == FlyoutLook.AccentButton).IsEnabled);
 
     [TestMethod]
     [DataRow(1, 400)]
@@ -50,6 +63,8 @@ public class FlyoutPagesTests
     [DataRow("Long meeting", "", "Long meeting")]
     public void SplitNumber_KnowsANumberWithItsUnit(string text, string number, string unit) =>
         Assert.AreEqual((number, unit), FlyoutPages.SplitNumber(text));
+
+    private static IEnumerable<FlyoutItem> GetDurationPage(int minutes) => FlyoutPages.GetDurationPage(TimeWheel.ForDuration, TimeSpan.FromMinutes(minutes), FlyoutPages.GetHeight());
 
     // The first page decides how large the flyout is.
     private static void AssertItemsLieSideBySide(FlyoutItem[] items)

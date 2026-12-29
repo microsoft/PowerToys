@@ -44,14 +44,14 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
     }
 
     /// <summary>
-    /// Draws a control. The state is what comes with NM_CUSTOMDRAW.
+    /// Draws a control. The state is what comes with NM_CUSTOMDRAW, and the hot row the one of a wheel below the pointer, from the middle.
     /// </summary>
-    internal void DrawItem(FlyoutItem item, Rect area, uint state)
+    internal void DrawItem(FlyoutItem item, Rect area, uint state, int hotRow)
     {
         bool isHot = (state & CDIS_HOT) != 0;
         bool isPressed = (state & CDIS_SELECTED) != 0;
         bool isSun = item.Look == FlyoutLook.Sun;
-        bool isAccent = (isSun && Manager.IsWorking) || (item.Look == FlyoutLook.Toggle && item.IsChecked == true);
+        bool isAccent = (isSun && Manager.IsWorking) || item.Look == FlyoutLook.AccentButton || (item.Look == FlyoutLook.Toggle && item.IsChecked == true);
         bool isMarked = (isSun && Manager.IsPaused) || item.IsChecked == true;
         uint fill = isPressed ? style.PressedFill : isHot ? style.HoverFill : style.Fill;
         uint text = !item.IsEnabled ? style.DisabledText : isAccent || (style.IsHighContrast && (isHot || isPressed)) ? style.AccentText : style.Text;
@@ -100,7 +100,11 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
                 canvas.Write(item.Text, area, style.StrongFont, text);
                 break;
 
-            case FlyoutLook.Button:
+            case FlyoutLook.Text:
+                canvas.Write(item.Text, area, style.StrongFont, text, DT_CENTER);
+                break;
+
+            case FlyoutLook.Button or FlyoutLook.AccentButton:
                 DrawBox();
                 canvas.Write(item.Text, area, style.TextFont, text, DT_CENTER);
                 break;
@@ -128,6 +132,13 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
                 DrawBox();
                 canvas.Write(icon, box, style.IconFont, text, DT_CENTER);
                 canvas.WriteLines(item.Text, area with { Top = box.Bottom + style.ToPixels(8) }, style.SmallFont, item.IsEnabled ? style.Text : style.DisabledText, DT_CENTER);
+                break;
+
+            case FlyoutLook.Wheel:
+                // Only the row below the pointer lights up.
+                (fill, text) = (style.Fill, style.Text);
+                DrawBox();
+                DrawRows(item.Text.Split('\n'), area, isHot ? hotRow : null);
                 break;
         }
 
@@ -296,6 +307,27 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         else
         {
             canvas.WriteLines(item.Text, textArea, style.TextFont, color, DT_VCENTER);
+        }
+    }
+
+    // The row in the middle is the one that counts.
+    private void DrawRows(string[] rows, Rect area, int? hotRow)
+    {
+        for (int i = 0; i < rows.Length; i++)
+        {
+            Rect row = area with { Top = area.Top + (area.Height * i / rows.Length), Bottom = area.Top + (area.Height * (i + 1) / rows.Length) };
+            int distance = i - (rows.Length / 2);
+            bool isHot = distance == hotRow && rows[i].Length > 0;
+
+            if (distance == 0 || isHot)
+            {
+                int margin = style.ToPixels(4);
+                canvas.Fill(new(row.Left + margin, row.Top + (margin / 2), row.Right - margin, row.Bottom - (margin / 2)), distance == 0 ? style.Accent : style.SubtleFill, style.Radius);
+            }
+
+            uint color = distance == 0 || (isHot && style.IsHighContrast) ? style.AccentText : Math.Abs(distance) == 1 ? style.Text : style.SecondaryText;
+
+            canvas.Write(rows[i], row, distance == 0 ? style.StrongFont : style.TextFont, color, DT_CENTER);
         }
     }
 }

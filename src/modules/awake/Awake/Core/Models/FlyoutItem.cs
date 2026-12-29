@@ -18,7 +18,11 @@ internal enum FlyoutLook
     // The round button on the horizon.
     Sun,
     Heading,
+
+    // A line in the middle.
+    Text,
     Button,
+    AccentButton,
     Icon,
     Tile,
     Row,
@@ -28,6 +32,7 @@ internal enum FlyoutLook
 
     // It is on or off, with the text below.
     Toggle,
+    Wheel,
 }
 
 /// <summary>
@@ -36,7 +41,7 @@ internal enum FlyoutLook
 /// a row, and to the right of a state. The name is for screen readers, if the text and the detail do not say it all.
 /// The hint explains more while the mouse rests on it.
 /// </summary>
-internal readonly record struct FlyoutItem(FlyoutLook Look, Rect Area, string Text, uint Command = 0, char Icon = '\0', bool? IsChecked = null, bool IsEnabled = true, string? Name = null, string? Detail = null, string? Hint = null)
+internal readonly record struct FlyoutItem(FlyoutLook Look, Rect Area, string Text, uint Command = 0, char Icon = '\0', bool? IsChecked = null, bool IsEnabled = true, string? Name = null, string? Detail = null, string? Hint = null, TimeWheel? Wheel = null)
 {
     /// <summary>
     /// Gets what screen readers say.

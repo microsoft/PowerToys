@@ -32,6 +32,7 @@ internal static unsafe class Flyout
 
     private static nint _window;
     private static Style _style = null!;
+    private static int _height;
     private static Page _page;
     private static FlyoutItem[] _items = [];
 
@@ -47,6 +48,17 @@ internal static unsafe class Flyout
     // The row of the first page that led to another one. It gets the focus back.
     private static uint _row;
 
+    private static TimeWheel[] _wheels = [];
+    private static TimeSpan _time;
+    private static string _typed = string.Empty;
+    private static int _typedInto = -1;
+    private static int _scrolled;
+    private static int _hotRow;
+
+    // What the wheels were used for last.
+    private static TimeSpan _duration = TimeSpan.FromHours(1);
+    private static TimeSpan? _timeOfDay;
+
     private static Point _click;
     private static long _changed;
     private static long _closed;
@@ -55,6 +67,8 @@ internal static unsafe class Flyout
     private enum Page
     {
         Main,
+        Duration,
+        TimeOfDay,
         EndAction,
     }
 
@@ -93,7 +107,7 @@ internal static unsafe class Flyout
             _ => false,
         };
 
-        return IsOpen && (isLeftover || Bridge.IsDialogMessageW(_window, message));
+        return IsOpen && (isLeftover || TurnWheel(message) || Bridge.IsDialogMessageW(_window, message));
 
         static bool IsAgainAt(Point click)
         {
@@ -243,7 +257,9 @@ internal static unsafe class Flyout
         float limit = (float)Bridge.GetSystemMetrics(SM_CYFULLSCREEN) / (FlyoutPages.GetHeight() + Distance);
         _style = new Style(Math.Min(TrayIcon.GetDpi() / 96f * Style.TextScale, limit));
 
-        Rect place = FindPlace(x, y, _style.ToPixels(FlyoutPages.Width), _style.ToPixels(FlyoutPages.GetHeight(_style)), _style.ToPixels(Distance));
+        _height = FlyoutPages.GetHeight(_style);
+
+        Rect place = FindPlace(x, y, _style.ToPixels(FlyoutPages.Width), _style.ToPixels(_height), _style.ToPixels(Distance));
 
         // A composited window shows all of its controls at once, not one after the other.
         _window = Bridge.CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_COMPOSITED, ClassName, Constants.FullAppName, WS_POPUP | WS_CAPTION | WS_CLIPCHILDREN, place.Left, place.Top, place.Width, place.Height, MessageLoop.Window, 0, NativeLibrary.GetMainProgramHandle(), 0);
@@ -319,6 +335,8 @@ internal static unsafe class Flyout
 
     private static IEnumerable<FlyoutItem> GetItems() => _page switch
     {
+        Page.Duration => FlyoutPages.GetDurationPage(_wheels, _time, _height),
+        Page.TimeOfDay => FlyoutPages.GetTimeOfDayPage(_wheels, _time, _height),
         Page.EndAction => FlyoutPages.GetEndActionPage(),
         _ => FlyoutPages.GetMainPage(_style),
     };
@@ -380,6 +398,79 @@ internal static unsafe class Flyout
         }
     }
 
+    // Windows' buttons only know clicks. A wheel needs more of the mouse and the keyboard.
+    private static bool TurnWheel(in Msg message)
+    {
+        int index = Controls.IndexOf(message.HWnd);
+
+        if (index < 0 || _items[index].Wheel is not TimeWheel wheel)
+        {
+            return false;
+        }
+
+        // Where the pointer is, from the row in the middle, for the messages that say so.
+        int count = _items[index].Text.Split('\n').Length;
+        int row = ((short)(message.LParam >> 16) * count / _style.ToPixels(_items[index].Area).Height) - (count / 2);
+
+        switch (message.Message)
+        {
+            case WM_MOUSEMOVE when row != _hotRow:
+                _hotRow = row;
+                Bridge.RedrawWindow(message.HWnd, 0, 0, RDW_INVALIDATE);
+                break;
+
+            case WM_LBUTTONDOWN or WM_LBUTTONDBLCLK:
+                Bridge.SetFocus(message.HWnd);
+                Turn(row);
+                return true;
+
+            case WM_KEYDOWN when message.WParam is VK_UP or VK_DOWN:
+                Turn(message.WParam == VK_UP ? -1 : 1);
+                return true;
+
+            case WM_MOUSEWHEEL:
+                // A touchpad scrolls by less than a row at a time.
+                _scrolled += (short)(message.WParam >> 16);
+
+                if (Math.Abs(_scrolled) >= WHEEL_DELTA)
+                {
+                    Turn(-Math.Sign(_scrolled));
+                    _scrolled = 0;
+                }
+
+                return true;
+
+            case WM_CHAR when message.WParam > ' ':
+                Type(index, (char)message.WParam);
+                return true;
+
+            case WM_KEYDOWN when message.WParam == VK_SPACE && index == _typedInto:
+                // Otherwise the space in "6:30 PM" would press the button.
+                Type(index, ' ');
+                return true;
+        }
+
+        return false;
+
+        void Turn(int rows)
+        {
+            _time = wheel.Turn(_time, rows) ?? _time;
+            _typedInto = -1;
+            Refresh();
+        }
+    }
+
+    private static void Type(int index, char character)
+    {
+        int first = Array.FindIndex(_items, item => item.Wheel != null);
+        string typed = index == _typedInto ? _typed : string.Empty;
+
+        (_time, int wheel, _typed) = TimeWheel.Type(_wheels, _time, index - first, typed, character);
+        _typedInto = first + wheel;
+        Bridge.SetFocus(Controls[_typedInto]);
+        Refresh();
+    }
+
     // On the way back to the first page, the row that led away gets the focus again.
     private static void SetFocus()
     {
@@ -392,6 +483,7 @@ internal static unsafe class Flyout
     private static void Show(Page page)
     {
         _page = page;
+        _typedInto = -1;
         Refresh();
     }
 
@@ -416,6 +508,35 @@ internal static unsafe class Flyout
             case (uint)TrayCommands.TC_SETTINGS:
                 Manager.OnTrayCommand(TrayCommands.TC_SETTINGS);
                 Close();
+                break;
+
+            case (uint)TrayCommands.TC_MODE_TIMED:
+                _row = command;
+                _wheels = TimeWheel.ForDuration;
+                _time = _duration;
+                Show(Page.Duration);
+                break;
+
+            case FlyoutPages.Start when _page == Page.Duration && _time > TimeSpan.Zero:
+                _duration = _time;
+                _page = Page.Main;
+                Manager.OnTrayCommand(TrayCommands.TC_MODE_TIMED, (long)_time.TotalSeconds);
+                break;
+
+            case (uint)TrayCommands.TC_MODE_EXPIRABLE:
+                _row = command;
+                _wheels = TimeWheel.GetForTimeOfDay();
+                _time = _timeOfDay ?? TimeSpan.FromHours((DateTime.Now.Hour + 1) % 24);
+                Show(Page.TimeOfDay);
+                break;
+
+            case FlyoutPages.Start when _page == Page.TimeOfDay:
+                _timeOfDay = _time;
+                _page = Page.Main;
+                Manager.OnTrayCommand(TrayCommands.TC_MODE_EXPIRABLE, Manager.GetNext(_time, DateTimeOffset.Now).ToUnixTimeSeconds());
+                break;
+
+            case FlyoutPages.Start:
                 break;
 
             case (uint)TrayCommands.TC_END_ACTION:
@@ -448,7 +569,7 @@ internal static unsafe class Flyout
         {
             using Canvas canvas = new(device, area, _style);
             DrawBackground(canvas, _style.ToPixels(_items[index].Area));
-            new FlyoutPainter(_style, canvas).DrawItem(_items[index], area, state);
+            new FlyoutPainter(_style, canvas).DrawItem(_items[index], area, state, _hotRow);
         }
     }
 }
