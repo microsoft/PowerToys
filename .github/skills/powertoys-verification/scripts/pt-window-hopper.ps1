@@ -111,10 +111,10 @@ function New-PtWindowHopperFixtureBinaries {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$OutputDirectory)
-    if (-not (Test-Path -LiteralPath $OutputDirectory)) {
-        New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+    if (Test-Path -LiteralPath $OutputDirectory) {
+        throw "OutputDirectory must be a new, non-existent disposable directory to avoid overwriting existing files: $OutputDirectory"
     }
-    $dir = (Get-Item -LiteralPath $OutputDirectory -ErrorAction Stop).FullName
+    $dir = (New-Item -ItemType Directory -Path $OutputDirectory -ErrorAction Stop).FullName
     $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (-not (Test-Path -LiteralPath $csc)) {
         throw "Required .NET Framework C# compiler not found: $csc"
@@ -184,8 +184,8 @@ internal static class Program {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $appA)) {
         throw "Failed to compile Window Hopper fixture executable: $($out -join ' ')"
     }
-    Copy-Item -LiteralPath $appA -Destination $appB -Force
-    Copy-Item -LiteralPath $appA -Destination $backdrop -Force
+    Copy-Item -LiteralPath $appA -Destination $appB -ErrorAction Stop
+    Copy-Item -LiteralPath $appA -Destination $backdrop -ErrorAction Stop
     [pscustomobject]@{
         Directory = $dir
         AppA      = $appA
