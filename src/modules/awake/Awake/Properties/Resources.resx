@@ -170,6 +170,10 @@
     <value>↑ ↓ to move, ← → to change, Enter to choose, Ctrl+C to exit</value>
     <comment>The keys for the console window. ↑ ↓ ← → are the arrow keys. There is room for about 70 characters.</comment>
   </data>
+  <data name="AWAKE_CONSOLE_TYPE" xml:space="preserve">
+    <value>Or type a time:</value>
+    <comment>In the console, before examples: "Or type a time: 45m, 1h30m, 6:30 PM".</comment>
+  </data>
   <data name="AWAKE_CMD_HELP_CONFIG_OPTION" xml:space="preserve">
     <value>Use the settings of PowerToys instead of a time or --display-on.</value>
   </data>

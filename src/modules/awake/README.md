@@ -62,7 +62,7 @@ Commands:
   status  Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise
 ```
 
-Awake then shows the time that is left and the choices of the tray menu in the terminal, until Ctrl+C or the end of the time. With `--pid`, `--use-parent-pid` or `--no-console`, or when its output goes to a file, it only prints its state. Mistakes in the arguments are explained, and the exit code is 1.
+Awake then shows the time that is left and the choices of the tray menu in the terminal, until Ctrl+C or the end of the time. Choose there with the arrow keys and Enter, or type another time, such as `1h30m` or `18:30`. With `--pid`, `--use-parent-pid` or `--no-console`, or when its output goes to a file, it only prints its state. Mistakes in the arguments are explained, and the exit code is 1.
 
 `PowerToys.Awake.CLI` runs `PowerToys.Awake.exe` from the installation folder and [waits for it](../../../doc/devdocs/cli-conventions.md). Run that one directly to go on at once: Awake stays in the background, and opens a window for the choices.
 

@@ -148,9 +148,11 @@
   With integrated Awake disabled, run `1h30m` and separately `--until` with a time on the 24-hour clock
   from an owned terminal. The console window shows the mode, the time and the choices of the tray menu.
   Choose another interval and another mode with the arrow keys and Enter, then press Ctrl+C. Run
-  `--no-console` as well. Repeat `1h30m` with `PowerToys.Awake.CLI`.
+  `--no-console` as well. Repeat `1h30m` with `PowerToys.Awake.CLI`, and type `45m` and a time of day
+  there, each with Enter.
   - **AWAKE-CLI-WINDOW.state**: 1h30m counts down from 1:30:00, and --until shows the given time, tomorrow when it has passed today.
   - **AWAKE-CLI-WINDOW.keys**: The arrow keys and Enter change the mode in the window, the tray icon and the power request alike.
+  - **AWAKE-CLI-WINDOW.typed**: While a time is typed, the line shows when Awake would stop, and Enter starts exactly that. Escape clears it.
   - **AWAKE-CLI-WINDOW.close**: Ctrl+C ends Awake, removes its tray icon and releases its requests.
   - **AWAKE-CLI-WINDOW.terminal**: PowerToys.Awake.CLI shows the same in the owned terminal instead of a window; Ctrl+C ends it and brings back the earlier content, the title and the prompt.
   - **AWAKE-CLI-WINDOW.none**: --no-console opens no window and prints the state in the owned terminal; the tray icon is there and its menu has Exit.

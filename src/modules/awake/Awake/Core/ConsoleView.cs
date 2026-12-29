@@ -42,6 +42,7 @@ internal static unsafe class ConsoleView
     private static string[] _lines = [];
     private static (int Width, int Height) _size;
 
+    private static string _typed = string.Empty;
     private static Action? _leaveTerminal;
 
     internal static bool IsOpen { get; private set; }
@@ -155,7 +156,7 @@ internal static unsafe class ConsoleView
             lines.AddRange(group.Select(choice => FormatRow(Format(choice, middle))));
         }
 
-        lines.AddRange([FormatEdge('╰', '╯'), $"     {Dim}{Shorten(Resources.AWAKE_CONSOLE_HINT, width - 6)}{Plain}"]);
+        lines.AddRange([FormatEdge('├', '┤'), FormatRow(FormatTyped()), FormatEdge('╰', '╯'), $"     {Dim}{Shorten(Resources.AWAKE_CONSOLE_HINT, width - 6)}{Plain}"]);
         return lines;
 
         string FormatEdge(char start, char end) => $"  {Dim}{start}{new string('─', right - 4)}{end}{Plain}";
@@ -166,7 +167,7 @@ internal static unsafe class ConsoleView
         string Format(Choice choice, int middle)
         {
             Choice value = GetValue(choice);
-            bool isSelected = value.Command == _selected;
+            bool isSelected = _typed.Length == 0 && value.Command == _selected;
             string style = !choice.IsEnabled ? Dim : isSelected ? Highlight : Plain;
 
             char mark = (choice.IsChecked, choice.IsSwitch) switch
@@ -216,6 +217,16 @@ internal static unsafe class ConsoleView
         return $"{Accent}  {new string('━', filled)}{Dim}{new string('━', width - filled)}";
     }
 
+    // The line for a time, and what Awake makes of it.
+    private static string FormatTyped()
+    {
+        string examples = $"45m, 1h30m, {new TimeOnly(18, 30):t}";
+
+        return _typed.Length == 0
+            ? $"{Dim}  › {Resources.AWAKE_CONSOLE_TYPE} {examples}"
+            : $"{Highlight}  › {_typed}\e[s_{MoveTo(32)} {(ParseTyped() is var (_, _, end) ? Manager.FormatEnd(end) : examples)}";
+    }
+
     private static string FormatCurrentValue() => Manager.Settings switch
     {
         { Mode: AwakeMode.EXPIRABLE } settings => $"{settings.ExpirationDateTime.LocalDateTime:t}",
@@ -229,15 +240,67 @@ internal static unsafe class ConsoleView
     private static Choice GetValue(Choice choice) =>
         choice.Choices.Append(choice).MaxBy(value => (value.Command == _selected, value.IsChecked == true));
 
+    // The mode, its value for the command, and the end.
+    private static (TrayCommands Mode, long Value, DateTimeOffset End)? ParseTyped()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+
+        if (CommandLine.TryParseDuration(_typed, out uint seconds))
+        {
+            return (TrayCommands.TC_MODE_TIMED, seconds, now.AddSeconds(seconds));
+        }
+
+        return CommandLine.TryParseEnd(_typed, now, out DateTimeOffset end) && end > now
+            ? (TrayCommands.TC_MODE_EXPIRABLE, end.ToUnixTimeSeconds(), end)
+            : null;
+    }
+
     private static void OnInput()
     {
         while (Console.KeyAvailable)
         {
-            Pick(Console.ReadKey(intercept: true).Key);
+            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+
+            if (!Type(key))
+            {
+                Pick(key.Key);
+            }
         }
 
         // Also when the window has another size now.
         Draw();
+    }
+
+    // Takes the keys that belong to the line for a time.
+    private static bool Type(ConsoleKeyInfo key)
+    {
+        switch (key.Key)
+        {
+            case ConsoleKey.Enter when _typed.Length > 0:
+                if (ParseTyped() is var (mode, value, _))
+                {
+                    _typed = string.Empty;
+                    Manager.OnTrayCommand(mode, value);
+                    SelectCurrentMode();
+                }
+
+                return true;
+
+            case ConsoleKey.Backspace when _typed.Length > 0:
+                _typed = _typed[..^1];
+                return true;
+
+            case ConsoleKey.Spacebar when _typed.Length == 0:
+                return false;
+
+            case var _ when !char.IsControl(key.KeyChar):
+                _typed += key.KeyChar;
+                return true;
+
+            default:
+                _typed = string.Empty;
+                return false;
+        }
     }
 
     private static void Pick(ConsoleKey key)
