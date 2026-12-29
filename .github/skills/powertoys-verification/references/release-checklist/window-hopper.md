@@ -18,9 +18,10 @@
   verify persistence and runtime state, and close all owned fixture processes/windows in cleanup.
 - Match actual PowerToys Runner and fixture integrity before shortcut input; do not replace installed
   binaries or edit product settings JSON to bypass Settings UI flows.
-- See [session restoration](../guides/session-safety.md),
+- See the [Window Hopper module profile](../modules/window-hopper.md),
+  [session restoration](../guides/session-safety.md),
   [module lifecycle](../guides/module-lifecycle.md), and
-  [shortcut recording](../guides/shortcut-recorder.md) for the shared operating contracts.
+  [shortcut recording](../guides/shortcut-recorder.md) for the operating contracts.
   Multi-monitor and admin-only GPO checks retain their stated prerequisites; unavailable conditions
   do not cancel independent standard-user coverage.
 
