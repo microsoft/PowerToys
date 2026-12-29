@@ -149,6 +149,9 @@ async function evaluate(api, pr, { expectedHead, expectedCommit, expectedSignal,
   if (before.number !== pr || before.state !== 'open' || before.draft || !before.head?.repo) {
     return { eligible: false, reason: 'not-open-ready-pr' };
   }
+  if (before.head.repo.full_name !== api.repository) {
+    return { eligible: false, reason: 'not-same-repository-head' };
+  }
   if (expectedHead && before.head.sha !== expectedHead) return { eligible: false, reason: 'head-moved' };
   const { head: { sha: headSha }, base: { sha: baseSha }, merge_commit_sha: merge } = before;
   if (expectedCommit && ![headSha, merge].includes(expectedCommit)) return { eligible: false, reason: 'event-commit-moved' };
@@ -195,7 +198,7 @@ async function evaluate(api, pr, { expectedHead, expectedCommit, expectedSignal,
     return { eligible: false, reason: 'official-ci-build-mismatch' };
   }
   const stillCurrent = p => p.number === pr && p.state === 'open' && !p.draft &&
-    p.head?.repo?.full_name === before.head.repo.full_name && p.head.sha === headSha &&
+    p.head?.repo?.full_name === api.repository && p.head.sha === headSha &&
     p.base?.repo?.full_name === api.repository && p.base.sha === baseSha && p.base.ref === repo.default_branch &&
     p.merge_commit_sha === merge && p.changed_files === before.changed_files &&
     p.title === before.title && p.body === before.body;

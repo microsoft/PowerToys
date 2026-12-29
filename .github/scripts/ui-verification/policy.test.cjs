@@ -310,9 +310,14 @@ test('Azure API uses the fixed endpoint without forwarding the GitHub token', as
   } });
   assert.deepEqual(await api.azureBuild(396739), build);
 });
+test('a fork PR stops before querying reviews or accepting its green CI build', async () => {
+  const fork = { ...pull, head: { ...pull.head, repo: { full_name: 'fork/b' } } };
+  const result = await evaluateCurrent(mockApi({ pr: () => fork, reviews: () => assert.fail('Unexpected review lookup') }));
+  assert.deepEqual(result, { eligible: false, reason: 'not-same-repository-head' });
+});
 test('head, base and merge races fail closed even after all gates pass', async () => {
   for (const override of [{ head: { sha: 'd'.repeat(40) } }, { base: { ...pull.base, sha: 'd'.repeat(40) } },
-    { merge_commit_sha: 'd'.repeat(40) }]) {
+    { merge_commit_sha: 'd'.repeat(40) }, { head: { ...pull.head, repo: { full_name: 'fork/b' } } }]) {
     let reads = 0;
     const api = mockApi({ pr: () => ++reads === 3 ? { ...pull, ...override } : pull });
     assert.equal((await evaluateCurrent(api)).reason, 'head-base-or-merge-moved');

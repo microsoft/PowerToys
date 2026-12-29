@@ -254,7 +254,8 @@ jobs:
             const body = review.body.slice(0, at) + review.body.slice(at).replace(links, '$1');
             if (body === review.body) return;
             const { data: pull } = await github.rest.pulls.get(route);
-            if (pull.state !== 'open' || pull.draft || pull.head.sha !== head ||
+            if (pull.state !== 'open' || pull.draft || pull.head.repo?.id !== context.payload.repository.id ||
+                pull.head.sha !== head ||
                 pull.base.sha !== base || pull.merge_commit_sha !== merge) return;
             await github.rest.pulls.updateReview({ ...reviewRoute, body });
 steps:
@@ -370,7 +371,7 @@ safe-outputs:
           const { pr, head, base, merge } = context.payload.inputs;
           const repo = context.payload.repository;
           const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(pr) });
-          if (pull.state !== 'open' || pull.draft || !pull.head.repo || pull.base.repo?.id !== repo.id ||
+          if (pull.state !== 'open' || pull.draft || pull.head.repo?.id !== repo.id || pull.base.repo?.id !== repo.id ||
               pull.base.ref !== repo.default_branch || pull.head.sha !== head || pull.base.sha !== base ||
               pull.merge_commit_sha !== merge) {
             throw Error('PR snapshot changed while preparing the report; publication blocked.');

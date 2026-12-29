@@ -1,7 +1,9 @@
 # Post-CI UI verification
 
 `ui-verification-trigger` admits only a successful official PowerToys
-Azure CI check completion for a PR targeting the default branch. Its preflight verifies the current PR head and
+Azure CI check completion for a same-repository PR targeting the default
+branch. Fork-sourced PRs stop before AI or Windows; ordinary CI is unchanged.
+Its preflight verifies the current PR head and
 matching build, then stops if Copilot has not finished cleanly on that head
 or if review requests, pending reviews, or unresolved threads remain.
 GitHub must also report the PR ready at that moment; a later passing check
