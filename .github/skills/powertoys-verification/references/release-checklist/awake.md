@@ -94,6 +94,7 @@
   - **AWAKE-CUSTOM-TRAY.edit**: Settings and the tray submenu show the same intervals after each change, shortest first; after the last one is deleted, both show 30 minutes, 1 hour and 2 hours again.
   - **AWAKE-CUSTOM-TRAY.dispatch**: The first and last labels dispatch their own configured duration.
   - **AWAKE-CUSTOM-TRAY.running**: Adding or deleting an interval in Settings does not restart an interval that is running.
+  - **AWAKE-CUSTOM-TRAY.palette**: After each change, the PowerToys page of Command Palette and the search on its home page offer the same intervals, and each starts its own configured duration.
 
 - [ ] **Notification icon after OS servicing** [ID: AWAKE-TRAY-RECOVERY] [ADMIN: YES]
   On an authorized disposable post-Windows-update/session-start fixture, enable Awake and verify

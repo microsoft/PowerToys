@@ -33,4 +33,17 @@ public sealed class AwakeStateMappingTests
         Assert.AreEqual(TimeSpan.FromMinutes(90), state.Duration);
         Assert.IsNull(state.Expiration);
     }
+
+    [TestMethod]
+    public void GetCustomIntervals_RoundsUpToMinutes()
+    {
+        var settings = new AwakeSettings { Properties = { CustomTrayTimes = { ["Tea"] = 210, ["5 hours"] = 18000 } } };
+
+        var intervals = AwakeService.GetCustomIntervals(settings);
+
+        Assert.HasCount(2, intervals);
+        Assert.AreEqual(("Tea", 4), intervals[0]);
+        Assert.AreEqual(("5 hours", 300), intervals[1]);
+        Assert.IsEmpty(AwakeService.GetCustomIntervals(null));
+    }
 }

@@ -18,4 +18,9 @@ public interface IAwakeService : IModuleService
     /// Gets the current state of the Awake module.
     /// </summary>
     AwakeState GetCurrentState();
+
+    /// <summary>
+    /// Gets the intervals in the tray menu when they are not the default ones.
+    /// </summary>
+    IReadOnlyList<(string Name, int Minutes)> GetCustomIntervals();
 }

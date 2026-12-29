@@ -4,6 +4,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using Awake.ModuleServices;
 using Common.UI;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -16,6 +18,10 @@ namespace PowerToysExtension.Modules;
 
 internal sealed class AwakeModuleCommandProvider : ModuleCommandProvider
 {
+    private static readonly CompositeFormat TitleFormat = CompositeFormat.Parse(Resources.Awake_KeepInterval_Title_Format);
+    private static readonly CompositeFormat SubtitleFormat = CompositeFormat.Parse(Resources.Awake_KeepInterval_Subtitle_Format);
+    private static readonly CompositeFormat ToastFormat = CompositeFormat.Parse(Resources.Awake_SetInterval_Toast_Format);
+
     public override IEnumerable<ListItem> BuildCommands()
     {
         var items = new List<ListItem>();
@@ -62,24 +68,20 @@ internal sealed class AwakeModuleCommandProvider : ModuleCommandProvider
             Subtitle = Resources.Awake_KeepIndefinite_Subtitle,
             Icon = icon,
         });
-        items.Add(new ListItem(new StartAwakeCommand(Resources.Awake_Keep30Min_Title, () => AwakeService.Instance.SetTimedAsync(30), Resources.Awake_Set30Min_Toast, refreshStatus) { Id = "com.microsoft.powertoys.awake.keep30Min" })
+
+        var intervals = AwakeService.Instance.GetCustomIntervals();
+        if (intervals.Count == 0)
         {
-            Title = Resources.Awake_Keep30Min_Title,
-            Subtitle = Resources.Awake_Keep30Min_Subtitle,
-            Icon = icon,
-        });
-        items.Add(new ListItem(new StartAwakeCommand(Resources.Awake_Keep1Hour_Title, () => AwakeService.Instance.SetTimedAsync(60), Resources.Awake_Set1Hour_Toast, refreshStatus) { Id = "com.microsoft.powertoys.awake.keep1Hour" })
+            AddInterval(30, Resources.Awake_Keep30Min_Title, Resources.Awake_Keep30Min_Subtitle, Resources.Awake_Set30Min_Toast);
+            AddInterval(60, Resources.Awake_Keep1Hour_Title, Resources.Awake_Keep1Hour_Subtitle, Resources.Awake_Set1Hour_Toast);
+            AddInterval(120, Resources.Awake_Keep2Hours_Title, Resources.Awake_Keep2Hours_Subtitle, Resources.Awake_Set2Hours_Toast);
+        }
+
+        foreach (var (name, minutes) in intervals)
         {
-            Title = Resources.Awake_Keep1Hour_Title,
-            Subtitle = Resources.Awake_Keep1Hour_Subtitle,
-            Icon = icon,
-        });
-        items.Add(new ListItem(new StartAwakeCommand(Resources.Awake_Keep2Hours_Title, () => AwakeService.Instance.SetTimedAsync(120), Resources.Awake_Set2Hours_Toast, refreshStatus) { Id = "com.microsoft.powertoys.awake.keep2Hours" })
-        {
-            Title = Resources.Awake_Keep2Hours_Title,
-            Subtitle = Resources.Awake_Keep2Hours_Subtitle,
-            Icon = icon,
-        });
+            AddInterval(minutes, Format(TitleFormat, name), Format(SubtitleFormat, name), Format(ToastFormat, name));
+        }
+
         items.Add(new ListItem(new StopAwakeCommand(refreshStatus) { Id = "com.microsoft.powertoys.awake.turnOff" })
         {
             Title = Resources.Awake_TurnOff_Title,
@@ -88,5 +90,18 @@ internal sealed class AwakeModuleCommandProvider : ModuleCommandProvider
         });
 
         return items;
+
+        void AddInterval(int minutes, string title, string subtitle, string toast)
+        {
+            var duration = minutes % 60 != 0 ? $"{minutes}Min" : minutes == 60 ? "1Hour" : $"{minutes / 60}Hours";
+            items.Add(new ListItem(new StartAwakeCommand(title, () => AwakeService.Instance.SetTimedAsync(minutes), toast, refreshStatus) { Id = $"com.microsoft.powertoys.awake.keep{duration}" })
+            {
+                Title = title,
+                Subtitle = subtitle,
+                Icon = icon,
+            });
+        }
+
+        static string Format(CompositeFormat format, string name) => string.Format(CultureInfo.CurrentCulture, format, name);
     }
 }

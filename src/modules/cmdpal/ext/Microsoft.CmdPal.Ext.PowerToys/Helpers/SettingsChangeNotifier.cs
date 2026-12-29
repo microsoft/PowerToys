@@ -3,33 +3,35 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library;
 
 namespace PowerToysExtension.Helpers;
 
 /// <summary>
-/// Watches the global PowerToys settings.json and notifies listeners when it changes.
+/// Watches the global PowerToys settings.json, and the one of Awake for its intervals, and notifies listeners when they change.
 /// </summary>
 internal static class SettingsChangeNotifier
 {
     private static readonly object Sync = new();
-    private static FileSystemWatcher? _watcher;
+    private static readonly List<FileSystemWatcher> Watchers = [];
     private static Timer? _debounceTimer;
 
     internal static event Action? SettingsChanged;
 
     static SettingsChangeNotifier()
     {
-        TryStartWatcher();
+        TryStartWatcher(ModuleEnablementService.SettingsFilePath);
+        TryStartWatcher(SettingsUtils.Default.GetSettingsFilePath(AwakeSettings.ModuleName));
     }
 
-    private static void TryStartWatcher()
+    private static void TryStartWatcher(string filePath)
     {
         try
         {
-            var filePath = ModuleEnablementService.SettingsFilePath;
             var directory = Path.GetDirectoryName(filePath);
             var fileName = Path.GetFileName(filePath);
 
@@ -38,7 +40,7 @@ internal static class SettingsChangeNotifier
                 return;
             }
 
-            _watcher = new FileSystemWatcher(directory)
+            var watcher = new FileSystemWatcher(directory)
             {
                 Filter = fileName,
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
@@ -46,10 +48,11 @@ internal static class SettingsChangeNotifier
                 EnableRaisingEvents = true,
             };
 
-            _watcher.Changed += (_, _) => ScheduleRaise();
-            _watcher.Created += (_, _) => ScheduleRaise();
-            _watcher.Deleted += (_, _) => ScheduleRaise();
-            _watcher.Renamed += (_, _) => ScheduleRaise();
+            watcher.Changed += (_, _) => ScheduleRaise();
+            watcher.Created += (_, _) => ScheduleRaise();
+            watcher.Deleted += (_, _) => ScheduleRaise();
+            watcher.Renamed += (_, _) => ScheduleRaise();
+            Watchers.Add(watcher);
         }
         catch (Exception ex)
         {

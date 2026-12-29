@@ -2665,7 +2665,7 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Interval presets</value>
   </data>
   <data name="Awake_TrayTimesSettingsExpander.Description" xml:space="preserve">
-    <value>Offered in the tray menu</value>
+    <value>Offered in the tray menu and in Command Palette</value>
   </data>
   <data name="Awake_AddTrayTimeButton.Content" xml:space="preserve">
     <value>Add interval</value>

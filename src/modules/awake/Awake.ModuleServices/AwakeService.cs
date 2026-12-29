@@ -68,6 +68,12 @@ public sealed class AwakeService : ModuleServiceBase, IAwakeService
         return new AwakeState(isRunning, mode, settings.Properties.KeepDisplayOn, duration, expiration);
     }
 
+    public IReadOnlyList<(string Name, int Minutes)> GetCustomIntervals() => GetCustomIntervals(ReadSettings());
+
+    // The settings have no seconds, so a started minute counts as a whole one.
+    internal static IReadOnlyList<(string Name, int Minutes)> GetCustomIntervals(AwakeSettings? settings) =>
+        (settings?.Properties.CustomTrayTimes ?? []).Select(time => (time.Key, (int)Math.Ceiling(time.Value / 60.0))).ToList();
+
     public Task<OperationResult> SetIndefiniteAsync(CancellationToken cancellationToken = default)
     {
         return UpdateSettingsAsync(
