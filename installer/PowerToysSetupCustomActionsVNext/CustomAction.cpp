@@ -1447,12 +1447,20 @@ UINT __stdcall DetectInstallFolderStateCA(MSIHANDLE hInstall)
         hr = WcaSetProperty(L"PowerToysApplyInstallFolderPolicy", L"1");
         ExitOnFailure(hr, "Failed to set installation folder state.");
     }
-    else if (state == InstallFolderState::Different || state == InstallFolderState::Unknown)
+    else if (state == InstallFolderState::Different)
     {
-        PMSIHANDLE record = MsiCreateRecord(2);
-        MsiRecordSetInteger(record, 1, state == InstallFolderState::Different ? 25001 : 25002);
-        MsiRecordSetStringW(record, 2, installFolder);
-        MsiProcessMessage(hInstall, static_cast<INSTALLMESSAGE>(INSTALLMESSAGE_WARNING | MB_OK), record);
+        WcaLog(LOGMSG_STANDARD,
+               "Warning: Permissions for the existing installation folder '%ls' will be left unchanged. "
+               "To apply the PowerToys folder owner and permissions, use ForceFolderPermissions=1 when installing, upgrading, or running setup with /repair "
+               "(MSI: FORCEFOLDERPERMISSIONS=1). This can affect other contents inheriting permissions from that folder.",
+               installFolder);
+    }
+    else if (state == InstallFolderState::Unknown)
+    {
+        WcaLog(LOGMSG_STANDARD,
+               "Warning: Setup could not inspect the owner and permissions for '%ls'. "
+               "Folder permissions will be left unchanged. Installation will continue.",
+               installFolder);
     }
 
 LExit:

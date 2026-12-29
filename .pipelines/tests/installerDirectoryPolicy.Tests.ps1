@@ -55,13 +55,16 @@ int wmain(int argc, wchar_t** argv)
 #include <string>
 #include <cwchar>
 #include <cstdlib>
+#include <cstdarg>
 static PCWSTR folder;
 static PCWSTR policy;
 static PCWSTR force;
 static std::wstring applicationState = L"stale";
-static UINT warning = 0;
+static std::string warning;
 static std::wstring warningPath;
-static bool warningType = false;
+static bool standardLog = false;
+static bool uiMessage = false;
+static constexpr int LOGMSG_STANDARD = 0;
 HRESULT WcaInitialize(MSIHANDLE, PCSTR) { return S_OK; }
 UINT WcaFinalize(UINT result) { return result; }
 HRESULT WcaSetProperty(PCWSTR name, PCWSTR value)
@@ -79,17 +82,21 @@ HRESULT WcaGetProperty(PCWSTR name, PWSTR* value)
     *value = _wcsdup(source);
     return *value ? S_OK : E_OUTOFMEMORY;
 }
-int CaptureWarning(MSIHANDLE, INSTALLMESSAGE type, MSIHANDLE record)
+void WcaLog(int level, PCSTR format, ...)
 {
-    warning = MsiRecordGetInteger(record, 1);
-    wchar_t path[32768];
-    DWORD length = 32768;
-    if (MsiRecordGetStringW(record, 2, path, &length) != ERROR_SUCCESS) { return -1; }
-    warningPath = path;
-    warningType = type == static_cast<INSTALLMESSAGE>(INSTALLMESSAGE_WARNING | MB_OK);
+    warning = format;
+    standardLog = level == LOGMSG_STANDARD;
+    va_list args;
+    va_start(args, format);
+    warningPath = va_arg(args, PCWSTR);
+    va_end(args);
+}
+int CaptureMessage(MSIHANDLE, INSTALLMESSAGE, MSIHANDLE)
+{
+    uiMessage = true;
     return IDOK;
 }
-#define MsiProcessMessage CaptureWarning
+#define MsiProcessMessage CaptureMessage
 #define ReleaseStr(value) std::free(value)
 #define ExitOnFailure(result, ...) if (FAILED(result)) { goto LExit; }
 $($action.Value)
@@ -100,10 +107,20 @@ int wmain(int argc, wchar_t** argv)
     policy = argv[2];
     force = argv[3];
     const std::wstring expected = wcscmp(argv[4], L"1") == 0 ? L"1" : L"";
-    const UINT expectedWarning = _wtoi(argv[5]);
-    if (DetectInstallFolderStateCA(0) != ERROR_SUCCESS || applicationState != expected ||
-        warning != expectedWarning) { return 1; }
-    return warning && (!warningType || warningPath != folder) ? 1 : 0;
+    const std::wstring expectedWarning = argv[5];
+    if (DetectInstallFolderStateCA(0) != ERROR_SUCCESS || applicationState != expected || uiMessage) { return 1; }
+    if (expectedWarning == L"none") { return warning.empty() ? 0 : 1; }
+    if (!standardLog || warningPath != folder || warning.find("Warning: ") != 0 ||
+        warning.find("'%ls'") == std::string::npos) { return 1; }
+    if (expectedWarning == L"different")
+    {
+        return warning.find("existing installation folder") != std::string::npos &&
+            warning.find("ForceFolderPermissions=1") != std::string::npos &&
+            warning.find("FORCEFOLDERPERMISSIONS=1") != std::string::npos &&
+            warning.find("/repair") != std::string::npos ? 0 : 1;
+    }
+    return expectedWarning == L"unknown" && warning.find("could not inspect") != std::string::npos &&
+        warning.find("Installation will continue.") != std::string::npos ? 0 : 1;
 }
 "@ | Set-Content -LiteralPath $wrapperSource
         & $compiler.Source /nologo /std:c++17 /EHsc /W4 /WX $wrapperSource "/Fe:$script:wrapper" "/Fo:$TestDrive\FolderActionProbe.obj" /link /MANIFEST:EMBED advapi32.lib msi.lib
@@ -240,11 +257,11 @@ int wmain(int argc, wchar_t** argv)
         $LASTEXITCODE | Should -Be 1
     }
 
-    It 'returns success with the expected warning and application state for <Kind>' -TestCases @(
-        @{ Kind = 'new folder'; Exists = $false; Force = '0'; Apply = '1'; Warning = '0' }
-        @{ Kind = 'existing folder without force'; Exists = $true; Force = '0'; Apply = '0'; Warning = '25001' }
-        @{ Kind = 'existing folder with force'; Exists = $true; Force = '1'; Apply = '1'; Warning = '0' }
-        @{ Kind = 'non-opt-in value'; Exists = $true; Force = 'true'; Apply = '0'; Warning = '25001' }
+    It 'logs without displaying a message and returns the expected application state for <Kind>' -TestCases @(
+        @{ Kind = 'new folder'; Exists = $false; Force = '0'; Apply = '1'; Warning = 'none' }
+        @{ Kind = 'existing folder without force'; Exists = $true; Force = '0'; Apply = '0'; Warning = 'different' }
+        @{ Kind = 'existing folder with force'; Exists = $true; Force = '1'; Apply = '1'; Warning = 'none' }
+        @{ Kind = 'non-opt-in value'; Exists = $true; Force = 'true'; Apply = '0'; Warning = 'different' }
     ) {
         param($Kind, $Exists, $Force, $Apply, $Warning)
         $root = Join-Path $TestDrive ($Kind.Replace(' ', '-'))
@@ -256,12 +273,12 @@ int wmain(int argc, wchar_t** argv)
     It 'returns success without a warning for matching settings' {
         $root = Join-Path $TestDrive 'matching-action'
         New-Item -ItemType Directory -Path $root | Out-Null
-        & $script:wrapper $root (Get-Acl -LiteralPath $root).Sddl '1' '0' '0' | Out-Null
+        & $script:wrapper $root (Get-Acl -LiteralPath $root).Sddl '1' '0' 'none' | Out-Null
         $LASTEXITCODE | Should -Be 0
     }
 
-    It 'returns success and a warning without applying settings to an unknown target' {
-        & $script:wrapper 'invalid|path' $script:policySddl '1' '0' '25002' | Out-Null
+    It 'logs without displaying a message or applying settings to an unknown target' {
+        & $script:wrapper 'invalid|path' $script:policySddl '1' '0' 'unknown' | Out-Null
         $LASTEXITCODE | Should -Be 0
     }
 
