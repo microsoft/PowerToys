@@ -111,7 +111,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu, which Awake draws like those of File Explorer in the light, dark or contrast theme of Windows.
 
 2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
@@ -141,6 +141,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/RunningAwake.cs` | Changes the Awake that is already running and reads its state |
 | `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/Style.cs`, `Core/Canvas.cs` | The colors, fonts and icons of Windows, and how Awake draws with them |
 | `Core/ConsoleView.cs` | The state and the choices in a console |
 | `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |

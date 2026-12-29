@@ -2,11 +2,14 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Awake.Core.Native.Dwmapi;
+using Awake.Core.Native.Gdiplus;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
+using Awake.Core.Native.UxTheme;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
@@ -25,5 +28,12 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(12, sizeof(SystemPowerStatus), "SYSTEM_POWER_STATUS");
         Assert.AreEqual(48, sizeof(ProcessBasicInformation), "PROCESS_BASIC_INFORMATION");
         Assert.AreEqual(76, sizeof(SystemPowerCapabilities), "SYSTEM_POWER_CAPABILITIES");
+        Assert.AreEqual(80, sizeof(MenuItemInfo), "MENUITEMINFOW");
+        Assert.AreEqual(32, sizeof(MeasureItem), "MEASUREITEMSTRUCT");
+        Assert.AreEqual(64, sizeof(DrawItem), "DRAWITEMSTRUCT");
+        Assert.AreEqual(16, sizeof(HighContrast), "HIGHCONTRASTW");
+        Assert.AreEqual(16, sizeof(Margins), "MARGINS");
+        Assert.AreEqual(72, sizeof(DttOpts), "DTTOPTS");
+        Assert.AreEqual(24, sizeof(StartupInput), "GdiplusStartupInput");
     }
 }
