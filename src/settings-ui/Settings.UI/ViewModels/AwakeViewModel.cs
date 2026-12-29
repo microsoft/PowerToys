@@ -204,10 +204,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public TimeSpan ExpirationTime
         {
-            get => ExpirationDateTime.TimeOfDay;
+            // Without the seconds, which the picker would otherwise take off the end.
+            get => new(ExpirationDateTime.Hour, ExpirationDateTime.Minute, 0);
             set
             {
-                if (ExpirationDateTime.TimeOfDay != value)
+                if (ExpirationTime != value)
                 {
                     ExpirationDateTime = new DateTime(ExpirationDateTime.Year, ExpirationDateTime.Month, ExpirationDateTime.Day, value.Hours, value.Minutes, value.Seconds);
                 }
@@ -236,6 +237,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IntervalHours));
             OnPropertyChanged(nameof(IntervalMinutes));
             OnPropertyChanged(nameof(ExpirationDateTime));
+            OnPropertyChanged(nameof(ExpirationTime));
         }
 
         private bool _enabledStateIsGPOConfigured;

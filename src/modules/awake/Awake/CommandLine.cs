@@ -119,8 +119,7 @@ internal static class CommandLine
         // A time with an offset, such as 12:00Z, is fine as it is.
         if (DateTime.TryParse(text, null, DateTimeStyles.NoCurrentDateDefault, out DateTime time) && time.Kind == DateTimeKind.Unspecified && time.Date == default)
         {
-            DateTime local = now.LocalDateTime, today = local.Date + time.TimeOfDay;
-            end = new DateTimeOffset(today > local ? today : today.AddDays(1));
+            end = Manager.GetNext(time.TimeOfDay, now);
         }
 
         return true;
