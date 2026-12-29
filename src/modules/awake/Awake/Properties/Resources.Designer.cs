@@ -61,6 +61,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Allow sleep on battery power.
+        /// </summary>
+        internal static string AWAKE_ALLOW_SLEEP_ON_BATTERY {
+            get {
+                return ResourceManager.GetString("AWAKE_ALLOW_SLEEP_ON_BATTERY", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Use the settings of PowerToys instead of a time or --display-on..
         /// </summary>
         internal static string AWAKE_CMD_HELP_CONFIG_OPTION {
@@ -318,6 +327,15 @@ namespace Awake.Properties {
         internal static string AWAKE_SETTINGS {
             get {
                 return ResourceManager.GetString("AWAKE_SETTINGS", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to sleep allowed on battery power.
+        /// </summary>
+        internal static string AWAKE_SLEEP_ALLOWED_ON_BATTERY {
+            get {
+                return ResourceManager.GetString("AWAKE_SLEEP_ALLOWED_ON_BATTERY", resourceCulture);
             }
         }
         

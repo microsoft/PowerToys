@@ -32,6 +32,10 @@ namespace Awake.Core.Native
         internal const int PBT_APMRESUMESUSPEND = 0x0007;
         internal const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
 
+        // Power Status
+        internal const byte AC_LINE_OFFLINE = 0x00;
+        internal const byte BATTERY_FLAG_NO_BATTERY = 0x80;
+
         // Message Parameters
         internal const uint SC_CLOSE = 0xF060;
         internal const uint SPI_SETWORKAREA = 0x002F;

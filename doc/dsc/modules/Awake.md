@@ -50,6 +50,15 @@ Specifies the Awake operating mode.
 
 **Default:** `0`
 
+### allowSleepOnBattery
+
+Controls whether Awake lets the computer sleep while it runs on battery power.
+
+**Type:** boolean  
+**Default:** `false`  
+**Description:** When `true`, Awake goes on with its `mode` as soon as the
+computer is plugged in again.
+
 ### turnOffAtRestart
 
 Controls whether Awake is off after you restart Windows or sign out.

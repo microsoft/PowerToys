@@ -2658,6 +2658,13 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
     <value>End time</value>
   </data>
+  <data name="Awake_AllowSleepOnBatterySettingsCard.Header" xml:space="preserve">
+    <value>Allow sleep on battery power</value>
+  </data>
+  <data name="Awake_AllowSleepOnBatterySettingsCard.Description" xml:space="preserve">
+    <value>Awake lets your PC sleep while it isn't plugged in. An interval still ends on time.</value>
+    <comment>Awake is a product name, do not localize</comment>
+  </data>
   <data name="Awake_TurnOffAtRestartSettingsCard.Header" xml:space="preserve">
     <value>Turn off when Windows restarts</value>
   </data>

@@ -108,6 +108,14 @@
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard
+                        Name="AwakeAllowSleepOnBatterySettingsCard"
+                        x:Uid="Awake_AllowSleepOnBatterySettingsCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEBA5;}"
+                        Visibility="{x:Bind ViewModel.HasBattery}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.AllowSleepOnBattery, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+
+                    <tkcontrols:SettingsCard
                         Name="AwakeTurnOffAtRestartSettingsCard"
                         x:Uid="Awake_TurnOffAtRestartSettingsCard"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE777;}">

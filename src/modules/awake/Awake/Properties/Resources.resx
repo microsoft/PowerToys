@@ -146,6 +146,10 @@
   <data name="AWAKE_ALLOW_DISPLAY_OFF_LOCKED" xml:space="preserve">
     <value>Allow screen to turn off while locked</value>
   </data>
+  <data name="AWAKE_ALLOW_SLEEP_ON_BATTERY" xml:space="preserve">
+    <value>Allow sleep on battery power</value>
+    <comment>Choice that is on or off. The PC may sleep while it is not plugged in.</comment>
+  </data>
   <data name="AWAKE_OFF_AT_RESTART" xml:space="preserve">
     <value>Turn off when Windows restarts</value>
     <comment>Choice that is on or off. Awake is then off after a restart of Windows.</comment>
@@ -230,5 +234,9 @@
   <data name="AWAKE_TRAY_REMAINING" xml:space="preserve">
     <value>remaining</value>
     <comment>Suffix for timed mode showing time remaining, e.g. "1:30:00 remaining".</comment>
+  </data>
+  <data name="AWAKE_SLEEP_ALLOWED_ON_BATTERY" xml:space="preserve">
+    <value>sleep allowed on battery power</value>
+    <comment>After the state of Awake, e.g. "Indefinite (sleep allowed on battery power)".</comment>
   </data>
 </root>

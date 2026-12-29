@@ -187,6 +187,7 @@
   artifact or synthesize a broadcast as a substitute for real resume/power-source coverage.
   - **AWAKE-POWER.resume**: On a dedicated recoverable fixture, real sleep/resume reapplies active requests and Settings remains functional.
   - **AWAKE-POWER.source**: On suitable hardware, both actual AC-to-battery and battery-to-AC transitions reapply active requests.
+  - **AWAKE-POWER.battery**: On suitable hardware with "Allow sleep on battery power" on, in Settings or in the tray menu, unplugging releases the requests and shows the disabled icon with "sleep allowed on battery power" in its tooltip; plugging in brings the requests, the icon and the rest of a running interval back.
   - **AWAKE-POWER.failure**: With authorized failure instrumentation, PowerSetRequest failure logs an error and returns to passive/tray fallback.
 
 ### Integrations and diagnostics
