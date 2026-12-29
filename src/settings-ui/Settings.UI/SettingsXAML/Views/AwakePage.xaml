@@ -107,6 +107,65 @@
                         <ToggleSwitch IsOn="{x:Bind ViewModel.AllowDisplayOffWhileLocked, Mode=TwoWay}" />
                     </tkcontrols:SettingsCard>
                 </controls:SettingsGroup>
+
+                <controls:SettingsGroup x:Uid="Awake_TraySettingsGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                    <tkcontrols:SettingsExpander
+                        Name="AwakeTrayTimesSettingsExpander"
+                        x:Uid="Awake_TrayTimesSettingsExpander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8FD;}"
+                        IsExpanded="True"
+                        ItemsSource="{x:Bind ViewModel.TrayTimeNames, Mode=OneWay}">
+                        <tkcontrols:SettingsExpander.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <tkcontrols:SettingsCard Header="{x:Bind}">
+                                    <Button
+                                        x:Uid="Awake_RemoveTrayTimeButton"
+                                        AutomationProperties.HelpText="{x:Bind}"
+                                        Click="RemoveTrayTime_Click"
+                                        Content="{ui:FontIcon Glyph=&#xE74D;,
+                                                              FontSize=14}"
+                                        Style="{StaticResource SubtleButtonStyle}"
+                                        Tag="{x:Bind}" />
+                                </tkcontrols:SettingsCard>
+                            </DataTemplate>
+                        </tkcontrols:SettingsExpander.ItemTemplate>
+
+                        <Button x:Name="AddTrayTimeButton" x:Uid="Awake_AddTrayTimeButton">
+                            <Button.Flyout>
+                                <Flyout x:Name="AddTrayTimeFlyout">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <NumberBox
+                                            x:Name="NewTrayTimeHours"
+                                            x:Uid="Awake_IntervalHoursInput"
+                                            Width="140"
+                                            LargeChange="5"
+                                            Maximum="999"
+                                            Minimum="0"
+                                            SmallChange="1"
+                                            SpinButtonPlacementMode="Inline"
+                                            Value="0" />
+                                        <NumberBox
+                                            x:Name="NewTrayTimeMinutes"
+                                            x:Uid="Awake_IntervalMinutesInput"
+                                            Width="140"
+                                            LargeChange="5"
+                                            Maximum="59"
+                                            Minimum="0"
+                                            SmallChange="1"
+                                            SpinButtonPlacementMode="Inline"
+                                            Value="0" />
+                                        <Button
+                                            x:Name="AddTrayTimeConfirmButton"
+                                            x:Uid="Awake_AddTrayTimeConfirmButton"
+                                            VerticalAlignment="Bottom"
+                                            Click="AddTrayTime_Click"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </tkcontrols:SettingsExpander>
+                </controls:SettingsGroup>
             </StackPanel>
         </controls:SettingsPageControl.ModuleContent>
 

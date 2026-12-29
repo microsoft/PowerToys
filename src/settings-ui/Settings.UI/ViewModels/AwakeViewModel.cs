@@ -3,6 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 using ManagedCommon;
@@ -13,8 +16,14 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {
     public partial class AwakeViewModel : Observable
     {
-        public AwakeViewModel()
+        // What Awake offers without any custom intervals, in seconds.
+        private static readonly uint[] DefaultTrayTimes = [1800, 3600, 7200];
+
+        private readonly Func<string, string> _getText;
+
+        public AwakeViewModel(Func<string, string> getText)
         {
+            _getText = getText;
         }
 
         public AwakeSettings ModuleSettings
@@ -215,6 +224,30 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        /// <summary>
+        /// Gets the names of the intervals in the tray menu.
+        /// </summary>
+        public IReadOnlyList<string> TrayTimeNames { get; private set; } = [];
+
+        private IEnumerable<KeyValuePair<string, uint>> TrayTimes => ModuleSettings.Properties.CustomTrayTimes.Count > 0
+            ? ModuleSettings.Properties.CustomTrayTimes
+            : DefaultTrayTimes.Select(seconds => KeyValuePair.Create(GetName(TimeSpan.FromSeconds(seconds)), seconds));
+
+        public void AddTrayTime(double hours, double minutes)
+        {
+            uint seconds = ((uint)hours * 3600) + ((uint)minutes * 60);
+
+            if (seconds > 0)
+            {
+                SetTrayTimes(TrayTimes.Append(new(GetName(TimeSpan.FromSeconds(seconds)), seconds)));
+            }
+        }
+
+        public void RemoveTrayTime(string name)
+        {
+            SetTrayTimes(TrayTimes.Where(time => time.Key != name));
+        }
+
         public void NotifyPropertyChanged([CallerMemberName] string propertyName = null)
         {
             Logger.LogInfo($"Changed the property {propertyName}");
@@ -238,6 +271,41 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IntervalMinutes));
             OnPropertyChanged(nameof(ExpirationDateTime));
             OnPropertyChanged(nameof(ExpirationTime));
+            RefreshTrayTimes();
+        }
+
+        private void SetTrayTimes(IEnumerable<KeyValuePair<string, uint>> times)
+        {
+            // Copied, because the times come from the dictionary.
+            KeyValuePair<string, uint>[] sortedTimes = [.. times.DistinctBy(time => time.Key).OrderBy(time => time.Value)];
+            ModuleSettings.Properties.CustomTrayTimes.Clear();
+
+            foreach ((string name, uint seconds) in sortedTimes)
+            {
+                ModuleSettings.Properties.CustomTrayTimes.Add(name, seconds);
+            }
+
+            RefreshTrayTimes();
+        }
+
+        private void RefreshTrayTimes()
+        {
+            string[] names = [.. TrayTimes.Select(time => time.Key)];
+
+            if (!names.SequenceEqual(TrayTimeNames))
+            {
+                TrayTimeNames = names;
+                NotifyPropertyChanged(nameof(TrayTimeNames));
+            }
+        }
+
+        private string GetName(TimeSpan time)
+        {
+            (int Count, string One, string Many)[] parts = [((int)time.TotalHours, "Awake_Hour", "Awake_Hours"), (time.Minutes, "Awake_Minute", "Awake_Minutes")];
+
+            return string.Join(' ', parts
+                .Where(part => part.Count > 0)
+                .Select(part => string.Format(CultureInfo.CurrentCulture, _getText(part.Count == 1 ? part.One : part.Many), part.Count)));
         }
 
         private bool _enabledStateIsGPOConfigured;

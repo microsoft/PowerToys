@@ -86,12 +86,14 @@
   - **AWAKE-TRAY.until**: The expiration entry offers the next twelve full hours in the time format of Windows; selecting one persists that hour with its date, activates expiration mode and shows both in Settings.
   - **AWAKE-TRAY.remaining**: While an interval runs, the first line of the menu shows the time that is left; without an end there is no such line.
 
-- [ ] **Custom interval dispatch** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
-  With an independently prepared customTrayTimes fixture containing at least two distinct entries,
-  select the first and last entries through the tray. Each starts its own configured duration,
-  including the last entry rather than an invalid command. Preserve ordering, labels and values.
+- [ ] **Custom intervals** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
+  Under "Interval presets" in Settings, add 15 minutes and 1 hour 30 minutes and delete 2 hours.
+  Select the first and last entries through the tray. Each starts its own configured duration,
+  including the last entry rather than an invalid command. Then delete the intervals one by one.
   Do not seed this fixture through direct JSON edits during installed-artifact UI verification.
-  - **AWAKE-CUSTOM-TRAY.dispatch**: With a preconfigured two-or-more-entry customTrayTimes fixture, first and last labels dispatch their own configured duration; preserve labels, values and order.
+  - **AWAKE-CUSTOM-TRAY.edit**: Settings and the tray submenu show the same intervals after each change, shortest first; after the last one is deleted, both show 30 minutes, 1 hour and 2 hours again.
+  - **AWAKE-CUSTOM-TRAY.dispatch**: The first and last labels dispatch their own configured duration.
+  - **AWAKE-CUSTOM-TRAY.running**: Adding or deleting an interval in Settings does not restart an interval that is running.
 
 - [ ] **Notification icon after OS servicing** [ID: AWAKE-TRAY-RECOVERY] [ADMIN: YES]
   On an authorized disposable post-Windows-update/session-start fixture, enable Awake and verify

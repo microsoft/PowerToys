@@ -220,6 +220,24 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void TrayOffersTheIntervalsFromSettings()
+    {
+        ui.Step("Adding an interval of 15 minutes.");
+        ui.Settings.Find<Button>(By.AccessibilityId("AddTrayTimeButton")).Invoke(msPostAction: 0);
+        ui.Settings.Find<TextBox>(By.Name("Minutes")).SetText("15");
+        ui.Settings.Find<TextBox>(By.Name("Hours")).Focus();
+        ui.Settings.Find<Button>(By.AccessibilityId("AddTrayTimeConfirmButton")).Invoke(msPostAction: 0);
+        ui.WaitForSettings(properties => properties["customTrayTimes"]!["15 minutes"]?.GetValue<int>() == 900, "tray interval of 15 minutes");
+        var submenu = ui.OpenTraySubmenu(AwakeUi.TrayTimed, "15 minutes");
+        CollectionAssert.AreEqual(DefaultTrayIntervals.Prepend("15 minutes").ToArray(), ShellMenu.ReadMenuNames(submenu).ToArray());
+        AwakeUi.ClickMenuItem(submenu, "15 minutes");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalMinutes"]!.GetValue<int>() == 15, "tray interval=15 minutes");
+        AwakeUi.WaitForPowerState(true, false);
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void TrayModesDisplayAndDefaultIntervalsUpdateSettingsLive()
     {
         ui.TrayCommand(AwakeUi.Indefinite);

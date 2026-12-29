@@ -65,6 +65,7 @@ enabled; keep tray menus closed before changing enablement.
 | Mode | Enabled Awake page > `AwakeModeSettingsCard` > `ControlType=ComboBox`, `Name=Mode`. | Use `Select-PtComboBoxItem` with `-Hwnd`, `-ControlName Mode`, `-WithinAutomationId AwakeModeSettingsCard`, and `-ItemName` from live options. |
 | Keep screen on | Enabled, non-passive Awake page > `ClassName=ToggleSwitch`, `Name=Keep screen on`. | Use scoped `--action toggle-on` / `toggle-off` and reread state. |
 | Interval Hours / Minutes | Timed integrated mode > `AwakeIntervalSettingsCard` > NumberBox edits matched by Hours / Minutes labels. | Use supported SetValue and focus the other edit to commit; resolve numeric readback separately. |
+| Interval presets | Enabled Awake page > `AwakeTrayTimesSettingsExpander` > `AddTrayTimeButton`; its flyout has Hours / Minutes edits and `AddTrayTimeConfirmButton`. | Commit each edit by focusing the other one, then Invoke. The delete buttons share a name; their HelpText is the interval. |
 | Expiration date / time picker button | Expiration mode (rollback proven) > `AwakeExpirationSettingsExpanderDate` / `AwakeExpirationSettingsExpanderTime` > unique `AutomationId=FlyoutButton`. | Invoke and rediscover the owned date/time popup. |
 | Expiration date / time popup | Owned date/time popup > `YearLoopingSelector` / `HourLoopingSelector` (`Class=LoopingSelectorItem`) and `AcceptButton`. | Discover day/month/minute parts, select, verify `IsSelected`, and Accept (source-derived; confirm live). |
 
