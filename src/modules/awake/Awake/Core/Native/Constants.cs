@@ -13,6 +13,7 @@ namespace Awake.Core.Native
         internal const uint WM_NULL = 0x0000;
         internal const uint WM_CLOSE = 0x0010;
         internal const uint WM_QUIT = 0x0012;
+        internal const uint WM_ENDSESSION = 0x0016;
         internal const uint WM_TIMECHANGE = 0x001E;
         internal const uint WM_SYSCOMMAND = 0x0112;
         internal const uint WM_TIMER = 0x0113;
@@ -29,6 +30,7 @@ namespace Awake.Core.Native
 
         // Message Parameters
         internal const uint SC_CLOSE = 0xF060;
+        internal const nint ENDSESSION_CLOSEAPP = 0x00000001;
 
         // Session Changes
         internal const int WTS_SESSION_LOCK = 0x7;

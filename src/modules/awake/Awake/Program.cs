@@ -32,6 +32,9 @@ namespace Awake
     {
         internal const uint SettingsTimerId = 3;
 
+        // PowerToys can end one Awake and start the next right after.
+        private const int InstanceHandoverMilliseconds = 250;
+
         private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
@@ -39,8 +42,6 @@ namespace Awake
         private static EventWaitHandle? _exitEventHandle;
 
         private static bool _startedFromPowerToys;
-
-        public static Mutex? LockMutex { get; set; }
 
         private static SystemPowerCapabilities _powerCapabilities;
 
@@ -74,7 +75,7 @@ namespace Awake
 
             _settingsUtils = SettingsUtils.Default;
 
-            LockMutex = new Mutex(true, Core.Constants.AppName, out bool instantiated);
+            using Mutex? instance = AcquireInstance();
 
             try
             {
@@ -91,7 +92,7 @@ namespace Awake
 
             AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
 
-            if (!instantiated)
+            if (instance == null)
             {
                 // Awake is already running - there is no need for us to process
                 // anything further
@@ -130,6 +131,28 @@ namespace Awake
                     _etwTrace.Dispose();
                     return result;
                 }
+            }
+        }
+
+        // Returns null when Awake is running already.
+        private static Mutex? AcquireInstance()
+        {
+            Mutex? instance = null;
+
+            try
+            {
+                instance = new Mutex(false, Core.Constants.AppName);
+                return instance.WaitOne(InstanceHandoverMilliseconds) ? instance : null;
+            }
+            catch (AbandonedMutexException)
+            {
+                // The previous Awake was ended before it could give it back.
+                return instance;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // The other Awake runs as administrator.
+                return null;
             }
         }
 

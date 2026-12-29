@@ -186,6 +186,7 @@ internal static unsafe class MessageLoop
                 return true;
 
             case WM_CLOSE:
+            case WM_ENDSESSION when wParam != 0 && (lParam & ENDSESSION_CLOSEAPP) != 0:
                 Stop("the window was closed");
                 return true;
 
