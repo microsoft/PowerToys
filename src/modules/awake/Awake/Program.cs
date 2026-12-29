@@ -102,7 +102,7 @@ namespace Awake
                 return Fail(Core.Constants.AppName + " is already running! Exiting the application.");
             }
 
-            if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+            if (GroupPolicy.IsAwakeDisabled())
             {
                 return Fail("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.");
             }
