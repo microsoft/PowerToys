@@ -20,8 +20,9 @@ Let the user's goal set the scope. For example:
 - **Regression validation:** Reproduce the reported behavior and check
   the boundary most likely to regress again.
 
-These are coverage goals, not fixed test plans. Choose the checks that
-fit the change and cover any claims the caller supplies.
+These examples are not an exhaustive list or fixed test plans. For any UI
+verification request, choose checks that fit the caller's goal and cover
+the claims they supply.
 
 Capture an annotated screenshot for each UI change exercised, keep the
 original, and record video of the interaction and its outcome.
