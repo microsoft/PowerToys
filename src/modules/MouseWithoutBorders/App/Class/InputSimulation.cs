@@ -10,6 +10,7 @@
 //     2009-... modified by Truong Do (TruongDo).
 //     2023- Included in PowerToys.
 // </history>
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -53,6 +54,7 @@ namespace MouseWithoutBorders.Class
             Common.PaintCount = 0;
 
             uint rv = 0;
+            bool useNativeSend = true;
             if (Common.Is64bitOS)
             {
                 NativeMethods.INPUT64 input64 = default;
@@ -81,24 +83,52 @@ namespace MouseWithoutBorders.Class
 
                 if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
                 {
-                    Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) });
+                    try
+                    {
+                        Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) });
+                        useNativeSend = false;
+                    }
+                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+                    {
+                        NativeMethods.InjectMouseInputAvailable = false;
+                        Logger.Log(ex);
+                    }
                 }
-                else
+
+                if (useNativeSend)
                 {
                     NativeMethods.INPUT64[] inputs = { input64 };
                     rv = NativeMethods.SendInput64(1, inputs, Marshal.SizeOf(input64));
+                    if (rv == 0)
+                    {
+                        InputHook.RealData = true;
+                    }
                 }
             }
             else
             {
                 if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
                 {
-                    Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) });
+                    try
+                    {
+                        Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) });
+                        useNativeSend = false;
+                    }
+                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+                    {
+                        NativeMethods.InjectMouseInputAvailable = false;
+                        Logger.Log(ex);
+                    }
                 }
-                else
+
+                if (useNativeSend)
                 {
                     NativeMethods.INPUT[] inputs = { input };
                     rv = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(input));
+                    if (rv == 0)
+                    {
+                        InputHook.RealData = true;
+                    }
                 }
             }
 
