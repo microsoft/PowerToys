@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (20 items)
+## Awake (21 items)
 
 ### Settings and power requests
 
@@ -79,16 +79,15 @@
 ### Notification-area controls
 
 - [ ] **Tray entry paths and live synchronization** [ID: AWAKE-TRAY] [ADMIN: NO]
-  Open the real Awake notification icon by left click and right click independently. Both expose
-  passive, indefinite, interval, expiration and screen controls, and integrated mode has no standalone
-  Exit command. Select indefinite, toggle the screen option, then select passive; Settings, persisted
-  values, tray status and runtime requests must agree.
-  Open the menu with Win+B, the arrow keys and Enter as well, and close it with Escape.
+  Open the menu of the real Awake notification icon by right click. It exposes passive, indefinite,
+  interval, expiration and screen controls, and integrated mode has no standalone Exit command. Select
+  indefinite, toggle the screen option, then select passive; Settings, persisted values, tray status
+  and runtime requests must agree.
+  Open the menu with Win+B, the arrow keys and Shift+F10 as well, and close it with Escape.
   Look at it and at its submenus in the light, the dark and a contrast theme of Windows.
   In a default-times fixture, inspect 30 minutes, 1 hour and 2 hours and select each, checking
   the corresponding duration before returning to passive. Open the menu again while an interval runs.
-  - **AWAKE-TRAY.left**: Left click opens the real integrated menu with mode/display controls and no standalone Exit.
-  - **AWAKE-TRAY.right**: Right click independently opens the same integrated menu and applicable controls.
+  - **AWAKE-TRAY.right**: Right click opens the real integrated menu with mode/display controls and no standalone Exit.
   - **AWAKE-TRAY.mode**: Tray indefinite and passive selections synchronize Settings, persisted state, tray status and runtime requests.
   - **AWAKE-TRAY.display**: Tray Keep screen on toggles synchronize Settings, persistence, tray status and display requests.
   - **AWAKE-TRAY.look**: The menu and its submenus have the colors of each theme, round corners on Windows 11, and readable text with an icon for each mode and option.
@@ -99,6 +98,19 @@
   - **AWAKE-TRAY.hidden**: Turning off "Show system tray icon" removes the icon at once while the mode and the requests stay; turning it on brings the icon back with the current state.
   - **AWAKE-TRAY.toggle**: With "Turn on or off with a left-click", each left click or double-click switches once between indefinite and passive, and a right click still opens the menu.
   - **AWAKE-TRAY.remaining**: While an interval runs, the first line of the menu shows the time that is left; without an end there is no such line.
+
+- [ ] **Flyout** [ID: AWAKE-FLYOUT] [ADMIN: NO]
+  Open the flyout by left click on the real Awake notification icon, in the light, the dark and a contrast theme
+  of Windows. Start an interval, toggle the screen option and stop; Settings, persisted values, tray status and
+  runtime requests must agree. Then go through its pages with the mouse, and once with Win+B, Enter, Tab, the
+  arrow keys, Space and Escape.
+  - **AWAKE-FLYOUT.open**: A click opens the flyout next to the icon with the current state; a second click, a click elsewhere and Escape each close it.
+  - **AWAKE-FLYOUT.mode**: An interval, indefinite, Start and Stop synchronize Settings, persisted state, tray status and runtime requests, and the flyout stays open.
+  - **AWAKE-FLYOUT.options**: Each toggle and "When done" show the persisted setting and change it. The screen options are disabled while Awake is off.
+  - **AWAKE-FLYOUT.hints**: While the mouse rests on Start or Stop, the gear, "When done" or a toggle, a tooltip in the colors of the theme says what it does.
+  - **AWAKE-FLYOUT.time**: While an interval runs, the time that is left counts down each second, also while the computer may sleep on battery power. The time of its end is in the corner above.
+  - **AWAKE-FLYOUT.keyboard**: The keyboard reaches every control in the order of the page with a visible focus, and after Escape the icon has the focus again.
+  - **AWAKE-FLYOUT.settings**: The gear opens the Awake page of PowerToys Settings, and integrated mode has no standalone Exit.
 
 - [ ] **Custom intervals** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
   Under "Interval presets" in Settings, add 15 minutes and 1 hour 30 minutes and delete 2 hours.

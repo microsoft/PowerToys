@@ -12,9 +12,16 @@ namespace Awake.Core.Native
         internal const uint WM_USER = 0x0400U;
         internal const uint WM_NULL = 0x0000;
         internal const uint WM_CREATE = 0x0001;
+        internal const uint WM_ACTIVATE = 0x0006;
+        internal const uint WM_SETREDRAW = 0x000B;
         internal const uint WM_CLOSE = 0x0010;
+        internal const uint WM_ERASEBKGND = 0x0014;
         internal const uint WM_DRAWITEM = 0x002B;
         internal const uint WM_MEASUREITEM = 0x002C;
+        internal const uint WM_SETFONT = 0x0030;
+        internal const uint WM_NOTIFY = 0x004E;
+        internal const uint WM_NCCALCSIZE = 0x0083;
+        internal const uint WM_DPICHANGED = 0x02E0;
         internal const uint WM_GETTEXT = 0x000D;
         internal const uint WM_QUIT = 0x0012;
         internal const uint WM_ENDSESSION = 0x0016;
@@ -23,11 +30,14 @@ namespace Awake.Core.Native
         internal const uint WM_CONTEXTMENU = 0x007B;
         internal const uint WM_DISPLAYCHANGE = 0x007E;
         internal const uint WM_NCACTIVATE = 0x0086;
+        internal const uint WM_KEYDOWN = 0x0100;
         internal const uint WM_SYSCOMMAND = 0x0112;
+        internal const uint WM_CHANGEUISTATE = 0x0127;
         internal const uint WM_TIMER = 0x0113;
         internal const uint WM_MOUSEMOVE = 0x0200;
         internal const uint WM_ENTERIDLE = 0x0121;
         internal const int WM_LBUTTONDOWN = 0x0201;
+        internal const int WM_LBUTTONDBLCLK = 0x0203;
         internal const int WM_RBUTTONDOWN = 0x0204;
         internal const uint WM_POWERBROADCAST = 0x0218;
         internal const uint WM_WTSSESSION_CHANGE = 0x02B1;
@@ -49,9 +59,40 @@ namespace Awake.Core.Native
         internal const uint SMTO_ABORTIFHUNG = 0x0002;
         internal const uint MSGFLT_ALLOW = 1;
 
+        internal const uint WA_INACTIVE = 0;
+        internal const uint UIS_INITIALIZE = 3;
+
+        // Buttons and Texts
+        internal const uint BM_SETCHECK = 0x00F1;
+        internal const uint BM_CLICK = 0x00F5;
+        internal const uint BM_SETDONTCLICK = 0x00F8;
+        internal const uint BS_CHECKBOX = 0x00000002;
+        internal const uint BS_RADIOBUTTON = 0x00000004;
+        internal const uint SS_OWNERDRAW = 0x0000000D;
+        internal const uint IDOK = 1;
+        internal const uint IDCANCEL = 2;
+        internal const int NM_CUSTOMDRAW = -12;
+        internal const nint CDRF_SKIPDEFAULT = 0x00000004;
+        internal const uint CDIS_SELECTED = 0x0001;
+        internal const uint CDIS_FOCUS = 0x0010;
+        internal const uint CDIS_HOT = 0x0040;
+        internal const uint CDIS_SHOWKEYBOARDCUES = 0x0200;
+
+        // Tooltips
+        internal const uint TTS_NOPREFIX = 0x02;
+        internal const uint TTF_IDISHWND = 0x0001;
+        internal const uint TTF_CENTERTIP = 0x0002;
+        internal const uint TTF_RTLREADING = 0x0004;
+        internal const uint TTF_SUBCLASS = 0x0010;
+        internal const uint TTM_SETMAXTIPWIDTH = WM_USER + 24;
+        internal const uint TTM_ADDTOOLW = WM_USER + 50;
+        internal const uint TTM_UPDATETIPTEXTW = WM_USER + 57;
+
         // Virtual Keys
         internal const int VK_RETURN = 0x0D;
         internal const int VK_ESCAPE = 0x1B;
+        internal const int VK_SPACE = 0x20;
+        internal const int KF_REPEAT = 0x4000;
 
         // Session Changes
         internal const int WTS_SESSION_LOCK = 0x7;
@@ -59,8 +100,22 @@ namespace Awake.Core.Native
 
         // Windows and Waiting
         internal const uint WS_POPUP = 0x80000000;
+        internal const uint WS_CHILD = 0x40000000;
+        internal const uint WS_VISIBLE = 0x10000000;
+        internal const uint WS_CLIPCHILDREN = 0x02000000;
         internal const uint WS_CAPTION = 0x00C00000;
+        internal const uint WS_DISABLED = 0x08000000;
+        internal const uint WS_TABSTOP = 0x00010000;
+        internal const uint WS_EX_TOPMOST = 0x00000008;
+        internal const uint WS_EX_TOOLWINDOW = 0x00000080;
+        internal const uint WS_EX_COMPOSITED = 0x02000000;
         internal const int GWL_STYLE = -16;
+        internal const int SW_SHOWNA = 8;
+        internal const uint RDW_INVALIDATE = 0x0001;
+        internal const uint RDW_ERASE = 0x0004;
+        internal const uint RDW_ALLCHILDREN = 0x0080;
+        internal const uint RDW_UPDATENOW = 0x0100;
+        internal const nint IDC_ARROW = 32512;
         internal const uint PM_REMOVE = 0x0001;
         internal const uint QS_ALLINPUT = 0x04FF;
         internal const uint MWMO_INPUTAVAILABLE = 0x0004;
@@ -122,6 +177,7 @@ namespace Awake.Core.Native
         internal const uint IMAGE_ICON = 1;
         internal const uint LR_LOADFROMFILE = 0x00000010;
         internal const uint MONITOR_DEFAULTTOPRIMARY = 1;
+        internal const int SM_CYFULLSCREEN = 17;
         internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;
 
@@ -135,31 +191,43 @@ namespace Awake.Core.Native
         internal const int COLOR_GRAYTEXT = 17;
 
         // Drawing
+        internal const uint DWMWA_CLOAK = 13;
         internal const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         internal const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         internal const uint DWMWA_BORDER_COLOR = 34;
         internal const uint DWMWA_SYSTEMBACKDROP_TYPE = 38;
         internal const int DWMWA_COLOR_DEFAULT = -1;
         internal const int DWMWCP_ROUND = 2;
+        internal const int DWMWCP_ROUNDSMALL = 3;
         internal const int DWMSBT_TRANSIENTWINDOW = 3;
         internal const int BPBF_TOPDOWNDIB = 2;
         internal const uint DTT_TEXTCOLOR = 1 << 0;
+        internal const uint DTT_CALCRECT = 1 << 9;
         internal const uint DTT_COMPOSITED = 1 << 13;
         internal const uint DT_CENTER = 0x00000001;
+        internal const uint DT_RIGHT = 0x00000002;
         internal const uint DT_VCENTER = 0x00000004;
+        internal const uint DT_WORDBREAK = 0x00000010;
         internal const uint DT_SINGLELINE = 0x00000020;
+        internal const uint DT_CALCRECT = 0x00000400;
         internal const uint DT_NOPREFIX = 0x00000800;
+        internal const uint DT_EDITCONTROL = 0x00002000;
         internal const uint DT_END_ELLIPSIS = 0x00008000;
         internal const uint DT_RTLREADING = 0x00020000;
+        internal const uint DT_WORD_ELLIPSIS = 0x00040000;
         internal const uint DI_NORMAL = 0x0003;
         internal const uint CLEARTYPE_QUALITY = 5;
         internal const int PixelFormat32bppPARGB = 0x000E200B;
         internal const int SmoothingModeAntiAlias = 4;
         internal const int PixelOffsetModeHalf = 4;
+        internal const int UnitPixel = 2;
 
         // Track Popup Menu Flags
         internal const uint TPM_RIGHTBUTTON = 0x0002;
+        internal const uint TPM_CENTERALIGN = 0x0004;
         internal const uint TPM_RIGHTALIGN = 0x0008;
+        internal const uint TPM_BOTTOMALIGN = 0x0020;
+        internal const uint TPM_VERTICAL = 0x0040;
         internal const uint TPM_WORKAREA = 0x10000;
 
         // Menu Item Info Flags

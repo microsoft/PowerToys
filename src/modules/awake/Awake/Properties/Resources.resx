@@ -259,19 +259,19 @@
   </data>
   <data name="AWAKE_END_ACTION_SIGN_OUT" xml:space="preserve">
     <value>Sign out</value>
-    <comment>Choice for "When done".</comment>
+    <comment>Choice for "When done". A time can follow, such as "Sign out 8:02 AM".</comment>
   </data>
   <data name="AWAKE_END_ACTION_SLEEP" xml:space="preserve">
     <value>Sleep</value>
-    <comment>Choice for "When done".</comment>
+    <comment>Choice for "When done". A time can follow, such as "Sleep 8:02 AM".</comment>
   </data>
   <data name="AWAKE_END_ACTION_SHUT_DOWN" xml:space="preserve">
     <value>Shut down</value>
-    <comment>Choice for "When done".</comment>
+    <comment>Choice for "When done". A time can follow, such as "Shut down 8:02 AM".</comment>
   </data>
   <data name="AWAKE_END_ACTION_RESTART" xml:space="preserve">
     <value>Restart</value>
-    <comment>Choice for "When done".</comment>
+    <comment>Choice for "When done". A time can follow, such as "Restart 8:02 AM".</comment>
   </data>
   <data name="AWAKE_THEN_SIGN_OUT" xml:space="preserve">
     <value>then sign out</value>
@@ -292,5 +292,57 @@
   <data name="AWAKE_SELECT_TO_CANCEL" xml:space="preserve">
     <value>Select this notification to cancel.</value>
     <comment>Under a title such as "0:59 remaining, then shut down".</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_ON" xml:space="preserve">
+    <value>Awake</value>
+    <comment>The state of the PC, not the name of the app. At the top of the window at the tray icon, with room for about 15 characters.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_SLEEP_ALLOWED" xml:space="preserve">
+    <value>Sleep allowed</value>
+    <comment>The PC may sleep for now, because it is not plugged in. At the top of the window at the tray icon, with room for about 15 characters.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_PLUGGED_IN" xml:space="preserve">
+    <value>Until plugged in</value>
+    <comment>Says when "Sleep allowed" ends: when the PC has power from the socket again. There is room for about 25 characters.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_START" xml:space="preserve">
+    <value>Start</value>
+    <comment>Button. Starts to keep the PC awake.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_STOP" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Button. Lets the PC sleep again.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_SCREEN" xml:space="preserve">
+    <value>Screen on</value>
+    <comment>Short for "Keep screen on". Below a button. If possible in one line of about 12 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_LOCKED" xml:space="preserve">
+    <value>Off if locked</value>
+    <comment>Short for "Allow screen to turn off while locked". To the right of "Screen on". If possible in one line of about 12 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_BATTERY" xml:space="preserve">
+    <value>If plugged in</value>
+    <comment>The PC stays awake only if it is plugged in. Short for "Allow sleep on battery power". If possible in one line of about 12 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_BATTERY_HINT" xml:space="preserve">
+    <value>Awake lets your PC sleep while it isn't plugged in. An interval still ends on time.</value>
+    <comment>Explains "If plugged in". Awake is a product name, do not localize.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_RESTART" xml:space="preserve">
+    <value>Until restart</value>
+    <comment>The PC stays awake until Windows restarts. Short for "Turn off when Windows restarts". If possible in one line of about 12 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_RESTART_HINT" xml:space="preserve">
+    <value>Go back to the selected power plan when you sign out, restart or shut down</value>
+    <comment>Explains "Until restart".</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_WHEN_DONE_HINT" xml:space="preserve">
+    <value>What your PC does at the end. A notification one minute before lets you cancel.</value>
+    <comment>Explains "When done".</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_BACK" xml:space="preserve">
+    <value>Back</value>
+    <comment>Button. Goes back to the first page.</comment>
   </data>
 </root>

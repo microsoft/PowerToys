@@ -143,6 +143,11 @@ namespace Awake.Core.Native
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool KillTimer(nint hWnd, nuint uIDEvent);
 
+        // user32: windows of other programs
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool IsWindowVisible(nint hWnd);
+
         // user32: tray icon
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
         internal static partial nint FindWindowW(string lpClassName, string? lpWindowName);
@@ -219,6 +224,61 @@ namespace Awake.Core.Native
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool DrawIconEx(nint hdc, int xLeft, int yTop, nint hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, nint hbrFlickerFreeDraw, uint diFlags);
 
+        // user32: flyout
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint LoadCursorW(nint hInstance, nint lpCursorName);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DestroyWindow(nint hWnd);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool ShowWindow(nint hWnd, int nCmdShow);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool RedrawWindow(nint hWnd, nint lprcUpdate, nint hrgnUpdate, uint flags);
+
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetWindowTextW(nint hWnd, string lpString);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool EnableWindow(nint hWnd, [MarshalAs(UnmanagedType.Bool)] bool bEnable);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetFocus();
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint SetFocus(nint hWnd);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool IsDialogMessageW(nint hDlg, in Msg lpMsg);
+
+        [LibraryImport("user32.dll")]
+        internal static partial uint GetDoubleClickTime();
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint WindowFromDC(nint hDC);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetClientRect(nint hWnd, out Rect lpRect);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetWindowRect(nint hWnd, out Rect lpRect);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool CalculatePopupWindowPosition(in Point anchorPoint, in Point windowSize, uint flags, in Rect excludeRect, out Rect popupWindowPosition);
+
         // imm32
         [LibraryImport("imm32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -244,6 +304,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("gdi32.dll")]
         internal static partial nint CreatePatternBrush(nint hbm);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial int GetClipBox(nint hdc, out Rect lprect);
 
         [LibraryImport("gdi32.dll")]
         internal static partial int ExcludeClipRect(nint hdc, int left, int top, int right, int bottom);
@@ -313,6 +376,19 @@ namespace Awake.Core.Native
 
         [LibraryImport("gdiplus.dll")]
         internal static partial void GdipFillPath(nint graphics, nint brush, nint path);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipCreatePen1(uint color, float width, int unit, out nint pen);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDeletePen(nint pen);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDrawPath(nint graphics, nint pen, nint path);
+
+        // uxtheme
+        [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial int SetWindowTheme(nint hwnd, string? pszSubAppName, string? pszSubIdList);
 
         // uxtheme: drawing with transparency
         [LibraryImport("uxtheme.dll")]

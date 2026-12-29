@@ -207,11 +207,28 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void TrayLeftAndRightClickExposeIntegratedActions(bool rightClick)
+    public void FlyoutChangesTheMode()
     {
-        var menu = ui.OpenTrayMenu(rightClick);
+        var flyout = ui.OpenFlyout();
+        flyout.Find<RadioButton>(By.Name("1 hour")).MouseClick();
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 1, "an hour from the flyout");
+        AwakeUi.WaitForPowerState(true, false);
+        Assert.IsTrue(flyout.Has<RadioButton>(By.Name("1 hour: Awake, Until"), 5_000), "The chosen interval does not say when it ends.");
+
+        flyout.Find<CheckBox>(By.Name("Screen on")).MouseClick();
+        AwakeUi.WaitForPowerState(true, true);
+        flyout.Find<CheckBox>(By.Name("Screen on")).MouseClick();
+        AwakeUi.WaitForPowerState(true, false);
+
+        flyout.Find<Button>(By.Name("Stop")).MouseClick();
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off from the flyout");
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
+    public void TrayMenuExposesIntegratedActions()
+    {
+        var menu = ui.OpenTrayMenu();
         var names = ShellMenu.ReadMenuNames(menu);
         foreach (var caption in new[] { AwakeUi.TrayTimed, AwakeUi.TrayExpiration, AwakeUi.Indefinite, AwakeUi.TrayPassive, "Keep screen on" })
         {

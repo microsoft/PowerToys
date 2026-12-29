@@ -82,10 +82,12 @@ internal static unsafe class TrayIcon
 
     internal static uint GetDpi()
     {
-        nint display = Bridge.MonitorFromWindow(Bridge.FindWindowW("Shell_TrayWnd", null), MONITOR_DEFAULTTOPRIMARY);
+        nint display = Bridge.MonitorFromWindow(FindTaskbar(), MONITOR_DEFAULTTOPRIMARY);
         Bridge.GetDpiForMonitor(display, 0, out uint dpi, out _);
         return dpi;
     }
+
+    internal static nint FindTaskbar() => Bridge.FindWindowW("Shell_TrayWnd", null);
 
     /// <summary>
     /// Shows the current picture and tooltip, if there is to be an icon.
@@ -155,17 +157,30 @@ internal static unsafe class TrayIcon
 
     internal static void OnNotification(nuint wParam, nint lParam)
     {
+        int x = (short)wParam, y = (short)(wParam >> 16);
+
         switch ((uint)lParam & 0xFFFF)
         {
             case NIN_SELECT when Manager.Settings.ToggleOnLeftClick:
                 Manager.Toggle();
                 break;
 
-            case WM_LBUTTONDOWN when !Manager.Settings.ToggleOnLeftClick:
+            case WM_LBUTTONDOWN:
+                Flyout.OnIconPressed();
+                break;
+
+            case NIN_SELECT:
+                Flyout.Toggle(x, y);
+                break;
+
+            case NIN_KEYSELECT:
+                // Windows 10 sends it twice for the Enter key.
+                Flyout.Open(x, y);
+                break;
+
             case WM_RBUTTONDOWN:
             case WM_CONTEXTMENU:
-            case NIN_KEYSELECT:
-                TrayMenu.Show((short)wParam, (short)(wParam >> 16));
+                TrayMenu.Show(x, y);
                 break;
 
             case NIN_BALLOONUSERCLICK:
