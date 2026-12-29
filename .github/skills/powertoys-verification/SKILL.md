@@ -16,12 +16,7 @@ helpers, taxonomy and report format — and differ only on what the checklist is
 | **A — Module checklist** | "verify all `<Module>` items", "sign off Color Picker" | Supplied file (`references/release-checklist/<module>.md`) | Installed shipped artifact (read-only) |
 | **B — PR validation** | "validate PR #N" (open or merged), "build it and test the fix", "verify the PRs in this release/hotfix", "sign off 0.X.Y" | **Derived** from each PR's description + diff | **Installed** shipped artifact if the code is already in the build; **build + sideload** if it isn't (unmerged / not-yet-released) |
 
-> **If the caller supplies the behaviors to test and the exact installed build**, that satisfies
-> Step 0: declare those installed, read-only `BITS`, skip scenario routing, checklist discovery,
-> and build setup, and start at required read 2. Use the caller's output requirements instead of
-> the default report and archive when specified; shared testing and cleanup still apply.
->
-> **Otherwise, Step 0 — pick the scenario.** Read **`references/scenarios/index.md`** (the
+> **Step 0 for every run — pick the scenario.** Read **`references/scenarios/index.md`** (the
 > router + the "bits under test" contract + the verdict-vocabulary mapping), then read the one
 > matching scenario doc (`references/scenarios/{module-checklist,pr-validation}.md`). For **B**, also
 > resolve the bits sub-decision ("is the PR's code in the build under test?") before driving.
