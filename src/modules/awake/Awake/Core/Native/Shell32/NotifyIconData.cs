@@ -15,6 +15,8 @@ namespace Awake.Core.Native.Shell32
     internal unsafe struct NotifyIconData
     {
         internal const int TipCapacity = 128;
+        internal const int InfoCapacity = 256;
+        internal const int InfoTitleCapacity = 64;
 
         public uint CbSize;
         public nint HWnd;
@@ -25,9 +27,9 @@ namespace Awake.Core.Native.Shell32
         public fixed char SzTip[TipCapacity];
         public uint DwState;
         public uint DwStateMask;
-        public fixed char SzInfo[256];
+        public fixed char SzInfo[InfoCapacity];
         public uint UVersion;
-        public fixed char SzInfoTitle[64];
+        public fixed char SzInfoTitle[InfoTitleCapacity];
         public uint DwInfoFlags;
         public Guid GuidItem;
         public nint HBalloonIcon;

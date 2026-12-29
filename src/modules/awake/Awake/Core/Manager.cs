@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Kernel32;
+using Awake.Core.Native.Powrprof;
 using Awake.Properties;
 using Awake.Telemetry;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -30,7 +31,7 @@ namespace Awake.Core
     {
         internal const uint TimerId = 1;
 
-        // The tooltip counts the seconds only while somebody looks at it.
+        // The tooltip counts the seconds only while somebody looks at it, or until the warning before an end action is shown.
         private const double IdleRefreshMilliseconds = 60_000;
 
         private static bool _isUsingPowerToysConfig;
@@ -43,6 +44,9 @@ namespace Awake.Core
 
         // The time there was at the beginning.
         private static TimeSpan? _total;
+
+        // What the last notification said will happen.
+        private static AwakeEndAction _announcedAction;
 
         /// <summary>
         /// Gets the settings in effect. Awake keeps them in the settings file of PowerToys only when it was started that way.
@@ -95,6 +99,9 @@ namespace Awake.Core
 
                 if (_isUsingPowerToysConfig)
                 {
+                    IEnumerable<Choice> actions = EndActions.Select((text, action) => new Choice(TrayCommands.TC_END_ACTION + 1 + (uint)action, text, (int)Settings.EndAction == action));
+                    options.Insert(0, new(TrayCommands.TC_END_ACTION, Resources.AWAKE_WHEN_DONE, Choices: [.. actions]));
+
                     if (HasBattery())
                     {
                         options.Add(new(TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY, Resources.AWAKE_ALLOW_SLEEP_ON_BATTERY, Settings.AllowSleepOnBattery));
@@ -123,8 +130,8 @@ namespace Awake.Core
                 string state = Settings.Mode switch
                 {
                     AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
-                    AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
-                    AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
+                    AwakeMode.TIMED => AddEndAction($"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}"),
+                    AwakeMode.EXPIRABLE => AddEndAction($"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}"),
                     _ => Resources.AWAKE_SCREEN_OFF,
                 };
 
@@ -147,8 +154,21 @@ namespace Awake.Core
         /// </summary>
         internal static double? RemainingShare => Remaining / _total;
 
+        // In the order of AwakeEndAction.
+        private static string[] EndActions =>
+        [
+            Resources.AWAKE_END_ACTION_NONE,
+            Resources.AWAKE_END_ACTION_SIGN_OUT,
+            Resources.AWAKE_END_ACTION_SLEEP,
+            Resources.AWAKE_END_ACTION_SHUT_DOWN,
+            Resources.AWAKE_END_ACTION_RESTART,
+        ];
+
         // In seconds by name.
         private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
+
+        // What happens within a minute.
+        private static AwakeEndAction DueAction => IsEndNear(Remaining) ? Settings.EndAction : AwakeEndAction.NONE;
 
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
@@ -240,6 +260,11 @@ namespace Awake.Core
                     ReapplyAwakeState();
                     break;
 
+                case > TrayCommands.TC_END_ACTION and < TrayCommands.TC_EXIT:
+                    Settings.EndAction = (AwakeEndAction)(command - TrayCommands.TC_END_ACTION - 1);
+                    ReapplyAwakeState();
+                    break;
+
                 case TrayCommands.TC_MODE_INDEFINITE:
                     SetIndefiniteKeepAwake();
                     break;
@@ -314,8 +339,8 @@ namespace Awake.Core
 
             if (remaining is TimeSpan time)
             {
-                double wait = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen ? time.Milliseconds : Math.Min(time.TotalMilliseconds, IdleRefreshMilliseconds);
-                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)wait + 1, 0);
+                double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
+                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(time.TotalMilliseconds % period) + 1, 0);
             }
             else
             {
@@ -352,8 +377,23 @@ namespace Awake.Core
             return new DateTimeOffset(today > local ? today : today.AddDays(1));
         }
 
+        /// <summary>
+        /// Gets whether the end comes within a minute or came just now, and not while the computer slept.
+        /// </summary>
+        internal static bool IsEndNear(TimeSpan? remaining) =>
+            remaining <= TimeSpan.FromMinutes(1) && remaining > TimeSpan.FromSeconds(-10);
+
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
+
+        private static string AddEndAction(string end) => Settings.EndAction switch
+        {
+            AwakeEndAction.SIGN_OUT => $"{end}, {Resources.AWAKE_THEN_SIGN_OUT}",
+            AwakeEndAction.SLEEP => $"{end}, {Resources.AWAKE_THEN_SLEEP}",
+            AwakeEndAction.SHUT_DOWN => $"{end}, {Resources.AWAKE_THEN_SHUT_DOWN}",
+            AwakeEndAction.RESTART => $"{end}, {Resources.AWAKE_THEN_RESTART}",
+            _ => end,
+        };
 
         private static bool IsOnBattery() => Bridge.GetSystemPowerStatus(out SystemPowerStatus power) && power.AcLineStatus == AC_LINE_OFFLINE;
 
@@ -405,12 +445,6 @@ namespace Awake.Core
 
                 case AwakeMode.TIMED:
                     SetTimedKeepAwake((Settings.IntervalHours * 3600) + (Settings.IntervalMinutes * 60), start);
-                    break;
-
-                case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime <= DateTimeOffset.Now:
-                    // Never leave users in a state where the expirable keep-awake is in the past.
-                    SetExpirableKeepAwake(DateTimeOffset.Now.AddMinutes(5));
-                    SaveSettings();
                     break;
 
                 case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime == currentEnd:
@@ -465,10 +499,48 @@ namespace Awake.Core
             }
             else if (!ReadSettings())
             {
-                Logger.LogInfo("The time is up.");
+                AwakeEndAction action = IsEndNear(Remaining) ? _announcedAction : AwakeEndAction.NONE;
+                Logger.LogInfo($"The time is up. Action: {action}");
                 SetPassiveKeepAwake();
                 SaveSettings();
+                Run(action);
             }
+        }
+
+        private static void Run(AwakeEndAction action)
+        {
+            switch (action)
+            {
+                case AwakeEndAction.SIGN_OUT:
+                    Shutdown("/l");
+                    break;
+
+                case AwakeEndAction.SLEEP:
+                    Bridge.GetPwrCapabilities(out SystemPowerCapabilities power);
+
+                    if (power.AoAc)
+                    {
+                        // Computers with Modern Standby sleep when the screen is off.
+                        Bridge.DefWindowProcW(MessageLoop.Window, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+                    }
+                    else if (!Bridge.SetSuspendState(false, false, false))
+                    {
+                        Logger.LogError($"Windows refused to sleep. Error code: {Marshal.GetLastPInvokeError()}");
+                    }
+
+                    break;
+
+                case AwakeEndAction.SHUT_DOWN:
+                    Shutdown("/s /hybrid /t 0");
+                    break;
+
+                case AwakeEndAction.RESTART:
+                    Shutdown("/g /t 0");
+                    break;
+            }
+
+            static void Shutdown(string arguments) =>
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), arguments) { CreateNoWindow = true });
         }
 
         private static void ShowState()
@@ -494,7 +566,15 @@ namespace Awake.Core
                 tooltip += $"\nPID: {BoundProcessId}";
             }
 
-            TrayIcon.Update(Settings.ShowTrayIcon, image, tooltip);
+            // Only an icon that is there can show a notification.
+            AwakeEndAction action = DueAction;
+            TrayIcon.Update(Settings.ShowTrayIcon || action != AwakeEndAction.NONE, image, tooltip);
+
+            if (action != _announcedAction)
+            {
+                bool isShown = TrayIcon.ShowNotification(State, action == AwakeEndAction.NONE ? string.Empty : Resources.AWAKE_SELECT_TO_CANCEL);
+                _announcedAction = isShown ? action : AwakeEndAction.NONE;
+            }
 
             if (ConsoleView.IsOpen)
             {

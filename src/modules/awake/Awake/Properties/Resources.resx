@@ -239,4 +239,48 @@
     <value>sleep allowed on battery power</value>
     <comment>After the state of Awake, e.g. "Indefinite (sleep allowed on battery power)".</comment>
   </data>
+  <data name="AWAKE_WHEN_DONE" xml:space="preserve">
+    <value>When done</value>
+    <comment>What the PC does at the end of an interval or at the end time. It opens the choices "Sleep", "Shut down" and so on.</comment>
+  </data>
+  <data name="AWAKE_END_ACTION_NONE" xml:space="preserve">
+    <value>Use the selected power plan</value>
+    <comment>Choice for "When done".</comment>
+  </data>
+  <data name="AWAKE_END_ACTION_SIGN_OUT" xml:space="preserve">
+    <value>Sign out</value>
+    <comment>Choice for "When done".</comment>
+  </data>
+  <data name="AWAKE_END_ACTION_SLEEP" xml:space="preserve">
+    <value>Sleep</value>
+    <comment>Choice for "When done".</comment>
+  </data>
+  <data name="AWAKE_END_ACTION_SHUT_DOWN" xml:space="preserve">
+    <value>Shut down</value>
+    <comment>Choice for "When done".</comment>
+  </data>
+  <data name="AWAKE_END_ACTION_RESTART" xml:space="preserve">
+    <value>Restart</value>
+    <comment>Choice for "When done".</comment>
+  </data>
+  <data name="AWAKE_THEN_SIGN_OUT" xml:space="preserve">
+    <value>then sign out</value>
+    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then sign out".</comment>
+  </data>
+  <data name="AWAKE_THEN_SLEEP" xml:space="preserve">
+    <value>then sleep</value>
+    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then sleep".</comment>
+  </data>
+  <data name="AWAKE_THEN_SHUT_DOWN" xml:space="preserve">
+    <value>then shut down</value>
+    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then shut down".</comment>
+  </data>
+  <data name="AWAKE_THEN_RESTART" xml:space="preserve">
+    <value>then restart</value>
+    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then restart".</comment>
+  </data>
+  <data name="AWAKE_SELECT_TO_CANCEL" xml:space="preserve">
+    <value>Select this notification to cancel.</value>
+    <comment>Under a title such as "0:59 remaining, then shut down".</comment>
+  </data>
 </root>

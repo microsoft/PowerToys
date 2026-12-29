@@ -123,6 +123,7 @@ backticks
 Badflags
 Badmode
 Badparam
+BALLOONUSERCLICK
 basename
 basenames
 bbwe
@@ -1126,6 +1127,7 @@ MONITORINFO
 MONITORINFOEX
 MONITORINFOEXW
 monitorinfof
+MONITORPOWER
 MOUSEACTIVATE
 mousebuttonlock
 mousecrosshairs

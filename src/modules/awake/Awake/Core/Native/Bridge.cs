@@ -222,5 +222,9 @@ namespace Awake.Core.Native
         [LibraryImport("powrprof.dll")]
         [return: MarshalAs(UnmanagedType.U1)]
         internal static partial bool GetPwrCapabilities(out SystemPowerCapabilities lpSystemPowerCapabilities);
+
+        [LibraryImport("powrprof.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static partial bool SetSuspendState([MarshalAs(UnmanagedType.U1)] bool bHibernate, [MarshalAs(UnmanagedType.U1)] bool bForce, [MarshalAs(UnmanagedType.U1)] bool bWakeEventsDisabled);
     }
 }

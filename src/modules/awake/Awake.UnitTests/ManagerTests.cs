@@ -24,6 +24,16 @@ public class ManagerTests
     }
 
     [TestMethod]
+    [DataRow(61, false)]
+    [DataRow(60, true)]
+    [DataRow(-9, true)]
+    [DataRow(-11, false)]
+    public void End_IsNearForAMinute(int seconds, bool expected)
+    {
+        Assert.AreEqual(expected, Manager.IsEndNear(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [TestMethod]
     [DataRow(0.9, "0:00")]
     [DataRow(59, "0:59")]
     [DataRow(599, "9:59")]

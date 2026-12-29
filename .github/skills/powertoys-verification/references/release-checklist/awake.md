@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (17 items)
+## Awake (18 items)
 
 ### Settings and power requests
 
@@ -72,6 +72,7 @@
   deadline, observe expiry returning to passive without exiting the integrated module. Preserve
   the original timestamp, including offset and precision, during restoration.
   - **AWAKE-EXPIRATION.edit**: Date and time picker commits persist a future deadline and duration controls are hidden.
+  - **AWAKE-EXPIRATION.next-day**: An end time that has passed today is taken for tomorrow, and the end date shows that.
   - **AWAKE-EXPIRATION.active**: Future expiration activates system wakefulness and respects the selected display setting.
   - **AWAKE-EXPIRATION.complete**: Actual expiration returns integrated Settings/runtime to passive while Awake remains resident.
 
@@ -178,6 +179,17 @@
   - **AWAKE-LOCK.start**: On a recoverable dedicated session and build containing the lock change, startup while locked suppresses display but retains active system request.
   - **AWAKE-LOCK.lock**: Actual workstation lock removes the configured display request but retains active system request.
   - **AWAKE-LOCK.unlock**: Actual unlock restores the configured active system/display requests.
+
+- [ ] **What happens when the time is up** [ID: AWAKE-END] [ADMIN: NO]
+  On a dedicated recoverable fixture, choose each action for "When done" and run a
+  two-minute interval. Select the notification that appears one minute before the end of another
+  interval. Then let an interval end while the computer sleeps, and another one while Awake is
+  disabled.
+  - **AWAKE-END.action**: Sign out, Sleep, Shut down and Restart each happen once the interval is over, after Awake has saved the passive mode; an app with unsaved changes can still stop them.
+  - **AWAKE-END.announced**: While an interval runs, the tooltip and the first line of the tray menu name the chosen action after the time that is left.
+  - **AWAKE-END.notification**: One minute before the end, a notification names the chosen action, also with the tray icon hidden. Selecting it turns Awake off, and no action runs.
+  - **AWAKE-END.menu**: "When done" in the tray menu marks the chosen action, and changes it.
+  - **AWAKE-END.missed**: An end that passes while the computer sleeps or Awake is disabled leaves Awake passive and runs no action.
 
 - [ ] **Resume, power source and API failure** [ID: AWAKE-POWER] [ADMIN: NO]
   In a dedicated recoverable fixture, resume from actual sleep and separately transition AC to

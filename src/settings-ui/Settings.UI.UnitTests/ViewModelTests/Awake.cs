@@ -71,6 +71,37 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void AnIntervalIsNeverEmpty()
+        {
+            var settings = new AwakeSettings();
+            var viewModel = CreateViewModel(settings);
+
+            viewModel.Mode = AwakeMode.TIMED;
+            Assert.AreEqual(1u, viewModel.IntervalMinutes);
+
+            viewModel.IntervalHours = 1;
+            viewModel.IntervalMinutes = 0;
+            Assert.AreEqual(0u, viewModel.IntervalMinutes);
+
+            viewModel.IntervalHours = 0;
+            Assert.AreEqual(1u, viewModel.IntervalMinutes);
+        }
+
+        [TestMethod]
+        public void AnEndIsNeverInThePast()
+        {
+            var viewModel = CreateViewModel(new AwakeSettings());
+            DateTime tomorrow = DateTime.Today.AddDays(1);
+
+            viewModel.ExpirationDateTime = DateTime.Today;
+            Assert.IsTrue(viewModel.ExpirationDateTime > DateTimeOffset.Now);
+
+            viewModel.ExpirationDateTime = tomorrow.AddTicks(-1);
+            viewModel.ExpirationTime = TimeSpan.Zero;
+            Assert.AreEqual(tomorrow, viewModel.ExpirationDateTime.DateTime);
+        }
+
+        [TestMethod]
         public void TrayTimes_StartWithTheOnesAwakeOffers()
         {
             var settings = new AwakeSettings();

@@ -94,6 +94,19 @@
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard
+                        Name="AwakeEndActionSettingsCard"
+                        x:Uid="Awake_EndActionSettingsCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE7E8;}">
+                        <ComboBox MinWidth="{StaticResource SettingActionControlMinWidth}" SelectedIndex="{x:Bind ViewModel.EndAction, Mode=TwoWay}">
+                            <ComboBoxItem x:Uid="Awake_EndAction_None" />
+                            <ComboBoxItem x:Uid="Awake_EndAction_SignOut" />
+                            <ComboBoxItem x:Uid="Awake_EndAction_Sleep" />
+                            <ComboBoxItem x:Uid="Awake_EndAction_ShutDown" />
+                            <ComboBoxItem x:Uid="Awake_EndAction_Restart" />
+                        </ComboBox>
+                    </tkcontrols:SettingsCard>
+
+                    <tkcontrols:SettingsCard
                         x:Uid="Awake_DisplaySettingsCard"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}"
                         IsEnabled="{x:Bind ViewModel.IsScreenConfigurationPossibleEnabled, Mode=OneWay}">
