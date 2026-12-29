@@ -97,12 +97,40 @@ namespace WorkspacesLibUnitTests
                 Assert::IsTrue(oldApp.has_value() == newApp.has_value(), path.c_str());
                 if (!oldApp)
                     continue;
-                Assert::AreEqual(oldApp->name, newApp->name, path.c_str());
                 Assert::IsTrue(_wcsicmp(oldApp->installPath.c_str(), newApp->installPath.c_str()) == 0, path.c_str());
-                Assert::AreEqual(oldApp->packageFullName, newApp->packageFullName, path.c_str());
-                Assert::IsTrue(oldApp->canLaunchElevated == newApp->canLaunchElevated, path.c_str());
-                if (!oldApp->packageFullName.empty() || oldApp->IsSteamGame())
-                    Assert::AreEqual(oldApp->appUserModelId, newApp->appUserModelId, path.c_str());
+                if (oldApp->packageFullName.empty() && !newApp->packageFullName.empty() && !newApp->appUserModelId.empty())
+                {
+                    // Packaged apps with AppListEntry="none" (e.g. Microsoft.Windows.Photos) are omitted by
+                    // FOLDERID_AppsFolder enumeration, so the baseline falls back to the raw EXE stem while
+                    // capture discovery resolves the live process's packaged identity directly.
+                    Assert::IsTrue(oldApp->appUserModelId.empty(), path.c_str());
+                    Assert::AreEqual(0, _wcsicmp(oldApp->name.c_str(), std::filesystem::path(path).stem().c_str()), path.c_str());
+                    CComPtr<IShellItem> shellItem;
+                    Assert::IsTrue(
+                        SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + newApp->appUserModelId).c_str(), nullptr, IID_PPV_ARGS(&shellItem))),
+                        path.c_str());
+                    CComHeapPtr<wchar_t> shellName;
+                    Assert::IsTrue(SUCCEEDED(shellItem->GetDisplayName(SIGDN_NORMALDISPLAY, &shellName)), path.c_str());
+                    Assert::AreEqual(std::wstring(shellName.m_pData), newApp->name, path.c_str());
+                    CComPtr<IPropertyStore> store;
+                    Assert::IsTrue(SUCCEEDED(shellItem->BindToHandler(nullptr, BHID_PropertyStore, IID_PPV_ARGS(&store))), path.c_str());
+                    PROPERTYKEY pkgKey{};
+                    Assert::IsTrue(SUCCEEDED(PSGetPropertyKeyFromName(L"System.AppUserModel.PackageFullName", &pkgKey)), path.c_str());
+                    PROPVARIANT pkgValue{};
+                    Assert::IsTrue(SUCCEEDED(store->GetValue(pkgKey, &pkgValue)), path.c_str());
+                    CComHeapPtr<wchar_t> shellPkg;
+                    Assert::IsTrue(SUCCEEDED(PropVariantToStringAlloc(pkgValue, &shellPkg)), path.c_str());
+                    PropVariantClear(&pkgValue);
+                    Assert::AreEqual(std::wstring(shellPkg.m_pData), newApp->packageFullName, path.c_str());
+                }
+                else
+                {
+                    Assert::AreEqual(oldApp->name, newApp->name, path.c_str());
+                    Assert::AreEqual(oldApp->packageFullName, newApp->packageFullName, path.c_str());
+                    Assert::IsTrue(oldApp->canLaunchElevated == newApp->canLaunchElevated, path.c_str());
+                    if (!oldApp->packageFullName.empty() || oldApp->IsSteamGame())
+                        Assert::AreEqual(oldApp->appUserModelId, newApp->appUserModelId, path.c_str());
+                }
                 ++compared;
             }
             Microsoft::VisualStudio::CppUnitTestFramework::Logger::WriteMessage(

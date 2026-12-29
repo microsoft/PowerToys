@@ -1218,6 +1218,47 @@ namespace WorkspacesLibUnitTests
             Assert::IsTrue(errors.empty());
         }
 
+        TEST_METHOD (CanceledPackagedApplicationDoesNotFallBackToRawExecutable)
+        {
+            TemporaryExecutable fixture;
+            WorkspacesData::WorkspacesProject::Application app{};
+            app.name = L"PackagedCancelTest";
+            app.path = fixture.path;
+            app.packageFullName = L"PowerToys.NonExistent.CancelTest_1.0.0.0_x64__8wekyb3d8bbwe";
+            AppLauncher::ErrorList errors;
+            DWORD nativeError = ERROR_SUCCESS;
+            int requests = 0;
+            int cancelChecks = 0;
+            const auto start = std::chrono::steady_clock::now();
+            const auto result = AppLauncher::Launch(app, errors, [&](const auto&, const auto&, const auto&) {
+                ++requests;
+                return LaunchDecision::Canceled; }, [&] { return ++cancelChecks >= 3; }, &nativeError);
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+            Assert::IsTrue(result == AppLauncher::LaunchResult::Canceled);
+            Assert::AreEqual(static_cast<DWORD>(ERROR_CANCELLED), nativeError);
+            Assert::AreEqual(0, requests);
+            Assert::IsTrue(errors.empty());
+            Assert::IsTrue(elapsedMs < 2000);
+        }
+
+        TEST_METHOD (MissingPackagedApplicationLookupIsBoundedAndDoesNotEnumerateAllPackages)
+        {
+            WorkspacesData::WorkspacesProject::Application app{};
+            app.name = L"MissingPackageSpeedTest";
+            app.path = L"C:\\NonExistent\\MissingPackageSpeedTest.exe";
+            app.packageFullName = L"PowerToys.NonExistent.SpeedTest_1.0.0.0_x64__8wekyb3d8bbwe";
+            AppLauncher::ErrorList errors;
+            int requests = 0;
+            const auto start = std::chrono::steady_clock::now();
+            const auto result = AppLauncher::Launch(app, errors, [&](const auto&, const auto&, const auto&) {
+                ++requests;
+                return LaunchDecision::Canceled; }, [] { return false; });
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+            Assert::IsTrue(result == AppLauncher::LaunchResult::Failed);
+            Assert::AreEqual(0, requests);
+            Assert::IsTrue(elapsedMs < 2000);
+        }
+
         TEST_METHOD (LaunchStatusSnapshotsAndSkipAreTerminal)
         {
             WorkspacesData::WorkspacesProject project{};

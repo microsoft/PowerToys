@@ -148,7 +148,7 @@ namespace WorkspacesSession
             }
             const auto now = GetTickCount64();
             if (!cancellationDeadline && WaitForSingleObject(cancellation->get(), 0) == WAIT_OBJECT_0)
-                cancellationDeadline = now + 2000;
+                cancellationDeadline = now + CancellationGraceMs(options.presentation);
             if ((options.deadline && now >= options.deadline + 2000) ||
                 (cancellationDeadline && now >= cancellationDeadline))
                 throw Error(9, L"outcomeUnknown", "The session did not acknowledge completion. Do not retry automatically.", true);

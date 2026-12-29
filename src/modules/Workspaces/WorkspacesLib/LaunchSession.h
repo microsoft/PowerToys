@@ -66,6 +66,11 @@ namespace WorkspacesSession
         Presentation presentation = Presentation::Progress;
     };
 
+    inline constexpr ULONGLONG CancellationGraceMs(Presentation presentation) noexcept
+    {
+        return presentation == Presentation::Progress ? 10000ULL : 2000ULL;
+    }
+
     Result Start(const Request& request, HANDLE cancelEvent = nullptr);
     Result StartSnapshot(const Request& request, const WorkspacesData::WorkspacesProject& snapshot, bool editorDraft, HANDLE cancelEvent = nullptr);
     Result Execute(WorkspacesData::WorkspacesProject project, InvokePoint invokePoint, bool editorDraft, const ExecutionOptions& options);

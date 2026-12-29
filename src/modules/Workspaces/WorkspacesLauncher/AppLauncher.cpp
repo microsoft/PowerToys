@@ -53,39 +53,87 @@ namespace AppLauncher
         return Ok(sei);
     }
 
-    bool LaunchPackagedApp(const std::wstring& packageFullName, ErrorList& launchErrors)
+    template<typename TAsync>
+    bool WaitAsyncWithCancel(const TAsync& operation, const std::function<bool()>& isCanceled)
     {
+        while (operation.Status() == AsyncStatus::Started)
+        {
+            if (isCanceled && isCanceled())
+            {
+                operation.Cancel();
+                return false;
+            }
+            Sleep(20);
+        }
+        return operation.Status() == AsyncStatus::Completed;
+    }
+
+    LaunchResult LaunchPackagedApp(const std::wstring& packageFullName, ErrorList& launchErrors, const std::function<bool()>& isCanceled)
+    {
+        if (isCanceled && isCanceled())
+        {
+            return LaunchResult::Canceled;
+        }
         try
         {
             PackageManager packageManager;
-            for (const auto& package : packageManager.FindPackagesForUser({}))
+            auto package = packageManager.FindPackageForUser(L"", packageFullName);
+            if (isCanceled && isCanceled())
             {
-                if (package.Id().FullName() == packageFullName)
-                {
-                    auto getAppListEntriesOperation = package.GetAppListEntriesAsync();
-                    auto appEntries = getAppListEntriesOperation.get();
+                return LaunchResult::Canceled;
+            }
+            if (!package)
+            {
+                return LaunchResult::Failed;
+            }
 
-                    if (appEntries.Size() > 0)
-                    {
-                        IAsyncOperation<bool> launchOperation = appEntries.GetAt(0).LaunchAsync();
-                        bool launchResult = launchOperation.get();
-                        return launchResult;
-                    }
-                    else
-                    {
-                        Logger::error(L"No app entries found for the package.");
-                        launchErrors.push_back({ packageFullName, L"No app entries found for the package." });
-                    }
+            auto getAppListEntriesOperation = package.GetAppListEntriesAsync();
+            if (!WaitAsyncWithCancel(getAppListEntriesOperation, isCanceled))
+            {
+                if ((isCanceled && isCanceled()) || getAppListEntriesOperation.Status() == AsyncStatus::Canceled)
+                {
+                    return LaunchResult::Canceled;
                 }
+                getAppListEntriesOperation.GetResults();
+                return LaunchResult::Failed;
+            }
+            auto appEntries = getAppListEntriesOperation.GetResults();
+
+            if (isCanceled && isCanceled())
+            {
+                return LaunchResult::Canceled;
+            }
+            if (appEntries.Size() > 0)
+            {
+                IAsyncOperation<bool> launchOperation = appEntries.GetAt(0).LaunchAsync();
+                if (!WaitAsyncWithCancel(launchOperation, isCanceled))
+                {
+                    if ((isCanceled && isCanceled()) || launchOperation.Status() == AsyncStatus::Canceled)
+                    {
+                        return LaunchResult::Canceled;
+                    }
+                    launchOperation.GetResults();
+                    return LaunchResult::Failed;
+                }
+                return launchOperation.GetResults() ? LaunchResult::Launched : LaunchResult::Failed;
+            }
+            else
+            {
+                Logger::error(L"No app entries found for the package.");
+                launchErrors.push_back({ packageFullName, L"No app entries found for the package." });
             }
         }
         catch (const hresult_error& ex)
         {
+            if (isCanceled && isCanceled())
+            {
+                return LaunchResult::Canceled;
+            }
             Logger::error(L"Packaged app launching error: {}", ex.message());
             launchErrors.push_back({ packageFullName, ex.message().c_str() });
         }
 
-        return false;
+        return LaunchResult::Failed;
     }
 
     LaunchResult Launch(const WorkspacesData::WorkspacesProject::Application& app, ErrorList& launchErrors, const ApprovalCallback& requestApproval, const std::function<bool()>& isCanceled, DWORD* nativeError)
@@ -232,10 +280,29 @@ namespace AppLauncher
 
         // packaged apps: try launching by package full name
         // doesn't work for elevated apps or apps with command line args
-        if (!launched && !terminalResult && !app.packageFullName.empty() && app.commandLineArgs.empty() && !app.isElevated && !isCanceled())
+        if (!launched && !terminalResult && !app.packageFullName.empty() && app.commandLineArgs.empty() && !app.isElevated)
         {
-            Logger::trace(L"Launching packaged app {}", app.name);
-            launched = LaunchPackagedApp(app.packageFullName, launchErrors);
+            if (isCanceled())
+            {
+                if (nativeError)
+                    *nativeError = ERROR_CANCELLED;
+                terminalResult = LaunchResult::Canceled;
+            }
+            else
+            {
+                Logger::trace(L"Launching packaged app {}", app.name);
+                const auto packagedResult = LaunchPackagedApp(app.packageFullName, launchErrors, isCanceled);
+                if (packagedResult == LaunchResult::Launched)
+                {
+                    launched = true;
+                }
+                else if (packagedResult == LaunchResult::Canceled)
+                {
+                    if (nativeError)
+                        *nativeError = ERROR_CANCELLED;
+                    terminalResult = LaunchResult::Canceled;
+                }
+            }
         }
 
         std::wstring appPathFinal;
@@ -292,6 +359,13 @@ namespace AppLauncher
                     commandLineArgsFinal = NonLocalizable::PwaCommandLineAddition + app.pwaAppId + L" " + app.commandLineArgs;
                 }
             }
+        }
+
+        if (!launched && !terminalResult && isCanceled())
+        {
+            if (nativeError)
+                *nativeError = ERROR_CANCELLED;
+            terminalResult = LaunchResult::Canceled;
         }
 
         if (!launched && !terminalResult)
