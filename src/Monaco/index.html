@@ -40,17 +40,8 @@
                 }
             }
 
-            // Match decodeURIComponent: preserve a leading BOM and reject malformed UTF-8.
-            const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-            try {
-                return decoder.decode(bytes);
-            } catch (error) {
-                if (error instanceof TypeError) {
-                    throw new URIError('URI malformed');
-                }
-
-                throw error;
-            }
+            // Preserve a leading BOM and reject malformed UTF-8.
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
         }
 
         // Called by Peek's context menu through ExecuteScriptAsync.

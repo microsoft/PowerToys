@@ -17,8 +17,8 @@ function checkPreview(arrayType, decodeBinary) {
         assert.equal(decode(text), text);
     }
 
-    assert.throws(() => decode([0xc3, 0x28]), URIError);
-    assert.throws(() => decode([0xf0, 0x9f, 0x98]), URIError);
+    assert.throws(() => decode([0xc3, 0x28]), TypeError);
+    assert.throws(() => decode([0xf0, 0x9f, 0x98]), TypeError);
 }
 
 test('Preview decodes UTF-8 using Uint8Array.fromBase64', { skip: typeof Uint8Array.fromBase64 !== 'function' }, () => {
