@@ -89,11 +89,20 @@ public partial class PeekFilePreviewTests
 
             foreach (var preview in previews)
             {
-                Assert.IsTrue(WindowControl.TryCloseByApp(
-                    preview.Process.Id.ToString(CultureInfo.InvariantCulture),
-                    window => window.Hwnd == preview.Window.WindowHandle && window.ProcessId == preview.Process.Id));
-                Assert.IsTrue(preview.Process.WaitForExit(5_000), "A CLI-owned Peek must exit after its window closes normally.");
-                Assert.AreEqual(0, preview.Process.ExitCode, "Normal CLI window closure must not crash the process.");
+                var target = $"'{Path.GetFileName(preview.Path)}' (PID {preview.Process.Id}, HWND {preview.Window.WindowHandle})";
+                Assert.IsFalse(preview.Process.HasExited, $"CLI-owned Peek {target} exited before being closed.");
+                TestContext.WriteLine($"Closing CLI-owned Peek {target} with Alt+F4.");
+
+                // Use the normal system close gesture on the foreground window, not a
+                // background WM_CLOSE followed by a check that it merely became invisible.
+                EnsurePeekWindowForeground(preview.Window);
+                var foreground = WindowControl.GetForegroundWindowInfo();
+                Assert.IsTrue(
+                    foreground.Hwnd.ToInt64() == preview.Window.WindowHandle && foreground.ProcessId == preview.Process.Id,
+                    $"Only the owned CLI window may receive the close gesture: {target}.");
+                KeyboardHelper.SendChord(Key.Alt, Key.F4);
+                Assert.IsTrue(preview.Process.WaitForExit(5_000), $"CLI-owned Peek {target} must exit after Alt+F4.");
+                Assert.AreEqual(0, preview.Process.ExitCode, $"Normal CLI window closure must not crash Peek {target}.");
             }
 
             AssertNoFatalCliLogs(logs);
