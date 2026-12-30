@@ -26,12 +26,16 @@ using PowerToys' verification skill on Windows. It verifies the evidence for
 each passing check before writing the result used by the Linux reporting step.
 Mixed outcomes retain the individual verdicts and cannot produce a success
 checkpoint. The reporting step posts the outcome through a native gh-aw
-review. Video, annotated PNGs, originals, and logs remain downloadable.
+review. Each check can link directly to its before screenshot, annotated
+after screenshot, and video as individual files. The combined evidence
+artifact retains the original screenshots, result manifest, and logs.
+Actions publishes both kinds of downloads without a separate credential.
 If `UI_MEDIA_UPLOAD_TOKEN` is configured, the reporting job embeds available
 screenshots and video for PASS and FAIL. Use an OAuth or personal access token
 with permission to attach assets to the target repository; the default Actions
 token cannot upload inline attachments. A missing token or failed upload
-leaves the artifact link in the review. Neither workflow pushes product code.
+leaves the direct downloads and combined artifact link in the review.
+Neither workflow pushes product code.
 
 Before enabling Windows execution, configure the `trusted-ui-verification`
 environment to require approval from maintainers and prevent self-review.

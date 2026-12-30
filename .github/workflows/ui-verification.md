@@ -95,6 +95,9 @@ jobs:
     outputs:
       artifact-id: ${{ steps.evidence.outputs.artifact-id }}
       evidence-attempt: ${{ steps.paths.outputs.attempt }}
+      check-1-links: ${{ steps.check-1-media.outputs.links }}
+      check-2-links: ${{ steps.check-2-media.outputs.links }}
+      check-3-links: ${{ steps.check-3-media.outputs.links }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -169,7 +172,9 @@ jobs:
           result.json contains status, summary, checks, and findings. Keep one check per
           supplied claim in order, copying behavior to claim and keeping expected and
           paths verbatim. Include observed, status, and the bare filenames video,
-          screenshot (annotated), and original when available. Use PASS, FAIL, or BLOCKED;
+          screenshot (annotated after state), and original (unannotated after state).
+          When there is a meaningful before state, capture it separately before the
+          interaction and include its bare PNG filename as before. Use PASS, FAIL, or BLOCKED;
           PASS requires every check and its media. Preserve useful failure evidence.
           Apply the skill's test methods and cleanup. For this run, write and read back
           "$env:UI_EVIDENCE\result.json" as UTF-8 JSON before finishing, even for FAIL
@@ -202,6 +207,27 @@ jobs:
             ${{ runner.temp }}/ui-evidence/*.png
           if-no-files-found: warn
           retention-days: 30
+      - name: Upload direct media downloads for check 1
+        id: check-1-media
+        if: "!cancelled() && (steps.result.outcome == 'success' || steps.result.outcome == 'failure')"
+        continue-on-error: true
+        uses: ./.github/actions/ui-evidence-downloads
+        with:
+          check-index: '0'
+      - name: Upload direct media downloads for check 2
+        id: check-2-media
+        if: "!cancelled() && (steps.result.outcome == 'success' || steps.result.outcome == 'failure')"
+        continue-on-error: true
+        uses: ./.github/actions/ui-evidence-downloads
+        with:
+          check-index: '1'
+      - name: Upload direct media downloads for check 3
+        id: check-3-media
+        if: "!cancelled() && (steps.result.outcome == 'success' || steps.result.outcome == 'failure')"
+        continue-on-error: true
+        uses: ./.github/actions/ui-evidence-downloads
+        with:
+          check-index: '2'
       - name: Upload success checkpoint only for validated PASS
         if: success() && steps.verifier.outcome == 'success' && steps.result.outcome == 'success' && steps.evidence.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -274,6 +300,9 @@ steps:
       WINDOWS_RESULT: ${{ needs.windows.result }}
       ARTIFACT_ID: ${{ needs.windows.outputs.evidence-attempt == github.run_attempt && needs.windows.outputs.artifact-id || '' }}
       DOWNLOADED: ${{ steps.evidence.outcome == 'success' }}
+      CHECK_1_LINKS: ${{ needs.windows.outputs.evidence-attempt == github.run_attempt && needs.windows.outputs.check-1-links || '' }}
+      CHECK_2_LINKS: ${{ needs.windows.outputs.evidence-attempt == github.run_attempt && needs.windows.outputs.check-2-links || '' }}
+      CHECK_3_LINKS: ${{ needs.windows.outputs.evidence-attempt == github.run_attempt && needs.windows.outputs.check-3-links || '' }}
     with:
       script: |
         const fs = require('node:fs');
@@ -299,6 +328,21 @@ steps:
             const info = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
             return info?.isFile() && info.size > 0 ? name : null;
           };
+          const mediaLinks = (i) => {
+            const prefix = `${workerRun}/artifacts/`;
+            let links;
+            try {
+              links = JSON.parse(process.env[`CHECK_${i + 1}_LINKS`] || '{}');
+            } catch {
+              core.warning(`Could not read direct evidence links for check ${i + 1}.`);
+              return {};
+            }
+            return Object.fromEntries(['before', 'after', 'video'].flatMap(label => {
+              const url = links?.[label];
+              return typeof url === 'string' && url.startsWith(prefix) && /^\d+$/.test(url.slice(prefix.length))
+                ? [[label, url]] : [];
+            }));
+          };
           const checks = scope.claims.map(({ behavior, paths, expected }, i) => {
             const check = result.checks[i];
             const matches = check?.claim === behavior && check.expected === expected &&
@@ -310,7 +354,8 @@ steps:
             const original = media(check.original, '.png');
             const corroborated = video && screenshot && original && screenshot !== original;
             const status = check.status === 'PASS' && !corroborated ? 'BLOCKED' : check.status;
-            return { claim: behavior, expected, paths, observed: check.observed, status, video, screenshot, original };
+            return { claim: behavior, expected, paths, observed: check.observed, status, video, screenshot, original,
+              downloads: mediaLinks(i) };
           });
           const pass = windowsResult === 'success' && result.checks.length === checks.length &&
             checks.every(check => check.status === 'PASS');
@@ -401,6 +446,8 @@ in the evidence.
 Deliver the report once through `submit_pull_request_review`, event
 `COMMENT`, titled **AI UI verification**. Include the pinned head, base,
 merge, build ID, Windows job result, attempt, and workflow run link.
-Link `artifactUrl` and list the verified filenames if present. Do not
-try to embed the artifact URLs as media. The publication step attaches
-available media separately. Do not approve the PR.
+For each claim, use its `downloads` URLs as individual Markdown links
+labeled **Before screenshot**, **After screenshot**, and **Video**. Omit
+missing links and never construct URLs from filenames. Include `artifactUrl`
+as the **All evidence and logs** link when present. Do not embed artifact
+URLs as media. Do not approve the PR.
