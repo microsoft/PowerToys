@@ -928,5 +928,69 @@ namespace RemappingLogicTests
             Assert::AreEqual((WORD)VK_LEFT, arrowEvent[0].ki.wVk);
             Assert::AreNotEqual((DWORD)0, arrowEvent[0].ki.dwFlags & KEYEVENTF_EXTENDEDKEY);
         }
+
+        // The extended flag means the opposite for the two groups: navigation keys are on
+        // the numpad when it is clear, Enter and "/" when it is set.
+        TEST_METHOD (EncodeKeyNumpadOrigin_MarksOnlyTheNumpadVariant)
+        {
+            for (const DWORD key : { VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_INSERT, VK_DELETE, VK_PRIOR, VK_NEXT, VK_HOME, VK_END })
+            {
+                Assert::IsTrue(Helpers::IsNumpadOriginated(Helpers::EncodeKeyNumpadOrigin(key, false)));
+                Assert::AreEqual(key, Helpers::EncodeKeyNumpadOrigin(key, true));
+            }
+
+            for (const DWORD key : { VK_RETURN, VK_DIVIDE })
+            {
+                Assert::IsTrue(Helpers::IsNumpadOriginated(Helpers::EncodeKeyNumpadOrigin(key, true)));
+                Assert::AreEqual(key, Helpers::EncodeKeyNumpadOrigin(key, false));
+            }
+
+            // These have key codes of their own, so they never need the marker
+            for (const DWORD key : { VK_MULTIPLY, VK_ADD, VK_SUBTRACT, VK_DECIMAL, VK_NUMPAD1, VK_OEM_2, VK_OEM_MINUS })
+            {
+                Assert::AreEqual(key, Helpers::EncodeKeyNumpadOrigin(key, false));
+                Assert::AreEqual(key, Helpers::EncodeKeyNumpadOrigin(key, true));
+            }
+        }
+
+        TEST_METHOD (NumpadAndMainKeyboardTriggers_DoNotFireForEachOther)
+        {
+            struct PhysicalKey
+            {
+                DWORD vkCode;
+                bool extended;
+            };
+
+            const std::pair<PhysicalKey, PhysicalKey> numpadAndMain[] = {
+                { { VK_DIVIDE, true }, { VK_OEM_2, false } },
+                { { VK_RETURN, true }, { VK_RETURN, false } },
+                { { VK_HOME, false }, { VK_HOME, true } },
+                { { VK_MULTIPLY, false }, { 0x38, false } },
+                { { VK_ADD, false }, { VK_OEM_PLUS, false } },
+                { { VK_SUBTRACT, false }, { VK_OEM_MINUS, false } },
+                { { VK_NUMPAD1, false }, { 0x31, false } },
+            };
+
+            const auto encode = [](const PhysicalKey& key) { return Helpers::EncodeKeyNumpadOrigin(key.vkCode, key.extended); };
+
+            const auto isRemapped = [this](DWORD encodedKey) {
+                KBDLLHOOKSTRUCT hookStruct{};
+                hookStruct.vkCode = encodedKey;
+                LowlevelKeyboardEvent event{ &hookStruct, WM_KEYDOWN };
+                return KeyboardEventHandlers::HandleSingleKeyRemapEvent(mockedInputHandler, &event, testState) == 1;
+            };
+
+            for (const auto& [numpad, main] : numpadAndMain)
+            {
+                for (const auto& [trigger, other] : { std::pair{ numpad, main }, std::pair{ main, numpad } })
+                {
+                    TestHelpers::ResetTestEnv(mockedInputHandler, testState);
+                    testState.AddSingleKeyRemap(encode(trigger), (DWORD)VK_F13);
+
+                    Assert::IsFalse(isRemapped(encode(other)));
+                    Assert::IsTrue(isRemapped(encode(trigger)));
+                }
+            }
+        }
     };
 }

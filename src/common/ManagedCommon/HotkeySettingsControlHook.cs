@@ -24,6 +24,9 @@ namespace ManagedCommon
         private const int WmSysKeyDown = 0x0104;
         private const int WmSysKeyUp = 0x0105;
 
+        // Flag for LLKHF_EXTENDED, which indicates whether the key is an extended key.
+        private const uint LlkhfExtended = 0x01;
+
         private KeyboardHook _hook;
         private KeyEvent _keyDown;
         private KeyEvent _keyUp;
@@ -47,6 +50,9 @@ namespace ManagedCommon
             _hook.Start();
         }
 
+        // Valid while a keyDown or keyUp callback is running.
+        public bool IsExtendedKey { get; private set; }
+
         private bool IsActive()
         {
             return _isActive();
@@ -54,6 +60,8 @@ namespace ManagedCommon
 
         private void HotkeySettingsHookCallback(KeyboardEvent ev)
         {
+            IsExtendedKey = (ev.flags & LlkhfExtended) != 0;
+
             switch (ev.message)
             {
                 case WmKeyDown:

@@ -88,6 +88,7 @@ extern "C"
                                                 int exactMatch = 0);
 
     __declspec(dllexport) void GetKeyDisplayName(int keyCode, wchar_t* keyName, int maxCount);
+    __declspec(dllexport) int EncodeKeyNumpadOrigin(int key, bool extended);
     __declspec(dllexport) int GetKeyCodeFromName(const wchar_t* keyName);
     __declspec(dllexport) void FreeString(wchar_t* str);
     __declspec(dllexport) int GetKeyType(int keyCode);

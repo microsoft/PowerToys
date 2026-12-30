@@ -390,6 +390,53 @@ namespace KeyboardManagerEditorUI.UnitTests
         }
 
         [TestMethod]
+        [DataRow("162;2147483759", "162;-2147483537")]
+        [DataRow("-2147483537", "-2147483537")]
+        [DataRow("2147483647;2147483648;4294967295", "2147483647;-2147483648;-1")]
+        [DataRow("000162;0", "162;0")]
+        [DataRow(";bad; 123;4294967296;", ";bad; 123;4294967296;")]
+        [DataRow("", "")]
+        public void NormalizeKeyCodes_ShouldPreserveKeyBitsAndOtherTokens(string input, string expected)
+        {
+            Assert.AreEqual(expected, KeyboardMappingService.NormalizeKeyCodes(input));
+        }
+
+        // Numpad "/" (VK_DIVIDE with bit 31) may be persisted unsigned, while the service
+        // reports it signed.
+        [TestMethod]
+        [DataRow("2147483759", "-2147483537")]
+        [DataRow("162;2147483759", "162;-2147483537")]
+        public void ReconcileMappings_ShouldMatchUnsignedNumpadTriggerToSignedForm(string persisted, string reported)
+        {
+            var settings = CreateEditorSettings(
+                ("numpad-id", CreateMapping(ShortcutOperationType.RemapShortcut, persisted, "36"), true));
+
+            SettingsManager.ReconcileMappings(
+                settings,
+                [CreateMapping(ShortcutOperationType.RemapShortcut, reported, "36")]);
+
+            var entry = settings.ShortcutSettingsDictionary.Single();
+            Assert.AreEqual("numpad-id", entry.Key);
+            Assert.IsTrue(entry.Value.IsActive);
+            Assert.AreEqual(reported, entry.Value.Shortcut.OriginalKeys);
+        }
+
+        [TestMethod]
+        public void ReconcileMappings_ShouldKeepNumpadAndMainKeyboardTriggersSeparate()
+        {
+            // Numpad "/" and main keyboard "/" (VK_OEM_2).
+            var numpad = CreateMapping(ShortcutOperationType.RemapShortcut, "-2147483537", "36");
+            var main = CreateMapping(ShortcutOperationType.RemapShortcut, "191", "35");
+            var settings = CreateEditorSettings(("numpad-id", numpad, true), ("main-id", main, true));
+
+            SettingsManager.ReconcileMappings(settings, new List<ShortcutKeyMapping> { main });
+
+            Assert.HasCount(2, settings.ShortcutSettingsDictionary);
+            Assert.IsFalse(settings.ShortcutSettingsDictionary["numpad-id"].IsActive);
+            Assert.IsTrue(settings.ShortcutSettingsDictionary["main-id"].IsActive);
+        }
+
+        [TestMethod]
         public void ReconcileMappings_ShouldReplaceEveryPersistedActionFieldAndCanonicalizeTargets()
         {
             var oldProgram = CreateMapping(ShortcutOperationType.RunProgram, "162;80", "162;80");

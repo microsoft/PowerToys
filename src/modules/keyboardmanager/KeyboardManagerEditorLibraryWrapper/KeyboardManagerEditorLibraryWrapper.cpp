@@ -702,6 +702,11 @@ bool GetShortcutRemapByType(void* config, int operationType, int index, Shortcut
         wcsncpy_s(keyName, maxCount, name.c_str(), _TRUNCATE);
     }
 
+    int EncodeKeyNumpadOrigin(int key, bool extended)
+    {
+        return static_cast<int>(Helpers::EncodeKeyNumpadOrigin(static_cast<DWORD>(key), extended));
+    }
+
     int GetKeyCodeFromName(const wchar_t* keyName)
     {
         Logger::info(L"Getting key code for key name: {0}", keyName ? keyName : L"null");
