@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-12-29（UTC+08:00；E98：完成 Bucket 1 实机与生产构建核验——在 `0.101.6022.0` 逐一核对 Runner 热键事件（PID 3664）、Settings 按钮（PID 30188）、Quick Access 托盘入口（PID 7112）打开 Editor 均指向新包且读取 3 条工作区（`LOCAL-03` 转 PASS）；核验 `6022` 全量 12 个生产二进制签名与 CI `169565348` 完整信任/签名/打包链路（`BUILD-01`/`BUILD-02`/`BUILD-03`/`SEC-11` 转 PASS）；完成 `6022` CLI `list`/`details`/`launch --json`（15.5 s、无重复全量枚举、`persistenceStatus=updated`）及中英文 UTF-8 核对（`UX-04`/`PERF-01` 转 PARTIAL，`CLI-02`/`CLI-06` 补证据）；另实证提权管理员 `Stop-Service` 亦被 VA 服务 SCM DACL 拒绝。）
+最后更新：2026-12-30（UTC+08:00；E99：下载签名 `0.101.6023.0`（构建 `169606246`，含 `9072ab234f`）并从活 `6022` 就地升级（零新增 UAC 自动升级 carrier 至 `{4683D713-...}`、`ready.txt` 升至 `0.101.6023.0`、Data 哈希逐字节不变）；实测 `Workspace XYZ` 启动期间在打包应用 `记事本` `ShellExecuteEx` 阻塞 7.89 秒时点击 LauncherUI `CancelButton`，Launcher 干净退出 `12`（停止其余 4 个应用）、`6023` Editor 零红条/零弹窗/零错误日志且立即释放锁，确认 E96 取消超时缺陷在正式签名包中已修复。）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -307,7 +307,7 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | CLI-02 / P0 | GUI 和 CLI 的 Medium 入口使用共享执行核心；CLI 同步等最终 arrangement 结果，失败/部分成功不报全成功 | PARTIAL | E37保留；E98（P-XM/6022）：实测签名 `PowerToys.WorkspacesCLI.exe launch --name "Demo A Updated" --json` 退出码 0（15.5 s、`state=completed`、两应用均为 `arranged`、`persistenceStatus=updated`、`warnings=[]`、stderr 为空）；部分应用失败矩阵仍待补 |
 | CLI-03 / P0 | High GUI/CLI launch 先交给同用户/会话的 Medium host；按保存的 elevation 标志启动，不因高权限终端把所有目标提权 | PASS | E55的L64人工结果保留；E61用户另确认P-XU/6012测试3普通/High CLI及GUI可用、普通目标不随入口整体提权。人工报告不冒充代理新PID/token采样；E40/E44失败历史保留，OTS/跨owner另测 |
 | CLI-04 / P1 | 拒绝错误 owner/会话、失效进程/映像、非法 private host 输入；普通调用不能注入任意 workspace snapshot | NOT RUN | 部署前置已满足；保护存储和 plan 的身份要求不得因合并而悄悄移除 |
-| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37/E40/E88保留。E96（P-XM/6022）：Demo BB updated 立即点击 LauncherUI CancelButton 后，Launcher 退出码 12 且 6022 Editor 静默返回（零红条/零弹窗）、锁正确释放；但 Workspace XYZ 在慢速 UWP `ActivateApplication`（ScreenSketch >2s）期间点击 Cancel 时，`LaunchExecution.cpp:150` 的硬编码 2 秒 `cancellationDeadline` 超时并以退出码 9（`outcomeUnknown`）强杀进程，导致 Editor 弹 `LaunchFailed`，待修复 |
+| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37/E40/E88/E96保留。E99（P-XM/6023，含 `9072ab234f`）：实测 `Workspace XYZ` 启动打包应用 `记事本`（`ShellExecuteEx` 在点击取消后继续耗时 7.89 s）期间点击 `CancelButton`，Launcher（PID `24888`）未再触发 2 秒 `outcomeUnknown` 强杀，而是停止其余 4 个应用并以退出码 `12`（`Further application launches were canceled.`）干净退出，Editor（PID `30536`）零红条/零弹窗/零错误日志（截图 `03-6023-editor-after-xyz-cancel.png`），随后 CLI 启动 `Demo A Updated` 退出 `0` 证实锁已释放；Ctrl+C 与 owner exit 分支仍待补 |
 | CLI-06 / P1 | 控制台应用独立控制台；CLI stdin/stdout/JSON、退出码、code page、隐私遥测合同保持主线行为 | PARTIAL | E88保留；E98（P-XM/6022）：实测 `--help`/`--version`（`0.101.6022.0`）、文本 `list`、UTF-8 `list --json`（保留中文 `记事本`/`智能终端`/`截图工具`）、无选择器 `list --details --json`（exit 2）、带选择器 `list --name "Workspace XYZ" --details --json`（exit 0、5 应用）与不存在工作区 `launch --json`（exit 3/`workspaceNotFound`），stdout 严格 JSON 且 stderr=0；独立控制台/遥测仍待补 |
 | CLI-07 / P0 | 普通与提升终端分别验证 list 的 owner 上下文和错误反馈 | PASS | E55 L64与E61用户确认的P-XU/6012普通/High list均通过；按人工结果记录，不新增代理High调用证据。E41失败历史保留，错误owner/失效桌面等负向上下文不外推通过 |
 
@@ -337,7 +337,7 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 |---|---|---|---|
 | UX-01 / P0 | 区分未设置、版本不兼容、服务停机、存储恢复、arranger 身份/通信、UAC 取消、应用启动失败；日志保留阶段/native error，界面给出可执行的恢复步骤 | PARTIAL | E86（6020→6019 版本冲突被泛化）历史保留，已由 E97 复测关闭：在 6022 KeepData 卸载（`minimum-reinstall-release=0.101.6022`）后安装 6021，点击 Set up **零 UAC** 直接返回 `1638`，WinUI3 弹窗与横幅清晰提示 `"Workspaces protected storage requires PowerToys 0.101.6022 or newer..."` 且仅保留 Cancel（截图 `02b-6021-downgrade-ux01.png`）；同轮亦实机验证未设置（`NotProvisioned`）与 UAC 取消（`SetupAuthorizationRequired`，截图 `03c`）精确分类。剩余服务停机、存储恢复（`data_recovery_required`）与 arranger 身份/通信异常 UI 仍待故障注入补测；保留 E37/E41/E44 历史 |
 | UX-02 / P0 | Launch & Edit 连点不产生第二次启动；页面 busy 可恢复，失败保留草稿，busy/failed 非“坏数据” | PASS | E88（P-XM/6020）：用户实测快速双击Launch & Edit仅触发单次启动、按钮busy后可恢复；另有WorkspaceEditSessionTests自动化覆盖 |
-| UX-03 / P1 | 进度UI冷启动能收到状态、关闭/取消无挂死；正常界面无额外工具栏，待清理时仅显示旧源清理提示/重试 | PARTIAL | E56移除Import/Export和常驻Reload；E96（P-XM/6022）：Demo BB updated 取消无挂死且 Editor 零红条/弹窗，但 UWP `ActivateApplication` 期间取消会触发 `LaunchExecution.cpp:150` 2秒超时退出码 9 导致误报 `LaunchFailed`；旧源待清理提示实机仍待补 |
+| UX-03 / P1 | 进度UI冷启动能收到状态、关闭/取消无挂死；正常界面无额外工具栏，待清理时仅显示旧源清理提示/重试 | PARTIAL | E56移除Import/Export和常驻Reload，E96保留。E99（P-XM/6023）：实测冷启动进度 UI（PID `30796`）在慢速打包应用启动期间点击 `CancelButton` 无挂死且 Editor 零红条/零 `LaunchFailed` 弹窗（截图 `03-6023-editor-after-xyz-cancel.png`），E96 2 秒超时误报缺陷已闭环；旧源待清理提示/重试实机仍待补 |
 | UX-04 / P1 | 中英文、长路径/错误文本等可读且本地化；无 console/JSON 内容泄漏或无响应错误循环 | PARTIAL | E97/E98（P-XM/6021–6022）：实机验证中英文应用名（`记事本`/`智能终端`/`截图工具`/`照片查看器`）在 WinUI3 Editor 与 UTF-8 CLI 文本/JSON 中无乱码，降级与取消 UAC 错误弹窗（`02b`/`03c`）可读且无 console/JSON 泄漏或循环；超长路径与全语言切换待补 |
 | PERF-01 / P1 | 正常 launch/arranger 不重复全量枚举；记录 metadata/首应用/arrangement 分段耗时，legacy fallback 有说明 | PARTIAL | E98（P-XM/6022）：实测 `CLI list --details --json` `107 ms`，同步 `CLI launch --name "Demo A Updated" --json` 总耗时 `15.538 s`（远低于约 35 s 的旧全量 `AppsFolder` 枚举，证明正常启动未触发重复全量枚举）；细粒度 metadata/首应用/arrangement 三段实机耗时分解仍待补 |
 | PERF-02 / P1 | Capture 独立量测全量枚举和 UI 响应；不得因 launch 优化宣称 Capture 已改善 | PASS | 量测范围：E26，清单 47.152 秒/整体约 47.293 秒，进度可见。**不表示性能达标或已加速**；R03 性能问题保留 |
@@ -3267,6 +3267,19 @@ Windows 11 Enterprise 26300 x64，用户 A，活 `P-XM 0.101.6022.0`（构建 `1
 - **附加安全观察（`SEC-05` 强化）：** 尝试通过提权管理员 PowerShell 执行 `Stop-Service PowerToysProtectedStorage_<owner>` 被 SCM 拒绝（符合 `D:P(A;;...;;;SY)(A;;CCLCRPWPRC;;;VA)(A;;CCLCRC;;;owner)` 不向 `BUILTIN\Administrators` 授予 `WP` 的加固设计）；核查服务持续 `Running` 且 CLI `list` 退出 `0`。
 
 统计更新：`LOCAL-03`、`BUILD-01`、`BUILD-02`、`BUILD-03`、`SEC-11`（PARTIAL→PASS），`UX-04`、`PERF-01`（NOT RUN→PARTIAL）；总计 PASS 49→54、PARTIAL 30→27、FAIL 0、RETEST 0、BLOCKED 1、NOT RUN 45→43、N/A 1（P0：PASS 21→22、PARTIAL 18→17、FAIL 0、BLOCKED 1、NOT RUN 5）。证据目录：`files\dec29-bucket1`。
+
+### E99：2026-12-30，P-XM 0.101.6022.0 → 0.101.6023.0 就地升级与慢速 UWP 启动取消修复实机验证（CLI-05 / UX-03）
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。下载并校验签名构建 **0.101.6023.0**（[169606246](https://dev.azure.com/microsoft/Dart/_build/results?buildId=169606246)，`25351b154e`，含 `9072ab234f`；Authenticode `Valid / CN=Microsoft Corporation`）：
+
+- **就地升级 `6022 → 6023`：** 运行 `PowerToysSetup-0.101.6023.0-x64.exe /install /passive /norestart` 退出 `0`（仅 1 次主安装器 UAC）。`6023` Runner 自动协调 carrier 升级至 `{4683D713-A18E-58D6-A3C7-0C81BA45757D}`（`0.101.6023`），`ready.txt` 更新为 `host_pid=11664`、`worker_pid=3864`、`version=0.101.6023.0`、`data_recovery_required=0`，`storage.index`（`B2376523...`）与 `blob.0abb1fb9-...`（`F48F56D7...`）升级前后 SHA256 逐字节一致，`Setup inspect --json` 返回 `Ready/0`、`CLI list --json` 退出 `0`。（附：升级提交瞬间调用 `inspect --json` 亦实测返回 `1618 / RetryNow`，提交完成后立即恢复 `Ready/0`。）
+- **复测 E96 慢速打包应用启动取消缺陷（已修复闭环）：**
+  - 在 `6023` WinUI3 Editor（PID `30536`）启动 5 应用工作区 `Workspace XYZ`（含打包应用 `记事本`/`智能终端`/`截图工具`），在 `WorkspacesLauncherUI`（PID `30796`）可见后点击 `CancelButton`（`16:35:38.849`）。
+  - `WorkspacesLauncher`（PID `24888`）日志证实 `16:35:39.338` 接受取消、`16:35:39.386` Arranger 退出，在 `记事本` 的 `ShellExecuteEx` 于 `16:35:47.226`（取消后 `7.89 s`）返回后，受益于 `9072ab234f` 的 10 秒 GUI 取消宽限，未再触发 2 秒 `outcomeUnknown`（exit `9`）强杀，而是停止其余 4 个应用并以退出码 `12`（`Further application launches were canceled.`）干净收尾（`16:35:47.236`）。
+  - **`6023` Editor UI 与日志核验：** 截图 `03-6023-editor-after-xyz-cancel.png` 及 UI 树确认**零红条、零 `LaunchFailed` 弹窗**，`WorkspacesEditor\0.101.6023.0\Log_2026-12-30.log` 零错误。
+  - **锁释放验证：** 紧接执行 `PowerToys.WorkspacesCLI.exe launch --name "Demo A Updated" --json` 退出 `0`（`state=completed`、两应用均为 `arranged`、`persistenceStatus=updated`）。
+
+验收计数不变（54 PASS、27 PARTIAL、0 FAIL、0 RETEST、1 BLOCKED、43 NOT RUN、1 N/A）；E96 发现的慢速 UWP 启动取消超时缺陷在 `0.101.6023.0` 实机正式闭环。证据目录：`files\dec30-6023-verify`。
 
 ### 本次证据
 
