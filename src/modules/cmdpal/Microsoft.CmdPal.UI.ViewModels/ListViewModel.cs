@@ -43,7 +43,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     // Observable from MVVM Toolkit will auto create public properties that use INotifyPropertyChange change
     // https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/observablegroupedcollections for grouping support
-    public ObservableCollection<ListItemViewModel> FilteredItems { get; } = [];
+    public ObservableCollection<ListItemViewModel> FilteredItems { get; private set; } = [];
 
     public FiltersViewModel? Filters { get; set; }
 
@@ -1713,26 +1713,24 @@ public partial class ListViewModel : PageViewModel, IDisposable
         EmptyContent?.SafeCleanup();
         EmptyContent = new(new(null), PageContext, contextMenuFactory: null); // necessary?
 
+        ObservableCollection<ListItemViewModel> items;
+        ObservableCollection<ListItemViewModel> filteredItems;
         lock (_listLock)
         {
-            foreach (var item in Items)
-            {
-                item.SafeCleanup();
-            }
-
-            Items.Clear();
-            RunFilteredItemsUpdate(() =>
-            {
-                foreach (var item in FilteredItems)
-                {
-                    item.SafeCleanup();
-                }
-
-                FilteredItems.Clear();
-            });
+            // The outgoing view may still be bound to the old collection.
+            items = Items;
+            filteredItems = FilteredItems;
+            Items = [];
+            FilteredItems = [];
         }
 
         PublishVmCache(new(VmCacheComparer));
+
+        // Unsubscribing can call the extension, so release each row once outside the UI's lock.
+        foreach (var item in items.Union<ListItemViewModel>(filteredItems, ReferenceEqualityComparer.Instance))
+        {
+            item.SafeCleanup();
+        }
 
         Filters?.PropertyChanged -= FiltersPropertyChanged;
         Filters?.SafeCleanup();

@@ -393,20 +393,17 @@ public partial class ListItemViewModel : CommandItemViewModel
     {
         CleanupInitializationState();
 
-        base.UnsafeCleanup();
-
-        // Tags don't have event handlers or anything to cleanup
-        Tags?.ForEach(t => t.SafeCleanup());
-        _overflowTag?.SafeCleanup();
-        Details?.SafeCleanup();
-        _fallbackSnapshotLease?.Dispose();
-
-        var model = Model.Unsafe;
-        if (model is not null)
+        try
         {
-            // We don't need to revoke the PropChanged event handler here,
-            // because we are just overriding CommandItem's FetchProperty and
-            // piggy-backing off their PropChanged
+            base.UnsafeCleanup();
+        }
+        finally
+        {
+            // A failed row unsubscribe must not strand its children or snapshot.
+            Tags?.ForEach(t => t.SafeCleanup());
+            _overflowTag?.SafeCleanup();
+            Details?.SafeCleanup();
+            _fallbackSnapshotLease?.Dispose();
         }
     }
 
