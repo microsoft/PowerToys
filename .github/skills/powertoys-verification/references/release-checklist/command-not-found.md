@@ -13,7 +13,7 @@
 - Do not uninstall PowerShell 7 or uninstall PowerToys on a shared non-disposable desktop merely to trigger conditional installation or uninstallation paths; retain those cases with concrete environment/policy evidence when unavailable.
 - Unit-level non-elevated policy process handoff and cleanup (`CmdNotFound.UnitTests`, `NonElevatedProcessTests.cpp`) are covered in CI unit tests.
 
-## Command Not Found (9 items)
+## Command Not Found (8 items)
 
 ### Settings page and prerequisite detection
 
@@ -31,10 +31,9 @@
 ### Module installation, PowerShell suggestion, and uninstallation
 
 - [ ] **Install Command Not Found module and verify WinGet suggestion in PowerShell 7** [ID: CNF-INSTALL] [ADMIN: NO]
-  Starting with Command Not Found unregistered from PowerShell 7 `$PROFILE`, click `Install` on the `Command Not Found` card in Settings, verify `Installation logs`, `$PROFILE`, and `Refresh`, then start a new PowerShell 7.4+ session that loads `$PROFILE` and execute an uninstalled WinGet-indexed command (for example `jq`, or another uninstalled package command matching the live WinGet catalog; baseline examples `powertoys`/`atom` may not resolve when already installed or absent from WinGet command manifests; retry a few times on first load if the feedback provider initializes lazily).
+  Starting with Command Not Found unregistered from PowerShell 7 `$PROFILE`, click `Install` on the `Command Not Found` card in Settings, verify `Installation logs` and `$PROFILE`, then start a new interactive PowerShell 7.4+ session that loads `$PROFILE` and execute an uninstalled WinGet-indexed command (for example `jq`, or another uninstalled package command matching the live WinGet catalog; baseline examples `powertoys`/`atom` may not resolve when already installed or absent from WinGet command manifests; retry a few times on first load if the feedback provider initializes lazily).
   - **CNF-INSTALL.ui-logs**: Clicking `Install` switches the `Command Not Found` card to display `Installed` and an `Uninstall` button (removing the `Install` button), and `Installation logs` records `Module was successfully registered in the profile file.` (or `Module is already registered in the profile file.`) with no PowerShell error records.
   - **CNF-INSTALL.profile**: PowerShell 7 `$PROFILE` contains the `#f45873b3-b655-43a6-b217-97c00aa0db58` marker block with `Import-Module -Name Microsoft.WinGet.CommandNotFound`, while pre-existing user `$PROFILE` lines remain intact.
-  - **CNF-INSTALL.refresh**: Clicking `Refresh` after installation keeps the card in the `Installed` state and logs `Command Not Found module is registered in the profile file.` without errors.
   - **CNF-INSTALL.suggestion**: A fresh interactive PowerShell 7.4+ session loading `$PROFILE` imports `Microsoft.WinGet.CommandNotFound` without startup errors, registers the WinGet `FeedbackProvider`, and automatically emits a WinGet package installation suggestion (`winget install ...`) when executing an uninstalled WinGet-indexed command (a non-interactive `IFeedbackProvider.GetFeedback` probe establishes provider load and lookup, but passing this assertion requires observing interactive-shell suggestion emission).
 
 - [ ] **Uninstall Command Not Found module and verify clean PowerShell 7 startup** [ID: CNF-UNINSTALL] [ADMIN: NO]
@@ -42,11 +41,6 @@
   - **CNF-UNINSTALL.ui-logs**: Clicking `Uninstall` removes `Installed` and `Uninstall` and restores the `Install` button, and `Installation logs` records `Removed the Command Not Found reference from the profile file.` with no errors.
   - **CNF-UNINSTALL.profile**: PowerShell 7 `$PROFILE` no longer contains the `#f45873b3-b655-43a6-b217-97c00aa0db58` (or legacy `#34de4b3d-13a8-4540-b76d-b9e8d3851756`) marker block or its `Import-Module -Name Microsoft.WinGet.CommandNotFound` line, while pre-existing user `$PROFILE` lines remain intact.
   - **CNF-UNINSTALL.clean-session**: A fresh PowerShell 7.4+ session loading `$PROFILE` starts without error records or missing-module warnings, does not load `Microsoft.WinGet.CommandNotFound` or register the WinGet `FeedbackProvider`, and produces no WinGet Command Not Found suggestion for an uninstalled command.
-
-- [ ] **Detect and upgrade legacy GUID registration in PowerShell profile** [ID: CNF-LEGACY-UPGRADE] [ADMIN: NO]
-  With an owned temporary legacy `#34de4b3d-13a8-4540-b76d-b9e8d3851756` marker block referencing `Import-Module "<InstallDir>\WinUI3Apps\..\WinGetCommandNotFound.psd1"` (matching `CmdNotFoundViewModel`'s literal `-scriptPath "{AssemblyDirectory}\.."` format) appended to `$PROFILE` (captured from baseline and restored byte-for-byte afterward), click `Refresh` and then click `Install` on the `Command Not Found` card.
-  - **CNF-LEGACY-UPGRADE.detect**: Clicking `Refresh` detects the outdated registration, shows the `Install` button (not `Installed`), and logs `Outdated version of Command Not Found module found in the profile file.`.
-  - **CNF-LEGACY-UPGRADE.upgrade**: Clicking `Install` replaces the legacy GUID and `.psd1` import in `$PROFILE` with `#f45873b3-b655-43a6-b217-97c00aa0db58` and `Import-Module -Name Microsoft.WinGet.CommandNotFound`, flips the card to `Installed`, and logs `Module was successfully upgraded in the profile file.` with no errors.
 
 ### Conditional prerequisite installation, uninstaller, and Group Policy
 

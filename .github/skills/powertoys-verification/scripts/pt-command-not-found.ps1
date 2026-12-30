@@ -57,6 +57,247 @@ public static class PtCnfFileNative {
     }
 }
 
+function Initialize-PtCommandNotFoundConPty {
+    if (-not ('PtCnfConPtyNative' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+
+public static class PtCnfConPtyNative {
+    [StructLayout(LayoutKind.Sequential)] private struct COORD { public short X; public short Y; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct STARTUPINFO {
+        public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2;
+        public IntPtr hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct STARTUPINFOEX {
+        public STARTUPINFO StartupInfo;
+        public IntPtr lpAttributeList;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct PROCESS_INFORMATION {
+        public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct SECURITY_ATTRIBUTES {
+        public int nLength; public IntPtr lpSecurityDescriptor; public int bInheritHandle;
+    }
+
+    private const int PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016;
+    private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+    private const int STARTF_USESTDHANDLES = 0x00000100;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, int nSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern int CreatePseudoConsole(COORD size, SafeFileHandle hInput, SafeFileHandle hOutput, uint dwFlags, out IntPtr phPC);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void ClosePseudoConsole(IntPtr hPC);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr Attribute, IntPtr lpValue, IntPtr cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessW(string lpApplicationName, StringBuilder lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes,
+        bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory,
+        ref STARTUPINFOEX lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ReadFile(SafeFileHandle hFile, byte[] lpBuffer, uint nNumberOfBytesToRead, out uint lpNumberOfBytesRead, IntPtr lpOverlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool WriteFile(SafeFileHandle hFile, byte[] lpBuffer, uint nNumberOfBytesToWrite, out uint lpNumberOfBytesWritten, IntPtr lpOverlapped);
+
+    public sealed class Result {
+        public string RawOutput;
+        public int ExitCode;
+        public bool TimedOut;
+        public int AttemptsUsed;
+    }
+
+    public static Result RunInteractiveProbe(string commandLine, string commandToRun, int maxAttempts, int attemptWaitMs, int totalTimeoutMs) {
+        var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = 0 };
+        SafeFileHandle inRead, inWrite, outRead, outWrite;
+        if (!CreatePipe(out inRead, out inWrite, ref sa, 0)) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreatePipe(in) failed");
+        if (!CreatePipe(out outRead, out outWrite, ref sa, 0)) { inRead.Dispose(); inWrite.Dispose(); throw new Win32Exception(Marshal.GetLastWin32Error(), "CreatePipe(out) failed"); }
+
+        IntPtr hPC = IntPtr.Zero, attrList = IntPtr.Zero;
+        var pi = new PROCESS_INFORMATION();
+        var sb = new StringBuilder();
+        var writeLock = new object();
+        int attemptsUsed = 0;
+        bool timedOut = false;
+        uint exitCode = 0;
+        try {
+            int hr = CreatePseudoConsole(new COORD { X = 120, Y = 40 }, inRead, outWrite, 0, out hPC);
+            if (hr != 0) throw new Win32Exception(hr, "CreatePseudoConsole failed");
+            IntPtr size = IntPtr.Zero;
+            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+            attrList = Marshal.AllocHGlobal(size);
+            if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref size)) throw new Win32Exception(Marshal.GetLastWin32Error(), "InitializeProcThreadAttributeList failed");
+            if (!UpdateProcThreadAttribute(attrList, 0, (IntPtr)PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hPC, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "UpdateProcThreadAttribute failed");
+
+            var si = new STARTUPINFOEX();
+            si.StartupInfo.cb = Marshal.SizeOf<STARTUPINFOEX>();
+            si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            si.lpAttributeList = attrList;
+            var cmdBuf = new StringBuilder(commandLine);
+            if (!CreateProcessW(null, cmdBuf, IntPtr.Zero, IntPtr.Zero, false, EXTENDED_STARTUPINFO_PRESENT, IntPtr.Zero, null, ref si, out pi))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessW failed");
+            inRead.Dispose();
+            outWrite.Dispose();
+
+            var reader = new Thread(() => {
+                try {
+                    byte[] buf = new byte[4096];
+                    uint read;
+                    while (ReadFile(outRead, buf, (uint)buf.Length, out read, IntPtr.Zero) && read > 0) {
+                        string chunk = Encoding.UTF8.GetString(buf, 0, (int)read);
+                        lock (sb) { sb.Append(chunk); }
+                        if (chunk.Contains("\u001b[6n")) {
+                            byte[] resp = Encoding.ASCII.GetBytes("\u001b[1;1R");
+                            uint w;
+                            lock (writeLock) { WriteFile(inWrite, resp, (uint)resp.Length, out w, IntPtr.Zero); }
+                        }
+                    }
+                } catch { }
+            }) { IsBackground = true };
+            reader.Start();
+
+            var deadline = DateTime.UtcNow.AddMilliseconds(totalTimeoutMs);
+            // Wait for initial prompt before sending commands
+            while (DateTime.UtcNow < deadline) {
+                Thread.Sleep(250);
+                lock (sb) {
+                    if (sb.ToString().Contains("PS ")) break;
+                }
+            }
+
+            for (int i = 1; i <= maxAttempts && DateTime.UtcNow < deadline; i++) {
+                attemptsUsed = i;
+                byte[] cmdBytes = Encoding.UTF8.GetBytes(commandToRun + "\r");
+                uint w;
+                lock (writeLock) { WriteFile(inWrite, cmdBytes, (uint)cmdBytes.Length, out w, IntPtr.Zero); }
+                var stepDeadline = DateTime.UtcNow.AddMilliseconds(attemptWaitMs);
+                bool gotSuggestion = false;
+                while (DateTime.UtcNow < stepDeadline && DateTime.UtcNow < deadline) {
+                    Thread.Sleep(300);
+                    lock (sb) {
+                        string cur = sb.ToString();
+                        if (cur.Contains("Windows Package Manager - WinGet") && cur.Contains("winget install")) {
+                            gotSuggestion = true;
+                            break;
+                        }
+                    }
+                }
+                if (gotSuggestion) break;
+            }
+
+            byte[] exitBytes = Encoding.UTF8.GetBytes("exit\r");
+            uint wx;
+            lock (writeLock) { WriteFile(inWrite, exitBytes, (uint)exitBytes.Length, out wx, IntPtr.Zero); }
+            int remainingMs = Math.Max(3000, (int)(deadline - DateTime.UtcNow).TotalMilliseconds);
+            uint wr = WaitForSingleObject(pi.hProcess, (uint)Math.Min(15000, remainingMs));
+            if (wr != 0) {
+                timedOut = true;
+                TerminateProcess(pi.hProcess, 1);
+                WaitForSingleObject(pi.hProcess, 3000);
+            }
+            GetExitCodeProcess(pi.hProcess, out exitCode);
+            ClosePseudoConsole(hPC);
+            hPC = IntPtr.Zero;
+            reader.Join(3000);
+        } finally {
+            if (hPC != IntPtr.Zero) ClosePseudoConsole(hPC);
+            if (attrList != IntPtr.Zero) { DeleteProcThreadAttributeList(attrList); Marshal.FreeHGlobal(attrList); }
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            inWrite.Dispose();
+            outRead.Dispose();
+        }
+        string raw;
+        lock (sb) { raw = sb.ToString(); }
+        return new Result { RawOutput = raw, ExitCode = (int)exitCode, TimedOut = timedOut, AttemptsUsed = attemptsUsed };
+    }
+}
+'@ -ErrorAction Stop
+    }
+}
+
+function Test-PtCommandNotFoundInteractiveSuggestion {
+    <#
+    .SYNOPSIS
+    Launch a real interactive PowerShell 7 ConsoleHost inside a headless ConPTY (loading the user's real $PROFILE),
+    execute an uninstalled command, and return sanitized observations of automatic WinGet suggestion emission
+    without exposing raw terminal text or PSReadLine history.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$PwshPath,
+        [string]$CommandName,
+        [string[]]$CandidateCommands = @('jq', 'fzf', 'bat', 'fd', 'hyperfine'),
+        [int]$MaxAttempts = 3,
+        [int]$AttemptWaitMs = 5000,
+        [int]$TotalTimeoutMs = 45000
+    )
+    if (-not $PwshPath) {
+        $resolved = Resolve-PtCommandNotFoundPwsh
+        if (-not $resolved.Found) { throw 'PowerShell 7 executable not found on Machine/User PATH.' }
+        $PwshPath = $resolved.Path
+    }
+    if (-not $CommandName) {
+        foreach ($cand in $CandidateCommands) {
+            if (-not (Get-Command $cand -ErrorAction SilentlyContinue)) {
+                $CommandName = $cand
+                break
+            }
+        }
+        if (-not $CommandName) {
+            throw 'No uninstalled candidate command found on PATH; pass -CommandName explicitly.'
+        }
+    }
+    Initialize-PtCommandNotFoundConPty
+    $ext = [IO.Path]::GetExtension($PwshPath).ToLowerInvariant()
+    $cmdLine = if ($ext -in '.cmd', '.bat') {
+        $comSpec = if ($env:ComSpec) { $env:ComSpec } else { 'cmd.exe' }
+        "`"$comSpec`" /d /c `"`"$PwshPath`" -NoLogo`""
+    } else {
+        "`"$PwshPath`" -NoLogo"
+    }
+    $runResult = [PtCnfConPtyNative]::RunInteractiveProbe($cmdLine, $CommandName, $MaxAttempts, $AttemptWaitMs, $TotalTimeoutMs)
+    $withNewlines = [regex]::Replace($runResult.RawOutput, '\u001b\[\d+;\d+[Hf]', "`n")
+    $clean = [regex]::Replace($withNewlines, '\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)', '')
+    $clean = $clean.Replace("`r", '')
+    $suggested = @(
+        [regex]::Matches($clean, 'winget install(?:\s+--id)?\s+[A-Za-z0-9._-]+') |
+            ForEach-Object { $_.Value.Trim() } | Select-Object -Unique
+    )
+    [pscustomobject]@{
+        PwshPath                 = $PwshPath
+        ProbedCommand            = $CommandName
+        ExitCode                 = $runResult.ExitCode
+        TimedOut                 = $runResult.TimedOut
+        AttemptsUsed             = $runResult.AttemptsUsed
+        PromptObserved           = [bool]($clean -match 'PS [A-Za-z]:\\')
+        CommandNotFoundObserved  = [bool]($clean.Contains('is not recognized as a name of a cmdlet') -or $clean.Contains('CommandNotFoundException'))
+        FeedbackBannerObserved   = [bool]$clean.Contains('[Windows Package Manager - WinGet]')
+        WinGetSuggestionObserved = [bool]($clean.Contains('[Windows Package Manager - WinGet]') -and $suggested.Count -gt 0)
+        SuggestedCommands        = $suggested
+    }
+}
+
 function Invoke-PtCommandNotFoundPwshProbe {
     param(
         [Parameter(Mandatory)][string]$Executable,
