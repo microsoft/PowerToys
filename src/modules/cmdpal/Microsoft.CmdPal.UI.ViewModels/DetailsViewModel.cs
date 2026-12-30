@@ -284,4 +284,25 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
             ExtensionPropertySubscription.Detach(observable, Model_PropChanged);
         }
     }
+
+    internal static DetailsViewModel? CreateInitialized(IDetails? details, ExtensionObjectViewModel owner)
+    {
+        if (details is null)
+        {
+            return null;
+        }
+
+        var candidate = new DetailsViewModel(details, owner.PageContext);
+        candidate.InheritFallbackContext(owner.FallbackContext);
+        try
+        {
+            candidate.InitializeProperties();
+            return candidate;
+        }
+        catch
+        {
+            candidate.SafeCleanup();
+            throw;
+        }
+    }
 }

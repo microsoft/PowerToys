@@ -21,6 +21,8 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     private ObservableCollection<ContentViewModel> _content = [];
     private long _contentVersion;
     private long _publishedContentVersion;
+    private long _detailsVersion;
+    private long _publishedDetailsVersion;
 
     public ObservableCollection<ContentViewModel> Content
     {
@@ -165,14 +167,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
             RefreshCommandSnapshotsUnsafe(contextItemsChanged: true);
         }
 
-        var extensionDetails = model.Details;
-        if (extensionDetails is not null)
-        {
-            Details = ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext));
-            Details.InitializeProperties();
-        }
-
-        UpdateDetails();
+        RefreshDetails(model);
 
         FetchContent();
         model.ItemsChanged += Model_ItemsChanged;
@@ -235,16 +230,38 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
                 break;
             case nameof(Details):
-                var existingReference = Details;
-                var extensionDetails = model.Details;
-                Details = extensionDetails is not null ? ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext)) : null;
-                Details?.InitializeProperties();
-                UpdateDetails();
-                existingReference?.SafeCleanup();
-                break;
+                RefreshDetails(model);
+                return;
         }
 
         UpdateProperty(propertyName);
+    }
+
+    private void RefreshDetails(IContentPage model)
+    {
+        var version = Interlocked.Increment(ref _detailsVersion);
+        var replacement = DetailsViewModel.CreateInitialized(model.Details, this);
+        var toRelease = replacement;
+        try
+        {
+            lock (_commandsLock)
+            {
+                if (IsDiscarded || version < _publishedDetailsVersion)
+                {
+                    return;
+                }
+
+                _publishedDetailsVersion = version;
+                toRelease = Details;
+                Details = replacement;
+            }
+
+            UpdateDetails();
+        }
+        finally
+        {
+            toRelease?.SafeCleanup();
+        }
     }
 
     private void UpdateDetails()
