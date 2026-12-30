@@ -9,11 +9,12 @@ or if review requests, pending reviews, or unresolved threads remain.
 GitHub must also report the PR ready at that moment; a later passing check
 other than PowerToys CI, push, review, or thread resolution cannot wake it.
 
-The trigger's AI step compares the PR intent and source with the last successful
-UI verification for this PR, or with the full PR diff on the first run. It
-dispatches only if it can identify a concrete, new or no longer verified
-user-visible behavior. Unit tests alone are neither evidence of a UI change
-nor a replacement for live proof. No qualifying behavior means no Windows run.
+The trigger's AI step selects checks from the changes since the last successful
+UI verification for this PR, or from the full PR diff when no verified prior
+comparison is available. After a successful run, the full diff still provides
+context; older, unchanged UI does not cause a retest just because its claims
+are absent from the latest receipt. Only concrete, directly new or changed
+user-visible behavior warrants a Windows run.
 
 `trigger-inputs.cjs` does not run AI or classify changes. It finds previous
 evidence, prepares the diff for the trigger's AI step, and checks its handoff

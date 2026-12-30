@@ -187,9 +187,17 @@ through bindings, handlers and callers to what a user sees or does. File
 extensions, directory names and the existence of unit tests are not enough
 to determine UI impact.
 
-If verified prior evidence exists, read the incremental comparison. Reuse
-proof only for behaviors it covers that remain unchanged and verified.
-Read the full comparison for material UI changes not covered by that proof.
+When `previousVerification.incrementalDiff` is present, use that comparison
+to decide what needs a new Windows run. If it contains no direct change to
+user-visible behavior attributable to this PR, call `noop`, even if the full
+PR still contains earlier UI changes. Select checks only for behavior that
+the incremental changes introduce or can change. Use the full comparison
+to understand the behavior, not to reopen unchanged UI checks simply
+because they are absent from the most recent receipt's claims. That receipt
+proves its listed claims only; do not describe other behavior as verified.
+
+If there is no verified prior comparison, select checks from the full
+effective PR diff.
 
 Select up to three concrete checks. Each has `behavior` (the surface and
 user action), `paths` (one to six exact changed repository-relative paths,
