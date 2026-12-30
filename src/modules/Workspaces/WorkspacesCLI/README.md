@@ -171,7 +171,13 @@ vstest.console.exe "$root\x64\Debug\tests\Workspaces\Workspaces.Lib.UnitTests.dl
 
 `CliHandoffTests` additionally builds `Tests\HandoffFixture`, which checks Explorer-mediated
 creation through the common helper, token identity, restricted handles and cancellation without launching
-workspace apps. A separate run under normal Windows elevation verifies an actual high-integrity
+workspace apps. Debug and Release both authenticate the fixture. Unsigned builds skip the positive
+handle-transfer test. To run it, build the test project with `/p:WorkspacesCliLiveTests=true`
+and `/p:WorkspacesCliSignedHandoffTests=true`, then stage the Microsoft-signed
+`WorkspacesCliHandoffFixture.exe` beside the test DLL. The other handoff tests still run.
+The CommonUtils authentication tests verify rejection of an unsigned peer separately.
+
+A separate run under normal Windows elevation verifies an actual high-integrity
 frontend and medium-integrity child; it does not bypass UAC or change machine policy.
 
 The fixture is under `tests\Workspaces`, never installed or placed on PATH. Real UAC accept/deny,
