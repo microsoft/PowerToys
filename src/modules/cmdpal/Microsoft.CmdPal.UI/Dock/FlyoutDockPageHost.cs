@@ -29,6 +29,7 @@ internal sealed partial class FlyoutDockPageHost : IDockPageHost
     {
         _flyout = flyout;
         _flyout.Opened += OnOpened;
+        _flyout.Closing += OnClosing;
         _flyout.Closed += OnClosed;
     }
 
@@ -42,11 +43,20 @@ internal sealed partial class FlyoutDockPageHost : IDockPageHost
 
     private void OnOpened(object? sender, object e) => Opened?.Invoke(this, EventArgs.Empty);
 
+    private void OnClosing(FlyoutBase sender, FlyoutBaseClosingEventArgs args)
+    {
+        if (!args.Cancel)
+        {
+            Content?.SetHostVisible(false);
+        }
+    }
+
     private void OnClosed(object? sender, object e) => Closed?.Invoke(this, EventArgs.Empty);
 
     public void Dispose()
     {
         _flyout.Opened -= OnOpened;
+        _flyout.Closing -= OnClosing;
         _flyout.Closed -= OnClosed;
     }
 }
