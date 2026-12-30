@@ -20,6 +20,7 @@ public partial class ContentFormViewModel(IFormContent form, WeakReference<IPage
     : ContentViewModel(context)
 {
     private readonly ExtensionObject<IFormContent> _formModel = new(form);
+    private ExtensionPropertySubscription _modelSubscription;
 
     // Remember - "observable" properties from the model (via PropChanged)
     // cannot be marked [ObservableProperty]
@@ -70,7 +71,7 @@ public partial class ContentFormViewModel(IFormContent form, WeakReference<IPage
     public override void InitializeProperties()
     {
         var model = _formModel.Unsafe;
-        if (model is null)
+        if (model is null || _modelSubscription.IsClosed)
         {
             return;
         }
@@ -83,7 +84,7 @@ public partial class ContentFormViewModel(IFormContent form, WeakReference<IPage
 
         UpdateProperty(nameof(Card));
 
-        model.PropChanged += Model_PropChanged;
+        _modelSubscription.TrySubscribe(model, Model_PropChanged);
     }
 
     private void RenderCard()
@@ -115,6 +116,12 @@ public partial class ContentFormViewModel(IFormContent form, WeakReference<IPage
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        // The extension may have captured the handler before cleanup.
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             FetchProperty(args.PropertyName);
@@ -146,6 +153,15 @@ public partial class ContentFormViewModel(IFormContent form, WeakReference<IPage
         }
 
         UpdateProperty(propertyName);
+    }
+
+    protected override void UnsafeCleanup()
+    {
+        base.UnsafeCleanup();
+        if (_modelSubscription.Close() && _formModel.Unsafe is { } model)
+        {
+            ExtensionPropertySubscription.Detach(model, Model_PropChanged);
+        }
     }
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AdaptiveOpenUrlAction))]

@@ -21,6 +21,8 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 [DoNotParallelize]
 public sealed partial class PageCleanupTests
 {
+    private const string FormTemplate = """{"type":"AdaptiveCard","version":"1.0","body":[]}""";
+
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [TestMethod]
@@ -128,6 +130,50 @@ public sealed partial class PageCleanupTests
         Assert.IsFalse(viewModel.IsInitialized);
         page.VerifyGet(p => p.Title, Times.Once);
         page.VerifyAdd(p => p.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DiscardingOnePageDetachesOnlyItsViewOfASharedForm(bool pageUnsubscribeFails)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var form = new FormContent { TemplateJson = FormTemplate, DataJson = "{}" };
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([form]);
+        if (pageUnsubscribeFails)
+        {
+            page.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+                .Throws(new InvalidOperationException("Failed to unsubscribe from the page."));
+        }
+
+        var first = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        var second = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        try
+        {
+            first.InitializeProperties();
+            second.InitializeProperties();
+            scheduler.Drain();
+            var previous = (ContentFormViewModel)first.Content[0];
+            var current = (ContentFormViewModel)second.Content[0];
+            form.DataJson = """{"sample":1}""";
+            Assert.AreEqual(form.DataJson, previous.DataJson);
+            Assert.AreEqual(form.DataJson, current.DataJson);
+
+            await first.CleanupAsync().WaitAsync(TestTimeout);
+            form.DataJson = """{"sample":2}""";
+            Assert.AreEqual("""{"sample":1}""", previous.DataJson);
+            Assert.AreEqual(form.DataJson, current.DataJson);
+
+            await second.CleanupAsync().WaitAsync(TestTimeout);
+            form.DataJson = """{"sample":3}""";
+            Assert.AreEqual("""{"sample":2}""", current.DataJson);
+        }
+        finally
+        {
+            await first.CleanupAsync().WaitAsync(TestTimeout);
+            await second.CleanupAsync().WaitAsync(TestTimeout);
+        }
     }
 
     [TestMethod]

@@ -4,7 +4,6 @@
 
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
@@ -19,9 +18,13 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     private readonly ExtensionObject<IContentPage> _model;
     private readonly Lock _commandsLock = new();
     private volatile CommandContextSnapshot _snapshot = CommandContextSnapshot.Empty;
+    private ObservableCollection<ContentViewModel> _content = [];
 
-    [ObservableProperty]
-    public partial ObservableCollection<ContentViewModel> Content { get; set; } = [];
+    public ObservableCollection<ContentViewModel> Content
+    {
+        get => _content;
+        set => SetProperty(ref _content, value);
+    }
 
     private List<IContextItemViewModel> Commands { get; } = [];
 
@@ -409,8 +412,29 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
     protected override void UnsafeCleanup()
     {
-        base.UnsafeCleanup();
+        try
+        {
+            base.UnsafeCleanup();
+        }
+        finally
+        {
+            // A blocked ItemsChanged removal must not keep discarded forms subscribed.
+            try
+            {
+                CleanupPageResources();
+            }
+            finally
+            {
+                if (_model.Unsafe is { } model)
+                {
+                    model.ItemsChanged -= Model_ItemsChanged;
+                }
+            }
+        }
+    }
 
+    private void CleanupPageResources()
+    {
         Details?.SafeCleanup();
 
         List<IContextItemViewModel> removedItems;
@@ -423,17 +447,9 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
         CleanupCommandViewModels(removedItems);
 
-        foreach (var item in Content)
-        {
-            item.SafeCleanup();
-        }
-
-        Content.Clear();
-
-        var model = _model.Unsafe;
-        if (model is not null)
-        {
-            model.ItemsChanged -= Model_ItemsChanged;
-        }
+        // Discard runs off the UI thread. Leave the outgoing repeater's collection untouched.
+        var content = _content;
+        _content = [];
+        CleanupContent(content);
     }
 }
