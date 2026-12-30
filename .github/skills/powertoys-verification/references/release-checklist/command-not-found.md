@@ -44,7 +44,7 @@
   - **CNF-UNINSTALL.clean-session**: A fresh PowerShell 7.4+ session loading `$PROFILE` starts without error records or missing-module warnings, does not load `Microsoft.WinGet.CommandNotFound` or register the WinGet `FeedbackProvider`, and produces no WinGet Command Not Found suggestion for an uninstalled command.
 
 - [ ] **Detect and upgrade legacy GUID registration in PowerShell profile** [ID: CNF-LEGACY-UPGRADE] [ADMIN: NO]
-  With an owned temporary legacy `#34de4b3d-13a8-4540-b76d-b9e8d3851756` marker block referencing `Import-Module "<InstallDir>\WinGetCommandNotFound.psd1"` appended to `$PROFILE` (captured from baseline and restored byte-for-byte afterward), click `Refresh` and then click `Install` on the `Command Not Found` card.
+  With an owned temporary legacy `#34de4b3d-13a8-4540-b76d-b9e8d3851756` marker block referencing `Import-Module "<InstallDir>\WinUI3Apps\..\WinGetCommandNotFound.psd1"` (matching `CmdNotFoundViewModel`'s literal `-scriptPath "{AssemblyDirectory}\.."` format) appended to `$PROFILE` (captured from baseline and restored byte-for-byte afterward), click `Refresh` and then click `Install` on the `Command Not Found` card.
   - **CNF-LEGACY-UPGRADE.detect**: Clicking `Refresh` detects the outdated registration, shows the `Install` button (not `Installed`), and logs `Outdated version of Command Not Found module found in the profile file.`.
   - **CNF-LEGACY-UPGRADE.upgrade**: Clicking `Install` replaces the legacy GUID and `.psd1` import in `$PROFILE` with `#f45873b3-b655-43a6-b217-97c00aa0db58` and `Import-Module -Name Microsoft.WinGet.CommandNotFound`, flips the card to `Installed`, and logs `Module was successfully upgraded in the profile file.` with no errors.
 
