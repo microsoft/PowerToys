@@ -368,7 +368,7 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
         var model = _pageModel.Unsafe;
         if (model is not null)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.SafeDetach(model, Model_PropChanged);
         }
     }
 }

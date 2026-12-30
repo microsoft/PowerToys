@@ -69,6 +69,19 @@ internal struct ExtensionPropertySubscription
         model.PropChanged -= handler;
     }
 
+    /// <summary>Logs a failed detach so derived view models can continue releasing their children.</summary>
+    public static void SafeDetach(INotifyPropChanged model, TypedEventHandler<object, IPropChangedEventArgs> handler)
+    {
+        try
+        {
+            Detach(model, handler);
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogDebug(ex.ToString());
+        }
+    }
+
     private static void QueueDetach(INotifyPropChanged model, TypedEventHandler<object, IPropChangedEventArgs> handler)
     {
         _ = CleanupThreadPool.Queue(() => model.PropChanged -= handler, "Detach extension property handler");

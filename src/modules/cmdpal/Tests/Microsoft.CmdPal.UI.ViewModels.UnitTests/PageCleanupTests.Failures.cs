@@ -64,6 +64,122 @@ public sealed partial class PageCleanupTests
     }
 
     [TestMethod]
+    public async Task FailedPageUnsubscribeStillReleasesListRowsAndItemsChanged()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var item = new Mock<IListItem>();
+        item.SetupGet(i => i.Command).Returns(new NoOpCommand());
+        var page = CreateListPage();
+        page.Setup(p => p.GetItems()).Returns([item.Object]);
+        page.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe from the page properties."));
+        var viewModel = new ListViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty, DefaultContextMenuFactory.Instance);
+        viewModel.InitializeProperties();
+        scheduler.Drain();
+        Assert.HasCount(1, viewModel.FilteredItems);
+
+        await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+
+        Assert.IsEmpty(viewModel.FilteredItems);
+        page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        page.VerifyRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>(), Times.Once);
+        item.VerifyRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task FailedPageUnsubscribeStillReleasesParameterRunsAndCommand()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var parameter = new Mock<ILabelRun>();
+        var command = new Mock<IListItem>();
+        command.SetupGet(c => c.Command).Returns(new NoOpCommand());
+        var page = new Mock<IParametersPage>();
+        page.SetupGet(p => p.Command).Returns(command.Object);
+        page.SetupGet(p => p.Parameters).Returns([parameter.Object]);
+        page.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe from the page properties."));
+        var viewModel = new ParametersPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty, DefaultContextMenuFactory.Instance);
+        viewModel.InitializeProperties();
+        scheduler.Drain();
+        Assert.HasCount(1, viewModel.Items);
+
+        await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+
+        Assert.IsEmpty(viewModel.Items);
+        page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        parameter.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        command.VerifyRemove(c => c.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task FailedParameterUnsubscribeStillReleasesSelectValueCommand()
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var command = new Mock<IInvokableCommand>();
+        var parameter = new Mock<ICommandParameterRun>();
+        TypedEventHandler<object, IPropChangedEventArgs>? notification = null;
+        parameter.Setup(p => p.GetSelectValueCommand(It.IsAny<ulong>())).Returns(command.Object);
+        parameter.SetupAdd(p => p.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback<TypedEventHandler<object, IPropChangedEventArgs>>(handler => notification = handler);
+        parameter.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe from the command parameter."));
+        var page = new Mock<IParametersPage>();
+        page.SetupGet(p => p.Command).Returns(new ListItem(new NoOpCommand()));
+        page.SetupGet(p => p.Parameters).Returns([parameter.Object]);
+        var viewModel = new ParametersPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty, DefaultContextMenuFactory.Instance);
+        viewModel.InitializeProperties();
+        scheduler.Drain();
+        Assert.HasCount(1, viewModel.Items);
+        command.VerifyAdd(c => c.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+
+        await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+
+        parameter.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        command.VerifyRemove(c => c.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+
+        // The extension may still hold the handler after the failed unsubscribe.
+        Assert.IsNotNull(notification);
+        notification(parameter.Object, new PropChangedEventArgs(nameof(ICommandParameterRun.DisplayText)));
+        parameter.VerifyGet(p => p.DisplayText, Times.Once);
+    }
+
+    [TestMethod]
+    public async Task FailedParameterUnsubscribeStillCancelsQueuedTextWrite()
+    {
+        using var release = new ManualResetEventSlim();
+        var writing = new TaskCompletionSource<TaskScheduler>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var parameter = new Mock<IStringParameterRun>();
+        parameter.SetupSet(p => p.Text = "first").Callback(() =>
+        {
+            writing.SetResult(TaskScheduler.Current);
+            release.Wait(TestTimeout * 2);
+        });
+        parameter.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe from the string parameter."));
+        var context = new PageViewModel(Mock.Of<IPage>(), new QueuedTaskScheduler(), new TestHost(), CommandProviderContext.Empty);
+        var viewModel = new StringParameterRunViewModel(parameter.Object, new(context));
+        viewModel.InitializeProperties();
+        TaskScheduler scheduler;
+        try
+        {
+            viewModel.SetTextFromUi("first");
+            scheduler = await writing.Task.WaitAsync(TestTimeout);
+            viewModel.SetTextFromUi("queued");
+            await Task.Run(viewModel.SafeCleanup).WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        // Wait for the exclusive scheduler to pass the queued write.
+        await new TaskFactory(scheduler).StartNew(() => { }).WaitAsync(TestTimeout);
+        parameter.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        parameter.VerifySet(p => p.Text = "queued", Times.Never);
+        GC.KeepAlive(context);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ContentInitializationFailureReleasesTheWholeUnpublishedBatch(bool failDuringSubscription)

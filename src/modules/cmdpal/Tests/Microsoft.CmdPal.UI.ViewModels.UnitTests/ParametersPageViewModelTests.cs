@@ -38,13 +38,20 @@ public partial class ParametersPageViewModelTests
     /// </summary>
     private sealed partial class CountingLabelRun : ILabelRun
     {
+        private readonly TaskCompletionSource _handlerRemoved = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TypedEventHandler<object, IPropChangedEventArgs>? _propChanged;
 
         public event TypedEventHandler<object, IPropChangedEventArgs> PropChanged
         {
             add => _propChanged += value;
-            remove => _propChanged -= value;
+            remove
+            {
+                _propChanged -= value;
+                _handlerRemoved.TrySetResult();
+            }
         }
+
+        public Task HandlerRemoved => _handlerRemoved.Task;
 
         public int HandlerCount => _propChanged?.GetInvocationList().Length ?? 0;
 
@@ -56,7 +63,7 @@ public partial class ParametersPageViewModelTests
     }
 
     [TestMethod]
-    public void FetchItems_ThatThrows_ReleasesPartiallyBuiltItems()
+    public async Task FetchItems_ThatThrows_ReleasesPartiallyBuiltItems()
     {
         // LabelRunViewModel subscribes in base.InitializeProperties and only
         // then reads Text, so the failing run has already attached by the time
@@ -70,8 +77,11 @@ public partial class ParametersPageViewModelTests
             Parameters = [good, bad],
         };
 
-        var vm = CreateViewModel(page, host);
+        using var vm = CreateViewModel(page, host);
         vm.InitializeProperties();
+
+        // The extension handlers can be removed on a worker after initialization returns.
+        await Task.WhenAll(good.HandlerRemoved, bad.HandlerRemoved).WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.AreEqual(0, good.HandlerCount, "an item built before the failure was left subscribed");
         Assert.AreEqual(0, bad.HandlerCount, "the item that failed was left subscribed");

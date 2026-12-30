@@ -28,6 +28,7 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 public abstract partial class ParameterRunViewModel : ExtensionObjectViewModel
 {
     private ExtensionObject<IParameterRun> _model;
+    private ExtensionPropertySubscription _modelSubscription;
 
     internal InitializedState Initialized { get; set; } = InitializedState.Uninitialized;
 
@@ -54,11 +55,16 @@ public abstract partial class ParameterRunViewModel : ExtensionObjectViewModel
             return;
         }
 
-        model.PropChanged += Model_PropChanged;
+        _modelSubscription.TrySubscribe(model, Model_PropChanged);
     }
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             CoreLogger.LogDebug($"[{GetType().Name}] PropChanged: {args.PropertyName}");
@@ -77,15 +83,13 @@ public abstract partial class ParameterRunViewModel : ExtensionObjectViewModel
 
     protected override void UnsafeCleanup()
     {
+        var wasSubscribed = _modelSubscription.Close();
         base.UnsafeCleanup();
 
-        // Unsubscribe from the extension model's PropChanged event so we
-        // don't keep this view model alive for as long as the extension
-        // object lives.
         var model = _model.Unsafe;
-        if (model is not null)
+        if (wasSubscribed && model is not null)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.SafeDetach(model, Model_PropChanged);
         }
     }
 }
