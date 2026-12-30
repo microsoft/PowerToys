@@ -10,6 +10,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Tasks;
 using CoreWidgetProvider.Helpers;
 using CoreWidgetProvider.Widgets.Enums;
 using Microsoft.CmdPal.Common;
@@ -474,9 +475,10 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
     private readonly PresentationTracker _presentations;
     private readonly Lock _activationLock = new();
     private int _loadCount;
+    private int _updating;
 
-    // Each visit gets a fresh token so a late update cannot overwrite a reopened chart.
-    private volatile object? _visibleVisit;
+    // Each visible device gets its own lock so old chart updates cannot delay or overwrite it.
+    private volatile Lock? _visibleChart;
     private bool _disposed;
 
     // null means that the last transition failed and the applied state is unknown.
@@ -510,7 +512,7 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
         }
     }
 
-    private readonly FormContent _formContent = new();
+    private readonly ChartFormContent _formContent = new();
 
     protected WidgetPage()
     {
@@ -529,31 +531,77 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
 
     public void UpdateWidget()
     {
-        lock (ContentData)
-        {
-            LoadContentData();
-        }
-
-        PublishVisibleChart();
-
-        Updated?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void PublishVisibleChart()
-    {
-        var visit = _visibleVisit;
-        if (visit is null)
+        // Keep the label and overview current even while a chart subscriber is busy.
+        if (Interlocked.Exchange(ref _updating, 1) != 0)
         {
             return;
         }
 
-        var json = GetDataSnapshot().ToJsonString();
+        try
+        {
+            RefreshSample();
+        }
+        finally
+        {
+            Volatile.Write(ref _updating, 0);
+        }
+
+        PublishVisibleChart();
+    }
+
+    protected void SelectDevice(Action select)
+    {
+        // A selection must refresh the sample even if a timer is updating the label.
+        RefreshSample(select);
         lock (_activationLock)
         {
-            if (ReferenceEquals(visit, _visibleVisit))
+            if (_visibleChart is null)
             {
-                _formContent.DataJson = json;
+                return;
             }
+
+            _visibleChart = new Lock();
+        }
+
+        PublishVisibleChart();
+    }
+
+    private void RefreshSample(Action? select = null)
+    {
+        lock (ContentData)
+        {
+            select?.Invoke();
+            LoadContentData();
+        }
+
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PublishVisibleChart(bool activating = false)
+    {
+        var chart = _visibleChart;
+        if (chart is null || !chart.TryEnter())
+        {
+            return;
+        }
+
+        try
+        {
+            var json = GetDataSnapshot().ToJsonString();
+            lock (_activationLock)
+            {
+                if (chart != _visibleChart || !_formContent.TrySetData(json))
+                {
+                    return;
+                }
+            }
+
+            // A subscriber can render synchronously. Keep it outside both lifecycle locks.
+            _formContent.NotifyDataChanged(activating);
+        }
+        finally
+        {
+            chart.Exit();
         }
     }
 
@@ -612,16 +660,16 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
         LogTransitionFailure(failure);
         if (active)
         {
-            PublishVisibleChart();
+            PublishVisibleChart(activating: true);
         }
     }
 
     private void SetDetailVisibility(bool active)
     {
-        if ((_visibleVisit is not null) != active)
+        if ((_visibleChart is not null) != active)
         {
             RequestDetails(active);
-            _visibleVisit = active ? new object() : null;
+            _visibleChart = active ? new Lock() : null;
         }
     }
 
@@ -696,7 +744,7 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
 
     private (Exception Exception, bool Activating)? ReconcileActivation()
     {
-        var shouldBeActive = _visibleVisit is not null || _loadCount > 0;
+        var shouldBeActive = _visibleChart is not null || _loadCount > 0;
         if (_isActive == shouldBeActive)
         {
             return null;
@@ -783,6 +831,58 @@ internal abstract partial class WidgetPage : ContentPage, IPresentationLifecycle
 
     internal static double GetPercent(ulong used, ulong total) =>
         total > 0 ? Math.Round(Math.Min(used, total) * 100.0 / total, 1, MidpointRounding.AwayFromZero) : 0;
+
+    private sealed partial class ChartFormContent : FormContent
+    {
+        private string _dataJson = string.Empty;
+        private int _notifications;
+
+        public override string DataJson
+        {
+            get => Volatile.Read(ref _dataJson);
+            set
+            {
+                if (TrySetData(value))
+                {
+                    NotifyDataChanged();
+                }
+            }
+        }
+
+        // Commit the snapshot under the activation lock and raise the event after releasing it.
+        internal bool TrySetData(string json)
+        {
+            return Interlocked.Exchange(ref _dataJson, json) != json;
+        }
+
+        internal void NotifyDataChanged(bool defer = false)
+        {
+            if (Interlocked.Increment(ref _notifications) != 1)
+            {
+                return;
+            }
+
+            if (defer)
+            {
+                _ = Task.Run(NotifySubscribers);
+            }
+            else
+            {
+                NotifySubscribers();
+            }
+        }
+
+        private void NotifySubscribers()
+        {
+            // Subscribers read the latest value, so one notification covers all pending changes.
+            do
+            {
+                Interlocked.Exchange(ref _notifications, 1);
+                OnPropertyChanged(nameof(DataJson));
+            }
+            while (Interlocked.Decrement(ref _notifications) != 0);
+        }
+    }
 }
 
 internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
@@ -1273,14 +1373,12 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
 
     private void HandlePrevDisk()
     {
-        _diskIndex = _dataManager.GetDiskStats().GetPrevDiskIndex(_diskIndex);
-        UpdateWidget();
+        SelectDevice(() => _diskIndex = _dataManager.GetDiskStats().GetPrevDiskIndex(_diskIndex));
     }
 
     private void HandleNextDisk()
     {
-        _diskIndex = _dataManager.GetDiskStats().GetNextDiskIndex(_diskIndex);
-        UpdateWidget();
+        SelectDevice(() => _diskIndex = _dataManager.GetDiskStats().GetNextDiskIndex(_diskIndex));
     }
 
     public void Dispose()
@@ -1524,16 +1622,20 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
 
     private void HandlePrevNetwork()
     {
-        _defaultNetworkInitialized = true;
-        _networkIndex = _dataManager.GetNetworkStats().GetPrevNetworkIndex(_networkIndex);
-        UpdateWidget();
+        SelectDevice(() =>
+        {
+            _defaultNetworkInitialized = true;
+            _networkIndex = _dataManager.GetNetworkStats().GetPrevNetworkIndex(_networkIndex);
+        });
     }
 
     private void HandleNextNetwork()
     {
-        _defaultNetworkInitialized = true;
-        _networkIndex = _dataManager.GetNetworkStats().GetNextNetworkIndex(_networkIndex);
-        UpdateWidget();
+        SelectDevice(() =>
+        {
+            _defaultNetworkInitialized = true;
+            _networkIndex = _dataManager.GetNetworkStats().GetNextNetworkIndex(_networkIndex);
+        });
     }
 
     private ICommandResult HandleSetDefaultNetwork()
@@ -1758,14 +1860,12 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
 
     private void HandlePrevGPU()
     {
-        _gpuActiveIndex = _dataManager.GetGPUStats().GetPrevGPUIndex(_gpuActiveIndex);
-        UpdateWidget();
+        SelectDevice(() => _gpuActiveIndex = _dataManager.GetGPUStats().GetPrevGPUIndex(_gpuActiveIndex));
     }
 
     private void HandleNextGPU()
     {
-        _gpuActiveIndex = _dataManager.GetGPUStats().GetNextGPUIndex(_gpuActiveIndex);
-        UpdateWidget();
+        SelectDevice(() => _gpuActiveIndex = _dataManager.GetGPUStats().GetNextGPUIndex(_gpuActiveIndex));
     }
 
     public void Dispose()

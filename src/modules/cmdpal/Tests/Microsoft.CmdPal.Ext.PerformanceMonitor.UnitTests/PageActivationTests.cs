@@ -54,6 +54,11 @@ public partial class PageActivationTests
             RaiseItemsChanged(totalItems);
         }
 
+        public void SelectSample(int sample)
+        {
+            SelectDevice(() => Sample = sample);
+        }
+
         protected override void LoadContentData()
         {
             ContentData["sample"] = Sample;
@@ -220,6 +225,191 @@ public partial class PageActivationTests
         }
 
         Assert.AreEqual(displayed, form.DataJson);
+    }
+
+    [TestMethod]
+    public async Task SlowChartSubscriberDoesNotBlockHideOrAccumulateTicks()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        var visit = Guid.NewGuid();
+        var next = Guid.NewGuid();
+        page.PushActivate();
+        lifecycle.OnPresentationStarted(visit, null);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var notifications = 0;
+        void OnChanged(object sender, IPropChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(IFormContent.DataJson) && Interlocked.Increment(ref notifications) == 1)
+            {
+                entered.SetResult();
+                release.Wait(TimeSpan.FromSeconds(15));
+            }
+        }
+
+        form.PropChanged += OnChanged;
+        page.Sample = 1;
+        var update = Task.Run(page.UpdateWidget);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            page.Sample = 2;
+            await Task.Run(() =>
+            {
+                for (var i = 0; i < 50; i++)
+                {
+                    page.UpdateWidget();
+                }
+            }).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(1, page.ChartLoads);
+            await Task.Run(() => lifecycle.OnPresentationEnded(visit)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsFalse(page.ShowingDetails);
+
+            var labelUpdates = 0;
+            page.Updated += (_, _) => Interlocked.Increment(ref labelUpdates);
+            page.UpdateWidget();
+            Assert.AreEqual(1, labelUpdates);
+            Assert.AreEqual(2, page.GetDataSnapshot()["sample"]!.GetValue<int>());
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(1, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+
+            // Back can resume the same view model before the previous notification returns.
+            await Task.Run(() => lifecycle.OnPresentationStarted(next, null)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(1, notifications);
+        }
+        finally
+        {
+            release.Set();
+            await update.WaitAsync(TimeSpan.FromSeconds(5));
+            form.PropChanged -= OnChanged;
+        }
+
+        Assert.AreEqual(2, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+        Assert.AreEqual(2, notifications);
+        page.Sample = 3;
+        page.UpdateWidget();
+        Assert.AreEqual(3, JsonNode.Parse(form.DataJson)!["sample"]!.GetValue<int>());
+        lifecycle.OnPresentationEnded(next);
+        page.PopActivate();
+    }
+
+    [TestMethod]
+    public async Task SlowInitialChartNotificationDoesNotBlockPresentationEnd()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        page.PushActivate();
+        page.Sample = 1;
+        page.UpdateWidget();
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        void OnChanged(object sender, IPropChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(IFormContent.DataJson))
+            {
+                entered.TrySetResult();
+                release.Wait(TimeSpan.FromSeconds(15));
+                finished.TrySetResult();
+            }
+        }
+
+        form.PropChanged += OnChanged;
+        var visit = Guid.NewGuid();
+        var start = Task.Run(() => lifecycle.OnPresentationStarted(visit, null));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await start.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Run(() => lifecycle.OnPresentationEnded(visit)).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsFalse(page.ShowingDetails);
+        }
+        finally
+        {
+            release.Set();
+            form.PropChanged -= OnChanged;
+            await start.WaitAsync(TimeSpan.FromSeconds(5));
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            page.PopActivate();
+        }
+    }
+
+    [TestMethod]
+    public void DeviceSelectionDuringALabelUpdatePublishesMatchingTextAndHistory()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        var visit = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(visit, null);
+        page.Sample = 1;
+        page.Updated += OnUpdated;
+        page.UpdateWidget();
+        var data = JsonNode.Parse(form.DataJson)!;
+        Assert.AreEqual(2, data["chart"]!.GetValue<int>());
+        Assert.AreEqual(2, data["sample"]!.GetValue<int>());
+        lifecycle.OnPresentationEnded(visit);
+
+        void OnUpdated(object sender, EventArgs args)
+        {
+            page.Updated -= OnUpdated;
+            page.SelectSample(2);
+        }
+    }
+
+    [TestMethod]
+    public async Task DeviceSelectionDuringChartNotificationPublishesWithoutAnotherTick()
+    {
+        var page = new TrackingWidgetPage();
+        var lifecycle = (IPresentationLifecycle)page;
+        var form = (IFormContent)page.GetContent()[0];
+        var visit = Guid.NewGuid();
+        lifecycle.OnPresentationStarted(visit, null);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var notifications = 0;
+        void OnChanged(object sender, IPropChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(IFormContent.DataJson) && Interlocked.Increment(ref notifications) == 1)
+            {
+                entered.SetResult();
+                release.Wait(TimeSpan.FromSeconds(15));
+            }
+        }
+
+        form.PropChanged += OnChanged;
+        page.Sample = 1;
+        var update = Task.Run(page.UpdateWidget);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Run(() =>
+            {
+                page.SelectSample(2);
+                page.SelectSample(3);
+            }).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(1, notifications);
+            var snapshot = page.GetDataSnapshot();
+            Assert.AreEqual(3, snapshot["sample"]!.GetValue<int>());
+            Assert.AreEqual(3, snapshot["chart"]!.GetValue<int>());
+        }
+        finally
+        {
+            release.Set();
+            await update.WaitAsync(TimeSpan.FromSeconds(5));
+            form.PropChanged -= OnChanged;
+            lifecycle.OnPresentationEnded(visit);
+        }
+
+        var displayed = JsonNode.Parse(form.DataJson)!;
+        Assert.AreEqual(3, displayed["sample"]!.GetValue<int>());
+        Assert.AreEqual(3, displayed["chart"]!.GetValue<int>());
+        Assert.AreEqual(2, notifications);
     }
 
     [TestMethod]
