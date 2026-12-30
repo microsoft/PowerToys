@@ -345,6 +345,25 @@ namespace WorkspacesEditor
             App.MainViewModel.SwitchToMainView();
         }
 
+        internal enum ActivationOutcome
+        {
+            CloseApplication,
+            FocusMainWindow,
+            FocusSnapshotWindow,
+        }
+
+        internal static ActivationOutcome ResolveActivationOutcome(bool isToggle, bool isApplicationInFocus, bool hasSnapshotWindow)
+        {
+            if (isToggle && isApplicationInFocus)
+            {
+                return ActivationOutcome.CloseApplication;
+            }
+
+            return hasSnapshotWindow
+                ? ActivationOutcome.FocusSnapshotWindow
+                : ActivationOutcome.FocusMainWindow;
+        }
+
         private void StartHotkeyEventLoop(IntPtr hwnd, WaitHandle moduleActivationEvent)
         {
             var token = _cancellationToken.Token;
@@ -371,13 +390,16 @@ namespace WorkspacesEditor
                             return;
                         }
 
-                        if (toggle && ApplicationIsInFocus())
+                        var outcome = ResolveActivationOutcome(toggle, ApplicationIsInFocus(), _snapshotWindow != null);
+                        if (outcome == ActivationOutcome.CloseApplication)
                         {
                             StrongReferenceMessenger.Default.Send(new CloseApplicationMessage());
                         }
                         else
                         {
-                            var target = _snapshotWindow == null ? hwnd : WindowNative.GetWindowHandle(_snapshotWindow);
+                            var target = outcome == ActivationOutcome.FocusSnapshotWindow
+                                ? WindowNative.GetWindowHandle(_snapshotWindow)
+                                : hwnd;
                             if (IsIconic(target))
                             {
                                 ShowWindow(target, 9); // SW_RESTORE

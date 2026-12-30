@@ -221,6 +221,32 @@ namespace WorkspacesEditor.UnitTests
 
         [TestMethod]
         [TestCategory("ViewModel.Search")]
+        [DataRow("aTlAs", "Atlas Fixture")]
+        [DataRow("eDiToR fIxTuRe", "Atlas Fixture|Zebra Workspace")]
+        [DataRow("no-such-workspace", "")]
+        public void SearchWorkspaces_SuggestionsMatchOnceInNameOrderWithoutChangingCards(string query, string expectedNames)
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            vm.Workspaces = new ObservableCollection<Project>
+            {
+                TestHelpers.CreateProject("Zebra Workspace", 0, 30, "Editor Fixture"),
+                TestHelpers.CreateProject("Atlas Fixture", 0, 20, "Editor Fixture", "Editor Fixture"),
+                TestHelpers.CreateProject("Browsing", 0, 10, "Browser"),
+            };
+            vm.RefreshWorkspacesView();
+            var cards = vm.WorkspacesView.ToArray();
+            var stored = vm.Workspaces.ToArray();
+
+            var suggestions = vm.SearchWorkspaces(query).ToArray();
+
+            Assert.AreEqual(expectedNames, string.Join("|", suggestions.Select(project => project.Name)));
+            Assert.AreEqual(suggestions.Length, suggestions.Select(project => project.Id).Distinct().Count());
+            CollectionAssert.AreEqual(cards, vm.WorkspacesView.ToArray(), "Suggestions must not filter or reorder the cards.");
+            CollectionAssert.AreEqual(stored, vm.Workspaces.ToArray(), "Searching must not mutate the workspace collection.");
+        }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
         public void SearchWorkspaces_EmptyOrWhitespaceQuery_ReturnsEmpty()
         {
             using var vm = TestHelpers.CreateViewModel();
