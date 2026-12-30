@@ -232,46 +232,162 @@ function Restore-PtCommandNotFoundProfileSnapshot {
     }
     $path = $Baseline.Path
     Assert-PtCommandNotFoundLeafRegularFile -Path $path
-    $current = Get-PtCommandNotFoundProfileSnapshot -Path $path
-    $matchesBaseline = ($current.Exists -eq $Baseline.Exists) -and ($current.Sha256 -ceq $Baseline.Sha256)
-    $matchesExpected = ($current.Exists -eq $ExpectedState.Exists) -and ($current.Sha256 -ceq $ExpectedState.Sha256)
-    if (-not $matchesBaseline -and -not $matchesExpected) {
+
+    if ([IO.File]::Exists($path)) {
+        if ($Baseline.Exists) {
+            $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                $buffer = [IO.MemoryStream]::new()
+                try {
+                    $stream.CopyTo($buffer)
+                    $curBytes = $buffer.ToArray()
+                } finally { $buffer.Dispose() }
+                $curSha = Get-PtReportHash $curBytes
+                $matchesBaseline = ($curSha -ceq $Baseline.Sha256)
+                $matchesExpected = $ExpectedState.Exists -and ($curSha -ceq $ExpectedState.Sha256)
+                if (-not $matchesBaseline -and -not $matchesExpected) {
+                    return [pscustomobject]@{
+                        Path            = $path
+                        Restored        = $false
+                        MatchesBaseline = $false
+                        Conflict        = $true
+                        OriginalExists  = $true
+                        CurrentExists   = $true
+                        OriginalSha256  = $Baseline.Sha256
+                        CurrentSha256   = $curSha
+                        Reason          = "Conflict: current file ($curSha) matches neither baseline ($($Baseline.Sha256)) nor expected post-mutation state ($($ExpectedState.Sha256))."
+                    }
+                }
+                if (-not $matchesBaseline) {
+                    $origBytes = [Convert]::FromBase64String($Baseline.Base64)
+                    $stream.Position = 0
+                    $stream.Write($origBytes, 0, $origBytes.Length)
+                    $stream.SetLength($origBytes.Length)
+                    $stream.Flush($true)
+                }
+                $stream.Position = 0
+                $verifyBuf = [IO.MemoryStream]::new()
+                try {
+                    $stream.CopyTo($verifyBuf)
+                    $afterSha = Get-PtReportHash $verifyBuf.ToArray()
+                } finally { $verifyBuf.Dispose() }
+                $verified = ($afterSha -ceq $Baseline.Sha256)
+                return [pscustomobject]@{
+                    Path            = $path
+                    Restored        = $verified
+                    MatchesBaseline = $verified
+                    Conflict        = $false
+                    OriginalExists  = $true
+                    CurrentExists   = $true
+                    OriginalSha256  = $Baseline.Sha256
+                    CurrentSha256   = $afterSha
+                    Reason          = if ($verified) { 'Profile matches captured baseline.' } else { 'Post-write verification did not match baseline.' }
+                }
+            } finally {
+                $stream.Dispose()
+            }
+        } else {
+            # Hold FileShare.Delete (blocking all concurrent readers and writers) across comparison and deletion.
+            $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Delete)
+            $deleted = $false
+            try {
+                $buffer = [IO.MemoryStream]::new()
+                try {
+                    $stream.CopyTo($buffer)
+                    $curBytes = $buffer.ToArray()
+                } finally { $buffer.Dispose() }
+                $curSha = Get-PtReportHash $curBytes
+                $matchesExpected = $ExpectedState.Exists -and ($curSha -ceq $ExpectedState.Sha256)
+                if (-not $matchesExpected) {
+                    return [pscustomobject]@{
+                        Path            = $path
+                        Restored        = $false
+                        MatchesBaseline = $false
+                        Conflict        = $true
+                        OriginalExists  = $false
+                        CurrentExists   = $true
+                        OriginalSha256  = ''
+                        CurrentSha256   = $curSha
+                        Reason          = "Conflict: current file ($curSha) does not match expected post-mutation state ($($ExpectedState.Sha256)); refusing to delete."
+                    }
+                }
+                [IO.File]::Delete($path)
+                $deleted = $true
+            } finally {
+                $stream.Dispose()
+            }
+            $stillExists = [IO.File]::Exists($path)
+            $verified = $deleted -and (-not $stillExists)
+            return [pscustomobject]@{
+                Path            = $path
+                Restored        = $verified
+                MatchesBaseline = $verified
+                Conflict        = $false
+                OriginalExists  = $false
+                CurrentExists   = $stillExists
+                OriginalSha256  = ''
+                CurrentSha256   = ''
+                Reason          = if ($verified) { 'Restored original file absence.' } else { 'File still exists after guarded deletion.' }
+            }
+        }
+    }
+
+    # File currently absent.
+    if (-not $Baseline.Exists) {
+        return [pscustomobject]@{
+            Path            = $path
+            Restored        = $true
+            MatchesBaseline = $true
+            Conflict        = $false
+            OriginalExists  = $false
+            CurrentExists   = $false
+            OriginalSha256  = ''
+            CurrentSha256   = ''
+            Reason          = 'Profile remains absent as in baseline.'
+        }
+    }
+    if ($ExpectedState.Exists) {
         return [pscustomobject]@{
             Path            = $path
             Restored        = $false
             MatchesBaseline = $false
             Conflict        = $true
-            OriginalExists  = $Baseline.Exists
-            CurrentExists   = $current.Exists
+            OriginalExists  = $true
+            CurrentExists   = $false
             OriginalSha256  = $Baseline.Sha256
-            CurrentSha256   = $current.Sha256
-            Reason          = "Conflict: current file ($($current.Sha256)) matches neither baseline ($($Baseline.Sha256)) nor expected post-mutation state ($($ExpectedState.Sha256))."
+            CurrentSha256   = ''
+            Reason          = 'Conflict: profile is unexpectedly absent compared to expected post-mutation state.'
         }
     }
-    if (-not $matchesBaseline) {
-        if ($Baseline.Exists) {
-            $parent = Split-Path $path -Parent
-            if ($parent -and -not (Test-Path -LiteralPath $parent)) {
-                New-Item -ItemType Directory -Path $parent -Force | Out-Null
-            }
-            $origBytes = [Convert]::FromBase64String($Baseline.Base64)
-            [IO.File]::WriteAllBytes($path, $origBytes)
-        } elseif ([IO.File]::Exists($path)) {
-            [IO.File]::Delete($path)
-        }
+    $parent = Split-Path $path -Parent
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
-    $after = Get-PtCommandNotFoundProfileSnapshot -Path $path
-    $verified = ($after.Exists -eq $Baseline.Exists) -and ($after.Sha256 -ceq $Baseline.Sha256)
-    [pscustomobject]@{
-        Path            = $path
-        Restored        = $verified
-        MatchesBaseline = $verified
-        Conflict        = $false
-        OriginalExists  = $Baseline.Exists
-        CurrentExists   = $after.Exists
-        OriginalSha256  = $Baseline.Sha256
-        CurrentSha256   = $after.Sha256
-        Reason          = if ($verified) { 'Profile matches captured baseline.' } else { 'Post-write verification did not match baseline.' }
+    $origBytes = [Convert]::FromBase64String($Baseline.Base64)
+    $createStream = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $createStream.Write($origBytes, 0, $origBytes.Length)
+        $createStream.Flush($true)
+        $createStream.Position = 0
+        $verifyBuf = [IO.MemoryStream]::new()
+        try {
+            $createStream.CopyTo($verifyBuf)
+            $afterSha = Get-PtReportHash $verifyBuf.ToArray()
+        } finally { $verifyBuf.Dispose() }
+        $verified = ($afterSha -ceq $Baseline.Sha256)
+        return [pscustomobject]@{
+            Path            = $path
+            Restored        = $verified
+            MatchesBaseline = $verified
+            Conflict        = $false
+            OriginalExists  = $true
+            CurrentExists   = $true
+            OriginalSha256  = $Baseline.Sha256
+            CurrentSha256   = $afterSha
+            Reason          = if ($verified) { 'Recreated profile matching captured baseline.' } else { 'Post-create verification did not match baseline.' }
+        }
+    } finally {
+        $createStream.Dispose()
     }
 }
 
@@ -423,7 +539,7 @@ function Test-PtCommandNotFoundSession {
     $candLiteral = ($CandidateCommands | ForEach-Object { "'" + ($_.Replace("'", "''")) + "'" }) -join ','
     $probeScript = @"
 `$ErrorActionPreference = 'Continue'
-`$startupErrors = @(`$Error | ForEach-Object { `$_.ToString() })
+`$startupErrorIds = @(`$Error | ForEach-Object { [string]`$_.FullyQualifiedErrorId })
 `$mod = Get-Module -Name Microsoft.WinGet.CommandNotFound | Select-Object -First 1
 `$sm = [System.Management.Automation.Subsystem.SubsystemManager]
 `$mi = (`$sm.GetMethods([Reflection.BindingFlags]'Public,NonPublic,Static') | Where-Object { `$_.Name -eq 'GetSubsystems' -and `$_.IsGenericMethodDefinition } | Select-Object -First 1).MakeGenericMethod([System.Management.Automation.Subsystem.Feedback.IFeedbackProvider])
@@ -462,7 +578,7 @@ if (`$wg -and `$chosen) {
                 break
             }
         } catch {
-            `$fbError = `$_.Exception.Message
+            `$fbError = `$_.Exception.GetType().FullName
         } finally {
             `$cts.Dispose()
         }
@@ -470,19 +586,19 @@ if (`$wg -and `$chosen) {
     }
 }
 [pscustomobject]@{
-    PwshVersion             = `$PSVersionTable.PSVersion.ToString()
-    StartupErrorCount       = `$startupErrors.Count
-    StartupErrors           = `$startupErrors
-    ModuleLoaded            = [bool]`$mod
-    ModuleVersion           = if (`$mod) { `$mod.Version.ToString() } else { `$null }
+    PwshVersion              = `$PSVersionTable.PSVersion.ToString()
+    StartupErrorCount        = `$startupErrorIds.Count
+    StartupErrorIds          = `$startupErrorIds
+    ModuleLoaded             = [bool]`$mod
+    ModuleVersion            = if (`$mod) { `$mod.Version.ToString() } else { `$null }
     WinGetProviderRegistered = [bool]`$wg
-    WinGetProviderId        = if (`$wg) { `$wg.Id.ToString() } else { `$null }
-    ProbedCommand           = `$chosen
-    FeedbackReceived        = [bool](`$header -and `$actions.Count -gt 0)
-    FeedbackHeader          = `$header
-    RecommendedActions      = `$actions
-    AttemptsUsed            = `$attemptsUsed
-    FeedbackError           = `$fbError
+    WinGetProviderId         = if (`$wg) { `$wg.Id.ToString() } else { `$null }
+    ProbedCommand            = `$chosen
+    FeedbackReceived         = [bool](`$header -and `$actions.Count -gt 0)
+    FeedbackHeader           = `$header
+    RecommendedActions       = `$actions
+    AttemptsUsed             = `$attemptsUsed
+    FeedbackErrorType        = `$fbError
 } | ConvertTo-Json -Depth 4 -Compress
 "@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probeScript))
@@ -492,14 +608,16 @@ if (`$wg -and `$chosen) {
     $stderr = $procResult.Stderr
     $jsonLine = @($stdout -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
     if (-not $jsonLine) {
-        throw "Child PowerShell 7 probe produced no JSON output (stderr: $stderr)."
+        $stderrBytes = [Text.Encoding]::UTF8.GetByteCount($stderr)
+        throw "Child PowerShell 7 probe produced no JSON output (exitCode=$($procResult.ExitCode), stderrBytes=$stderrBytes)."
     }
     $obj = $jsonLine[0] | ConvertFrom-Json
     [pscustomobject]@{
         PwshPath                 = $PwshPath
         PwshVersion              = $obj.PwshVersion
+        ExitCode                 = [int]$procResult.ExitCode
         StartupErrorCount        = [int]$obj.StartupErrorCount
-        StartupErrors            = @($obj.StartupErrors)
+        StartupErrorIds          = @($obj.StartupErrorIds)
         ModuleLoaded             = [bool]$obj.ModuleLoaded
         ModuleVersion            = $obj.ModuleVersion
         WinGetProviderRegistered = [bool]$obj.WinGetProviderRegistered
@@ -509,7 +627,8 @@ if (`$wg -and `$chosen) {
         FeedbackHeader           = $obj.FeedbackHeader
         RecommendedActions       = @($obj.RecommendedActions)
         AttemptsUsed             = [int]$obj.AttemptsUsed
-        FeedbackError            = $obj.FeedbackError
-        Stderr                   = $stderr.Trim()
+        FeedbackErrorType        = $obj.FeedbackErrorType
+        HasStderr                = -not [string]::IsNullOrWhiteSpace($stderr)
+        StderrByteCount          = [Text.Encoding]::UTF8.GetByteCount($stderr)
     }
 }
