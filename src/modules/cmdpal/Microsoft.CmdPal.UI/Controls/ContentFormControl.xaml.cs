@@ -26,6 +26,7 @@ public sealed partial class ContentFormControl : UserControl
     private static bool _customElementParsersRegistered;
     private ContentFormViewModel? _viewModel;
     private AdaptiveHostConfig _hostConfig;
+    private bool _isLoaded;
 
     // LOAD-BEARING: if you don't hang onto a reference to the RenderedAdaptiveCard
     // then the GC might clean it up sometime, even while the card is in the UI
@@ -73,9 +74,33 @@ public sealed partial class ContentFormControl : UserControl
             AdaptiveCardParserRegistrations.ActionParsers,
             AdaptiveCardPolyfills.PatchableElements);
 
-        // The theme can differ once the control joins a window with its own requested theme.
-        Loaded += (_, _) => RefreshHostConfig();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => RefreshHostConfig();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_isLoaded)
+        {
+            return;
+        }
+
+        // The theme can differ once the control joins a window with its own requested theme.
+        RefreshHostConfig();
+        _isLoaded = true;
+        SubscribeToViewModel();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _isLoaded = false;
+        if (_viewModel is not null)
+        {
+            _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        }
+
+        AttachRenderedCard(null);
     }
 
     /// <summary>Re-renders the card for the current theme, since host config colors are baked into it.</summary>
@@ -91,7 +116,7 @@ public sealed partial class ContentFormControl : UserControl
         _renderer.HostConfig = hostConfig;
         var card = _viewModel?.Card;
         ResetCard();
-        if (card is not null)
+        if (_isLoaded && card is not null)
         {
             RequestDisplayCard(card);
         }
@@ -113,7 +138,12 @@ public sealed partial class ContentFormControl : UserControl
 
     private void AttachViewModel(ContentFormViewModel? vm)
     {
-        if (_viewModel is not null)
+        if (ReferenceEquals(_viewModel, vm))
+        {
+            return;
+        }
+
+        if (_isLoaded && _viewModel is not null)
         {
             _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         }
@@ -121,22 +151,32 @@ public sealed partial class ContentFormControl : UserControl
         ResetCard();
 
         _viewModel = vm;
-
-        if (_viewModel is not null)
+        if (_isLoaded)
         {
-            _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+            SubscribeToViewModel();
+        }
+    }
 
-            var c = _viewModel.Card;
-            if (c is not null)
-            {
-                RequestDisplayCard(c);
-            }
+    private void SubscribeToViewModel()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+
+        // Keep the retained form interactive even if its replacement is delayed or fails.
+        AttachRenderedCard(_cardUpdater.RenderedCard);
+        if (_viewModel.Card is { } card && !ReferenceEquals(card.AdaptiveCard, _cardUpdater.Card))
+        {
+            RequestDisplayCard(card);
         }
     }
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (ViewModel is null)
+        if (!_isLoaded || ViewModel is null || !ReferenceEquals(sender, ViewModel))
         {
             return;
         }
@@ -161,7 +201,10 @@ public sealed partial class ContentFormControl : UserControl
         try
         {
             await _cardUpdater.UpdateAsync(card);
-            AttachRenderedCard(_cardUpdater.RenderedCard);
+            if (_isLoaded)
+            {
+                AttachRenderedCard(_cardUpdater.RenderedCard);
+            }
         }
         catch (Exception ex)
         {
