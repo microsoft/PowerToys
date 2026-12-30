@@ -24,7 +24,12 @@ public sealed partial class DockViewModel : IDisposable
 
     private DockSettings _settings;
     private bool _isEditing;
-    private bool _disposed;
+    private volatile bool _bandRefreshPending;
+
+    // The dock is mounted once its window is shown and it can present bands.
+    private bool _mounted;
+
+    private volatile bool _disposed;
 
     /// <summary>
     /// Gets the monitor device identifier this dock is associated with, or <c>null</c>
@@ -64,16 +69,8 @@ public sealed partial class DockViewModel : IDisposable
 
     private void DockBands_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-        if (_isEditing)
-        {
-            return;
-        }
-
-        // Refresh settings so newly pinned/unpinned bands are visible.
-        // Pin/unpin operations save with hotReload:false (to avoid
-        // double-updates), so _settings can be stale here.
-        _settings = _settingsService.Settings.DockSettings;
-        SetupBands();
+        _bandRefreshPending = true;
+        DoOnUiThread(RefreshPendingBands);
     }
 
     public void UpdateSettings(DockSettings settings)
@@ -89,14 +86,18 @@ public sealed partial class DockViewModel : IDisposable
         }
 
         _settings = settings;
-        SetupBands();
+        DoOnUiThread(SetupBands);
     }
 
     /// <summary>
     /// Initializes bands from current settings. Call after the UI scheduler is ready
     /// (i.e., after the DockWindow is shown) to ensure proper dispatcher access.
     /// </summary>
-    public void InitializeBands() => SetupBands();
+    public void InitializeBands()
+    {
+        _mounted = true;
+        DoOnUiThread(SetupBands);
+    }
 
     /// <summary>
     /// Gets the active band lists for this dock instance. Returns per-monitor bands
@@ -104,19 +105,13 @@ public sealed partial class DockViewModel : IDisposable
     /// </summary>
     private (ImmutableList<DockBandSettings> Start, ImmutableList<DockBandSettings> Center, ImmutableList<DockBandSettings> End) GetActiveBands()
     {
-        if (_monitorDeviceId is not null)
-        {
-            var config = FindMonitorConfig(_settings, _monitorDeviceId);
-            if (config is not null)
-            {
-                return (
-                    config.ResolveStartBands(_settings.StartBands),
-                    config.ResolveCenterBands(_settings.CenterBands),
-                    config.ResolveEndBands(_settings.EndBands));
-            }
-        }
+        return GetActiveBandsFromSettings(_settings);
+    }
 
-        return (_settings.StartBands, _settings.CenterBands, _settings.EndBands);
+    private HashSet<string> GetBandIds(DockSettings settings)
+    {
+        var (start, center, end) = GetActiveBandsFromSettings(settings);
+        return start.Concat(center).Concat(end).Select(b => b.CommandId).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -231,13 +226,62 @@ public sealed partial class DockViewModel : IDisposable
     {
         if (!_disposed)
         {
-            _topLevelCommandManager.DockBands.CollectionChanged -= DockBands_CollectionChanged;
             _disposed = true;
+            _topLevelCommandManager.DockBands.CollectionChanged -= DockBands_CollectionChanged;
+            var bands = CurrentBands().Concat(_snapshotBandViewModels?.Values.AsEnumerable() ?? []);
+            foreach (var band in bands.Distinct())
+            {
+                ReleaseBand(band);
+            }
+
+            _snapshotBandViewModels = null;
         }
+    }
+
+    private IEnumerable<DockBandViewModel> CurrentBands()
+    {
+        return StartItems.Concat(CenterItems).Concat(EndItems);
+    }
+
+    private static void ReleaseBand(DockBandViewModel band)
+    {
+        _ = Task.Run(() => band.SafeCleanup());
+    }
+
+    private void DetachBand(DockBandViewModel band)
+    {
+        if (_snapshotBandViewModels?.GetValueOrDefault(band.Id) != band)
+        {
+            ReleaseBand(band);
+        }
+    }
+
+    private void RefreshPendingBands()
+    {
+        if (!_bandRefreshPending || _isEditing || _disposed)
+        {
+            return;
+        }
+
+        // Pin and unpin operations can save settings without triggering a reload.
+        _bandRefreshPending = false;
+        _settings = _settingsService.Settings.DockSettings;
+        SetupBands();
     }
 
     private void SetupBands()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_isEditing)
+        {
+            _bandRefreshPending = true;
+            return;
+        }
+
         var (start, center, end) = GetActiveBands();
         SetupBands(start, StartItems);
         SetupBands(center, CenterItems);
@@ -269,32 +313,13 @@ public sealed partial class DockViewModel : IDisposable
             }
         }
 
-        var beforeCount = target.Count;
-        var afterCount = newBands.Count;
-
-        DoOnUiThread(() =>
+        ListHelpers.InPlaceUpdateList(target, newBands, out var removed);
+        foreach (var band in removed)
         {
-            List<DockBandViewModel> removed = new();
-            ListHelpers.InPlaceUpdateList(target, newBands, out removed);
-            var isStartBand = target == StartItems;
-            var label = isStartBand ? "Start bands:" : "End bands:";
-            Logger.LogDebug($"{label} ({beforeCount}) -> ({afterCount}), Removed {removed?.Count ?? 0} items");
+            ReleaseBand(band);
+        }
 
-            // then, back to a BG thread:
-            Task.Run(() =>
-            {
-                if (removed is not null)
-                {
-                    foreach (var removedItem in removed)
-                    {
-                        removedItem.SafeCleanup();
-                    }
-                }
-            });
-        });
-
-        // Initialize properties on BG thread
-        Task.Run(() =>
+        _ = Task.Run(() =>
         {
             foreach (var band in newBands)
             {
@@ -500,6 +525,14 @@ public sealed partial class DockViewModel : IDisposable
             MergeBandSettings(activeCenter, latestBandSettings, pendingBandSettings),
             MergeBandSettings(activeEnd, latestBandSettings, pendingBandSettings));
 
+        if (_snapshotBandViewModels is not null)
+        {
+            foreach (var removed in _snapshotBandViewModels.Values.Except(CurrentBands()))
+            {
+                ReleaseBand(removed);
+            }
+        }
+
         _snapshotDockSettings = null;
         _snapshotBandViewModels = null;
 
@@ -551,6 +584,7 @@ public sealed partial class DockViewModel : IDisposable
         // Refresh local settings from persisted state so all monitors' changes are visible
         _settings = _settingsService.Settings.DockSettings;
         _isEditing = false;
+        RefreshPendingBands();
         Logger.LogDebug("Saved band order to settings");
     }
 
@@ -616,6 +650,13 @@ public sealed partial class DockViewModel : IDisposable
     /// </summary>
     public void SnapshotBandOrder()
     {
+        // A pin can be saved before its provider finishes reloading the bands.
+        if (_mounted && _settings != _settingsService.Settings.DockSettings)
+        {
+            _bandRefreshPending = true;
+        }
+
+        RefreshPendingBands();
         _isEditing = true;
 
         var dockSettings = _settingsService.Settings.DockSettings;
@@ -663,12 +704,17 @@ public sealed partial class DockViewModel : IDisposable
         // Restore settings from snapshot (immutable = just assign back)
         _settings = _snapshotDockSettings;
 
-        // Rebuild UI collections from restored settings using the snapshotted ViewModels
+        var previous = CurrentBands().Concat(_snapshotBandViewModels.Values).ToArray();
         RebuildUICollectionsFromSnapshot();
+        foreach (var removed in previous.Except(CurrentBands()))
+        {
+            ReleaseBand(removed);
+        }
 
         _snapshotDockSettings = null;
         _snapshotBandViewModels = null;
         _isEditing = false;
+        RefreshPendingBands();
         Logger.LogDebug("Restored band order from snapshot");
     }
 
@@ -746,29 +792,20 @@ public sealed partial class DockViewModel : IDisposable
         }
     }
 
+    private HashSet<string> GetPinnedBandIds()
+    {
+        // A saved band can still be waiting for its provider to load.
+        var pinned = GetBandIds(_settings);
+        pinned.UnionWith(CurrentBands().Select(b => b.Id));
+        return pinned;
+    }
+
     /// <summary>
     /// Gets the list of dock bands that are not currently pinned to any section.
     /// </summary>
     public IEnumerable<TopLevelViewModel> GetAvailableBandsToAdd()
     {
-        // Get IDs of all bands currently in the dock
-        var pinnedBandIds = new HashSet<string>();
-        foreach (var band in StartItems)
-        {
-            pinnedBandIds.Add(band.Id);
-        }
-
-        foreach (var band in CenterItems)
-        {
-            pinnedBandIds.Add(band.Id);
-        }
-
-        foreach (var band in EndItems)
-        {
-            pinnedBandIds.Add(band.Id);
-        }
-
-        // Return all dock bands that are not already pinned
+        var pinnedBandIds = GetPinnedBandIds();
         return AllItems.Where(tlc => !pinnedBandIds.Contains(tlc.Id));
     }
 
@@ -781,7 +818,7 @@ public sealed partial class DockViewModel : IDisposable
         var bandId = topLevel.Id;
 
         // Check if already in the dock
-        if (FindBandById(bandId) != null)
+        if (GetPinnedBandIds().Contains(bandId))
         {
             Logger.LogWarning($"Band {bandId} is already in the dock");
             return;
@@ -789,7 +826,6 @@ public sealed partial class DockViewModel : IDisposable
 
         // Create settings for the new band
         var bandSettings = new DockBandSettings { ProviderId = topLevel.CommandProviderId, CommandId = bandId };
-        var dockSettings = _settings;
         var (activeStart, activeCenter, activeEnd) = GetActiveBands();
 
         // Create the band view model
@@ -842,6 +878,7 @@ public sealed partial class DockViewModel : IDisposable
         StartItems.Remove(band);
         CenterItems.Remove(band);
         EndItems.Remove(band);
+        DetachBand(band);
 
         Logger.LogDebug($"Unpinned band {bandId} (not saved yet)");
     }
@@ -880,7 +917,7 @@ public sealed partial class DockViewModel : IDisposable
     /// </summary>
     public void AcceptBandFromMonitor(string bandId, DockPinSide targetSide, int targetIndex)
     {
-        if (FindBandById(bandId) != null)
+        if (GetPinnedBandIds().Contains(bandId))
         {
             Logger.LogWarning($"AcceptBandFromMonitor: band {bandId} already in this dock");
             return;
@@ -941,13 +978,15 @@ public sealed partial class DockViewModel : IDisposable
         Logger.LogDebug($"Accepted band {bandId} at {targetSide}[{targetIndex}] on monitor {_monitorDeviceId}");
     }
 
-    private static void RemoveBandFromCollection(ObservableCollection<DockBandViewModel> collection, string bandId)
+    private void RemoveBandFromCollection(ObservableCollection<DockBandViewModel> collection, string bandId)
     {
         for (var i = collection.Count - 1; i >= 0; i--)
         {
             if (collection[i].Id == bandId)
             {
+                var band = collection[i];
                 collection.RemoveAt(i);
+                DetachBand(band);
             }
         }
     }

@@ -214,6 +214,76 @@ public sealed partial class DockLabelPersistenceTests
         }
     }
 
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task BandLoadingDuringEditCannotBePinnedTwice(bool crossMonitor, bool pinBeforeEdit)
+    {
+        var pin = CreateBandSettings(showTitles: false);
+        var service = new TestSettingsService(new SettingsModel { DockSettings = CreateDockSettings(true, pinBeforeEdit ? [] : [pin]) });
+        using var services = CreateServiceProvider(service);
+        using var manager = new TopLevelCommandManager(services, []);
+        var ui = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+        using var dock = new DockViewModel(manager, DefaultContextMenuFactory.Instance, ui.Scheduler!, service);
+        var context = new TestPageContext();
+        var page = new TestListPage { Id = CommandId, Name = "Late band" };
+        var item = new CommandItemViewModel(new(new CommandItem(page)), new(context), DefaultContextMenuFactory.Instance);
+        item.SlowInitializeProperties();
+        var band = new TopLevelViewModel(item, TopLevelType.DockBand, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, DefaultContextMenuFactory.Instance);
+        try
+        {
+            dock.InitializeBands();
+            await ui.StartNew(() =>
+            {
+                if (pinBeforeEdit)
+                {
+                    // The pin is saved before the provider reloads its bands.
+                    service.UpdateSettings(s => s with { DockSettings = CreateDockSettings(true, [pin]) }, hotReload: false);
+                }
+
+                dock.SnapshotBandOrder();
+                manager.DockBands.Add(band);
+            });
+
+            await ui.StartNew(() =>
+            {
+                Assert.IsEmpty(dock.StartItems);
+                var available = dock.GetAvailableBandsToAdd().ToArray();
+                if (crossMonitor)
+                {
+                    dock.AcceptBandFromMonitor(CommandId, DockPinSide.End, 0);
+                }
+                else
+                {
+                    dock.AddBandToSection(band, DockPinSide.End);
+                }
+
+                dock.SaveBandOrder();
+                Assert.IsEmpty(service.Settings.DockSettings.CenterBands);
+                Assert.IsEmpty(service.Settings.DockSettings.EndBands);
+                Assert.AreEqual(pin, service.Settings.DockSettings.StartBands.Single());
+                Assert.IsEmpty(available);
+
+                dock.SnapshotBandOrder();
+                dock.UnpinBand(dock.StartItems.Single());
+                Assert.AreSame(band, dock.GetAvailableBandsToAdd().Single());
+                dock.AddBandToSection(band, DockPinSide.End);
+                Assert.AreEqual(CommandId, dock.EndItems.Single().Id);
+                Assert.IsEmpty(dock.GetAvailableBandsToAdd());
+                dock.RestoreBandOrder();
+                Assert.AreEqual(CommandId, dock.StartItems.Single().Id);
+                Assert.IsEmpty(dock.EndItems);
+            });
+        }
+        finally
+        {
+            band.Cleanup();
+            GC.KeepAlive(context);
+        }
+    }
+
     private static ServiceProvider CreateServiceProvider(ISettingsService settingsService)
     {
         return new ServiceCollection()
