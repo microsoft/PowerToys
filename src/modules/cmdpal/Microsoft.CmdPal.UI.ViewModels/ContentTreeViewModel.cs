@@ -7,12 +7,22 @@ using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
+using Microsoft.UI.Dispatching;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
 
 public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPageContext> context)
     : ContentViewModel(context)
 {
+    private readonly Lock _childrenLock = new();
+    private long _childrenVersion;
+    private long _publishedChildrenVersion;
+    private IReadOnlyList<ContentViewModel>? _publishingChildren;
+    private ExtensionPropertySubscription _modelSubscription;
+    private long _rootVersion;
+    private long _publishedRootVersion;
+    private bool _itemsSubscribed;
+
     public ExtensionObject<ITreeContent> Model { get; } = new(tree);
 
     // Remember - "observable" properties from the model (via PropChanged)
@@ -25,7 +35,7 @@ public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPage
 
     // This is the content that's actually bound in XAML. We needed a
     // collection, even if the collection is just a single item.
-    public ObservableCollection<ContentViewModel> Root => RootContent is not null ? [RootContent] : [];
+    public ObservableCollection<ContentViewModel> Root => RootContent is { } root ? [root] : [];
 
     public override void InitializeProperties()
     {
@@ -35,18 +45,25 @@ public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPage
             return;
         }
 
-        var root = model.RootContent;
-        if (root is not null)
+        try
         {
-            RootContent = ViewModelFromContent(root, PageContext);
-            RootContent?.InitializeProperties();
-            UpdateProperty(nameof(RootContent));
-            UpdateProperty(nameof(Root));
-        }
+            if (!_modelSubscription.TrySubscribe(model, Model_PropChanged))
+            {
+                return;
+            }
 
-        FetchContent();
-        model.PropChanged += Model_PropChanged;
-        model.ItemsChanged += Model_ItemsChanged;
+            RefreshRoot(model);
+            if (!_modelSubscription.IsClosed)
+            {
+                FetchContent();
+                SubscribeToChildren(model);
+            }
+        }
+        catch
+        {
+            SafeCleanup();
+            throw;
+        }
     }
 
     public ContentViewModel? ViewModelFromContent(IContent content, WeakReference<IPageContext> context)
@@ -55,10 +72,65 @@ public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPage
         return viewModel is null ? null : ShareFallbackContext(viewModel);
     }
 
+    private void SubscribeToChildren(ITreeContent model)
+    {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
+        try
+        {
+            model.ItemsChanged += Model_ItemsChanged;
+        }
+        finally
+        {
+            // An in-flight add owns removal if cleanup has already run.
+            bool detach;
+            lock (_childrenLock)
+            {
+                detach = _modelSubscription.IsClosed;
+                _itemsSubscribed = !detach;
+            }
+
+            if (detach)
+            {
+                DetachItemsChanged(model);
+            }
+        }
+    }
+
+    private void DetachItemsChanged(ITreeContent model)
+    {
+        if (CleanupThreadPool.ShouldQueue)
+        {
+            _ = CleanupThreadPool.Queue(() => model.ItemsChanged -= Model_ItemsChanged, "Detach tree items handler");
+            return;
+        }
+
+        model.ItemsChanged -= Model_ItemsChanged;
+    }
+
     // TODO: Does this need to hop to a _different_ thread, so that we don't block the extension while we're fetching?
     private void Model_ItemsChanged(object sender, IItemsChangedEventArgs args) => FetchContent();
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
+    {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
+        if (SynchronizationContext.Current is DispatcherQueueSynchronizationContext)
+        {
+            _ = Task.Run(() => FetchChangedProperty(args));
+            return;
+        }
+
+        FetchChangedProperty(args);
+    }
+
+    private void FetchChangedProperty(IPropChangedEventArgs args)
     {
         try
         {
@@ -79,31 +151,65 @@ public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPage
             return; // throw?
         }
 
-        switch (propertyName)
+        if (propertyName == nameof(RootContent))
         {
-            case nameof(RootContent):
-                var root = model.RootContent;
-                if (root is not null)
-                {
-                    RootContent = ViewModelFromContent(root, PageContext);
-                }
-                else
-                {
-                    root = null;
-                }
-
-                UpdateProperty(nameof(Root));
-
-                break;
+            RefreshRoot(model);
+            return;
         }
 
         UpdateProperty(propertyName);
     }
 
+    private void RefreshRoot(ITreeContent model)
+    {
+        long version;
+        lock (_childrenLock)
+        {
+            if (_modelSubscription.IsClosed)
+            {
+                return;
+            }
+
+            version = ++_rootVersion;
+        }
+
+        var root = model.RootContent;
+        var candidate = root is null ? null : ViewModelFromContent(root, PageContext);
+        var toRelease = candidate;
+        try
+        {
+            candidate?.InitializeProperties();
+            lock (_childrenLock)
+            {
+                // A failed replacement must not invalidate a usable root.
+                if (_modelSubscription.IsClosed || version < _publishedRootVersion)
+                {
+                    return;
+                }
+
+                _publishedRootVersion = version;
+                toRelease = RootContent;
+                RootContent = candidate;
+                UpdateProperty(nameof(RootContent), nameof(Root));
+            }
+        }
+        finally
+        {
+            toRelease?.SafeCleanup();
+        }
+    }
+
     //// Run on background thread, from InitializeAsync or Model_ItemsChanged
     private void FetchContent()
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
+        var version = Interlocked.Increment(ref _childrenVersion);
         List<ContentViewModel> newContent = [];
+        var queued = false;
         try
         {
             var newItems = Model.Unsafe!.GetChildren();
@@ -113,42 +219,108 @@ public partial class ContentTreeViewModel(ITreeContent tree, WeakReference<IPage
                 var viewModel = ViewModelFromContent(item, PageContext);
                 if (viewModel is not null)
                 {
+                    newContent.Add(viewModel);
                     viewModel.InitializeProperties();
-                    newContent.Add((ContentViewModel)viewModel);
                 }
             }
+
+            queued = TryDoOnUiThread(() => PublishChildren(newContent, version));
         }
         catch (Exception ex)
         {
             ShowException(ex);
             throw;
         }
-
-        // Now, back to a UI thread to update the observable collection
-        DoOnUiThread(
-        () =>
+        finally
         {
-            ListHelpers.InPlaceUpdateList(Children, newContent);
-        });
+            if (!queued)
+            {
+                CleanupChildren(newContent);
+            }
+        }
+    }
 
-        UpdateProperty(nameof(HasChildren));
+    private void PublishChildren(List<ContentViewModel> newContent, long version)
+    {
+        List<ContentViewModel> removed;
+        lock (_childrenLock)
+        {
+            if (_modelSubscription.IsClosed || version < _publishedChildrenVersion)
+            {
+                removed = newContent;
+            }
+            else
+            {
+                _publishedChildrenVersion = version;
+
+                // CollectionChanged can trigger cleanup before the last item is inserted.
+                _publishingChildren = newContent;
+                try
+                {
+                    ListHelpers.InPlaceUpdateList(Children, newContent, out removed);
+                }
+                finally
+                {
+                    _publishingChildren = null;
+                }
+
+                if (!_modelSubscription.IsClosed)
+                {
+                    UpdateProperty(nameof(HasChildren));
+                }
+            }
+        }
+
+        if (removed.Count != 0)
+        {
+            _ = Task.Run(() => CleanupChildren(removed));
+        }
     }
 
     protected override void UnsafeCleanup()
     {
         base.UnsafeCleanup();
-        RootContent?.SafeCleanup();
-        foreach (var item in Children)
+        IReadOnlyList<ContentViewModel> children;
+        bool subscribed;
+        lock (_childrenLock)
         {
-            item.SafeCleanup();
+            if (_modelSubscription.IsClosed)
+            {
+                return;
+            }
+
+            subscribed = _modelSubscription.Close();
+            children = _publishingChildren ?? Children;
         }
 
-        Children.Clear();
+        // The outgoing repeater can still be bound to Children on the UI thread.
+        RootContent?.SafeCleanup();
+        CleanupChildren(children);
         var model = Model.Unsafe;
         if (model is not null)
         {
-            model.PropChanged -= Model_PropChanged;
-            model.ItemsChanged -= Model_ItemsChanged;
+            try
+            {
+                if (subscribed)
+                {
+                    ExtensionPropertySubscription.Detach(model, Model_PropChanged);
+                }
+            }
+            finally
+            {
+                if (_itemsSubscribed)
+                {
+                    DetachItemsChanged(model);
+                }
+            }
+        }
+    }
+
+    private static void CleanupChildren(IEnumerable<ContentViewModel> children)
+    {
+        foreach (var child in children)
+        {
+            child.SafeCleanup();
         }
     }
 }

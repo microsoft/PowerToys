@@ -19,6 +19,8 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     private readonly Lock _commandsLock = new();
     private volatile CommandContextSnapshot _snapshot = CommandContextSnapshot.Empty;
     private ObservableCollection<ContentViewModel> _content = [];
+    private long _contentVersion;
+    private long _publishedContentVersion;
 
     public ObservableCollection<ContentViewModel> Content
     {
@@ -68,7 +70,9 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
             return;
         }
 
+        var version = Interlocked.Increment(ref _contentVersion);
         List<ContentViewModel> newContent = [];
+        var queued = false;
         try
         {
             var newItems = _model.Unsafe!.GetContent();
@@ -82,32 +86,41 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
                     viewModel.InitializeProperties();
                 }
             }
+
+            var oneContent = newContent.Count == 1;
+            newContent.ForEach(c => c.OnlyControlOnPage = oneContent);
+            queued = TryDoOnUiThread(() => PublishContent(newContent, version));
         }
         catch (Exception ex)
         {
-            CleanupContent(newContent);
-            ShowException(ex, _model?.Unsafe?.Name);
+            ShowException(ex, Name);
             throw;
         }
-
-        var oneContent = newContent.Count == 1;
-        newContent.ForEach(c => c.OnlyControlOnPage = oneContent);
-
-        // Now, back to a UI thread to update the observable collection
-        if (!TryDoOnUiThread(
-        () =>
+        finally
         {
-            using var publication = TryBeginPageOperation();
-            if (publication is null)
+            if (!queued)
             {
-                _ = Task.Run(() => CleanupContent(newContent));
-                return;
+                CleanupContent(newContent);
             }
+        }
+    }
 
-            ListHelpers.InPlaceUpdateList(Content, newContent);
-        }))
+    private void PublishContent(List<ContentViewModel> newContent, long version)
+    {
+        using var publication = TryBeginPageOperation();
+
+        // A newer fetch only supersedes this one once its content reaches the UI.
+        if (publication is null || version < _publishedContentVersion)
         {
-            CleanupContent(newContent);
+            _ = Task.Run(() => CleanupContent(newContent));
+            return;
+        }
+
+        _publishedContentVersion = version;
+        ListHelpers.InPlaceUpdateList(Content, newContent, out var removed);
+        if (removed.Count != 0)
+        {
+            _ = Task.Run(() => CleanupContent(removed));
         }
     }
 

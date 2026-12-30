@@ -177,6 +177,143 @@ public sealed partial class PageCleanupTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ContentRefreshReleasesTheOldFormOffTheUiThread(bool clear)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var removed = new TaskCompletionSource<TaskScheduler>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var form = new Mock<IFormContent>();
+        form.SetupGet(f => f.TemplateJson).Returns(FormTemplate);
+        form.SetupGet(f => f.DataJson).Returns("{}");
+        TypedEventHandler<object, IPropChangedEventArgs>? queuedNotification = null;
+        form.SetupAdd(f => f.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback<TypedEventHandler<object, IPropChangedEventArgs>>(handler => queuedNotification ??= handler);
+        form.SetupRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => removed.TrySetResult(TaskScheduler.Current));
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([form.Object]);
+        var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        try
+        {
+            viewModel.InitializeProperties();
+            scheduler.Drain();
+            var old = viewModel.Content[0];
+            if (clear)
+            {
+                page.Setup(p => p.GetContent()).Returns([]);
+            }
+
+            page.Raise(p => p.ItemsChanged += null!, page.Object, new ItemsChangedEventArgs(-1));
+            scheduler.Drain();
+            Assert.HasCount(clear ? 0 : 1, viewModel.Content);
+            Assert.IsFalse(viewModel.Content.Contains(old));
+            Assert.AreNotSame(scheduler, await removed.Task.WaitAsync(TestTimeout));
+            form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+
+            Assert.IsNotNull(queuedNotification);
+            queuedNotification(form.Object, new PropChangedEventArgs(nameof(IFormContent.DataJson)));
+            form.VerifyGet(f => f.DataJson, Times.Exactly(clear ? 1 : 2));
+        }
+        finally
+        {
+            await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+        }
+
+        var expected = Times.Exactly(clear ? 1 : 2);
+        form.VerifyAdd(f => f.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), expected);
+        form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), expected);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RemovingATreeReleasesItsFormsWithoutResettingBoundChildren(bool refresh)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var form = new Mock<IFormContent>();
+        form.SetupGet(f => f.TemplateJson).Returns(FormTemplate);
+        form.SetupGet(f => f.DataJson).Returns("{}");
+        var tree = new Mock<ITreeContent>();
+        tree.Setup(t => t.GetChildren()).Returns([form.Object]);
+        var detached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tree.SetupRemove(t => t.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+            .Callback(() => detached.TrySetResult());
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([tree.Object]);
+        var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        try
+        {
+            viewModel.InitializeProperties();
+            scheduler.Drain();
+            var oldTree = (ContentTreeViewModel)viewModel.Content[0];
+            Assert.HasCount(1, oldTree.Children);
+            var resets = 0;
+            oldTree.Children.CollectionChanged += (_, _) => Interlocked.Increment(ref resets);
+            if (refresh)
+            {
+                page.Setup(p => p.GetContent()).Returns([]);
+                page.Raise(p => p.ItemsChanged += null!, page.Object, new ItemsChangedEventArgs(-1));
+                scheduler.Drain();
+            }
+            else
+            {
+                await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+            }
+
+            await detached.Task.WaitAsync(TestTimeout);
+            Assert.AreEqual(0, resets);
+            tree.VerifyRemove(t => t.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+            form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        }
+        finally
+        {
+            await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TreeRefreshReleasesReplacedAndUnpublishedForms(bool discardBeforePublication)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var form = new Mock<IFormContent>();
+        form.SetupGet(f => f.TemplateJson).Returns(FormTemplate);
+        form.SetupGet(f => f.DataJson).Returns("{}");
+        var detached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        form.SetupRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => detached.TrySetResult());
+        var tree = new Mock<ITreeContent>();
+        tree.Setup(t => t.GetChildren()).Returns(discardBeforePublication ? [] : [form.Object]);
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([tree.Object]);
+        var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        try
+        {
+            viewModel.InitializeProperties();
+            scheduler.Drain();
+            var oldTree = (ContentTreeViewModel)viewModel.Content[0];
+            tree.Setup(t => t.GetChildren()).Returns(discardBeforePublication ? [form.Object] : []);
+            tree.Raise(t => t.ItemsChanged += null!, tree.Object, new ItemsChangedEventArgs(-1));
+            if (discardBeforePublication)
+            {
+                await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+            }
+
+            scheduler.Drain();
+            await detached.Task.WaitAsync(TestTimeout);
+            Assert.IsEmpty(oldTree.Children);
+        }
+        finally
+        {
+            await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+        }
+
+        form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+    }
+
+    [TestMethod]
     public async Task ContentWaitingForUiPublicationIsReleasedAfterDiscard()
     {
         var scheduler = new QueuedTaskScheduler();
