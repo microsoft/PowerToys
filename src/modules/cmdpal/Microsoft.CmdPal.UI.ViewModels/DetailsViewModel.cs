@@ -18,6 +18,8 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
     private long _contentVersion;
     private long _publishedContentVersion;
     private IReadOnlyList<ContentViewModel>? _publishingContent;
+    private long _metadataVersion;
+    private long _publishedMetadataVersion;
 
     // Remember - "observable" properties from the model (via PropChanged)
     // cannot be marked [ObservableProperty]
@@ -30,7 +32,7 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
     public ContentSize? Size { get; private set; } = ContentSize.Small;
 
     // Metadata is an array of IDetailsElement,
-    //   where IDetailsElement = {IDetailsTags, IDetailsLink, IDetailsSeparator}
+    //   where IDetailsElement = {IDetailsTags, IDetailsLink, IDetailsSeparator, IDetailsCommands}
     public List<DetailsElementViewModel> Metadata { get; private set; } = [];
 
     public ObservableCollection<ContentViewModel> Content { get; } = [];
@@ -82,8 +84,7 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
                 UpdateProperty(nameof(HeroImage));
                 break;
             case nameof(IDetails.Metadata):
-                RebuildMetadata(model);
-                UpdateProperty(nameof(Metadata));
+                RebuildMetadata(model, notify: true);
                 break;
 
             // here be dragons: IDetails2 exposes a method GetContent() to build
@@ -95,13 +96,14 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
         }
     }
 
-    private void RebuildMetadata(IDetails model)
+    private void RebuildMetadata(IDetails model, bool notify)
     {
+        var version = Interlocked.Increment(ref _metadataVersion);
         var newMetadata = new List<DetailsElementViewModel>();
-        var meta = model.Metadata;
-        if (meta is not null)
+        var toRelease = newMetadata;
+        try
         {
-            foreach (var element in meta)
+            foreach (var element in model.Metadata ?? [])
             {
                 DetailsElementViewModel? vm = element.Data switch
                 {
@@ -114,13 +116,32 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
                 if (vm is not null)
                 {
                     ShareFallbackContext(vm);
-                    vm.InitializeProperties();
                     newMetadata.Add(vm);
+                    vm.InitializeProperties();
                 }
             }
-        }
 
-        Metadata = newMetadata;
+            lock (_contentLock)
+            {
+                if (_modelSubscription.IsClosed || version < _publishedMetadataVersion)
+                {
+                    return;
+                }
+
+                _publishedMetadataVersion = version;
+                toRelease = Metadata;
+                Metadata = newMetadata;
+            }
+
+            if (notify)
+            {
+                UpdateProperty(nameof(Metadata));
+            }
+        }
+        finally
+        {
+            CleanupChildren(toRelease);
+        }
     }
 
     public override void InitializeProperties()
@@ -166,7 +187,7 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
 
         UpdateProperty(nameof(Size));
 
-        RebuildMetadata(model);
+        RebuildMetadata(model, notify: false);
         RebuildContent(model);
     }
 
@@ -277,8 +298,9 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
             content = _publishingContent ?? Content;
         }
 
-        // The details pane can still be bound to this collection during worker cleanup.
+        // The details pane can still be bound to these collections during worker cleanup.
         CleanupChildren(content);
+        CleanupChildren(Metadata);
         if (wasSubscribed && _observableDetails is { } observable)
         {
             ExtensionPropertySubscription.Detach(observable, Model_PropChanged);

@@ -25,16 +25,40 @@ public partial class DetailsCommandsViewModel(IDetailsElement detailsElement, We
             return;
         }
 
-        Commands = model
-            .Commands?
-            .Select(c =>
+        var commands = new List<CommandViewModel>();
+        var toRelease = commands;
+        try
+        {
+            foreach (var command in model.Commands ?? [])
             {
-                var vm = ShareFallbackContext(new CommandViewModel(c, PageContext));
+                var vm = ShareFallbackContext(new CommandViewModel(command, PageContext));
+
+                // An extension can register the handler and then throw during initialization.
+                commands.Add(vm);
                 vm.InitializeProperties();
-                return vm;
-            })
-            .ToList() ?? [];
-        UpdateProperty(nameof(HasCommands));
-        UpdateProperty(nameof(Commands));
+            }
+
+            toRelease = Commands;
+            Commands = commands;
+            UpdateProperty(nameof(HasCommands), nameof(Commands));
+        }
+        finally
+        {
+            CleanupCommands(toRelease);
+        }
+    }
+
+    protected override void UnsafeCleanup()
+    {
+        base.UnsafeCleanup();
+        CleanupCommands(Commands);
+    }
+
+    private static void CleanupCommands(IEnumerable<CommandViewModel> commands)
+    {
+        foreach (var command in commands)
+        {
+            command.SafeCleanup();
+        }
     }
 }
