@@ -37,6 +37,9 @@ token cannot upload inline attachments. A missing token or failed upload
 leaves the direct downloads and combined artifact link in the review.
 Neither workflow pushes product code.
 
+The Windows job waits for gh-aw activation and skips runs blocked by the
+daily AI quota. Check the activation job for the quota decision.
+
 Before enabling Windows execution, configure the `trusted-ui-verification`
 environment to require approval from maintainers and prevent self-review.
 Disable admin bypass and restrict it to the protected workflow branch. The

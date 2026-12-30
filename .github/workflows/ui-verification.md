@@ -78,8 +78,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/ui-verification/ci-installer.cjs --admit
   windows:
-    needs: preflight
-    if: github.run_attempt == '1' && needs.preflight.outputs.scope != ''
+    needs: [preflight, activation]
+    if: >-
+      github.run_attempt == '1' && needs.preflight.outputs.scope != '' &&
+      needs.activation.result == 'success' &&
+      needs.activation.outputs.daily_ai_credits_exceeded != 'true' &&
+      needs.activation.outputs.daily_ai_credits_guardrail_status != 'quota_blocked'
     runs-on: windows-2025-vs2026
     environment: trusted-ui-verification
     timeout-minutes: 50
