@@ -9,6 +9,54 @@ Observations and restoration receipts only; never embeds PASS/FAIL verdicts or d
 private user $PROFILE contents. Top-level code is definitions-only (no import-time side effects).
 #>
 
+function Initialize-PtCommandNotFoundNative {
+    if (-not ('PtCnfFileNative' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class PtCnfFileNative {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILE_DISPOSITION_INFO { public byte DeleteFile; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName, uint dwDesiredAccess, uint dwShareMode,
+        IntPtr lpSecurityAttributes, uint dwCreationDisposition,
+        uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(
+        SafeFileHandle hFile, int FileInformationClass,
+        ref FILE_DISPOSITION_INFO lpFileInformation, int dwBufferSize);
+
+    public static bool DeleteIfShaMatches(string path, Func<byte[], string> hashFn, string expectedSha256, out string actualSha256) {
+        // GENERIC_READ (0x80000000) | DELETE (0x00010000), dwShareMode = 0 (exclusive: blocks concurrent read/write/rename/replace).
+        using (var handle = CreateFileW(path, 0x80010000u, 0u, IntPtr.Zero, 3u, 0x00000080u, IntPtr.Zero)) {
+            if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open file exclusively for guarded deletion: " + path);
+            using (var fs = new FileStream(handle, FileAccess.Read))
+            using (var ms = new MemoryStream()) {
+                fs.CopyTo(ms);
+                actualSha256 = hashFn(ms.ToArray());
+                if (!string.Equals(actualSha256, expectedSha256, StringComparison.Ordinal)) {
+                    return false;
+                }
+                var disp = new FILE_DISPOSITION_INFO { DeleteFile = 1 };
+                if (!SetFileInformationByHandle(handle, 4, ref disp, Marshal.SizeOf<FILE_DISPOSITION_INFO>())) {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "SetFileInformationByHandle(FileDispositionInfo) failed for: " + path);
+                }
+                return true;
+            }
+        }
+    }
+}
+'@ -ErrorAction Stop
+    }
+}
+
 function Invoke-PtCommandNotFoundPwshProbe {
     param(
         [Parameter(Mandatory)][string]$Executable,
@@ -342,37 +390,26 @@ function Restore-PtCommandNotFoundProfileSnapshot {
                 $stream.Dispose()
             }
         } else {
-            # Hold FileShare.Delete (blocking all concurrent readers and writers) across comparison and deletion.
-            $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Delete)
-            $deleted = $false
-            try {
-                $buffer = [IO.MemoryStream]::new()
-                try {
-                    $stream.CopyTo($buffer)
-                    $curBytes = $buffer.ToArray()
-                } finally { $buffer.Dispose() }
-                $curSha = Get-PtReportHash $curBytes
-                $matchesExpected = $ExpectedState.Exists -and ($curSha -ceq $ExpectedState.Sha256)
-                if (-not $matchesExpected) {
-                    return [pscustomobject]@{
-                        Path            = $path
-                        Restored        = $false
-                        MatchesBaseline = $false
-                        Conflict        = $true
-                        OriginalExists  = $false
-                        CurrentExists   = $true
-                        OriginalSha256  = ''
-                        CurrentSha256   = $curSha
-                        Reason          = "Conflict: current file ($curSha) does not match expected post-mutation state ($($ExpectedState.Sha256)); refusing to delete."
-                    }
+            # Open exclusively (dwShareMode = 0, blocking read/write/rename/replace) and delete via handle disposition.
+            Initialize-PtCommandNotFoundNative
+            $curSha = ''
+            $hashFn = [Func[byte[], string]]{ param($b) Get-PtReportHash $b }
+            $deleted = [PtCnfFileNative]::DeleteIfShaMatches($path, $hashFn, $(if ($ExpectedState.Exists) { [string]$ExpectedState.Sha256 } else { '' }), [ref]$curSha)
+            if (-not $deleted) {
+                return [pscustomobject]@{
+                    Path            = $path
+                    Restored        = $false
+                    MatchesBaseline = $false
+                    Conflict        = $true
+                    OriginalExists  = $false
+                    CurrentExists   = $true
+                    OriginalSha256  = ''
+                    CurrentSha256   = $curSha
+                    Reason          = "Conflict: current file ($curSha) does not match expected post-mutation state ($($ExpectedState.Sha256)); refusing to delete."
                 }
-                [IO.File]::Delete($path)
-                $deleted = $true
-            } finally {
-                $stream.Dispose()
             }
             $stillExists = [IO.File]::Exists($path)
-            $verified = $deleted -and (-not $stillExists)
+            $verified = -not $stillExists
             return [pscustomobject]@{
                 Path            = $path
                 Restored        = $verified
@@ -382,7 +419,7 @@ function Restore-PtCommandNotFoundProfileSnapshot {
                 CurrentExists   = $stillExists
                 OriginalSha256  = ''
                 CurrentSha256   = ''
-                Reason          = if ($verified) { 'Restored original file absence.' } else { 'File still exists after guarded deletion.' }
+                Reason          = if ($verified) { 'Restored original file absence.' } else { 'File still exists after handle-based deletion.' }
             }
         }
     }
