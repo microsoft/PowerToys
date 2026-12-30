@@ -6,7 +6,7 @@ import { compileFunction } from 'node:vm';
 
 // Run the host page's inline script without loading the editor or starting WebView2.
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+const script = html.match(/<script>([\s\S]*?)<\/script>/i)[1]
     .replace('"[[PT_CODE]]"', 'payload')
     .replaceAll(/\[\[PT_\w+\]\]/g, 'false');
 const preview = compileFunction(`${script}\nreturn code;`, ['payload', 'Uint8Array', 'atob']);
