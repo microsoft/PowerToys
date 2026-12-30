@@ -9,56 +9,148 @@ Observations and restoration receipts only; never embeds PASS/FAIL verdicts or d
 private user $PROFILE contents. Top-level code is definitions-only (no import-time side effects).
 #>
 
+function Invoke-PtCommandNotFoundPwshProbe {
+    param(
+        [Parameter(Mandatory)][string]$Executable,
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [int]$TimeoutMs = 30000
+    )
+    $psi = New-PtCommandProcessStartInfo -Executable $Executable -Arguments $Arguments -CreateNoWindow
+    $proc = [Diagnostics.Process]::Start($psi)
+    try {
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit($TimeoutMs)) {
+            try { $proc.Kill($true) } catch { try { $proc.Kill() } catch { } }
+            [void]$proc.WaitForExit(3000)
+            throw "Timed out after ${TimeoutMs}ms waiting for PowerShell child process: $Executable"
+        }
+        [void][Threading.Tasks.Task]::WaitAll(@($stdoutTask, $stderrTask), 5000)
+        return [pscustomobject]@{
+            ExitCode = $proc.ExitCode
+            Stdout   = if ($stdoutTask.IsCompletedSuccessfully) { $stdoutTask.Result } else { '' }
+            Stderr   = if ($stderrTask.IsCompletedSuccessfully) { $stderrTask.Result } else { '' }
+        }
+    } finally {
+        $proc.Dispose()
+    }
+}
+
+function ConvertTo-PtCommandNotFoundNumericVersion {
+    param([string]$VersionText)
+    if ([string]::IsNullOrWhiteSpace($VersionText)) { return $null }
+    $core = ($VersionText.Trim() -split '[-+]', 2)[0]
+    try { return [version]$core } catch { return $null }
+}
+
 function Resolve-PtCommandNotFoundPwsh {
     <#
     .SYNOPSIS
-    Resolve pwsh.exe using the same Machine-then-User PATH order as CmdNotFoundViewModel.
+    Resolve pwsh.exe (with Settings' version-gated < 7.4 fallback to pwsh-preview.cmd)
+    using the same Machine-then-User PATH order as CmdNotFoundViewModel.
     #>
     [CmdletBinding()]
     param()
     $machinePath = [Environment]::GetEnvironmentVariable('PATH', [EnvironmentVariableTarget]::Machine)
     $userPath = [Environment]::GetEnvironmentVariable('PATH', [EnvironmentVariableTarget]::User)
     $combined = (($machinePath ?? '') + ';' + ($userPath ?? '')).Split(';', [StringSplitOptions]::RemoveEmptyEntries)
-    $resolved = $null
-    $isPreview = $false
+    $probeCmd = '[pscustomobject]@{ Version = $PSVersionTable.PSVersion.ToString(); Profile = $PROFILE } | ConvertTo-Json -Compress'
+    $probeArgs = @('-NoProfile', '-NonInteractive', '-Command', $probeCmd)
+
+    $stableCandidate = $null
     foreach ($dir in $combined) {
         $trimmed = $dir.Trim()
         if (-not $trimmed) { continue }
         $candidate = Join-Path $trimmed 'pwsh.exe'
         if ([IO.File]::Exists($candidate)) {
-            $resolved = $candidate
+            $stableCandidate = $candidate
             break
         }
     }
-    if (-not $resolved) {
-        foreach ($dir in $combined) {
-            $trimmed = $dir.Trim()
-            if (-not $trimmed) { continue }
-            $preview = Join-Path $trimmed 'pwsh-preview.cmd'
-            if ([IO.File]::Exists($preview)) {
-                $resolved = $preview
-                $isPreview = $true
-                break
+
+    $stableResult = $null
+    if ($stableCandidate) {
+        try {
+            $res = Invoke-PtCommandNotFoundPwshProbe -Executable $stableCandidate -Arguments $probeArgs -TimeoutMs 15000
+            $jsonLine = @($res.Stdout -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
+            $parsed = if ($jsonLine) { $jsonLine[0] | ConvertFrom-Json } else { $null }
+            $verStr = if ($parsed) { [string]$parsed.Version } else { $null }
+            $numVer = ConvertTo-PtCommandNotFoundNumericVersion -VersionText $verStr
+            $stableResult = [pscustomobject]@{
+                Found     = $true
+                Path      = $stableCandidate
+                IsPreview = $false
+                Version   = $verStr
+                Profile   = if ($parsed) { [string]$parsed.Profile } else { $null }
+                Meets74   = [bool]($numVer -and $numVer -ge [version]'7.4')
             }
+            if ($stableResult.Meets74) {
+                return [pscustomobject]@{
+                    Found     = $true
+                    Path      = $stableResult.Path
+                    IsPreview = $false
+                    Version   = $stableResult.Version
+                    Profile   = $stableResult.Profile
+                }
+            }
+        } catch {
+            $stableResult = $null
         }
     }
-    if (-not $resolved) {
+
+    # Mirror CmdNotFoundViewModel.CheckCommandNotFoundRequirements: fall back to pwsh-preview.cmd
+    # when pwsh.exe is absent, fails to run, or reports a version below 7.4.
+    foreach ($dir in $combined) {
+        $trimmed = $dir.Trim()
+        if (-not $trimmed) { continue }
+        $preview = Join-Path $trimmed 'pwsh-preview.cmd'
+        if (-not [IO.File]::Exists($preview)) { continue }
+        try {
+            $res = Invoke-PtCommandNotFoundPwshProbe -Executable $preview -Arguments $probeArgs -TimeoutMs 15000
+            $jsonLine = @($res.Stdout -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
+            $parsed = if ($jsonLine) { $jsonLine[0] | ConvertFrom-Json } else { $null }
+            $verStr = if ($parsed) { [string]$parsed.Version } else { $null }
+            $numVer = ConvertTo-PtCommandNotFoundNumericVersion -VersionText $verStr
+            if ($numVer -and $numVer -ge [version]'7.4') {
+                return [pscustomobject]@{
+                    Found     = $true
+                    Path      = $preview
+                    IsPreview = $true
+                    Version   = $verStr
+                    Profile   = if ($parsed) { [string]$parsed.Profile } else { $null }
+                }
+            }
+        } catch { }
+    }
+
+    if ($stableResult) {
         return [pscustomobject]@{
-            Found     = $false
-            Path      = $null
+            Found     = $true
+            Path      = $stableResult.Path
             IsPreview = $false
-            Version   = $null
-            Profile   = $null
+            Version   = $stableResult.Version
+            Profile   = $stableResult.Profile
         }
     }
-    $probe = & $resolved -NoProfile -NonInteractive -Command '[pscustomobject]@{ Version = $PSVersionTable.PSVersion.ToString(); Profile = $PROFILE } | ConvertTo-Json -Compress' 2>$null
-    $parsed = if ($probe) { ($probe -join "`n") | ConvertFrom-Json } else { $null }
+
     [pscustomobject]@{
-        Found     = $true
-        Path      = $resolved
-        IsPreview = $isPreview
-        Version   = if ($parsed) { [string]$parsed.Version } else { $null }
-        Profile   = if ($parsed) { [string]$parsed.Profile } else { $null }
+        Found     = $false
+        Path      = $null
+        IsPreview = $false
+        Version   = $null
+        Profile   = $null
+    }
+}
+
+function ConvertFrom-PtCommandNotFoundProfileBytes {
+    param([Parameter(Mandatory)][byte[]]$Bytes)
+    if ($Bytes.Length -eq 0) { return '' }
+    $memory = [IO.MemoryStream]::new($Bytes, $false)
+    try {
+        $reader = [IO.StreamReader]::new($memory, [Text.UTF8Encoding]::new($false, $true), $true)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally {
+        $memory.Dispose()
     }
 }
 
@@ -107,8 +199,7 @@ function Get-PtCommandNotFoundProfileSnapshot {
         $bytes = $bytes1
         $base64 = [Convert]::ToBase64String($bytes)
         $sha256 = Get-PtReportHash $bytes
-        $text = [Text.Encoding]::UTF8.GetString($bytes)
-        if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+        $text = ConvertFrom-PtCommandNotFoundProfileBytes -Bytes $bytes
         $nonEmptyLines = @($text -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
     [pscustomobject]@{
@@ -200,12 +291,22 @@ function Get-PtCommandNotFoundProfileState {
     $exists = [IO.File]::Exists($fullPath)
     $bytes = if ($exists) { Read-PtSharedFileBytes -Path $fullPath } else { [byte[]]@() }
     $sha256 = if ($exists) { Get-PtReportHash $bytes } else { '' }
-    $text = if ($exists) { [Text.Encoding]::UTF8.GetString($bytes) } else { '' }
-    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+    $text = if ($exists) { ConvertFrom-PtCommandNotFoundProfileBytes -Bytes $bytes } else { '' }
     $lines = if ($exists) { @($text -split "`r?`n") } else { @() }
+    $expectedLines = @($BaselineNonEmptyLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $allBaselineIntact = $true
-    foreach ($bl in @($BaselineNonEmptyLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
-        if ($lines -notcontains $bl) {
+    $searchIndex = 0
+    foreach ($bl in $expectedLines) {
+        $matched = $false
+        while ($searchIndex -lt $lines.Count) {
+            if ($lines[$searchIndex] -ceq $bl) {
+                $matched = $true
+                $searchIndex++
+                break
+            }
+            $searchIndex++
+        }
+        if (-not $matched) {
             $allBaselineIntact = $false
             break
         }
@@ -385,24 +486,10 @@ if (`$wg -and `$chosen) {
 } | ConvertTo-Json -Depth 4 -Compress
 "@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probeScript))
-    $psi = [Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = $PwshPath
-    $psi.Arguments = "-NoLogo -NonInteractive -EncodedCommand $encoded"
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.CreateNoWindow = $true
-    $proc = [Diagnostics.Process]::Start($psi)
-    try {
-        $stdout = $proc.StandardOutput.ReadToEnd()
-        $stderr = $proc.StandardError.ReadToEnd()
-        if (-not $proc.WaitForExit(60000)) {
-            $proc.Kill()
-            throw 'Timed out waiting for child PowerShell 7 Command Not Found probe session.'
-        }
-    } finally {
-        $proc.Dispose()
-    }
+    $timeoutMs = [Math]::Max(60000, ($MaxAttempts * ($FeedbackTimeoutMs + ($RetryDelaySeconds * 1000))) + 15000)
+    $procResult = Invoke-PtCommandNotFoundPwshProbe -Executable $PwshPath -Arguments @('-NoLogo', '-NonInteractive', '-EncodedCommand', $encoded) -TimeoutMs $timeoutMs
+    $stdout = $procResult.Stdout
+    $stderr = $procResult.Stderr
     $jsonLine = @($stdout -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
     if (-not $jsonLine) {
         throw "Child PowerShell 7 probe produced no JSON output (stderr: $stderr)."
