@@ -256,7 +256,12 @@ void LayoutMap::LayoutMapImpl::UpdateLayout()
     keyboardLayoutMap[VK_NONCONVERT] = L"IME Non-Convert";
     keyboardLayoutMap[VK_ACCEPT] = L"IME Kana";
     keyboardLayoutMap[VK_MODECHANGE] = L"IME Mode Change";
-    keyboardLayoutMap[VK_DECIMAL] = L". (Numpad)";
+    std::wstring decimalCharacter = keyboardLayoutMap[VK_DECIMAL];
+    if (decimalCharacter.empty() || decimalCharacter.rfind(L"VK ", 0) == 0)
+    {
+        decimalCharacter = L".";
+    }
+    keyboardLayoutMap[VK_DECIMAL] = decimalCharacter + L" (Numpad)";
     keyboardLayoutMap[CommonSharedConstants::VK_DISABLED] = L"Disable";
 }
 
