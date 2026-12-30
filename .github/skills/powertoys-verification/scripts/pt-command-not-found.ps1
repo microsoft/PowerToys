@@ -143,7 +143,7 @@ function Resolve-PtCommandNotFoundPwsh {
 }
 
 function ConvertFrom-PtCommandNotFoundProfileBytes {
-    param([Parameter(Mandatory)][byte[]]$Bytes)
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
     if ($Bytes.Length -eq 0) { return '' }
     $memory = [IO.MemoryStream]::new($Bytes, $false)
     try {
@@ -292,7 +292,7 @@ function Get-PtCommandNotFoundProfileState {
     $bytes = if ($exists) { Read-PtSharedFileBytes -Path $fullPath } else { [byte[]]@() }
     $sha256 = if ($exists) { Get-PtReportHash $bytes } else { '' }
     $text = if ($exists) { ConvertFrom-PtCommandNotFoundProfileBytes -Bytes $bytes } else { '' }
-    $lines = if ($exists) { @($text -split "`r?`n") } else { @() }
+    $lines = @(if ($exists) { $text -split "`r?`n" })
     $expectedLines = @($BaselineNonEmptyLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $allBaselineIntact = $true
     $searchIndex = 0

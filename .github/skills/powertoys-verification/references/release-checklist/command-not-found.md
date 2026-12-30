@@ -51,8 +51,8 @@
 ### Conditional prerequisite installation, uninstaller, and Group Policy
 
 - [ ] **Install or update missing prerequisites from Settings (conditional)** [ID: CNF-PREREQ-INSTALL] [ADMIN: NO]
-  Applicable only on a host where the corresponding prerequisite is genuinely missing or outdated and package/module installation is authorized (preserve and remove only newly added module versions during cleanup; do not uninstall pre-existing PowerShell 7 on a shared desktop).
-  - **CNF-PREREQ-INSTALL.pwsh**: When PowerShell `>= 7.4` is not detected, clicking `Install` on `PowerShell 7.4 or greater` runs `InstallPowerShell7.ps1`, installs PowerShell 7, switches the card to `Detected` with no `Install` button, and logs `Powershell 7 successfully installed.` with no errors.
+  Applicable only on a host where the corresponding prerequisite is genuinely missing or outdated and package/module installation is authorized (preserve and remove only newly added user-scoped module versions during cleanup; do not uninstall pre-existing PowerShell 7 on a shared desktop).
+  - **CNF-PREREQ-INSTALL.pwsh**: Requires an authorized disposable test environment (or an explicit baseline/rollback plan for `Microsoft.PowerShell`, `Microsoft.DesktopAppInstaller`, `VCLibs`, and `Microsoft.UI.Xaml` packages installed by `InstallPowerShell7.ps1`). When PowerShell `>= 7.4` is not detected, clicking `Install` on `PowerShell 7.4 or greater` runs `InstallPowerShell7.ps1`, installs PowerShell 7, switches the card to `Detected` with no `Install` button, and logs `Powershell 7 successfully installed.` with no errors.
   - **CNF-PREREQ-INSTALL.winget-client**: When `Microsoft.WinGet.Client` is missing or below `1.29.380`, clicking `Install` on `WinGet Client PowerShell module` runs `InstallWinGetClientModule.ps1`, installs or updates `Microsoft.WinGet.Client` to `>= 1.29.380`, switches the card to `Detected` with no `Install` button, and logs `WinGet Client module updated.` or `WinGet Client module detected.` with no errors.
 
 - [ ] **PowerToys uninstaller removes Command Not Found from PowerShell profile** [ID: CNF-PT-UNINSTALL] [ADMIN: NO]

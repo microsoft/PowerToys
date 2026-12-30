@@ -115,7 +115,7 @@ Separate UI presentation, script stdout logs, `$PROFILE` disk state, and fresh P
 ### Helper boundaries
 
 - `Get-PtFileSetSnapshot` (`pt-directory-snapshot.ps1`) and `Restore-PtFileSnapshot -ExpectedState` (`pt-state-snapshot.ps1`) reject any file or ancestor carrying `FILE_ATTRIBUTE_REPARSE_POINT` (`0x400`), which fails whenever Windows OneDrive Known Folder Move hosts `Documents\PowerShell` (both the OneDrive root directory and hydrated synced leaf files carry the Cloud Files reparse flag with `LinkTarget = null`). Use `Get-PtCommandNotFoundProfileSnapshot` / `Restore-PtCommandNotFoundProfileSnapshot` (`scripts/pt-command-not-found.ps1`) instead; they reject symlinks (`LinkTarget != null`) and offline/unhydrated placeholders (`Offline` / `RecallOnOpen` / `RecallOnDataAccess`) with conflict detection while supporting hydrated OneDrive KFM files.
-- Clicking `Uninstall` (`DisableModule.ps1`) rewrites `$PROFILE` via `Set-Content` with CRLF normalization and a trailing newline, so UI uninstallation alone does **not** guarantee byte-exact baseline restoration. Always update `$expected` after each deliberate mutation and finish with `Restore-PtCommandNotFoundProfileSnapshot`.
+- Clicking `Uninstall` (`DisableModule.ps1`) rewrites `$PROFILE` via `Set-Content` with CRLF normalization and a trailing newline, so UI uninstallation alone does **not** guarantee byte-exact baseline restoration. After each deliberate mutation (`Install`, `Uninstall`, legacy-GUID seed, or upgrade), validate the exact expected change first (confirming `AllBaselineLinesIntact` via `Get-PtCommandNotFoundProfileState` and verifying that any non-baseline lines consist solely of the expected `#f45873b3-...` or `#34de4b3d-...` marker block, or derive the expected bytes directly) before recording `$expected` for `Restore-PtCommandNotFoundProfileSnapshot`; never blindly adopt unverified disk edits.
 - `Test-PtCommandNotFoundSession` launches and disposes a short-lived non-interactive child `pwsh.exe` process; it does not leave background processes running and does not mutate `$PROFILE`.
 
 ### Restoration order
@@ -134,7 +134,7 @@ Separate UI presentation, script stdout logs, `$PROFILE` disk state, and fresh P
 ### Execution notes
 
 - Capture `$PROFILE` in `Preflight` (before Settings navigation), then order standard-user cases as: `CNF-SETTINGS-PAGE` -> `CNF-PREREQ-PWSH` -> `CNF-PREREQ-WINGET` -> `CNF-INSTALL` -> `CNF-UNINSTALL` -> `CNF-LEGACY-UPGRADE` -> `CNF-PREREQ-INSTALL` (conditional) -> dispositions for `CNF-PT-UNINSTALL` / `CNF-GPO-POLICY`.
-- After every mutation to `$PROFILE` (`Install`, `Uninstall`, legacy-GUID seed, upgrade), refresh `$expected = Get-PtCommandNotFoundProfileSnapshot -Path $profilePath` so the final conflict-checked restoration accurately distinguishes run-owned writes from unexpected external edits.
+- After each deliberate mutation to `$PROFILE` (`Install`, `Uninstall`, legacy-GUID seed, or upgrade), verify the resulting file contains only the baseline lines plus the exact expected Command Not Found block (or compute the expected bytes directly) before updating `$expected`; treat any unexpected extra/modified lines as a concurrent-edit conflict rather than adopting them into `$expected`.
 
 ## References
 
