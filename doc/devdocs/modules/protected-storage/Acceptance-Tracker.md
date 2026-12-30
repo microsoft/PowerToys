@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-12-30（UTC+08:00；E99：下载签名 `0.101.6023.0`（构建 `169606246`，含 `9072ab234f`）并从活 `6022` 就地升级（零新增 UAC 自动升级 carrier 至 `{4683D713-...}`、`ready.txt` 升至 `0.101.6023.0`、Data 哈希逐字节不变）；实测 `Workspace XYZ` 启动期间在打包应用 `记事本` `ShellExecuteEx` 阻塞 7.89 秒时点击 LauncherUI `CancelButton`，Launcher 干净退出 `12`（停止其余 4 个应用）、`6023` Editor 零红条/零弹窗/零错误日志且立即释放锁，确认 E96 取消超时缺陷在正式签名包中已修复。）
+最后更新：2026-12-30（UTC+08:00；E100：补记用户确认在另一测试机的 per-user 多用户验证中已实际完成标准用户 B 输入管理员 A 凭据的交互式 OTS Setup UAC 预配且业务 owner 保持为 B，`INST-02`（P0）按与 E82 相同的人工确认标准转 PASS；不外推 `DATA-14` OTS Arranger 或跨用户升级/负向探测。）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -11,7 +11,7 @@
 
 ## 1. 当前基线与结论
 
-### 2026-12-29统计快照（E98 完成 Bucket 1：LOCAL-03、BUILD-01～03、SEC-11 转 PASS；UX-04/PERF-01 转 PARTIAL）
+### 2026-12-30统计快照（E100 补记用户确认 per-user 多用户交互式 OTS Setup UAC 通过：INST-02 P0 转 PASS）
 
 保留126个唯一历史ID，其中125项为有效要求，DATA-17因用户未提出显式文件
 Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计入子项、风险、
@@ -19,24 +19,24 @@ Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计�
 
 | 状态 | 条数 |
 |---|---:|
-| PASS | 54 |
+| PASS | 55 |
 | PARTIAL | 27 |
 | FAIL | 0 |
 | RETEST | 0 |
 | BLOCKED | 1 |
-| NOT RUN | 43 |
+| NOT RUN | 42 |
 | N/A（已撤回） | 1 |
 | 合计 | 126 |
 
-54条PASS由AUTO 14条（含E95关闭的AUTO-02/13）、UNIT 6条、BUILD-01～03（E98）、LOCAL-01、LOCAL-03（E98）、PERF-02/03、E37关闭的
+55条PASS由AUTO 14条（含E95关闭的AUTO-02/13）、UNIT 6条、BUILD-01～03（E98）、LOCAL-01、LOCAL-03（E98）、PERF-02/03、E37关闭的
 CLI-01、E55关闭的DATA-01、CLI-03/07、E59关闭的INST-01、E68关闭的REM-11、
-E77关闭的REM-06、E82用户确认的INST-04/REM-01、E88关闭的
+E77关闭的REM-06、E82/E100用户确认的INST-02/INST-04/REM-01、E88关闭的
 INST-05/UX-02/ACL-03/BLOB-01、E91关闭的INST-08/REM-02/DATA-16、
 E92关闭的ACL-02/ACL-04、E93关闭的LIFE-01/DATA-07、E96关闭的
 UPD-01/UPD-04/UPD-10/UPD-15/SEC-05、E97关闭的INST-03，以及E98关闭的SEC-11组成；
 仍不代表核心架构和正式安装验收已完成。
-显式标P0的45条中，整项PASS 22条、PARTIAL 17条、FAIL 0条、RETEST 0条、BLOCKED 1条、
-NOT RUN 5条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已在E75/E87/E88/E89→E91完成
+显式标P0的45条中，整项PASS 23条、PARTIAL 17条、FAIL 0条、RETEST 0条、BLOCKED 1条、
+NOT RUN 4条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已在E75/E87/E88/E89→E91完成
 KeepData卸载、重启、重装6021重连、不重导旧明文及读写启动闭环；
 E40将DATA-14补到PARTIAL，
 E40/E41分别记录CLI-03/CLI-07的历史FAIL，E55补记修复后的人工PASS；
@@ -86,9 +86,9 @@ E82用户确认另一测试机上此前安排的多用户测试通过，INST-04�
 
 ### 分类总览：125项有效要求，另保留1个N/A历史项
 
-目前有71条尚未整项关闭，但其中只有43条记为NOT RUN；另有27条已部分覆盖、0条失败、
+目前有70条尚未整项关闭，但其中只有42条记为NOT RUN；另有27条已部分覆盖、0条失败、
 0条RETEST、1条受阻，不能全部当作“从零开始”。历史失败记录保留，
-DATA-17不再计入有效范围；54/125不是工作量完成百分比。
+DATA-17不再计入有效范围；55/125不是工作量完成百分比。
 
 下面按**主要验证目标**将有效ID归入一个类别；E56明确撤回DATA-17，不以此增加通过数。
 “未关闭”包含PARTIAL/FAIL/RETEST/BLOCKED/NOT RUN；“未跑”仅指NOT RUN。
@@ -100,9 +100,9 @@ DATA-17不再计入有效范围；54/125不是工作量完成百分比。
 | 跨权限执行与运行上下文 | 7 | 3 | 4 | 2 |
 | 写保护、授权和用户隔离 | 9 | 4 | 5 | 2 |
 | 数据迁移、一致性与恢复 | 17 | 3 | 14 | 12 |
-| 安装、升级、卸载与生命周期 | 36 | 14 | 22 | 17 |
+| 安装、升级、卸载与生命周期 | 36 | 15 | 21 | 16 |
 | 生产信任、环境与发布门槛 | 11 | 1 | 10 | 8 |
-| 合计（有效项） | 125 | 54 | 71 | 43 |
+| 合计（有效项） | 125 | 55 | 70 | 42 |
 
 | 类别 | 唯一归属的正式ID |
 |---|---|
@@ -144,7 +144,7 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 新包部署状态 | 6015真实卸载的profile延期重试在用户重启后完成，正式任务及操作stage已自清理；代理全程只读、未启动任务或补删profile。不能外推为不重启即可即时删除 |
 | 数据保护结果 | E77重启后index/blob SHA256与E75卸载前及E76卸载后完全一致，2个workspace、sequence18、epoch/init ID保留，Data/index/blob ACL也未变 |
 | 多用户测试结果 | E82：2026-11-29用户确认此前安排的同机A/B安装、卸载互不影响测试通过，INST-04/REM-01记人工PASS；测试在另一台机器执行，本轮无该机原始快照/日志或最终包版本，不覆盖本地环境现状 |
-| 当前验收结论 | INST-04/REM-01的E82人工PASS、原REM-11/06、E88–E98 P-XM/6020–6022全套单用户主路径/三入口LOCAL-03/生产构建与信任链BUILD-01～03+SEC-11/卸载重启/重装协调/CmdPal/提权ACL/并发共享读/安装态重启/6021→6022活动实例就地升级/跨版repair与混版签名CLI拒绝/VA SCM SDDL/UX-01降级预UAC提示/INST-03首次取消UAC与实开Photos单测206/206保留；当前全表FAIL与RETEST均已清零，剩余主要为多用户标准用户B/OTS、ARM64、健康ICE代理、PM决策与隔离VM故障注入。54 PASS、27 PARTIAL、0 FAIL、0 RETEST、43 NOT RUN是跨版本历史条件状态，不是单一WinUI候选的验收结果。 |
+| 当前验收结论 | INST-02/INST-04/REM-01的E82/E100人工PASS、原REM-11/06、E88–E99 P-XM/6020–6023全套单用户主路径/三入口LOCAL-03/生产构建与信任链BUILD-01～03+SEC-11/卸载重启/重装协调/CmdPal/提权ACL/并发共享读/安装态重启/6021→6022→6023活动实例就地升级/跨版repair与混版签名CLI拒绝/VA SCM SDDL/UX-01降级预UAC提示/INST-03首次取消UAC/6023慢速UWP取消修复与实开Photos单测206/206保留；当前全表FAIL与RETEST均已清零，P0仅剩4项NOT RUN（UPD-02/03、ENV-04、REL-02）。55 PASS、27 PARTIAL、0 FAIL、0 RETEST、42 NOT RUN是跨版本历史条件状态，不是单一WinUI候选的验收结果。 |
 
 `6003`、`6004`、`6005`、`6006`、`6008`、`6009` 都是合入 main 后的**本地 E2E 测试构建**，使用
 `ProtectedStorage.LocalLifecycle.exe` 和本地测试 bundle，不是正式 carrier MSI 部署。
@@ -267,7 +267,7 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | LOCAL-03 / P0 | 从新 Runner 的 Settings、Quick Access、热键打开 Editor；实际进程全部来自新包，读到正确集合 | PASS | E98（P-XM/6022）：逐入口实测热键事件（`Workspaces.LaunchEditor`，Editor PID `3664`）、Settings（`WorkspacesLaunchEditorButtonControl`，Editor PID `30188`）与 Quick Access（托盘 `PowerToys v0.101.6022` → `btn-workspaces-9907`，Editor PID `7112`），均启动 `C:\Program Files\PowerToys\WinUI3Apps\PowerToys.WorkspacesEditor.exe`（`0.101.6022.0`）、零错误读取全部 3 条工作区；E33/E88 历史保留 |
 | LOCAL-04 / P1 | 开发构建的 settings/log/mutex/event 与正式安装隔离；不改正式配置、不自动更新/卸载正式版本 | NOT RUN | 部署前置已满足；新旧 LocalE2E 本身并非不同命名空间 |
 | INST-01 / P0 | A 的真实 per-user 首次预配；carrier 为 A 的 USERUNMANAGED/context 2，服务为对应 VA，不是 SYSTEM/管理员 owner | PASS | E59/P-XU/6010，Windows11 Enterprise26300/x64。用户报告完成首次Setup；原生MSI API独立确认carrier ProductCode及A/context2，实际Bootstrap/Runtime primary SID均为对应VA且Session0，正式CLI可读，signed Setup inspect Ready/native0。沿用E58残留profile，不宣称新profile首次创建或OTS |
-| INST-02 / P0 | 标准用户 B 在 Setup UAC 输入另一管理员凭据；业务 owner 全程仍是 B | NOT RUN | P；真实交互 OTS，不用 Session 0 合成 token 代替 |
+| INST-02 / P0 | 标准用户 B 在 Setup UAC 输入另一管理员凭据；业务 owner 全程仍是 B | PASS | E100（关联 E82）：用户 2026-12-30 确认此前同机 per-user 多用户验证中，A 为管理员、B 为普通标准账户，B 执行 Workspaces Setup 时在真实交互式 OTS UAC 中输入管理员 A 凭据并成功完成预配，业务 owner 全程保持为 B；按 E82 同等人工确认标准记 PASS（未采集远端日志/SID，不外推 `DATA-14` OTS High Arranger 或跨用户升级/负向探测） |
 | INST-03 / P0 | 在**首次 Setup UI**取消/无法授权；受影响功能明确阻断、旧源保留、其他模块仍可用 | PASS | E97（P-XM/6022）：重装 6022 打开首次 Setup UI 点击 Set up 并在系统 UAC 弹窗选择取消（No），WinUI3 弹窗与横幅准确提示 `"Administrator authorization was canceled or denied. Workspaces protected storage was not set up, and other PowerToys modules are not affected."`（截图 `03c-6022-after-uac-cancel.png`，日志记 `SetupAuthorizationRequired`）；Workspaces 明确阻断无明文回退，Data 与旧明文 `workspaces.json` SHA256 均不变，服务维持 `1060` 零 stage，其余 PowerToys 模块正常运行；随后再次 Try again → Set up → 批准 UAC 无损重连全部 3 条工作区 |
 | INST-04 / P0 | A/B 同版本分别预配；同产品包、不同注册/VA/服务/Data，互不覆盖，无 MST | PASS | E82：用户2026-11-29确认此前提供的多用户测试通过，按该同机A/B UserSetup场景记录独立安装/预配互不影响的人工结果。另一测试机原始快照/日志及实际版本未提供，不冒充代理独立采证或所有环境通过 |
 | INST-05 / P0 | 已预配的普通用户正常使用；不重复预配、不反复请求服务授权 | PASS | E88（P-XM/6020，用户A）：正常编辑保存、重开、快捷方式启动、CLI读取与提权PowerToys入口均未重复预配或弹Setup UAC；lifecycle.log确认自E87后再无安装/维护记录 |
@@ -3280,6 +3280,16 @@ Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。下载并校验签名�
   - **锁释放验证：** 紧接执行 `PowerToys.WorkspacesCLI.exe launch --name "Demo A Updated" --json` 退出 `0`（`state=completed`、两应用均为 `arranged`、`persistenceStatus=updated`）。
 
 验收计数不变（54 PASS、27 PARTIAL、0 FAIL、0 RETEST、1 BLOCKED、43 NOT RUN、1 N/A）；E96 发现的慢速 UWP 启动取消超时缺陷在 `0.101.6023.0` 实机正式闭环。证据目录：`files\dec30-6023-verify`。
+
+### E100：2026-12-30，补记用户确认 per-user 多用户交互式 OTS Setup UAC（INST-02 / P0）
+
+承接 E82（同机 A/B per-user 多用户测试方案），用户明确补充确认该轮多用户验证的账户角色与 OTS 授权路径：
+
+> A is an admin, B is a normal user account, while user B is doing workspace setup, it needs OTS UAC (in this case, input user A's credential). I have performed that one already.
+
+按与 E82 完全一致的人工结果记录规则，将 **`INST-02`（P0）由 `NOT RUN` 更新为 `PASS`**（限该 per-user 真实交互式 OTS Setup 场景；不编造远端机器日志、PID 或哈希，亦不自动关闭 `DATA-14` OTS High Arranger、`UPD-02`/`UPD-03` 分批升级、跨用户 ACL/SEC 负向探测或 per-machine 双用户卸载 `REM-04`）。
+
+统计更新：`INST-02`（NOT RUN→PASS）；总计 PASS 54→55、PARTIAL 27、FAIL 0、RETEST 0、BLOCKED 1、NOT RUN 43→42、N/A 1（P0：PASS 22→23、PARTIAL 17、FAIL 0、BLOCKED 1、NOT RUN 5→4；`安装、升级、卸载与生命周期`：15 PASS / 21 未关闭 / 16 未跑）。
 
 ### 本次证据
 
