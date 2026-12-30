@@ -422,6 +422,24 @@ namespace KeyboardManagerEditorUI.UnitTests
         }
 
         [TestMethod]
+        [DataRow("111")]
+        [DataRow("162;111")]
+        public void ReconcileMappings_ShouldPreserveBareDivideTargets(string targetKeys)
+        {
+            var settings = CreateEditorSettings(
+                ("divide-id", CreateMapping(ShortcutOperationType.RemapShortcut, "65", targetKeys), true));
+
+            SettingsManager.ReconcileMappings(
+                settings,
+                [CreateMapping(ShortcutOperationType.RemapShortcut, "65", targetKeys)]);
+
+            var entry = settings.ShortcutSettingsDictionary.Single();
+            Assert.AreEqual("divide-id", entry.Key);
+            Assert.IsTrue(entry.Value.IsActive);
+            Assert.AreEqual(targetKeys, entry.Value.Shortcut.TargetKeys);
+        }
+
+        [TestMethod]
         public void ReconcileMappings_ShouldKeepNumpadAndMainKeyboardTriggersSeparate()
         {
             // Numpad "/" and main keyboard "/" (VK_OEM_2).
