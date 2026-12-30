@@ -3,8 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -78,7 +78,7 @@ public partial class ParametersPageViewModelTests
     }
 
     [TestMethod]
-    public void Cleanup_ReleasesCommandItemViewModel()
+    public async Task Cleanup_ReleasesCommandItemViewModel()
     {
         // The extension-side list item is the root: CommandItemViewModel
         // subscribes to its PropChanged when it initializes.
@@ -86,9 +86,9 @@ public partial class ParametersPageViewModelTests
         var item = new ListItem(new NoOpCommand { Name = "Run it" }) { Title = "Go" };
         var page = new TestParametersPage { Command = item };
 
-        var weakCommandVm = InitializeAndCleanup(page, host);
+        var weakCommandVm = await Task.Run(() => InitializeAndCleanup(page, host)).WaitAsync(TimeSpan.FromSeconds(5));
 
-        AssertCollected(weakCommandVm, "CommandItemViewModel from the parameters page");
+        await AssertCollectedAsync(weakCommandVm, "CommandItemViewModel from the parameters page");
 
         GC.KeepAlive(item);
         GC.KeepAlive(page);
@@ -96,23 +96,22 @@ public partial class ParametersPageViewModelTests
     }
 
     [TestMethod]
-    public void ReplaceCommand_ReleasesDisplacedCommandItemViewModel()
+    public async Task ReplaceCommand_ReleasesDisplacedCommandItemViewModel()
     {
         var host = new TestAppExtensionHost();
         var item = new ListItem(new NoOpCommand { Name = "Run it" }) { Title = "Go" };
         var page = new TestParametersPage { Command = item };
 
-        var weakDisplacedVm = InitializeTwice(page, host);
+        var weakDisplacedVm = await Task.Run(() => InitializeTwice(page, host)).WaitAsync(TimeSpan.FromSeconds(5));
 
-        AssertCollected(weakDisplacedVm, "CommandItemViewModel displaced by a rebuild");
+        await AssertCollectedAsync(weakDisplacedVm, "CommandItemViewModel displaced by a rebuild");
 
         GC.KeepAlive(item);
         GC.KeepAlive(page);
         GC.KeepAlive(host);
     }
 
-    // Separate frames so the view-models are unreachable on return - a Debug
-    // build keeps locals alive to the end of their scope.
+    // Run cleanup inline on a pool worker and leave its stack frame before checking reachability.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference<CommandItemViewModel> InitializeAndCleanup(IParametersPage page, AppExtensionHost host)
     {
@@ -142,16 +141,32 @@ public partial class ParametersPageViewModelTests
         return weak;
     }
 
-    private static void AssertCollected<T>(WeakReference<T> reference, string what)
+    private static async Task AssertCollectedAsync<T>(WeakReference<T> reference, string what)
         where T : class
     {
-        // BatchUpdateManager holds queued targets until its timer drains.
-        Thread.Sleep(200);
+        // BatchUpdateManager can hold a target until its next flush.
+        var elapsed = Stopwatch.StartNew();
+        do
+        {
+            await Task.Delay(50);
+            if (!IsAliveAfterCollection(reference))
+            {
+                return;
+            }
+        }
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(5));
+
+        Assert.Fail($"{what} is still reachable after cleanup.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsAliveAfterCollection<T>(WeakReference<T> reference)
+        where T : class
+    {
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
         GC.WaitForPendingFinalizers();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
-
-        Assert.IsFalse(reference.TryGetTarget(out _), $"{what} is still reachable after cleanup.");
+        return reference.TryGetTarget(out _);
     }
 
     private static ParametersPageViewModel CreateViewModel(IParametersPage page, AppExtensionHost host) =>

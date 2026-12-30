@@ -824,7 +824,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
             var model = _commandItemModel.Unsafe;
             if (model is not null)
             {
-                model.PropChanged -= Model_PropChanged;
+                ExtensionPropertySubscription.Detach(model, Model_PropChanged);
             }
         }
     }

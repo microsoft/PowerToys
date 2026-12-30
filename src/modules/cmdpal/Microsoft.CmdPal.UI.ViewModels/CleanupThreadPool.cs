@@ -18,6 +18,9 @@ internal static class CleanupThreadPool
 
     public static PendingCleanup[] Pending => PendingCleanupTasks.Values.ToArray();
 
+    // A native UI callback can run outside its task scheduler. Only detach inline on a pool worker.
+    public static bool ShouldQueue => !Thread.CurrentThread.IsThreadPoolThread || TaskScheduler.Current != TaskScheduler.Default;
+
     public static Task Queue(Action cleanup, string description)
     {
         var queuedAt = DateTimeOffset.UtcNow;

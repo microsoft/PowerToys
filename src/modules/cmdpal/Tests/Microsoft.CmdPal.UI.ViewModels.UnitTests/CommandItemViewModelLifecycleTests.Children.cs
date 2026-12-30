@@ -158,7 +158,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void OwnedCommand_SubscriptionIsOnceOnlyAndCannotRestartAfterCleanup()
+    public async Task OwnedCommand_SubscriptionIsOnceOnlyAndCannotRestartAfterCleanup()
     {
         var context = new TestPageContext();
         var command = new TestCommand();
@@ -179,6 +179,7 @@ public partial class CommandItemViewModelLifecycleTests
 
             command.ReadIcon = () => Assert.Fail("A cleaned command restarted initialization.");
             viewModel.Command.InitializeProperties();
+            await command.WaitForRemovalAsync();
             Assert.AreEqual(0, command.SubscriberCount);
         }
         finally
@@ -229,7 +230,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void CleaningSyntheticPrimary_PreservesBorrowedCommand()
+    public async Task CleaningSyntheticPrimary_PreservesBorrowedCommand()
     {
         var context = new TestPageContext();
         var command = new TestCommand { Name = "Primary" };
@@ -243,8 +244,10 @@ public partial class CommandItemViewModelLifecycleTests
             Assert.AreSame(viewModel.Command, primary.Command);
             primary.SafeCleanup();
             Assert.AreEqual(1, command.CountSubscribers<CommandViewModel>());
+            AssertCommandStillUpdates(command, viewModel.Command);
 
             viewModel.SafeCleanup();
+            await command.WaitForRemovalAsync();
             Assert.AreEqual(0, command.CountSubscribers<CommandViewModel>());
         }
         finally

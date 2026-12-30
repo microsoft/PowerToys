@@ -64,13 +64,25 @@ public sealed partial class PageCleanupTests
     }
 
     [TestMethod]
-    public async Task ContentInitializationFailureReleasesTheWholeUnpublishedBatch()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ContentInitializationFailureReleasesTheWholeUnpublishedBatch(bool failDuringSubscription)
     {
         var scheduler = new QueuedTaskScheduler();
         var firstContent = new Mock<IMarkdownContent>();
         var failingContent = new Mock<IMarkdownContent>();
-        var failure = new InvalidOperationException("Failed to read markdown content.");
-        failingContent.SetupGet(c => c.Body).Throws(failure);
+        var firstRemoved = TrackPropertyRemoval(firstContent);
+        var failedRemoved = failDuringSubscription ? TrackPropertyRemoval(failingContent) : Task.CompletedTask;
+        var failure = new InvalidOperationException("Failed to initialize markdown content.");
+        if (failDuringSubscription)
+        {
+            failingContent.SetupAdd(c => c.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>()).Throws(failure);
+        }
+        else
+        {
+            failingContent.SetupGet(c => c.Body).Throws(failure);
+        }
+
         var page = new Mock<IContentPage>();
         page.Setup(p => p.GetContent()).Returns([firstContent.Object, failingContent.Object]);
         var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
@@ -92,9 +104,11 @@ public sealed partial class PageCleanupTests
         Assert.IsTrue(viewModel.IsDiscarded);
         firstContent.VerifyAdd(c => c.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
         failingContent.VerifyGet(c => c.Body, Times.Once);
-        failingContent.VerifyAdd(c => c.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Never);
+        var attempts = failDuringSubscription ? Times.Once() : Times.Never();
+        failingContent.VerifyAdd(c => c.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), attempts);
+        await Task.WhenAll(firstRemoved, failedRemoved).WaitAsync(TestTimeout);
         firstContent.VerifyRemove(c => c.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
-        failingContent.VerifyRemove(c => c.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        failingContent.VerifyRemove(c => c.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), attempts);
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
     }
 
@@ -155,6 +169,15 @@ public sealed partial class PageCleanupTests
         page.VerifyGet(p => p.Title, Times.Exactly(2));
         page.VerifyAdd(p => p.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
         page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+    }
+
+    private static Task TrackPropertyRemoval<T>(Mock<T> model)
+        where T : class, INotifyPropChanged
+    {
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.SetupRemove(m => m.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => removed.TrySetResult());
+        return removed.Task;
     }
 
     private sealed partial class CleanupFailurePageViewModel(IPage page, TaskScheduler scheduler, bool failStopHook)

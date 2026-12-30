@@ -41,7 +41,7 @@ internal struct ExtensionPropertySubscription
             {
                 try
                 {
-                    model.PropChanged -= handler;
+                    Detach(model, handler);
                 }
                 catch (Exception ex) when (!addSucceeded)
                 {
@@ -56,6 +56,23 @@ internal struct ExtensionPropertySubscription
 
     /// <summary>Closes the subscription and returns whether the caller must attempt to detach the handler.</summary>
     public bool Close() => Interlocked.Exchange(ref _state, State.Closed) == State.Attached;
+
+    /// <summary>Removes the handler off the UI thread after the subscription has been closed locally.</summary>
+    public static void Detach(INotifyPropChanged model, TypedEventHandler<object, IPropChangedEventArgs> handler)
+    {
+        if (CleanupThreadPool.ShouldQueue)
+        {
+            QueueDetach(model, handler);
+            return;
+        }
+
+        model.PropChanged -= handler;
+    }
+
+    private static void QueueDetach(INotifyPropChanged model, TypedEventHandler<object, IPropChangedEventArgs> handler)
+    {
+        _ = CleanupThreadPool.Queue(() => model.PropChanged -= handler, "Detach extension property handler");
+    }
 
     /// <summary>States that transfer responsibility for removing the event subscription.</summary>
     private static class State
