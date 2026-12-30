@@ -68,12 +68,15 @@ function Assert-PtCommandNotFoundLeafRegularFile {
         throw "Expected a file, not a directory: $Path"
     }
     if ([IO.File]::Exists($Path)) {
-        $attrs = [uint32][IO.File]::GetAttributes($Path)
-        # Reject leaf symlinks/reparse points, offline placeholders, and recall-on-access stubs.
-        # Ancestor OneDrive Known Folder Move directories carry Cloud Files reparse tags and are permitted
-        # as long as the leaf file itself is locally hydrated and not a reparse point.
-        if (($attrs -band (0x400u -bor 0x1000u -bor 0x40000u -bor 0x400000u)) -ne 0) {
-            throw "Leaf profile file is a reparse point or unhydrated Cloud Files placeholder: $Path"
+        $fi = [IO.FileInfo]::new($Path)
+        if ($null -ne $fi.LinkTarget) {
+            throw "Leaf profile file is a symbolic link or junction: $Path"
+        }
+        $attrs = [uint32]$fi.Attributes
+        # Reject offline or unhydrated Cloud Files placeholders (Offline | RecallOnOpen | RecallOnDataAccess).
+        # Locally hydrated OneDrive Known Folder Move files carry ReparsePoint (0x400) with LinkTarget = null and are supported.
+        if (($attrs -band (0x1000u -bor 0x40000u -bor 0x400000u)) -ne 0) {
+            throw "Leaf profile file is an unhydrated Cloud Files placeholder: $Path"
         }
     }
 }
