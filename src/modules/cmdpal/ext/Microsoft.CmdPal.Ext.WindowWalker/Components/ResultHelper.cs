@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Threading;
 using Microsoft.CmdPal.Ext.WindowWalker.Commands;
 using Microsoft.CmdPal.Ext.WindowWalker.Pages;
 
@@ -25,12 +26,16 @@ internal static class ResultHelper
     /// <summary>
     /// Updates a cached list item with the latest window data.
     /// </summary>
-    internal static void UpdateResult(WindowWalkerListItem item, Window window)
+    internal static void UpdateResult(WindowWalkerListItem item, Window window, CancellationToken cancellationToken = default)
     {
+        var title = window.Title;
+        var subtitle = GetSubtitle(window);
+        var tags = GetTags(window);
+        cancellationToken.ThrowIfCancellationRequested();
         item.UpdateWindow(window);
-        item.Title = window.Title;
-        item.Subtitle = GetSubtitle(window);
-        item.Tags = GetTags(window);
+        item.Title = title;
+        item.Subtitle = subtitle;
+        item.Tags = tags;
         item.MoreCommands = [.. ContextMenuHelper.GetContextMenuResults(item)];
     }
 
