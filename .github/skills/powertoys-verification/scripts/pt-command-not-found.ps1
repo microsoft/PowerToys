@@ -176,14 +176,28 @@ function Assert-PtCommandNotFoundLeafRegularFile {
 function Get-PtCommandNotFoundProfileSnapshot {
     <#
     .SYNOPSIS
-    Capture exact in-memory baseline bytes, existence, SHA256, and non-empty line set of PowerShell 7 $PROFILE.
+    Capture exact baseline bytes, existence, SHA256, and non-empty line set of PowerShell 7 $PROFILE.
     Supports hydrated files inside OneDrive Known Folder Move while rejecting leaf symlinks/placeholders.
+    When -RecoveryPath is supplied (outside the evidence archive), persists the first captured baseline
+    and returns that preserved baseline on resume rather than overwriting it with mutated disk state.
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][string]$Path
+        [Parameter(Mandatory)][string]$Path,
+        [string]$RecoveryPath
     )
     $fullPath = [IO.Path]::GetFullPath($Path)
+    if ($RecoveryPath) {
+        $fullRecovery = [IO.Path]::GetFullPath($RecoveryPath)
+        Assert-PtReportNoLink $fullRecovery
+        if ([IO.File]::Exists($fullRecovery)) {
+            $existing = [IO.File]::ReadAllText($fullRecovery) | ConvertFrom-Json
+            if ($existing.Schema -cne 'PtCnfProfileRecovery.v1' -or -not $existing.Baseline -or $existing.Baseline.Path -ine $fullPath) {
+                throw "Existing Command Not Found recovery file is invalid or targets a different profile: $fullRecovery"
+            }
+            return $existing.Baseline
+        }
+    }
     Assert-PtCommandNotFoundLeafRegularFile -Path $fullPath
     $exists = [IO.File]::Exists($fullPath)
     $bytes = [byte[]]@()
@@ -202,7 +216,7 @@ function Get-PtCommandNotFoundProfileSnapshot {
         $text = ConvertFrom-PtCommandNotFoundProfileBytes -Bytes $bytes
         $nonEmptyLines = @($text -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
-    [pscustomobject]@{
+    $snapshot = [pscustomobject]@{
         Schema        = 'PtCnfProfileSnapshot.v1'
         Path          = $fullPath
         Exists        = $exists
@@ -211,6 +225,47 @@ function Get-PtCommandNotFoundProfileSnapshot {
         Base64        = $base64
         NonEmptyLines = $nonEmptyLines
     }
+    if ($RecoveryPath) {
+        $record = [pscustomobject]@{
+            Schema   = 'PtCnfProfileRecovery.v1'
+            Baseline = $snapshot
+            Expected = $snapshot
+        }
+        Write-PtAtomicText -Path $fullRecovery -Content (ConvertTo-Json $record -Depth 8) -Create
+    }
+    $snapshot
+}
+
+function Save-PtCommandNotFoundExpectedState {
+    <#
+    .SYNOPSIS
+    Update only the validated Expected post-mutation snapshot in a private recovery file without
+    altering the immutable original Baseline.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RecoveryPath,
+        [Parameter(Mandatory)]$ExpectedState
+    )
+    $fullRecovery = [IO.Path]::GetFullPath($RecoveryPath)
+    Assert-PtReportNoLink $fullRecovery
+    if (-not [IO.File]::Exists($fullRecovery)) {
+        throw "Command Not Found recovery file does not exist: $fullRecovery"
+    }
+    $existing = [IO.File]::ReadAllText($fullRecovery) | ConvertFrom-Json
+    if ($existing.Schema -cne 'PtCnfProfileRecovery.v1' -or -not $existing.Baseline) {
+        throw "Invalid Command Not Found recovery file: $fullRecovery"
+    }
+    if ($ExpectedState.Schema -cne 'PtCnfProfileSnapshot.v1' -or $ExpectedState.Path -ine $existing.Baseline.Path) {
+        throw 'ExpectedState must be a PtCnfProfileSnapshot.v1 snapshot for the same profile path.'
+    }
+    $updated = [pscustomobject]@{
+        Schema   = 'PtCnfProfileRecovery.v1'
+        Baseline = $existing.Baseline
+        Expected = $ExpectedState
+    }
+    Write-PtAtomicText -Path $fullRecovery -Content (ConvertTo-Json $updated -Depth 8)
+    $updated
 }
 
 function Restore-PtCommandNotFoundProfileSnapshot {
@@ -539,7 +594,7 @@ function Test-PtCommandNotFoundSession {
     $candLiteral = ($CandidateCommands | ForEach-Object { "'" + ($_.Replace("'", "''")) + "'" }) -join ','
     $probeScript = @"
 `$ErrorActionPreference = 'Continue'
-`$startupErrorIds = @(`$Error | ForEach-Object { [string]`$_.FullyQualifiedErrorId })
+`$startupErrorCategories = @(`$Error | ForEach-Object { [string]`$_.CategoryInfo.Category })
 `$mod = Get-Module -Name Microsoft.WinGet.CommandNotFound | Select-Object -First 1
 `$sm = [System.Management.Automation.Subsystem.SubsystemManager]
 `$mi = (`$sm.GetMethods([Reflection.BindingFlags]'Public,NonPublic,Static') | Where-Object { `$_.Name -eq 'GetSubsystems' -and `$_.IsGenericMethodDefinition } | Select-Object -First 1).MakeGenericMethod([System.Management.Automation.Subsystem.Feedback.IFeedbackProvider])
@@ -587,8 +642,8 @@ if (`$wg -and `$chosen) {
 }
 [pscustomobject]@{
     PwshVersion              = `$PSVersionTable.PSVersion.ToString()
-    StartupErrorCount        = `$startupErrorIds.Count
-    StartupErrorIds          = `$startupErrorIds
+    StartupErrorCount        = `$startupErrorCategories.Count
+    StartupErrorCategories   = `$startupErrorCategories
     ModuleLoaded             = [bool]`$mod
     ModuleVersion            = if (`$mod) { `$mod.Version.ToString() } else { `$null }
     WinGetProviderRegistered = [bool]`$wg
@@ -617,7 +672,7 @@ if (`$wg -and `$chosen) {
         PwshVersion              = $obj.PwshVersion
         ExitCode                 = [int]$procResult.ExitCode
         StartupErrorCount        = [int]$obj.StartupErrorCount
-        StartupErrorIds          = @($obj.StartupErrorIds)
+        StartupErrorCategories   = @($obj.StartupErrorCategories)
         ModuleLoaded             = [bool]$obj.ModuleLoaded
         ModuleVersion            = $obj.ModuleVersion
         WinGetProviderRegistered = [bool]$obj.WinGetProviderRegistered
