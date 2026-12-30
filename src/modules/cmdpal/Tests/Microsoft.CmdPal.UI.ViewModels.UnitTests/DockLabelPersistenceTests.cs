@@ -24,6 +24,13 @@ public sealed partial class DockLabelPersistenceTests
     private const string ProviderId = "test";
     private const string MonitorId = "test-monitor";
 
+    public enum PinTiming
+    {
+        PinAndReplaceBeforeEdit,
+        PinBeforeEdit,
+        PinDuringEdit,
+    }
+
     private sealed class TestSettingsService(SettingsModel settings) : ISettingsService
     {
         public SettingsModel Settings { get; private set; } = settings;
@@ -64,7 +71,13 @@ public sealed partial class DockLabelPersistenceTests
 
     private sealed partial class TestListPage : ListPage
     {
-        public override IListItem[] GetItems() => [];
+        internal TaskCompletionSource Loaded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override IListItem[] GetItems()
+        {
+            Loaded.TrySetResult();
+            return [];
+        }
     }
 
     [TestMethod]
@@ -280,6 +293,175 @@ public sealed partial class DockLabelPersistenceTests
         finally
         {
             band.Cleanup();
+            GC.KeepAlive(context);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, PinTiming.PinAndReplaceBeforeEdit)]
+    [DataRow(false, PinTiming.PinAndReplaceBeforeEdit)]
+    [DataRow(true, PinTiming.PinBeforeEdit)]
+    [DataRow(false, PinTiming.PinBeforeEdit)]
+    [DataRow(true, PinTiming.PinDuringEdit)]
+    [DataRow(false, PinTiming.PinDuringEdit)]
+    public async Task ExternalPinSurvivesBandReplacementAndEditing(bool save, PinTiming timing)
+    {
+        var context = new TestPageContext();
+        var oldPage = new TestListPage { Id = CommandId, Name = "Old" };
+        var newPage = new TestListPage { Id = CommandId, Name = "New" };
+        var pinnedPage = new TestListPage { Id = "test.dock.pinned", Name = "Pinned" };
+        var service = new TestSettingsService(new SettingsModel { DockSettings = CreateDockSettings(true, [CreateBandSettings()]) });
+        using var services = CreateServiceProvider(service);
+        using var manager = new TopLevelCommandManager(services, []);
+        var ui = new TaskFactory(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+
+        TopLevelViewModel CreateBand(TestListPage page)
+        {
+            var item = new CommandItemViewModel(new(new CommandItem(page)), new(context), DefaultContextMenuFactory.Instance);
+            item.SlowInitializeProperties();
+            return new TopLevelViewModel(item, TopLevelType.DockBand, CommandPaletteHost.Instance, CommandProviderContext.Empty, new(), services, DefaultContextMenuFactory.Instance);
+        }
+
+        var oldBand = CreateBand(oldPage);
+        var newBand = CreateBand(newPage);
+        var pinnedBand = CreateBand(pinnedPage);
+        manager.DockBands.Add(oldBand);
+        using var dock = new DockViewModel(manager, DefaultContextMenuFactory.Instance, ui.Scheduler!, service);
+        try
+        {
+            dock.InitializeBands();
+            await oldPage.Loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var editing = await ui.StartNew(() =>
+            {
+                if (timing == PinTiming.PinDuringEdit)
+                {
+                    dock.SnapshotBandOrder();
+                }
+
+                // Pinning saves settings before the provider reloads its bands.
+                var pin = CreateBandSettings() with { CommandId = pinnedPage.Id };
+                service.UpdateSettings(
+                    s => s with
+                    {
+                        DockSettings = s.DockSettings with { StartBands = s.DockSettings.StartBands.Add(pin) },
+                    },
+                    hotReload: false);
+
+                if (timing == PinTiming.PinAndReplaceBeforeEdit)
+                {
+                    manager.DockBands.ReplaceWith([newBand, pinnedBand]);
+                }
+
+                if (timing != PinTiming.PinDuringEdit)
+                {
+                    dock.SnapshotBandOrder();
+                }
+
+                var current = dock.StartItems[0];
+                if (timing != PinTiming.PinAndReplaceBeforeEdit)
+                {
+                    manager.DockBands.ReplaceWith([newBand, pinnedBand]);
+                }
+
+                return current;
+            });
+
+            // Let the queued provider refresh run before completing the edit.
+            await ui.StartNew(() =>
+            {
+                Assert.AreSame(editing, dock.StartItems[0]);
+                Assert.IsEmpty(dock.GetAvailableBandsToAdd());
+                if (timing == PinTiming.PinAndReplaceBeforeEdit)
+                {
+                    Assert.AreEqual(pinnedPage.Id, dock.StartItems[1].Id);
+                }
+
+                if (save)
+                {
+                    dock.SaveBandOrder();
+                }
+                else
+                {
+                    dock.RestoreBandOrder();
+                }
+            });
+
+            await newPage.Loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await pinnedPage.Loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var saved = service.Settings.DockSettings.StartBands;
+            Assert.HasCount(2, saved);
+            Assert.AreEqual(newPage.Id, saved[0].CommandId);
+            Assert.AreEqual(pinnedPage.Id, saved[1].CommandId);
+            Assert.HasCount(2, dock.StartItems);
+            Assert.AreEqual(newPage.Id, dock.StartItems[0].Id);
+            Assert.AreEqual(pinnedPage.Id, dock.StartItems[1].Id);
+        }
+        finally
+        {
+            dock.Dispose();
+            oldBand.Cleanup();
+            newBand.Cleanup();
+            pinnedBand.Cleanup();
+            GC.KeepAlive(context);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public void SaveBandOrderMergesExternalPinAndUnpinWithLocalMove(bool customized, bool forkDuringEdit)
+    {
+        var moved = CreateBandSettings();
+        var removed = moved with { CommandId = "test.removed" };
+        var added = moved with { CommandId = "test.added", ShowTitles = false };
+        var original = ImmutableList.Create(moved, removed);
+        var layout = customized
+            ? CreateDockSettings(true, [], CreateMonitorConfig(original))
+            : CreateDockSettings(true, original, new DockMonitorConfig { MonitorDeviceId = MonitorId });
+        var service = new TestSettingsService(new SettingsModel { DockSettings = layout });
+        using var services = CreateServiceProvider(service);
+        using var manager = new TopLevelCommandManager(services, []);
+        using var dock = new DockViewModel(manager, DefaultContextMenuFactory.Instance, TaskScheduler.Default, service, MonitorId);
+        var (band, root, context) = CreateBandViewModel(moved, service);
+        try
+        {
+            dock.StartItems.Add(band);
+            dock.SnapshotBandOrder();
+            dock.MoveBandWithoutSaving(band, DockPinSide.End, 0);
+
+            var updated = moved with { ShowSubtitles = true };
+            var current = customized
+                ? layout with { MonitorConfigs = [CreateMonitorConfig([updated]) with { CenterBands = [added] }] }
+                : layout with { StartBands = [updated], CenterBands = [added] };
+            service.Reset(new SettingsModel { DockSettings = current });
+            if (forkDuringEdit)
+            {
+                Assert.IsTrue(dock.EnsureMonitorForked());
+                var forked = service.Settings.DockSettings.MonitorConfigs.Single();
+                Assert.AreEqual(updated, forked.StartBands!.Single());
+                Assert.IsEmpty(forked.EndBands!);
+            }
+
+            dock.SaveBandOrder();
+
+            var saved = service.Settings.DockSettings;
+            var monitor = saved.MonitorConfigs.Single();
+            Assert.AreEqual(customized || forkDuringEdit, monitor.IsCustomized);
+            Assert.IsEmpty(monitor.ResolveStartBands(saved.StartBands));
+            Assert.AreEqual(added, monitor.ResolveCenterBands(saved.CenterBands).Single());
+            Assert.AreEqual(updated, monitor.ResolveEndBands(saved.EndBands).Single());
+            if (monitor.IsCustomized)
+            {
+                CollectionAssert.AreEqual(current.StartBands.ToArray(), saved.StartBands.ToArray());
+                CollectionAssert.AreEqual(current.CenterBands.ToArray(), saved.CenterBands.ToArray());
+                Assert.IsEmpty(saved.EndBands);
+            }
+        }
+        finally
+        {
+            band.SafeCleanup();
+            root.SafeCleanup();
             GC.KeepAlive(context);
         }
     }
