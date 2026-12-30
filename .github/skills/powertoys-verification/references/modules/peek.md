@@ -194,9 +194,9 @@ replaced the failed renderer or rendered metadata.
 
 The tables keep the live troubleshooting route even where a lower layer proves part of the
 claim. Test names are in `Peek.UI.UnitTests` unless qualified otherwise. No desktop witness is
-replaced by routing alone. The routine manual checklist contains **1 scenario / 1 assertion**;
-**17 assertions are assigned to the automated layers below**, not repeated manually. The original
-18 IDs remain the coverage denominator. Only shortcut rebinding remains a routine gap. Actual
+replaced by routing alone. The routine manual checklist contains **2 scenarios / 2 assertions**:
+shortcut rebinding and Enter from normal preview focus. The other **16 assertions use automated
+evidence**. The original 18 IDs remain the coverage denominator. Actual
 unsupported metadata/concurrent CLI ownership are desktop probes. Document preparation is a
 lower-layer contract; a matching live pass of each PDF/HTML phase is required to replace its
 manual rendering observation.
@@ -224,8 +224,8 @@ per assertion before omitting duplicate manual execution:
    pure view-model tests, direct CLI or Named Events cannot replace them. Pin tooltip/locale,
    OS association and display preconditions must match the test. Do not change settings or
    interrupt a borrowed session to manufacture evidence.
-4. Account for **all 18 stable assertion IDs**: one routine observation from the checklist,
-   and seventeen automated assertions below. The shared parser imports only the routine **1/1**,
+4. Account for **all 18 stable assertion IDs**: two routine observations from the checklist,
+   and sixteen automated assertions below. The shared parser imports only the routine **2/2**,
    so its green report alone is **not complete Peek coverage**; link the per-ID automated
    evidence ledger. Missing, skipped, wrong-platform/revision or non-observing evidence means
    **not verified**. Obtain matching evidence or report the gap open; do not convert covered
@@ -251,7 +251,6 @@ test evidence is missing. Do not equate an implemented test with an observed pas
 | `PEEK-UNPIN-SWITCH` → `PEEK-UNPIN-SWITCH.behavior` | Resident `TestPinWindowAndSwitchImages` phase: actual Unpin tooltip, physical arrows between differently-sized PNG/JPEG, same HWND/PID, size changes and current-center/work-area clamping checks; plus `PreviewPlacementStateTests.UnpinnedFirstPreviewCentersAndSwitchesKeepCenter`, `UnpinSwitchKeepsCenterButUnpinReopenCentersAgain`, `PlacementTests.NavigationKeepsPeekCenterWithinWorkArea`, `NavigationClampsToWorkArea` (both rows). Cold-process size-change results alone do not qualify. | From pinned, unpin and switch to a different-sized image in the same resident window. Record before/after native bounds, foreground HWND and work area: it resizes rather than retaining pinned dimensions; with Peek foreground its center is retained where possible and clamped inside the work area, not unconditionally recentered. Original clarity: `REWRITTEN`. |
 | `PEEK-UNPIN-REOPEN` → `PEEK-UNPIN-REOPEN.behavior` | Resident pin method's off-center Unpin/Escape/reopen phase: original HWND/PID survives, unpinned tooltip, default center and source-preview size restored; plus `PreviewPlacementStateTests.UnpinSwitchKeepsCenterButUnpinReopenCentersAgain`, `PlacementTests.FirstPlacementCentersOnForegroundMonitorAndScalesOnce` (both DPI rows), `ReopenOrOtherForegroundDoesNotReusePreviousPeekCenter`. `TestUnpinWindowAndReopenThenSwitchFiles` additionally retains both genuinely cold-generation resets; it is not a replacement for the resident Escape phase. | With Peek unpinned, move it deliberately away from the default center, Escape and reopen normally. Confirm default position/size, not formerly pinned coordinates; record native bounds and actual unpinned state. |
 | `PEEK-OPEN-CLICK` → `PEEK-OPEN-CLICK.behavior` | `TestOpenWithDefaultProgramByButtonAndEnter` → button phase: real `LaunchAppButton.Invoke`, distinct owned ZIP, destination title **and exact Shell archive path**, four stable HWND/PID samples, archive not already open. Calling the launch command below the control does not qualify. | With an owned file previewed, activate its `Open with <default app>` button. Observe that exact document in its associated app (file-matched window/title); an unrelated app PID/window is insufficient. Preserve shared app windows. |
-| `PEEK-OPEN-ENTER` → `PEEK-OPEN-ENTER.behavior` | Same method → independent physical Enter phase: fresh Peek generation, second distinct byte-identical ZIP not already open, actual Peek foreground/button Focus/Enter, exact second destination title/Shell path and four stable samples. The button result cannot satisfy Enter. | With Peek focused, press Enter and independently observe that file in its associated app. Use a distinct owned marker file or safely close only the first owned document so the earlier button destination cannot produce a false pass. |
 | `PEEK-FOLDER-NAVIGATION` → `PEEK-FOLDER-NAVIGATION.behavior` | `TestSwitchFilesWithArrowKeys`: real single-selection Explorer activation, all eight folder files forward in Shell order, first physical Left, exact native continuity and PNG caption/four-sample focus recovery without selection repair; **plus** `SessionTests.FolderCyclePreservesOrderAndDeferredSelectionInBothDirections` (1/2/6-item rows, two cycles each direction including both wraps) and `SingleSelectionUsesFolderOrderAndSynchronizesSelectionAfterPreview`. Lower wrap permutations compose with real Shell/key delivery; no claim that the desktop method physically wraps at both ends. | Select one file in a known ordered folder, activate through the physical shortcut, use Right/Left to visit **every** file in order and wrap at both ends. Observe selected/focused Shell paths. Preserve the real caption-click/four-stable-sample Explorer focus-recovery check with the original Peek still open when replacing the whole automated journey. |
 | `PEEK-SELECTION-NAVIGATION` → `PEEK-SELECTION-NAVIGATION.behavior` | Same desktop method's **distinct** three-file 2/4/5 subset activation: physical hotkey/Left visits all selected files and no others, unchanged exact Shell subset/focused path and same original Explorer/resident HWND/PID; plus `SessionTests.MultipleSelectionKeepsShellOrderWrapsBothWaysAndNeverWritesSelection` for supplied order, both wraps and no selection writes. Single-selection folder proof alone does not qualify. | Select a proper multi-file subset in a larger folder, activate Peek, use both Right/Left to cycle only through the selected files (including wraps); never escape to unselected files. Observe exact Shell subset/focus, not just titles. |
 | `PEEK-UNSUPPORTED` → `PEEK-UNSUPPORTED.behavior` | `PeekFolderFilePreview` → `RunCliSessionWitnessAsync`/`AssertUnsupportedCliContent`: actual unsupported view for the deterministic owned 4,097-byte file, exact title/metadata name, OS DisplayType, byte count and modified time, visible nonblank `FileIcon` pixels; normal exit and no new fatal/unhandled log entry. `PeekCliIconCueContractTests` rejects blank/low-contrast/invalid captures. The original folder-type assertion remains but is not used as unsupported-file proof. | Open an owned unsupported file with known type/bytes/time; inspect actual File Type/Size/Date Modified and visible icon. A folder, title or empty Image peer alone is insufficient. |
@@ -419,9 +418,10 @@ four in the resident journey plus three in the two cold phases, rather than four
 two-activation methods. This is a genuine launch reduction, not a measured wall-clock speedup;
 the stronger native/tooltip observations can take longer. Image/code content, archive entries,
 Explorer focus recovery, selection/subset navigation, default-app button/Enter, and concurrent CLI
-launches remain in the desktop suite. Shortcut rebinding is the only routine manual witness. The
+launches remain in the desktop suite. Its Enter phase focuses Open With first; the routine manual
+check presses Enter from normal preview focus. Shortcut rebinding also remains manual. The
 two-size resident witness plus placement-policy tests cover pinned switching; a third image is
-optional diagnosis. The 17 automated assertions use the evidence mapping above rather than
+optional diagnosis. The 16 automated assertions use the evidence mapping above rather than
 repeated manual execution.
 
 `TestOpenWithDefaultProgramByButtonAndEnter`, in `Peek.UITests/PeekOpenWithWitness.cs`, reuses

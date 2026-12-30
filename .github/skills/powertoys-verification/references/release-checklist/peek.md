@@ -10,21 +10,21 @@
 
 - **Opening Peek**: select a file in Explorer and press **Ctrl+Space** (default); Peek opens a window
   titled **`<file> - Peek`**.
-- **Routine fixture**: one owned previewable file for shortcut testing. Automated content,
+- **Routine fixture**: one owned previewable file with a known default app. Automated content,
   unsupported metadata and concurrent CLI fixtures are maintained with their tests/profile.
 - Preserve module settings, shortcut, pin/placement state and original windows. Track owned Peek,
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
 - See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
-- **Routine manual work: 1 scenario / 1 assertion** for shortcut rebinding.
-  The original **18 assertion IDs remain accounted for**: seventeen use the profile's
-  [automated evidence mapping](../modules/peek.md#manual-work-substitution-gate), one is below.
-  Covered behavior is not repeated manually. Missing, skipped, failed or mismatched automated
+- **Routine manual work: 2 scenarios / 2 assertions** for shortcut rebinding and Enter from
+  normal preview focus. The original **18 assertion IDs remain accounted for**: sixteen use the
+  profile's [automated evidence mapping](../modules/peek.md#manual-work-substitution-gate), two
+  are below. Missing, skipped, failed or mismatched automated
   evidence is **not verified**; obtain appropriate evidence or report it open/failed, rather
   than silently treating a test's existence as a pass. It does not create mandatory manual work.
 - The profile retains the original scenario IDs, actions and UIA recipes as **optional
   diagnostics**, not release checkboxes or required fallbacks. Use assertion-bearing lower
   tests and relevant desktop observations from matching bits/platform; a suite name or
-  historical pass alone is not evidence. A report containing only this one parsed assertion
+  historical pass alone is not evidence. A report containing only the two parsed assertions
   is not complete Peek coverage.
 - Run the relevant `Peek.Common.UnitTests`, `Peek.UI.UnitTests`, `Peek.FilePreviewer.UnitTests`
   and `UITestAutomation.UnitTests` plus the five desktop cases as described in the profile.
@@ -40,12 +40,18 @@
   Pending a matching live pass, report those assertions open or perform the profile's live checks.
   The folder test's three real direct CLI processes cover concurrent document ownership and exact
   unsupported metadata/visible icon, with normal exit and appended-log checks. The original
-  folder-type assertion alone does not prove unsupported metadata. Only shortcut rebinding remains
-  below; a passing model, default hotkey or test name alone cannot replace its actual observations.
+  folder-type assertion alone does not prove unsupported metadata.
 
-## Peek (1 item)
+## Peek (2 items)
 
 ### Activation
 
 - [ ] **Change the activation shortcut** [ID: PEEK-REBIND] [ADMIN: NO]
   **Change the activation shortcut** — In Settings → Peek, change the activation shortcut (e.g. `Ctrl+Space` → `Ctrl+Shift+Space`). After the change takes effect (the runner re-registers the hook — it is **not** hot-reloaded), confirm the **new** chord opens Peek and the **old** chord no longer does. Restore the original shortcut afterward.
+
+### Open with
+
+- [ ] **Open the previewed file with Enter** [ID: PEEK-OPEN-ENTER] [ADMIN: NO]
+  Open the owned file in Peek and keep its normal preview focus; do not click or focus the Open With
+  button first. Press **Enter** and verify that the associated app opens the exact file, not just
+  that an app window appears.
