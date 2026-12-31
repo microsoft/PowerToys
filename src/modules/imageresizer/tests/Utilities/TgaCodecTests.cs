@@ -386,7 +386,7 @@ namespace ImageResizer.Utilities
 
             using (var fs = File.Create(inputPath))
             {
-                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+                fs.Write(BuildUncompressedTga(width: 4, height: 4, bitsPerPixel: 32, topOrigin: true, pixels: pixels));
                 fs.Write(footer);
             }
 
@@ -422,7 +422,7 @@ namespace ImageResizer.Utilities
 
             using (var fs = File.Create(inputPath))
             {
-                TgaCodec.Encode(fs, 4, 4, pixels, includeAlpha: true);
+                fs.Write(BuildUncompressedTga(width: 4, height: 4, bitsPerPixel: 32, topOrigin: true, pixels: pixels));
                 fs.Write(extensionArea);
                 fs.Write(footer);
             }
@@ -497,8 +497,9 @@ namespace ImageResizer.Utilities
         [TestMethod]
         public void DecodeRleWithShortRasterAndFooterThrowsInsteadOfReadingFooterAsPixels()
         {
-            // 130x1 32-bit RLE: first packet encodes 128 pixels (5 bytes), second packet is truncated,
-            // followed immediately by a 26-byte TGA 2.0 footer so raw bytes >= minRleBytes (10).
+            // 130x1 32-bit RLE requires at least 2 packets * 5 = 10 bytes (minRleBytes).
+            // Provide 13 raster bytes (>= 10, so the precheck passes) ending with a truncated 3-byte packet,
+            // followed immediately by a 26-byte TGA 2.0 footer.
             byte[] footer = new byte[26];
             System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
 
@@ -511,7 +512,8 @@ namespace ImageResizer.Utilities
 
             byte[] rleData =
             [
-                0xFF, 10, 20, 30, 255, // run of 128 pixels (5 bytes)
+                0x80, 10, 20, 30, 255, // run of 1 pixel (5 bytes)
+                0x80, 11, 21, 31, 255, // run of 1 pixel (5 bytes)
                 0x80, 40, 50, // run of 1 pixel, truncated payload (3 bytes instead of 5)
             ];
 
@@ -523,6 +525,58 @@ namespace ImageResizer.Utilities
 
             var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
             Assert.AreEqual(Resources.Error_TgaUnexpectedEndOfRleStream, ex.Message);
+        }
+
+        [TestMethod]
+        public void DecodeWithTruncatedImageIdAndFooterThrowsInsteadOfReadingFooterAsPixels()
+        {
+            // 1x1 32-bit TGA claiming a 20-byte Image ID, but only 4 bytes exist before the 26-byte footer.
+            // Total bytes after header (30) >= 20 + 4, so an unbounded Image ID read would consume footer bytes.
+            byte[] footer = new byte[26];
+            System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0").CopyTo(footer, 8);
+
+            var header = new byte[18];
+            header[0] = 20; // Image ID length
+            header[2] = 2; // uncompressed true-color
+            header[12] = 1; // width = 1
+            header[14] = 1; // height = 1
+            header[16] = 32;
+            header[17] = 0x28;
+
+            using var stream = new MemoryStream();
+            stream.Write(header);
+            stream.Write(new byte[] { 1, 2, 3, 4 });
+            stream.Write(footer);
+            stream.Position = 0;
+
+            var ex = Assert.ThrowsExactly<InvalidDataException>(() => TgaCodec.Decode(stream));
+            Assert.AreEqual(Resources.Error_TgaUnexpectedEndOfStream, ex.Message);
+        }
+
+        [TestMethod]
+        public void EncodeAndDecodeRoundTripWithFooterSignatureInPixels()
+        {
+            // 8x1 32-bit image (32 pixel bytes) whose last 18 pixel bytes match the TGA 2.0 footer signature.
+            // Because Encode appends an empty standard TGA 2.0 footer, Decode must reopen its own output cleanly.
+            var bgra = new byte[8 * 1 * 4];
+            for (int i = 0; i < bgra.Length; i++)
+            {
+                bgra[i] = (byte)(i + 1);
+            }
+
+            byte[] signature = System.Text.Encoding.ASCII.GetBytes("TRUEVISION-XFILE.\0");
+            signature.CopyTo(bgra, bgra.Length - signature.Length);
+
+            using var stream = new MemoryStream();
+            TgaCodec.Encode(stream, width: 8, height: 1, bgra, includeAlpha: true);
+            stream.Position = 0;
+
+            TgaImage decoded = TgaCodec.Decode(stream);
+            Assert.AreEqual(8, decoded.Width);
+            Assert.AreEqual(1, decoded.Height);
+            Assert.IsTrue(decoded.HasAlpha);
+            Assert.IsFalse(decoded.HasTrailingMetadata);
+            CollectionAssert.AreEqual(bgra, decoded.BgraPixels);
         }
 
         private static byte[] BuildUncompressedTga(int width, int height, byte bitsPerPixel, bool topOrigin, byte[] pixels)

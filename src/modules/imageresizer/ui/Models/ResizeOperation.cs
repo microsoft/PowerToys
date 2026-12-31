@@ -62,6 +62,8 @@ namespace ImageResizer.Models
 
         public async Task ExecuteAsync()
         {
+            bool replace = _settings.Replace;
+            bool removeMetadata = _settings.RemoveMetadata;
             var originalLastWriteTimeUtc = _settings.KeepDateModified
                 ? _fileSystem.File.GetLastWriteTimeUtc(_file)
                 : (DateTime?)null;
@@ -116,7 +118,7 @@ namespace ImageResizer.Models
 
                     if (isTga)
                     {
-                        if (!_settings.RemoveMetadata && _settings.Replace && tgaImage.HasTrailingMetadata)
+                        if (!removeMetadata && replace && tgaImage.HasTrailingMetadata)
                         {
                             throw new NotSupportedException(Resources.Error_TgaTrailingMetadataReplaceNotSupported);
                         }
@@ -156,7 +158,7 @@ namespace ImageResizer.Models
                                 outputHeight,
                                 pixelData.DetachPixelData(),
                                 tgaImage.HasAlpha,
-                                _settings.RemoveMetadata ? null : tgaImage.ImageId);
+                                removeMetadata ? null : tgaImage.ImageId);
                         }
                         else
                         {
@@ -210,7 +212,7 @@ namespace ImageResizer.Models
             }
 
             string backup = null;
-            if (_settings.Replace)
+            if (replace)
             {
                 backup = GetBackupPath();
                 _fileSystem.File.Replace(path, _file, backup, ignoreMetadataErrors: true);

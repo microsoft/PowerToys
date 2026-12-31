@@ -71,20 +71,6 @@ namespace ImageResizer.Utilities
                 throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, Resources.Error_TgaUnsupportedTrueColorBitDepth, bitsPerPixel));
             }
 
-            byte[] imageId = null;
-            if (idLength > 0)
-            {
-                imageId = new byte[idLength];
-                ReadExactlyOrThrow(stream, imageId, 0, idLength);
-            }
-
-            int bytesPerPixel = bitsPerPixel / 8;
-            long pixelCountLong = (long)width * height;
-            if (pixelCountLong > MaxDecodedBytes / 4)
-            {
-                throw new InvalidDataException(Resources.Error_TgaDimensionsExceedMaxSize);
-            }
-
             long rasterEndOffset = stream.CanSeek ? stream.Length : long.MaxValue;
             bool hasFooter = false;
             bool footerHasMetadata = false;
@@ -114,6 +100,25 @@ namespace ImageResizer.Utilities
                         rasterEndOffset = developerOffset;
                     }
                 }
+            }
+
+            byte[] imageId = null;
+            if (idLength > 0)
+            {
+                if (stream.CanSeek && rasterEndOffset - stream.Position < idLength)
+                {
+                    throw new InvalidDataException(Resources.Error_TgaUnexpectedEndOfStream);
+                }
+
+                imageId = new byte[idLength];
+                ReadExactlyOrThrow(stream, imageId, 0, idLength);
+            }
+
+            int bytesPerPixel = bitsPerPixel / 8;
+            long pixelCountLong = (long)width * height;
+            if (pixelCountLong > MaxDecodedBytes / 4)
+            {
+                throw new InvalidDataException(Resources.Error_TgaDimensionsExceedMaxSize);
             }
 
             int pixelCount = (int)pixelCountLong;
@@ -235,6 +240,10 @@ namespace ImageResizer.Utilities
                     stream.Write(rowBuffer, 0, rowBuffer.Length);
                 }
             }
+
+            var footer = new byte[FooterSize];
+            FooterSignature.CopyTo(footer, 8);
+            stream.Write(footer, 0, FooterSize);
         }
 
         public static async Task EncodeAsPngStreamAsync(TgaImage image, IRandomAccessStream destination)
