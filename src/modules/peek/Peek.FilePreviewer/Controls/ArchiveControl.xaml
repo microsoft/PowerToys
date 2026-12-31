@@ -46,19 +46,24 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="auto" />
         </Grid.RowDefinitions>
-        <!--  Let the TreeView scroll vertically so it can virtualize rows.  -->
-        <ScrollViewer
+        <!--  Use one viewport for both axes so long names cannot push the vertical scrollbar off-screen.  -->
+        <TreeView
+            x:Name="ArchivePreview"
             Grid.Row="0"
-            HorizontalScrollBarVisibility="Auto"
-            VerticalScrollBarVisibility="Disabled">
-            <TreeView
-                x:Name="ArchivePreview"
-                CanDragItems="False"
-                CanReorderItems="False"
-                ItemTemplate="{StaticResource ArchiveItemTemplate}"
-                ItemsSource="{x:Bind Source, Mode=OneWay}"
-                SelectionMode="None" />
-        </ScrollViewer>
+            CanDragItems="False"
+            CanReorderItems="False"
+            ItemTemplate="{StaticResource ArchiveItemTemplate}"
+            ItemsSource="{x:Bind Source, Mode=OneWay}"
+            SelectionMode="None">
+            <TreeView.Resources>
+                <Style TargetType="TreeViewList">
+                    <!--  Keep the end of a long row clear of the vertical scrollbar.  -->
+                    <Setter Property="Padding" Value="0,0,12,0" />
+                    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+                    <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Enabled" />
+                </Style>
+            </TreeView.Resources>
+        </TreeView>
         <Border
             Grid.Row="1"
             Margin="16"

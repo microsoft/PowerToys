@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.PowerToys.UITest;
@@ -189,6 +190,35 @@ public class PeekFilePreviewTests : UITestBase
     public void PeekZIPArchivePreview()
     {
         TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\7.zip"), "7");
+    }
+
+    [TestMethod(DisplayName = "Peek.FilePreview.WideZIPArchive")]
+    [TestCategory("Preview files")]
+    public void WideArchiveScrollsOnBothAxesInTheSameViewport()
+    {
+        var zipPath = CreateSingleFilePreviewPath("wide.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var longName = new string('W', 180);
+            for (int i = 0; i < 100; i++)
+            {
+                archive.CreateEntry($"{i:D3}-{longName}.txt");
+            }
+        }
+
+        var peekWindow = OpenPeekWindow(zipPath);
+        WindowHelper.SetWindowSize(new IntPtr(peekWindow.WindowHandle), WindowSize.Medium);
+
+        // An outer horizontal scroller pushes the tree's vertical scrollbar off-screen.
+        // UI Automation reports -1 for an axis that the tree itself cannot scroll.
+        var tree = peekWindow.Find(By.AccessibilityId("ListControl"));
+        Assert.IsTrue(tree.WaitForProperty("ScrollHorizontalPercent", "0"), "The archive tree should scroll horizontally from the left edge.");
+        tree.Scroll(ScrollDirection.Right);
+        tree.ScrollToEdge(toBottom: true);
+        Assert.IsTrue(tree.WaitForProperty("ScrollVerticalPercent", "100"), "The archive tree should scroll to the last file.");
+        Assert.IsTrue(
+            double.TryParse(tree.GetProperty("ScrollHorizontalPercent"), CultureInfo.InvariantCulture, out var offset) && offset > 0,
+            "The archive tree should retain its horizontal offset at the bottom.");
     }
 
     [TestMethod(DisplayName = "Peek.FilePreview.PNGImage")]
@@ -931,12 +961,17 @@ public class PeekFilePreviewTests : UITestBase
         return false;
     }
 
-    private void TestSingleFilePreview(string filePath, string expectedFileName)
+    private string CreateSingleFilePreviewPath(string fileName)
     {
         // A single Explorer selection can still include neighboring files in Peek's title counter.
         singleFilePreviewDirectory = Path.Combine(Path.GetTempPath(), "PowerToys.Peek.UITests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(singleFilePreviewDirectory);
-        var isolatedFilePath = Path.Combine(singleFilePreviewDirectory, Path.GetFileName(filePath));
+        return Path.Combine(singleFilePreviewDirectory, fileName);
+    }
+
+    private void TestSingleFilePreview(string filePath, string expectedFileName)
+    {
+        var isolatedFilePath = CreateSingleFilePreviewPath(Path.GetFileName(filePath));
         File.Copy(filePath, isolatedFilePath);
 
         var previewWindow = OpenPeekWindow(isolatedFilePath);
