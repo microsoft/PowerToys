@@ -104,36 +104,40 @@ function Wait-PtPowerToysRunReady {
         Resolve-PtPowerToysRunRuntimeDataDir
     }
     $logsRoot = Join-Path $resolvedRuntimeDir 'Logs'
-    $completionPattern = 'Registered global hotkey|Using the Centralized Keyboard Hook for the HotKey\.|Will use low-level keyboard hook instead\.'
+    $directPattern = 'Registered global hotkey|Using the Centralized Keyboard Hook for the HotKey\.'
+    $fallbackPattern = 'Will use low-level keyboard hook instead\.'
 
     return Wait-PtCondition -Description 'PowerToys Run WPF window and hotkey registration ready' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds $PollMilliseconds -Probe {
         $w = Get-PtPowerToysRunWindow
         if (-not $w -or $w.Hwnd -le 0) { return $null }
+        if (-not (Test-Path -LiteralPath $logsRoot -PathType Container)) { return $null }
 
-        $logReady = $false
-        if (Test-Path -LiteralPath $logsRoot -PathType Container) {
-            # Read up to the 2 newest daily log files in chronological order so startup spanning midnight is found.
-            $recentLogs = @(Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
-                Sort-Object LastWriteTime -Descending | Select-Object -First 2 | Sort-Object LastWriteTime)
-            if ($recentLogs.Count -gt 0) {
-                try {
-                    $combined = ($recentLogs | ForEach-Object { Read-PtSharedFileText -Path $_.FullName }) -join "`n"
-                    $marker = "Starting PowerToys Run with PID=$($w.ProcessId)"
-                    $idx = $combined.LastIndexOf($marker, [StringComparison]::Ordinal)
-                    if ($idx -ge 0) {
-                        $tail = $combined.Substring($idx)
-                        if ($tail -match $completionPattern) {
-                            $logReady = $true
-                        }
-                    }
-                } catch {}
+        # Read up to the 2 newest daily log files in chronological order so startup spanning midnight is found.
+        $recentLogs = @(Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 2 | Sort-Object LastWriteTime)
+        if ($recentLogs.Count -eq 0) { return $null }
+
+        try {
+            $combined = ($recentLogs | ForEach-Object { Read-PtSharedFileText -Path $_.FullName }) -join "`n"
+            $marker = "Starting PowerToys Run with PID=$($w.ProcessId)"
+            $idx = $combined.LastIndexOf($marker, [StringComparison]::Ordinal)
+            if ($idx -lt 0) { return $null }
+            $tail = $combined.Substring($idx)
+            if ($tail -match $directPattern) {
+                return $w
             }
-        } else {
-            # Logging directory absent: fall back to verifying the named invoke event exists alongside the WPF HWND.
-            $logReady = [bool](Test-PtSharedEvent -Name 'PowerLauncher.Invoke')
+            if ($tail -match $fallbackPattern) {
+                # Fallback warning precedes HotkeyManager.RegisterHotkey; reject if a registration-error dialog (#32770) popped.
+                Start-Sleep -Milliseconds 300
+                $errDlg = @(Get-PtNativeWindow -ProcessId $w.ProcessId -ClassName '#32770' -Visible)
+                if ($errDlg.Count -gt 0) {
+                    throw "PowerToys Run fallback hotkey registration failed (error dialog HWND=$($errDlg[0].Hwnd))."
+                }
+                return $w
+            }
+        } catch {
+            if ($_.Exception.Message -like 'PowerToys Run fallback hotkey registration failed*') { throw }
         }
-
-        if ($logReady) { return $w }
         return $null
     }
 }
@@ -210,7 +214,9 @@ function Get-PtPowerToysRunResults {
             $withoutSuffix = $Matches[1]
         }
         $raw = $rawOriginal.Trim()
-        $parts = $withoutSuffix.Trim() -split ' : ', 2
+        # Split before trimming so empty subtitles ("Title : ") retain their separator space.
+        $hasMultipleDelimiters = ([regex]::Matches($withoutSuffix, ' : ').Count -gt 1)
+        $parts = $withoutSuffix -split ' : ', 2
         $title = $parts[0].Trim()
         $sub = if ($parts.Count -gt 1) { $parts[1].Trim() } else { '' }
 
@@ -230,11 +236,13 @@ function Get-PtPowerToysRunResults {
             }
         }
         $items += [pscustomobject]@{
-            Selector = $li.selector
-            Name     = $raw
-            Title    = $title
-            SubTitle = $sub
-            Buttons  = $btns
+            Selector              = $li.selector
+            Name                  = $raw
+            RawText               = $withoutSuffix
+            Title                 = $title
+            SubTitle              = $sub
+            HasMultipleDelimiters = $hasMultipleDelimiters
+            Buttons               = $btns
         }
     }
     return $items
@@ -364,22 +372,29 @@ function Find-PtPowerToysRunPluginCard {
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $PluginName)
     )
     $matches = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $textCond)
-    $exp = $null
-    $card = $null
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    $seenRuntimeIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($m in $matches) {
         $cur = $m
         for ($i = 0; $i -lt 6 -and $cur; $i++) {
             $pats = @($cur.GetSupportedPatterns() | ForEach-Object { $_.Id })
             if ($pats -contains [Windows.Automation.ExpandCollapsePattern]::Pattern.Id -and
                 $cur.Current.ClassName -eq 'Microsoft.UI.Xaml.Controls.Expander') {
-                $exp = $cur
-                $card = $walker.GetParent($cur)
+                $rid = ($cur.GetRuntimeId() -join ',')
+                if ($seenRuntimeIds.Add($rid)) {
+                    $candidates.Add([pscustomobject]@{ Expander = $cur; Card = $walker.GetParent($cur) })
+                }
                 break
             }
             $cur = $walker.GetParent($cur)
         }
-        if ($exp) { break }
     }
+    if ($candidates.Count -eq 0) { return $null }
+    if ($candidates.Count -gt 1) {
+        throw "Ambiguous plugin card match for '$PluginName': found $($candidates.Count) distinct SettingsExpander controls."
+    }
+    $exp = $candidates[0].Expander
+    $card = $candidates[0].Card
     if (-not $exp -or -not $card) { return $null }
 
     $ec = $exp.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
@@ -504,6 +519,7 @@ function Get-PtPowerToysRunFileSnapshots {
         [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
         [string]$RuntimeDataDir,
         [string]$RunnerPath,
+        $RootSnapshot,
         [long]$MaxBytes = 4MB,
         [int]$MaxFiles = 256,
         [int]$MaxDirectories = 128
@@ -516,12 +532,16 @@ function Get-PtPowerToysRunFileSnapshots {
     }
     $settingsSubDir = Join-Path $resolvedRuntimeDir 'Settings'
 
-    $rootExists = Test-Path -LiteralPath $RunDataDir -PathType Container
-    $rootGroup = [pscustomobject]@{
-        Path             = $RunDataDir
-        FileNames        = @('settings.json')
-        DirectoryExisted = $rootExists
-        Snapshot         = if ($rootExists) { Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes } else { $null }
+    $rootGroup = if ($RootSnapshot) {
+        if ($RootSnapshot.PSObject.Properties['Root'] -and $RootSnapshot.Root) { $RootSnapshot.Root } else { $RootSnapshot }
+    } else {
+        $rootExists = Test-Path -LiteralPath $RunDataDir -PathType Container
+        [pscustomobject]@{
+            Path             = $RunDataDir
+            FileNames        = @('settings.json')
+            DirectoryExisted = $rootExists
+            Snapshot         = if ($rootExists) { Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes } else { $null }
+        }
     }
 
     $runtimeDirExists = Test-Path -LiteralPath $resolvedRuntimeDir -PathType Container
@@ -536,7 +556,7 @@ function Get-PtPowerToysRunFileSnapshots {
     }
 
     return [pscustomobject]@{
-        RunDataDir      = $RunDataDir
+        RunDataDir      = $rootGroup.Path
         RuntimeDataDir  = $resolvedRuntimeDir
         SettingsSubDir  = $settingsSubDir
         MaxBytes        = $MaxBytes
@@ -643,8 +663,15 @@ function Restore-PtPowerToysRunFileSnapshots {
         } elseif (-not (Test-Path -LiteralPath $dir -PathType Container)) {
             $receipts.Root = [pscustomobject]@{ Path = $dir; Action = 'AlreadyAbsent'; RemovedFiles = @() }
         } else {
-            # Pre-validate every file in the originally absent group before deleting anything.
-            $expMap = if ($expRoot -and $expRoot.Snapshot) { ConvertTo-PtFileSetSnapshotMap -Snapshot $expRoot.Snapshot -MaxBytes $maxBytes } else { @{} }
+            # Validate retained post-test Root snapshot matches this exact root and file selection before deleting anything.
+            if (-not $expRoot -or ($expRoot.Path -ine $dir) -or
+                ((@($expRoot.FileNames) -join ',') -ine ($names -join ','))) {
+                throw "Retained post-test Root snapshot is missing or targets a different root/file selection than '$dir'."
+            }
+            if (-not $expRoot.DirectoryExisted -or -not $expRoot.Snapshot) {
+                throw "Directory '$dir' did not exist in retained post-test snapshot; refusing to delete unexpected post-capture directory."
+            }
+            $expMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $expRoot.Snapshot -MaxBytes $maxBytes
             $curSnap = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
             $curMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $curSnap -MaxBytes $maxBytes
             $planned = [System.Collections.Generic.List[object]]::new()

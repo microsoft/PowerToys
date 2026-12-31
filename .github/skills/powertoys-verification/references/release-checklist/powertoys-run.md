@@ -3,7 +3,7 @@
 ## Legend
 
 - `[ADMIN: NO]` - standard-user coverage, subject to the stated fixtures.
-- `[ADMIN: YES]` - requires authorized elevation; record as `SKIPPED` (`SKIP-ADMIN`) in a non-elevated session.
+- `[ADMIN: YES]` - requires authorized elevation.
 - `[ID: ...]` - stable case identifier used by the report.
 
 ## Fixtures & conventions
