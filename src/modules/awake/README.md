@@ -27,7 +27,7 @@ The module holds a Windows [power request](https://learn.microsoft.com/windows/w
 - `PowerRequestSystemRequired` - Prevents system sleep
 - `PowerRequestDisplayRequired` - Prevents display sleep
 
-The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request. Awake renews the request when the computer resumes from sleep or its power source changes.
+The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request. While the screen stays on, the badge of the tray icon is gold. Awake renews the request when the computer resumes from sleep or its power source changes.
 
 A request does not keep a laptop awake when somebody closes its lid, because the power plan says what happens then. With "Keep awake when the lid is closed", Awake changes that to "Do nothing" while it is on. It keeps the original actions in the registry value `AwakeLidActions` below `HKCU\Software\Microsoft\PowerToys` and puts them back when it is off, pauses or exits, when another plan is chosen, or after a crash at its next start. Awake changes nothing else in the power plan.
 

@@ -114,6 +114,7 @@
   - **AWAKE-TRAY.right**: Right click opens the real integrated menu with mode/display controls and no standalone Exit.
   - **AWAKE-TRAY.mode**: Tray indefinite and passive selections synchronize Settings, persisted state, tray status and runtime requests.
   - **AWAKE-TRAY.display**: Tray Keep screen on toggles synchronize Settings, persistence, tray status and display requests.
+  - **AWAKE-TRAY.badge**: The badge of the tray icon is gold while the screen stays on, with or without an end, and gray while only the PC stays awake.
   - **AWAKE-TRAY.look**: The menu and its submenus have the colors of each theme, round corners on Windows 11, and readable text with an icon for each mode and option.
   - **AWAKE-TRAY.keyboard**: The keyboard opens and controls the same menu, also after a click elsewhere has closed it, and after Escape the icon has the focus again.
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
