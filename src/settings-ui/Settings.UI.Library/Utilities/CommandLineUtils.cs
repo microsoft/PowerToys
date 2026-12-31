@@ -56,7 +56,22 @@ public class CommandLineUtils
             return null;
         }
 
-        return settingInfo.GetValue(properties);
+        var value = settingInfo.GetValue(properties);
+
+        // Some properties, for example ImageResizer.ImageresizerSizes, hold a class
+        // that has no command line representation. ICmdLineRepresentable.ToCmdRepr
+        // throws ArgumentException for those, which aborts the whole get request.
+        // Treat them like a missing property so get leaves them out.
+        if (value != null)
+        {
+            var type = value.GetType();
+            if (type.IsClass && type != typeof(string) && !typeof(ICmdLineRepresentable).IsAssignableFrom(type))
+            {
+                return null;
+            }
+        }
+
+        return value;
     }
 
     public static object GetProperties(ISettingsConfig settingsConfig)
