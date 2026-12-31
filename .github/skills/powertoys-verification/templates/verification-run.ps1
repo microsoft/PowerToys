@@ -46,6 +46,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'fileexploreradd-ons'{'file-explorer-addons'} 'fileexploreraddons'{'file-explorer-addons'} 'file-explorer-addons'{'file-explorer-addons'} 'powerpreview'{'file-explorer-addons'} 'fileexplorer'{'file-explorer-addons'}
     'filelocksmith'{'file-locksmith'} 'imageresizer'{'image-resizer'}
     'new+'{'new-plus'} 'newplus'{'new-plus'} 'peek'{'peek'} 'powerrename'{'power-rename'}
+    'powertoys-run'{'powertoys-run'} 'powertoysrun'{'powertoys-run'} 'powerlauncher'{'powertoys-run'} 'ptrun'{'powertoys-run'}
     'settings'{'settings'} 'powertoyssettings'{'settings'} 'zoomit'{'zoomit'}
     'colorpicker'{'color-picker'} 'workspaces'{'workspaces'} 'shortcutguide'{'shortcut-guide'}
     'environmentvariables'{'environment-variables'} 'quickaccent'{'quick-accent'}
