@@ -709,6 +709,15 @@ namespace Awake.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Turn off screen now.
+        /// </summary>
+        internal static string AWAKE_TURN_SCREEN_OFF {
+            get {
+                return ResourceManager.GetString("AWAKE_TURN_SCREEN_OFF", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Until.
         /// </summary>
         internal static string AWAKE_TRAY_UNTIL {

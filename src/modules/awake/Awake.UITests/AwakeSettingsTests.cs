@@ -321,6 +321,8 @@ public sealed class AwakeSettingsTests : UITestBase
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 1, "an hour from the flyout");
         AwakeUi.WaitForPowerState(true, false);
         Assert.IsTrue(flyout.Has<RadioButton>(By.Name("1 hour: Awake, Until"), 5_000), "The chosen interval does not say when it ends.");
+        var turnOffScreen = flyout.Find<Button>(By.Name("Turn off screen now"));
+        Assert.IsTrue(turnOffScreen.WaitForProperty("IsEnabled", "true", 5_000), "The screen cannot be turned off while Awake is on.");
 
         flyout.Find<CheckBox>(By.Name("Screen on")).MouseClick();
         AwakeUi.WaitForPowerState(true, true);
@@ -329,6 +331,7 @@ public sealed class AwakeSettingsTests : UITestBase
 
         flyout.Find<Button>(By.Name("Stop")).MouseClick();
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off from the flyout");
+        Assert.IsTrue(turnOffScreen.WaitForProperty("IsEnabled", "false", 5_000), "The screen can be turned off while Awake is off.");
         AwakeUi.WaitForPowerState(false, false);
     }
 
@@ -418,7 +421,7 @@ public sealed class AwakeSettingsTests : UITestBase
     {
         var menu = ui.OpenTrayMenu();
         var names = ShellMenu.ReadMenuNames(menu);
-        foreach (var caption in new[] { AwakeUi.TrayTimed, AwakeUi.TrayExpiration, AwakeUi.Indefinite, AwakeUi.TrayPassive, "Keep screen on" })
+        foreach (var caption in new[] { AwakeUi.TrayTimed, AwakeUi.TrayExpiration, AwakeUi.Indefinite, AwakeUi.TrayPassive, "Keep screen on", "Turn off screen now" })
         {
             CollectionAssert.Contains(names.ToArray(), caption, $"Awake's integrated tray menu is missing '{caption}'.");
         }

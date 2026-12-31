@@ -207,6 +207,10 @@ internal static unsafe class MessageLoop
                 TrayIcon.Show();
                 return 0;
 
+            case WM_TIMER when wParam == Screen.TimerId:
+                Screen.TurnOff();
+                return 0;
+
             case WM_ENTERIDLE:
                 // The open tray menu would now wait for messages only. Wait for everything else as well, then wake it.
                 Sleep();

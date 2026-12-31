@@ -962,6 +962,7 @@ Kybd
 LARGEICON
 lastcodeanalysissucceeded
 LASTEXITCODE
+LASTINPUTINFO
 LAYOUTRTL
 lbl
 Lbuttondown
@@ -1452,6 +1453,7 @@ pkgfamily
 PKI
 PKIX
 plib
+plii
 ploc
 ploca
 plocm

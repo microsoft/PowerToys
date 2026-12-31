@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (25 items)
+## Awake (26 items)
 
 ### Settings and power requests
 
@@ -132,7 +132,7 @@
   - **AWAKE-FLYOUT.open**: A click opens the flyout next to the icon with the current state; a second click, a click elsewhere and Escape each close it.
   - **AWAKE-FLYOUT.mode**: An interval, indefinite, Start and Stop synchronize Settings, persisted state, tray status and runtime requests, and the flyout stays open.
   - **AWAKE-FLYOUT.options**: Each toggle and "When done" show the persisted setting and change it. The screen options are disabled while Awake is off.
-  - **AWAKE-FLYOUT.hints**: While the mouse rests on Start or Stop, the gear, "When done" or a toggle, a tooltip in the colors of the theme says what it does.
+  - **AWAKE-FLYOUT.hints**: While the mouse rests on Start or Stop, the buttons in the footer, "When done" or a toggle, a tooltip in the colors of the theme says what it does.
   - **AWAKE-FLYOUT.time**: While an interval runs, the time that is left counts down each second, also while the computer may sleep on battery power. The time of its end is in the corner above.
   - **AWAKE-FLYOUT.light**: The header is lit while Awake keeps the computer awake, and dark while Awake is off or paused. The light comes and goes softly within 1.5 seconds, or at once if animations are off in Windows. It shrinks with the time that is left; in a contrast theme, a thick line does.
   - **AWAKE-FLYOUT.duration**: The wheels of Custom duration turn by click, mouse wheel, arrow keys and typing, the page shows when it would end, and Start begins exactly that interval.
@@ -140,6 +140,12 @@
   - **AWAKE-FLYOUT.app**: While an app runs lists the open apps with their icons; the computer stays awake until the selected one ends, and then Awake is off. Settings shows the mode meanwhile and can turn it off.
   - **AWAKE-FLYOUT.keyboard**: The keyboard reaches every control in the order of the page with a visible focus, and after Escape the icon has the focus again.
   - **AWAKE-FLYOUT.settings**: The gear opens the Awake page of PowerToys Settings, and integrated mode has no standalone Exit.
+
+- [ ] **Turn the screen off right away** [ID: AWAKE-SCREEN-OFF] [ADMIN: NO]
+  Choose "Turn off screen now" with the button next to the gear of the flyout and in the tray menu, with and
+  without "Keep screen on". Move the mouse to see the screen again.
+  - **AWAKE-SCREEN-OFF.now**: The screen goes off a second after the mouse and the keyboard have come to rest, and stays off until the next input. Awake keeps the computer awake meanwhile, and its mode and options are as before.
+  - **AWAKE-SCREEN-OFF.disabled**: The button and the entry are disabled while Awake is off or paused.
 
 - [ ] **Activation shortcut** [ID: AWAKE-SHORTCUT] [ADMIN: NO]
   With settings that have no `activationShortcut` yet, press Win+Ctrl+Shift+A while another app has the focus.
