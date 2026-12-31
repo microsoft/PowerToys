@@ -32,6 +32,7 @@ One file per module; a verification run loads only its module's file.
 | Screen Ruler | 13 / 41 | `screen-ruler.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
+| Window Hopper | 13 / 29 | `window-hopper.md` |
 | Workspaces | 2 / 5 (2 desktop smokes; editor, launcher, CLI, and Settings logic in CI unit tests) | `workspaces.md` |
 | ZoomIt | 36 / 36 | `zoomit.md` |
 

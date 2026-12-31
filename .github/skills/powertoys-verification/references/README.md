@@ -55,5 +55,6 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Screen Ruler | [screen-ruler.md](modules/screen-ruler.md) | On-demand toolbar, physical measurements and clipboard verification |
 | Shortcut Guide | [shortcut-guide.md](modules/shortcut-guide.md) | Quick Access, activation, taskbar routing and app manifests |
 | Text Extractor | [text-extractor.md](modules/text-extractor.md) | OCR fixtures, preferences and cache restoration |
+| Window Hopper | [window-hopper.md](modules/window-hopper.md) | Runner-hosted overlay, same-app cycling, Shift reversal, live shortcuts, OOBE and visuals |
 | Workspaces | [workspaces.md](modules/workspaces.md) | Application fixtures, capture, editing and launch |
 | ZoomIt | [zoomit.md](modules/zoomit.md) | Hosted modes, input, recording and hardware constraints |

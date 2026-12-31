@@ -76,6 +76,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-admin-probe.ps1` | `Test-PtAdmin`, `Test-ProcessElevated`, `Test-PtRunnerAdmin` (TokenElevation probes), plus Medium-IL de-elevation launchers (`Start-PtNonElevated`, `Invoke-PtNonElevatedCapture` via one-shot `RunLevel Limited` scheduled task). |
 | `scripts/pt-explorer.ps1` | Unified Explorer helper: Shell COM file selection, coordinate-free Win11 modern/classic `#32768` context menus (`Open-PtExplorerContextMenu`, `Open-PtBackgroundContextMenu`, `Invoke-PtContextMenuItem`, `Get-PtContextMenuItems`), and classic HKCR shell-verb enumeration (`Get-PtShellVerbs`, `Invoke-PtShellVerb`, `Reset-PtShellComCache` — non-PT / negative checks only). See `references/guides/explorer-context-menu-flow.md`. |
 | `scripts/pt-runner-ui.ps1` | Real Runner tray menu Invoke, hit-guarded right-click, attested Windows Shell shortcut Open, and the single `Restart-PtRunner` operation. See [restart contract](references/guides/module-lifecycle.md#full-powertoys-restart). |
+| `scripts/pt-window-hopper.ps1` + `scripts/fixtures/WindowHopperFixture.cs` | Window Hopper (`AltWindowCycle`) DPI-aware dual-image WinForms fixtures, locale-independent OOBE helper, and Runner-hosted overlay state/layout/scene-validated pixel observers. See [Window Hopper profile](references/modules/window-hopper.md). |
 | `scripts/pt-workspaces-fixtures.ps1` | `New-PtWorkspacesFixtureSession`, `Start-PtWorkspacesNotepadFixture`, `Add-PtWorkspacesFixtureProcess`, `Add-PtWorkspacesFixtureFile`, `Stop-PtWorkspacesFixtureSession` — exact PID/start-time and temp-file tracking with per-case cleanup for Workspaces fixtures. |
 
 Dot-source the helper libraries once. Run the executable session diagnostic as a recorded preflight
@@ -108,7 +109,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
