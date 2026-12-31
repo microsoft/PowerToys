@@ -217,6 +217,9 @@ namespace Awake.Core.Native
         internal static partial bool EndMenu();
 
         [LibraryImport("user32.dll")]
+        internal static partial nint GetForegroundWindow();
+
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetForegroundWindow(nint hWnd);
 

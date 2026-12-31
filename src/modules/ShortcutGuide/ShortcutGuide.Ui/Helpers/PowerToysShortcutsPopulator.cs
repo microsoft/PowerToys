@@ -90,6 +90,12 @@ namespace ShortcutGuide.Helpers
                 content.Append(HotkeySettingsToYaml(alwaysOnTopProperties.DecreaseOpacityHotkey, SettingsResourceLoader.GetString("AlwaysOnTop/ModuleTitle"), SettingsResourceLoader.GetString("AlwaysOnTop_DecreaseOpacityShortcut/Header")));
             }
 
+            // Somebody may have cleared the shortcut.
+            if (enabledModules.Awake && SettingsRepository<AwakeSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.ActivationShortcut is { Code: > 0 } awakeShortcut)
+            {
+                content.Append(HotkeySettingsToYaml(awakeShortcut, SettingsResourceLoader.GetString("Awake/ModuleTitle"), SettingsResourceLoader.GetString("Awake_ShortDescription")));
+            }
+
             if (enabledModules.ColorPicker)
             {
                 content.Append(HotkeySettingsToYaml(SettingsRepository<ColorPickerSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.ActivationShortcut, SettingsResourceLoader.GetString("ColorPicker/ModuleTitle"), SettingsResourceLoader.GetString("ColorPicker_ShortDescription")));

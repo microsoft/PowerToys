@@ -54,7 +54,7 @@ internal static unsafe class RunningAwake
     }
 
     /// <summary>
-    /// Does what a later Awake has sent, or tells it whether this one keeps the computer awake.
+    /// Does what a later Awake or the keyboard shortcut has sent, or tells whether this one keeps the computer awake.
     /// </summary>
     internal static nint OnMessage(TrayCommands command, long value)
     {
@@ -64,7 +64,7 @@ internal static unsafe class RunningAwake
                 return PowerRequest.IsSet ? 1 : 0;
 
             // Any program can send it, even to an Awake that runs as administrator.
-            case TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_TIMED or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_DISPLAY_ON or TrayCommands.TC_DISPLAY_OFF:
+            case TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_TIMED or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_DISPLAY_ON or TrayCommands.TC_DISPLAY_OFF or TrayCommands.TC_SHORTCUT:
                 Manager.OnTrayCommand(command, value);
                 break;
         }

@@ -38,6 +38,11 @@ namespace Awake
         // For telemetry.
         private static string _commandName = "awake";
 
+        /// <summary>
+        /// Gets the language of Windows. PowerToys may have another one.
+        /// </summary>
+        internal static CultureInfo WindowsLanguage { get; private set; } = CultureInfo.InvariantCulture;
+
         private static int Main(string[] args)
         {
             try
@@ -79,6 +84,7 @@ namespace Awake
         // The language chosen in the PowerToys settings. Without one, Awake speaks the language of Windows.
         private static void LoadLanguage()
         {
+            WindowsLanguage = CultureInfo.CurrentUICulture;
             string file = Path.Combine(Core.Constants.PowerToysFolder, "language.json");
 
             if (!File.Exists(file))

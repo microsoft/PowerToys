@@ -10,7 +10,7 @@ using Settings.UI.Library.Attributes;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
-    public class AwakeProperties
+    public partial class AwakeProperties
     {
         private readonly Dictionary<string, uint> _customTrayTimes = [];
 

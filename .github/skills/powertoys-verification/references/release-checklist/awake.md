@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (21 items)
+## Awake (22 items)
 
 ### Settings and power requests
 
@@ -115,6 +115,15 @@
   - **AWAKE-FLYOUT.app**: While an app runs lists the open apps with their icons; the computer stays awake until the selected one ends, and then Awake is off. Settings shows the mode meanwhile and can turn it off.
   - **AWAKE-FLYOUT.keyboard**: The keyboard reaches every control in the order of the page with a visible focus, and after Escape the icon has the focus again.
   - **AWAKE-FLYOUT.settings**: The gear opens the Awake page of PowerToys Settings, and integrated mode has no standalone Exit.
+
+- [ ] **Activation shortcut** [ID: AWAKE-SHORTCUT] [ADMIN: NO]
+  With settings that have no `activationShortcut` yet, press Win+Ctrl+Shift+A while another app has the focus.
+  Press Enter in the flyout, then the shortcut again. Repeat it with "Turn on or off with a left-click", with
+  and without the tray icon. Change the shortcut, clear it, and reset it at the end.
+  - **AWAKE-SHORTCUT.open**: The shortcut opens the flyout above the end of the taskbar, and Enter starts or stops Awake; the shortcut or Escape closes the flyout, and the app has the focus again.
+  - **AWAKE-SHORTCUT.toggle**: With "Turn on or off with a left-click", the shortcut switches between indefinite and passive without the flyout; while the tray icon is hidden, it opens the flyout.
+  - **AWAKE-SHORTCUT.change**: A new shortcut replaces the old one at once, also from the window that lists shortcut conflicts; after Clear, or while Awake is disabled, no shortcut does anything, and Reset brings Win+Ctrl+Shift+A back.
+  - **AWAKE-SHORTCUT.lists**: Home and Shortcut Guide show the shortcut with "Keep your PC awake", and do not list Awake without one. The welcome page of Awake shows it as well.
 
 - [ ] **Custom intervals** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
   Under "Interval presets" in Settings, add 15 minutes and 1 hour 30 minutes and delete 2 hours.

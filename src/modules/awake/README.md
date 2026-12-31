@@ -142,7 +142,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/RunningAwake.cs` | Changes the Awake that is already running and reads its state |
 | `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
-| `Core/Flyout.cs` | The window that a click on the tray icon opens |
+| `Core/Flyout.cs` | The window that a click on the tray icon or the keyboard shortcut opens |
 | `Core/FlyoutPages.cs`, `Core/FlyoutPainter.cs` | What is on the pages of the flyout, and how it is drawn |
 | `Core/TimeWheel.cs` | The wheels for a duration or a time of day |
 | `Core/RunningApps.cs` | The open apps that Awake can wait for |
@@ -198,7 +198,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
 
-Awake follows changes to this file. `customTrayTimes` has the intervals of the flyout, the tray menu and Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
+Awake follows changes to this file. `customTrayTimes` has the intervals of the flyout, the tray menu and Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. `activationShortcut` is for the runner, which reads it when it starts and when Settings changes it, and tells Awake when somebody presses it. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 

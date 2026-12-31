@@ -264,6 +264,10 @@ namespace Awake.Core
                     Process.Start(Path.Combine(AppContext.BaseDirectory, "PowerToys.exe"), "--open-settings=" + Constants.AppName);
                     return;
 
+                case TrayCommands.TC_SHORTCUT:
+                    TrayIcon.Select();
+                    return;
+
                 case TrayCommands.TC_DISPLAY_SETTING:
                     Settings.KeepDisplayOn = !Settings.KeepDisplayOn;
                     ReapplyAwakeState();

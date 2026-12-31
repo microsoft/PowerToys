@@ -27,7 +27,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 
 ### Components
 - **System Tray UI**: Provides user interface for controlling Awake settings
-- **Flyout**: Shows the state and the choices after a click on the tray icon. It is a native window with the controls of Windows, so Awake needs no UI framework
+- **Flyout**: Shows the state and the choices after a click on the tray icon or the keyboard shortcut, which the runner registers. It is a native window with the controls of Windows, so Awake needs no UI framework
 - **Console View**: Shows the state and offers the same choices when Awake runs without PowerToys, in the terminal or in a window of its own
 - **Message Loop**: One thread runs everything. Tray input, timers, power and session events, the exit event of the runner, the bound process and changes to the settings file all arrive there
 - **Power Request**: Keeps the system, or the system and the display, awake while a mode asks for it
@@ -39,7 +39,7 @@ Awake works by preventing system sleep through Windows power management APIs. Th
 The installer ships Awake as a Native AOT executable. A plain build makes a managed one, which is easier to debug. [README.md](../../../src/modules/awake/README.md) describes the code.
 
 ## User Experience
-Users can access Awake through the PowerToys system tray icon. From there, they can:
+Users can access Awake through the PowerToys system tray icon or a keyboard shortcut, Win+Ctrl+Shift+A by default. From there, they can:
 1. Toggle Awake on/off
 2. Set a specific duration for keeping the system awake
 3. Keep the system awake for as long as an app runs

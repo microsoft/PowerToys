@@ -10,7 +10,7 @@
 | Preferences | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json`; parent `settings.json`: `enabled.Awake` |
 | Log | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`, also for Runner's side of Awake |
 | Lifecycle | Enabled: resident even when passive. Disabled: exits. Integrated and standalone share a singleton mutex; a later start without `--pid`, `--use-parent-pid` or `--use-pt-config` changes the mode of the running one and returns |
-| Entry distinction | Integrated: Settings/tray. Standalone: arguments, or `--use-pt-config` to watch preferences. No activation hotkey |
+| Entry distinction | Integrated: Settings/tray, or the activation shortcut that Runner registers, Win+Ctrl+Shift+A by default. Standalone: arguments, or `--use-pt-config` to watch preferences |
 | Exit signal | `Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe`: shutdown only; never use on borrowed integrated Awake to create a CLI fixture |
 
 Discovery-stage guidance, not acceptance. Use the [checklist](../release-checklist/awake.md); source-derived routes still need live confirmation.
@@ -24,6 +24,7 @@ Complete [preflight](../guides/pre-flight.md) and [preservation](#fixtures-and-r
 |---|---|
 | Settings | Invoke `AwakeNavItem`; expand System Tools if needed |
 | Notification area | Physically click Awake's icon, not Runner's |
+| Activation shortcut | Send the physical chord, Win+Ctrl+Shift+A by default |
 | CLI | Disable integrated Awake and confirm absence before resident CLI launch; help/error parsing needs no disable |
 | Command Palette | Preserve palette/provider state; use shipped PowerToys extension commands |
 
@@ -42,8 +43,9 @@ Settings and tray/console surfaces can coexist. Landmarks do not prove effective
 | Timed integrated | Countdown completes | Passive integrated | Passive selector; process stays resident |
 | Expiration integrated | Deadline completes | Passive integrated | Passive selector; process stays resident |
 | Settings / enabled | Left-click Awake icon | Flyout | Awake-owned `Awake.Flyout` window in the foreground |
+| Settings / enabled | Activation shortcut | Flyout | The same window at the end of the taskbar; `Start` or `Stop` has the focus |
 | Flyout | `Custom duration`, `Until a time of day`, `While an app runs` or `When done` | Page of the flyout | `Back` button and the heading of the page |
-| Flyout | Escape on the first page, a click elsewhere or on the icon | Settings / enabled | Flyout window absent |
+| Flyout | Escape on the first page, the activation shortcut, a click elsewhere or on the icon | Settings / enabled | Flyout window absent |
 | Settings / enabled | Right-click Awake icon | Integrated tray menu | Awake-owned `#32768`; screen disabled when passive |
 | Integrated tray menu | Select mode / guarded Escape | Settings / enabled | Menu absent |
 | No Awake process | Owned valid CLI launch | Standalone active | Owned process; mode-dependent console/tray |
@@ -66,6 +68,7 @@ enabled; keep tray menus closed before changing enablement.
 | Awake navigation item | Preserved main Settings rail > `SystemToolsNavItem` > `AutomationId=AwakeNavItem`. | Expand System Tools if needed, Invoke, and wait for `AwakeEnableSettingsCard`. |
 | Awake - enable switch | Awake page (menus closed) > `AwakeEnableSettingsCard` > `ClassName=ToggleSwitch`, `Name=Awake`. | Toggle explicitly on/off using the Resident lifecycle adapter and verify fresh process identity. |
 | Mode | Enabled Awake page > `AwakeModeSettingsCard` > `ControlType=ComboBox`, `Name=Mode`. | Use `Select-PtComboBoxItem` with `-Hwnd`, `-ControlName Mode`, `-WithinAutomationId AwakeModeSettingsCard`, and `-ItemName` from live options. |
+| Activation shortcut | Enabled Awake page > `AwakeActivationShortcutSettingsCard` > `EditButton`; dialog > `PrimaryButton` / `CloseButton`. | Change it with the [shortcut recorder](../guides/shortcut-recorder.md) and the property segments `@('properties','activationShortcut')`. That refuses a shortcut that is not in the settings file yet, or empty: record it with guarded keys then, and Save. `Reset` restores Win+Ctrl+Shift+A, and `Clear` leaves no shortcut. |
 | Keep screen on | Enabled, non-passive Awake page > `ClassName=ToggleSwitch`, `Name=Keep screen on`. | Use scoped `--action toggle-on` / `toggle-off` and reread state. |
 | When done | Enabled Awake page > `AwakeEndActionSettingsCard` > `ClassName=ComboBox`. | Select by item name. Anything but "Use the selected power plan" signs out, sleeps, shuts down or restarts the computer when an interval or date ends: only on a dedicated recoverable fixture. One minute before, the tray icon shows a notification; selecting it turns Awake off. |
 | Allow sleep on battery power | Enabled Awake page > `AwakeAllowSleepOnBatterySettingsCard` > `ClassName=ToggleSwitch`. Only on a computer with a battery. | Use scoped `--action toggle-on` / `toggle-off`. Shows an effect only on hardware that runs on battery. |

@@ -277,6 +277,36 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ShortcutDoesWhatALeftClickDoes()
+    {
+        KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Shift, Key.A);
+        AwakeUi.WaitForFlyout(true);
+        KeyboardHelper.SendKeys(Key.Enter);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 1, "on from the keyboard");
+        AwakeUi.WaitForPowerState(true, false);
+
+        KeyboardHelper.SendKeys(Key.LWin, Key.Ctrl, Key.Shift, Key.A);
+        AwakeUi.WaitForFlyout(false);
+
+        Key[] shortcut = [Key.LWin, Key.Ctrl, Key.Shift, Key.K];
+        ui.Settings.Find<Element>(By.AccessibilityId("AwakeActivationShortcutSettingsCard")).Find<Button>(By.AccessibilityId("EditButton")).Invoke(msPostAction: 0);
+        var save = ui.Settings.Find<Button>(By.AccessibilityId("PrimaryButton"));
+        WaitForSettingsInFront();
+        KeyboardHelper.SendKeys(shortcut);
+        Assert.IsTrue(save.WaitForProperty("IsEnabled", "true", 5_000), "Settings does not accept the shortcut.");
+        save.Invoke(msPostAction: 0);
+        Assert.IsTrue(save.WaitForGone(5_000), "The shortcut dialog did not close.");
+        ui.WaitForSettings(properties => properties["activationShortcut"]?["code"]?.GetValue<int>() == (int)Key.K, "activation shortcut");
+
+        AwakeUi.SetToggle(ui.Settings.Find<ToggleSwitch>(By.Name("Turn on or off with a left-click")), true);
+        ui.WaitForSettings(properties => properties["toggleOnLeftClick"]?.GetValue<bool>() == true, "toggle on left click");
+        KeyboardHelper.SendKeys(shortcut);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off from the shortcut");
+        AwakeUi.WaitForPowerState(false, false);
+        AwakeUi.WaitForFlyout(false);
+    }
+
+    [TestMethod]
     public void TrayMenuExposesIntegratedActions()
     {
         var menu = ui.OpenTrayMenu();
@@ -408,4 +438,9 @@ public sealed class AwakeSettingsTests : UITestBase
         AwakeUi.WaitForPowerState(false, false);
         ui.WaitForProcess(true);
     }
+
+    private void WaitForSettingsInFront() =>
+        Assert.IsTrue(
+            WindowControl.WaitForForeground(new IntPtr(Session.WindowHandle), requiredConsecutiveMatches: 2),
+            $"Settings should have the keyboard: {WindowControl.GetForegroundWindowInfo()}");
 }

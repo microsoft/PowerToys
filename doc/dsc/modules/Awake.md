@@ -127,12 +127,31 @@ Controls whether Awake has an icon in the system tray.
 
 ### toggleOnLeftClick
 
-Controls what a left-click on the system tray icon does.
+Controls what a left-click on the system tray icon and the activation shortcut
+do.
 
 **Type:** boolean  
 **Default:** `false`  
-**Description:** When `true`, it switches between the modes `1` and `0`. When
-`false`, it opens the flyout.
+**Description:** When `true`, they switch between the modes `1` and `0`. When
+`false`, they open the flyout. Without an icon, the shortcut always opens the
+flyout.
+
+### activationShortcut
+
+Sets the keyboard shortcut that opens the flyout. With `0` as its `code`, there
+is none. PowerToys reads it when it starts.
+
+**Type:** object  
+**Properties:**
+
+- `win` (boolean) - Windows key modifier.
+- `ctrl` (boolean) - Ctrl key modifier.
+- `alt` (boolean) - Alt key modifier.
+- `shift` (boolean) - Shift key modifier.
+- `code` (integer) - Virtual key code.
+- `key` (string) - Key name.
+
+**Default:** `Win+Ctrl+Shift+A`
 
 ### customTrayTimes
 

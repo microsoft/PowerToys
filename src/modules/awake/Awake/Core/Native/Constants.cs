@@ -187,6 +187,7 @@ namespace Awake.Core.Native
         internal const uint IMAGE_ICON = 1;
         internal const uint LR_LOADFROMFILE = 0x00000010;
         internal const uint MONITOR_DEFAULTTOPRIMARY = 1;
+        internal const int SM_CYSCREEN = 1;
         internal const int SM_CYFULLSCREEN = 17;
         internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;

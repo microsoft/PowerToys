@@ -45,6 +45,9 @@ internal static unsafe class Flyout
     private static Vector2 _lightAfter;
     private static long _moved;
 
+    // The window that had the focus before the shortcut opened the flyout. It gets the focus back.
+    private static nint _previous;
+
     // The row of the first page that led to another one. It gets the focus back.
     private static uint _row;
 
@@ -83,15 +86,18 @@ internal static unsafe class Flyout
     /// </summary>
     internal static void OnIconPressed() => _wasOpen = IsOpen || Environment.TickCount64 - _closed < Bridge.GetDoubleClickTime();
 
-    internal static void Toggle(int x, int y)
+    /// <summary>
+    /// Opens or closes the flyout: for a click on the tray icon, or without one for the keyboard shortcut.
+    /// </summary>
+    internal static void Toggle(Point? click)
     {
         if (IsOpen)
         {
-            Close();
+            Leave();
         }
-        else if (!_wasOpen)
+        else if (click == null || !_wasOpen)
         {
-            Open(x, y);
+            Open(click);
         }
 
         _wasOpen = false;
@@ -236,10 +242,7 @@ internal static unsafe class Flyout
         }
     }
 
-    /// <summary>
-    /// Opens the flyout at the tray icon, which is here.
-    /// </summary>
-    internal static void Open(int x, int y)
+    internal static void Open(Point? click)
     {
         if (IsOpen)
         {
@@ -253,8 +256,10 @@ internal static unsafe class Flyout
         _items = [];
         _light = _lightBefore = _lightAfter = GetLight();
 
+        _previous = click == null ? Bridge.GetForegroundWindow() : 0;
+
         // The second half of a double-click on the icon may end up in the flyout.
-        _click = new() { X = x, Y = y };
+        _click = click ?? default;
 
         // A small screen makes everything smaller instead of cutting it off.
         float limit = (float)Bridge.GetSystemMetrics(SM_CYFULLSCREEN) / (FlyoutPages.GetHeight() + Distance);
@@ -262,7 +267,7 @@ internal static unsafe class Flyout
 
         _height = FlyoutPages.GetHeight(_style);
 
-        Rect place = FindPlace(x, y, _style.ToPixels(FlyoutPages.Width), _style.ToPixels(_height), _style.ToPixels(Distance));
+        Rect place = FindPlace(click, _style.ToPixels(FlyoutPages.Width), _style.ToPixels(_height), _style.ToPixels(Distance));
 
         // A composited window shows all of its controls at once, not one after the other.
         _window = Bridge.CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_COMPOSITED, ClassName, Constants.FullAppName, WS_POPUP | WS_CAPTION | WS_CLIPCHILDREN, place.Left, place.Top, place.Width, place.Height, MessageLoop.Window, 0, NativeLibrary.GetMainProgramHandle(), 0);
@@ -315,6 +320,22 @@ internal static unsafe class Flyout
         Bridge.SetTimer(_window, 1, 10, 0);
     }
 
+    // Gives the focus back to where it was: in an app, or at the tray icon. After a click in the tray menu, Awake's
+    // hidden window has it.
+    private static void Leave()
+    {
+        if (_previous != 0 && _previous != MessageLoop.Window)
+        {
+            Bridge.SetForegroundWindow(_previous);
+        }
+        else
+        {
+            TrayIcon.ReturnFocus();
+        }
+
+        Close();
+    }
+
     private static void Close()
     {
         nint window = _window;
@@ -327,10 +348,15 @@ internal static unsafe class Flyout
     }
 
     // Next to the taskbar, also when the icon is among the hidden ones.
-    private static Rect FindPlace(int x, int y, int width, int height, int distance)
+    private static Rect FindPlace(Point? click, int width, int height, int distance)
     {
         Bridge.GetWindowRect(TrayIcon.FindTaskbar(), out Rect taskbar);
-        Point anchor = new() { X = Math.Clamp(x, taskbar.Left, taskbar.Right), Y = Math.Clamp(y, taskbar.Top, taskbar.Bottom) };
+
+        // The shortcut opens it where Windows opens its own flyouts. A taskbar that hides itself is below the edge of
+        // the screen, where another screen may be.
+        int end = Program.WindowsLanguage.TextInfo.IsRightToLeft ? taskbar.Left : taskbar.Right - 1;
+        Point icon = click ?? new() { X = end, Y = Math.Min(taskbar.Bottom, Bridge.GetSystemMetrics(SM_CYSCREEN)) - 1 };
+        Point anchor = new() { X = Math.Clamp(icon.X, taskbar.Left, taskbar.Right), Y = Math.Clamp(icon.Y, taskbar.Top, taskbar.Bottom) };
         Point size = new() { X = width + (2 * distance), Y = height + (2 * distance) };
 
         Bridge.CalculatePopupWindowPosition(anchor, size, TPM_CENTERALIGN | TPM_BOTTOMALIGN | TPM_VERTICAL | TPM_WORKAREA, taskbar, out Rect place);
@@ -497,8 +523,7 @@ internal static unsafe class Flyout
         switch (command)
         {
             case IDCANCEL when _page == Page.Main:
-                Close();
-                TrayIcon.ReturnFocus();
+                Leave();
                 break;
 
             case IDCANCEL:

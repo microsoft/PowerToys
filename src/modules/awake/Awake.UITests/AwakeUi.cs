@@ -177,7 +177,7 @@ internal sealed class AwakeUi(TestContext context)
         item.Invoke(msPostAction: 0);
         Assert.IsTrue(item.WaitForProperty("IsSelected", "True", 10_000), $"{partId} did not select {expectedValue}.");
         settings.Find<Button>(By.AccessibilityId("AcceptButton")).Invoke(msPostAction: 0);
-        Assert.IsTrue(settings.Find<Element>(By.AccessibilityId(cardId)).Displayed, "The expiration card disappeared after accepting the picker.");
+        Assert.IsTrue(settings.Has(By.AccessibilityId(cardId), 5_000), "The expiration card disappeared after accepting the picker.");
     }
 
     internal static void SetToggle(ToggleSwitch toggle, bool enabled)
@@ -383,6 +383,16 @@ internal sealed class AwakeUi(TestContext context)
     {
         Step("Opening Awake's flyout with a left click.");
         return ClickTrayIcon(MouseHelper.LeftClick, "Awake.Flyout");
+    }
+
+    internal static void WaitForFlyout(bool expected)
+    {
+        var result = WaitHelper.WaitForStable(
+            () => WindowsFinder.ListByApp(ProcessName).Any(window => window.ClassName == "Awake.Flyout"),
+            isOpen => isOpen == expected,
+            10_000,
+            2);
+        Assert.IsTrue(result.Succeeded, $"Awake's flyout is open: {!expected}.");
     }
 
     private Session ClickTrayIcon(Action click, string windowClass)
