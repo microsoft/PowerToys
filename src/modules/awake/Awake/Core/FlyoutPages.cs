@@ -73,7 +73,7 @@ internal static class FlyoutPages
         yield return sign;
         yield return Manager.IsOn
             ? new(FlyoutLook.Sun, Place(154, 108, 52, 52), Resources.AWAKE_FLYOUT_STOP, (uint)TrayCommands.TC_MODE_PASSIVE, Name: $"{Resources.AWAKE_FLYOUT_STOP}: {status.FullName}")
-            : new(FlyoutLook.Sun, Place(154, 108, 52, 52), Resources.AWAKE_FLYOUT_START, (uint)TrayCommands.TC_MODE_INDEFINITE, '\uF5B0', Name: $"{Resources.AWAKE_FLYOUT_START}: {status.FullName}");
+            : new(FlyoutLook.Sun, Place(154, 108, 52, 52), Resources.AWAKE_FLYOUT_START, (uint)Manager.StartCommand, '\uF5B0', Name: $"{Resources.AWAKE_FLYOUT_START}: {status.FullName}");
 
         int y = HeaderHeight + Edge;
 
@@ -81,7 +81,7 @@ internal static class FlyoutPages
 
         foreach ((int index, Choice choice) in tiles.Index())
         {
-            yield return new(FlyoutLook.Tile, PlaceInGrid(index, 4, y, 60), choice.Text, (uint)choice.Command, IsChecked: choice.IsChecked, Name: choice.IsChecked == true ? $"{choice.Text}: {status.FullName}" : null);
+            yield return new(FlyoutLook.Tile, PlaceInGrid(index, 4, y, 60), choice.Text, (uint)choice.Command, IsChecked: choice.IsChecked, IsEnabled: choice.IsEnabled, Name: choice.IsChecked == true ? $"{choice.Text}: {status.FullName}" : null);
         }
 
         y = PlaceInGrid(tiles.Length - 1, 4, y, 60).Bottom + Gap;
@@ -91,7 +91,7 @@ internal static class FlyoutPages
         y += RowHeight + Gap;
         yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_TIME_OF_DAY, (uint)expirable.Command, Style.GetIcon(expirable.Command), expirable.IsChecked == true);
         y += RowHeight + Gap;
-        yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Manager.App?.Name ?? Resources.AWAKE_FLYOUT_APPS, ShowApps, '\uE71D', Manager.App != null, Image: Manager.App?.Icon ?? 0);
+        yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Manager.App?.Name ?? Resources.AWAKE_FLYOUT_APPS, ShowApps, '\uE71D', Manager.App != null, GroupPolicy.IsIndefiniteModeAllowed, Image: Manager.App?.Icon ?? 0);
         y += RowHeight + Gap;
 
         foreach (Choice choice in groups[1].Where(choice => !choice.IsSwitch))

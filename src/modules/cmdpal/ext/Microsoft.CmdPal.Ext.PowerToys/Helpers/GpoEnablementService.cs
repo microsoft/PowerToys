@@ -39,7 +39,7 @@ internal static class GpoEnablementService
         return GetConfiguredValue(PolicyConfigureEnabledGlobalAllUtilities);
     }
 
-    private static GpoRuleConfiguredValue GetConfiguredValue(string registryValueName)
+    internal static GpoRuleConfiguredValue GetConfiguredValue(string registryValueName)
     {
         try
         {

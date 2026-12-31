@@ -109,4 +109,6 @@ void ReportGPOValues(const std::filesystem::path &tmpDir)
     report << "getConfiguredNewPlusHideTemplateFilenameExtensionValue: " << gpo_rule_configured_to_string(powertoys_gpo::getConfiguredNewPlusHideTemplateFilenameExtensionValue()) << std::endl;
     report << "getAllowDataDiagnosticsValue: " << gpo_rule_configured_to_string(powertoys_gpo::getAllowDataDiagnosticsValue()) << std::endl;
     report << "getConfiguredRunAtStartupValue: " << gpo_rule_configured_to_string(powertoys_gpo::getConfiguredRunAtStartupValue()) << std::endl;
+    report << "getAllowedAwakeIndefiniteModeValue: " << gpo_rule_configured_to_string(powertoys_gpo::getAllowedAwakeIndefiniteModeValue()) << std::endl;
+    report << "getAllowedAwakeKeepScreenOnValue: " << gpo_rule_configured_to_string(powertoys_gpo::getAllowedAwakeKeepScreenOnValue()) << std::endl;
 }

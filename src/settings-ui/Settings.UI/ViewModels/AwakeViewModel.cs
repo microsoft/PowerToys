@@ -105,11 +105,23 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        /// <summary>
+        /// Gets a value indicating whether a group policy lets Awake go on without an end.
+        /// </summary>
+        public bool IsIndefiniteModeAllowed { get; init; } = true;
+
+        /// <summary>
+        /// Gets a value indicating whether a group policy lets Awake keep the screen on.
+        /// </summary>
+        public bool IsKeepScreenOnAllowed { get; init; } = true;
+
+        public bool AreSomeSettingsManaged => !IsIndefiniteModeAllowed || !IsKeepScreenOnAllowed;
+
         public bool IsExpirationConfigurationEnabled => ModuleSettings.Properties.Mode == AwakeMode.EXPIRABLE && IsEnabled;
 
         public bool IsTimeConfigurationEnabled => ModuleSettings.Properties.Mode == AwakeMode.TIMED && IsEnabled;
 
-        public bool IsScreenConfigurationPossibleEnabled => ModuleSettings.Properties.Mode != AwakeMode.PASSIVE && IsEnabled;
+        public bool IsScreenConfigurationPossibleEnabled => ModuleSettings.Properties.Mode != AwakeMode.PASSIVE && IsEnabled && IsKeepScreenOnAllowed;
 
         public AwakeMode Mode
         {
@@ -144,7 +156,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public bool KeepDisplayOn
         {
-            get => ModuleSettings.Properties.KeepDisplayOn;
+            get => ModuleSettings.Properties.KeepDisplayOn && IsKeepScreenOnAllowed;
             set
             {
                 if (ModuleSettings.Properties.KeepDisplayOn != value)

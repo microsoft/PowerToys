@@ -228,6 +228,10 @@
   <data name="AWAKE_SCREEN_OFF" xml:space="preserve">
     <value>Off</value>
   </data>
+  <data name="AWAKE_END_REQUIRED" xml:space="preserve">
+    <value>Your organization does not allow Awake to go on without an end. Add a duration, such as 2h.</value>
+    <comment>{Locked="2h"}</comment>
+  </data>
   <data name="AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE" xml:space="preserve">
     <value>Exiting because the parent process ID could not be found.</value>
   </data>

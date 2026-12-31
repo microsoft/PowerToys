@@ -79,6 +79,11 @@ namespace Awake.Core
         internal static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
         /// <summary>
+        /// Gets what turns Awake on when users do not say for how long.
+        /// </summary>
+        internal static TrayCommands StartCommand => GroupPolicy.IsIndefiniteModeAllowed ? TrayCommands.TC_MODE_INDEFINITE : TrayCommands.TC_TIME;
+
+        /// <summary>
         /// Gets what users can choose at the moment, in groups.
         /// </summary>
         internal static Choice[][] Choices
@@ -99,14 +104,14 @@ namespace Awake.Core
                 [
                     new(TrayCommands.TC_MODE_TIMED, Resources.AWAKE_KEEP_ON_INTERVAL, isTimed, Choices: [.. intervals]),
                     new(TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, isExpirable, Choices: [.. ends]),
-                    new(TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Settings.Mode == AwakeMode.INDEFINITE),
+                    new(TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Settings.Mode == AwakeMode.INDEFINITE, GroupPolicy.IsIndefiniteModeAllowed),
                     new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !IsOn),
                 ];
 
                 List<Choice> options =
                 [
-                    new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, Settings.KeepDisplayOn, IsOn),
-                    new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, IsOn && Settings.KeepDisplayOn),
+                    new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, KeepsScreenOn, IsOn && GroupPolicy.IsKeepScreenOnAllowed),
+                    new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, IsOn && KeepsScreenOn),
                 ];
 
                 List<Choice> application = [];
@@ -179,6 +184,8 @@ namespace Awake.Core
         /// Gets what the computer does at the end. That is nothing if the schedule goes on then.
         /// </summary>
         internal static AwakeEndAction EndAction => GetEndAction(Settings.Mode == AwakeMode.EXPIRABLE ? Settings.ExpirationDateTime : DateTimeOffset.Now + Remaining);
+
+        private static bool KeepsScreenOn => Settings.KeepDisplayOn && GroupPolicy.IsKeepScreenOnAllowed;
 
         // In the order of AwakeEndAction.
         private static string[] EndActions =>
@@ -258,7 +265,7 @@ namespace Awake.Core
             SaveSettings();
         }
 
-        internal static void Toggle() => OnTrayCommand(IsOn ? TrayCommands.TC_MODE_PASSIVE : TrayCommands.TC_MODE_INDEFINITE);
+        internal static void Toggle() => OnTrayCommand(IsOn ? TrayCommands.TC_MODE_PASSIVE : StartCommand);
 
         /// <summary>
         /// Does what was chosen in the menu, or what the command line says. That has a value: the seconds, or the end in Unix time.
@@ -379,7 +386,7 @@ namespace Awake.Core
         {
             IsPaused = Settings.AllowSleepOnBattery && IsOn && IsOnBattery();
 
-            if (IsWorking && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(Settings.KeepDisplayOn, Settings.AllowDisplayOffWhileLocked, _isScreenLocked)))
+            if (IsWorking && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(KeepsScreenOn, Settings.AllowDisplayOffWhileLocked, _isScreenLocked)))
             {
                 Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
                 Settings.Mode = AwakeMode.PASSIVE;
@@ -395,7 +402,7 @@ namespace Awake.Core
             Tick();
 
             // Whether the screen is locked matters only while Awake keeps it on.
-            if (Settings.KeepDisplayOn && !_isTrackingSession)
+            if (KeepsScreenOn && !_isTrackingSession)
             {
                 _isTrackingSession = Bridge.WTSRegisterSessionNotification(MessageLoop.Window, 0);
 
@@ -440,7 +447,7 @@ namespace Awake.Core
             {
                 // Nothing tells Awake when an app starts, so it looks for the chosen ones once a minute.
                 wait = (NextStart - DateTimeOffset.Now)?.TotalMilliseconds;
-                wait = Settings.Apps.Count > 0 ? Math.Min(wait ?? double.MaxValue, IdleRefreshMilliseconds) : wait;
+                wait = Settings.Apps.Count > 0 && GroupPolicy.IsIndefiniteModeAllowed ? Math.Min(wait ?? double.MaxValue, IdleRefreshMilliseconds) : wait;
             }
 
             if (wait is double milliseconds)
@@ -565,7 +572,7 @@ namespace Awake.Core
             Settings.IntervalStartDateTime = mode == AwakeMode.TIMED ? Settings.IntervalStartDateTime : null;
             _total = Remaining + (DateTimeOffset.Now - Settings.IntervalStartDateTime ?? TimeSpan.Zero);
             ReapplyAwakeState();
-            Logger.LogInfo($"Mode: {Settings.Mode}, ends in: {Remaining?.ToString() ?? "-"}, screen kept on: {Settings.KeepDisplayOn}");
+            Logger.LogInfo($"Mode: {Settings.Mode}, ends in: {Remaining?.ToString() ?? "-"}, screen kept on: {KeepsScreenOn}");
         }
 
         private static void OnAppEnded()
@@ -625,7 +632,7 @@ namespace Awake.Core
 
         private static bool TryWaitForChosenApp()
         {
-            int[][] apps = [.. Settings.Apps.Select(RunningApps.Find)];
+            int[][] apps = GroupPolicy.IsIndefiniteModeAllowed ? [.. Settings.Apps.Select(RunningApps.Find)] : [];
 
             // Windows gives their numbers to other processes later.
             SkippedApps.IntersectWith(apps.SelectMany(processes => processes));
@@ -684,7 +691,7 @@ namespace Awake.Core
 
             switch (Settings.Mode)
             {
-                case AwakeMode.INDEFINITE:
+                case AwakeMode.INDEFINITE when GroupPolicy.IsIndefiniteModeAllowed:
                     SetIndefiniteKeepAwake();
                     break;
 
@@ -809,7 +816,7 @@ namespace Awake.Core
 
             if (IsWorking)
             {
-                tooltip += $"\n{Resources.AWAKE_TRAY_DISPLAY}: {(Settings.KeepDisplayOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF)}";
+                tooltip += $"\n{Resources.AWAKE_TRAY_DISPLAY}: {(KeepsScreenOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF)}";
             }
 
             if (IsBoundByUser)

@@ -44,13 +44,23 @@
                 </controls:SettingsGroup>
 
                 <controls:SettingsGroup x:Uid="Awake_BehaviorSettingsGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                    <InfoBar
+                        x:Uid="GPO_SomeSettingsAreManaged"
+                        IsClosable="False"
+                        IsOpen="{x:Bind ViewModel.AreSomeSettingsManaged}"
+                        IsTabStop="{x:Bind ViewModel.AreSomeSettingsManaged}"
+                        Severity="Informational">
+                        <InfoBar.IconSource>
+                            <FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE72E;" />
+                        </InfoBar.IconSource>
+                    </InfoBar>
                     <tkcontrols:SettingsCard
                         Name="AwakeModeSettingsCard"
                         x:Uid="Awake_ModeSettingsCard"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE945;}">
                         <ComboBox MinWidth="{StaticResource SettingActionControlMinWidth}" SelectedIndex="{x:Bind Path=ViewModel.Mode, Mode=TwoWay, Converter={StaticResource AwakeModeToIntConverter}}">
                             <ComboBoxItem x:Uid="Awake_NoKeepAwakeSelector" />
-                            <ComboBoxItem x:Uid="Awake_IndefiniteKeepAwakeSelector" />
+                            <ComboBoxItem x:Uid="Awake_IndefiniteKeepAwakeSelector" IsEnabled="{x:Bind ViewModel.IsIndefiniteModeAllowed}" />
                             <ComboBoxItem x:Uid="Awake_TemporaryKeepAwakeSelector" />
                             <ComboBoxItem x:Uid="Awake_ExpirableKeepAwakeSelector" />
                             <ComboBoxItem x:Uid="Awake_AppKeepAwakeSelector" IsEnabled="False" />
@@ -150,6 +160,7 @@
                         Name="AwakeAppsSettingsExpander"
                         x:Uid="Awake_AppsSettingsExpander"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE71D;}"
+                        IsEnabled="{x:Bind ViewModel.IsIndefiniteModeAllowed}"
                         IsExpanded="True"
                         ItemsSource="{x:Bind ViewModel.Apps, Mode=OneWay}">
                         <tkcontrols:SettingsExpander.ItemTemplate>
