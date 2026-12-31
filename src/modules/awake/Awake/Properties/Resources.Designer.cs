@@ -79,7 +79,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Keeps your computer awake without changing its power plan..
+        ///   Looks up a localized string similar to Keeps your computer awake, so you don't have to change its power settings..
         /// </summary>
         internal static string AWAKE_CMD_HELP_DESCRIPTION {
             get {
@@ -349,6 +349,24 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Lid closed.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_LID {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_LID", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to While Awake is on, closing the lid doesn't put your PC to sleep or lock it..
+        /// </summary>
+        internal static string AWAKE_FLYOUT_LID_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_LID_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Off if locked.
         /// </summary>
         internal static string AWAKE_FLYOUT_LOCKED {
@@ -484,6 +502,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Keep awake when the lid is closed.
+        /// </summary>
+        internal static string AWAKE_KEEP_AWAKE_LID_CLOSED {
+            get {
+                return ResourceManager.GetString("AWAKE_KEEP_AWAKE_LID_CLOSED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Keep awake indefinitely.
         /// </summary>
         internal static string AWAKE_KEEP_INDEFINITELY {
@@ -525,6 +552,24 @@ namespace Awake.Properties {
         internal static string AWAKE_KEEP_UNTIL_EXPIRATION {
             get {
                 return ResourceManager.GetString("AWAKE_KEEP_UNTIL_EXPIRATION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Turn Awake off before you put your PC in a bag..
+        /// </summary>
+        internal static string AWAKE_LID_ADVICE {
+            get {
+                return ResourceManager.GetString("AWAKE_LID_ADVICE", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Your PC can get hot with the lid closed.
+        /// </summary>
+        internal static string AWAKE_LID_RISK {
+            get {
+                return ResourceManager.GetString("AWAKE_LID_RISK", resourceCulture);
             }
         }
         

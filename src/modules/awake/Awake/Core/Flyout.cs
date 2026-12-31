@@ -231,7 +231,9 @@ internal static unsafe class Flyout
                 // Screen readers only hear of this while the button can be seen.
                 SetChecked(Controls[i], item);
                 SetHint(TTM_UPDATETIPTEXTW, Controls[i], item);
-                Bridge.RedrawWindow(Controls[i], 0, 0, RDW_INVALIDATE | RDW_ERASE);
+
+                // A warning has all of the footer in its color.
+                Bridge.RedrawWindow(item.Look == FlyoutLook.Warning ? _window : Controls[i], 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
             }
         }
 

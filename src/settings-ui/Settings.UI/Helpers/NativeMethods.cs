@@ -91,6 +91,28 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
 
         internal static extern bool SystemParametersInfo(int uiAction, int uiParam, StringBuilder pvParam, int fWinIni);
 
+        [DllImport("powrprof.dll")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        private static extern bool GetPwrCapabilities([Out] byte[] systemPowerCapabilities);
+
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerSettingAccessCheck(uint accessFlags, in Guid powerGuid);
+
+        /// <summary>
+        /// Finds out whether the PC has a lid, and no policy says what closing it does.
+        /// </summary>
+        internal static bool CanChangeLidAction()
+        {
+            const uint PluggedIn = 0;
+            const uint OnBattery = 1;
+            Guid lidAction = new("5CA83367-6E45-459F-A27B-476B1D01C936");
+
+            // The third byte of SYSTEM_POWER_CAPABILITIES is LidPresent.
+            byte[] capabilities = new byte[76];
+            return GetPwrCapabilities(capabilities) && capabilities[2] != 0 &&
+                PowerSettingAccessCheck(PluggedIn, lidAction) == 0 && PowerSettingAccessCheck(OnBattery, lidAction) == 0;
+        }
+
         public static void SetPopupStyle(IntPtr hwnd)
         {
             _ = SetWindowLong(hwnd, GWL_STYLE, GetWindowLong(hwnd, GWL_STYLE) | WS_POPUP);

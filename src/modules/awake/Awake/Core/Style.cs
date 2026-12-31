@@ -57,7 +57,7 @@ internal sealed unsafe class Style : IDisposable
         if (IsHighContrast)
         {
             Background = Fill = GetSystemColor(COLOR_WINDOW);
-            Text = SecondaryText = Stroke = Divider = GetSystemColor(COLOR_WINDOWTEXT);
+            Text = SecondaryText = Stroke = Divider = Caution = GetSystemColor(COLOR_WINDOWTEXT);
             DisabledText = GetSystemColor(COLOR_GRAYTEXT);
             Accent = HoverFill = PressedFill = SubtleFill = GetSystemColor(COLOR_HIGHLIGHT);
             AccentText = GetSystemColor(COLOR_HIGHLIGHTTEXT);
@@ -80,6 +80,8 @@ internal sealed unsafe class Style : IDisposable
             PressedFill = 0x08FFFFFF;
             SubtleFill = 0x0FFFFFFF;
             Stroke = 0x18FFFFFF;
+            Caution = 0xFFFCE100;
+            CautionFill = 0xFF433519;
         }
         else
         {
@@ -99,6 +101,8 @@ internal sealed unsafe class Style : IDisposable
             PressedFill = 0x4DF9F9F9;
             SubtleFill = 0x0A000000;
             Stroke = 0x19000000;
+            Caution = 0xFF9D5D00;
+            CautionFill = 0xFFFFF4CE;
         }
 
         // Windows 11 has newer fonts.
@@ -194,6 +198,16 @@ internal sealed unsafe class Style : IDisposable
 
     internal uint Stroke { get; }
 
+    /// <summary>
+    /// Gets the color for the sign of a warning.
+    /// </summary>
+    internal uint Caution { get; }
+
+    /// <summary>
+    /// Gets the color behind a warning.
+    /// </summary>
+    internal uint CautionFill { get; }
+
     internal nint TimeFont { get; }
 
     internal nint NameFont { get; }
@@ -242,6 +256,7 @@ internal sealed unsafe class Style : IDisposable
         TrayCommands.TC_DISPLAY_SETTING => '\uE7F4',
         TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED => '\uE72E',
         TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY => '\uEBA5',
+        TrayCommands.TC_KEEP_AWAKE_LID_CLOSED => '\uE7F8',
         TrayCommands.TC_OFF_AT_RESTART => '\uE777',
         TrayCommands.TC_SETTINGS => '\uE713',
         TrayCommands.TC_EXIT => '\uE8BB',

@@ -308,9 +308,9 @@ internal sealed class AwakeUi(TestContext context)
         return state;
     }
 
-    internal static string ReadPowerPlan()
+    internal static string ReadPowerPlan(string arguments = "/query")
     {
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), "/query")
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), arguments)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -319,8 +319,8 @@ internal sealed class AwakeUi(TestContext context)
         }) ?? throw new InvalidOperationException("Could not start powercfg.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        Assert.IsTrue(process.WaitForExit(20_000), "powercfg /query timed out.");
-        Assert.AreEqual(0, process.ExitCode, $"powercfg /query failed: {error.GetAwaiter().GetResult()}");
+        Assert.IsTrue(process.WaitForExit(20_000), $"powercfg {arguments} timed out.");
+        Assert.AreEqual(0, process.ExitCode, $"powercfg {arguments} failed: {error.GetAwaiter().GetResult()}");
         return output.GetAwaiter().GetResult();
     }
 

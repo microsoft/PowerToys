@@ -121,6 +121,9 @@ namespace Awake.Core.Native
         internal static partial nint RegisterSuspendResumeNotification(nint hRecipient, uint flags);
 
         [LibraryImport("user32.dll")]
+        internal static partial nint RegisterPowerSettingNotification(nint hRecipient, in Guid powerSettingGuid, uint flags);
+
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool PeekMessageW(out Msg lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
@@ -495,5 +498,26 @@ namespace Awake.Core.Native
         [LibraryImport("powrprof.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.U1)]
         internal static partial bool SetSuspendState([MarshalAs(UnmanagedType.U1)] bool bHibernate, [MarshalAs(UnmanagedType.U1)] bool bForce, [MarshalAs(UnmanagedType.U1)] bool bWakeEventsDisabled);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerSettingAccessCheck(uint accessFlags, in Guid powerGuid);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerGetActiveScheme(nint userRootPowerKey, out nint activePolicyGuid);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerSetActiveScheme(nint userRootPowerKey, in Guid schemeGuid);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerReadACValueIndex(nint rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, out uint acValueIndex);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerReadDCValueIndex(nint rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, out uint dcValueIndex);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerWriteACValueIndex(nint rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, uint acValueIndex);
+
+        [LibraryImport("powrprof.dll")]
+        internal static partial uint PowerWriteDCValueIndex(nint rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, uint dcValueIndex);
     }
 }

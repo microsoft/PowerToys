@@ -2745,6 +2745,24 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Awake lets your PC sleep while it isn't plugged in. An interval still ends on time.</value>
     <comment>Awake is a product name, do not localize</comment>
   </data>
+  <data name="Awake_KeepAwakeWithLidClosedSettingsCard.Header" xml:space="preserve">
+    <value>Keep awake when the lid is closed</value>
+  </data>
+  <data name="Awake_KeepAwakeWithLidClosedSettingsCard.Description" xml:space="preserve">
+    <value>While Awake is on, closing the lid doesn't put your PC to sleep or lock it</value>
+    <comment>Awake is a product name, do not localize</comment>
+  </data>
+  <data name="Awake_LidWarning.Title" xml:space="preserve">
+    <value>Your PC can get hot with the lid closed</value>
+  </data>
+  <data name="Awake_LidWarning.Message" xml:space="preserve">
+    <value>Turn Awake off before you put your PC in a bag, or let it sleep on battery power. Otherwise it keeps running and drains the battery.</value>
+    <comment>"It" is the PC. Below "Your PC can get hot with the lid closed". Awake is a product name, do not localize</comment>
+  </data>
+  <data name="Awake_LidWarningButton.Content" xml:space="preserve">
+    <value>Allow sleep on battery</value>
+    <comment>Turns on "Allow sleep on battery power"</comment>
+  </data>
   <data name="Awake_TurnOffAtRestartSettingsCard.Header" xml:space="preserve">
     <value>Turn off when Windows restarts</value>
   </data>

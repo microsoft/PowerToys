@@ -28,6 +28,12 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         {
             Rect footer = area with { Top = area.Bottom - style.ToPixels(FlyoutPages.RowHeight) };
             canvas.Fill(area with { Bottom = footer.Top }, style.Layer);
+
+            if (FlyoutPages.HasWarning && Manager.IsOn)
+            {
+                canvas.Fill(footer, style.CautionFill);
+            }
+
             canvas.Fill(footer with { Bottom = footer.Top + style.Line }, style.Divider);
             DrawSky(area with { Bottom = area.Top + style.ToPixels(FlyoutPages.HeaderHeight) }, light.X, light.Y);
         }
@@ -130,6 +136,12 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
             case FlyoutLook.Row or FlyoutLook.Link:
                 DrawBox();
                 DrawRowText(item, area, text);
+                break;
+
+            case FlyoutLook.Warning when item.Text.Length > 0:
+                text = Manager.IsOn ? text : style.SecondaryText;
+                canvas.Write(icon, area, style.IconFont, Manager.IsOn ? style.Caution : text);
+                canvas.WriteLines(item.Text, area with { Left = area.Left + style.ToPixels(28) }, style.SmallFont, text, DT_VCENTER);
                 break;
 
             case FlyoutLook.Toggle:

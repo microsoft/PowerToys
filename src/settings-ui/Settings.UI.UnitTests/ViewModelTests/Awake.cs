@@ -229,6 +229,24 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void TheWarningAboutTheLidGoesWhenThePCMaySleepOnBatteryPower()
+        {
+            var viewModel = CreateViewModel(new AwakeSettings());
+            viewModel.KeepAwakeWithLidClosed = true;
+            int changes = 0;
+            viewModel.PropertyChanged += (_, e) => changes += e.PropertyName == nameof(viewModel.CanOverheat) ? 1 : 0;
+            Assert.IsFalse(viewModel.CanOverheat);
+
+            viewModel.IsEnabled = true;
+            Assert.IsTrue(viewModel.CanOverheat);
+
+            viewModel.LetSleepOnBattery();
+            Assert.IsTrue(viewModel.AllowSleepOnBattery);
+            Assert.IsFalse(viewModel.CanOverheat);
+            Assert.AreEqual(2, changes);
+        }
+
+        [TestMethod]
         public void TrayTimes_StartWithTheOnesAwakeOffers()
         {
             var settings = new AwakeSettings();

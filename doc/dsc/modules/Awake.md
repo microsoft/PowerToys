@@ -9,7 +9,7 @@ title:       Awake Module
 
 ## Synopsis
 
-Manages configuration for the Awake utility, which keeps your computer awake without changing power settings.
+Manages configuration for the Awake utility, which keeps your computer awake, so that you don't have to change its power settings.
 
 ## Description
 
@@ -79,6 +79,16 @@ Controls whether Awake lets the computer sleep while it runs on battery power.
 **Default:** `false`  
 **Description:** When `true`, Awake goes on with its `mode` as soon as the
 computer is plugged in again.
+
+### keepAwakeWithLidClosed
+
+Controls whether a laptop stays awake when its lid is closed.
+
+**Type:** boolean  
+**Default:** `false`  
+**Description:** When `true`, closing the lid neither puts the computer to sleep
+nor locks it while Awake keeps it awake. Afterwards it does what the power plan
+says. With `allowSleepOnBattery`, it also does that on battery power.
 
 ### turnOffAtRestart
 

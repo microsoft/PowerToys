@@ -67,6 +67,12 @@ namespace Awake.Core
         internal static bool IsWorking => IsOn && !IsPaused;
 
         /// <summary>
+        /// Gets a value indicating whether the computer can overheat in a bag while Awake is on. It is on battery power
+        /// there, so all is well if it may sleep then.
+        /// </summary>
+        internal static bool CanOverheat => Settings.KeepAwakeWithLidClosed && !Settings.AllowSleepOnBattery && Lid.CanIgnore;
+
+        /// <summary>
         /// Gets or sets the process Awake exits with, or 0.
         /// </summary>
         internal static int BoundProcessId { get; set; }
@@ -124,6 +130,11 @@ namespace Awake.Core
                     if (HasBattery())
                     {
                         options.Add(new(TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY, Resources.AWAKE_ALLOW_SLEEP_ON_BATTERY, Settings.AllowSleepOnBattery));
+                    }
+
+                    if (Lid.CanIgnore)
+                    {
+                        options.Add(new(TrayCommands.TC_KEEP_AWAKE_LID_CLOSED, Resources.AWAKE_KEEP_AWAKE_LID_CLOSED, Settings.KeepAwakeWithLidClosed));
                     }
 
                     options.Add(new(TrayCommands.TC_OFF_AT_RESTART, Resources.AWAKE_OFF_AT_RESTART, Settings.TurnOffAtRestart));
@@ -274,6 +285,7 @@ namespace Awake.Core
         {
             // Another program may have changed the settings just before.
             ReadSettings();
+            bool couldOverheat = CanOverheat;
 
             if (command is TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_MODE_TIMED or >= TrayCommands.TC_TIME)
             {
@@ -314,6 +326,11 @@ namespace Awake.Core
                     ReapplyAwakeState();
                     break;
 
+                case TrayCommands.TC_KEEP_AWAKE_LID_CLOSED:
+                    Settings.KeepAwakeWithLidClosed = !Settings.KeepAwakeWithLidClosed;
+                    ReapplyAwakeState();
+                    break;
+
                 case TrayCommands.TC_OFF_AT_RESTART:
                     Settings.TurnOffAtRestart = !Settings.TurnOffAtRestart;
                     ReapplyAwakeState();
@@ -350,7 +367,20 @@ namespace Awake.Core
             }
 
             SaveSettings();
+
+            if (CanOverheat != couldOverheat && _announcedAction == AwakeEndAction.NONE)
+            {
+                // The menu has no room for a warning.
+                bool isNeeded = CanOverheat && !(Flyout.IsOpen && FlyoutPages.HasWarning);
+                TrayIcon.ShowNotification(isNeeded ? Resources.AWAKE_LID_RISK : string.Empty, isNeeded ? Resources.AWAKE_LID_ADVICE : string.Empty, NIIF_WARNING);
+            }
         }
+
+        /// <summary>
+        /// Cancels what a notification has announced. The one about the lid leads to the settings.
+        /// </summary>
+        internal static void OnNotificationSelected() =>
+            OnTrayCommand(_announcedAction == AwakeEndAction.NONE ? TrayCommands.TC_SETTINGS : TrayCommands.TC_MODE_PASSIVE);
 
         internal static void OnScreenLocked(bool isLocked)
         {
@@ -399,6 +429,8 @@ namespace Awake.Core
                 PowerRequest.Clear();
             }
 
+            // Windows acts on a closed lid as soon as the computer is unplugged.
+            Lid.Ignore(IsWorking && Settings.KeepAwakeWithLidClosed, onBattery: !Settings.AllowSleepOnBattery);
             Tick();
 
             // Whether the screen is locked matters only while Awake keeps it on.
@@ -468,6 +500,7 @@ namespace Awake.Core
         internal static void Stop()
         {
             PowerRequest.Clear();
+            Lid.Ignore(false);
             TrayIcon.Remove();
             PowerToysTelemetry.Log.WriteEvent(new AwakeNoKeepAwakeEvent());
 
