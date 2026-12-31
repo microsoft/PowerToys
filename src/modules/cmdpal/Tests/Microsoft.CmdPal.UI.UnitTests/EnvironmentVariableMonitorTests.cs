@@ -178,21 +178,120 @@ public sealed class EnvironmentVariableMonitorTests
     }
 
     [TestMethod]
+    [DataRow(true, 1)]
+    [DataRow(false, 1)]
+    [DataRow(true, 2)]
+    [DataRow(false, 2)]
+    public async Task FailedStartupReadRecoversSubsequentAdditionsWithoutRestoringClearedVariables(bool throws, int failures)
+    {
+        var persisted = Snapshot();
+        persisted["Cleared"] = "keep absent";
+        persisted["Override"] = "persisted";
+        _process["Override"] = "local";
+        _process["OnlyHere"] = "local";
+        var reads = 0;
+        var monitor = CreateMonitor(() => ++reads switch
+        {
+            var attempt when attempt > failures => new Dictionary<string, string>(persisted, StringComparer.OrdinalIgnoreCase),
+            _ when throws => throw new IOException("Startup read failed"),
+            _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+        });
+
+        await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(failures + 1, reads);
+        persisted["NewVariable"] = "first";
+        persisted["Cleared"] = "updated";
+        persisted["Override"] = "updated";
+        persisted["MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY"] = "ignored";
+        await Notify(monitor);
+
+        Assert.AreEqual("first", _process.GetValueOrDefault("NewVariable"));
+        Assert.IsFalse(_process.ContainsKey("Cleared"));
+        Assert.IsFalse(_process.ContainsKey("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY"));
+        Assert.AreEqual("local", _process["Override"]);
+        Assert.AreEqual("local", _process["OnlyHere"]);
+
+        persisted["NewVariable"] = "second";
+        await Notify(monitor);
+        Assert.AreEqual("second", _process["NewVariable"]);
+
+        persisted.Remove("NewVariable");
+        await Notify(monitor);
+        Assert.IsFalse(_process.ContainsKey("NewVariable"));
+        Assert.IsEmpty(_observedPaths);
+    }
+
+    [TestMethod]
+    public async Task BroadcastDuringStartupBackoffWaitsForBaseline()
+    {
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delays = new List<(int Reads, TimeSpan Delay)>();
+        var reads = 0;
+        var changed = Snapshot();
+        changed["Added"] = "new";
+        var monitor = new EnvironmentVariableMonitor(
+            () => new EnvironmentSnapshot(++reads switch
+            {
+                1 => throw new IOException("Startup read failed"),
+                2 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                3 => Snapshot(),
+                _ => changed,
+            }),
+            key => _process.GetValueOrDefault(key),
+            SetVariable,
+            _messenger,
+            delay =>
+            {
+                delays.Add((reads, delay));
+                if (reads == 2)
+                {
+                    waiting.SetResult();
+                    return resume.Task;
+                }
+
+                return Task.CompletedTask;
+            });
+
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var refresh = Notify(monitor);
+        try
+        {
+            Assert.IsFalse(monitor.Initialization.IsCompleted);
+            Assert.IsFalse(refresh.IsCompleted);
+            Assert.AreSame(refresh, Notify(monitor));
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        await refresh.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.HasCount(2, delays);
+        Assert.AreEqual((1, TimeSpan.FromMilliseconds(50)), delays[0]);
+        Assert.AreEqual((2, TimeSpan.FromMilliseconds(100)), delays[1]);
+        Assert.AreEqual(4, reads);
+        Assert.AreEqual("new", _process["Added"]);
+    }
+
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public async Task FailedStartupReadRecoversPathOnFirstNotification(bool throws)
+    public async Task RepeatedStartupFailuresStillRecoverPathOnFirstNotification(bool throws)
     {
         _process["Path"] = @"C:\Base;C:\User";
         const string added = @"C:\Base;C:\Tool;C:\User";
         var reads = 0;
         var monitor = CreateMonitor(() => ++reads switch
         {
-            1 when throws => throw new IOException("Startup read failed"),
-            1 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-            2 => Snapshot(added),
+            <= 3 when throws => throw new IOException("Startup read failed"),
+            <= 3 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            4 => Snapshot(added),
             _ => Snapshot(@"C:\Base;C:\User"),
         });
 
+        await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(3, reads);
         await Notify(monitor);
         Assert.AreEqual(added, _process["Path"]);
 

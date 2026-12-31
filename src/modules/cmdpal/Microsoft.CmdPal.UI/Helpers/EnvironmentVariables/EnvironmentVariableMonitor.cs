@@ -37,7 +37,8 @@ internal sealed class EnvironmentVariableMonitor
         Func<EnvironmentSnapshot> read,
         Func<string, string?> get,
         Action<string, string?> set,
-        IMessenger messenger)
+        IMessenger messenger,
+        Func<TimeSpan, Task>? delay = null)
     {
         _read = read;
         _get = get;
@@ -47,7 +48,7 @@ internal sealed class EnvironmentVariableMonitor
         // Capture the baseline before the first notification so deletions can be distinguished
         // from variables that only exist in this process. Keep registry IO off the UI thread.
         _startupPath = get("Path");
-        Initialization = Task.Run(() => Refresh(isStartup: true));
+        Initialization = Task.Run(() => InitializeAsync(delay ?? Task.Delay));
         _worker = Initialization;
     }
 
@@ -86,6 +87,18 @@ internal sealed class EnvironmentVariableMonitor
             }
 
             return _worker;
+        }
+    }
+
+    private async Task InitializeAsync(Func<TimeSpan, Task> delay)
+    {
+        // Give concurrent registry edits time to finish before a broadcast becomes the baseline.
+        const int maxAttempts = 3;
+        Refresh(isStartup: true);
+        for (var retry = 1; retry < maxAttempts && _previous is null; retry++)
+        {
+            await delay(TimeSpan.FromMilliseconds(50 * retry)).ConfigureAwait(false);
+            Refresh(isStartup: true);
         }
     }
 
