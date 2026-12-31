@@ -22,7 +22,7 @@ internal sealed class EnvironmentVariableMonitor
         "MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY",
     };
 
-    private Dictionary<string, string>? _previous;
+    private EnvironmentSnapshot? _previous;
     private string? _startupPath;
     private string? _inheritedLiteralPath;
     private Task _worker;
@@ -95,7 +95,7 @@ internal sealed class EnvironmentVariableMonitor
         {
             var snapshot = _read();
             var next = snapshot.Variables;
-            if (!next.ContainsKey("SystemRoot") || !next.ContainsKey("USERPROFILE") || !next.TryGetValue("Path", out var path))
+            if (!next.ContainsKey("SystemRoot") || !next.ContainsKey("USERPROFILE"))
             {
                 Logger.LogWarning("Ignoring an incomplete environment snapshot.");
                 return;
@@ -108,11 +108,11 @@ internal sealed class EnvironmentVariableMonitor
 
             if (isStartup)
             {
-                _previous = next;
+                _previous = snapshot;
 
                 // The registry write can precede WM_SETTINGCHANGE. Keep the inherited PATH
                 // for the first broadcast if this read already saw the added directories.
-                var alreadyExtended = _startupPath is not null && _startupPath != path && IsPathExtension(_startupPath, snapshot);
+                var alreadyExtended = _startupPath is not null && IsPathExtension(_startupPath, snapshot);
                 lock (_gate)
                 {
                     if (!_queued && !alreadyExtended)
@@ -126,7 +126,7 @@ internal sealed class EnvironmentVariableMonitor
 
             var pathChanged = ApplyChanges(snapshot);
             _startupPath = null;
-            _previous = next;
+            _previous = snapshot;
             if (pathChanged)
             {
                 _messenger.Send<PathEnvironmentVariableChangedMessage>();
@@ -142,11 +142,15 @@ internal sealed class EnvironmentVariableMonitor
     {
         var next = snapshot.Variables;
         var pathChanged = false;
-        var previous = _previous ?? next;
+        var previous = _previous?.Variables ?? next;
 
         // A failed startup read or one racing a broadcast can miss the old PATH.
         // Without a reliable baseline, only accept additions that preserve the inherited search order.
-        var recoverPath = _startupPath is not null && previous["Path"] != _startupPath && IsPathExtension(_startupPath, snapshot);
+        // If a valid baseline had no PATH, the inherited value belongs to the process.
+        var recoverPath = _startupPath is not null
+            && previous.TryGetValue("Path", out var previousPath)
+            && previousPath != _startupPath
+            && IsPathExtension(_startupPath, snapshot);
 
         foreach (var name in previous.Keys.Union(next.Keys, StringComparer.OrdinalIgnoreCase).ToArray())
         {
@@ -154,7 +158,18 @@ internal sealed class EnvironmentVariableMonitor
             var before = isPath && recoverPath ? _startupPath : previous.GetValueOrDefault(name);
             var after = next.GetValueOrDefault(name);
 
-            if (before == after || _processOverrides.Contains(name))
+            // An addition seen at startup may already have been undone before the first
+            // broadcast. The process still has the inherited value.
+            if (isPath && _startupPath is not null && (_startupPath == after || _startupPath == snapshot.LiteralPath)
+                && _previous is not null && IsPathExtension(_startupPath, _previous))
+            {
+                _inheritedLiteralPath = _startupPath == snapshot.LiteralPath ? _startupPath : null;
+                continue;
+            }
+
+            // Correcting REG_SZ to REG_EXPAND_SZ can leave the expanded value unchanged.
+            var literalChanged = isPath && _inheritedLiteralPath is not null && _inheritedLiteralPath != snapshot.LiteralPath;
+            if ((before == after && !literalChanged) || _processOverrides.Contains(name))
             {
                 continue;
             }
@@ -196,9 +211,16 @@ internal sealed class EnvironmentVariableMonitor
         return pathChanged;
     }
 
-    private static bool IsPathExtension(string inherited, EnvironmentSnapshot snapshot) =>
-        IsPathExtension(inherited, snapshot.Variables["Path"]) ||
-        (snapshot.LiteralPath is { } literal && IsPathExtension(inherited, literal));
+    private static bool IsPathExtension(string inherited, EnvironmentSnapshot snapshot)
+    {
+        if (!snapshot.Variables.TryGetValue("Path", out var path) || inherited == path)
+        {
+            return false;
+        }
+
+        return IsPathExtension(inherited, path) ||
+            (snapshot.LiteralPath is { } literal && IsPathExtension(inherited, literal));
+    }
 
     private static bool IsPathExtension(string inherited, string updated)
     {

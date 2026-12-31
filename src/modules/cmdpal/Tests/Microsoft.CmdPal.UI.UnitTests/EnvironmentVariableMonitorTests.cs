@@ -17,11 +17,11 @@ public sealed class EnvironmentVariableMonitorTests
 {
     private readonly Dictionary<string, string> _process = Snapshot();
     private readonly WeakReferenceMessenger _messenger = new();
-    private readonly List<string> _observedPaths = [];
+    private readonly List<string?> _observedPaths = [];
 
     public EnvironmentVariableMonitorTests()
     {
-        _messenger.Register<PathEnvironmentVariableChangedMessage>(this, (_, _) => _observedPaths.Add(_process["Path"]));
+        _messenger.Register<PathEnvironmentVariableChangedMessage>(this, (_, _) => _observedPaths.Add(_process.GetValueOrDefault("Path")));
     }
 
     [TestMethod]
@@ -48,7 +48,6 @@ public sealed class EnvironmentVariableMonitorTests
             var variables = read().Variables;
             Assert.AreEqual(Environment.GetFolderPath(Environment.SpecialFolder.Windows), variables["systemroot"], ignoreCase: true);
             Assert.IsFalse(string.IsNullOrEmpty(variables["USERPROFILE"]));
-            Assert.IsFalse(string.IsNullOrEmpty(variables["PATH"]));
         }
     }
 
@@ -86,7 +85,7 @@ public sealed class EnvironmentVariableMonitorTests
     public async Task ShellLaunchedChildInheritsRefreshedVariable()
     {
         var name = $"CMDPAL_ENV_TEST_{Guid.NewGuid():N}";
-        var path = Environment.GetEnvironmentVariable("Path")!;
+        var path = Environment.GetEnvironmentVariable("Path");
         var after = Snapshot(path);
         after[name] = "fresh";
         var snapshots = new Queue<Dictionary<string, string>>([Snapshot(path), after, Snapshot(path)]);
@@ -121,12 +120,57 @@ public sealed class EnvironmentVariableMonitorTests
     }
 
     [TestMethod]
+    public async Task MissingPathAtStartupAllowsLaterAdditions()
+    {
+        _process.Remove("Path");
+        var changed = Snapshot(null);
+        changed["Other"] = "new";
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(null), changed, Snapshot("added")]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await Notify(monitor);
+        Assert.AreEqual("new", _process.GetValueOrDefault("Other"));
+        Assert.IsFalse(_process.ContainsKey("Path"));
+        Assert.IsEmpty(_observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual("added", _process["Path"]);
+        Assert.HasCount(1, _observedPaths);
+        Assert.AreEqual("added", _observedPaths[0]);
+    }
+
+    [TestMethod]
+    public async Task RemovingAndRestoringPathNotifiesOncePerChange()
+    {
+        var removed = Snapshot(null);
+        removed["Other"] = "new";
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), removed, removed, Snapshot("restored")]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await Notify(monitor);
+        Assert.IsFalse(_process.ContainsKey("Path"));
+        Assert.AreEqual("new", _process["Other"]);
+        Assert.HasCount(1, _observedPaths);
+        Assert.IsNull(_observedPaths[0]);
+
+        await Notify(monitor);
+        Assert.HasCount(1, _observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual("restored", _process["Path"]);
+        Assert.HasCount(2, _observedPaths);
+        Assert.AreEqual("restored", _observedPaths[1]);
+    }
+
+    [TestMethod]
     public async Task ProcessPathOverrideIsPreservedWithoutSendingANotification()
     {
         _process["Path"] = "local";
-        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), Snapshot("updated")]);
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(), Snapshot(null), Snapshot("updated")]);
         var monitor = CreateMonitor(snapshots.Dequeue);
 
+        await Notify(monitor);
+        Assert.AreEqual("local", _process["Path"]);
         await Notify(monitor);
 
         Assert.AreEqual("local", _process["Path"]);
@@ -162,7 +206,10 @@ public sealed class EnvironmentVariableMonitorTests
     [DataRow(@"C:\Base;C:\First", @"C:\Base;C:\First;C:\Second", true)]
     [DataRow(@"C:\Registry", @"C:\Registry", false)]
     [DataRow(@"C:\BaseOther;C:\Tool", @"C:\BaseOther;C:\Tool", false)]
-    public async Task BroadcastDuringStartupOnlyRecoversPathAdditions(string initial, string latest, bool shouldUpdate)
+    [DataRow(null, null, false)]
+    [DataRow(null, @"C:\Base;C:\Tool", false)]
+    [DataRow(@"C:\Base;C:\Tool", null, false)]
+    public async Task BroadcastDuringStartupOnlyRecoversPathAdditions(string? initial, string? latest, bool shouldUpdate)
     {
         const string inherited = @"C:\Base";
         _process["Path"] = inherited;
@@ -308,6 +355,65 @@ public sealed class EnvironmentVariableMonitorTests
     }
 
     [TestMethod]
+    [DataRow(RegistryValueKind.ExpandString, @"%USERPROFILE%\bin")]
+    [DataRow(RegistryValueKind.String, @"C:\Users\Test\bin")]
+    public async Task CorrectingLiteralPathUpdatesProcessEvenWhenExpansionIsUnchanged(RegistryValueKind kind, string corrected)
+    {
+        const string literal = @"%USERPROFILE%\bin";
+        var location = $@"Software\Microsoft\PowerToys\Tests\CmdPalPath-{Guid.NewGuid():N}";
+        try
+        {
+            using var user = Registry.CurrentUser.CreateSubKey(location);
+            user.SetValue("Path", literal, RegistryValueKind.String);
+            _process["Path"] = literal;
+            var monitor = CreateSnapshotMonitor(() =>
+            {
+                var snapshot = new EnvironmentSnapshot(Snapshot());
+                snapshot.Variables.Remove("Path");
+                RegistryEnvironment.ReadLayer(snapshot, user);
+                return snapshot;
+            });
+
+            await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+            user.SetValue("Path", corrected, kind);
+            await Notify(monitor);
+            await Notify(monitor);
+
+            Assert.AreEqual(@"C:\Users\Test\bin", _process["Path"]);
+            Assert.HasCount(1, _observedPaths);
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(location, throwOnMissingSubKey: false);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\Users\Test\bin")]
+    [DataRow(@"%USERPROFILE%\bin")]
+    public async Task RolledBackStartupAdditionDoesNotBlockLaterPathUpdates(string inherited)
+    {
+        const string expanded = @"C:\Users\Test\bin";
+        _process["Path"] = inherited;
+        var suffix = @";C:\Temporary";
+        var monitor = CreateSnapshotMonitor(() => new EnvironmentSnapshot(Snapshot(expanded + suffix))
+        {
+            LiteralPath = inherited == expanded ? null : inherited + suffix,
+        });
+
+        await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+        suffix = string.Empty;
+        await Notify(monitor);
+        Assert.AreEqual(inherited, _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+
+        suffix = @";C:\Tool";
+        await Notify(monitor);
+        Assert.AreEqual(expanded + suffix, _process["Path"]);
+        Assert.HasCount(1, _observedPaths);
+    }
+
+    [TestMethod]
     public async Task MatchingRegistryValuesDoNotTakeOwnershipOfProcessOverrides()
     {
         _process["Path"] = "local";
@@ -341,14 +447,18 @@ public sealed class EnvironmentVariableMonitorTests
     }
 
     [TestMethod]
-    public async Task FailedAndIncompleteReadsPreserveLastGoodSnapshot()
+    [DataRow("SystemRoot")]
+    [DataRow("USERPROFILE")]
+    public async Task FailedAndIncompleteReadsPreserveLastGoodSnapshot(string missing)
     {
+        var incomplete = Snapshot("ignored");
+        incomplete.Remove(missing);
         var reads = 0;
         var monitor = CreateMonitor(() => ++reads switch
         {
             1 => Snapshot(),
             2 => throw new IOException("Unable to read environment"),
-            3 => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            3 => incomplete,
             _ => Snapshot("recovered"),
         });
 
@@ -424,12 +534,21 @@ public sealed class EnvironmentVariableMonitorTests
         Assert.AreEqual("latest", _observedPaths[1]);
     }
 
-    private static Dictionary<string, string> Snapshot(string path = "old") => new(StringComparer.OrdinalIgnoreCase)
+    private static Dictionary<string, string> Snapshot(string? path = "old")
     {
-        ["SystemRoot"] = @"C:\Windows",
-        ["UserProfile"] = @"C:\Users\Test",
-        ["Path"] = path,
-    };
+        var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SystemRoot"] = @"C:\Windows",
+            ["UserProfile"] = @"C:\Users\Test",
+        };
+
+        if (path is not null)
+        {
+            variables["Path"] = path;
+        }
+
+        return variables;
+    }
 
     private EnvironmentVariableMonitor CreateMonitor(Func<Dictionary<string, string>> read, Action<string, string?>? set = null)
         => CreateSnapshotMonitor(() => new EnvironmentSnapshot(read()), set);
