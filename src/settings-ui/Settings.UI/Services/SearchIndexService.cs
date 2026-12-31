@@ -222,6 +222,7 @@ namespace Microsoft.PowerToys.Settings.UI.Services
                 return [];
             }
 
+            var scoreText = StringMatcher.CreateScorer(normalizedQuery);
             var bag = new ConcurrentBag<(SettingEntry Hit, double Score)>();
             var po = new ParallelOptions
             {
@@ -234,16 +235,10 @@ namespace Microsoft.PowerToys.Settings.UI.Services
                 Parallel.ForEach(currentIndex, po, entry =>
                 {
                     var (headerNorm, descNorm) = GetNormalizedTexts(entry);
-                    var captionScoreResult = StringMatcher.FuzzyMatch(normalizedQuery, headerNorm);
-                    double score = captionScoreResult.Score;
-
+                    double score = scoreText(headerNorm);
                     if (!string.IsNullOrEmpty(descNorm))
                     {
-                        var descriptionScoreResult = StringMatcher.FuzzyMatch(normalizedQuery, descNorm);
-                        if (descriptionScoreResult.Success)
-                        {
-                            score = Math.Max(score, descriptionScoreResult.Score * 0.8);
-                        }
+                        score = Math.Max(score, scoreText(descNorm) * 0.8);
                     }
 
                     if (score > 0)

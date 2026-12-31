@@ -39,7 +39,7 @@ public class MatchResult
         set
         {
             _rawScore = value;
-            Score = ScoreAfterSearchPrecisionFilter(_rawScore);
+            Score = FilterScore(_rawScore, SearchPrecision);
         }
     }
 
@@ -52,16 +52,16 @@ public class MatchResult
 
     public bool IsSearchPrecisionScoreMet()
     {
-        return IsSearchPrecisionScoreMet(_rawScore);
+        return IsSearchPrecisionScoreMet(_rawScore, SearchPrecision);
     }
 
-    private bool IsSearchPrecisionScoreMet(int rawScore)
+    internal static int FilterScore(int rawScore, SearchPrecisionScore precision)
     {
-        return rawScore >= (int)SearchPrecision;
+        return IsSearchPrecisionScoreMet(rawScore, precision) ? rawScore : 0;
     }
 
-    private int ScoreAfterSearchPrecisionFilter(int rawScore)
+    private static bool IsSearchPrecisionScoreMet(int rawScore, SearchPrecisionScore precision)
     {
-        return IsSearchPrecisionScoreMet(rawScore) ? rawScore : 0;
+        return rawScore >= (int)precision;
     }
 }

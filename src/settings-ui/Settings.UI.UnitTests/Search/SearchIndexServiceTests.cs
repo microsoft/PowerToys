@@ -37,6 +37,31 @@ namespace Settings.UI.UnitTests.Search
         }
 
         [TestMethod]
+        public void Search_RanksHeaderAboveWeightedDescriptionAndExcludesWeakMatches()
+        {
+            var header = new SettingEntry(EntryType.SettingsCard, "PowerToys", "GeneralPage", "Header", "SearchTest_Header");
+            var description = new SettingEntry(EntryType.SettingsCard, "Tools", "GeneralPage", "Description", "SearchTest_Description", description: "Power");
+            var weak = new SettingEntry(EntryType.SettingsCard, "p01234567890123456789ower", "GeneralPage", "Weak", "SearchTest_Weak");
+            _indexField.SetValue(null, ImmutableArray.Create(description, weak, header));
+
+            // The exact match in the description scores higher before the 0.8 weight is applied.
+            var results = SearchIndexService.Search(" POWER ");
+
+            Assert.HasCount(2, results);
+            Assert.AreEqual(header, results[0]);
+            Assert.AreEqual(description, results[1]);
+        }
+
+        [TestMethod]
+        public void Search_PreCanceledQuery_ReturnsNoResults()
+        {
+            var entry = new SettingEntry(EntryType.SettingsPage, "PowerToys", "GeneralPage", null, "SearchTest_Canceled");
+            _indexField.SetValue(null, ImmutableArray.Create(entry));
+
+            Assert.IsEmpty(SearchIndexService.Search("power", new CancellationToken(canceled: true)));
+        }
+
+        [TestMethod]
         [DataRow(null)]
         [DataRow("")]
         [DataRow(" \t\r\n")]

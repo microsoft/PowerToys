@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Threading.Tasks;
 using Common.Search.FuzzSearch;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -98,6 +99,69 @@ namespace Settings.UI.UnitTests.Search
 
             Assert.IsTrue(StringMatcher.FuzzyMatch("Power", "PowerToys", options).Success);
             Assert.IsFalse(StringMatcher.FuzzyMatch("POWER", "PowerToys", options).Success);
+        }
+
+        [TestMethod]
+        [DataRow("ab", "a1234567890b ab", 105, 105, new int[] { 13, 14 })]
+        [DataRow("ab", "a1234567890b a123456b", 22, 0, new int[] { 0, 11 })]
+        [DataRow("ab", "ab ab", 125, 125, new int[] { 0, 1 })]
+        [DataRow("ab", "xab ab", 125, 125, new int[] { 4, 5 })]
+        [DataRow("abc", "aXabc", 122, 122, new int[] { 2, 3, 4 })]
+        [DataRow("go abc", "go aXabc", 138, 138, new int[] { 0, 1, 5, 6, 7 })]
+        [DataRow("cafe", "Caf\u00E9", 150, 150, new int[] { 0, 1, 2, 3 })]
+        public void FuzzyMatch_PreservesWinningScoreAndHighlights(string query, string candidate, int rawScore, int score, int[] positions)
+        {
+            // The first complete match can score zero. Keep searching, but never replace a tie.
+            var result = StringMatcher.FuzzyMatch(query, candidate);
+
+            Assert.IsTrue(result.Success);
+            Assert.AreEqual(rawScore, result.RawScore);
+            Assert.AreEqual(score, result.Score);
+            CollectionAssert.AreEqual(positions, result.MatchData);
+            var scoreText = StringMatcher.CreateScorer(query);
+            Assert.AreEqual(score, scoreText(candidate));
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("  \t")]
+        [DataRow("  pow  toy  ")]
+        [DataRow("cafe")]
+        [DataRow("设置")]
+        public void CreateScorer_ReusesQueryWithoutCarryingOverMatchState(string query)
+        {
+            var score = StringMatcher.CreateScorer(query);
+            foreach (string candidate in new[] { "PowerToys", null, "Café", string.Empty, "设置", "PowerToys" })
+            {
+                Assert.AreEqual(StringMatcher.FuzzyMatch(query, candidate).Score, score(candidate));
+            }
+        }
+
+        [TestMethod]
+        public void CreateScorer_ParallelCandidatesHaveIndependentMatchState()
+        {
+            var score = StringMatcher.CreateScorer("ab");
+            string[] candidates = ["xab ab", "a1234567890b", "xyz", "a1234567890b ab"];
+            int[] expected = [125, 0, 0, 105];
+            var scores = new int[128];
+
+            Parallel.For(0, scores.Length, i => scores[i] = score(candidates[i % candidates.Length]));
+
+            for (int i = 0; i < scores.Length; i++)
+            {
+                Assert.AreEqual(expected[i % expected.Length], scores[i]);
+            }
+        }
+
+        [TestMethod]
+        public void CreateScorer_CapturesCaseSensitivityWhenPrepared()
+        {
+            var options = new MatchOption { IgnoreCase = false };
+            var score = StringMatcher.CreateScorer("Power", options);
+            options.IgnoreCase = true;
+
+            Assert.AreEqual(0, score("POWER"));
+            Assert.AreEqual(157, score("PowerToys"));
         }
 
         [TestMethod]
