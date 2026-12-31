@@ -11,8 +11,9 @@ internal enum FlyoutLook
     // How things stand, and what ends that.
     Status,
 
-    // The time that is left, or a large sign in its place.
+    // The time that is left, the app that has to end, or a large sign in their place.
     Time,
+    App,
     Sign,
 
     // The round button on the horizon.
@@ -37,11 +38,11 @@ internal enum FlyoutLook
 
 /// <summary>
 /// Something to read or to choose in the flyout. Its place is in pixels at a scaling of 100%. The icon is a
-/// character of the icon font. What cannot be checked has no value for that. The detail goes below the text of
-/// a row, and to the right of a state. The name is for screen readers, if the text and the detail do not say it all.
-/// The hint explains more while the mouse rests on it.
+/// character of the icon font, and the image goes before it. What cannot be checked has no value for that. The
+/// detail goes below the text of a row, and to the right of a state. The name is for screen readers, if the text
+/// and the detail do not say it all. The hint explains more while the mouse rests on it.
 /// </summary>
-internal readonly record struct FlyoutItem(FlyoutLook Look, Rect Area, string Text, uint Command = 0, char Icon = '\0', bool? IsChecked = null, bool IsEnabled = true, string? Name = null, string? Detail = null, string? Hint = null, TimeWheel? Wheel = null)
+internal readonly record struct FlyoutItem(FlyoutLook Look, Rect Area, string Text, uint Command = 0, char Icon = '\0', bool? IsChecked = null, bool IsEnabled = true, nint Image = 0, string? Name = null, string? Detail = null, string? Hint = null, TimeWheel? Wheel = null)
 {
     /// <summary>
     /// Gets what screen readers say.

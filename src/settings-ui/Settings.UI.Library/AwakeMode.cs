@@ -10,5 +10,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         INDEFINITE = 1,
         TIMED = 2,
         EXPIRABLE = 3,
+
+        // While an app runs. Only Awake itself knows which one.
+        APP = 4,
     }
 }

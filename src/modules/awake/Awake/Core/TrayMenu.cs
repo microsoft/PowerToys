@@ -92,7 +92,7 @@ internal static unsafe class TrayMenu
 
     private static void Open(Style style, int x, int y)
     {
-        Choice[][] groups = Manager.Remaining == null ? Manager.Choices : [[new(0, Manager.State, IsEnabled: false)], .. Manager.Choices];
+        Choice[][] groups = Manager.Remaining == null && Manager.App == null ? Manager.Choices : [[new(0, Manager.State, IsEnabled: false)], .. Manager.Choices];
         nint menu = Create([.. groups.SelectMany(group => group.Select(choice => (Choice?)choice).Prepend(null)).Skip(1)]);
 
         // Windows fills the edge of the menu with it. Only a brush made from a picture can be transparent.

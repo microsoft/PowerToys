@@ -286,6 +286,24 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Until it closes.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_APP_CLOSED {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_APP_CLOSED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to While an app runs.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_APPS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_APPS", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Back.
         /// </summary>
         internal static string AWAKE_FLYOUT_BACK {
@@ -327,6 +345,24 @@ namespace Awake.Properties {
         internal static string AWAKE_FLYOUT_LOCKED {
             get {
                 return ResourceManager.GetString("AWAKE_FLYOUT_LOCKED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to More.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_MORE {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_MORE", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No apps are open.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_NO_APPS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_NO_APPS", resourceCulture);
             }
         }
         
@@ -645,5 +681,13 @@ namespace Awake.Properties {
             }
         }
         
+        /// <summary>
+        ///   Looks up a localized string similar to Awake while {0} runs.
+        /// </summary>
+        internal static string AWAKE_WHILE_APP_RUNS {
+            get {
+                return ResourceManager.GetString("AWAKE_WHILE_APP_RUNS", resourceCulture);
+            }
+        }
     }
 }

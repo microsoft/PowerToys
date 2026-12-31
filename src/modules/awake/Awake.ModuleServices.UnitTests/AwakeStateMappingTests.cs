@@ -35,6 +35,14 @@ public sealed class AwakeStateMappingTests
     }
 
     [TestMethod]
+    public void CreateState_AppSettings_ReturnsAppState()
+    {
+        var settings = new AwakeSettings { Properties = { Mode = AwakeMode.APP } };
+
+        Assert.AreEqual(AwakeStateMode.App, AwakeService.CreateState(isRunning: true, settings).Mode);
+    }
+
+    [TestMethod]
     public void GetCustomIntervals_RoundsUpToMinutes()
     {
         var settings = new AwakeSettings { Properties = { CustomTrayTimes = { ["Tea"] = 210, ["5 hours"] = 18000 } } };

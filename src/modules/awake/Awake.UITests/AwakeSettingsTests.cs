@@ -257,6 +257,26 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void FlyoutKeepsAwakeWhileAnAppRuns()
+    {
+        using var app = Process.Start("charmap.exe");
+        try
+        {
+            app.WaitForInputIdle();
+            var flyout = ui.OpenFlyout();
+            flyout.Find<RadioButton>(By.Name("While an app runs")).MouseClick();
+            flyout.Find<Button>(By.Name("Character Map")).MouseClick();
+            AwakeUi.WaitForPowerState(true, false);
+        }
+        finally
+        {
+            app.Kill();
+        }
+
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void TrayMenuExposesIntegratedActions()
     {
         var menu = ui.OpenTrayMenu();

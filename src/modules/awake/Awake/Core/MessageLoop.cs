@@ -78,6 +78,13 @@ internal static unsafe class MessageLoop
         Callbacks.Add(callback);
     }
 
+    internal static void StopWaitingFor(nint handle)
+    {
+        int index = Handles.IndexOf(handle);
+        Handles.RemoveAt(index);
+        Callbacks.RemoveAt(index);
+    }
+
     /// <summary>
     /// Handles what happens until <see cref="Stop"/> is called.
     /// </summary>

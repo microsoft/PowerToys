@@ -52,6 +52,11 @@ namespace Awake.Core
         /// </summary>
         internal static AwakeProperties Settings { get; private set; } = new();
 
+        /// <summary>
+        /// Gets the app that Awake keeps the computer awake for, or null.
+        /// </summary>
+        internal static RunningApp? App { get; private set; }
+
         internal static bool IsOn => Settings.Mode != AwakeMode.PASSIVE;
 
         internal static bool IsPaused { get; private set; }
@@ -67,6 +72,8 @@ namespace Awake.Core
         /// Gets a value indicating whether PowerToys started Awake. It then ends Awake as well.
         /// </summary>
         internal static bool IsOwnedByPowerToys => _isUsingPowerToysConfig && BoundProcessId != 0;
+
+        internal static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
         /// <summary>
         /// Gets what users can choose at the moment, in groups.
@@ -136,6 +143,7 @@ namespace Awake.Core
                     AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
                     AwakeMode.TIMED => AddEndAction($"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}"),
                     AwakeMode.EXPIRABLE => AddEndAction(FormatEnd(Settings.ExpirationDateTime)),
+                    AwakeMode.APP => AddEndAction(Format(Resources.AWAKE_WHILE_APP_RUNS, App!.Name)),
                     _ => Resources.AWAKE_SCREEN_OFF,
                 };
 
@@ -173,8 +181,6 @@ namespace Awake.Core
 
         // What happens within a minute.
         private static AwakeEndAction DueAction => IsEndNear(Remaining) ? Settings.EndAction : AwakeEndAction.NONE;
-
-        private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
@@ -225,6 +231,17 @@ namespace Awake.Core
             Settings.ExpirationDateTime = expireAt;
             SetMode(AwakeMode.EXPIRABLE);
             PowerToysTelemetry.Log.WriteEvent(new AwakeExpirableKeepAwakeEvent());
+        }
+
+        /// <summary>
+        /// Keeps the computer awake until the app ends.
+        /// </summary>
+        internal static void SetAppKeepAwake(RunningApp app)
+        {
+            ReadSettings();
+            SetMode(AwakeMode.APP, app);
+            PowerToysTelemetry.Log.WriteEvent(new AwakeIndefinitelyKeepAwakeEvent());
+            SaveSettings();
         }
 
         internal static void Toggle() => OnTrayCommand(IsOn ? TrayCommands.TC_MODE_PASSIVE : TrayCommands.TC_MODE_INDEFINITE);
@@ -323,6 +340,7 @@ namespace Awake.Core
             {
                 Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
                 Settings.Mode = AwakeMode.PASSIVE;
+                SetApp(null);
             }
 
             if (!IsWorking)
@@ -413,7 +431,7 @@ namespace Awake.Core
 
         internal static string Format(string text, object value) => string.Format(CultureInfo.InvariantCulture, text, value);
 
-        private static string AddEndAction(string end) => Settings.EndAction switch
+        internal static string AddEndAction(string end) => Settings.EndAction switch
         {
             AwakeEndAction.SIGN_OUT => $"{end}, {Resources.AWAKE_THEN_SIGN_OUT}",
             AwakeEndAction.SLEEP => $"{end}, {Resources.AWAKE_THEN_SLEEP}",
@@ -451,8 +469,9 @@ namespace Awake.Core
             PowerToysTelemetry.Log.WriteEvent(new AwakeNoKeepAwakeEvent());
         }
 
-        private static void SetMode(AwakeMode mode)
+        private static void SetMode(AwakeMode mode, RunningApp? app = null)
         {
+            SetApp(app);
             Settings.Mode = mode;
             Settings.IntervalStartDateTime = mode == AwakeMode.TIMED ? Settings.IntervalStartDateTime : null;
             _total = Remaining + (DateTimeOffset.Now - Settings.IntervalStartDateTime ?? TimeSpan.Zero);
@@ -460,11 +479,52 @@ namespace Awake.Core
             Logger.LogInfo($"Mode: {Settings.Mode}, ends in: {Remaining?.ToString() ?? "-"}, screen kept on: {Settings.KeepDisplayOn}");
         }
 
+        private static void OnAppEnded()
+        {
+            if (!_isUsingPowerToysConfig)
+            {
+                MessageLoop.Stop("the app has ended");
+            }
+            else if (!ReadSettings())
+            {
+                Logger.LogInfo("The app has ended.");
+
+                if (Settings.EndAction == AwakeEndAction.NONE)
+                {
+                    SetPassiveKeepAwake();
+                    SaveSettings();
+                }
+                else
+                {
+                    // Leaves a minute to cancel, as at any other end. The file does not say so, because Windows may
+                    // have closed the app to restart, and then nothing is left to do.
+                    Settings.ExpirationDateTime = DateTimeOffset.Now.AddMinutes(1);
+                    SetMode(AwakeMode.EXPIRABLE);
+                }
+            }
+        }
+
+        private static void SetApp(RunningApp? app)
+        {
+            if (App != null)
+            {
+                MessageLoop.StopWaitingFor(App.Process);
+                App.Dispose();
+            }
+
+            App = app;
+
+            if (app != null)
+            {
+                MessageLoop.WaitFor(app.Process, OnAppEnded);
+            }
+        }
+
         private static void ProcessSettings(DateTimeOffset? currentEnd = null)
         {
-            DateTimeOffset? start = Settings.IntervalStartDateTime;
+            (AwakeMode mode, DateTimeOffset? start) = (Settings.Mode, Settings.IntervalStartDateTime);
 
-            switch (Settings.Mode)
+            switch (mode)
             {
                 case AwakeMode.INDEFINITE:
                     SetIndefiniteKeepAwake();
@@ -475,6 +535,7 @@ namespace Awake.Core
                     break;
 
                 case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime == currentEnd:
+                case AwakeMode.APP when App != null:
                     // Something else has changed.
                     ReapplyAwakeState();
                     break;
@@ -488,8 +549,8 @@ namespace Awake.Core
                     break;
             }
 
-            // Not everybody who changes the file knows about the start.
-            if (Settings.IntervalStartDateTime != start)
+            // Not everybody who changes the file knows about the start, and nobody else knows the app.
+            if ((Settings.Mode, Settings.IntervalStartDateTime) != (mode, start))
             {
                 SaveSettings();
             }
@@ -575,7 +636,7 @@ namespace Awake.Core
             string image = Settings.Mode switch
             {
                 _ when IsPaused => "disabled",
-                AwakeMode.INDEFINITE => "indefinite",
+                AwakeMode.INDEFINITE or AwakeMode.APP => "indefinite",
                 AwakeMode.TIMED => "timed",
                 AwakeMode.EXPIRABLE => "expirable",
                 _ => "disabled",
@@ -620,6 +681,7 @@ namespace Awake.Core
             {
                 AwakeMode.TIMED => Resources.AWAKE_KEEP_ON_INTERVAL,
                 AwakeMode.EXPIRABLE => Resources.AWAKE_KEEP_UNTIL_EXPIRATION,
+                AwakeMode.APP => State,
                 _ => Resources.AWAKE_KEEP_INDEFINITELY,
             };
 

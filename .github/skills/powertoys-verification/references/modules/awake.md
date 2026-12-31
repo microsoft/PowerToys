@@ -42,7 +42,7 @@ Settings and tray/console surfaces can coexist. Landmarks do not prove effective
 | Timed integrated | Countdown completes | Passive integrated | Passive selector; process stays resident |
 | Expiration integrated | Deadline completes | Passive integrated | Passive selector; process stays resident |
 | Settings / enabled | Left-click Awake icon | Flyout | Awake-owned `Awake.Flyout` window in the foreground |
-| Flyout | `Custom duration`, `Until a time of day` or `When done` | Page of the flyout | `Back` button and the heading of the page |
+| Flyout | `Custom duration`, `Until a time of day`, `While an app runs` or `When done` | Page of the flyout | `Back` button and the heading of the page |
 | Flyout | Escape on the first page, a click elsewhere or on the icon | Settings / enabled | Flyout window absent |
 | Settings / enabled | Right-click Awake icon | Integrated tray menu | Awake-owned `#32768`; screen disabled when passive |
 | Integrated tray menu | Select mode / guarded Escape | Settings / enabled | Menu absent |
@@ -83,7 +83,7 @@ enabled; keep tray menus closed before changing enablement.
 |---|---|---|
 | Awake tray icon | `Shell_TrayWnd` / `TopLevelWindowForOverflowXamlIsland` > `ControlType=Button`, Name starting `PowerToys Awake`. | Locate via `Find-PtRunnerTrayControl` without `-RunnerIcon`; open overflow chevron only if needed. |
 | Open Awake flyout | Visible unoccluded Awake tray icon > exact Name/owner and Awake generation. | Use a scoped left click and await the Awake-owned visible `Awake.Flyout` window. A second click closes it. |
-| Flyout mode / interval | `Awake.Flyout` > `ControlType=RadioButton` with current caption; the state follows the chosen tile, as in `1 hour: Awake, Until 6:40 PM`. | Physical click or Space/Enter. Intervals act at once; `Custom duration` and `Until a time of day` open a page. |
+| Flyout mode / interval | `Awake.Flyout` > `ControlType=RadioButton` with current caption; the state follows the chosen tile, as in `1 hour: Awake, Until 6:40 PM`. | Physical click or Space/Enter. Intervals act at once; `Custom duration`, `Until a time of day` and `While an app runs` open a page. |
 | Flyout options | `Awake.Flyout` > `ControlType=CheckBox`, Name starting with the text below it, such as `Screen on: `. | Physical click or Space. The screen options are disabled while passive. |
 | Flyout wheels | Page of the flyout > `ControlType=Button`, Name starting with the current value, such as `1 hour, `. | Up/Down, the mouse wheel, digits or a click on a row; Enter starts. The Name changes with the value: re-resolve. |
 | Flyout `Start` / `Stop` / `Settings` / `Back` / `When done` | `Awake.Flyout` > `ControlType=Button` with current caption; the state follows the first two, as in `Start: Off`, and the chosen action the last one. | `Start` is indefinite. Re-resolve after every page change. |

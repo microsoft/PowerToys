@@ -279,19 +279,19 @@
   </data>
   <data name="AWAKE_THEN_SIGN_OUT" xml:space="preserve">
     <value>then sign out</value>
-    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then sign out".</comment>
+    <comment>What the computer does at the end, e.g. "1:30:00 remaining, then sign out" or "Awake while Notepad runs, then sign out".</comment>
   </data>
   <data name="AWAKE_THEN_SLEEP" xml:space="preserve">
     <value>then sleep</value>
-    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then sleep".</comment>
+    <comment>What the computer does at the end, e.g. "1:30:00 remaining, then sleep" or "Awake while Notepad runs, then sleep".</comment>
   </data>
   <data name="AWAKE_THEN_SHUT_DOWN" xml:space="preserve">
     <value>then shut down</value>
-    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then shut down".</comment>
+    <comment>What the computer does at the end, e.g. "1:30:00 remaining, then shut down" or "Awake while Notepad runs, then shut down".</comment>
   </data>
   <data name="AWAKE_THEN_RESTART" xml:space="preserve">
     <value>then restart</value>
-    <comment>What the computer does when the time is up, e.g. "1:30:00 remaining, then restart".</comment>
+    <comment>What the computer does at the end, e.g. "1:30:00 remaining, then restart" or "Awake while Notepad runs, then restart".</comment>
   </data>
   <data name="AWAKE_SELECT_TO_CANCEL" xml:space="preserve">
     <value>Select this notification to cancel.</value>
@@ -308,6 +308,10 @@
   <data name="AWAKE_FLYOUT_PLUGGED_IN" xml:space="preserve">
     <value>Until plugged in</value>
     <comment>Says when "Sleep allowed" ends: when the PC has power from the socket again. There is room for about 25 characters.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_APP_CLOSED" xml:space="preserve">
+    <value>Until it closes</value>
+    <comment>Above the name of an app: the PC stays awake until that app is closed. There is room for about 25 characters.</comment>
   </data>
   <data name="AWAKE_FLYOUT_START" xml:space="preserve">
     <value>Start</value>
@@ -356,5 +360,21 @@
   <data name="AWAKE_FLYOUT_TIME_OF_DAY" xml:space="preserve">
     <value>Until a time of day</value>
     <comment>Button. Opens a page to set the time when Awake stops, such as "6:30 PM".</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_APPS" xml:space="preserve">
+    <value>While an app runs</value>
+    <comment>Button. Opens a list of apps, to keep the PC awake until the chosen one ends.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_MORE" xml:space="preserve">
+    <value>More</value>
+    <comment>Button. Shows more apps in the list of apps.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_NO_APPS" xml:space="preserve">
+    <value>No apps are open</value>
+    <comment>Shown when the list of apps is empty.</comment>
+  </data>
+  <data name="AWAKE_WHILE_APP_RUNS" xml:space="preserve">
+    <value>Awake while {0} runs</value>
+    <comment>{0} shouldn't be removed. It will be replaced by the name of an app, such as "Awake while Notepad runs".</comment>
   </data>
 </root>

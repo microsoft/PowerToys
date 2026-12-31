@@ -49,6 +49,7 @@ public sealed class AwakeService : ModuleServiceBase, IAwakeService
             AwakeMode.INDEFINITE => AwakeStateMode.Indefinite,
             AwakeMode.TIMED => AwakeStateMode.Timed,
             AwakeMode.EXPIRABLE => AwakeStateMode.Expirable,
+            AwakeMode.APP => AwakeStateMode.App,
             _ => AwakeStateMode.Passive,
         };
 

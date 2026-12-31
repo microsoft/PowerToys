@@ -37,6 +37,7 @@ internal static class AwakeStatusService
             AwakeStateMode.Expirable => state.Expiration is { } expiry
                 ? $"Active - until {expiry.ToLocalTime():t}"
                 : "Active - scheduled",
+            AwakeStateMode.App => "Active - while an app runs",
             _ => "Awake is running",
         };
     }

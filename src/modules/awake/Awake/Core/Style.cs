@@ -108,6 +108,7 @@ internal sealed unsafe class Style : IDisposable
         string icons = isNew ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
 
         TimeFont = CreateFont(display, 56);
+        NameFont = CreateFont(display, 28);
         SignFont = CreateFont(display, 80);
         StrongFont = CreateFont(text + " Semibold", 14);
         TextFont = CreateFont(text, 14);
@@ -195,6 +196,8 @@ internal sealed unsafe class Style : IDisposable
 
     internal nint TimeFont { get; }
 
+    internal nint NameFont { get; }
+
     internal nint SignFont { get; }
 
     internal nint StrongFont { get; }
@@ -218,7 +221,7 @@ internal sealed unsafe class Style : IDisposable
     {
         _ = Bridge.CloseThemeData(Theme);
 
-        foreach (nint font in (nint[])[TimeFont, SignFont, StrongFont, TextFont, SmallFont, IconFont, SmallIconFont, LargeIconFont])
+        foreach (nint font in (nint[])[TimeFont, NameFont, SignFont, StrongFont, TextFont, SmallFont, IconFont, SmallIconFont, LargeIconFont])
         {
             Bridge.DeleteObject(font);
         }

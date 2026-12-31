@@ -59,6 +59,8 @@ internal static unsafe class Flyout
     private static TimeSpan _duration = TimeSpan.FromHours(1);
     private static TimeSpan? _timeOfDay;
 
+    private static List<RunningApp> _apps = [];
+    private static int _firstApp;
     private static Point _click;
     private static long _changed;
     private static long _closed;
@@ -69,6 +71,7 @@ internal static unsafe class Flyout
         Main,
         Duration,
         TimeOfDay,
+        Apps,
         EndAction,
     }
 
@@ -319,6 +322,7 @@ internal static unsafe class Flyout
         Controls.Clear();
         Bridge.DestroyWindow(window);
         _style.Dispose();
+        ReleaseApps();
         _closed = Environment.TickCount64;
     }
 
@@ -337,6 +341,7 @@ internal static unsafe class Flyout
     {
         Page.Duration => FlyoutPages.GetDurationPage(_wheels, _time, _height),
         Page.TimeOfDay => FlyoutPages.GetTimeOfDayPage(_wheels, _time, _height),
+        Page.Apps => FlyoutPages.GetAppsPage(_apps, _firstApp, _height),
         Page.EndAction => FlyoutPages.GetEndActionPage(),
         _ => FlyoutPages.GetMainPage(_style),
     };
@@ -544,12 +549,44 @@ internal static unsafe class Flyout
                 Show(Page.EndAction);
                 break;
 
+            case FlyoutPages.ShowApps:
+                ReleaseApps();
+                _apps = RunningApps.Get();
+                _firstApp = 0;
+                _row = command;
+                Show(Page.Apps);
+                break;
+
+            case FlyoutPages.ShowMoreApps:
+                int next = _firstApp + FlyoutPages.GetAppsPerPage(_height);
+                _firstApp = next < _apps.Count ? next : 0;
+                Refresh();
+
+                // It is at the same place on every page. It keeps the focus, and a quick second click counts.
+                Bridge.SetFocus(Controls[^1]);
+                _changed = 0;
+                break;
+
+            case >= FlyoutPages.FirstApp:
+                // Awake now needs this one longer than the flyout.
+                RunningApp app = _apps[(int)(command - FlyoutPages.FirstApp)];
+                _apps.Remove(app);
+                _page = Page.Main;
+                Manager.SetAppKeepAwake(app);
+                break;
+
             default:
                 // That shows how things stand then, on the first page.
                 _page = Page.Main;
                 Manager.OnTrayCommand((TrayCommands)command);
                 break;
         }
+    }
+
+    private static void ReleaseApps()
+    {
+        _apps.ForEach(app => app.Dispose());
+        _apps.Clear();
     }
 
     // The control lies in front of a part of it.
