@@ -13,6 +13,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     public partial class AwakeProperties
     {
         private readonly Dictionary<string, uint> _customTrayTimes = [];
+        private List<string> _apps = [];
 
         public AwakeProperties()
         {
@@ -89,6 +90,17 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [CmdConfigureIgnore]
         public DateTimeOffset? ScheduleSkippedUntil { get; set; }
+
+        /// <summary>
+        /// Gets or sets the apps that turn Awake on while they run, by the names of their files.
+        /// </summary>
+        [JsonPropertyName("apps")]
+        [CmdConfigureIgnore]
+        public List<string> Apps
+        {
+            get => _apps;
+            set => _apps = value ?? [];
+        }
 
         [JsonPropertyName("showTrayIcon")]
         public bool ShowTrayIcon { get; set; }

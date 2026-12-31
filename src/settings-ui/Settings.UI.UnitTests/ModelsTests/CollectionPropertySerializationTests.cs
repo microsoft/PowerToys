@@ -200,6 +200,15 @@ namespace CommonLibTest
         }
 
         [TestMethod]
+        public void AwakeSettingsNullAppsNormalizesToEmpty()
+        {
+            var settings = JsonSerializer.Deserialize("""{ "properties": { "apps": null } }""", SettingsSerializationContext.Default.AwakeSettings);
+
+            Assert.IsNotNull(settings);
+            Assert.IsEmpty(settings.Properties.Apps);
+        }
+
+        [TestMethod]
         public void AdvancedPasteSettingsMissingCustomActionsValueKeepsDefaultAndSerializesAddedAction()
         {
             const string json = """

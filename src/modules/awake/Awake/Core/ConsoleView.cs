@@ -330,8 +330,10 @@ internal static unsafe class ConsoleView
 
     private static void SelectCurrentMode()
     {
+        // There is no row for an app that keeps the computer awake. The last one turns Awake off.
+        Choice[] modes = Manager.Choices[0];
         _selected = default;
-        _selected = GetValue(Manager.Choices[0].First(choice => choice.IsChecked == true)).Command;
+        _selected = GetValue(modes.FirstOrDefault(choice => choice.IsChecked == true, modes[^1])).Command;
     }
 
     // Windows ends Awake when this returns, so it leaves that to the main thread.

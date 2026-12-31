@@ -36,6 +36,7 @@ public class SettingsTests
             ScheduleEnd = 960,
             ScheduleDays = AwakeDays.SATURDAY | AwakeDays.SUNDAY,
             ScheduleSkippedUntil = new DateTimeOffset(2027, 1, 30, 16, 0, 0, TimeSpan.FromHours(1)),
+            Apps = ["blender.exe"],
             CustomTrayTimes = { ["Lunch"] = 2700 },
         };
 
@@ -59,6 +60,7 @@ public class SettingsTests
         Assert.AreEqual(saved.ScheduleEnd, read.ScheduleEnd);
         Assert.AreEqual(saved.ScheduleDays, read.ScheduleDays);
         Assert.AreEqual(saved.ScheduleSkippedUntil, read.ScheduleSkippedUntil);
+        CollectionAssert.AreEqual(saved.Apps, read.Apps);
         Assert.AreEqual(2700u, read.CustomTrayTimes["Lunch"]);
     }
 
@@ -77,6 +79,7 @@ public class SettingsTests
         Assert.IsNull(read.IntervalStartDateTime);
         Assert.IsFalse(read.UseSchedule);
         Assert.IsNull(read.ScheduleSkippedUntil);
+        Assert.IsEmpty(read.Apps);
         Assert.IsEmpty(read.CustomTrayTimes);
     }
 
@@ -98,10 +101,11 @@ public class SettingsTests
     [TestMethod]
     public void Settings_WithNullForLists_HaveEmptyOnes()
     {
-        AwakeProperties read = Read("""{"properties":{"mode":1,"customTrayTimes":null}}""");
+        AwakeProperties read = Read("""{"properties":{"mode":1,"customTrayTimes":null,"apps":null}}""");
 
         Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
         Assert.IsEmpty(read.CustomTrayTimes);
+        Assert.IsEmpty(read.Apps);
     }
 
     [TestMethod]

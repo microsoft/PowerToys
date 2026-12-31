@@ -200,7 +200,8 @@ internal static unsafe class TrayIcon
                 Manager.OnTrayCommand(TrayCommands.TC_MODE_PASSIVE);
                 break;
 
-            case WM_MOUSEMOVE:
+            case WM_MOUSEMOVE when Manager.IsOn:
+                // The tooltip says how much time is left.
                 Manager.Tick();
                 break;
 

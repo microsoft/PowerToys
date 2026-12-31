@@ -48,7 +48,8 @@ Specifies the Awake operating mode.
 - `2` - Keep awake for a timed interval.
 - `3` - Keep awake until a specific date/time.
 - `4` - Keep awake while an app runs. Awake sets this itself when users choose an
-  app at its tray icon, and is off when it starts with it.
+  app at its tray icon or when one of `apps` runs. It does not keep the app, so a
+  start with this value is like one with `0`.
 
 **Default:** `0`
 
@@ -167,6 +168,15 @@ The end of the scheduled time in which users have chosen something else. Awake
 sets it itself, so leave it out.
 
 **Type:** string (ISO 8601 datetime format)
+
+### apps
+
+The apps that turn Awake on while they run, by the names of their files. What
+users choose themselves counts more, until the app is started again.
+
+**Type:** array of strings  
+**Default:** `[]`  
+**Example:** `["blender.exe", "robocopy.exe"]`
 
 ### showTrayIcon
 

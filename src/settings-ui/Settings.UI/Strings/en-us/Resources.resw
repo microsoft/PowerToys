@@ -2638,7 +2638,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Awake_AppKeepAwakeSelector.Content" xml:space="preserve">
     <value>Keep awake while an app runs</value>
-    <comment>Users choose the app in the window at the tray icon. Here they only see that this mode is active.</comment>
+    <comment>Users choose the app in the window at the tray icon or in the list on this page. Here they only see that this mode is active.</comment>
   </data>
   <data name="Awake_DisplaySettingsCard.Header" xml:space="preserve">
     <value>Keep screen on</value>
@@ -2690,6 +2690,31 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Awake_ScheduleDaysSettingsCard.Description" xml:space="preserve">
     <value>The schedule starts on these days</value>
+  </data>
+  <data name="Awake_AppsSettingsExpander.Header" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="Awake_AppsSettingsExpander.Description" xml:space="preserve">
+    <value>Keep your PC awake while one of these apps runs, even in the background, unless you choose something else</value>
+  </data>
+  <data name="Awake_AddAppButton.Content" xml:space="preserve">
+    <value>Add app</value>
+  </data>
+  <data name="Awake_NewAppInput.PlaceholderText" xml:space="preserve">
+    <value>Example: blender.exe</value>
+    <comment>{Locked="blender.exe"}</comment>
+  </data>
+  <data name="Awake_NewAppInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>App</value>
+  </data>
+  <data name="Awake_AddAppConfirmButton.Content" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Awake_RemoveAppButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Awake_RemoveAppButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete app</value>
   </data>
   <data name="Awake_EndActionSettingsCard.Header" xml:space="preserve">
     <value>When done</value>

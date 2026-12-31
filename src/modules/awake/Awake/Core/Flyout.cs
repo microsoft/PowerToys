@@ -597,7 +597,7 @@ internal static unsafe class Flyout
                 RunningApp app = _apps[(int)(command - FlyoutPages.FirstApp)];
                 _apps.Remove(app);
                 _page = Page.Main;
-                Manager.SetAppKeepAwake(app);
+                Manager.ChooseApp(app);
                 break;
 
             default:

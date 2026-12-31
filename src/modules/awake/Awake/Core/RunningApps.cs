@@ -61,15 +61,27 @@ internal static unsafe class RunningApps
                 cloak = 0;
             }
 
-            if (cloak == 0 && title.Length > 0 && known.Add(processId) && Bridge.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, processId) is nint process and not 0)
+            if (cloak == 0 && title.Length > 0 && known.Add(processId) && Open(processId, title) is RunningApp app)
             {
-                apps.Add(Describe(process, title));
+                apps.Add(app);
             }
         }
 
         // Only their windows tell apps with the same name apart.
         return [.. apps.Select(app => apps.Count(other => other.Name == app.Name) == 1 ? app : app with { Name = app.Title })];
     }
+
+    /// <summary>
+    /// Gets the processes of the program with this file name, with or without a window.
+    /// </summary>
+    internal static int[] Find(string fileName) =>
+        [.. Process.GetProcessesByName(Path.GetFileNameWithoutExtension(fileName)).Select(process => process.Id)];
+
+    /// <summary>
+    /// Gets the app of a process, or null if Awake may not wait for that.
+    /// </summary>
+    internal static RunningApp? Open(int processId, string title = "") =>
+        Bridge.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, processId) is nint process and not 0 ? Describe(process, title) : null;
 
     [UnmanagedCallersOnly]
     private static int OnWindow(nint window, nint lParam)
@@ -104,7 +116,7 @@ internal static unsafe class RunningApps
         }
 
         name = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name;
-        return new(process, name.Length > 0 ? name : title, title, info.HIcon, large.HIcon);
+        return new(process, name.Length > 0 ? name : title, title, Path.GetFileName(path), info.HIcon, large.HIcon);
     }
 
     private static string GetTitle(nint window)
