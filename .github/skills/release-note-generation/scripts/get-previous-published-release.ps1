@@ -31,14 +31,24 @@ $ErrorActionPreference = "Stop"
 function Get-ReleaseMinorTrain {
     param([string]$Tag)
 
-    if ($Tag -match "^v?(\d+\.\d+)\.") {
-        return $matches[1]
+    if ($Tag -match "^v?(\d+)\.(\d+)\.") {
+        return [version]::new([int]$matches[1], [int]$matches[2])
     }
     return $null
 }
 
 function Get-ReleaseTrack {
-    param([Parameter(Mandatory)]$Release)
+    param(
+        [Parameter(Mandatory)]$Release,
+        $Manifest = $null
+    )
+
+    if ($Manifest -and $Manifest.sourceBranch) {
+        $manifestBranch = [string]$Manifest.sourceBranch
+        if ($manifestBranch -eq "refs/heads/main" -or $manifestBranch -eq "refs/heads/stable") {
+            return $manifestBranch
+        }
+    }
 
     if (-not [bool]$Release.prerelease) {
         return "refs/heads/stable"
@@ -63,6 +73,30 @@ function Get-ReleaseTrack {
     }
 
     return $null
+}
+
+function Select-BaselineCandidate {
+    param(
+        [Parameter(Mandatory)][object[]]$Candidates,
+        [string]$SourceBranch = ""
+    )
+
+    if (-not $SourceBranch) {
+        return $Candidates[0]
+    }
+
+    foreach ($candidate in $Candidates) {
+        $manifest = Get-ReleaseManifest -Release $candidate
+        $track = Get-ReleaseTrack -Release $candidate -Manifest $manifest
+
+        # Never silently skip a newer unclassifiable release, and never skip past
+        # a newer non-prerelease (GA or promoted preview) on the selected train.
+        if ($null -eq $track -or $track -eq $SourceBranch -or -not [bool]$candidate.prerelease) {
+            return $candidate
+        }
+    }
+
+    return $Candidates[0]
 }
 
 function Get-Releases {
@@ -177,16 +211,26 @@ $sameTrain = @(
 )
 
 if ($sameTrain.Count -gt 0) {
-    if ($SourceBranch) {
-        $sameTrack = @($sameTrain | Where-Object { (Get-ReleaseTrack -Release $_) -eq $SourceBranch })
-        $release = if ($sameTrack.Count -gt 0) { $sameTrack[0] } else { $sameTrain[0] }
+    $release = Select-BaselineCandidate -Candidates $sameTrain -SourceBranch $SourceBranch
+}
+elseif ($targetTrain) {
+    $priorTrains = @(
+        $eligible |
+            ForEach-Object { Get-ReleaseMinorTrain -Tag ([string]$_.tag_name) } |
+            Where-Object { $null -ne $_ -and $_ -lt $targetTrain } |
+            Sort-Object -Descending -Unique
+    )
+    if ($priorTrains.Count -gt 0) {
+        $highestPriorTrain = $priorTrains[0]
+        $priorTrainCandidates = @($eligible | Where-Object { (Get-ReleaseMinorTrain -Tag ([string]$_.tag_name)) -eq $highestPriorTrain })
+        $release = Select-BaselineCandidate -Candidates $priorTrainCandidates -SourceBranch $SourceBranch
     }
     else {
-        $release = $sameTrain[0]
+        $release = Select-BaselineCandidate -Candidates $eligible -SourceBranch $SourceBranch
     }
 }
 else {
-    $release = $eligible[0]
+    $release = Select-BaselineCandidate -Candidates $eligible -SourceBranch $SourceBranch
 }
 $manifest = Get-ReleaseManifest -Release $release
 $sourceCommit = if ($SkipSourceCommitResolution) {

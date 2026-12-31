@@ -529,6 +529,81 @@ Describe "previous published release selection" {
 
         $newMinor.tag | Should Be "v0.104.3705"
     }
+
+    It "does not skip a newer promoted/GA release or unclassifiable prerelease on the same train, and picks highest prior minor train on rollover even when an older hotfix is newer" {
+        $releasesPath = Join-Path $TestDrive "releases-edge-cases.json"
+        @'
+[
+  {
+    "tag_name": "v0.103.3622",
+    "name": "Release v0.103.3622.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-29T08:26:51Z",
+    "html_url": "https://example.test/hotfix-103",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3600",
+    "name": "Custom experimental build",
+    "draft": false,
+    "prerelease": true,
+    "target_commitish": "1111111111111111111111111111111111111111",
+    "published_at": "2026-12-27T10:00:00Z",
+    "html_url": "https://example.test/unclassifiable-104",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3590",
+    "name": "Release v0.104.3590.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-26T10:00:00Z",
+    "html_url": "https://example.test/promoted-104",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3581",
+    "name": "Dev preview v0.104.3581.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-12-25T16:52:44Z",
+    "html_url": "https://example.test/dev-104",
+    "assets": []
+  }
+]
+'@ | Set-Content -LiteralPath $releasesPath
+
+        # 1. Newer unclassifiable prerelease on 0.104 is never silently skipped for older Dev preview v0.104.3581
+        $unclassifiableRes = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3610" `
+            -QueuedAt "2026-12-28T10:00:00Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $unclassifiableRes.tag | Should Be "v0.104.3600"
+
+        # 2. Newer promoted/GA release v0.104.3590 on 0.104 is never skipped for older Dev preview v0.104.3581
+        $promotedRes = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3595" `
+            -QueuedAt "2026-12-26T18:00:00Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $promotedRes.tag | Should Be "v0.104.3590"
+
+        # 3. First 0.105 main preview picks highest prior minor train (0.104) rather than later-published 0.103 hotfix
+        $rolloverRes = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.105.3640" `
+            -QueuedAt "2026-12-30T14:00:00Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $rolloverRes.tag | Should Be "v0.104.3600"
+    }
 }
 
 Describe "preview release delta" {
