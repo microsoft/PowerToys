@@ -36,6 +36,42 @@ public class ICmdReprParsableTests
     }
 
     [TestMethod]
+    public void KeyboardKeysPropertyNumpadMultiply_RoundTripsThroughCommandLine()
+    {
+        var expected = new KeyboardKeysProperty { Value = new HotkeySettings(false, true, false, false, 0x6A) };
+
+        Assert.AreEqual("Ctrl + * (Numpad)", expected.Value.ToString());
+        Assert.IsTrue(expected.TryToCmdRepresentable(out var command));
+        Assert.AreEqual("Ctrl+0x6A", command);
+        Assert.IsTrue(KeyboardKeysProperty.TryParseFromCmd(command, out var parsed));
+        Assert.AreEqual(expected, parsed);
+    }
+
+    [TestMethod]
+    public void KeyboardKeysPropertyNumpadMultiply_ParsesLegacyAsteriskAlias()
+    {
+        Assert.IsTrue(KeyboardKeysProperty.TryParseFromCmd("Ctrl+*", out var parsed));
+        Assert.AreEqual(
+            new KeyboardKeysProperty { Value = new HotkeySettings(false, true, false, false, 0x6A) },
+            parsed);
+    }
+
+    [TestMethod]
+    public void KeyboardKeysPropertyNumpadAdd_RoundTripsThroughCommandLine()
+    {
+        // Unlike numpad multiply, there is no legacy "+" alias: '+' is also the
+        // modifier separator in the command-line grammar, so a bare "+" key token
+        // could never have round-tripped. Only the stable VK code form is supported.
+        var expected = new KeyboardKeysProperty { Value = new HotkeySettings(false, true, false, false, 0x6B) };
+
+        Assert.AreEqual("Ctrl + + (Numpad)", expected.Value.ToString());
+        Assert.IsTrue(expected.TryToCmdRepresentable(out var command));
+        Assert.AreEqual("Ctrl+0x6B", command);
+        Assert.IsTrue(KeyboardKeysProperty.TryParseFromCmd(command, out var parsed));
+        Assert.AreEqual(expected, parsed);
+    }
+
+    [TestMethod]
     public void BoolPropertyParsing()
     {
         {

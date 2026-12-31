@@ -17,6 +17,20 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     public record HotkeySettings : ICmdLineRepresentable, INotifyPropertyChanged
     {
         private const int VKTAB = 0x09;
+        private const int VkMultiply = 0x6A;
+        private const int VkAdd = 0x6B;
+
+        // Keys whose display names can't survive the command-line grammar: spaces are
+        // stripped before parsing, and the numpad "+" also collides with the '+' used
+        // to separate modifiers. These are narrow, explicit exceptions where the
+        // command-line representation substitutes the stable VK code for the display
+        // name; ToString() is unaffected and still shows the friendly name.
+        private static readonly Dictionary<int, string> StableCmdLineCodesByKeyCode = new Dictionary<int, string>
+        {
+            { VkMultiply, "0x6A" },
+            { VkAdd, "0x6B" },
+        };
+
         private bool _hasConflict;
         private string _conflictDescription;
         private bool _isSystemConflict;
@@ -302,6 +316,17 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 return int.TryParse(key.AsSpan(2), NumberStyles.HexNumber, null, out keyCode);
             }
 
+            // Legacy alias for numpad multiply. Keep accepting Ctrl+* and similar existing
+            // command-line values even though new values serialize the stable VK code.
+            // There is no equivalent alias for numpad add: a bare "+" can never be
+            // recovered here because Split('+') above has already consumed it as a
+            // modifier separator, so no legacy text form ever round-tripped for it.
+            else if (key == "*")
+            {
+                keyCode = VkMultiply;
+                return true;
+            }
+
             // Alias
             else
             {
@@ -313,6 +338,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public bool TryToCmdRepresentable(out string result)
         {
             result = ToString();
+            if (StableCmdLineCodesByKeyCode.TryGetValue(Code, out string stableCode))
+            {
+                // Strip the display name and replace it with the stable VK code so the
+                // command-line representation round-trips unambiguously.
+                string displayName = Helper.GetKeyName((uint)Code);
+                result = result.Remove(result.Length - displayName.Length) + stableCode;
+            }
+
             result = result.Replace(" ", null);
             return true;
         }
