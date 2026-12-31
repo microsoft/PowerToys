@@ -97,6 +97,25 @@ function Wait-PtPowerToysRunVisible {
     }
 }
 
+function Wait-PtPowerToysRunReady {
+    [CmdletBinding()]
+    param(
+        [double]$TimeoutSeconds = 12,
+        [int]$PollMilliseconds = 200,
+        [int]$PostHwndSettleMilliseconds = 1500
+    )
+
+    $win = Wait-PtCondition -Description 'PowerToys Run WPF main window initialized' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds $PollMilliseconds -Probe {
+        $w = Get-PtPowerToysRunWindow
+        if ($w -and $w.Hwnd -gt 0) { return $w }
+        return $null
+    }
+    if ($PostHwndSettleMilliseconds -gt 0) {
+        Start-Sleep -Milliseconds $PostHwndSettleMilliseconds
+    }
+    return $win
+}
+
 function Close-PtPowerToysRunWindow {
     [CmdletBinding()]
     param([double]$TimeoutSeconds = 5)
@@ -114,9 +133,14 @@ function Set-PtPowerToysRunQuery {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][long]$Hwnd,
-        [AllowEmptyString()][Parameter(Mandatory)][string]$Query
+        [AllowEmptyString()][Parameter(Mandatory)][string]$Query,
+        [switch]$ForceRefresh
     )
 
+    if ($ForceRefresh -and -not [string]::IsNullOrEmpty($Query)) {
+        Invoke-PtWinApp -Arguments @('set-value', 'QueryTextBox', '', '-w', "$Hwnd") | Out-Null
+        Start-Sleep -Milliseconds 100
+    }
     Invoke-PtWinApp -Arguments @('set-value', 'QueryTextBox', $Query, '-w', "$Hwnd") | Out-Null
 }
 
@@ -314,7 +338,14 @@ function Find-PtPowerToysRunPluginCard {
     if ($Expand -and $ec.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Expanded) {
         try { $exp.GetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch {}
         $ec.Expand()
-        Start-Sleep -Milliseconds 350
+        try {
+            Wait-PtCondition -Description "Expanded $PluginName plugin card controls" -TimeoutSeconds 3 -PollMilliseconds 150 -Probe {
+                $kwProbe = $card.FindFirst([Windows.Automation.TreeScope]::Descendants,
+                    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PowerLauncherActionKeyword'))
+                if ($kwProbe) { return $true }
+                return $null
+            } | Out-Null
+        } catch {}
     }
 
     $toggleCond = [Windows.Automation.AndCondition]::new(
@@ -351,32 +382,48 @@ function Find-PtPowerToysRunPluginCard {
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Spinner))
     } else { $null }
 
-    # Detect in-card NotAccessible warning InfoBar (localized text check via Error InfoBar or Text child containing "cannot be accessed" / "not accessible")
+    # Detect visible in-card Run_NotAccessibleWarning InfoBar (must be onscreen to avoid collapsed/hidden matches)
     $allTexts = $card.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text))
     $warnText = $null
     foreach ($t in $allTexts) {
-        if ($t.Current.Name -match '(?i)cannot be used|not accessible|include in global|activation command') {
-            if ($t.Current.Name -notmatch '^Direct activation command$' -and $t.Current.Name -notmatch '^Include in global result$') {
-                $warnText = $t.Current.Name
-                break
-            }
+        if ($t.Current.IsOffscreen) { continue }
+        if ($t.Current.Name -match '(?i)Please define an activation command or allow this plugin') {
+            $warnText = $t.Current.Name
+            break
         }
     }
 
     return [pscustomobject]@{
-        PluginName          = $PluginName
-        Expander            = $exp
-        Card                = $card
-        Toggle              = $toggle
-        IsEnabled           = $isEnabled
-        IsExpanded          = ($ec.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded)
-        ActionKeywordEdit   = $kwEdit
-        GlobalCheckBox      = $globalCb
-        WeightBoostSpinner  = $wbSpinner
-        WeightBoostInput    = $wbInput
-        NotAccessibleText   = $warnText
+        PluginName         = $PluginName
+        Expander           = $exp
+        Card               = $card
+        Toggle             = $toggle
+        IsEnabled          = $isEnabled
+        IsExpanded         = ($ec.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded)
+        ActionKeywordEdit  = $kwEdit
+        GlobalCheckBox     = $globalCb
+        WeightBoostSpinner = $wbSpinner
+        WeightBoostInput   = $wbInput
+        NotAccessibleText  = $warnText
     }
+}
+
+function Get-PtPowerToysRunAllDisabledWarning {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][long]$SettingsHwnd)
+
+    Initialize-PtPowerToysRunUia
+    $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
+    $texts = $root.FindAll([Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text))
+    foreach ($t in $texts) {
+        if ($t.Current.IsOffscreen) { continue }
+        if ($t.Current.Name -match "(?i)PowerToys Run can't provide any results without plugins|Enable at least one plugin to get started") {
+            return [pscustomobject]@{ Visible = $true; Text = $t.Current.Name }
+        }
+    }
+    return [pscustomobject]@{ Visible = $false; Text = $null }
 }
 
 function Get-PtPowerToysRunFileSnapshots {
