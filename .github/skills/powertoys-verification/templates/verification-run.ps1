@@ -59,8 +59,9 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
     'commandnotfound'{'command-not-found'} 'command-not-found'{'command-not-found'} 'cmdnotfound'{'command-not-found'}
     'mouse-utils'{'mouse-utils'} 'mouseutils'{'mouse-utils'} 'mouseutilities'{'mouse-utils'}
+    'window-hopper'{'window-hopper'} 'windowhopper'{'window-hopper'} 'altwindowcycle'{'window-hopper'}
 }
-$profileKey=if($inventoryKey -in 'color-picker','command-not-found','command-palette','file-explorer-addons','light-switch','mouse-utils','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
+$profileKey=if($inventoryKey -in 'color-picker','command-not-found','command-palette','file-explorer-addons','light-switch','mouse-utils','window-hopper','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
 if($Scenario -eq 'A' -and $profileKey -and (-not $ResourcePlan -or $Cleanup)){
     throw 'Aligned module runs require ResourcePlan and CleanupPlan; legacy Cleanup cannot substitute for resource wiring.'
 }
