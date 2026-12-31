@@ -62,16 +62,6 @@ function Get-ReleaseTrack {
         return "refs/heads/main"
     }
 
-    if ($Release.PSObject.Properties["target_commitish"]) {
-        $targetRef = [string]$Release.target_commitish
-        if ($targetRef -eq "stable" -or $targetRef -eq "refs/heads/stable") {
-            return "refs/heads/stable"
-        }
-        if ($targetRef -eq "main" -or $targetRef -eq "refs/heads/main") {
-            return "refs/heads/main"
-        }
-    }
-
     return $null
 }
 

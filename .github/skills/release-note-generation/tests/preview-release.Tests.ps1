@@ -509,6 +509,16 @@ Describe "previous published release selection" {
 
         $firstRc.tag | Should Be "v0.104.3690"
 
+        # Reverse same-train case: main Dev preview queued after a stable Release preview skips the Release preview and picks the prior main Dev preview
+        $mainAfterRc = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3702" `
+            -QueuedAt "2027-01-07T18:00:00Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $mainAfterRc.tag | Should Be "v0.104.3690"
+
         # Subsequent stable Release preview prefers prior stable Release preview over a newer main Dev preview
         $secondRc = & (Join-Path $scripts "get-previous-published-release.ps1") `
             -TargetTag "v0.104.3710" `
@@ -548,7 +558,7 @@ Describe "previous published release selection" {
     "name": "Custom experimental build",
     "draft": false,
     "prerelease": true,
-    "target_commitish": "1111111111111111111111111111111111111111",
+    "target_commitish": "main",
     "published_at": "2026-12-27T10:00:00Z",
     "html_url": "https://example.test/unclassifiable-104",
     "assets": []
@@ -583,6 +593,16 @@ Describe "previous published release selection" {
             -SkipSourceCommitResolution
 
         $unclassifiableRes.tag | Should Be "v0.104.3600"
+
+        # Same custom-titled prerelease with default target_commitish="main" is also not misclassified or skipped for stable
+        $unclassifiableStableRes = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3610" `
+            -QueuedAt "2026-12-28T10:00:00Z" `
+            -SourceBranch "refs/heads/stable" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $unclassifiableStableRes.tag | Should Be "v0.104.3600"
 
         # 2. Newer promoted/GA release v0.104.3590 on 0.104 is never skipped for older Dev preview v0.104.3581
         $promotedRes = & (Join-Path $scripts "get-previous-published-release.ps1") `
