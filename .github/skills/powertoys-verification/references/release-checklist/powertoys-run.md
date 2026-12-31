@@ -9,7 +9,8 @@
 ## Fixtures & conventions
 
 - Use disposable, collision-checked files, folders, windows, and plugin keywords; never delete or close pre-existing user windows or data.
-- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, the full `<RuntimeDataDir>\Settings\` store tree (all launcher/plugin JSON stores and `*_version.txt` companions), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
+- Verify each target plugin's live enablement and `Direct activation command` from `PowerToys Run\settings.json` before running plugin cases (using the configured keyword where the assertion permits, or temporarily enabling/setting through Settings UI and restoring originals).
+- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, the full `<RuntimeDataDir>\Settings\` store tree (all launcher/plugin JSON stores and `*_version.txt` companions), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), `%LOCALAPPDATA%\Microsoft\PowerToys\language.json` (when changed), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
 - Track every launched application, browser tab/window, or Explorer window by owned identity and close only owned test targets.
 - Follow the module profile (`../modules/powertoys-run.md`) and shared guides (`../guides/pre-flight.md`, `../guides/session-safety.md`) for control locators, interaction patterns, and cleanup ordering.
 
@@ -63,7 +64,7 @@
   Use the Shell plugin (`>`) with disposable non-destructive commands that write owned marker files under `%TEMP%`.
   - **PTR-PLUGIN-SHELL.with-space**: Entering `> <command>` (with a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
   - **PTR-PLUGIN-SHELL.without-space**: Entering `><command>` (without a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
-  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode (such as `Run command in Command Prompt`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
+  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode that invokes the quote-escaping helpers (such as `Run command in PowerShell` or `Run command in PowerShell 7`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
 
 - [ ] **Folder plugin navigates and opens a sub-folder** [ID: PTR-PLUGIN-FOLDER] [ADMIN: NO]
   Create a disposable owned directory containing a uniquely named child sub-folder under `%TEMP%`, enter the parent path in PowerToys Run, select the matching child sub-folder result, press Enter, verify File Explorer opens to that exact sub-folder, and close only the newly opened Explorer window.
@@ -89,10 +90,10 @@
   With elevated privileges, navigate to a registry key via `:` in PowerToys Run, execute the result to launch `regedit.exe`, verify Registry Editor opens and `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` reflects the selected key, then close the launched `regedit.exe` instance and restore `LastKey`.
 
 - [ ] **System Commands plugin (lock, empty recycle bin, shutdown)** [ID: PTR-PLUGIN-SYSTEM] [ADMIN: NO]
-  Query each System Commands action in PowerToys Run; live execution of session-terminating commands requires an isolated throwaway session and is blocked (`BLK-DESTRUCTIVE`) on a shared interactive desktop.
-  - **PTR-PLUGIN-SYSTEM.lock**: Querying `lock` surfaces the Lock command and executing it locks the workstation (destructive in shared/automated desktop sessions).
+  Query each System Commands action in PowerToys Run; live execution of session- or machine-terminating commands requires explicit isolation (`lock` requires an isolated throwaway session; `shutdown` runs `shutdown /s /hybrid /t 0` and requires an explicitly authorized disposable VM or dedicated test machine).
+  - **PTR-PLUGIN-SYSTEM.lock**: Querying `lock` surfaces the Lock command and executing it locks the workstation (requires an isolated throwaway session).
   - **PTR-PLUGIN-SYSTEM.empty-recycle-bin**: Querying `recycle bin` (or `empty recycle bin` when the System plugin's `SeparateResultEmptyRB` option is enabled) surfaces the Empty Recycle Bin action (as a context action on the `Recycle Bin` result by default, or as a standalone result when separated); executing it empties a confirmed-disposable Recycle Bin without deleting unowned user items.
-  - **PTR-PLUGIN-SYSTEM.shutdown**: Querying `shutdown` surfaces the Shutdown command and executing it shuts down the machine (destructive in shared/automated desktop sessions).
+  - **PTR-PLUGIN-SYSTEM.shutdown**: Querying `shutdown` surfaces the Shutdown command and executing it shuts down the machine (requires an explicitly authorized disposable VM or dedicated test machine).
 
 - [ ] **Unit Converter plugin shorthand square miles and uppercase temperature tokens** [ID: PTR-PLUGIN-UNITCONVERTER] [ADMIN: NO]
   Use the Unit Converter plugin (`%%`) in PowerToys Run.
@@ -124,4 +125,4 @@
 ### Localization
 
 - [ ] **PowerToys Run localizes UI strings under a non-English display language** [ID: PTR-LOCALIZATION] [ADMIN: NO]
-  Requires a non-English Windows display language with PowerToys' application language (`language.json` in General Settings) set to system default (or set directly to a non-English language), followed by restarting PowerToys Run (`BLK-EXTERNAL-APP` when language switching or sign-out/re-logon is unavailable in-session). Open PowerToys Run and verify user-facing strings (such as the `"Start typing..."` search placeholder) are localized.
+  Requires a non-English Windows display language with PowerToys' application language (`language.json` in General Settings) set to system default (or set directly to a non-English language), followed by restarting PowerToys Run. Open PowerToys Run and verify user-facing strings (such as the `"Start typing..."` search placeholder) are localized; if `language.json` was changed during the test, restore its original bytes/absence and restart PowerToys Run afterward.
