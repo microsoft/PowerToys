@@ -411,6 +411,124 @@ Describe "previous published release selection" {
         $result.tag | Should Be "v0.101.2171.0"
         $result.prerelease | Should Be $true
     }
+
+    It "prefers the latest same-minor Dev preview over a newer hotfix on an older minor train" {
+        $releasesPath = Join-Path $TestDrive "releases-midcycle-hotfix.json"
+        @'
+[
+  {
+    "tag_name": "v0.103.3622",
+    "name": "Release v0.103.3622.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-29T08:26:51Z",
+    "html_url": "https://example.test/hotfix-103",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3581",
+    "name": "Dev preview v0.104.3581.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-12-25T16:52:44Z",
+    "html_url": "https://example.test/dev-104",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.103.3551",
+    "name": "Release v0.103.3551",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-22T08:01:18Z",
+    "html_url": "https://example.test/stable-103",
+    "assets": []
+  }
+]
+'@ | Set-Content -LiteralPath $releasesPath
+
+        $devResult = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3631" `
+            -QueuedAt "2026-12-30T14:00:29Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $devResult.tag | Should Be "v0.104.3581"
+
+        $hotfixResult = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.103.3650" `
+            -QueuedAt "2026-12-30T14:00:29Z" `
+            -SourceBranch "refs/heads/stable" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $hotfixResult.tag | Should Be "v0.103.3622"
+    }
+
+    It "handles first and subsequent stable Release previews on the same minor train and falls back on a new minor train" {
+        $releasesPath = Join-Path $TestDrive "releases-stable-rc.json"
+        @'
+[
+  {
+    "tag_name": "v0.104.3705",
+    "name": "Dev preview v0.104.3705.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2027-01-08T10:00:00Z",
+    "html_url": "https://example.test/dev-3705",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3700",
+    "name": "Release preview v0.104.3700.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2027-01-07T10:00:00Z",
+    "html_url": "https://example.test/rc-3700",
+    "assets": []
+  },
+  {
+    "tag_name": "v0.104.3690",
+    "name": "Dev preview v0.104.3690.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2027-01-06T10:00:00Z",
+    "html_url": "https://example.test/dev-3690",
+    "assets": []
+  }
+]
+'@ | Set-Content -LiteralPath $releasesPath
+
+        # First stable Release preview on 0.104 (before rc-3700 existed) falls back to latest 0.104 main Dev preview
+        $firstRc = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3700" `
+            -QueuedAt "2027-01-06T18:00:00Z" `
+            -SourceBranch "refs/heads/stable" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $firstRc.tag | Should Be "v0.104.3690"
+
+        # Subsequent stable Release preview prefers prior stable Release preview over a newer main Dev preview
+        $secondRc = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.104.3710" `
+            -QueuedAt "2027-01-09T10:00:00Z" `
+            -SourceBranch "refs/heads/stable" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $secondRc.tag | Should Be "v0.104.3700"
+
+        # First preview of a brand-new minor train (0.105) falls back to latest published release overall
+        $newMinor = & (Join-Path $scripts "get-previous-published-release.ps1") `
+            -TargetTag "v0.105.3720" `
+            -QueuedAt "2027-01-09T10:00:00Z" `
+            -SourceBranch "refs/heads/main" `
+            -ReleasesJsonPath $releasesPath `
+            -SkipSourceCommitResolution
+
+        $newMinor.tag | Should Be "v0.104.3705"
+    }
 }
 
 Describe "preview release delta" {

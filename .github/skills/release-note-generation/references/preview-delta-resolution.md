@@ -1,6 +1,12 @@
 # Preview delta resolution
 
-Preview notes describe the target candidate relative to the latest published stable or preview release that predates the candidate queue time.
+Preview notes describe the target candidate relative to the previous published release that predates the candidate queue time:
+
+1. Prefer published releases on the **same `Major.Minor` release train** as the candidate tag (for example `0.104.*` for `v0.104.3631`, or `0.103.*` for a `0.103` hotfix).
+2. Within that train, when `-SourceBranch` is provided:
+   - `refs/heads/main` prefers the latest published `main` Dev preview on that minor train so a mid-cycle `stable` hotfix on an older minor (such as `v0.103.3622` published after `v0.104.3581`) does not re-list already-announced `0.104` PRs.
+   - `refs/heads/stable` prefers the latest published `stable` release or `Release preview` on that minor train, falling back to the latest `main` Dev preview on that train for the first `stable` Release preview after branching.
+3. If no published release exists on the candidate's `Major.Minor` train yet (the first preview of a new minor version), fall back to the latest published release overall.
 
 ## Same lineage
 

@@ -63,6 +63,7 @@ For build `0.102.2991.0`, use `Release preview v0.102.2991.0` from `stable`, or 
    $baseline = .\.github\skills\release-note-generation\scripts\get-previous-published-release.ps1 `
      -TargetTag $context.tag `
      -QueuedAt $context.queuedAt `
+     -SourceBranch $context.sourceBranch `
      -OutputPath '<run directory>\previous-release.json'
    ```
 
