@@ -117,26 +117,28 @@ function Wait-PtPowerToysRunReady {
             Sort-Object LastWriteTime -Descending | Select-Object -First 2 | Sort-Object LastWriteTime)
         if ($recentLogs.Count -eq 0) { return $null }
 
-        try {
-            $combined = ($recentLogs | ForEach-Object { Read-PtSharedFileText -Path $_.FullName }) -join "`n"
-            $marker = "Starting PowerToys Run with PID=$($w.ProcessId)"
-            $idx = $combined.LastIndexOf($marker, [StringComparison]::Ordinal)
-            if ($idx -lt 0) { return $null }
-            $tail = $combined.Substring($idx)
-            if ($tail -match $directPattern) {
-                return $w
+        $combined = ($recentLogs | ForEach-Object {
+            try {
+                Read-PtSharedFileText -Path $_.FullName
+            } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException], [System.IO.IOException] {
+                ''
             }
-            if ($tail -match $fallbackPattern) {
-                # Fallback warning precedes HotkeyManager.RegisterHotkey; reject if a registration-error dialog (#32770) popped.
-                Start-Sleep -Milliseconds 300
-                $errDlg = @(Get-PtNativeWindow -ProcessId $w.ProcessId -ClassName '#32770' -Visible)
-                if ($errDlg.Count -gt 0) {
-                    throw "PowerToys Run fallback hotkey registration failed (error dialog HWND=$($errDlg[0].Hwnd))."
-                }
-                return $w
+        }) -join "`n"
+        $pidPattern = "Starting PowerToys Run with PID=$([regex]::Escape([string]$w.ProcessId))(?!\d)"
+        $pidMatches = [regex]::Matches($combined, $pidPattern)
+        if ($pidMatches.Count -eq 0) { return $null }
+        $tail = $combined.Substring($pidMatches[$pidMatches.Count - 1].Index)
+        if ($tail -match $directPattern) {
+            return $w
+        }
+        if ($tail -match $fallbackPattern) {
+            # Fallback warning precedes HotkeyManager.RegisterHotkey; reject if a registration-error dialog (#32770) popped.
+            Start-Sleep -Milliseconds 300
+            $errDlg = @(Get-PtNativeWindow -ProcessId $w.ProcessId -ClassName '#32770' -Visible)
+            if ($errDlg.Count -gt 0) {
+                throw "PowerToys Run fallback hotkey registration failed (error dialog HWND=$($errDlg[0].Hwnd))."
             }
-        } catch {
-            if ($_.Exception.Message -like 'PowerToys Run fallback hotkey registration failed*') { throw }
+            return $w
         }
         return $null
     }
@@ -498,19 +500,33 @@ function Resolve-PtPowerToysRunRuntimeDataDir {
 
     # Wox.Plugin.Constant.DetermineDataDirectory uses <installDir>\UserData when present (portable mode),
     # while PowerToys Settings always stores PowerToys Run\settings.json under LocalAppData.
-    $installDir = $null
-    if ($RunnerPath) {
-        $installDir = Split-Path -LiteralPath $RunnerPath
-    } else {
-        try { $installDir = Split-Path -LiteralPath (Get-PtLifecycleRunner).path } catch {}
-    }
-    if ($installDir) {
-        $portableDir = Join-Path $installDir 'UserData'
-        if (Test-Path -LiteralPath $portableDir -PathType Container) {
-            return $portableDir
-        }
+    $resolvedRunner = if ($RunnerPath) { $RunnerPath } else { (Get-PtLifecycleRunner).path }
+    $installDir = Split-Path -LiteralPath $resolvedRunner
+    $portableDir = Join-Path $installDir 'UserData'
+    if (Test-Path -LiteralPath $portableDir -PathType Container) {
+        return $portableDir
     }
     return $RunDataDir
+}
+
+function Read-PtPowerToysRunSnapshotPayload {
+    param([Parameter(Mandatory)]$Reference)
+
+    if ($Reference.PSObject.Properties['PrivateStorePath'] -and $Reference.PrivateStorePath) {
+        $p = [string]$Reference.PrivateStorePath
+        if (-not [IO.File]::Exists($p)) {
+            throw "Private PowerToys Run snapshot file is missing: $p"
+        }
+        $bytes = [IO.File]::ReadAllBytes($p)
+        if ($Reference.PSObject.Properties['PayloadSha256'] -and $Reference.PayloadSha256) {
+            $actual = Get-PtReportHash $bytes
+            if ($actual -cne $Reference.PayloadSha256) {
+                throw "Private PowerToys Run snapshot hash mismatch at '$p'."
+            }
+        }
+        return ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
+    }
+    return $Reference
 }
 
 function Get-PtPowerToysRunFileSnapshots {
@@ -520,6 +536,7 @@ function Get-PtPowerToysRunFileSnapshots {
         [string]$RuntimeDataDir,
         [string]$RunnerPath,
         $RootSnapshot,
+        [string]$PrivateStorePath,
         [long]$MaxBytes = 4MB,
         [int]$MaxFiles = 256,
         [int]$MaxDirectories = 128
@@ -533,7 +550,8 @@ function Get-PtPowerToysRunFileSnapshots {
     $settingsSubDir = Join-Path $resolvedRuntimeDir 'Settings'
 
     $rootGroup = if ($RootSnapshot) {
-        if ($RootSnapshot.PSObject.Properties['Root'] -and $RootSnapshot.Root) { $RootSnapshot.Root } else { $RootSnapshot }
+        $loadedRoot = Read-PtPowerToysRunSnapshotPayload -Reference $RootSnapshot
+        if ($loadedRoot.PSObject.Properties['Root'] -and $loadedRoot.Root) { $loadedRoot.Root } else { $loadedRoot }
     } else {
         $rootExists = Test-Path -LiteralPath $RunDataDir -PathType Container
         [pscustomobject]@{
@@ -555,7 +573,7 @@ function Get-PtPowerToysRunFileSnapshots {
         } else { $null }
     }
 
-    return [pscustomobject]@{
+    $payload = [pscustomobject]@{
         RunDataDir      = $rootGroup.Path
         RuntimeDataDir  = $resolvedRuntimeDir
         SettingsSubDir  = $settingsSubDir
@@ -565,6 +583,27 @@ function Get-PtPowerToysRunFileSnapshots {
         Root            = $rootGroup
         RuntimeSettings = $settingsGroup
     }
+
+    if ($PrivateStorePath) {
+        $parentDir = Split-Path -LiteralPath $PrivateStorePath
+        if ($parentDir -and -not (Test-Path -LiteralPath $parentDir -PathType Container)) {
+            New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+        }
+        $json = $payload | ConvertTo-Json -Depth 20 -Compress
+        Write-PtAtomicText -Path $PrivateStorePath -Content $json
+        $sha = Get-PtReportHash ([IO.File]::ReadAllBytes($PrivateStorePath))
+        # Return only a sanitized reference so CleanupPlan.Arguments never archives private Base64 user history.
+        return [pscustomobject]@{
+            Schema           = 'PtPowerToysRunSnapshotRef.v1'
+            PrivateStorePath = $PrivateStorePath
+            PayloadSha256    = $sha
+            RunDataDir       = $payload.RunDataDir
+            RuntimeDataDir   = $payload.RuntimeDataDir
+            RootExisted      = [bool]$rootGroup.DirectoryExisted
+            SettingsExisted  = [bool]$settingsGroup.DirectoryExisted
+        }
+    }
+    return $payload
 }
 
 function Restore-PtPowerToysRunFileSnapshots {
@@ -593,6 +632,9 @@ function Restore-PtPowerToysRunFileSnapshots {
             'Plugins\Microsoft.Plugin.Uri'
         )
     )
+
+    $Snapshots = Read-PtPowerToysRunSnapshotPayload -Reference $Snapshots
+    $ExpectedSnapshots = Read-PtPowerToysRunSnapshotPayload -Reference $ExpectedSnapshots
 
     $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 4MB }
     $maxFiles = if ($Snapshots.MaxFiles) { [int]$Snapshots.MaxFiles } else { 256 }
@@ -720,6 +762,7 @@ function Test-PtPowerToysRunFileSnapshotsMatch {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshots)
 
+    $Snapshots = Read-PtPowerToysRunSnapshotPayload -Reference $Snapshots
     $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 4MB }
     $maxFiles = if ($Snapshots.MaxFiles) { [int]$Snapshots.MaxFiles } else { 256 }
     $maxDirs  = if ($Snapshots.MaxDirectories) { [int]$Snapshots.MaxDirectories } else { 128 }
