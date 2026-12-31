@@ -49,6 +49,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Peek | [peek.md](modules/peek.md) | Explorer activation and preview surfaces |
 | Power Display | [power-display.md](modules/power-display.md) | Monitor identity, independent hardware readings and profiles |
 | PowerRename | [power-rename.md](modules/power-rename.md) | Shell entry, rename preview and file changes |
+| PowerToys Run | [powertoys-run.md](modules/powertoys-run.md) | Hotkey/event launch, WPF results, built-in plugins, tab navigation and Plugin Manager |
 | PowerToys Settings | [settings.md](modules/settings.md) | Main and secondary windows, Quick Access and hide versus exit |
 | Quick Accent | [quick-accent.md](modules/quick-accent.md) | Held input, character drafts, guide and usage history |
 | Registry Preview | [registry-preview.md](modules/registry-preview.md) | Editor, Regedit, external documents and Welcome |

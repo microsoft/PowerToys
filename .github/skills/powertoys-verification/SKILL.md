@@ -51,6 +51,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-file-explorer-addons.ps1` | File Explorer Add-ons targeted in-place HKCU `shellex`/`PerceivedType` (and elevated `HKLM` `KindMap`) snapshot/restoration, LocalLow provider log cursors, owned Explorer window/icon-view helpers, `Save-PtOwnedScreenshot` region capture, and preview/thumbnail pixel metrics. |
 | `scripts/pt-mouse-utils.ps1` | DPI-aware Mouse Utilities `SendInput` pointer/button/key gestures, pixel blending, overlay/preview probes, immediate RDP edge-crossing, Mouse Button Lock state, Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines. |
 | `scripts/pt-power-display.ps1` | Read-only WMI monitor-ID/brightness observation (`Get-PtPowerDisplayWmiBrightness`) and owned profile lookup by stable numeric ID (`Get-PtPowerDisplayOwnedProfile`). |
+| `scripts/pt-powertoys-run.ps1` | PowerToys Run lifecycle profile, WPF window discovery, `SuggestionsList` result/context-button parsing, native UIA tab-selection state, Settings Plugin Manager card resolution, and `-MaxBytes`-safe file-set snapshot/restoration. See [PowerToys Run profile](references/modules/powertoys-run.md). |
 | `scripts/pt-registry-preview-state.ps1` | Registry Preview private `settings.json`/`app-placement.json` baseline capture and guarded placement-only rollback. |
 | `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Guarded writes and [clipboard cleanup](references/guides/clipboard-guard.md) (`Preserve` via STA keeper by default, `Disposable` or `ClearOnExit` by explicit request), plus multi-format diff/rich fixture helpers (`Get-PtClipboardFormats`, `Compare-PtClipboardFormatDiff`, `Set-PtClipboardRich`). |
 | `scripts/pt-shared-events.ps1` | `Invoke-PtSharedEvent`, `Test-PtSharedEvent`, `Get-PtSharedEventCatalog` — friendly names for PowerToys events such as `CropAndLock.Screenshot` and `AOT.Pin`. Tests downstream behavior, not physical input. |
@@ -109,7 +110,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, PowerToys Run, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
@@ -329,7 +330,7 @@ If your module has NO profile yet:
 Quick one-liners for modules without dedicated profiles (will be moved to per-module files as they're authored):
 
 - **Advanced Paste**: `Invoke-PtSharedEvent -Name 'AdvancedPaste.ShowUI'` + `Set-PtClipboardRich` + `Compare-PtClipboardFormatDiff` (see `scripts/pt-clipboard.ps1` and `references/modules/advanced-paste.md`).
-- **PowerToys Run**: `Invoke-PtSharedEvent -Name 'PowerLauncher.Invoke'` + `winapp ui set-value QueryTextBox`. Window has 2 HWNDs — filter by width ≥ 800.
+- **PowerToys Run**: see `references/modules/powertoys-run.md` and `scripts/pt-powertoys-run.ps1` (`PowerLauncher.Invoke`, physical `Alt+Space`, `SuggestionsList` `ListItem.Name` parsing, Plugin Manager container-safe lookup, and `-MaxBytes 1048576` file-set restoration).
 - **FancyZones**: `Invoke-PtSharedEvent -Name 'FancyZones.ToggleEditor'` for downstream editor entry. Use the profile's guarded drag flow and actual MoveBegin/MoveEnd plus geometry observations for snapping; do not pre-classify drags as blocked. Settings claims use their actual UI/commit path.
 - **Light Switch**: see `references/modules/light-switch.md` for Settings/CLI/Quick Access/physical-chord entry paths and paired theme-registry restoration (`LightSwitch.Toggle` signals a toggle; `LightSwitch.Light`/`LightSwitch.Dark` are outbound PowerDisplay notifications, not theme-change commands).
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.
