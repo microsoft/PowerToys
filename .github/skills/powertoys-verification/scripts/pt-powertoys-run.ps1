@@ -95,18 +95,45 @@ function Wait-PtPowerToysRunReady {
     param(
         [double]$TimeoutSeconds = 12,
         [int]$PollMilliseconds = 200,
-        [int]$PostHwndSettleMilliseconds = 1500
+        [string]$RuntimeDataDir
     )
 
-    $win = Wait-PtCondition -Description 'PowerToys Run WPF main window initialized' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds $PollMilliseconds -Probe {
+    $resolvedRuntimeDir = if ($RuntimeDataDir) {
+        $RuntimeDataDir
+    } else {
+        Resolve-PtPowerToysRunRuntimeDataDir
+    }
+    $logsRoot = Join-Path $resolvedRuntimeDir 'Logs'
+
+    return Wait-PtCondition -Description 'PowerToys Run WPF window and hotkey registration ready' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds $PollMilliseconds -Probe {
         $w = Get-PtPowerToysRunWindow
-        if ($w -and $w.Hwnd -gt 0) { return $w }
+        if (-not $w -or $w.Hwnd -le 0) { return $null }
+
+        $logReady = $false
+        if (Test-Path -LiteralPath $logsRoot -PathType Container) {
+            $latestLog = Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($latestLog) {
+                try {
+                    $content = Read-PtSharedFileText -Path $latestLog.FullName
+                    $marker = "Starting PowerToys Run with PID=$($w.ProcessId)"
+                    $idx = $content.LastIndexOf($marker, [StringComparison]::Ordinal)
+                    if ($idx -ge 0) {
+                        $tail = $content.Substring($idx)
+                        if ($tail.IndexOf('RegisterHotkey()', [StringComparison]::Ordinal) -ge 0) {
+                            $logReady = $true
+                        }
+                    }
+                } catch {}
+            }
+        } else {
+            # Logging directory absent: fall back to verifying the named invoke event exists alongside the WPF HWND.
+            $logReady = [bool](Test-PtSharedEvent -Name 'PowerLauncher.Invoke')
+        }
+
+        if ($logReady) { return $w }
         return $null
     }
-    if ($PostHwndSettleMilliseconds -gt 0) {
-        Start-Sleep -Milliseconds $PostHwndSettleMilliseconds
-    }
-    return $win
 }
 
 function Close-PtPowerToysRunWindow {
@@ -475,7 +502,9 @@ function Get-PtPowerToysRunFileSnapshots {
         [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
         [string]$RuntimeDataDir,
         [string]$RunnerPath,
-        [long]$MaxBytes = 1048576
+        [long]$MaxBytes = 4MB,
+        [int]$MaxFiles = 256,
+        [int]$MaxDirectories = 128
     )
 
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
@@ -484,27 +513,35 @@ function Get-PtPowerToysRunFileSnapshots {
         Resolve-PtPowerToysRunRuntimeDataDir -RunDataDir $RunDataDir -RunnerPath $RunnerPath
     }
     $settingsSubDir = Join-Path $resolvedRuntimeDir 'Settings'
-    $shellDir = Join-Path $resolvedRuntimeDir 'Settings\Plugins\Microsoft.Plugin.Shell'
 
-    function Capture-Group([string]$Dir, [string[]]$Names) {
-        $exists = Test-Path -LiteralPath $Dir -PathType Container
-        return [pscustomobject]@{
-            Path             = $Dir
-            FileNames        = $Names
-            DirectoryExisted = $exists
-            Snapshot         = if ($exists) { Get-PtFileSetSnapshot -Path $Dir -FileNames $Names -MaxBytes $MaxBytes } else { $null }
-        }
+    $rootExists = Test-Path -LiteralPath $RunDataDir -PathType Container
+    $rootGroup = [pscustomobject]@{
+        Path             = $RunDataDir
+        FileNames        = @('settings.json')
+        DirectoryExisted = $rootExists
+        Snapshot         = if ($rootExists) { Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes } else { $null }
+    }
+
+    $runtimeDirExists = Test-Path -LiteralPath $resolvedRuntimeDir -PathType Container
+    $settingsSubExists = Test-Path -LiteralPath $settingsSubDir -PathType Container
+    $settingsGroup = [pscustomobject]@{
+        Path             = $settingsSubDir
+        ParentExisted    = $runtimeDirExists
+        DirectoryExisted = $settingsSubExists
+        Snapshot         = if ($runtimeDirExists) {
+            Get-PtDirectorySnapshot -Path $settingsSubDir -MaxFiles $MaxFiles -MaxBytes $MaxBytes -MaxDirectories $MaxDirectories
+        } else { $null }
     }
 
     return [pscustomobject]@{
-        RunDataDir     = $RunDataDir
-        RuntimeDataDir = $resolvedRuntimeDir
-        SettingsSubDir = $settingsSubDir
-        ShellDir       = $shellDir
-        MaxBytes       = $MaxBytes
-        Root           = Capture-Group $RunDataDir @('settings.json')
-        Settings       = Capture-Group $settingsSubDir @('QueryHistory.json', 'UserSelectedRecord.json', 'ImageCache.json')
-        Shell          = Capture-Group $shellDir @('ShellPluginSettings.json')
+        RunDataDir      = $RunDataDir
+        RuntimeDataDir  = $resolvedRuntimeDir
+        SettingsSubDir  = $settingsSubDir
+        MaxBytes        = $MaxBytes
+        MaxFiles        = $MaxFiles
+        MaxDirectories  = $MaxDirectories
+        Root            = $rootGroup
+        RuntimeSettings = $settingsGroup
     }
 }
 
@@ -515,85 +552,167 @@ function Restore-PtPowerToysRunFileSnapshots {
         [Parameter(Mandatory)]$ExpectedSnapshots
     )
 
-    $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 1048576 }
+    $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 4MB }
+    $maxFiles = if ($Snapshots.MaxFiles) { [int]$Snapshots.MaxFiles } else { 256 }
+    $maxDirs  = if ($Snapshots.MaxDirectories) { [int]$Snapshots.MaxDirectories } else { 128 }
 
-    function Restore-Group($origGroup, $expGroup) {
-        if (-not $origGroup) { return $null }
-        $dir = $origGroup.Path
-        $names = @($origGroup.FileNames)
+    $receipts = [ordered]@{ Root = $null; RuntimeSettings = $null }
+    $errors = [System.Collections.Generic.List[object]]::new()
 
-        if ($origGroup.DirectoryExisted) {
-            if (-not $expGroup -or -not $expGroup.Snapshot) {
+    # 1. Restore LocalAppData PowerToys Run\settings.json independently
+    try {
+        $origRoot = $Snapshots.Root
+        $expRoot = $ExpectedSnapshots.Root
+        $dir = $origRoot.Path
+        $names = @($origRoot.FileNames)
+
+        if ($origRoot.DirectoryExisted) {
+            if (-not $expRoot -or -not $expRoot.Snapshot) {
                 throw "Expected post-test snapshot is required for guarded rollback of '$dir'."
             }
-            return Restore-PtFileSetSnapshot -Snapshot $origGroup.Snapshot -ExpectedState $expGroup.Snapshot -OwnedFileNames $names -MaxBytes $maxBytes
-        }
-
-        # Directory did not exist at baseline: remove only attributable files matching ExpectedSnapshots
-        # and remove the directory only if it is now empty.
-        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
-            return [pscustomobject]@{ Path = $dir; Action = 'AlreadyAbsent'; RemovedFiles = @() }
-        }
-        $expMap = if ($expGroup -and $expGroup.Snapshot) { ConvertTo-PtFileSetSnapshotMap -Snapshot $expGroup.Snapshot -MaxBytes $maxBytes } else { @{} }
-        $curSnap = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
-        $curMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $curSnap -MaxBytes $maxBytes
-        $removed = @()
-        foreach ($n in $names) {
-            $curEntry = $curMap[$n]
-            if (-not $curEntry) { continue }
-            $expEntry = $expMap[$n]
-            if (-not $expEntry -or ($curEntry.Sha256 -cne $expEntry.Sha256)) {
-                throw "Conflict on originally absent file '$(Join-Path $dir $n)': live state does not match retained post-test snapshot."
+            $receipts.Root = Restore-PtFileSetSnapshot -Snapshot $origRoot.Snapshot -ExpectedState $expRoot.Snapshot -OwnedFileNames $names -MaxBytes $maxBytes
+        } elseif (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            $receipts.Root = [pscustomobject]@{ Path = $dir; Action = 'AlreadyAbsent'; RemovedFiles = @() }
+        } else {
+            # Pre-validate every file in the originally absent group before deleting anything.
+            $expMap = if ($expRoot -and $expRoot.Snapshot) { ConvertTo-PtFileSetSnapshotMap -Snapshot $expRoot.Snapshot -MaxBytes $maxBytes } else { @{} }
+            $curSnap = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
+            $curMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $curSnap -MaxBytes $maxBytes
+            $planned = [System.Collections.Generic.List[object]]::new()
+            foreach ($n in $names) {
+                $curEntry = $curMap[$n]
+                if (-not $curEntry) { continue }
+                $expEntry = $expMap[$n]
+                if (-not $expEntry -or ($curEntry.Sha256 -cne $expEntry.Sha256)) {
+                    throw "Conflict on originally absent file '$(Join-Path $dir $n)': live state does not match retained post-test snapshot."
+                }
+                $planned.Add([pscustomobject]@{ Name = $n; Path = (Join-Path $dir $n); Sha256 = $expEntry.Sha256 })
             }
-            Remove-Item -LiteralPath (Join-Path $dir $n) -ErrorAction Stop
-            $removed += $n
+            $removed = @()
+            foreach ($item in $planned) {
+                $liveBytes = [IO.File]::ReadAllBytes($item.Path)
+                if ((Get-PtReportHash $liveBytes) -cne $item.Sha256) {
+                    throw "Concurrent change detected immediately before removing '$($item.Path)'."
+                }
+                Remove-Item -LiteralPath $item.Path -ErrorAction Stop
+                $removed += $item.Name
+            }
+            $remaining = @(Get-ChildItem -LiteralPath $dir -Force)
+            if ($remaining.Count -eq 0) {
+                Remove-Item -LiteralPath $dir -ErrorAction Stop
+            } else {
+                throw "Originally absent directory '$dir' still contains unexpected entries after removing attributable files."
+            }
+            $receipts.Root = [pscustomobject]@{ Path = $dir; Action = 'RemovedCreatedRoot'; RemovedFiles = $removed }
         }
-        if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) {
-            Remove-Item -LiteralPath $dir -ErrorAction Stop
-        }
-        return [pscustomobject]@{ Path = $dir; Action = 'RemovedCreatedFiles'; RemovedFiles = $removed }
+    } catch {
+        $receipts.Root = [pscustomobject]@{ Error = $_.Exception.Message }
+        $errors.Add("Root: $($_.Exception.Message)")
     }
 
-    $receipts = @{
-        Root     = Restore-Group $Snapshots.Root $ExpectedSnapshots.Root
-        Settings = Restore-Group $Snapshots.Settings $ExpectedSnapshots.Settings
-        Shell    = Restore-Group $Snapshots.Shell $ExpectedSnapshots.Shell
+    # 2. Restore <RuntimeDataDir>\Settings (all launcher/plugin stores & *_version.txt companions) independently
+    try {
+        $origSet = $Snapshots.RuntimeSettings
+        $expSet = $ExpectedSnapshots.RuntimeSettings
+        $setDir = $origSet.Path
+        $runtimeDir = $Snapshots.RuntimeDataDir
+
+        if ($origSet.Snapshot) {
+            if (-not $expSet -or -not $expSet.Snapshot) {
+                throw "Expected post-test directory snapshot is required for guarded rollback of '$setDir'."
+            }
+            $ownedFiles = @((@($origSet.Snapshot.Files | ForEach-Object RelativePath) + @($expSet.Snapshot.Files | ForEach-Object RelativePath)) | Sort-Object -Unique)
+            $ownedDirs  = @((@($origSet.Snapshot.Directories) + @($expSet.Snapshot.Directories)) | Sort-Object -Unique)
+            $restoreArgs = @{
+                Snapshot                 = $origSet.Snapshot
+                ExpectedState            = $expSet.Snapshot
+                OwnedRelativePaths       = $ownedFiles
+                OwnedRelativeDirectories = $ownedDirs
+                MaxFiles                 = $maxFiles
+                MaxBytes                 = $maxBytes
+                MaxDirectories           = $maxDirs
+            }
+            if (-not $origSet.DirectoryExisted) { $restoreArgs.OwnRoot = $true }
+            $receipts.RuntimeSettings = Restore-PtDirectorySnapshot @restoreArgs
+        } elseif (-not (Test-Path -LiteralPath $setDir -PathType Container)) {
+            $receipts.RuntimeSettings = [pscustomobject]@{ Path = $setDir; Action = 'AlreadyAbsent' }
+        } else {
+            if (-not $expSet -or -not $expSet.Snapshot) {
+                throw "Expected post-test directory snapshot is required for guarded rollback of originally absent '$setDir'."
+            }
+            $absentBaseline = [pscustomobject]@{ SchemaVersion = 1; Path = $setDir; Exists = $false; Files = @(); Directories = @() }
+            $ownedFiles = @($expSet.Snapshot.Files | ForEach-Object RelativePath | Sort-Object -Unique)
+            $ownedDirs  = @($expSet.Snapshot.Directories | Sort-Object -Unique)
+            $receipts.RuntimeSettings = Restore-PtDirectorySnapshot -Snapshot $absentBaseline -ExpectedState $expSet.Snapshot `
+                -OwnedRelativePaths $ownedFiles -OwnedRelativeDirectories $ownedDirs -OwnRoot `
+                -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
+            if (-not $origSet.ParentExisted -and (Test-Path -LiteralPath $runtimeDir -PathType Container)) {
+                if (@(Get-ChildItem -LiteralPath $runtimeDir -Force).Count -eq 0) {
+                    Remove-Item -LiteralPath $runtimeDir -ErrorAction Stop
+                } else {
+                    throw "Originally absent runtime data directory '$runtimeDir' still contains unexpected entries."
+                }
+            }
+        }
+    } catch {
+        $receipts.RuntimeSettings = [pscustomobject]@{ Error = $_.Exception.Message }
+        $errors.Add("RuntimeSettings: $($_.Exception.Message)")
     }
-    return [pscustomobject]$receipts
+
+    $result = [pscustomobject]$receipts
+    if ($errors.Count -gt 0) {
+        $ex = [System.InvalidOperationException]::new("PowerToys Run file restoration failed ($($errors -join '; ')).")
+        $ex.Data['Receipts'] = $result
+        throw $ex
+    }
+    return $result
 }
 
 function Test-PtPowerToysRunFileSnapshotsMatch {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshots)
 
-    $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 1048576 }
+    $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 4MB }
+    $maxFiles = if ($Snapshots.MaxFiles) { [int]$Snapshots.MaxFiles } else { 256 }
+    $maxDirs  = if ($Snapshots.MaxDirectories) { [int]$Snapshots.MaxDirectories } else { 128 }
 
-    function Test-Group($origGroup) {
-        if (-not $origGroup) { return $true }
-        $dir = $origGroup.Path
-        $names = @($origGroup.FileNames)
-        $existsNow = Test-Path -LiteralPath $dir -PathType Container
-        if (-not $origGroup.DirectoryExisted) {
-            if (-not $existsNow) { return $true }
-            foreach ($n in $names) {
-                if (Test-Path -LiteralPath (Join-Path $dir $n)) { return $false }
-            }
-            return $true
-        }
-        if (-not $existsNow) { return $false }
-        $now = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
-        $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $origGroup.Snapshot -MaxBytes $maxBytes
-        $mNow = ConvertTo-PtFileSetSnapshotMap -Snapshot $now -MaxBytes $maxBytes
-        foreach ($n in $names) {
+    # 1. Check Root (settings.json + original directory existence)
+    $origRoot = $Snapshots.Root
+    $rootDir = $origRoot.Path
+    $rootExistsNow = Test-Path -LiteralPath $rootDir -PathType Container
+    if (-not $origRoot.DirectoryExisted) {
+        if ($rootExistsNow) { return $false }
+    } else {
+        if (-not $rootExistsNow) { return $false }
+        $nowRoot = Get-PtFileSetSnapshot -Path $rootDir -FileNames @($origRoot.FileNames) -MaxBytes $maxBytes
+        $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $origRoot.Snapshot -MaxBytes $maxBytes
+        $mNow  = ConvertTo-PtFileSetSnapshotMap -Snapshot $nowRoot -MaxBytes $maxBytes
+        foreach ($n in @($origRoot.FileNames)) {
             $a = $mOrig[$n]; $b = $mNow[$n]
             if ([bool]$a -ne [bool]$b) { return $false }
             if ($a -and ($a.Sha256 -cne $b.Sha256)) { return $false }
         }
-        return $true
     }
 
-    $okRoot = Test-Group $Snapshots.Root
-    $okSet = Test-Group $Snapshots.Settings
-    $okShell = Test-Group $Snapshots.Shell
-    return [bool]($okRoot -and $okSet -and $okShell)
+    # 2. Check RuntimeSettings (<RuntimeDataDir>\Settings full directory parity)
+    $origSet = $Snapshots.RuntimeSettings
+    $setDir = $origSet.Path
+    $setExistsNow = Test-Path -LiteralPath $setDir -PathType Container
+    if (-not $origSet.DirectoryExisted) {
+        if ($setExistsNow) { return $false }
+        if (-not $origSet.ParentExisted -and (Test-Path -LiteralPath $Snapshots.RuntimeDataDir -PathType Container)) { return $false }
+        return $true
+    }
+    if (-not $setExistsNow) { return $false }
+    $nowSet = Get-PtDirectorySnapshot -Path $setDir -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
+    $origMap = ConvertTo-PtDirectorySnapshotMap -Snapshot $origSet.Snapshot -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
+    $nowMap  = ConvertTo-PtDirectorySnapshotMap -Snapshot $nowSet -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
+    if ($origMap.Count -ne $nowMap.Count) { return $false }
+    foreach ($key in $origMap.Keys) {
+        if (-not $nowMap.ContainsKey($key)) { return $false }
+        $l = $origMap[$key]; $r = $nowMap[$key]
+        if ($l.Kind -cne $r.Kind) { return $false }
+        if ($l.Kind -eq 'File' -and ($l.Sha256 -cne $r.Sha256)) { return $false }
+    }
+    return $true
 }

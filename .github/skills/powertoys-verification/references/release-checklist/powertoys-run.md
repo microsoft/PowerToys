@@ -9,7 +9,7 @@
 ## Fixtures & conventions
 
 - Use disposable, collision-checked files, folders, windows, and plugin keywords; never delete or close pre-existing user windows or data.
-- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, internal caches (`QueryHistory.json`, `UserSelectedRecord.json`, `ImageCache.json`, and `Settings\Plugins\Microsoft.Plugin.Shell\ShellPluginSettings.json` under the resolved runtime data directory), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
+- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, the full `<RuntimeDataDir>\Settings\` store tree (all launcher/plugin JSON stores and `*_version.txt` companions), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
 - Track every launched application, browser tab/window, or Explorer window by owned identity and close only owned test targets.
 - Follow the module profile (`../modules/powertoys-run.md`) and shared guides (`../guides/pre-flight.md`, `../guides/session-safety.md`) for control locators, interaction patterns, and cleanup ordering.
 
