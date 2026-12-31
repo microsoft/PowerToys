@@ -155,6 +155,40 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ScheduleTurnsAwakeOnAndOff()
+    {
+        // Whole days, so that it is never too early or too late for this test.
+        AwakeUi.UpdateProperties(properties =>
+        {
+            properties["scheduleStart"] = 0;
+            properties["scheduleEnd"] = 0;
+            properties["scheduleDays"] = 127;
+        });
+        AwakeUi.SetToggle(ui.Settings.Find<ToggleSwitch>(By.Name("Schedule")), true);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 3, "on by the schedule");
+        AwakeUi.WaitForPowerState(true, false);
+
+        var names = CultureInfo.CurrentUICulture.DateTimeFormat;
+        var today = ui.Settings.Find<Button>(By.Name(names.GetDayName(DateTime.Today.DayOfWeek)));
+        today.Invoke(msPostAction: 0);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off without this day");
+        AwakeUi.WaitForPowerState(false, false);
+        today.Invoke(msPostAction: 0);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 3, "on with this day");
+
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+
+        // Another day does not change what was chosen for this one.
+        var tomorrow = DateTime.Today.AddDays(1);
+        ui.TrayIcon(name => name.Contains($"Off (Until {tomorrow:M}", StringComparison.Ordinal));
+        ShellMenu.Dismiss();
+        ui.Settings.Find<Button>(By.Name(names.GetDayName(tomorrow.DayOfWeek))).Invoke(msPostAction: 0);
+        ui.TrayIcon(name => name.Contains($"Off (Until {tomorrow.AddDays(1):M}", StringComparison.Ordinal));
+        ShellMenu.Dismiss();
+    }
+
+    [TestMethod]
     public void AwakeCanBeOffAfterSigningIn()
     {
         ui.SelectMode(AwakeUi.Indefinite, 1);

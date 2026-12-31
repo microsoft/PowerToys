@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (22 items)
+## Awake (23 items)
 
 ### Settings and power requests
 
@@ -75,6 +75,19 @@
   - **AWAKE-EXPIRATION.next-day**: An end time that has passed today is taken for tomorrow, and the end date shows that.
   - **AWAKE-EXPIRATION.active**: Future expiration activates system wakefulness and respects the selected display setting.
   - **AWAKE-EXPIRATION.complete**: Actual expiration returns integrated Settings/runtime to passive while Awake remains resident.
+
+- [ ] **Weekly schedule** [ID: AWAKE-SCHEDULE] [ADMIN: NO]
+  While Awake is passive, set a schedule that starts in two minutes and ends two minutes later, and
+  turn it on. Try a schedule that has begun already, one that ends before it starts, and one without
+  today. Select another mode before and during a scheduled time, disable and enable Awake, and edit
+  the schedule. On a recoverable fixture, let one begin while the computer sleeps.
+  - **AWAKE-SCHEDULE.times**: At its start, Awake switches to expiration mode with the scheduled end, and at that end to passive. A schedule that has begun counts at once, and an end before the start is on the next day.
+  - **AWAKE-SCHEDULE.days**: Nothing begins on the days that are not selected. Settings lists the days in the order of the region.
+  - **AWAKE-SCHEDULE.next**: While Awake is passive, the tray tooltip and the flyout say when the schedule begins.
+  - **AWAKE-SCHEDULE.choice**: A mode that is selected during a scheduled time, also passive, counts until that time is over, even if Awake is disabled and enabled meanwhile. The next one begins as usual.
+  - **AWAKE-SCHEDULE.running**: A mode that was selected before goes on when a scheduled time begins. If it ends during that time, the schedule takes over, without the action for "When done".
+  - **AWAKE-SCHEDULE.edit**: A change of the schedule counts at once, also for what it has begun. A change of another day leaves what was selected during the scheduled time.
+  - **AWAKE-SCHEDULE.sleep**: The schedule does not wake the computer. A scheduled time that has begun meanwhile counts when the computer resumes.
 
 ### Notification-area controls
 

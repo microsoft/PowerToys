@@ -15,6 +15,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 - Temporarily override system sleep settings
 - Keep monitor on (prevent display from turning off)
 - Set time intervals for keeping the system awake
+- Keep the system awake on a schedule, such as during work hours
 - One-time setup with no need to revert power settings afterward
 
 ## Advantages Over System Power Settings

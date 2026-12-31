@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Globalization;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -11,6 +12,7 @@ using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Globalization;
 using PowerToys.GPOWrapper;
 using Windows.System.Power;
 
@@ -34,7 +36,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
-            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString)
+            // PowerToys can have another language than Windows.
+            string language = ApplicationLanguages.PrimaryLanguageOverride;
+            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString, string.IsNullOrEmpty(language) ? CultureInfo.CurrentUICulture : CultureInfo.GetCultureInfo(language))
             {
                 HasBattery = PowerManager.BatteryStatus != BatteryStatus.NotPresent,
             };
@@ -169,6 +173,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private void OnSettingsChanged(AwakeSettings settings)
         {
             _dispatcherQueue.TryEnqueue(() => LoadSettings(_generalSettingsRepository, _moduleSettingsRepository));
+        }
+
+        private void ScheduleSwitch_Toggled(object sender, RoutedEventArgs e)
+        {
+            AwakeScheduleSettingsExpander.IsExpanded = ((ToggleSwitch)sender).IsOn;
         }
 
         private void AddTrayTime_Click(object sender, RoutedEventArgs e)

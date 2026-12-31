@@ -118,6 +118,56 @@ The date and time when Awake should automatically disable (used when mode is `3`
 **Format:** `"YYYY-MM-DDTHH:mm:ss.fffffffzzz"`  
 **Example:** `"2025-12-31T23:59:59.0000000-08:00"`
 
+### useSchedule
+
+Controls whether Awake turns itself on at the times below. What users choose
+themselves counts more, until the scheduled time is over. So does the `mode` of
+a document that is applied during that time, also if it is the default.
+
+**Type:** boolean  
+**Default:** `false`
+
+### scheduleStart
+
+When the schedule begins, in minutes after midnight.
+
+**Type:** integer  
+**Range:** `0` to `1439`  
+**Default:** `540` (9:00)
+
+### scheduleEnd
+
+When the schedule ends, in minutes after midnight. That is on the next day unless
+it is later than `scheduleStart`.
+
+**Type:** integer  
+**Range:** `0` to `1439`  
+**Default:** `1020` (17:00)
+
+### scheduleDays
+
+The days on which the schedule begins, as the sum of these values.
+
+**Type:** integer  
+**Allowed values:**
+
+- `1` - Sunday.
+- `2` - Monday.
+- `4` - Tuesday.
+- `8` - Wednesday.
+- `16` - Thursday.
+- `32` - Friday.
+- `64` - Saturday.
+
+**Default:** `62` (Monday to Friday)
+
+### scheduleSkippedUntil
+
+The end of the scheduled time in which users have chosen something else. Awake
+sets it itself, so leave it out.
+
+**Type:** string (ISO 8601 datetime format)
+
 ### showTrayIcon
 
 Controls whether Awake has an icon in the system tray.

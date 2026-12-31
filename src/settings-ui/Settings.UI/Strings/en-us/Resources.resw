@@ -2673,12 +2673,30 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
     <value>End time</value>
   </data>
+  <data name="Awake_ScheduleSettingsExpander.Header" xml:space="preserve">
+    <value>Schedule</value>
+  </data>
+  <data name="Awake_ScheduleSettingsExpander.Description" xml:space="preserve">
+    <value>Keep your PC awake at set times, unless you choose something else</value>
+  </data>
+  <data name="Awake_ScheduleStartSettingsCard.Header" xml:space="preserve">
+    <value>Start time</value>
+  </data>
+  <data name="Awake_ScheduleEndSettingsCard.Header" xml:space="preserve">
+    <value>End time</value>
+  </data>
+  <data name="Awake_ScheduleDaysSettingsCard.Header" xml:space="preserve">
+    <value>Days</value>
+  </data>
+  <data name="Awake_ScheduleDaysSettingsCard.Description" xml:space="preserve">
+    <value>The schedule starts on these days</value>
+  </data>
   <data name="Awake_EndActionSettingsCard.Header" xml:space="preserve">
     <value>When done</value>
     <comment>What the PC does at the end of an interval or at the end time, with the choices "Sleep", "Shut down" and so on.</comment>
   </data>
   <data name="Awake_EndActionSettingsCard.Description" xml:space="preserve">
-    <value>What your PC does at the end of an interval, at the end date and time, or after the app closes. A notification one minute before lets you cancel.</value>
+    <value>What your PC does at the end of an interval, at the end time, or after the app closes. A notification one minute before lets you cancel.</value>
   </data>
   <data name="Awake_EndAction_None.Content" xml:space="preserve">
     <value>Use the selected power plan</value>
