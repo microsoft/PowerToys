@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.Common.Messages;
 using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32;
 
 namespace Microsoft.CmdPal.UI.UnitTests;
 
@@ -27,10 +28,10 @@ public sealed class EnvironmentVariableMonitorTests
     [DoNotParallelize]
     public void RegistryReaderIsDefaultAndNativeReaderIsOptIn()
     {
-        Func<Dictionary<string, string>> registry = RegistryEnvironment.Read;
-        Func<Dictionary<string, string>> native = NativeEnvironmentBlock.Read;
+        var registry = EnvironmentVariableMonitor.SelectReader();
+        Func<EnvironmentSnapshot> native = NativeEnvironmentBlock.Read;
 
-        Assert.AreEqual(registry, EnvironmentVariableMonitor.SelectReader());
+        Assert.IsInstanceOfType<RegistryEnvironment>(registry.Target);
         const string switchName = "Microsoft.CmdPal.UseCreateEnvironmentBlock";
         try
         {
@@ -44,7 +45,7 @@ public sealed class EnvironmentVariableMonitorTests
 
         foreach (var read in new[] { registry, native })
         {
-            var variables = read();
+            var variables = read().Variables;
             Assert.AreEqual(Environment.GetFolderPath(Environment.SpecialFolder.Windows), variables["systemroot"], ignoreCase: true);
             Assert.IsFalse(string.IsNullOrEmpty(variables["USERPROFILE"]));
             Assert.IsFalse(string.IsNullOrEmpty(variables["PATH"]));
@@ -90,7 +91,7 @@ public sealed class EnvironmentVariableMonitorTests
         after[name] = "fresh";
         var snapshots = new Queue<Dictionary<string, string>>([Snapshot(path), after, Snapshot(path)]);
         var monitor = new EnvironmentVariableMonitor(
-            snapshots.Dequeue,
+            () => new EnvironmentSnapshot(snapshots.Dequeue()),
             Environment.GetEnvironmentVariable,
             Environment.SetEnvironmentVariable,
             _messenger);
@@ -191,6 +192,119 @@ public sealed class EnvironmentVariableMonitorTests
         Assert.AreEqual("updated", _process["Other"]);
         Assert.AreEqual(shouldUpdate ? latest : inherited, _process["Path"]);
         Assert.HasCount(shouldUpdate ? 1 : 0, _observedPaths);
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\Base;C:\Tool", true)]
+    [DataRow(@"C:\Registry", false)]
+    public async Task BroadcastAfterStartupRecoversOnlyAnExistingPathAddition(string startupPath, bool shouldUpdate)
+    {
+        const string inherited = @"C:\Base";
+        const string added = @"C:\Base;C:\Tool";
+        const string later = @"C:\Base;C:\Tool;C:\Second";
+        _process["Path"] = inherited;
+        var snapshots = new Queue<Dictionary<string, string>>([Snapshot(startupPath), Snapshot(added), Snapshot(later)]);
+        var monitor = CreateMonitor(snapshots.Dequeue);
+
+        await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(inherited, _process["Path"]);
+        Assert.IsEmpty(_observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual(shouldUpdate ? added : inherited, _process["Path"]);
+        Assert.HasCount(shouldUpdate ? 1 : 0, _observedPaths);
+
+        await Notify(monitor);
+        Assert.AreEqual(shouldUpdate ? later : inherited, _process["Path"]);
+        Assert.HasCount(shouldUpdate ? 2 : 0, _observedPaths);
+    }
+
+    [TestMethod]
+    [DataRow(@"%USERPROFILE%\bin", true)]
+    [DataRow(@"%Alternate%\bin", false)]
+    public async Task LiteralPathOwnershipUsesTheOriginalRegistrySpelling(string inheritedEntry, bool shouldUpdate)
+    {
+        const string machinePath = @"C:\Windows\System32;";
+        const string userPath = @"%USERPROFILE%\bin";
+        const string expanded = machinePath + @"C:\Users\Test\bin";
+        var location = $@"Software\Microsoft\PowerToys\Tests\CmdPalPath-{Guid.NewGuid():N}";
+        try
+        {
+            using var machine = Registry.CurrentUser.CreateSubKey(location + @"\Machine");
+            using var user = Registry.CurrentUser.CreateSubKey(location + @"\User");
+            machine.SetValue("Path", @"%SystemRoot%\System32;", RegistryValueKind.ExpandString);
+            user.SetValue("PATH", userPath, RegistryValueKind.String);
+            var inherited = machinePath + inheritedEntry;
+            _process["Path"] = inherited;
+            var monitor = CreateSnapshotMonitor(() =>
+            {
+                var snapshot = new EnvironmentSnapshot(Snapshot());
+                snapshot.Variables.Remove("Path");
+                snapshot.Variables["Alternate"] = snapshot.Variables["UserProfile"];
+                RegistryEnvironment.ReadLayer(snapshot, machine);
+                RegistryEnvironment.ReadLayer(snapshot, user);
+                return snapshot;
+            });
+
+            await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+            await Notify(monitor);
+            Assert.AreEqual(inherited, _process["Path"]);
+            Assert.IsEmpty(_observedPaths);
+
+            user.SetValue("PATH", userPath + @";C:\Tool", RegistryValueKind.String);
+            await Notify(monitor);
+            Assert.AreEqual(shouldUpdate ? expanded + @";C:\Tool" : inherited, _process["Path"]);
+
+            user.SetValue("PATH", userPath, RegistryValueKind.String);
+            await Notify(monitor);
+            Assert.AreEqual(shouldUpdate ? expanded : inherited, _process["Path"]);
+            Assert.HasCount(shouldUpdate ? 2 : 0, _observedPaths);
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(location, throwOnMissingSubKey: false);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(@"D:\Shared", @"D:\Shared")]
+    [DataRow(@"%PUBLIC%\Tools", @"C:\Users\Public\Tools")]
+    public async Task RemovingSessionOverrideRestoresInheritedDefaultsAndDependentPath(string value, string expected)
+    {
+        const string original = @"C:\Users\Public";
+        _process["PUBLIC"] = original;
+        _process["Path"] = original + @"\bin";
+        var reader = new RegistryEnvironment(key => _process.GetValueOrDefault(key));
+        var location = $@"Software\Microsoft\PowerToys\Tests\CmdPalDefaults-{Guid.NewGuid():N}";
+        try
+        {
+            using var user = Registry.CurrentUser.CreateSubKey(location);
+            user.SetValue("Path", @"%PUBLIC%\bin", RegistryValueKind.ExpandString);
+            var monitor = CreateSnapshotMonitor(() =>
+            {
+                var snapshot = reader.CreateSnapshot();
+                RegistryEnvironment.ReadLayer(snapshot, user);
+                return snapshot;
+            });
+
+            await monitor.Initialization.WaitAsync(TimeSpan.FromSeconds(10));
+            user.SetValue("PUBLIC", value, RegistryValueKind.String);
+            await Notify(monitor);
+            await Notify(monitor);
+            Assert.AreEqual(expected, _process["PUBLIC"]);
+            Assert.AreEqual(expected + @"\bin", _process["Path"]);
+            Assert.HasCount(1, _observedPaths);
+
+            user.DeleteValue("PUBLIC");
+            await Notify(monitor);
+            Assert.AreEqual(original, _process["PUBLIC"]);
+            Assert.AreEqual(original + @"\bin", _process["Path"]);
+            Assert.HasCount(2, _observedPaths);
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(location, throwOnMissingSubKey: false);
+        }
     }
 
     [TestMethod]
@@ -318,6 +432,9 @@ public sealed class EnvironmentVariableMonitorTests
     };
 
     private EnvironmentVariableMonitor CreateMonitor(Func<Dictionary<string, string>> read, Action<string, string?>? set = null)
+        => CreateSnapshotMonitor(() => new EnvironmentSnapshot(read()), set);
+
+    private EnvironmentVariableMonitor CreateSnapshotMonitor(Func<EnvironmentSnapshot> read, Action<string, string?>? set = null)
         => new(read, key => _process.GetValueOrDefault(key), set ?? SetVariable, _messenger);
 
     private void SetVariable(string key, string? value)

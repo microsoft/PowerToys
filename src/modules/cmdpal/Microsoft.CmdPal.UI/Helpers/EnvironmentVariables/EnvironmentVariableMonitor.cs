@@ -12,7 +12,7 @@ namespace Microsoft.CmdPal.UI.Helpers;
 internal sealed class EnvironmentVariableMonitor
 {
     private readonly Lock _gate = new();
-    private readonly Func<Dictionary<string, string>> _read;
+    private readonly Func<EnvironmentSnapshot> _read;
     private readonly Func<string, string?> _get;
     private readonly Action<string, string?> _set;
     private readonly IMessenger _messenger;
@@ -24,6 +24,7 @@ internal sealed class EnvironmentVariableMonitor
 
     private Dictionary<string, string>? _previous;
     private string? _startupPath;
+    private string? _inheritedLiteralPath;
     private Task _worker;
     private bool _queued;
 
@@ -33,7 +34,7 @@ internal sealed class EnvironmentVariableMonitor
     }
 
     internal EnvironmentVariableMonitor(
-        Func<Dictionary<string, string>> read,
+        Func<EnvironmentSnapshot> read,
         Func<string, string?> get,
         Action<string, string?> set,
         IMessenger messenger)
@@ -46,13 +47,16 @@ internal sealed class EnvironmentVariableMonitor
         // Capture the baseline before the first notification so deletions can be distinguished
         // from variables that only exist in this process. Keep registry IO off the UI thread.
         _startupPath = get("Path");
-        _worker = Task.Run(() => Refresh(isStartup: true));
+        Initialization = Task.Run(() => Refresh(isStartup: true));
+        _worker = Initialization;
     }
 
-    internal static Func<Dictionary<string, string>> SelectReader() =>
+    internal Task Initialization { get; }
+
+    internal static Func<EnvironmentSnapshot> SelectReader() =>
         AppContext.TryGetSwitch("Microsoft.CmdPal.UseCreateEnvironmentBlock", out var enabled) && enabled
             ? NativeEnvironmentBlock.Read
-            : RegistryEnvironment.Read;
+            : new RegistryEnvironment(Environment.GetEnvironmentVariable).Read;
 
     public Task OnSettingChangeAsync(nint lParam)
     {
@@ -89,19 +93,29 @@ internal sealed class EnvironmentVariableMonitor
     {
         try
         {
-            var next = _read();
-            if (!next.ContainsKey("SystemRoot") || !next.ContainsKey("USERPROFILE") || !next.ContainsKey("Path"))
+            var snapshot = _read();
+            var next = snapshot.Variables;
+            if (!next.ContainsKey("SystemRoot") || !next.ContainsKey("USERPROFILE") || !next.TryGetValue("Path", out var path))
             {
                 Logger.LogWarning("Ignoring an incomplete environment snapshot.");
                 return;
             }
 
+            if (_previous is null && _startupPath == snapshot.LiteralPath)
+            {
+                _inheritedLiteralPath = snapshot.LiteralPath;
+            }
+
             if (isStartup)
             {
                 _previous = next;
+
+                // The registry write can precede WM_SETTINGCHANGE. Keep the inherited PATH
+                // for the first broadcast if this read already saw the added directories.
+                var alreadyExtended = _startupPath is not null && _startupPath != path && IsPathExtension(_startupPath, snapshot);
                 lock (_gate)
                 {
-                    if (!_queued)
+                    if (!_queued && !alreadyExtended)
                     {
                         _startupPath = null;
                     }
@@ -110,7 +124,7 @@ internal sealed class EnvironmentVariableMonitor
                 return;
             }
 
-            var pathChanged = ApplyChanges(next);
+            var pathChanged = ApplyChanges(snapshot);
             _startupPath = null;
             _previous = next;
             if (pathChanged)
@@ -124,14 +138,15 @@ internal sealed class EnvironmentVariableMonitor
         }
     }
 
-    private bool ApplyChanges(Dictionary<string, string> next)
+    private bool ApplyChanges(EnvironmentSnapshot snapshot)
     {
+        var next = snapshot.Variables;
         var pathChanged = false;
         var previous = _previous ?? next;
 
         // A failed startup read or one racing a broadcast can miss the old PATH.
         // Without a reliable baseline, only accept additions that preserve the inherited search order.
-        var recoverPath = _startupPath is not null && previous["Path"] != _startupPath && IsPathExtension(_startupPath, next["Path"]);
+        var recoverPath = _startupPath is not null && previous["Path"] != _startupPath && IsPathExtension(_startupPath, snapshot);
 
         foreach (var name in previous.Keys.Union(next.Keys, StringComparer.OrdinalIgnoreCase).ToArray())
         {
@@ -144,7 +159,9 @@ internal sealed class EnvironmentVariableMonitor
                 continue;
             }
 
-            if (_get(name) != before)
+            // Compare registry changes in expanded form, but respect the actual spelling we inherited.
+            var expected = isPath ? _inheritedLiteralPath ?? before : before;
+            if (_get(name) != expected)
             {
                 // A future registry value may happen to match this process-only override.
                 _processOverrides.Add(name);
@@ -154,7 +171,11 @@ internal sealed class EnvironmentVariableMonitor
             try
             {
                 _set(name, after);
-                pathChanged |= isPath;
+                if (isPath)
+                {
+                    _inheritedLiteralPath = null;
+                    pathChanged = true;
+                }
             }
             catch (Exception ex)
             {
@@ -174,6 +195,10 @@ internal sealed class EnvironmentVariableMonitor
 
         return pathChanged;
     }
+
+    private static bool IsPathExtension(string inherited, EnvironmentSnapshot snapshot) =>
+        IsPathExtension(inherited, snapshot.Variables["Path"]) ||
+        (snapshot.LiteralPath is { } literal && IsPathExtension(inherited, literal));
 
     private static bool IsPathExtension(string inherited, string updated)
     {

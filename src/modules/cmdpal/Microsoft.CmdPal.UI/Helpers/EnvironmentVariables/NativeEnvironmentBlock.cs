@@ -15,7 +15,7 @@ namespace Microsoft.CmdPal.UI.Helpers;
 /// </summary>
 internal static class NativeEnvironmentBlock
 {
-    public static unsafe Dictionary<string, string> Read()
+    public static unsafe EnvironmentSnapshot Read()
     {
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
         if (!PInvoke.CreateEnvironmentBlock(out var block, identity.AccessToken, false))
@@ -38,7 +38,7 @@ internal static class NativeEnvironmentBlock
                 entry += text.Length + 1;
             }
 
-            return variables;
+            return new EnvironmentSnapshot(variables);
         }
         finally
         {

@@ -13,7 +13,7 @@ namespace Microsoft.CmdPal.UI.Helpers;
 /// Rebuilds the interactive user's environment in shell order, following Windows Terminal's til::env.
 /// https://github.com/microsoft/terminal/blob/105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9/src/inc/til/env.h
 /// </summary>
-internal static class RegistryEnvironment
+internal sealed class RegistryEnvironment
 {
     private static readonly string[] SessionVariables =
     [
@@ -22,16 +22,30 @@ internal static class RegistryEnvironment
         "USERPROFILE", "APPDATA", "LOCALAPPDATA",
     ];
 
-    public static Dictionary<string, string> Read()
+    private readonly Dictionary<string, string> _sessionDefaults = new(StringComparer.OrdinalIgnoreCase);
+
+    internal RegistryEnvironment(Func<string, string?> get)
     {
-        var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The monitor writes back to the process. Always expand against the inherited session
+        // values so that removing a registry override restores the original value.
         foreach (var name in SessionVariables)
         {
-            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
+            if (get(name) is { Length: > 0 } value)
             {
-                variables[name] = value;
+                _sessionDefaults[name] = value;
             }
         }
+    }
+
+    internal EnvironmentSnapshot CreateSnapshot()
+    {
+        return new(new Dictionary<string, string>(_sessionDefaults, StringComparer.OrdinalIgnoreCase));
+    }
+
+    public EnvironmentSnapshot Read()
+    {
+        var snapshot = CreateSnapshot();
+        var variables = snapshot.Variables;
 
         // These paths must already be available when expanding machine values such as PSModulePath.
         using var version = Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion")
@@ -52,11 +66,11 @@ internal static class RegistryEnvironment
         using var process = Process.GetCurrentProcess();
         using var session = volatileUser?.OpenSubKey(process.SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        ReadLayer(variables, machine);
-        ReadLayer(variables, user);
-        ReadLayer(variables, volatileUser);
-        ReadLayer(variables, session);
-        return variables;
+        ReadLayer(snapshot, machine);
+        ReadLayer(snapshot, user);
+        ReadLayer(snapshot, volatileUser);
+        ReadLayer(snapshot, session);
+        return snapshot;
 
         void ReadDirectory(string key, string name)
         {
@@ -67,7 +81,7 @@ internal static class RegistryEnvironment
         }
     }
 
-    internal static void ReadLayer(Dictionary<string, string> variables, RegistryKey? key)
+    internal static void ReadLayer(EnvironmentSnapshot snapshot, RegistryKey? key)
     {
         if (key is null)
         {
@@ -75,7 +89,8 @@ internal static class RegistryEnvironment
         }
 
         // Expand against this snapshot, never the stale process environment. Read plain strings first.
-        List<(string Name, string Value, bool IsPath)> expandable = [];
+        var variables = snapshot.Variables;
+        List<(string Name, string Value, bool IsPath, RegistryValueKind Kind)> expandable = [];
         foreach (var name in key.GetValueNames())
         {
             if (name.Length == 0 || name.Contains('='))
@@ -108,7 +123,7 @@ internal static class RegistryEnvironment
                 || name.Equals("Os2LibPath", StringComparison.OrdinalIgnoreCase);
             if (isPath || kind == RegistryValueKind.ExpandString)
             {
-                expandable.Add((name, value, isPath));
+                expandable.Add((name, value, isPath, kind));
             }
             else
             {
@@ -116,22 +131,32 @@ internal static class RegistryEnvironment
             }
         }
 
-        foreach (var (name, value, isPath) in expandable)
+        foreach (var (name, value, isPath, kind) in expandable)
         {
             var expanded = Expand(variables, value);
             if (!isPath)
             {
                 SetVariable(variables, name, expanded);
+                continue;
             }
-            else if (variables.TryGetValue(name, out var existing))
+
+            var existing = variables.GetValueOrDefault(name);
+            if (name.Equals("Path", StringComparison.OrdinalIgnoreCase))
             {
-                variables[name] = existing.EndsWith(';') ? existing + expanded : existing + ';' + expanded;
+                var literal = kind == RegistryValueKind.String ? value : expanded;
+                if (literal != expanded || snapshot.LiteralPath is not null)
+                {
+                    snapshot.LiteralPath = AppendPath(snapshot.LiteralPath ?? existing, literal);
+                }
             }
-            else
-            {
-                variables[name] = expanded;
-            }
+
+            variables[name] = AppendPath(existing, expanded);
         }
+    }
+
+    private static string AppendPath(string? existing, string value)
+    {
+        return string.IsNullOrEmpty(existing) || existing.EndsWith(';') ? existing + value : existing + ';' + value;
     }
 
     private static void SetVariable(Dictionary<string, string> variables, string name, string value)

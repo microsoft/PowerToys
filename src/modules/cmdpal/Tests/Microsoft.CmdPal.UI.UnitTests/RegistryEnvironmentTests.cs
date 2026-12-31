@@ -36,9 +36,10 @@ public sealed class RegistryEnvironmentTests
                 ["ProgramFiles"] = @"C:\Apps",
             };
 
-            RegistryEnvironment.ReadLayer(variables, machine);
-            RegistryEnvironment.ReadLayer(variables, user);
-            RegistryEnvironment.ReadLayer(variables, session);
+            var snapshot = new EnvironmentSnapshot(variables);
+            RegistryEnvironment.ReadLayer(snapshot, machine);
+            RegistryEnvironment.ReadLayer(snapshot, user);
+            RegistryEnvironment.ReadLayer(snapshot, session);
 
             Assert.AreEqual(@"machine;D:\User\bin;C:\Apps\Tools;%missing%;%unclosed", variables["Path"]);
             Assert.AreEqual(@"libraries;D:\User", variables["LibPath"]);
