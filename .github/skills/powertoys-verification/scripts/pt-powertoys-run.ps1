@@ -382,12 +382,12 @@ function Find-PtPowerToysRunPluginCard {
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Spinner))
     } else { $null }
 
-    # Detect visible in-card Run_NotAccessibleWarning InfoBar (must be onscreen to avoid collapsed/hidden matches)
+    # Detect in-card Run_NotAccessibleWarning InfoBar. Collapsed visibility removes the element from
+    # UIA ControlView completely, whereas an open InfoBar below the scroll viewport can report IsOffscreen=True.
     $allTexts = $card.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text))
     $warnText = $null
     foreach ($t in $allTexts) {
-        if ($t.Current.IsOffscreen) { continue }
         if ($t.Current.Name -match '(?i)Please define an activation command or allow this plugin') {
             $warnText = $t.Current.Name
             break
@@ -417,8 +417,8 @@ function Get-PtPowerToysRunAllDisabledWarning {
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
     $texts = $root.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text))
+    # InfoBar IsOpen=False removes these Text nodes from UIA ControlView completely.
     foreach ($t in $texts) {
-        if ($t.Current.IsOffscreen) { continue }
         if ($t.Current.Name -match "(?i)PowerToys Run can't provide any results without plugins|Enable at least one plugin to get started") {
             return [pscustomobject]@{ Visible = $true; Text = $t.Current.Name }
         }
