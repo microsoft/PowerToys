@@ -9,7 +9,7 @@
 ## Fixtures & conventions
 
 - Use disposable, collision-checked files, folders, windows, and plugin keywords; never delete or close pre-existing user windows or data.
-- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, internal caches (`PowerToys Run\Settings\QueryHistory.json`, `UserSelectedRecord.json`, and `Settings\Plugins\Microsoft.Plugin.Shell\ShellPluginSettings.json`), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
+- Preserve and verify restoration of PowerToys `settings.json` (module enabled state), `PowerToys Run\settings.json`, internal caches (`QueryHistory.json`, `UserSelectedRecord.json`, `ImageCache.json`, and `Settings\Plugins\Microsoft.Plugin.Shell\ShellPluginSettings.json` under the resolved runtime data directory), `HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit\LastKey` (when touched), and the user clipboard via the shared `Preserve` clipboard guard (`scripts/pt-clipboard.ps1`).
 - Track every launched application, browser tab/window, or Explorer window by owned identity and close only owned test targets.
 - Follow the module profile (`../modules/powertoys-run.md`) and shared guides (`../guides/pre-flight.md`, `../guides/session-safety.md`) for control locators, interaction patterns, and cleanup ordering.
 
@@ -32,7 +32,7 @@
 ### Navigation and query interaction
 
 - [ ] **Tab navigation across results and context buttons** [ID: PTR-TAB-NAV] [ADMIN: NO]
-  Open PowerToys Run and enter a query that returns multiple results with context-action buttons (such as `:HKCU\Software\Microsoft` or a Windows Search / Program query).
+  Open PowerToys Run and enter a multi-result query whose results carry context-action buttons without rewriting the query text (such as `. cmd` on the Program plugin).
   - **PTR-TAB-NAV.context-buttons**: With `TabSelectsContextButtons` enabled, pressing `Tab` steps through the selected result's context-action buttons before advancing to the next result row, and `Shift+Tab` reverses back through them.
   - **PTR-TAB-NAV.results-only**: With `TabSelectsContextButtons` disabled, pressing `Tab` and `Shift+Tab` moves selection directly between result rows without selecting context-action buttons.
 
@@ -63,7 +63,7 @@
   Use the Shell plugin (`>`) with disposable non-destructive commands that write owned marker files under `%TEMP%`.
   - **PTR-PLUGIN-SHELL.with-space**: Entering `> <command>` (with a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
   - **PTR-PLUGIN-SHELL.without-space**: Entering `><command>` (without a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
-  - **PTR-PLUGIN-SHELL.quote-escape**: Entering a command with embedded double quotes and a shell separator (such as `> cmd /c echo "safe"`) treats the quoted argument cleanly without breaking out into an unquoted secondary command.
+  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode (such as `Run command in Command Prompt`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
 
 - [ ] **Folder plugin navigates and opens a sub-folder** [ID: PTR-PLUGIN-FOLDER] [ADMIN: NO]
   Create a disposable owned directory containing a uniquely named child sub-folder under `%TEMP%`, enter the parent path in PowerToys Run, select the matching child sub-folder result, press Enter, verify File Explorer opens to that exact sub-folder, and close only the newly opened Explorer window.
@@ -82,7 +82,7 @@
 
 - [ ] **Registry plugin tree navigation and copy key path** [ID: PTR-PLUGIN-REGISTRY] [ADMIN: NO]
   Use the Registry plugin (`:`) with clipboard preservation active.
-  - **PTR-PLUGIN-REGISTRY.navigate**: Entering `:` lists the root registry hives (`HKEY_CURRENT_USER`, `HKEY_LOCAL_MACHINE`, etc.), and extending the query to `:HKCU\Software\Microsoft` lists its child subkeys.
+  - **PTR-PLUGIN-REGISTRY.navigate**: Entering `:` lists the root registry hives (`HKEY_CURRENT_USER`, `HKEY_LOCAL_MACHINE`, etc.), and extending the query to `:HKCU\Software\Microsoft\` (with trailing backslash) lists its child subkeys.
   - **PTR-PLUGIN-REGISTRY.copy-path**: Invoking the "Copy key name" context action on a navigated registry key places the exact full key path on the clipboard.
 
 - [ ] **Registry plugin opens Registry Editor at selected key** [ID: PTR-PLUGIN-REGISTRY-OPEN] [ADMIN: YES]
@@ -91,7 +91,7 @@
 - [ ] **System Commands plugin (lock, empty recycle bin, shutdown)** [ID: PTR-PLUGIN-SYSTEM] [ADMIN: NO]
   Query each System Commands action in PowerToys Run; live execution of session-terminating commands requires an isolated throwaway session and is blocked (`BLK-DESTRUCTIVE`) on a shared interactive desktop.
   - **PTR-PLUGIN-SYSTEM.lock**: Querying `lock` surfaces the Lock command and executing it locks the workstation (destructive in shared/automated desktop sessions).
-  - **PTR-PLUGIN-SYSTEM.empty-recycle-bin**: Querying `empty recycle bin` surfaces the Empty Recycle Bin command and executing it empties the Recycle Bin (only execute when the Recycle Bin is confirmed empty or contains solely owned disposable items).
+  - **PTR-PLUGIN-SYSTEM.empty-recycle-bin**: Querying `recycle bin` (or `empty recycle bin` when the System plugin's `SeparateResultEmptyRB` option is enabled) surfaces the Empty Recycle Bin action (as a context action on the `Recycle Bin` result by default, or as a standalone result when separated); executing it empties a confirmed-disposable Recycle Bin without deleting unowned user items.
   - **PTR-PLUGIN-SYSTEM.shutdown**: Querying `shutdown` surfaces the Shutdown command and executing it shuts down the machine (destructive in shared/automated desktop sessions).
 
 - [ ] **Unit Converter plugin shorthand square miles and uppercase temperature tokens** [ID: PTR-PLUGIN-UNITCONVERTER] [ADMIN: NO]
@@ -106,22 +106,22 @@
   - **PTR-PM-TOGGLE.disable**: Toggling the plugin off persists `Disabled: true` in `PowerToys Run\settings.json` and suppresses its results in PowerToys Run (`= 2+2` no longer returns Calculator output).
   - **PTR-PM-TOGGLE.enable**: Toggling the plugin back on persists `Disabled: false` and immediately restores Calculator results in PowerToys Run.
 
-- [ ] **Plugin Manager changes Direct activation phrase live** [ID: PTR-PM-KEYWORD] [ADMIN: NO]
-  In Settings > PowerToys Run > Plugins, expand a plugin (such as Calculator), change its `Direct activation phrase` from `=` to a disposable non-conflicting keyword (such as `==`), verify PowerToys Run accepts the new keyword (`== 2+3` returns `5`) and ignores the old one when not global, then restore `=`.
+- [ ] **Plugin Manager changes Direct activation command live** [ID: PTR-PM-KEYWORD] [ADMIN: NO]
+  In Settings > PowerToys Run > Plugins, expand a plugin (such as Calculator), change its `Direct activation command` from `=` to a disposable non-conflicting keyword (such as `==`), verify PowerToys Run accepts the new keyword (`== 2+3` returns `5`) and ignores the old one when not global, then restore `=`.
 
 - [ ] **Plugin Manager changes Include in global result live** [ID: PTR-PM-GLOBAL] [ADMIN: NO]
   In Settings > PowerToys Run > Plugins, expand a global plugin (such as Calculator), uncheck `Include in global result`, verify unprefixed queries (`2+3`) no longer return Calculator results while prefixed queries (`= 2+3`) still work, then re-check `Include in global result` and verify unprefixed queries return results again.
 
 - [ ] **Plugin Manager warns when a plugin is not accessible** [ID: PTR-PM-NOT-ACCESSIBLE-WARN] [ADMIN: NO]
-  In Settings > PowerToys Run > Plugins, expand an enabled plugin, clear its `Direct activation phrase` and uncheck `Include in global result`, verify the plugin's "not accessible" error InfoBar warning appears in Settings, then restore the original keyword and global setting.
+  In Settings > PowerToys Run > Plugins, expand an enabled plugin, clear its `Direct activation command` and uncheck `Include in global result`, verify the plugin's "not accessible" error InfoBar warning appears in Settings, then restore the original keyword and global setting.
 
 - [ ] **Plugin Manager warns when all plugins are disabled** [ID: PTR-PM-ALL-DISABLED-WARN] [ADMIN: NO]
-  In Settings > PowerToys Run > Plugins, disable all currently enabled plugins, verify the page-level "All plugins are disabled" error InfoBar appears, then re-enable the exact set of originally enabled plugins and verify the warning disappears.
+  In Settings > PowerToys Run > Plugins, disable all currently enabled plugins, verify the page-level `"PowerToys Run can't provide any results without plugins"` error InfoBar appears, then re-enable the exact set of originally enabled plugins and verify the warning disappears.
 
 - [ ] **Plugin Manager global score modifier accepts expanded range** [ID: PTR-PM-WEIGHT-BOOST] [ADMIN: NO]
-  In Settings > PowerToys Run > Plugins, expand an enabled global plugin and set its `WeightBoost` (`Boost in global results`) NumberBox to a value outside the legacy `[-1000, 1000]` range (such as `15000`), verify Settings accepts it and persists `WeightBoost: 15000` in `PowerToys Run\settings.json`, then restore the original value.
+  In Settings > PowerToys Run > Plugins, expand an enabled global plugin and set its `Global sort order score modifier` (`WeightBoost`) NumberBox to a value outside the legacy `[-1000, 1000]` range (such as `15000`), verify Settings accepts it and persists `WeightBoost: 15000` in `PowerToys Run\settings.json`, then restore the original value.
 
 ### Localization
 
-- [ ] **PowerToys Run localizes UI strings under a non-English Windows display language** [ID: PTR-LOCALIZATION] [ADMIN: NO]
-  Requires changing the Windows display language to a non-English locale (`BLK-EXTERNAL-APP` when system display language cannot be changed in-session). Open PowerToys Run under the non-English display language and verify user-facing strings (such as the `"Start typing..."` search placeholder) are localized.
+- [ ] **PowerToys Run localizes UI strings under a non-English display language** [ID: PTR-LOCALIZATION] [ADMIN: NO]
+  Requires a non-English Windows display language with PowerToys' application language (`language.json` in General Settings) set to system default (or set directly to a non-English language), followed by restarting PowerToys Run (`BLK-EXTERNAL-APP` when language switching or sign-out/re-logon is unavailable in-session). Open PowerToys Run and verify user-facing strings (such as the `"Start typing..."` search placeholder) are localized.

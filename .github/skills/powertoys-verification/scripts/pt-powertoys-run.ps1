@@ -2,17 +2,11 @@
 <#
 .SYNOPSIS
 PowerToys Run (PowerLauncher) verification helpers: window discovery, WPF result/tab
-observation, Settings Plugin Manager card resolution, and bounded file-set restoration.
+observation, Settings Plugin Manager card resolution, and guarded file-set restoration.
 .NOTES
 Observations and restoration receipts only; never assign PASS/FAIL verdicts or kill
-unowned processes. Defer UIA assembly loads until called (no import-time side effects).
+unowned processes. Top-level code is definitions-only (no import-time side effects).
 #>
-
-function Initialize-PtPowerToysRunUia {
-    if (-not ('Windows.Automation.AutomationElement' -as [type])) {
-        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    }
-}
 
 function Get-PtPowerToysRunLifecycleProfile {
     [CmdletBinding()]
@@ -21,8 +15,7 @@ function Get-PtPowerToysRunLifecycleProfile {
     $resolvedRunner = if ($RunnerPath) {
         $RunnerPath
     } else {
-        $proc = Get-Process PowerToys -ErrorAction Stop | Select-Object -First 1
-        $proc.Path
+        (Get-PtLifecycleRunner).path
     }
     $installDir = Split-Path -LiteralPath $resolvedRunner
     $launcherExe = Join-Path $installDir 'PowerToys.PowerLauncher.exe'
@@ -178,10 +171,19 @@ function Get-PtPowerToysRunResults {
     $items = @()
     foreach ($li in @($list.children)) {
         if ($li.type -ne 'ListItem') { continue }
-        $raw = if ($li.name) { ($li.name -replace "`r`n", ' ').Trim() } else { '' }
-        $parts = $raw -split ' : ', 2
+        $rawOriginal = if ($li.name) { ($li.name -replace "`r`n", ' ') } else { '' }
+        # ResultViewModel.ToString() formats "{Result.ToString()}, {contextMenuInfo}" where
+        # contextMenuInfo is "" or "{count} {ContextMenuItemsAvailable}". Strip only that suffix.
+        $withoutSuffix = $rawOriginal
+        if ($withoutSuffix -match '^(.*),\s*$') {
+            $withoutSuffix = $Matches[1]
+        } elseif ($withoutSuffix -match '^(.*),\s+\d+\s+[^,]+$') {
+            $withoutSuffix = $Matches[1]
+        }
+        $raw = $rawOriginal.Trim()
+        $parts = $withoutSuffix.Trim() -split ' : ', 2
         $title = $parts[0].Trim()
-        $sub = if ($parts.Count -gt 1) { $parts[1].Trim().TrimEnd(',') } else { '' }
+        $sub = if ($parts.Count -gt 1) { $parts[1].Trim() } else { '' }
 
         $ctxList = Find-PtPowerToysRunUiaNodes $li { param($n) $n.type -eq 'List' } | Select-Object -First 1
         $btns = @()
@@ -213,7 +215,7 @@ function Get-PtPowerToysRunTabState {
     [CmdletBinding()]
     param([Parameter(Mandatory)][long]$Hwnd)
 
-    Initialize-PtPowerToysRunUia
+    Initialize-PtUiAutomation
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Hwnd)
     $listCond = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::AutomationIdProperty, 'SuggestionsList')
@@ -278,6 +280,23 @@ function Get-PtPowerToysRunTabState {
     }
 }
 
+function Get-PtPowerToysRunPluginFilter {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][long]$SettingsHwnd)
+
+    Initialize-PtUiAutomation
+    $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
+    $rpuCond = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'RunPluginUse')
+    $rpu = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $rpuCond)
+    if (-not $rpu) { throw 'RunPluginUse card not found on PowerLauncherPage.' }
+    $editCond = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+    $edit = $rpu.FindFirst([Windows.Automation.TreeScope]::Descendants, $editCond)
+    if (-not $edit) { throw 'Plugin search Edit control not found inside RunPluginUse.' }
+    return [string]$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+}
+
 function Set-PtPowerToysRunPluginFilter {
     [CmdletBinding()]
     param(
@@ -285,7 +304,7 @@ function Set-PtPowerToysRunPluginFilter {
         [AllowEmptyString()][Parameter(Mandatory)][string]$FilterText
     )
 
-    Initialize-PtPowerToysRunUia
+    Initialize-PtUiAutomation
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
     $rpuCond = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::AutomationIdProperty, 'RunPluginUse')
@@ -308,7 +327,7 @@ function Find-PtPowerToysRunPluginCard {
         [switch]$Expand
     )
 
-    Initialize-PtPowerToysRunUia
+    Initialize-PtUiAutomation
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
     $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
     $textCond = [Windows.Automation.AndCondition]::new(
@@ -413,7 +432,7 @@ function Get-PtPowerToysRunAllDisabledWarning {
     [CmdletBinding()]
     param([Parameter(Mandatory)][long]$SettingsHwnd)
 
-    Initialize-PtPowerToysRunUia
+    Initialize-PtUiAutomation
     $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$SettingsHwnd)
     $texts = $root.FindAll([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text))
@@ -426,48 +445,119 @@ function Get-PtPowerToysRunAllDisabledWarning {
     return [pscustomobject]@{ Visible = $false; Text = $null }
 }
 
+function Resolve-PtPowerToysRunRuntimeDataDir {
+    [CmdletBinding()]
+    param(
+        [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
+        [string]$RunnerPath
+    )
+
+    # Wox.Plugin.Constant.DetermineDataDirectory uses <installDir>\UserData when present (portable mode),
+    # while PowerToys Settings always stores PowerToys Run\settings.json under LocalAppData.
+    $installDir = $null
+    if ($RunnerPath) {
+        $installDir = Split-Path -LiteralPath $RunnerPath
+    } else {
+        try { $installDir = Split-Path -LiteralPath (Get-PtLifecycleRunner).path } catch {}
+    }
+    if ($installDir) {
+        $portableDir = Join-Path $installDir 'UserData'
+        if (Test-Path -LiteralPath $portableDir -PathType Container) {
+            return $portableDir
+        }
+    }
+    return $RunDataDir
+}
+
 function Get-PtPowerToysRunFileSnapshots {
     [CmdletBinding()]
     param(
         [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
+        [string]$RuntimeDataDir,
+        [string]$RunnerPath,
         [long]$MaxBytes = 1048576
     )
 
-    $settingsSubDir = Join-Path $RunDataDir 'Settings'
-    $shellDir = Join-Path $RunDataDir 'Settings\Plugins\Microsoft.Plugin.Shell'
+    $resolvedRuntimeDir = if ($RuntimeDataDir) {
+        $RuntimeDataDir
+    } else {
+        Resolve-PtPowerToysRunRuntimeDataDir -RunDataDir $RunDataDir -RunnerPath $RunnerPath
+    }
+    $settingsSubDir = Join-Path $resolvedRuntimeDir 'Settings'
+    $shellDir = Join-Path $resolvedRuntimeDir 'Settings\Plugins\Microsoft.Plugin.Shell'
+
+    function Capture-Group([string]$Dir, [string[]]$Names) {
+        $exists = Test-Path -LiteralPath $Dir -PathType Container
+        return [pscustomobject]@{
+            Path             = $Dir
+            FileNames        = $Names
+            DirectoryExisted = $exists
+            Snapshot         = if ($exists) { Get-PtFileSetSnapshot -Path $Dir -FileNames $Names -MaxBytes $MaxBytes } else { $null }
+        }
+    }
 
     return [pscustomobject]@{
         RunDataDir     = $RunDataDir
+        RuntimeDataDir = $resolvedRuntimeDir
         SettingsSubDir = $settingsSubDir
         ShellDir       = $shellDir
         MaxBytes       = $MaxBytes
-        Root           = Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes
-        Settings       = if (Test-Path -LiteralPath $settingsSubDir) {
-            Get-PtFileSetSnapshot -Path $settingsSubDir -FileNames @('QueryHistory.json', 'UserSelectedRecord.json') -MaxBytes $MaxBytes
-        } else { $null }
-        Shell          = if (Test-Path -LiteralPath $shellDir) {
-            Get-PtFileSetSnapshot -Path $shellDir -FileNames @('ShellPluginSettings.json') -MaxBytes $MaxBytes
-        } else { $null }
+        Root           = Capture-Group $RunDataDir @('settings.json')
+        Settings       = Capture-Group $settingsSubDir @('QueryHistory.json', 'UserSelectedRecord.json', 'ImageCache.json')
+        Shell          = Capture-Group $shellDir @('ShellPluginSettings.json')
     }
 }
 
 function Restore-PtPowerToysRunFileSnapshots {
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Snapshots)
+    param(
+        [Parameter(Mandatory)]$Snapshots,
+        [Parameter(Mandatory)]$ExpectedSnapshots
+    )
 
     $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 1048576 }
-    $receipts = @{}
-    if ($Snapshots.Root) {
-        $cur = Get-PtFileSetSnapshot -Path $Snapshots.RunDataDir -FileNames @('settings.json') -MaxBytes $maxBytes
-        $receipts.Root = Restore-PtFileSetSnapshot -Snapshot $Snapshots.Root -ExpectedState $cur -OwnedFileNames @('settings.json') -MaxBytes $maxBytes
+
+    function Restore-Group($origGroup, $expGroup) {
+        if (-not $origGroup) { return $null }
+        $dir = $origGroup.Path
+        $names = @($origGroup.FileNames)
+
+        if ($origGroup.DirectoryExisted) {
+            if (-not $expGroup -or -not $expGroup.Snapshot) {
+                throw "Expected post-test snapshot is required for guarded rollback of '$dir'."
+            }
+            return Restore-PtFileSetSnapshot -Snapshot $origGroup.Snapshot -ExpectedState $expGroup.Snapshot -OwnedFileNames $names -MaxBytes $maxBytes
+        }
+
+        # Directory did not exist at baseline: remove only attributable files matching ExpectedSnapshots
+        # and remove the directory only if it is now empty.
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            return [pscustomobject]@{ Path = $dir; Action = 'AlreadyAbsent'; RemovedFiles = @() }
+        }
+        $expMap = if ($expGroup -and $expGroup.Snapshot) { ConvertTo-PtFileSetSnapshotMap -Snapshot $expGroup.Snapshot -MaxBytes $maxBytes } else { @{} }
+        $curSnap = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
+        $curMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $curSnap -MaxBytes $maxBytes
+        $removed = @()
+        foreach ($n in $names) {
+            $curEntry = $curMap[$n]
+            if (-not $curEntry) { continue }
+            $expEntry = $expMap[$n]
+            if (-not $expEntry -or ($curEntry.Sha256 -cne $expEntry.Sha256)) {
+                throw "Conflict on originally absent file '$(Join-Path $dir $n)': live state does not match retained post-test snapshot."
+            }
+            Remove-Item -LiteralPath (Join-Path $dir $n) -ErrorAction Stop
+            $removed += $n
+        }
+        if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $dir -ErrorAction Stop
+        }
+        return [pscustomobject]@{ Path = $dir; Action = 'RemovedCreatedFiles'; RemovedFiles = $removed }
     }
-    if ($Snapshots.Settings -and (Test-Path -LiteralPath $Snapshots.SettingsSubDir)) {
-        $cur = Get-PtFileSetSnapshot -Path $Snapshots.SettingsSubDir -FileNames @('QueryHistory.json', 'UserSelectedRecord.json') -MaxBytes $maxBytes
-        $receipts.Settings = Restore-PtFileSetSnapshot -Snapshot $Snapshots.Settings -ExpectedState $cur -OwnedFileNames @('QueryHistory.json', 'UserSelectedRecord.json') -MaxBytes $maxBytes
-    }
-    if ($Snapshots.Shell -and (Test-Path -LiteralPath $Snapshots.ShellDir)) {
-        $cur = Get-PtFileSetSnapshot -Path $Snapshots.ShellDir -FileNames @('ShellPluginSettings.json') -MaxBytes $maxBytes
-        $receipts.Shell = Restore-PtFileSetSnapshot -Snapshot $Snapshots.Shell -ExpectedState $cur -OwnedFileNames @('ShellPluginSettings.json') -MaxBytes $maxBytes
+
+    $receipts = @{
+        Root     = Restore-Group $Snapshots.Root $ExpectedSnapshots.Root
+        Settings = Restore-Group $Snapshots.Settings $ExpectedSnapshots.Settings
+        Shell    = Restore-Group $Snapshots.Shell $ExpectedSnapshots.Shell
     }
     return [pscustomobject]$receipts
 }
@@ -477,10 +567,22 @@ function Test-PtPowerToysRunFileSnapshotsMatch {
     param([Parameter(Mandatory)]$Snapshots)
 
     $maxBytes = if ($Snapshots.MaxBytes) { [long]$Snapshots.MaxBytes } else { 1048576 }
-    function Test-One($orig, $dir, $names) {
-        if (-not $orig) { return $true }
+
+    function Test-Group($origGroup) {
+        if (-not $origGroup) { return $true }
+        $dir = $origGroup.Path
+        $names = @($origGroup.FileNames)
+        $existsNow = Test-Path -LiteralPath $dir -PathType Container
+        if (-not $origGroup.DirectoryExisted) {
+            if (-not $existsNow) { return $true }
+            foreach ($n in $names) {
+                if (Test-Path -LiteralPath (Join-Path $dir $n)) { return $false }
+            }
+            return $true
+        }
+        if (-not $existsNow) { return $false }
         $now = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
-        $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $orig -MaxBytes $maxBytes
+        $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $origGroup.Snapshot -MaxBytes $maxBytes
         $mNow = ConvertTo-PtFileSetSnapshotMap -Snapshot $now -MaxBytes $maxBytes
         foreach ($n in $names) {
             $a = $mOrig[$n]; $b = $mNow[$n]
@@ -489,8 +591,9 @@ function Test-PtPowerToysRunFileSnapshotsMatch {
         }
         return $true
     }
-    $okRoot = Test-One $Snapshots.Root $Snapshots.RunDataDir @('settings.json')
-    $okSet = Test-One $Snapshots.Settings $Snapshots.SettingsSubDir @('QueryHistory.json', 'UserSelectedRecord.json')
-    $okShell = Test-One $Snapshots.Shell $Snapshots.ShellDir @('ShellPluginSettings.json')
+
+    $okRoot = Test-Group $Snapshots.Root
+    $okSet = Test-Group $Snapshots.Settings
+    $okShell = Test-Group $Snapshots.Shell
     return [bool]($okRoot -and $okSet -and $okShell)
 }
