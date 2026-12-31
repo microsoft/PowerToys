@@ -179,10 +179,7 @@ namespace KeyboardManagerEditorUI.Controls
 
         private List<KeyNameEntry> FilterKeyList(string? query)
         {
-            query = query?.Trim() ?? string.Empty;
-            return query.Length == 0
-                ? GetKeyList()
-                : GetKeyList().Where(k => k.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            return KeyboardManagerEditorUI.Helpers.KeySearchHelper.FilterAndRank(GetKeyList(), query);
         }
 
         internal void RefreshKeyList()

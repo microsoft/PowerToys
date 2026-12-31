@@ -1,5 +1,9 @@
 #include "pch.h"
 #include "KeyDropDownControl.h"
+#include "KeySearch.h"
+
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Xaml.Input.h>
 
 #include <common/interop/shared_constants.h>
 
@@ -77,11 +81,253 @@ void KeyDropDownControl::SetDefaultProperties(bool isShortcut, bool renderDisabl
     dropDown.as<ComboBox>().SelectedValuePath(L"DataContext");
     dropDown.as<ComboBox>().ItemsSource(UIHelpers::ToBoxValue(GetKeyList(isShortcut, renderDisable)));
     dropDown.as<ComboBox>().Margin(ThicknessHelper::FromLengths(0, 0, EditorConstants::ShortcutTableDropDownSpacing, EditorConstants::ShortcutTableDropDownSpacing));
+    dropDown.as<ComboBox>().IsTextSearchEnabled(false);
+
+    auto applyTypedSearch = [this, isShortcut, renderDisable](ComboBox currentDropDown) {
+        auto keys = GetKeyList(isShortcut, renderDisable);
+        int matchIndex = KeySearch::FindBestMatchIndex(keys, typedSearch);
+        if (matchIndex >= 0)
+        {
+            currentDropDown.SelectedIndex(matchIndex);
+            if (!currentDropDown.IsDropDownOpen())
+            {
+                currentDropDown.Focus(FocusState::Keyboard);
+            }
+        }
+    };
+
+    auto appendTypedCharacter = [this, applyTypedSearch](ComboBox currentDropDown, wchar_t c) {
+        auto now = std::chrono::steady_clock::now();
+        if (lastTypedSearch.time_since_epoch().count() != 0 && now - lastTypedSearch > std::chrono::seconds(1))
+        {
+            typedSearch.clear();
+        }
+        lastTypedSearch = now;
+        typedSearch.push_back(c);
+        applyTypedSearch(currentDropDown);
+    };
+
+    // ComboBox opens on Space and moves focus into the popup, so later characters
+    // never reach KeyDown. Swallow Space during PreviewKeyDown and keep type-ahead
+    // on the combo itself.
+    dropDown.as<ComboBox>().PreviewKeyDown([this, appendTypedCharacter](winrt::Windows::Foundation::IInspectable const& sender, Windows::UI::Xaml::Input::KeyRoutedEventArgs const& args) {
+        using Windows::System::VirtualKey;
+
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000))
+        {
+            return;
+        }
+
+        if (args.Key() != VirtualKey::Space)
+        {
+            return;
+        }
+
+        appendTypedCharacter(sender.as<ComboBox>(), L' ');
+        args.Handled(true);
+    });
+
+    dropDown.as<ComboBox>().KeyDown([this, applyTypedSearch, appendTypedCharacter](winrt::Windows::Foundation::IInspectable const& sender, Windows::UI::Xaml::Input::KeyRoutedEventArgs const& args) {
+        using Windows::System::VirtualKey;
+
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000))
+        {
+            return;
+        }
+
+        const auto key = args.Key();
+        if (key == VirtualKey::Back)
+        {
+            if (!typedSearch.empty())
+            {
+                typedSearch.pop_back();
+                lastTypedSearch = std::chrono::steady_clock::now();
+                applyTypedSearch(sender.as<ComboBox>());
+                args.Handled(true);
+            }
+            return;
+        }
+
+        if (key == VirtualKey::Escape)
+        {
+            typedSearch.clear();
+            return;
+        }
+
+        if (key == VirtualKey::Space)
+        {
+            // Space is handled in PreviewKeyDown so the combo does not open.
+            args.Handled(true);
+            return;
+        }
+
+        wchar_t c = 0;
+        const int code = static_cast<int>(key);
+        if (code >= static_cast<int>(VirtualKey::A) && code <= static_cast<int>(VirtualKey::Z))
+        {
+            c = static_cast<wchar_t>(L'a' + (code - static_cast<int>(VirtualKey::A)));
+        }
+        else if (code >= static_cast<int>(VirtualKey::Number0) && code <= static_cast<int>(VirtualKey::Number9))
+        {
+            c = static_cast<wchar_t>(L'0' + (code - static_cast<int>(VirtualKey::Number0)));
+        }
+        else if (code >= static_cast<int>(VirtualKey::NumberPad0) && code <= static_cast<int>(VirtualKey::NumberPad9))
+        {
+            c = static_cast<wchar_t>(L'0' + (code - static_cast<int>(VirtualKey::NumberPad0)));
+        }
+        else if (key == VirtualKey::Divide || code == 0xBF)
+        {
+            // VK_OEM_2 is '/' on US layouts; KeySearch treats slash as a separator.
+            c = L'/';
+        }
+        else if (code == 0xBD)
+        {
+            c = L'-';
+        }
+
+        if (c == 0)
+        {
+            return;
+        }
+
+        appendTypedCharacter(sender.as<ComboBox>(), c);
+        args.Handled(true);
+    });
+
+    dropDown.as<ComboBox>().KeyUp([](winrt::Windows::Foundation::IInspectable const&, Windows::UI::Xaml::Input::KeyRoutedEventArgs const& args) {
+        if (args.Key() == Windows::System::VirtualKey::Space)
+        {
+            args.Handled(true);
+        }
+    });
+
+    auto handleOpenDropDownKey = [this, applyTypedSearch, appendTypedCharacter](ComboBox currentDropDown, Windows::UI::Xaml::Input::KeyRoutedEventArgs const& args) {
+        using Windows::System::VirtualKey;
+
+        // ComboBox KeyDown already handles type-ahead while the combo itself is focused.
+        // Combo boxes can share a popup host, so ignore keys unless this dropdown is open.
+        if (!currentDropDown.IsDropDownOpen() || currentDropDown.FocusState() != FocusState::Unfocused)
+        {
+            return;
+        }
+
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000))
+        {
+            return;
+        }
+
+        const auto key = args.Key();
+        if (key == VirtualKey::Back)
+        {
+            if (!typedSearch.empty())
+            {
+                typedSearch.pop_back();
+                lastTypedSearch = std::chrono::steady_clock::now();
+                applyTypedSearch(currentDropDown);
+                args.Handled(true);
+            }
+            return;
+        }
+
+        if (key == VirtualKey::Escape)
+        {
+            typedSearch.clear();
+            return;
+        }
+
+        wchar_t c = 0;
+        const int code = static_cast<int>(key);
+        if (code >= static_cast<int>(VirtualKey::A) && code <= static_cast<int>(VirtualKey::Z))
+        {
+            c = static_cast<wchar_t>(L'a' + (code - static_cast<int>(VirtualKey::A)));
+        }
+        else if (code >= static_cast<int>(VirtualKey::Number0) && code <= static_cast<int>(VirtualKey::Number9))
+        {
+            c = static_cast<wchar_t>(L'0' + (code - static_cast<int>(VirtualKey::Number0)));
+        }
+        else if (code >= static_cast<int>(VirtualKey::NumberPad0) && code <= static_cast<int>(VirtualKey::NumberPad9))
+        {
+            c = static_cast<wchar_t>(L'0' + (code - static_cast<int>(VirtualKey::NumberPad0)));
+        }
+        else if (key == VirtualKey::Space)
+        {
+            c = L' ';
+        }
+        else if (key == VirtualKey::Divide || code == 0xBF)
+        {
+            c = L'/';
+        }
+        else if (code == 0xBD)
+        {
+            c = L'-';
+        }
+
+        if (c == 0)
+        {
+            return;
+        }
+
+        appendTypedCharacter(currentDropDown, c);
+        args.Handled(true);
+    };
+
+    auto attachPopupTypeAhead = [this, handleOpenDropDownKey](ComboBox currentDropDown) {
+        int index = currentDropDown.SelectedIndex();
+        if (index < 0)
+        {
+            index = 0;
+        }
+
+        auto container = currentDropDown.ContainerFromIndex(index);
+        if (!container)
+        {
+            container = currentDropDown.ContainerFromIndex(0);
+        }
+        if (!container)
+        {
+            return;
+        }
+
+        DependencyObject node = container;
+        UIElement root{ nullptr };
+        while (node)
+        {
+            if (auto element = node.try_as<UIElement>())
+            {
+                root = element;
+            }
+            node = Media::VisualTreeHelper::GetParent(node);
+        }
+
+        if (!root)
+        {
+            return;
+        }
+
+        if (popupTypeAheadRoot && popupTypeAheadRoot.as<UIElement>() == root)
+        {
+            return;
+        }
+
+        popupTypeAheadRoot = root;
+        root.PreviewKeyDown([handleOpenDropDownKey, currentDropDown](winrt::Windows::Foundation::IInspectable const&, Windows::UI::Xaml::Input::KeyRoutedEventArgs const& args) {
+            handleOpenDropDownKey(currentDropDown, args);
+        });
+    };
 
     // drop down open handler - to reload the items with the latest layout
-    dropDown.as<ComboBox>().DropDownOpened([&, isShortcut](winrt::Windows::Foundation::IInspectable const& sender, auto args) {
+    dropDown.as<ComboBox>().DropDownOpened([&, isShortcut, attachPopupTypeAhead](winrt::Windows::Foundation::IInspectable const& sender, auto args) {
         ComboBox currentDropDown = sender.as<ComboBox>();
+        typedSearch.clear();
         CheckAndUpdateKeyboardLayout(currentDropDown, isShortcut, renderDisable);
+        attachPopupTypeAhead(currentDropDown);
+        currentDropDown.Dispatcher().RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::Normal, [attachPopupTypeAhead, currentDropDown]() {
+            attachPopupTypeAhead(currentDropDown);
+        });
+    });
+
+    dropDown.as<ComboBox>().DropDownClosed([this](winrt::Windows::Foundation::IInspectable const&, winrt::Windows::Foundation::IInspectable const&) {
+        typedSearch.clear();
     });
 
 #ifdef USE_NEW_DROPDOWN_WARNING_TIP

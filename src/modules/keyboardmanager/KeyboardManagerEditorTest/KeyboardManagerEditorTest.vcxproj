@@ -46,6 +46,7 @@
     </ClCompile>
     <ClCompile Include="EditorHelpersTests.cpp" />
     <ClCompile Include="KeyboardLayoutTests.cpp" />
+    <ClCompile Include="KeySearchTests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

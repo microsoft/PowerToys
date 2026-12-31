@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <keyboardmanager/common/Shortcut.h>
 
 // Enables the WinUI teaching tip to show as the new warning flyout
@@ -40,6 +41,13 @@ private:
 
     // Stores the previous layout
     HKL previousLayout = 0;
+
+    // Accumulated type-to-search text for the key combo box
+    std::wstring typedSearch;
+    std::chrono::steady_clock::time_point lastTypedSearch{};
+
+    // Popup that received the open-dropdown type-ahead handler
+    winrt::Windows::Foundation::IInspectable popupTypeAheadRoot;
 
 #ifdef USE_NEW_DROPDOWN_WARNING_TIP
     // Stores the teaching tip attached to the current drop down
