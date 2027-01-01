@@ -790,7 +790,26 @@ namespace KeyboardManagerEditorUI.Settings
             changed |= SetEmptyIfNull(mapping.ProgramArgs, value => mapping.ProgramArgs = value);
             changed |= SetEmptyIfNull(mapping.StartInDirectory, value => mapping.StartInDirectory = value);
             changed |= SetEmptyIfNull(mapping.UriToOpen, value => mapping.UriToOpen = value);
+            changed |= NormalizeKeyCodes(mapping.OriginalKeys, value => mapping.OriginalKeys = value);
+            changed |= NormalizeKeyCodes(mapping.TargetKeys, value => mapping.TargetKeys = value);
             return changed;
+        }
+
+        private static bool NormalizeKeyCodes(string? value, Action<string> assign)
+        {
+            if (value is null)
+            {
+                return false;
+            }
+
+            string normalized = KeyboardMappingService.NormalizeKeyCodes(value);
+            if (normalized == value)
+            {
+                return false;
+            }
+
+            assign(normalized);
+            return true;
         }
 
         private static bool SetEmptyIfNull(string? value, Action<string> assign)

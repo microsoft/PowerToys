@@ -155,16 +155,10 @@ public sealed class AdvancedPasteCustomAction : Observable, IAdvancedPasteAction
         Tooltip = other.Tooltip;
     }
 
-    private HotkeySettings GetShortcutClone()
+    private HotkeySettings GetShortcutClone() => new(Shortcut.Win, Shortcut.Ctrl, Shortcut.Alt, Shortcut.Shift, Shortcut.Code)
     {
-        object shortcut = null;
-        if (Shortcut.TryToCmdRepresentable(out string shortcutString))
-        {
-            _ = HotkeySettings.TryParseFromCmd(shortcutString, out shortcut);
-        }
-
-        return (shortcut as HotkeySettings) ?? new HotkeySettings();
-    }
+        Key = Shortcut.Key,
+    };
 
     private void UpdateIsValid()
     {

@@ -155,8 +155,13 @@ void LayoutMap::LayoutMapImpl::UpdateLayout()
     keyboardLayoutMap[VK_END | numpadOriginBit] = L"End (Numpad)";
     keyboardLayoutMap[VK_RETURN | numpadOriginBit] = L"Enter (Numpad)";
     keyboardLayoutMap[VK_DIVIDE | numpadOriginBit] = L"/ (Numpad)";
+    keyboardLayoutMap[VK_MULTIPLY] = L"* (Numpad)";
+    keyboardLayoutMap[VK_ADD] = L"+ (Numpad)";
+    keyboardLayoutMap[VK_SUBTRACT] = L"- (Numpad)";
 
-    keyboardLayoutMap[VK_SUBTRACT] = L"- (Subtract)";
+    // The physical numpad key is the numpad-origin entry above; this one must not take
+    // main "/"'s name.
+    keyboardLayoutMap[VK_DIVIDE] = L"Divide";
     keyboardLayoutMap[VK_SELECT] = L"Select";
     keyboardLayoutMap[VK_PRINT] = L"Print";
     keyboardLayoutMap[VK_EXECUTE] = L"Execute";
@@ -251,7 +256,12 @@ void LayoutMap::LayoutMapImpl::UpdateLayout()
     keyboardLayoutMap[VK_NONCONVERT] = L"IME Non-Convert";
     keyboardLayoutMap[VK_ACCEPT] = L"IME Kana";
     keyboardLayoutMap[VK_MODECHANGE] = L"IME Mode Change";
-    keyboardLayoutMap[VK_DECIMAL] = L". (Numpad)";
+    std::wstring decimalCharacter = keyboardLayoutMap[VK_DECIMAL];
+    if (decimalCharacter.empty() || decimalCharacter.rfind(L"VK ", 0) == 0)
+    {
+        decimalCharacter = L".";
+    }
+    keyboardLayoutMap[VK_DECIMAL] = decimalCharacter + L" (Numpad)";
     keyboardLayoutMap[CommonSharedConstants::VK_DISABLED] = L"Disable";
 }
 

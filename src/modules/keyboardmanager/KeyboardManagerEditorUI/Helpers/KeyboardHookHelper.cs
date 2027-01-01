@@ -191,7 +191,7 @@ namespace KeyboardManagerEditorUI.Helpers
                 return;
             }
 
-            VirtualKey virtualKey = (VirtualKey)key;
+            VirtualKey virtualKey = ToRecordedKey(key);
 
             if (_currentlyPressedKeys.Contains(virtualKey))
             {
@@ -252,7 +252,7 @@ namespace KeyboardManagerEditorUI.Helpers
                 return;
             }
 
-            VirtualKey virtualKey = (VirtualKey)key;
+            VirtualKey virtualKey = ToRecordedKey(key);
 
             if (_currentlyPressedKeys.Remove(virtualKey))
             {
@@ -266,6 +266,19 @@ namespace KeyboardManagerEditorUI.Helpers
 
                 _activeTarget.OnKeyUp(virtualKey, GetFormattedKeyList());
             }
+        }
+
+        // The engine tells numpad keys apart from their twins (e.g. numpad "/") by an
+        // encoded marker.
+        private VirtualKey ToRecordedKey(int key)
+        {
+            if (_mappingService is null)
+            {
+                return (VirtualKey)key;
+            }
+
+            bool extended = _keyboardHook?.IsExtendedKey == true;
+            return (VirtualKey)KeyboardManagerInterop.EncodeKeyNumpadOrigin(key, extended);
         }
 
         // Display the modifier keys and the action key in order, e.g. "Ctrl + Alt + A"

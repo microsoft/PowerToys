@@ -141,6 +141,9 @@ namespace KeyboardManagerEditorUI.Interop
         internal static extern void GetKeyDisplayName(int keyCode, [Out] StringBuilder keyName, int maxLength);
 
         [DllImport(DllName, CallingConvention = Convention)]
+        internal static extern int EncodeKeyNumpadOrigin(int key, [MarshalAs(UnmanagedType.U1)] bool extended);
+
+        [DllImport(DllName, CallingConvention = Convention)]
         internal static extern int GetKeyType(int keyCode);
 
         // Validation Functions

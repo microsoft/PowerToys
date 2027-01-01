@@ -4,10 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
 using ManagedCommon;
 
 namespace KeyboardManagerEditorUI.Interop
@@ -53,7 +52,7 @@ namespace KeyboardManagerEditorUI.Interop
                     result.Add(new KeyMapping
                     {
                         OriginalKey = mapping.OriginalKey,
-                        TargetKey = KeyboardManagerInterop.GetStringAndFree(mapping.TargetKey),
+                        TargetKey = NormalizeKeyCodes(KeyboardManagerInterop.GetStringAndFree(mapping.TargetKey)),
                         IsShortcut = mapping.IsShortcut,
                     });
                 }
@@ -69,7 +68,7 @@ namespace KeyboardManagerEditorUI.Interop
                     result.Add(new KeyMapping
                     {
                         OriginalKey = mapping.OriginalKey,
-                        TargetKey = KeyboardManagerInterop.GetStringAndFree(mapping.TargetKey),
+                        TargetKey = NormalizeKeyCodes(KeyboardManagerInterop.GetStringAndFree(mapping.TargetKey)),
                         IsShortcut = mapping.IsShortcut,
                         IsAlone = true,
                     });
@@ -91,7 +90,7 @@ namespace KeyboardManagerEditorUI.Interop
                 {
                     result.Add(new ShortcutKeyMapping
                     {
-                        OriginalKeys = KeyboardManagerInterop.GetStringAndFree(mapping.OriginalKeys),
+                        OriginalKeys = NormalizeKeyCodes(KeyboardManagerInterop.GetStringAndFree(mapping.OriginalKeys)),
                         TargetKeys = CanonicalizeTargetKeys(
                             (ShortcutOperationType)mapping.OperationType,
                             KeyboardManagerInterop.GetStringAndFree(mapping.TargetKeys)),
@@ -125,7 +124,7 @@ namespace KeyboardManagerEditorUI.Interop
                 {
                     result.Add(new ShortcutKeyMapping
                     {
-                        OriginalKeys = KeyboardManagerInterop.GetStringAndFree(mapping.OriginalKeys),
+                        OriginalKeys = NormalizeKeyCodes(KeyboardManagerInterop.GetStringAndFree(mapping.OriginalKeys)),
                         TargetKeys = CanonicalizeTargetKeys(
                             (ShortcutOperationType)mapping.OperationType,
                             KeyboardManagerInterop.GetStringAndFree(mapping.TargetKeys)),
@@ -382,10 +381,27 @@ namespace KeyboardManagerEditorUI.Interop
                    firstShortcuts.Zip(secondShortcuts).All(pair => ShortcutMappingsEqual(pair.First, pair.Second));
         }
 
+        // Native code writes unsigned key codes; the editor uses signed ints for the same
+        // bits. Required for correct numpad key handling, since they use bit 31.
+        internal static string NormalizeKeyCodes(string keyCodes)
+        {
+            string[] codes = keyCodes.Split(';');
+            for (int i = 0; i < codes.Length; i++)
+            {
+                if (uint.TryParse(codes[i], NumberStyles.None, CultureInfo.InvariantCulture, out uint unsignedCode))
+                {
+                    int signedCode = unchecked((int)unsignedCode);
+                    codes[i] = signedCode.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+
+            return string.Join(";", codes);
+        }
+
         internal static string CanonicalizeTargetKeys(ShortcutOperationType operationType, string targetKeys) =>
             operationType is ShortcutOperationType.RunProgram or ShortcutOperationType.OpenUri or ShortcutOperationType.RemapText
                 ? string.Empty
-                : targetKeys;
+                : NormalizeKeyCodes(targetKeys);
 
         internal static string GetNativeTargetKeys(ShortcutKeyMapping mapping) => mapping.OperationType switch
         {
