@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.SerializationContext;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -102,6 +103,43 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void TheShortcutCanBeChangedAndTakenAway()
+        {
+            var settings = new AwakeSettings();
+            var viewModel = CreateViewModel(settings);
+            Assert.AreEqual("Win + Ctrl + Shift + A", viewModel.ActivationShortcut.ToString());
+
+            viewModel.ActivationShortcut = new HotkeySettings(true, true, false, true, 0x4B);
+            Assert.AreEqual(0x4B, settings.Properties.ActivationShortcut.Code);
+            Assert.AreSame(settings.Properties.ActivationShortcut, viewModel.GetAllHotkeySettings()[AwakeSettings.ModuleName].Single());
+            Assert.AreEqual(0x4B, ((AwakeSettings)settings.Clone()).Properties.ActivationShortcut.Code);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+            Assert.IsTrue(settings.Properties.ActivationShortcut.IsEmpty());
+
+            // The Reset button passes nothing.
+            viewModel.ActivationShortcut = null;
+            Assert.AreEqual(0x41, settings.Properties.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void NewSettingsKeepTheConflictOfTheShortcut()
+        {
+            using var viewModel = new ViewModelWithConflict { ModuleSettings = new AwakeSettings() };
+            Assert.IsTrue(viewModel.ActivationShortcut.HasConflict);
+
+            viewModel.ModuleSettings = new AwakeSettings();
+            Assert.IsTrue(viewModel.ActivationShortcut.HasConflict);
+        }
+
+        [TestMethod]
+        public void TheConflictWindowCanChangeTheShortcut()
+        {
+            // It would send settings without a name for types that are missing here, and those end the runner.
+            Assert.IsNotNull(SourceGenerationContextContext.Default.GetTypeInfo(typeof(AwakeSettings)));
+        }
+
+        [TestMethod]
         public void TrayTimes_StartWithTheOnesAwakeOffers()
         {
             var settings = new AwakeSettings();
@@ -135,5 +173,11 @@ namespace ViewModelTests
         // "Awake_Hours" is "{0} hours" here.
         private static AwakeViewModel CreateViewModel(AwakeSettings settings) =>
             new(name => name.Replace("Awake_", "{0} ").ToLowerInvariant()) { ModuleSettings = settings };
+
+        // The runner numbers the shortcuts of a module.
+        private sealed class ViewModelWithConflict() : AwakeViewModel(name => name)
+        {
+            protected override bool GetHotkeyConflictStatus(string key) => key == "awake_0";
+        }
     }
 }

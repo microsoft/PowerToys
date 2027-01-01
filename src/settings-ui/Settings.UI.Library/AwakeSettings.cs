@@ -7,11 +7,13 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json.Serialization;
 
+using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
-    public class AwakeSettings : BasePTModuleSettings, ISettingsConfig, ICloneable
+    public class AwakeSettings : BasePTModuleSettings, ISettingsConfig, ICloneable, IHotkeyConfig
     {
         public const string ModuleName = "Awake";
 
@@ -42,6 +44,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     TurnOffAtRestart = Properties.TurnOffAtRestart,
                     ShowTrayIcon = Properties.ShowTrayIcon,
                     ToggleOnLeftClick = Properties.ToggleOnLeftClick,
+                    ActivationShortcut = Properties.ActivationShortcut,
                     IntervalMinutes = Properties.IntervalMinutes,
                     IntervalHours = Properties.IntervalHours,
                     IntervalStartDateTime = Properties.IntervalStartDateTime,
@@ -56,6 +59,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             return Name;
         }
+
+        public ModuleType GetModuleType() => ModuleType.Awake;
+
+        public HotkeyAccessor[] GetAllHotkeyAccessors() =>
+        [
+            new(() => Properties.ActivationShortcut, value => Properties.ActivationShortcut = value ?? AwakeProperties.DefaultActivationShortcut, "Activation_Shortcut"),
+        ];
 
         public bool UpgradeSettingsConfiguration()
         {

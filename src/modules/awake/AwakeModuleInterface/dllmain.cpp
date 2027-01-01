@@ -44,6 +44,31 @@ class Awake : public PowertoyModuleIface
 private:
     bool m_enabled = false;
     PROCESS_INFORMATION p_info = {};
+    std::optional<HotkeyEx> m_shortcut;
+
+    void read_shortcut(const json::JsonObject& settings)
+    {
+        // The default of AwakeProperties.ActivationShortcut. It is not in the file until Settings has saved that.
+        m_shortcut = HotkeyEx{ MOD_WIN | MOD_CONTROL | MOD_SHIFT, 'A' };
+
+        try
+        {
+            const auto shortcut = PowerToysSettings::HotkeyObject::from_json(settings.GetNamedObject(L"properties").GetNamedObject(L"activationShortcut"));
+
+            if (shortcut.get_code() == 0)
+            {
+                m_shortcut = std::nullopt;
+            }
+            else
+            {
+                m_shortcut = HotkeyEx{ static_cast<WORD>(shortcut.get_modifiers_repeat()), static_cast<WORD>(shortcut.get_code()) };
+            }
+        }
+        catch (...)
+        {
+            // There is no shortcut in the settings.
+        }
+    }
 
     void launch_process()
     {
@@ -75,6 +100,8 @@ public:
         logFilePath.append(LogSettings::awakeLogPath);
         Logger::init(LogSettings::launcherLoggerName, logFilePath.wstring(), PTSettingsHelper::get_log_settings_file_location());
         Logger::info("Launcher object is constructing");
+
+        read_shortcut(PTSettingsHelper::load_module_settings(this->app_key));
     };
 
     // Return the configured status for the gpo policy for the module
@@ -116,8 +143,7 @@ public:
             PowerToysSettings::PowerToyValues values =
                 PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
 
-            // If you don't need to do any custom processing of the settings, proceed
-            // to persists the values.
+            read_shortcut(values.get_raw_json());
             values.save_to_settings_file();
         }
         catch (std::exception&)
@@ -170,6 +196,23 @@ public:
     virtual bool is_enabled() override
     {
         return m_enabled;
+    }
+
+    virtual std::optional<HotkeyEx> GetHotkeyEx() override
+    {
+        return m_shortcut;
+    }
+
+    virtual void OnHotkeyEx() override
+    {
+        if (const HWND window = FindWindowW(AwakeConstants::WindowClass, nullptr))
+        {
+            // Only the program that got the keys may bring a window to the front, or say who else may.
+            DWORD process_id = 0;
+            GetWindowThreadProcessId(window, &process_id);
+            AllowSetForegroundWindow(process_id);
+            PostMessageW(window, AwakeConstants::Message, AwakeConstants::ShortcutCommand, 0);
+        }
     }
 };
 

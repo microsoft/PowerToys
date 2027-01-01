@@ -69,6 +69,21 @@ public class SettingsTests
     }
 
     [TestMethod]
+    public void Settings_ThatOnlyOthersUse_StayInTheFile()
+    {
+        string content = """{"name":"Awake","properties":{"mode":0,"activationShortcut":{"win":true,"code":75},"somethingNew":[1]}}""";
+        AwakeSettings settings = JsonSerializer.Deserialize(content, AwakeJsonContext.Default.AwakeSettings)!;
+        settings.Properties.Mode = AwakeMode.INDEFINITE;
+
+        using JsonDocument saved = JsonDocument.Parse(JsonSerializer.Serialize(settings, AwakeJsonContext.Default.AwakeSettings));
+        JsonElement properties = saved.RootElement.GetProperty("properties");
+
+        Assert.AreEqual(1, properties.GetProperty("mode").GetInt32());
+        Assert.AreEqual(75, properties.GetProperty("activationShortcut").GetProperty("code").GetInt32());
+        Assert.AreEqual(1, properties.GetProperty("somethingNew").GetArrayLength());
+    }
+
+    [TestMethod]
     public void Settings_WithNullForLists_HaveEmptyOnes()
     {
         AwakeProperties read = Read("""{"properties":{"mode":1,"customTrayTimes":null}}""");

@@ -14,7 +14,7 @@ using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {
-    public partial class AwakeViewModel : Observable
+    public partial class AwakeViewModel : PageViewModelBase
     {
         // What Awake offers without any custom intervals, in seconds.
         private static readonly uint[] DefaultTrayTimes = [1800, 3600, 7200];
@@ -25,6 +25,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             _getText = getText;
         }
+
+        protected override string ModuleName => AwakeSettings.ModuleName;
 
         public AwakeSettings ModuleSettings
         {
@@ -264,6 +266,20 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public HotkeySettings ActivationShortcut
+        {
+            get => ModuleSettings.Properties.ActivationShortcut;
+            set
+            {
+                if (ModuleSettings.Properties.ActivationShortcut != value)
+                {
+                    // The Reset button passes null.
+                    ModuleSettings.Properties.ActivationShortcut = value ?? AwakeProperties.DefaultActivationShortcut;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
         public bool ShowTrayIcon
         {
             get => ModuleSettings.Properties.ShowTrayIcon;
@@ -298,6 +314,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private IEnumerable<KeyValuePair<string, uint>> TrayTimes => ModuleSettings.Properties.CustomTrayTimes.Count > 0
             ? ModuleSettings.Properties.CustomTrayTimes
             : DefaultTrayTimes.Select(seconds => KeyValuePair.Create(GetName(TimeSpan.FromSeconds(seconds)), seconds));
+
+        public override Dictionary<string, HotkeySettings[]> GetAllHotkeySettings() => new() { [ModuleName] = [ActivationShortcut] };
 
         public void AddTrayTime(double hours, double minutes)
         {
@@ -343,6 +361,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(ShowTrayIcon));
             OnPropertyChanged(nameof(ToggleOnLeftClick));
             RefreshTrayTimes();
+
+            // New settings do not know whether their shortcut has a conflict.
+            ApplyConflictUpdates(GetAllHotkeySettings());
+            OnPropertyChanged(nameof(ActivationShortcut));
         }
 
         // Without any time, the interval would be over at once.

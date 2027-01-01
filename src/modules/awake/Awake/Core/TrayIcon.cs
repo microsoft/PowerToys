@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Shell32;
+using Awake.Core.Native.User32;
 
 using static Awake.Core.Native.Constants;
 
@@ -155,32 +156,44 @@ internal static unsafe class TrayIcon
         Load();
     }
 
+    /// <summary>
+    /// Does what a left-click on the icon does, also for the keyboard shortcut.
+    /// </summary>
+    internal static void Select(Point? click = null)
+    {
+        // Without an icon, nothing would show that Awake is on now.
+        if (_isVisible && Manager.Settings.ToggleOnLeftClick)
+        {
+            Manager.Toggle();
+        }
+        else
+        {
+            Flyout.Toggle(click);
+        }
+    }
+
     internal static void OnNotification(nuint wParam, nint lParam)
     {
-        int x = (short)wParam, y = (short)(wParam >> 16);
+        Point point = new() { X = (short)wParam, Y = (short)(wParam >> 16) };
 
         switch ((uint)lParam & 0xFFFF)
         {
-            case NIN_SELECT when Manager.Settings.ToggleOnLeftClick:
-                Manager.Toggle();
-                break;
-
             case WM_LBUTTONDOWN:
                 Flyout.OnIconPressed();
                 break;
 
             case NIN_SELECT:
-                Flyout.Toggle(x, y);
+                Select(point);
                 break;
 
             case NIN_KEYSELECT:
                 // Windows 10 sends it twice for the Enter key.
-                Flyout.Open(x, y);
+                Flyout.Open(point);
                 break;
 
             case WM_RBUTTONDOWN:
             case WM_CONTEXTMENU:
-                TrayMenu.Show(x, y);
+                TrayMenu.Show(point.X, point.Y);
                 break;
 
             case NIN_BALLOONUSERCLICK:

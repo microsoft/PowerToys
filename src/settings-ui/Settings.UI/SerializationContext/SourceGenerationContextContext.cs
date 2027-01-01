@@ -17,6 +17,7 @@ namespace Microsoft.PowerToys.Settings.UI.SerializationContext;
 [JsonSerializable(typeof(AdvancedPasteSettings))]
 [JsonSerializable(typeof(AlwaysOnTopSettings))]
 [JsonSerializable(typeof(AutoHideCursorSettings))]
+[JsonSerializable(typeof(AwakeSettings))]
 [JsonSerializable(typeof(ColorPickerSettings))]
 [JsonSerializable(typeof(CropAndLockSettings))]
 [JsonSerializable(typeof(CursorWrapSettings))]

@@ -18,6 +18,7 @@ namespace Awake.Core.Models
         TC_DISPLAY_ON = Native.Constants.WM_USER + 0xB,
         TC_DISPLAY_OFF = Native.Constants.WM_USER + 0xC,
         TC_STATUS = Native.Constants.WM_USER + 0xD,
+        TC_SHORTCUT = Native.Constants.WM_USER + 0xE,
 
         // Plus one and the number of the action.
         TC_END_ACTION = Native.Constants.WM_USER + 0x10,

@@ -2613,6 +2613,17 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Awake</value>
     <comment>Awake is a product name, do not loc</comment>
   </data>
+  <data name="Awake_ActivationShortcutSettingsCard.Header" xml:space="preserve">
+    <value>Activation shortcut</value>
+  </data>
+  <data name="Awake_ActivationShortcutSettingsCard.Description" xml:space="preserve">
+    <value>Customize the shortcut to open the Awake flyout</value>
+    <comment>Awake is a product name, do not localize</comment>
+  </data>
+  <data name="Awake_ShortDescription" xml:space="preserve">
+    <value>Keep your PC awake</value>
+    <comment>Shown next to the activation shortcut</comment>
+  </data>
   <data name="Awake_NoKeepAwakeSelector.Content" xml:space="preserve">
     <value>Keep using the selected power plan</value>
   </data>
@@ -2707,7 +2718,7 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Turn on or off with a left-click</value>
   </data>
   <data name="Awake_ToggleOnLeftClickSettingsCard.Description" xml:space="preserve">
-    <value>Switch between keeping awake indefinitely and the selected power plan. A right-click opens the menu.</value>
+    <value>Switch between keeping awake indefinitely and the selected power plan. The activation shortcut does the same. A right-click opens the menu.</value>
   </data>
   <data name="Awake_TrayTimesSettingsExpander.Header" xml:space="preserve">
     <value>Interval presets</value>
@@ -2753,6 +2764,10 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Oobe_Awake_HowToUse.Text" xml:space="preserve">
     <value>Open **PowerToys Settings** and enable Awake</value>
+    <comment>Awake is a product name, do not localize</comment>
+  </data>
+  <data name="Oobe_Awake_Activation.Text" xml:space="preserve">
+    <value>to open the Awake flyout.</value>
     <comment>Awake is a product name, do not localize</comment>
   </data>
   <data name="Oobe_Awake_TipsAndTricks.Text" xml:space="preserve">

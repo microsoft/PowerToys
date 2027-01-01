@@ -487,6 +487,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 ModuleType.AdvancedPaste => GetModuleItemsAdvancedPaste(),
                 ModuleType.AlwaysOnTop => GetModuleItemsAlwaysOnTop(),
+                ModuleType.Awake => GetModuleItemsAwake(),
                 ModuleType.CmdPal => GetModuleItemsCmdPal(),
                 ModuleType.ColorPicker => GetModuleItemsColorPicker(),
                 ModuleType.CropAndLock => GetModuleItemsCropAndLock(),
@@ -525,6 +526,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("AlwaysOnTop_DecreaseOpacityShortcut/Header"), Shortcut = moduleSettingsRepository.SettingsConfig.Properties.DecreaseOpacityHotkey.Value.GetKeysList() },
             };
             return new ObservableCollection<DashboardModuleItem>(list);
+        }
+
+        private ObservableCollection<DashboardModuleItem> GetModuleItemsAwake()
+        {
+            ISettingsRepository<AwakeSettings> moduleSettingsRepository = SettingsRepository<AwakeSettings>.GetInstance(SettingsUtils.Default);
+
+            // Somebody may have cleared the shortcut.
+            return moduleSettingsRepository.SettingsConfig.Properties.ActivationShortcut is { Code: > 0 } shortcut
+                ? [new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("Awake_ShortDescription"), Shortcut = shortcut.GetKeysList() }]
+                : [];
         }
 
         private ObservableCollection<DashboardModuleItem> GetModuleItemsCmdPal()
