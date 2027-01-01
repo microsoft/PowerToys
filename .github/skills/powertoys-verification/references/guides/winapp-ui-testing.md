@@ -24,7 +24,7 @@ Unless the user asked for interactive exploration, or you are unfamiliar with th
 
 ### `winapp ui` Verbs
 
-`status`, `inspect`, `search`, `get-property`, `get-value`, `screenshot`, `invoke`, `click`, `set-value`, `focus`, `scroll`, `scroll-into-view`, `wait-for`, `list-windows`, `get-focused`. Run `winapp ui --cli-schema` for the complete command structure as JSON, or `winapp ui <verb> --help` for any single verb.
+`status`, `inspect`, `search`, `get-property`, `get-value`, `screenshot`, `invoke`, `click`, `set-value`, `send-keys`, `focus`, `scroll`, `scroll-into-view`, `wait-for`, `list-windows`, `get-focused`. Run `winapp ui --cli-schema` for the complete command structure as JSON, or `winapp ui <verb> --help` for any single verb.
 
 ### Scoped and typed queries
 
@@ -147,7 +147,12 @@ If you encounter "does not support any invoke pattern" while trying to use a dat
 
 ### CRITICAL — Message-based input (PostMessage)
 
-Check the selected CLI's actual input capabilities before introducing a native fallback.
+Check `winapp ui send-keys --help` before introducing a native fallback. Its default
+`--via post-message` transport targets the focused child control and works with classic
+Win32/WinForms controls; windowless WinUI 3 / UWP / XAML controls ignore posted messages.
+Use `--via send-input` for those controls, per-key KeyDown events on typed text, or
+keyboard accelerators/shortcuts. Prefer `set-value` when only a programmatic value is needed.
+
 `PostMessage WM_KEYDOWN/WM_KEYUP` targets a window's message queue, not the physical input
 stream, and is subject to [UIPI restrictions](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-postmessagew).
 It is not a way to bypass an integrity failure.
@@ -160,7 +165,11 @@ the current control, focus and input mechanism. Invoking Back may navigate, but 
 ### CRITICAL — Global hotkeys / PowerToys activation chords (SendInput)
 
 `PostMessage` targets a specific window's queue. To fire a **global hotkey** (e.g. `Win+Shift+C`),
-inject into the **system input stream** via `Send-PtChord` / `Invoke-PtHeldKeys` in
+use `winapp ui send-keys <chord> -w <owned-HWND> --via send-input --allow-system-keys`
+when supported by the selected CLI. System-/shell-reserved chords such as Alt+Tab and Alt+F4
+require this explicit opt-in and can affect windows beyond `-w`; use them only within the
+authorized scenario and preservation plan. Win+L and Ctrl+Alt+Del remain forbidden even
+with the flag. For helper-managed held-key sequences, use `Send-PtChord` / `Invoke-PtHeldKeys` in
 `scripts/pt-sendinput-chord.ps1` (which uses the properly padded 40-byte x64/ARM64 `INPUT` struct
 and releases keys in `finally`). Do not copy a second `Add-Type` `SendInput` block into drivers.
 
@@ -168,14 +177,22 @@ and releases keys in `finally`). Do not copy a second `Add-Type` `SendInput` blo
 - The injector must run at the **same or higher integrity level** as the hook owner (PowerToys runner). Default per-user installs run the runner at Medium IL, so a normal shell works; if the runner is elevated, run the injector elevated too (otherwise UIPI silently drops the injection).
 - For physical-input tests implemented by a PowerToys low-level hook, the Runner must also be at the **same or higher integrity level than the foreground app**. A `RegisterHotKey` chord may still work when this condition is violated while a modifier-hold gesture produces no hook callback. Check both processes with `Test-PtRunnerAdmin` and `Test-ProcessElevated` before reporting an app-specific regression.
 - Must run in the interactive desktop session.
-- OS-reserved chords (Win+L, Win+Tab) are consumed by Windows before any hook and cannot be injected this way.
+- Never inject Win+L (locks the workstation) or Ctrl+Alt+Del (Secure Attention Sequence).
 - Verify the result via the runner trace log line `… hotkey is invoked from Centralized keyboard hook` (`%LOCALAPPDATA%\Microsoft\PowerToys\RunnerLogs\runner-log_<date>.log`) and/or the module's observable side-effect (overlay window, spawned editor process).
 
 ### CRITICAL — Verify foreground BEFORE every SendInput targeting a specific window
 
 `SendInput` injects into the **session-wide** input stream — it goes to whatever IS foreground at the moment. If your target window has lost foreground (very common with AppX windows), the keys silently land in another window (often your own terminal) with no error returned.
 
-Use the shared `pt-foreground-guard.ps1` and `pt-sendinput-chord.ps1` helpers with the exact
+This also applies to `winapp ui send-keys --via send-input`: `-w` does not confine
+OS-wide input to that window. After establishing ownership and the preservation plan,
+`winapp ui focus -w <owned-HWND>` activates the window and verifies foreground/focus;
+an optional selector focuses a specific element. Stop if activation/focus fails.
+Passively assert the exact foreground HWND immediately before and after sending input,
+then independently observe the intended control's effect. Do not refocus as part of the
+assertion to hide an unexpected foreground change; exit code 0 alone is not delivery proof.
+
+For the shared helper route, use `pt-foreground-guard.ps1` and `pt-sendinput-chord.ps1` with the exact
 window identity/HWND after its preservation plan is established. An AppId or a text match for
 `foreground` cannot distinguish multiple windows of one process. Do not copy a second
 AttachThreadInput/force-foreground implementation or assume a once-per-session reliability rule.
