@@ -74,13 +74,14 @@
   then select passive; Settings, persisted values, tray status and runtime requests must agree.
   Open the menu with Win+B, the arrow keys and Enter as well, and close it with Escape.
   In a default-times fixture, inspect 30 minutes, 1 hour and 2 hours and select each, checking
-  the corresponding duration before returning to passive.
+  the corresponding duration before returning to passive. Open the menu again while an interval runs.
   - **AWAKE-TRAY.left**: Left click opens the real integrated menu with mode/display controls, disabled expiration information and no standalone Exit.
   - **AWAKE-TRAY.right**: Right click independently opens the same integrated menu and applicable controls.
   - **AWAKE-TRAY.mode**: Tray indefinite and passive selections synchronize Settings, persisted state, tray status and runtime requests.
   - **AWAKE-TRAY.display**: Tray Keep screen on toggles synchronize Settings, persistence, tray status and display requests.
   - **AWAKE-TRAY.keyboard**: The keyboard opens and controls the same menu, also after a click elsewhere has closed it, and after Escape the icon has the focus again.
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
+  - **AWAKE-TRAY.remaining**: While an interval runs, the first line of the menu shows the time that is left; without an end there is no such line.
 
 - [ ] **Custom interval dispatch** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
   With an independently prepared customTrayTimes fixture containing at least two distinct entries,
@@ -104,7 +105,7 @@
   invalid argument, returns nonzero and leaves no new resident process or power request.
   Redirected output alone does not establish text visibility in a parent console. In Command
   Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder.
-  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version and the documented options in an owned parent terminal, returns zero and creates no resident instance.
+  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version, the build of Awake and the documented options in an owned parent terminal, returns zero and creates no resident instance.
   - **AWAKE-CLI-TEXT.time-error**: --time-limit -1 visibly reports an invalid interval, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.pid-error**: --pid not-a-pid visibly reports an invalid PID, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.date-error**: --expire-at not-a-date visibly reports an invalid deadline, exits nonzero and leaves no new process/power request.

@@ -207,6 +207,9 @@ public sealed class AwakeSettingsTests : UITestBase
                 properties["intervalMinutes"]!.GetValue<int>() == 30,
             "tray interval=30 minutes");
         AwakeUi.WaitForPowerState(true, true);
+        menu = ui.OpenTrayMenu();
+        Assert.IsTrue(ShellMenu.ReadMenuNames(menu).Any(name => name.EndsWith("remaining", StringComparison.Ordinal)), "Awake's tray menu does not show the time that is left.");
+        ShellMenu.Dismiss();
         ui.TrayCommand(AwakeUi.TrayPassive);
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "tray passive mode");
         AwakeUi.WaitForPowerState(false, false);

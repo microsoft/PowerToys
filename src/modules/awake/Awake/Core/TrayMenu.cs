@@ -55,6 +55,13 @@ internal static unsafe class TrayMenu
     {
         nint menu = Bridge.CreatePopupMenu();
         Choice[][] groups = Manager.Choices;
+
+        if (Manager.Remaining != null)
+        {
+            Bridge.AppendMenuW(menu, MF_GRAYED, 0, Manager.State);
+            Bridge.AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        }
+
         Append(menu, groups[0]);
 
         foreach (Choice[] group in groups[1..])
