@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using Microsoft.PowerToys.Common.UI.Controls;
 using Microsoft.PowerToys.Settings.UI.Controls;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.HotkeyConflicts;
@@ -22,6 +23,18 @@ namespace Settings.UI.UnitTests
     [TestClass]
     public class ShortcutControlTests
     {
+        [TestMethod]
+        [DataRow(true, State.Normal, "Normal")]
+        [DataRow(true, State.Warning, "Warning")]
+        [DataRow(true, State.Error, "Invalid")]
+        [DataRow(false, State.Normal, "Disabled")]
+        [DataRow(false, State.Warning, "Disabled")]
+        [DataRow(false, State.Error, "Disabled")]
+        public void KeyVisual_GetVisualStateName_DisabledTakesPrecedenceOverWarningAndError(bool isEnabled, State state, string expectedVisualState)
+        {
+            Assert.AreEqual(expectedVisualState, KeyVisual.GetVisualStateName(isEnabled, state));
+        }
+
         [TestMethod]
         public void Reset_ColorPickerViewModel_PushesNullAndRestoresDefault()
         {

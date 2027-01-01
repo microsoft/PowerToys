@@ -51,6 +51,21 @@ namespace Microsoft.PowerToys.Common.UI.Controls
             this.DefaultStyleKey = typeof(KeyVisual);
         }
 
+        internal static string GetVisualStateName(bool isEnabled, State state)
+        {
+            if (!isEnabled)
+            {
+                return DisabledState;
+            }
+
+            return state switch
+            {
+                State.Error => InvalidState,
+                State.Warning => WarningState,
+                _ => NormalState,
+            };
+        }
+
         protected override void OnApplyTemplate()
         {
             IsEnabledChanged -= KeyVisual_IsEnabledChanged;
@@ -75,22 +90,7 @@ namespace Microsoft.PowerToys.Common.UI.Controls
         {
             if (this != null)
             {
-                if (State == State.Error)
-                {
-                    VisualStateManager.GoToState(this, InvalidState, true);
-                }
-                else if (State == State.Warning)
-                {
-                    VisualStateManager.GoToState(this, WarningState, true);
-                }
-                else if (!IsEnabled)
-                {
-                    VisualStateManager.GoToState(this, DisabledState, true);
-                }
-                else
-                {
-                    VisualStateManager.GoToState(this, NormalState, true);
-                }
+                VisualStateManager.GoToState(this, GetVisualStateName(IsEnabled, State), true);
             }
         }
 
