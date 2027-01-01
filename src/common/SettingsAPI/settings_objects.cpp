@@ -2,6 +2,8 @@
 #include "settings_objects.h"
 #include "settings_helpers.h"
 
+#include <limits>
+
 namespace PowerToysSettings
 {
     Settings::Settings(const HINSTANCE hinstance, std::wstring_view powertoy_name)
@@ -356,6 +358,49 @@ namespace PowerToysSettings
             return std::nullopt;
         }
         return m_json.GetNamedObject(L"properties").GetNamedObject(property_name).GetNamedObject(L"value");
+    }
+
+    std::optional<ActivationShortcut> PowerToyValues::get_activation_shortcut(
+        std::wstring_view property_name, std::optional<ActivationShortcut> default_shortcut) const
+    {
+        try
+        {
+            const auto shortcut = m_json.GetNamedObject(L"properties").GetNamedObject(property_name);
+            const auto code = shortcut.GetNamedNumber(L"code");
+            if (!(code >= 0 && code <= std::numeric_limits<unsigned char>::max()))
+            {
+                return default_shortcut;
+            }
+
+            const auto key_code = static_cast<unsigned char>(code);
+            if (static_cast<double>(key_code) != code)
+            {
+                return default_shortcut;
+            }
+
+            const ActivationShortcut parsed{
+                .win = shortcut.GetNamedBoolean(L"win"),
+                .ctrl = shortcut.GetNamedBoolean(L"ctrl"),
+                .shift = shortcut.GetNamedBoolean(L"shift"),
+                .alt = shortcut.GetNamedBoolean(L"alt"),
+                .key_code = key_code,
+            };
+            if (parsed.key_code != 0)
+            {
+                return parsed;
+            }
+
+            if (parsed.win || parsed.ctrl || parsed.shift || parsed.alt)
+            {
+                return default_shortcut;
+            }
+
+            return std::nullopt;
+        }
+        catch (const winrt::hresult_error&)
+        {
+            return default_shortcut;
+        }
     }
 
     json::JsonObject PowerToyValues::get_raw_json()

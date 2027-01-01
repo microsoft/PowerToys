@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -47,25 +48,39 @@ public static class TestHelper
     // hotkeys/overlays interfere).
     public const string ModuleSettingsKey = "Measure Tool";
 
+    // common\interop\shared_constants.h: MEASURE_TOOL_TRIGGER_EVENT.
+    public const string MeasureToolTriggerEvent = @"Local\MeasureToolEvent-3d46745f-09b3-4671-a577-236be7abd199";
+
+    private const string RunnerUnregisterHotkeyLogMarker = "UnRegister hotkey action for Measure Tool";
+    private const string RunnerUnregisterPressedKeyLogMarker = "UnRegister pressed key action for Measure Tool";
+
     // Ambient per-test diagnostics. ScreenRuler UI tests run sequentially, so a single ambient
     // instance is safe. The logger is created in InitializeTest and flushed (as a TestExecutionLog
     // artifact) in CleanupTest; Log(...) is a no-op when no test is active.
     private static DiagnosticLogger? log;
 
+    private static string RunnerLogRoot => Path.Combine(SettingsConfigHelper.PowerToysSettingsRoot, "RunnerLogs");
+
     /// <summary>Append a verbose, timestamped step to the current test's execution log.</summary>
     private static void Log(string message) => log?.Step(message);
+
+    /// <summary>Navigate to the Screen Ruler settings page and enable the toggle without reading localized HelpText.</summary>
+    public static void InitializeSettingsPage(UITestBase testBase, string testName)
+    {
+        log = new DiagnosticLogger(testBase, testName);
+
+        Log("InitializeSettingsPage: navigating to the Screen Ruler settings page");
+        LaunchFromSetting(testBase);
+
+        Log("InitializeSettingsPage: enabling the Screen Ruler toggle");
+        var toggleSwitch = SetScreenRulerToggle(testBase, enable: true);
+        Assert.IsTrue(toggleSwitch.IsOn, $"Screen Ruler toggle switch should be ON for {testName}");
+    }
 
     /// <summary>Navigate to the Screen Ruler settings page, enable the toggle, and read the shortcut.</summary>
     public static Key[] InitializeTest(UITestBase testBase, string testName)
     {
-        log = new DiagnosticLogger(testBase, testName);
-
-        Log("InitializeTest: navigating to the Screen Ruler settings page");
-        LaunchFromSetting(testBase);
-
-        Log("InitializeTest: enabling the Screen Ruler toggle");
-        var toggleSwitch = SetScreenRulerToggle(testBase, enable: true);
-        Assert.IsTrue(toggleSwitch.IsOn, $"Screen Ruler toggle switch should be ON for {testName}");
+        InitializeSettingsPage(testBase, testName);
 
         var activationKeys = ReadActivationShortcut(testBase);
         Assert.IsNotNull(activationKeys, "Should be able to read activation shortcut");
@@ -97,6 +112,14 @@ public static class TestHelper
         // the tree until the group is expanded. Expand it only when the child isn't already present.
         if (!testBase.Session.Has(By.AccessibilityId("ScreenRulerNavItem"), 500))
         {
+            if (!testBase.Session.Has(By.AccessibilityId("SystemToolsNavItem"), 500) && testBase.Session.WindowHandle != 0)
+            {
+                // On smaller displays (e.g. 1024x768), WindowSize.Large can leave Settings below
+                // NavigationView's ExpandedModeThresholdWidth (1007); maximize to reveal the nav pane.
+                WindowHelper.MaximizeWindow(new IntPtr(testBase.Session.WindowHandle));
+                Thread.Sleep(300);
+            }
+
             testBase.Session.Find<NavigationViewItem>(By.AccessibilityId("SystemToolsNavItem"), 5000).Click(msPostAction: 500);
         }
 
@@ -154,6 +177,217 @@ public static class TestHelper
             $"ShortcutControl EditButton HelpText was '{helpText}' (expected a chord such as " +
             $"'Win + Ctrl + Shift + M'). Refusing to fall back to a hard-coded default.");
         return Array.Empty<Key>(); // unreachable — Assert.Fail throws.
+    }
+
+    /// <summary>
+    /// Verify the cleared shortcut state in the Settings UI in a locale-independent way:
+    /// reopen the shortcut dialog and assert that Reset is present while Clear is absent,
+    /// then close the dialog without modifying settings.
+    /// </summary>
+    public static void AssertClearedActivationShortcutInUI(UITestBase testBase)
+    {
+        Log("AssertClearedActivationShortcutInUI: reopening the shortcut dialog");
+        OpenActivationShortcutDialog(testBase);
+        try
+        {
+            Assert.IsFalse(
+                testBase.Session.Has(By.AccessibilityId("ClearBtn"), 500),
+                "The Clear button should not be shown once the Screen Ruler activation shortcut is cleared.");
+        }
+        finally
+        {
+            if (testBase.Session.Has(By.AccessibilityId("ResetBtn"), 0))
+            {
+                CloseActivationShortcutDialog(testBase, "CloseButton");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clear the Screen Ruler activation shortcut via Settings, wait for Runner to persist the update
+    /// and unregister the module's hook binding, and verify the cleared UI state.
+    /// </summary>
+    public static void ClearActivationShortcut(UITestBase testBase)
+    {
+        var runnerLogOffsets = CaptureRunnerLogOffsets();
+
+        Log("ClearActivationShortcut: opening the shortcut dialog");
+        OpenActivationShortcutDialog(testBase);
+
+        Log("ClearActivationShortcut: invoking ClearBtn");
+        CloseActivationShortcutDialog(testBase, "ClearBtn");
+
+        // Runner's MeasureTool::set_config writes version "1.0" after parsing the cleared shortcut,
+        // whereas fresh Settings UI saves use version "1". Wait for both Runner's persisted file and
+        // its keyboard-hook unregistration log before probing the shortcut.
+        WaitForClearedActivationShortcutOnDisk(requireRunnerVersion: true);
+        WaitForRunnerHotkeyUnregister(runnerLogOffsets);
+        AssertClearedActivationShortcutInUI(testBase);
+
+        Log("ClearActivationShortcut: cleared shortcut persisted and applied by Runner");
+    }
+
+    /// <summary>Wait until Measure Tool's settings.json holds an unassigned activation shortcut.</summary>
+    public static void WaitForClearedActivationShortcutOnDisk(bool requireRunnerVersion = false)
+    {
+        var settingsPath = Path.Combine(
+            SettingsConfigHelper.PowerToysSettingsRoot,
+            ModuleSettingsKey,
+            "settings.json");
+
+        var persisted = WaitHelper.WaitForStable(
+            observe: () => TryReadClearedActivationShortcut(settingsPath, requireRunnerVersion),
+            isMatch: isCleared => isCleared,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 200);
+
+        var detail = requireRunnerVersion
+            ? "an unassigned shortcut written by Runner (version 1.0)"
+            : "an unassigned shortcut";
+        Assert.IsTrue(
+            persisted.Succeeded,
+            $"Clearing the Screen Ruler activation shortcut did not persist {detail} to '{settingsPath}'.");
+    }
+
+    private static void OpenActivationShortcutDialog(UITestBase testBase)
+    {
+        var shortcutCard = testBase.Session.Find<Element>(By.AccessibilityId("Shortcut_ScreenRuler"), 5000);
+        var shortcutButton = shortcutCard.Find<Element>(By.AccessibilityId("EditButton"), 5000);
+        shortcutButton.Invoke(msPostAction: 0);
+        testBase.Session.Find<Element>(By.AccessibilityId("ResetBtn"), 10_000);
+    }
+
+    private static void CloseActivationShortcutDialog(UITestBase testBase, string buttonId)
+    {
+        var button = testBase.Session.Find<Element>(By.AccessibilityId(buttonId), 10_000);
+        button.Invoke(msPostAction: 0);
+
+        var closed = WaitHelper.WaitForStable(
+            observe: () => !testBase.Session.Has(By.AccessibilityId("ResetBtn"), 0),
+            isMatch: isClosed => isClosed,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 200);
+        Assert.IsTrue(closed.Succeeded, $"The Screen Ruler shortcut dialog did not close after invoking {buttonId}.");
+    }
+
+    private static Dictionary<string, long> CaptureRunnerLogOffsets()
+    {
+        var offsets = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(RunnerLogRoot))
+        {
+            return offsets;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(RunnerLogRoot, "runner-log*.log", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                offsets[path] = new FileInfo(path).Length;
+            }
+            catch (FileNotFoundException)
+            {
+                // Ignore logs rotated between enumeration and length inspection.
+            }
+        }
+
+        return offsets;
+    }
+
+    private static void WaitForRunnerHotkeyUnregister(IReadOnlyDictionary<string, long> logOffsets)
+    {
+        var result = WaitHelper.WaitForStable(
+            observe: () => FindRunnerHotkeyUnregisterLog(logOffsets),
+            isMatch: matchedLog => matchedLog is not null,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 100,
+            shouldRetryException: ex => ex is IOException or UnauthorizedAccessException);
+
+        var failureMessage =
+            $"Runner did not log hotkey unregistration for '{ModuleSettingsKey}' under '{RunnerLogRoot}' after clearing the shortcut. " +
+            $"Last read error: {result.LastException?.Message ?? "(none)"}.";
+        Assert.IsTrue(result.Succeeded, failureMessage);
+        Log($"WaitForRunnerHotkeyUnregister: confirmed in '{result.LastObservation}'");
+    }
+
+    private static string? FindRunnerHotkeyUnregisterLog(IReadOnlyDictionary<string, long> logOffsets)
+    {
+        if (!Directory.Exists(RunnerLogRoot))
+        {
+            return null;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(RunnerLogRoot, "runner-log*.log", SearchOption.TopDirectoryOnly))
+        {
+            using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            var originalLength = logOffsets.TryGetValue(path, out var length) ? length : 0;
+            stream.Position = Math.Min(originalLength, stream.Length);
+            using var reader = new StreamReader(stream);
+            var newEntries = reader.ReadToEnd();
+
+            // send_json_config_to_module runs update_hotkeys() (ClearModuleHotkeys logs UnRegister hotkey action,
+            // erases descriptors under lock, then logs the 1st UnRegister pressed key action) followed by
+            // UpdateHotkeyEx() (which logs the 2nd UnRegister pressed key action after update_hotkeys() returns).
+            var unregisterHotkeyIndex = newEntries.IndexOf(RunnerUnregisterHotkeyLogMarker, StringComparison.Ordinal);
+            if (unregisterHotkeyIndex >= 0)
+            {
+                var firstPressedKeyIndex = newEntries.IndexOf(
+                    RunnerUnregisterPressedKeyLogMarker,
+                    unregisterHotkeyIndex + RunnerUnregisterHotkeyLogMarker.Length,
+                    StringComparison.Ordinal);
+                if (firstPressedKeyIndex >= 0 &&
+                    newEntries.IndexOf(
+                        RunnerUnregisterPressedKeyLogMarker,
+                        firstPressedKeyIndex + RunnerUnregisterPressedKeyLogMarker.Length,
+                        StringComparison.Ordinal) >= 0)
+                {
+                    return path;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryReadClearedActivationShortcut(string settingsPath, bool requireRunnerVersion)
+    {
+        if (!File.Exists(settingsPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (requireRunnerVersion &&
+                (!document.RootElement.TryGetProperty("version", out var version) ||
+                 !string.Equals(version.GetString(), "1.0", StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            if (!document.RootElement.TryGetProperty("properties", out var properties) ||
+                !properties.TryGetProperty("ActivationShortcut", out var shortcut))
+            {
+                return false;
+            }
+
+            return shortcut.TryGetProperty("win", out var win) && !win.GetBoolean() &&
+                   shortcut.TryGetProperty("ctrl", out var ctrl) && !ctrl.GetBoolean() &&
+                   shortcut.TryGetProperty("alt", out var alt) && !alt.GetBoolean() &&
+                   shortcut.TryGetProperty("shift", out var shift) && !shift.GetBoolean() &&
+                   shortcut.TryGetProperty("code", out var code) && code.GetInt32() == 0;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -329,22 +563,32 @@ public static class TestHelper
     /// (skill Recipe 4). An initial settle gives the just-enabled module time to register its
     /// hotkey before the first send. Returns true once a Measure Tool window is visible.
     /// </summary>
-    public static bool SendShortcutUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000)
+    public static bool SendShortcutUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000) =>
+        SendUntilVisible(testBase, () => KeyboardHelper.SendKeys(activationKeys), nameof(SendShortcutUntilVisible), attempts, perAttemptMs);
+
+    /// <summary>
+    /// Send the activation virtual-key chord directly via <see cref="KeyboardHelper.SendChord"/>,
+    /// independent of the active keyboard layout, retrying until the Measure Tool UI appears.
+    /// </summary>
+    public static bool SendChordUntilVisible(UITestBase testBase, Key[] activationKeys, int attempts = 5, int perAttemptMs = 3000) =>
+        SendUntilVisible(testBase, () => KeyboardHelper.SendChord(activationKeys), nameof(SendChordUntilVisible), attempts, perAttemptMs);
+
+    private static bool SendUntilVisible(UITestBase testBase, Action sendAction, string callerName, int attempts, int perAttemptMs)
     {
         // Let the runner finish wiring the global hotkey after the module was just toggled on.
         Thread.Sleep(1500);
 
         for (int i = 0; i < attempts; i++)
         {
-            Log($"SendShortcutUntilVisible: attempt {i + 1}/{attempts} — sending the activation chord");
-            KeyboardHelper.SendKeys(activationKeys);
+            Log($"{callerName}: attempt {i + 1}/{attempts} — sending the activation chord");
+            sendAction();
             if (WaitForScreenRulerUI(testBase, perAttemptMs))
             {
-                Log($"SendShortcutUntilVisible: MeasureToolUI process detected on attempt {i + 1}");
+                Log($"{callerName}: MeasureToolUI process detected on attempt {i + 1}");
                 return true;
             }
 
-            Log($"SendShortcutUntilVisible: still not visible after attempt {i + 1}");
+            Log($"{callerName}: still not visible after attempt {i + 1}");
         }
 
         return false;
