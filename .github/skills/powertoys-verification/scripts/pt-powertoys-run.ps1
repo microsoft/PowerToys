@@ -564,6 +564,16 @@ function Get-PtPowerToysRunFileSnapshots {
         throw "PrivateStorePath must be a fully qualified local path outside the run workspace: $PrivateStorePath"
     }
     $fullPrivatePath = [IO.Path]::GetFullPath($PrivateStorePath)
+    if ($fullPrivatePath -notmatch '^[A-Za-z]:\\') {
+        throw "PrivateStorePath must target a local drive (UNC/device paths are rejected): $fullPrivatePath"
+    }
+    $driveRoot = $fullPrivatePath.Substring(0, 3)
+    $driveType = [IO.DriveInfo]::new($driveRoot).DriveType
+    if ($driveType -eq [IO.DriveType]::Network -or $driveType -eq [IO.DriveType]::Unknown -or $driveType -eq [IO.DriveType]::NoRootDirectory) {
+        throw "PrivateStorePath must target a local non-network drive (detected DriveType=$driveType): $fullPrivatePath"
+    }
+    Assert-PtReportNoLink -Path $fullPrivatePath
+
     $activeAttempt = if (Get-Command Get-PtActiveVerificationAttempt -ErrorAction Ignore) { Get-PtActiveVerificationAttempt } else { $null }
     if ($activeAttempt -and $activeAttempt.Run -and $activeAttempt.Run.Workspace) {
         $wsPrefix = ([IO.Path]::GetFullPath($activeAttempt.Run.Workspace).TrimEnd('\') + '\')
@@ -572,10 +582,13 @@ function Get-PtPowerToysRunFileSnapshots {
         }
     }
     $activeSession = if (Get-Command Get-PtActiveResourceSession -ErrorAction Ignore) { Get-PtActiveResourceSession } else { $null }
-    if ($activeSession -and $activeSession.PSObject.Properties['Workspace'] -and $activeSession.Workspace) {
-        $sessPrefix = ([IO.Path]::GetFullPath($activeSession.Workspace).TrimEnd('\') + '\')
-        if ($fullPrivatePath.StartsWith($sessPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "PrivateStorePath must be outside the active resource-session workspace: $fullPrivatePath"
+    if ($activeSession -and $activeSession.PSObject.Properties['Path'] -and $activeSession.Path) {
+        $sessWs = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath([string]$activeSession.Path))
+        if ($sessWs) {
+            $sessPrefix = ($sessWs.TrimEnd('\') + '\')
+            if ($fullPrivatePath.StartsWith($sessPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "PrivateStorePath must be outside the active resource-session workspace: $fullPrivatePath"
+            }
         }
     }
     if ([IO.File]::Exists($fullPrivatePath)) {
