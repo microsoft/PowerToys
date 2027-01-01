@@ -168,6 +168,10 @@ namespace ViewModelTests
             var ownedRoot = System.IO.Path.Combine(resultsDirectory, "settings-preference-results-" + Guid.NewGuid().ToString("N"));
             var ownedDirectory = System.IO.Path.Combine(ownedRoot, EnvironmentVariablesSettings.ModuleName);
             var ownedFile = System.IO.Path.Combine(ownedDirectory, SettingsUtils.DefaultFileName);
+
+            // Saves write a temporary file next to the settings file and then rename it over the settings file.
+            var temporaryFilePattern = "^" + System.Text.RegularExpressions.Regex.Escape(canonicalFile) + @"\.[0-9a-f]{32}\.tmp\z";
+
             var rejected = new List<string>();
             var ipc = new List<string>();
             var repositories = new List<Mock>();
@@ -181,6 +185,17 @@ namespace ViewModelTests
                 }
 
                 return mapped;
+            }
+
+            string MapTemporary(string actual)
+            {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(actual, temporaryFilePattern))
+                {
+                    rejected.Add(actual);
+                    throw new InvalidOperationException("Rejected settings path.");
+                }
+
+                return string.Concat(ownedFile, actual.AsSpan(canonicalFile.Length));
             }
 
             EnvironmentVariablesViewModel CreateViewModel(SettingsUtils utils, EnvironmentVariablesSettings module, List<bool> launches)
@@ -226,8 +241,16 @@ namespace ViewModelTests
                 .Returns((string path) => System.IO.File.Exists(Map(path, canonicalFile, ownedFile)));
             file.Setup(value => value.ReadAllText(It.IsAny<string>()))
                 .Returns((string path) => System.IO.File.ReadAllText(Map(path, canonicalFile, ownedFile)));
-            file.Setup(value => value.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
-                .Callback<string, string>((path, json) => System.IO.File.WriteAllText(Map(path, canonicalFile, ownedFile), json));
+            file.Setup(value => value.GetAttributes(It.IsAny<string>()))
+                .Returns((string path) => System.IO.File.GetAttributes(Map(path, canonicalFile, ownedFile)));
+            file.Setup(value => value.Create(It.IsAny<string>()))
+                .Returns((string path) => fileSystem.File.Create(MapTemporary(path)));
+            file.Setup(value => value.Move(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+                .Callback<string, string, bool>((source, destination, overwrite) => System.IO.File.Move(MapTemporary(source), Map(destination, canonicalFile, ownedFile), overwrite));
+            file.Setup(value => value.SetLastWriteTimeUtc(It.IsAny<string>(), It.IsAny<DateTime>()))
+                .Callback<string, DateTime>((path, time) => System.IO.File.SetLastWriteTimeUtc(Map(path, canonicalFile, ownedFile), time));
+            file.Setup(value => value.Delete(It.IsAny<string>()))
+                .Callback<string>(path => System.IO.File.Delete(MapTemporary(path)));
             directory.Setup(value => value.Exists(It.IsAny<string>()))
                 .Returns((string path) => System.IO.Directory.Exists(Map(path, canonicalDirectory, ownedDirectory)));
             directory.Setup(value => value.CreateDirectory(It.IsAny<string>()))
@@ -253,10 +276,13 @@ namespace ViewModelTests
                 var generalFile = settingPath.GetSettingsPath(string.Empty);
                 Assert.ThrowsExactly<InvalidOperationException>(() => file.Object.Exists(generalFile));
                 CollectionAssert.AreEqual(new[] { generalFile }, rejected);
-                file.Verify(value => value.Exists(canonicalFile), Times.Exactly(2));
+                file.Verify(value => value.Exists(canonicalFile), Times.Exactly(4));
                 file.Verify(value => value.Exists(generalFile), Times.Once);
                 file.Verify(value => value.ReadAllText(canonicalFile), Times.Exactly(2));
-                file.Verify(value => value.WriteAllText(canonicalFile, It.IsAny<string>()), Times.Exactly(2));
+                file.Verify(value => value.GetAttributes(canonicalFile), Times.Once);
+                file.Verify(value => value.Create(It.IsRegex(temporaryFilePattern)), Times.Exactly(2));
+                file.Verify(value => value.Move(It.IsRegex(temporaryFilePattern), canonicalFile, true), Times.Exactly(2));
+                file.Verify(value => value.SetLastWriteTimeUtc(canonicalFile, It.IsAny<DateTime>()), Times.Exactly(2));
                 directory.Verify(value => value.Exists(canonicalDirectory), Times.Exactly(2));
                 directory.Verify(value => value.CreateDirectory(canonicalDirectory), Times.Once);
                 file.VerifyNoOtherCalls();
