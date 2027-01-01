@@ -233,7 +233,7 @@ public partial class ImageResizerViewModel : Observable
             if (!_isInitializing)
             {
                 updateSettingsAction(value);
-                _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
+                SaveSettings();
             }
 
             OnPropertyChanged(propertyName);
@@ -392,6 +392,24 @@ public partial class ImageResizerViewModel : Observable
     {
         Settings.Properties.ImageresizerSizes = new ImageResizerSizes(Sizes);
         _settingsUtils.SaveSettings(Settings.Properties.ImageresizerSizes.ToJsonString(), ModuleName, "sizes.json");
+        SaveSettings();
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            var latestSettings = _settingsUtils.GetSettings<ImageResizerSettings>(ModuleName);
+            if (latestSettings?.Properties?.ImageresizerOutputFormat != null)
+            {
+                Settings.Properties.ImageresizerOutputFormat = latestSettings.Properties.ImageresizerOutputFormat;
+            }
+        }
+        catch (Exception)
+        {
+            // Keep the loaded output format if settings.json cannot be read.
+        }
+
         _settingsUtils.SaveSettings(Settings.ToJsonString(), ModuleName);
     }
 

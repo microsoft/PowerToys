@@ -28,6 +28,9 @@ namespace ImageResizer.Cli
 
             // Apply simple property mappings
             ApplySimpleOptions(cliOptions, settings);
+
+            // CLI does not expose an output format option yet; ignore the dialog's persisted choice.
+            settings.OutputFormat = OutputFormat.KeepOriginal;
         }
 
         private static void ApplySizeOptions(CliOptions cliOptions, Settings settings)

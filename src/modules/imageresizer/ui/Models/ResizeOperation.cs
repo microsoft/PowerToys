@@ -9,6 +9,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -25,12 +26,14 @@ namespace ImageResizer.Models
 {
     internal class ResizeOperation
     {
-        private readonly IFileSystem _fileSystem = new System.IO.Abstractions.FileSystem();
+        private readonly IFileSystem _fileSystem;
 
         private readonly string _file;
         private readonly string _destinationDirectory;
         private readonly Settings _settings;
         private readonly IAISuperResolutionService _aiSuperResolutionService;
+        private readonly OutputFormat _outputFormat;
+        private readonly bool _replace;
 
         // Cache CompositeFormat for AI error message formatting (CA1863)
         private static CompositeFormat _aiErrorFormat;
@@ -52,12 +55,22 @@ namespace ImageResizer.Models
                 "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
             ];
 
-        public ResizeOperation(string file, string destinationDirectory, Settings settings, IAISuperResolutionService aiSuperResolutionService = null)
+        public ResizeOperation(
+            string file,
+            string destinationDirectory,
+            Settings settings,
+            IAISuperResolutionService aiSuperResolutionService = null,
+            OutputFormat? outputFormat = null,
+            bool? replace = null,
+            IFileSystem fileSystem = null)
         {
             _file = file;
             _destinationDirectory = destinationDirectory;
             _settings = settings;
             _aiSuperResolutionService = aiSuperResolutionService ?? NoOpAiSuperResolutionService.Instance;
+            _outputFormat = outputFormat ?? settings.OutputFormat;
+            _replace = replace ?? settings.Replace;
+            _fileSystem = fileSystem ?? new System.IO.Abstractions.FileSystem();
         }
 
         public async Task ExecuteAsync()
@@ -66,6 +79,7 @@ namespace ImageResizer.Models
                 ? _fileSystem.File.GetLastWriteTimeUtc(_file)
                 : (DateTime?)null;
             string path;
+            bool droppedFrames;
 
             using (var inputStream = _fileSystem.File.OpenRead(_file))
             {
@@ -79,7 +93,9 @@ namespace ImageResizer.Models
                     encoderId = CodecHelper.GetEncoderIdFromLegacyGuid(_settings.FallbackEncoder);
                 }
 
-                var encoderGuid = encoderId.Value;
+                var encoderGuid = GetOutputEncoderId(_outputFormat) ?? encoderId.Value;
+                droppedFrames = decoder.FrameCount > 1
+                    && (_settings.SelectedSize is AiSize || !SupportsMultipleFrames(encoderGuid));
 
                 if (_settings.SelectedSize is AiSize)
                 {
@@ -99,10 +115,7 @@ namespace ImageResizer.Models
                             ? ((int)cropBounds.Value.Width, (int)cropBounds.Value.Height)
                             : ((int)scaledWidth, (int)scaledHeight);
 
-                    path = GetDestinationPath(encoderGuid, outputWidth, outputHeight);
-                    _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
-
-                    using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+                    using (var outputStream = CreateUniqueDestinationStream(encoderGuid, outputWidth, outputHeight, out path))
                     {
                         var winrtOutputStream = outputStream.AsRandomAccessStream();
 
@@ -143,9 +156,7 @@ namespace ImageResizer.Models
                                         scaledWidth,
                                         scaledHeight,
                                         cropBounds,
-                                        noTransformNeeded,
-                                        originalWidth,
-                                        originalHeight);
+                                        noTransformNeeded);
                                 }
                             });
                     }
@@ -153,7 +164,34 @@ namespace ImageResizer.Models
             }
 
             string backup = null;
-            if (_settings.Replace)
+            if (_replace && !droppedFrames && !string.Equals(_fileSystem.Path.GetExtension(path), _fileSystem.Path.GetExtension(_file), StringComparison.OrdinalIgnoreCase))
+            {
+                // Converted to another format: give the new file the original's name, then recycle the original.
+                // If a different file with the target name already exists, keep both it and the original.
+                var renamed = _fileSystem.Path.ChangeExtension(_file, _fileSystem.Path.GetExtension(path));
+                var fullPath = _fileSystem.Path.GetFullPath(path);
+                var fullRenamed = _fileSystem.Path.GetFullPath(renamed);
+                if (string.Equals(fullPath, fullRenamed, StringComparison.Ordinal))
+                {
+                    backup = _file;
+                }
+                else if (!_fileSystem.Directory.Exists(renamed)
+                    && (string.Equals(fullPath, fullRenamed, StringComparison.OrdinalIgnoreCase)
+                        || !_fileSystem.File.Exists(renamed)))
+                {
+                    try
+                    {
+                        _fileSystem.File.Move(path, renamed);
+                        path = renamed;
+                        backup = _file;
+                    }
+                    catch (IOException) when (_fileSystem.File.Exists(renamed) || _fileSystem.Directory.Exists(renamed))
+                    {
+                        // Another file or parallel resize operation already owns the target path.
+                    }
+                }
+            }
+            else if (_replace && !droppedFrames)
             {
                 backup = GetBackupPath();
                 _fileSystem.File.Replace(path, _file, backup, ignoreMetadataErrors: true);
@@ -192,10 +230,8 @@ namespace ImageResizer.Models
                 var outputWidth = aiResult.PixelWidth;
                 var outputHeight = aiResult.PixelHeight;
 
-                var path = GetDestinationPath(encoderGuid, outputWidth, outputHeight);
-                _fileSystem.Directory.CreateDirectory(_fileSystem.Path.GetDirectoryName(path));
-
-                using (var outputStream = _fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite))
+                string path;
+                using (var outputStream = CreateUniqueDestinationStream(encoderGuid, outputWidth, outputHeight, out path))
                 {
                     var winrtOutputStream = outputStream.AsRandomAccessStream();
 
@@ -209,7 +245,15 @@ namespace ImageResizer.Models
                         forceFresh: true,
                         async (encoder, _) =>
                         {
-                            encoder.SetSoftwareBitmap(aiResult);
+                            if (encoderGuid == BitmapEncoder.JpegEncoderId && aiResult.BitmapAlphaMode != BitmapAlphaMode.Ignore)
+                            {
+                                SetJpegPixelData(encoder, aiResult);
+                            }
+                            else
+                            {
+                                encoder.SetSoftwareBitmap(aiResult);
+                            }
+
                             await CopyFrameMetadataAsync(() => decoder.BitmapProperties, encoder, encoderGuid);
                         });
                 }
@@ -301,11 +345,12 @@ namespace ImageResizer.Models
             uint scaledWidth,
             uint scaledHeight,
             BitmapBounds? cropBounds,
-            bool noTransformNeeded,
-            int originalWidth,
-            int originalHeight)
+            bool noTransformNeeded)
         {
-            for (uint i = 0; i < decoder.FrameCount; i++)
+            uint frameCount = SupportsMultipleFrames(encoderGuid)
+                ? decoder.FrameCount
+                : 1;
+            for (uint i = 0; i < frameCount; i++)
             {
                 if (i > 0)
                 {
@@ -321,28 +366,26 @@ namespace ImageResizer.Models
                 }
 
                 var frame = await decoder.GetFrameAsync(i);
-                if (encoderGuid == BitmapEncoder.TiffEncoderId)
-                {
-                    originalWidth = (int)frame.PixelWidth;
-                    originalHeight = (int)frame.PixelHeight;
-                    (scaledWidth, scaledHeight, cropBounds, noTransformNeeded) =
-                        CalculateDimensions(originalWidth, originalHeight, frame.DpiX, frame.DpiY);
-                }
+                var frameWidth = (int)frame.PixelWidth;
+                var frameHeight = (int)frame.PixelHeight;
+                var (frameScaledWidth, frameScaledHeight, frameCropBounds, frameNoTransformNeeded) = i == 0
+                    ? (scaledWidth, scaledHeight, cropBounds, noTransformNeeded)
+                    : CalculateDimensions(frameWidth, frameHeight, frame.DpiX, frame.DpiY);
 
                 var transform = new BitmapTransform
                 {
-                    ScaledWidth = noTransformNeeded ? (uint)originalWidth : scaledWidth,
-                    ScaledHeight = noTransformNeeded ? (uint)originalHeight : scaledHeight,
+                    ScaledWidth = frameNoTransformNeeded ? (uint)frameWidth : frameScaledWidth,
+                    ScaledHeight = frameNoTransformNeeded ? (uint)frameHeight : frameScaledHeight,
                     InterpolationMode = BitmapInterpolationMode.Fant,
                 };
 
-                if (!noTransformNeeded && cropBounds.HasValue)
+                if (!frameNoTransformNeeded && frameCropBounds.HasValue)
                 {
-                    transform.Bounds = cropBounds.Value;
+                    transform.Bounds = frameCropBounds.Value;
                 }
 
-                uint outWidth = cropBounds?.Width ?? (noTransformNeeded ? (uint)originalWidth : scaledWidth);
-                uint outHeight = cropBounds?.Height ?? (noTransformNeeded ? (uint)originalHeight : scaledHeight);
+                uint outWidth = frameNoTransformNeeded ? (uint)frameWidth : frameCropBounds?.Width ?? frameScaledWidth;
+                uint outHeight = frameNoTransformNeeded ? (uint)frameHeight : frameCropBounds?.Height ?? frameScaledHeight;
                 var pixelFormat = (encoderGuid == BitmapEncoder.PngEncoderId || encoderGuid == BitmapEncoder.TiffEncoderId)
                     && frame.BitmapPixelFormat is BitmapPixelFormat.Rgba16 or BitmapPixelFormat.Gray16
                         ? BitmapPixelFormat.Rgba16
@@ -364,14 +407,15 @@ namespace ImageResizer.Models
                     ExifOrientationMode.IgnoreExifOrientation,
                     colorManagementMode);
 
-                encoder.SetPixelData(
-                    pixelFormat,
-                    alphaMode,
-                    outWidth,
-                    outHeight,
-                    frame.DpiX,
-                    frame.DpiY,
-                    pixelData.DetachPixelData());
+                var pixels = pixelData.DetachPixelData();
+                if (encoderGuid == BitmapEncoder.JpegEncoderId && frame.BitmapAlphaMode != BitmapAlphaMode.Ignore)
+                {
+                    SetJpegPixelData(encoder, pixels, outWidth, outHeight, frame.DpiX, frame.DpiY);
+                }
+                else
+                {
+                    encoder.SetPixelData(pixelFormat, alphaMode, outWidth, outHeight, frame.DpiX, frame.DpiY, pixels);
+                }
 
                 // GoToNextFrameAsync commits the current frame, so copy its metadata
                 // before advancing rather than copying the first frame onto the last.
@@ -381,6 +425,31 @@ namespace ImageResizer.Models
                     encoderGuid,
                     copyNativeMetadata: CodecHelper.GetEncoderIdForDecoder(decoder) == encoderGuid);
             }
+        }
+
+        private static void SetJpegPixelData(BitmapEncoder encoder, SoftwareBitmap bitmap)
+        {
+            using var converted = bitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8 && bitmap.BitmapAlphaMode == BitmapAlphaMode.Premultiplied
+                ? null
+                : SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+            var pixels = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
+            (converted ?? bitmap).CopyToBuffer(pixels.AsBuffer());
+            SetJpegPixelData(encoder, pixels, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, bitmap.DpiX, bitmap.DpiY);
+        }
+
+        private static void SetJpegPixelData(BitmapEncoder encoder, byte[] pixels, uint width, uint height, double dpiX, double dpiY)
+        {
+            // JPEG has no alpha channel. Flatten premultiplied BGRA pixels onto white.
+            for (int p = 0; p < pixels.Length; p += 4)
+            {
+                byte inverseAlpha = (byte)(255 - pixels[p + 3]);
+                pixels[p] = (byte)Math.Min(255, pixels[p] + inverseAlpha);
+                pixels[p + 1] = (byte)Math.Min(255, pixels[p + 1] + inverseAlpha);
+                pixels[p + 2] = (byte)Math.Min(255, pixels[p + 2] + inverseAlpha);
+                pixels[p + 3] = 255;
+            }
+
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, width, height, dpiX, dpiY, pixels);
         }
 
         private static readonly string[] KnownMetadataProperties =
@@ -754,6 +823,19 @@ namespace ImageResizer.Models
             return null;
         }
 
+        private static bool SupportsMultipleFrames(Guid encoderGuid)
+            => encoderGuid == BitmapEncoder.GifEncoderId || encoderGuid == BitmapEncoder.TiffEncoderId;
+
+        private static Guid? GetOutputEncoderId(OutputFormat format) => format switch
+        {
+            OutputFormat.Png => BitmapEncoder.PngEncoderId,
+            OutputFormat.Jpeg => BitmapEncoder.JpegEncoderId,
+            OutputFormat.Bmp => BitmapEncoder.BmpEncoderId,
+            OutputFormat.Tiff => BitmapEncoder.TiffEncoderId,
+            OutputFormat.Gif => BitmapEncoder.GifEncoderId,
+            _ => null,
+        };
+
         private static byte? MapTiffCompression(TiffCompressOption option)
         {
             return option switch
@@ -768,7 +850,53 @@ namespace ImageResizer.Models
             };
         }
 
-        private string GetDestinationPath(Guid encoderGuid, int outputPixelWidth, int outputPixelHeight)
+        private FileSystemStream CreateUniqueDestinationStream(
+            Guid encoderGuid,
+            int outputPixelWidth,
+            int outputPixelHeight,
+            out string path)
+        {
+            var (directory, fileName, extension) = GetDestinationPathParts(encoderGuid, outputPixelWidth, outputPixelHeight);
+            var candidatePath = _fileSystem.Path.Combine(directory, fileName + extension);
+            var destinationDirectory = _fileSystem.Path.GetDirectoryName(candidatePath);
+            if (!string.IsNullOrEmpty(destinationDirectory))
+            {
+                _fileSystem.Directory.CreateDirectory(destinationDirectory);
+            }
+
+            var uniquifier = 1;
+            while (true)
+            {
+                if (!_fileSystem.File.Exists(candidatePath) && !_fileSystem.Directory.Exists(candidatePath))
+                {
+                    try
+                    {
+                        path = candidatePath;
+                        return _fileSystem.File.Open(candidatePath, FileMode.CreateNew, FileAccess.ReadWrite);
+                    }
+                    catch (IOException ex) when (IsFileAlreadyExistsException(ex, candidatePath))
+                    {
+                        // Another worker created this path first; retry with the next numbered name.
+                    }
+                }
+
+                candidatePath = _fileSystem.Path.Combine(directory, fileName + " (" + checked(uniquifier++) + ")" + extension);
+            }
+        }
+
+        private bool IsFileAlreadyExistsException(IOException ex, string candidatePath)
+        {
+            const int errorFileExists = unchecked((int)0x80070050);
+            const int errorAlreadyExists = unchecked((int)0x800700B7);
+            return ex.HResult is errorFileExists or errorAlreadyExists
+                || _fileSystem.File.Exists(candidatePath)
+                || _fileSystem.Directory.Exists(candidatePath);
+        }
+
+        private (string Directory, string FileName, string Extension) GetDestinationPathParts(
+            Guid encoderGuid,
+            int outputPixelWidth,
+            int outputPixelHeight)
         {
             var directory = _destinationDirectory ?? _fileSystem.Path.GetDirectoryName(_file);
             var originalFileName = _fileSystem.Path.GetFileNameWithoutExtension(_file);
@@ -813,14 +941,7 @@ namespace ImageResizer.Models
                 fileName = fileName + "_";
             }
 
-            var path = _fileSystem.Path.Combine(directory, fileName + extension);
-            var uniquifier = 1;
-            while (_fileSystem.File.Exists(path))
-            {
-                path = _fileSystem.Path.Combine(directory, fileName + " (" + uniquifier++ + ")" + extension);
-            }
-
-            return path;
+            return (directory, fileName, extension);
         }
 
         private string GetBackupPath()
