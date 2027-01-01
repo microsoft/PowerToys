@@ -1,6 +1,10 @@
 # Preview delta resolution
 
-Preview notes describe the target candidate relative to the latest published stable or preview release that predates the candidate queue time.
+Preview notes describe the target candidate relative to the previous published release that predates the candidate queue time:
+
+1. Prefer published releases on the **same `Major.Minor` release train** as the candidate tag (for example `0.104.*` for `v0.104.3631`, or `0.103.*` for a `0.103` hotfix).
+2. If no published release exists on the candidate's `Major.Minor` train yet (for example the first `0.105` preview), select the **highest preceding `Major.Minor` train** (for example `0.104.*` rather than a later-published `0.103.*` hotfix), falling back to all eligible releases only when no lower `Major.Minor` train exists.
+3. Within the selected train, when `-SourceBranch` is provided, skip only prereleases positively identified as belonging to the opposite branch track (so a `main` Dev preview skips a `stable` `Release preview` and a `stable` `Release preview` skips a `main` `Dev preview`), while **never** silently skipping past a newer non-prerelease (GA or promoted preview) or a newer unclassifiable prerelease. Fall back to the newest release on that train if every release belongs to the opposite prerelease track (for example the first `stable` `Release preview` after branching from `main`).
 
 ## Same lineage
 
