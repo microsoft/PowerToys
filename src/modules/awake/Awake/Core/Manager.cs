@@ -17,6 +17,8 @@ using System.Text.Json;
 using System.Threading;
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Native.Kernel32;
+using Awake.Core.Native.Ntdll;
 using Awake.Properties;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -25,7 +27,7 @@ using Microsoft.Win32;
 
 namespace Awake.Core
 {
-    public delegate bool ConsoleEventHandler(ControlType ctrlType);
+    internal delegate bool ConsoleEventHandler(ControlType ctrlType);
 
     /// <summary>
     /// Helper class that allows talking to Win32 APIs without having to rely on PInvoke in other parts

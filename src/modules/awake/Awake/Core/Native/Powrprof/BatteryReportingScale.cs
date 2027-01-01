@@ -4,12 +4,15 @@
 
 using System.Runtime.InteropServices;
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Powrprof
 {
+    /// <summary>
+    /// BATTERY_REPORTING_SCALE: the steps in which a battery reports its capacity.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct Point
+    internal struct BatteryReportingScale
     {
-        public int X;
-        public int Y;
+        public uint Granularity;
+        public uint Capacity;
     }
 }

@@ -5,10 +5,13 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Powrprof
 {
+    /// <summary>
+    /// SYSTEM_POWER_CAPABILITIES: the power features of the computer.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
-    public struct SystemPowerCapabilities
+    internal struct SystemPowerCapabilities
     {
         [MarshalAs(UnmanagedType.U1)]
         public bool PowerButtonPresent;

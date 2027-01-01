@@ -14,6 +14,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Native.Shell32;
+using Awake.Core.Native.User32;
 using Awake.Core.Threading;
 using Awake.Properties;
 using ManagedCommon;
@@ -76,7 +78,7 @@ namespace Awake.Core
             Bridge.SetForegroundWindow(hWnd);
 
             // Get cursor position in screen coordinates
-            Bridge.GetCursorPos(out Models.Point cursorPos);
+            Bridge.GetCursorPos(out Native.User32.Point cursorPos);
 
             // Set menu information
             MenuInfo menuInfo = new()

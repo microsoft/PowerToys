@@ -4,10 +4,13 @@
 
 using System;
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.Kernel32
 {
+    /// <summary>
+    /// EXECUTION_STATE: what a thread asks of the system with SetThreadExecutionState.
+    /// </summary>
     [Flags]
-    public enum ExecutionState : uint
+    internal enum ExecutionState : uint
     {
         ES_AWAYMODE_REQUIRED = 0x00000040,
         ES_CONTINUOUS = 0x80000000,

@@ -2,16 +2,20 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
+using System.Runtime.InteropServices;
 
-namespace Awake.Core.Models
+namespace Awake.Core.Native.User32
 {
+    /// <summary>
+    /// MSG: a message from the message queue.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Msg
     {
-        public IntPtr HWnd;
+        public nint HWnd;
         public uint Message;
-        public IntPtr WParam;
-        public IntPtr LParam;
+        public nint WParam;
+        public nint LParam;
         public uint Time;
         public Point Pt;
     }

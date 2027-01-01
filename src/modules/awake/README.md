@@ -98,7 +98,9 @@ PowerToys.Awake.exe --pid 1234
 | `Program.cs` | Entry point & CLI parsing |
 | `Core/Manager.cs` | State orchestration & power management |
 | `Core/TrayHelper.cs` | System tray UI management |
-| `Core/Native/Bridge.cs` | Win32 P/Invoke declarations |
+| `Core/Models/` | Awake's own types: tray commands and icon actions |
+| `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
+| `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
 | `Core/Threading/SingleThreadSynchronizationContext.cs` | Threading utilities |
 
 ## Building
