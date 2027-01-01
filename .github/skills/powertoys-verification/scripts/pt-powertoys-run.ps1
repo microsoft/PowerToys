@@ -530,21 +530,62 @@ function Resolve-PtPowerToysRunRuntimeDataDir {
 function Read-PtPowerToysRunSnapshotPayload {
     param([Parameter(Mandatory)]$Reference)
 
-    if (-not $Reference.PSObject.Properties['PrivateStorePath'] -or -not $Reference.PrivateStorePath) {
-        throw 'PowerToys Run snapshot operations require a sanitized PtPowerToysRunSnapshotRef.v1 reference backed by PrivateStorePath.'
+    if (-not $Reference.PSObject.Properties['Schema'] -or ($Reference.Schema -cne 'PtPowerToysRunSnapshotRef.v1')) {
+        throw 'PowerToys Run snapshot operations require a PtPowerToysRunSnapshotRef.v1 reference.'
     }
-    $p = [string]$Reference.PrivateStorePath
+    if (-not $Reference.PSObject.Properties['PrivateStorePath'] -or [string]::IsNullOrWhiteSpace([string]$Reference.PrivateStorePath)) {
+        throw 'PowerToys Run snapshot reference is missing PrivateStorePath.'
+    }
+    if (-not $Reference.PSObject.Properties['PayloadSha256'] -or ([string]$Reference.PayloadSha256 -cnotmatch '^[A-Fa-f0-9]{64}$')) {
+        throw 'PowerToys Run snapshot reference requires a valid 64-character SHA-256 PayloadSha256.'
+    }
+    $p = [IO.Path]::GetFullPath([string]$Reference.PrivateStorePath)
+    Assert-PtReportNoLink -Path $p
     if (-not [IO.File]::Exists($p)) {
         throw "Private PowerToys Run snapshot file is missing: $p"
     }
     $bytes = [IO.File]::ReadAllBytes($p)
-    if ($Reference.PSObject.Properties['PayloadSha256'] -and $Reference.PayloadSha256) {
-        $actual = Get-PtReportHash $bytes
-        if ($actual -cne $Reference.PayloadSha256) {
-            throw "Private PowerToys Run snapshot hash mismatch at '$p'."
-        }
+    $actual = Get-PtReportHash $bytes
+    if ($actual -cne ([string]$Reference.PayloadSha256)) {
+        throw "Private PowerToys Run snapshot hash mismatch at '$p'."
     }
     return ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
+}
+
+function Assert-PtPowerToysRunPrivateDirectory {
+    param([Parameter(Mandatory)][string]$DirectoryPath)
+
+    $fullDir = [IO.Path]::GetFullPath($DirectoryPath)
+    $localPrefix = ([IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\')
+    if (-not $fullDir.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Private snapshot directory must reside under LOCALAPPDATA (shared locations such as C:\Users\Public are rejected): $fullDir"
+    }
+    Assert-PtReportNoLink -Path $fullDir
+
+    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $systemSid  = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $adminsSid  = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+
+    if (-not [IO.Directory]::Exists($fullDir)) {
+        $dirInfo = [IO.Directory]::CreateDirectory($fullDir)
+        $acl = [Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in @($currentSid, $systemSid)) {
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                $sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+        }
+        [IO.FileSystemAclExtensions]::SetAccessControl($dirInfo, $acl)
+        return
+    }
+
+    $existingAcl = [IO.FileSystemAclExtensions]::GetAccessControl([IO.DirectoryInfo]::new($fullDir))
+    $allowedSids = @($currentSid.Value, $systemSid.Value, $adminsSid.Value)
+    foreach ($rule in $existingAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.IdentityReference.Value -notin $allowedSids) {
+            throw "Private snapshot directory '$fullDir' grants access to non-private principal '$($rule.IdentityReference.Value)'; use a user-restricted directory under LOCALAPPDATA."
+        }
+    }
 }
 
 function Get-PtPowerToysRunFileSnapshots {
@@ -594,6 +635,11 @@ function Get-PtPowerToysRunFileSnapshots {
     if ([IO.File]::Exists($fullPrivatePath)) {
         throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $fullPrivatePath"
     }
+    $privateParentDir = [IO.Path]::GetDirectoryName($fullPrivatePath)
+    if (-not $privateParentDir) {
+        throw "PrivateStorePath requires a user-restricted parent directory under LOCALAPPDATA: $fullPrivatePath"
+    }
+    Assert-PtPowerToysRunPrivateDirectory -DirectoryPath $privateParentDir
 
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
         $RuntimeDataDir
