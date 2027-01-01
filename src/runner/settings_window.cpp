@@ -807,7 +807,7 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
         // Authenticate the connecting client (Settings) before dispatching any privileged command.
         // The expected image directory is derived from the Runner's own module folder so it adapts to
         // both installed and dev-build layouts; only Microsoft-signed PowerToys.Settings.exe at the
-        // Runner's own version is accepted (signature check is compiled out in Debug).
+        // Runner's own version is accepted.
         interop_auth::CallerPolicy settings_caller_policy;
         settings_caller_policy.enabled = true;
         settings_caller_policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";

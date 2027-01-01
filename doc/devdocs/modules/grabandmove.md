@@ -205,9 +205,8 @@ error logs. The test executable is:
 <repo>\<platform>\Debug\tests\GrabAndMove.UITests\net11.0-windows10.0.26100.0\GrabAndMove.UITests.exe
 ```
 
-**Runtime configuration and test configuration are separate.** A Release test executable can
-drive a Debug runtime, but it does not turn an unsigned Release Runner into a Debug Runner.
-The quickstart builds both in Debug to keep the runtime choice explicit.
+**Runtime configuration and test configuration are separate.** The quickstart builds both in
+Debug to keep the runtime choice explicit. A Debug runtime does not relax Settings IPC authentication.
 
 ### 2. Build and self-sign the native driver
 
@@ -369,22 +368,17 @@ OEM INFs or certificate-store entries. A failure before a journal was created ca
 report; inspect the original install error rather than interpreting a missing report as success.
 Restoring the disposable VM checkpoint is another way to return it to its original state.
 
-## Driver signing is not Release Settings IPC signing
+## Driver signing is not Settings IPC signing
 
 The bundle's certificate signs the virtual-HID binaries/catalog. It is not the Microsoft-publisher
-identity required by the Release Runner's authenticated Settings IPC.
+identity required by the Runner's authenticated Settings IPC.
 
-A locally unsigned Release runtime can open Settings while rejecting module enable/disable
-commands with `not-microsoft-signed`. Debug relaxes only that signature check; matching versions,
-filenames and the `WinUI3Apps` directory layout are still required.
+An unsigned Debug or Release runtime can open Settings while rejecting module enable/disable
+commands with `not-microsoft-signed`. The signature, version, filename, and `WinUI3Apps` directory
+checks apply in both configurations.
 
-For Release validation, use a matching officially signed runtime or the existing
-[`signSparsePackages.ps1 -RequiredAuthenticodeFile` companion-signing workflow](../../../.github/skills/ui-tests-maintenance/references/ci-stability.md#principle-5a--keep-module-lifecycle-tests-on-real-release-settings-ipc)
-for **both** `PowerToys.exe` and `PowerToys.Settings.exe` on the isolated execution machine.
-Keep its certificate marker separate from `driver-state.json` and remove that test trust with
-[removeTestSigningCertificates.ps1](../../../.pipelines/removeTestSigningCertificates.ps1).
-When signing a payload on a separate build host, use `-SkipLocalTrust` and export only the public
-certificate for the guest; do not install execution-machine trust on the build host.
+For authenticated Settings lifecycle validation, use a matching officially signed runtime with
+both `PowerToys.exe` and `PowerToys.Settings.exe` on the isolated execution machine.
 Never replace the Settings lifecycle assertions with a settings-file/restart fallback.
 
 ## Optional transport-only probe

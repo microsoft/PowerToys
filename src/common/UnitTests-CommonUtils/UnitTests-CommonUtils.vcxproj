@@ -92,6 +92,10 @@
     <ClInclude Include="ThumbnailProviderTestProtocol.h" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="PipeCallerAuthTestPeer.vcxproj">
+      <Project>{7BAE72D2-3100-4A66-9D24-71036FD6F2AC}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
     <ProjectReference Include="ThumbnailProviderTestHelper.vcxproj">
       <Project>{F82A86E7-7C58-48C1-A923-5D735E17D5AB}</Project>
     </ProjectReference>
