@@ -188,8 +188,16 @@
     <value>Could not signal a running Keyboard Manager instance; the new remappings will be applied the next time PowerToys starts</value>
     <comment>{Locked="Keyboard Manager","PowerToys"}</comment>
   </data>
+  <data name="KeyboardManagerProfileFieldNotApplied" xml:space="preserve">
+    <value>Keyboard Manager settings: '{0}' in the input differs from the current value. This resource does not apply it: Keyboard Manager manages it itself, and the current value is kept.</value>
+    <comment>{Locked="Keyboard Manager","{0}"} {0} is the name of a settings property.</comment>
+  </data>
   <data name="ProfileWarning" xml:space="preserve">
     <value>Keyboard Manager profile: {0}</value>
     <comment>{Locked="Keyboard Manager","{0}"}</comment>
+  </data>
+  <data name="ReservedProfileNameError" xml:space="preserve">
+    <value>Keyboard Manager profile: the active profile is set to '{0}', a name that Keyboard Manager keeps for its own settings files, so no profile was read or written. Select a profile in the Keyboard Manager editor and try again.</value>
+    <comment>{Locked="Keyboard Manager","{0}"} {0} is the active profile name stored in the Keyboard Manager settings.</comment>
   </data>
 </root>

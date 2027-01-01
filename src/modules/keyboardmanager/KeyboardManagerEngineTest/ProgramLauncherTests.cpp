@@ -8,6 +8,7 @@
 
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardEventHandlers.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/ElevatedShortcutLaunch.h>
+#include <keyboardmanager/KeyboardManagerEngineLibrary/State.h>
 #include <keyboardmanager/common/ShortcutMappingText.h>
 #include <filesystem>
 #include <initializer_list>
@@ -243,6 +244,188 @@ namespace RemappingLogicTests
             Mappings restored;
             auto addedAgain = restored.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
             Assert::IsTrue(Attempt(addedAgain).IsFirstUse());
+        }
+
+        // A profile switch or reload loads its tables on the side, with approvals of its own, and they
+        // take over the approvals in use right before the swap (MappingConfiguration::
+        // ReuseElevatedShortcutApprovalsOf). The result must match a load into the tables in use.
+        TEST_METHOD (SideLoadedSetTakesOverTheApprovalsInUse)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            Mappings initial;
+            const auto inUseA = initial.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current);
+            const auto inUseB = initial.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
+            current.ReplaceWith(std::move(initial));
+            Attempt approveA(inUseA);
+            Assert::IsTrue(approveA.TryAuthorizeDispatch(Approve, Approve));
+            approveA.RememberSuccessfulLaunch();
+
+            // Loaded on the side: A unchanged, B gone, C new.
+            Mappings loaded;
+            Approval loadedA = loaded.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            Approval loadedC = loaded.ReuseOrCreateApproval(L"global", LR"({"program":"C"})", Mappings{});
+            const auto freshA = loadedA;
+            const auto freshC = loadedC;
+            std::vector<std::pair<Approval, Approval>> replaced;
+            loaded.ReuseApprovalsOf(current, [&](const Approval& from, const Approval& to) noexcept {
+                replaced.emplace_back(from, to);
+                if (loadedA == from)
+                {
+                    loadedA = to;
+                }
+            });
+            current.Swap(loaded);
+
+            Assert::AreEqual(size_t{ 1 }, replaced.size());
+            Assert::IsTrue(replaced[0].first == freshA && replaced[0].second == inUseA);
+            Assert::IsTrue(loadedA == inUseA);
+            Assert::IsFalse(Attempt(inUseA).IsFirstUse());
+            Assert::IsTrue(Attempt(inUseA).CanLaunch());
+            Assert::IsFalse(Attempt(inUseB).CanLaunch());
+            Assert::IsTrue(Attempt(freshC).IsFirstUse());
+
+            // The next load into the tables in use sees the same approvals.
+            Mappings next;
+            Assert::IsTrue(next.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current) == inUseA);
+            Assert::IsTrue(next.ReuseOrCreateApproval(L"global", LR"({"program":"C"})", current) == freshC);
+        }
+
+        // A configuration whose elevated Run Program shortcuts can be given stored entries without a
+        // settings file (as MappingConfiguration::LoadShortcutRemaps does from the file's text).
+        struct StateWithEntries : State
+        {
+            // Ctrl+<key> runs `program` elevated; `entry` is the text of its stored entry.
+            ElevatedShortcutApproval::Approval AddElevatedShortcut(const DWORD key, const std::wstring& program, const std::wstring& entry)
+            {
+                Shortcut source;
+                source.SetKey(VK_CONTROL);
+                source.SetKey(key);
+                Shortcut target;
+                target.operationType = Shortcut::OperationType::RunProgram;
+                target.runProgramFilePath = program;
+                target.elevationLevel = Shortcut::ElevationLevel::Elevated;
+                target.elevatedProgramApproval = elevatedShortcuts.ReuseOrCreateApproval(L"global", entry, ElevatedShortcutApproval::Mappings{});
+                Assert::IsTrue(AddOSLevelShortcut(source, target));
+                return target.elevatedProgramApproval;
+            }
+
+            RemapShortcut& RemapOf(const DWORD key)
+            {
+                Shortcut source;
+                source.SetKey(VK_CONTROL);
+                source.SetKey(key);
+                return osLevelShortcutReMap.at(source);
+            }
+
+            ElevatedShortcutApproval::Approval ApprovalOf(const DWORD key)
+            {
+                return std::get<Shortcut>(RemapOf(key).targetShortcut).elevatedProgramApproval;
+            }
+
+            // The same for one app: Ctrl+<key> in `app` runs `program` elevated.
+            ElevatedShortcutApproval::Approval AddElevatedAppShortcut(const std::wstring& app, const DWORD key, const std::wstring& program, const std::wstring& entry)
+            {
+                Shortcut source;
+                source.SetKey(VK_CONTROL);
+                source.SetKey(key);
+                Shortcut target;
+                target.operationType = Shortcut::OperationType::RunProgram;
+                target.runProgramFilePath = program;
+                target.elevationLevel = Shortcut::ElevationLevel::Elevated;
+                target.elevatedProgramApproval = elevatedShortcuts.ReuseOrCreateApproval(L"appSpecific", entry, ElevatedShortcutApproval::Mappings{});
+                Assert::IsTrue(AddAppSpecificShortcut(app, source, target));
+                return target.elevatedProgramApproval;
+            }
+
+            ElevatedShortcutApproval::Approval AppApprovalOf(const std::wstring& app, const DWORD key)
+            {
+                Shortcut source;
+                source.SetKey(VK_CONTROL);
+                source.SetKey(key);
+                return std::get<Shortcut>(appSpecificShortcutReMap.at(app).at(source).targetShortcut).elevatedProgramApproval;
+            }
+        };
+
+        static void ApproveOnce(const ElevatedShortcutApproval::Approval& approval)
+        {
+            ElevatedShortcutApproval::Attempt attempt(approval);
+            Assert::IsTrue(attempt.TryAuthorizeDispatch(Approve, Approve));
+            attempt.RememberSuccessfulLaunch();
+        }
+
+        // Review: a reload of the live profile whose bindings parse the same keeps the tables (held
+        // keys keep their state), but the approvals still follow the exact-entry rule: the shortcut
+        // whose stored entry changed loses its approval, the one whose entry is unchanged keeps it.
+        TEST_METHOD (ReloadThatKeepsTheTables_KeepsAnApprovalOnlyForAnUnchangedEntry)
+        {
+            using namespace ElevatedShortcutApproval;
+            StateWithEntries inUse;
+            const auto unchanged = inUse.AddElevatedShortcut('A', L"a.exe", LR"({"program":"a.exe"})");
+            const auto changed = inUse.AddElevatedShortcut('B', L"b.exe", LR"({"program":"b.exe"})");
+            ApproveOnce(unchanged);
+            ApproveOnce(changed);
+            inUse.RemapOf('A').isShortcutInvoked = true; // runtime state of a held shortcut
+
+            // The same bindings; B's entry is stored differently (here: with a space).
+            StateWithEntries loaded;
+            const auto loadedA = loaded.AddElevatedShortcut('A', L"a.exe", LR"({"program":"a.exe"})");
+            const auto loadedB = loaded.AddElevatedShortcut('B', L"b.exe", LR"({ "program":"b.exe"})");
+            Assert::IsTrue(inUse.HasSameBindings(loaded));
+
+            std::atomic_bool loading = false;
+            Assert::IsFalse(inUse.ApplyReloadInPlace(loaded, loading));
+
+            // Tables and runtime state kept.
+            Assert::IsTrue(inUse.RemapOf('A').isShortcutInvoked);
+
+            // A: the approval in use, still approved.
+            Assert::IsTrue(inUse.ApprovalOf('A') == unchanged);
+            Assert::IsTrue(Attempt(inUse.ApprovalOf('A')).CanLaunch());
+            Assert::IsFalse(Attempt(inUse.ApprovalOf('A')).IsFirstUse());
+
+            // B: the approval it had is revoked, and the shortcut asks again.
+            Assert::IsFalse(Attempt(changed).CanLaunch());
+            Assert::IsTrue(inUse.ApprovalOf('B') == loadedB);
+            Assert::IsTrue(Attempt(inUse.ApprovalOf('B')).IsFirstUse());
+
+            // The next reload with the entries as they are now keeps both: the kept configuration
+            // holds the approvals by the new entries.
+            ApproveOnce(inUse.ApprovalOf('B'));
+            StateWithEntries again;
+            again.AddElevatedShortcut('A', L"a.exe", LR"({"program":"a.exe"})");
+            again.AddElevatedShortcut('B', L"b.exe", LR"({ "program":"b.exe"})");
+            Assert::IsFalse(inUse.ApplyReloadInPlace(again, loading));
+            Assert::IsTrue(inUse.ApprovalOf('A') == unchanged);
+            Assert::IsTrue(inUse.ApprovalOf('B') == loadedB);
+            Assert::IsTrue(Attempt(inUse.ApprovalOf('B')).CanLaunch());
+            Assert::IsFalse(Attempt(inUse.ApprovalOf('B')).IsFirstUse());
+            (void)loadedA;
+        }
+
+        // The same rule for the shortcuts of one app.
+        TEST_METHOD (ReloadThatKeepsTheTables_AppliesTheEntryRuleToAppSpecificShortcutsToo)
+        {
+            using namespace ElevatedShortcutApproval;
+            StateWithEntries inUse;
+            const auto unchanged = inUse.AddElevatedAppShortcut(L"notepad", 'A', L"a.exe", LR"({"program":"a.exe"})");
+            const auto changed = inUse.AddElevatedAppShortcut(L"winword", 'B', L"b.exe", LR"({"program":"b.exe"})");
+            ApproveOnce(unchanged);
+            ApproveOnce(changed);
+
+            StateWithEntries loaded;
+            loaded.AddElevatedAppShortcut(L"notepad", 'A', L"a.exe", LR"({"program":"a.exe"})");
+            const auto loadedB = loaded.AddElevatedAppShortcut(L"winword", 'B', L"b.exe", LR"({ "program":"b.exe"})");
+            Assert::IsTrue(inUse.HasSameBindings(loaded));
+
+            std::atomic_bool loading = false;
+            Assert::IsFalse(inUse.ApplyReloadInPlace(loaded, loading));
+
+            Assert::IsTrue(inUse.AppApprovalOf(L"notepad", 'A') == unchanged);
+            Assert::IsTrue(Attempt(unchanged).CanLaunch());
+            Assert::IsFalse(Attempt(changed).CanLaunch());
+            Assert::IsTrue(inUse.AppApprovalOf(L"winword", 'B') == loadedB);
+            Assert::IsTrue(Attempt(loadedB).IsFirstUse());
         }
 
         TEST_METHOD (CanceledApprovalCanBeRetriedButNotDuplicated)
