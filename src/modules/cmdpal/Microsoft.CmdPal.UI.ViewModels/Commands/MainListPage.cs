@@ -127,6 +127,9 @@ public sealed partial class MainListPage : DynamicListPage,
     private DateTimeOffset _last = DateTimeOffset.UtcNow;
 #endif
 
+    // The palette and Dock share this page. Order their filter requests together.
+    internal TaskFactory FilterTaskFactory { get; } = new(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+
     public MainListPage(
         TopLevelCommandManager topLevelCommandManager,
         AliasManager aliasManager,
@@ -626,6 +629,27 @@ public sealed partial class MainListPage : DynamicListPage,
         _globalFallbackQuery = default;
     }
 
+    internal TopLevelViewModel? ApplySearch(string searchText, bool isUserInput, CancellationToken cancellationToken)
+    {
+        if (isUserInput)
+        {
+            var command = _aliasManager.ResolveAlias(searchText);
+            cancellationToken.ThrowIfCancellationRequested();
+            SearchText = command is null ? searchText : string.Empty;
+            return command;
+        }
+
+        // Restoring a retained query must not invoke an alias or count as new typing.
+        var previous = SearchText;
+        if (previous != searchText)
+        {
+            SetSearchNoUpdate(searchText);
+            UpdateSearchTextCore(previous, searchText, isUserInput: false, BeginQuery());
+        }
+
+        return null;
+    }
+
     public override void UpdateSearchText(string oldSearch, string newSearch)
     {
         var oldWasEmpty = string.IsNullOrEmpty(oldSearch);
@@ -663,40 +687,6 @@ public sealed partial class MainListPage : DynamicListPage,
         var stopwatch = Stopwatch.StartNew();
 
         var queryId = Guid.NewGuid().ToString("N");
-        if (token.IsCancellationRequested)
-        {
-            return;
-        }
-
-        // Handle changes to the filter text here
-        if (!string.IsNullOrEmpty(SearchText))
-        {
-            var aliases = _aliasManager;
-
-            if (token.IsCancellationRequested)
-            {
-                return;
-            }
-
-            if (aliases.CheckAlias(newSearch))
-            {
-                // An alias query supersedes any normal query whose settled-search telemetry is
-                // still pending in the debounce; drop it so the superseded query never emits.
-                _searchTelemetry.CancelPendingResults();
-
-                if (_filteredItemsIncludesApps != _includeApps)
-                {
-                    lock (_tlcManager.TopLevelCommands)
-                    {
-                        _filteredItemsIncludesApps = _includeApps;
-                        ClearResults();
-                    }
-                }
-
-                return;
-            }
-        }
-
         if (token.IsCancellationRequested)
         {
             return;

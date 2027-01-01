@@ -429,9 +429,9 @@ public partial class TopLevelViewModel : CommandItemViewModelAdapter, IListItem,
         return providerSettings.FallbackCommands.TryGetValue(Id, out var settings) ? settings : null;
     }
 
-    public PerformCommandMessage GetPerformCommandMessage()
+    public PerformCommandMessage GetPerformCommandMessage(PageViewModel? sourcePage = null)
     {
-        return new PerformCommandMessage(CommandViewModel, new Models.ExtensionObject<IListItem>(this));
+        return new PerformCommandMessage(CommandViewModel, new Models.ExtensionObject<IListItem>(this), sourcePage);
     }
 
     public override string ToString()
