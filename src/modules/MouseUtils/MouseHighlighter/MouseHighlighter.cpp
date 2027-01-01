@@ -314,10 +314,14 @@ void Highlighter::AddDrawingPoint(MouseButton button, POINT position)
             UpdateSpotlightMask(static_cast<float>(position.x), static_cast<float>(position.y), m_radius, true);
             return;
         }
-        else
+        else if (!m_rippleMode && m_alwaysPointerEnabled)
         {
             circleShape.FillBrush(m_compositor.CreateColorBrush(m_alwaysColor));
             m_alwaysPointer = circleShape;
+        }
+        else
+        {
+            return;
         }
     }
 
@@ -845,7 +849,10 @@ void Highlighter::StartDrawing()
     if (GetCursorPos(&cursorPosition))
     {
         m_latestMousePosition = cursorPosition;
-        AddDrawingPoint(MouseButton::None, cursorPosition);
+        if (m_spotlightMode || (!m_rippleMode && m_alwaysPointerEnabled))
+        {
+            AddDrawingPoint(MouseButton::None, cursorPosition);
+        }
     }
 
     AcquireSRWLockExclusive(&m_mouseEventQueueLock);
