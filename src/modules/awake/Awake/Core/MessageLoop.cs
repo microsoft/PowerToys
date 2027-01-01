@@ -10,7 +10,6 @@ using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.User32;
-using ManagedCommon;
 
 using static Awake.Core.Native.Constants;
 

@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 
 using Awake.Core.Native;
 using Awake.Core.Native.Shell32;
-using ManagedCommon;
 
 using static Awake.Core.Native.Constants;
 

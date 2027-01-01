@@ -8,6 +8,7 @@
 | Runtime | `PowerToys.Awake.exe` beside installed Runner; native tray menu, one thread with a message loop |
 | Settings UI | WinUI `PowerToys.Settings.exe`; `AwakeNavItem` under `SystemToolsNavItem` |
 | Preferences | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json`; parent `settings.json`: `enabled.Awake` |
+| Log | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`, also for Runner's side of Awake |
 | Lifecycle | Enabled: resident even when passive. Disabled: exits. Integrated and standalone share a singleton mutex |
 | Entry distinction | Integrated: Settings/tray. Standalone: arguments, or `--use-pt-config` to watch preferences. No activation hotkey |
 | Exit signal | `Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe`: shutdown only; never use on borrowed integrated Awake to create a CLI fixture |
