@@ -30,7 +30,7 @@ namespace Awake.Core
     /// Because Awake is a console application, there is no built-in
     /// way to embed UI components so we have to heavily rely on the native Windows API.
     /// </remarks>
-    internal static class TrayHelper
+    internal static unsafe class TrayHelper
     {
         private static NotifyIconData _notifyIconData;
         private static SingleThreadSynchronizationContext? _syncContext;
@@ -83,11 +83,11 @@ namespace Awake.Core
             // Set menu information
             MenuInfo menuInfo = new()
             {
-                CbSize = (uint)Marshal.SizeOf<MenuInfo>(),
+                CbSize = (uint)sizeof(MenuInfo),
                 FMask = Native.Constants.MIM_STYLE,
                 DwStyle = Native.Constants.MNS_AUTO_DISMISS,
             };
-            Bridge.SetMenuInfo(TrayMenu, ref menuInfo);
+            Bridge.SetMenuInfo(TrayMenu, menuInfo);
 
             // Display the context menu at the cursor position
             Bridge.TrackPopupMenuEx(
@@ -115,25 +115,18 @@ namespace Awake.Core
                 {
                     try
                     {
-                        WndClassEx wcex = new()
+                        fixed (char* className = Constants.TrayWindowId)
                         {
-                            CbSize = (uint)Marshal.SizeOf<WndClassEx>(),
-                            Style = 0,
-                            LpfnWndProc = Marshal.GetFunctionPointerForDelegate<Bridge.WndProcDelegate>(WndProc),
-                            CbClsExtra = 0,
-                            CbWndExtra = 0,
-                            HInstance = Marshal.GetHINSTANCE(typeof(Program).Module),
-                            HIcon = IntPtr.Zero,
-                            HCursor = IntPtr.Zero,
-                            HbrBackground = IntPtr.Zero,
-                            LpszMenuName = string.Empty,
-                            LpszClassName = Constants.TrayWindowId,
-                            HIconSm = IntPtr.Zero,
-                        };
+                            Bridge.RegisterClassExW(new WndClassEx
+                            {
+                                CbSize = (uint)sizeof(WndClassEx),
+                                LpfnWndProc = &WndProc,
+                                HInstance = Marshal.GetHINSTANCE(typeof(Program).Module),
+                                LpszClassName = className,
+                            });
+                        }
 
-                        Bridge.RegisterClassEx(ref wcex);
-
-                        hWnd = Bridge.CreateWindowEx(
+                        hWnd = Bridge.CreateWindowExW(
                             0,
                             Constants.TrayWindowId,
                             text,
@@ -194,7 +187,7 @@ namespace Awake.Core
 
             if (canProceed)
             {
-                int message = Native.Constants.NIM_ADD;
+                uint message = Native.Constants.NIM_ADD;
 
                 switch (action)
                 {
@@ -211,22 +204,25 @@ namespace Awake.Core
 
                 if (action is TrayIconAction.Add or TrayIconAction.Update)
                 {
-                    _notifyIconData = new NotifyIconData
+                    NotifyIconData data = new()
                     {
-                        CbSize = Marshal.SizeOf<NotifyIconData>(),
+                        CbSize = (uint)sizeof(NotifyIconData),
                         HWnd = hWnd,
                         UId = TrayIconId,
                         UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE,
-                        UCallbackMessage = (int)Native.Constants.WM_USER,
+                        UCallbackMessage = Native.Constants.WM_USER,
                         HIcon = icon?.Handle ?? IntPtr.Zero,
-                        SzTip = text,
                     };
+
+                    // One character less than there is room for: the text ends with a null character.
+                    text.AsSpan(0, Math.Min(text.Length, NotifyIconData.TipCapacity - 1)).CopyTo(new Span<char>(data.SzTip, NotifyIconData.TipCapacity));
+                    _notifyIconData = data;
                 }
                 else if (action == TrayIconAction.Delete)
                 {
                     _notifyIconData = new NotifyIconData
                     {
-                        CbSize = Marshal.SizeOf<NotifyIconData>(),
+                        CbSize = (uint)sizeof(NotifyIconData),
                         HWnd = hWnd,
                         UId = TrayIconId,
                         UFlags = 0,
@@ -253,7 +249,7 @@ namespace Awake.Core
 
                 for (int attempt = 1; attempt <= maxRetryAttempts; attempt++)
                 {
-                    if (Bridge.Shell_NotifyIcon(message, ref _notifyIconData))
+                    if (Bridge.Shell_NotifyIconW(message, _notifyIconData))
                     {
                         if (attempt > 1)
                         {
@@ -292,16 +288,17 @@ namespace Awake.Core
 
         private static void RunMessageLoop()
         {
-            while (Bridge.GetMessage(out Msg msg, IntPtr.Zero, 0, 0))
+            while (Bridge.GetMessageW(out Msg msg, IntPtr.Zero, 0, 0))
             {
-                Bridge.TranslateMessage(ref msg);
-                Bridge.DispatchMessage(ref msg);
+                Bridge.TranslateMessage(msg);
+                Bridge.DispatchMessageW(msg);
             }
 
             Logger.LogInfo("Message loop terminated.");
         }
 
-        private static int WndProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
+        [UnmanagedCallersOnly]
+        private static nint WndProc(nint hWnd, uint message, nuint wParam, nint lParam)
         {
             switch (message)
             {
@@ -316,7 +313,7 @@ namespace Awake.Core
 
                 case Native.Constants.WM_CREATE:
                     {
-                        _taskbarCreatedMessage = (uint)Bridge.RegisterWindowMessage("TaskbarCreated");
+                        _taskbarCreatedMessage = Bridge.RegisterWindowMessageW("TaskbarCreated");
                     }
 
                     break;
@@ -325,7 +322,7 @@ namespace Awake.Core
                     Bridge.PostQuitMessage(0);
                     break;
                 case Native.Constants.WM_COMMAND:
-                    long targetCommandValue = wParam.ToInt64() & 0xFFFF;
+                    uint targetCommandValue = (uint)wParam & 0xFFFF;
 
                     switch (targetCommandValue)
                     {
@@ -391,7 +388,7 @@ namespace Awake.Core
 
                     break;
                 case Native.Constants.WM_POWERBROADCAST:
-                    int eventType = wParam.ToInt32();
+                    uint eventType = (uint)wParam;
                     if (eventType == Native.Constants.PBT_APMRESUMEAUTOMATIC ||
                         eventType == Native.Constants.PBT_APMRESUMESUSPEND ||
                         eventType == Native.Constants.PBT_APMPOWERSTATUSCHANGE)
@@ -408,10 +405,10 @@ namespace Awake.Core
                     }
 
                     // Let the default window procedure handle other messages
-                    return Bridge.DefWindowProc(hWnd, message, wParam, lParam);
+                    return Bridge.DefWindowProcW(hWnd, message, wParam, lParam);
             }
 
-            return Bridge.DefWindowProc(hWnd, message, wParam, lParam);
+            return Bridge.DefWindowProcW(hWnd, message, wParam, lParam);
         }
 
         internal static void RunOnMainThread(Action action)
@@ -491,12 +488,12 @@ namespace Awake.Core
             state |= checkedState ? Native.Constants.MF_CHECKED : Native.Constants.MF_UNCHECKED;
             state |= disabled ? Native.Constants.MF_DISABLED : Native.Constants.MF_ENABLED;
 
-            Bridge.InsertMenu(TrayMenu, (uint)position, state, (uint)command, text);
+            Bridge.InsertMenuW(TrayMenu, (uint)position, state, (uint)command, text);
         }
 
         private static void InsertSeparator(int position)
         {
-            Bridge.InsertMenu(TrayMenu, (uint)position, Native.Constants.MF_BYPOSITION | Native.Constants.MF_SEPARATOR, 0, string.Empty);
+            Bridge.InsertMenuW(TrayMenu, (uint)position, Native.Constants.MF_BYPOSITION | Native.Constants.MF_SEPARATOR, 0, string.Empty);
         }
 
         private static void EnsureDefaultTrayTimeShortcuts(Dictionary<string, uint> trayTimeShortcuts)
@@ -513,11 +510,11 @@ namespace Awake.Core
             int i = 0;
             foreach (var shortcut in trayTimeShortcuts)
             {
-                Bridge.InsertMenu(awakeTimeMenu, (uint)i, Native.Constants.MF_BYPOSITION | Native.Constants.MF_STRING, (uint)TrayCommands.TC_TIME + (uint)i, shortcut.Key);
+                Bridge.InsertMenuW(awakeTimeMenu, (uint)i, Native.Constants.MF_BYPOSITION | Native.Constants.MF_STRING, (uint)TrayCommands.TC_TIME + (uint)i, shortcut.Key);
                 i++;
             }
 
-            Bridge.InsertMenu(TrayMenu, 0, Native.Constants.MF_BYPOSITION | Native.Constants.MF_POPUP | (isChecked ? Native.Constants.MF_CHECKED : Native.Constants.MF_UNCHECKED), (uint)awakeTimeMenu, Resources.AWAKE_KEEP_ON_INTERVAL);
+            Bridge.InsertMenuW(TrayMenu, 0, Native.Constants.MF_BYPOSITION | Native.Constants.MF_POPUP | (isChecked ? Native.Constants.MF_CHECKED : Native.Constants.MF_UNCHECKED), (nuint)awakeTimeMenu, Resources.AWAKE_KEEP_ON_INTERVAL);
         }
 
         private static void InsertAwakeModeMenuItems(AwakeMode mode)

@@ -14,7 +14,7 @@ namespace Awake.Core.Native.User32
     {
         public nint HWnd;
         public uint Message;
-        public nint WParam;
+        public nuint WParam;
         public nint LParam;
         public uint Time;
         public Point Pt;

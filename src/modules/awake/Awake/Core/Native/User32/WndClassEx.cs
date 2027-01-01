@@ -9,20 +9,20 @@ namespace Awake.Core.Native.User32
     /// <summary>
     /// WNDCLASSEXW: describes a window class.
     /// </summary>
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    internal struct WndClassEx
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe struct WndClassEx
     {
         public uint CbSize;
         public uint Style;
-        public nint LpfnWndProc;
+        public delegate* unmanaged<nint, uint, nuint, nint, nint> LpfnWndProc;
         public int CbClsExtra;
         public int CbWndExtra;
         public nint HInstance;
         public nint HIcon;
         public nint HCursor;
         public nint HbrBackground;
-        public string LpszMenuName;
-        public string LpszClassName;
+        public char* LpszMenuName;
+        public char* LpszClassName;
         public nint HIconSm;
     }
 }

@@ -10,15 +10,16 @@ namespace Awake.Core.Native.Shell32
     /// NOTIFYICONDATA: describes a notification icon.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
-    internal struct NotifyIconData
+    internal unsafe struct NotifyIconData
     {
-        public int CbSize;
+        internal const int TipCapacity = 128;
+
+        public uint CbSize;
         public nint HWnd;
-        public int UId;
-        public int UFlags;
-        public int UCallbackMessage;
+        public uint UId;
+        public uint UFlags;
+        public uint UCallbackMessage;
         public nint HIcon;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string SzTip;
+        public fixed char SzTip[TipCapacity];
     }
 }

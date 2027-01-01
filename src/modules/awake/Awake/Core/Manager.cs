@@ -11,7 +11,6 @@ using System.Globalization;
 using System.IO;
 using System.Reactive.Linq;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -27,8 +26,6 @@ using Microsoft.Win32;
 
 namespace Awake.Core
 {
-    internal delegate bool ConsoleEventHandler(ControlType ctrlType);
-
     /// <summary>
     /// Helper class that allows talking to Win32 APIs without having to rely on PInvoke in other parts
     /// of the codebase.
@@ -123,16 +120,11 @@ namespace Awake.Core
             _monitorTokenSource.Dispose();
         }
 
-        internal static void SetConsoleControlHandler(ConsoleEventHandler handler, bool addHandler)
-        {
-            Bridge.SetConsoleCtrlHandler(handler, addHandler);
-        }
-
         internal static void AllocateConsole()
         {
             Bridge.AllocConsole();
 
-            nint outputFilePointer = Bridge.CreateFile("CONOUT$", Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, FileShare.Write, IntPtr.Zero, FileMode.OpenOrCreate, 0, IntPtr.Zero);
+            nint outputFilePointer = Bridge.CreateFileW("CONOUT$", Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, FileShare.Write, 0, FileMode.OpenOrCreate, 0, 0);
 
             Bridge.SetStdHandle(Native.Constants.STD_OUTPUT_HANDLE, outputFilePointer);
 
@@ -476,7 +468,7 @@ namespace Awake.Core
                 TrayHelper.SetShellIcon(TrayHelper.WindowHandle, string.Empty, null, TrayIconAction.Delete);
 
                 // Close the message window that we used for the tray.
-                Bridge.SendMessage(TrayHelper.WindowHandle, Native.Constants.WM_CLOSE, 0, 0);
+                Bridge.SendMessageW(TrayHelper.WindowHandle, Native.Constants.WM_CLOSE, 0, 0);
 
                 Bridge.DestroyWindow(TrayHelper.WindowHandle);
             }
@@ -651,8 +643,7 @@ namespace Awake.Core
 
         private static Process? GetParentProcess(IntPtr handle)
         {
-            ProcessBasicInformation pbi = default;
-            int status = Bridge.NtQueryInformationProcess(handle, 0, ref pbi, Marshal.SizeOf<ProcessBasicInformation>(), out _);
+            int status = Bridge.NtQueryInformationProcess(handle, 0, out ProcessBasicInformation pbi, Unsafe.SizeOf<ProcessBasicInformation>(), out _);
 
             return status != 0 ? null : Process.GetProcessById(pbi.InheritedFromUniqueProcessId.ToInt32());
         }
