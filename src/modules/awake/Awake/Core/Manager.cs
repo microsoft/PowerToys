@@ -95,7 +95,17 @@ namespace Awake.Core
         };
 
         /// <summary>
-        /// Gets how much of the time is left, from 1 to 0, or null when Awake does not stop by itself.
+        /// Gets the time that is left, or null when Awake does not stop by itself.
+        /// </summary>
+        internal static TimeSpan? Remaining => Settings.Mode switch
+        {
+            AwakeMode.TIMED => Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _timedEnd),
+            AwakeMode.EXPIRABLE => Settings.ExpirationDateTime - DateTimeOffset.Now,
+            _ => null,
+        };
+
+        /// <summary>
+        /// Gets how much of the time is left, from 1 to 0.
         /// </summary>
         internal static double? RemainingShare => Remaining / _total;
 
@@ -103,13 +113,6 @@ namespace Awake.Core
         private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
-
-        private static TimeSpan? Remaining => Settings.Mode switch
-        {
-            AwakeMode.TIMED => Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _timedEnd),
-            AwakeMode.EXPIRABLE => Settings.ExpirationDateTime - DateTimeOffset.Now,
-            _ => null,
-        };
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
