@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Shared build helper functions for PowerToys build scripts.
 
@@ -70,7 +70,8 @@ function RunMSBuild {
         [string]$Solution,
         [string]$ExtraArgs,
         [string]$Platform,
-        [string]$Configuration
+        [string]$Configuration,
+        [string[]]$ArgumentList
     )
 
     # Logs go to <repo>\artifacts\logs\<project name>\, not the project folder: the context-menu
@@ -103,7 +104,9 @@ function RunMSBuild {
         '/nologo'
     )
 
-    $cmd = $base + ($ExtraArgs -split ' ')
+    $cmd = $base
+    if ($ArgumentList) { $cmd += $ArgumentList }
+    if ($ExtraArgs) { $cmd += ($ExtraArgs -split ' ') }
     Write-Host (("[MSBUILD] {0}" -f ($cmd -join ' ')))
 
     Push-Location $script:RepoRoot
@@ -124,17 +127,20 @@ function RestoreThenBuild {
         [string]$ExtraArgs,
         [string]$Platform,
         [string]$Configuration,
-        [bool]$RestoreOnly=$false
+        [bool]$RestoreOnly=$false,
+        [string[]]$ArgumentList
     )
 
-    $restoreArgs = '/t:restore /p:RestorePackagesConfig=true'
-    if ($ExtraArgs) { $restoreArgs = "$restoreArgs $ExtraArgs" }
-    RunMSBuild $Solution $restoreArgs $Platform $Configuration
+    $restoreArgs = @('/t:restore', '/p:RestorePackagesConfig=true')
+    if ($ArgumentList) { $restoreArgs += $ArgumentList }
+    if ($ExtraArgs) { $restoreArgs += ($ExtraArgs -split ' ') }
+    RunMSBuild $Solution '' $Platform $Configuration -ArgumentList $restoreArgs
 
     if (-not $RestoreOnly) {
-        $buildArgs = '/m'
-        if ($ExtraArgs) { $buildArgs = "$buildArgs $ExtraArgs" }
-        RunMSBuild $Solution $buildArgs $Platform $Configuration
+        $buildArgs = @('/m')
+        if ($ArgumentList) { $buildArgs += $ArgumentList }
+        if ($ExtraArgs) { $buildArgs += ($ExtraArgs -split ' ') }
+        RunMSBuild $Solution '' $Platform $Configuration -ArgumentList $buildArgs
     }
 }
 
