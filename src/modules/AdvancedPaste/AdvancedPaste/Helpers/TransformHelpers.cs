@@ -25,6 +25,7 @@ public static class TransformHelpers
         return format switch
         {
             PasteFormats.PlainText => await ToPlainTextAsync(clipboardData),
+            PasteFormats.SingleLine => CreateDataPackageFromText(SingleLineTextHelper.Convert(await clipboardData.GetTextOrEmptyAsync())),
             PasteFormats.Markdown => CreateDataPackageFromText(await MarkdownHelper.ToMarkdownAsync(clipboardData, cancellationToken)),
             PasteFormats.Json => CreateDataPackageFromText(await JsonHelper.ToJsonFromXmlOrCsvAsync(clipboardData, cancellationToken)),
             PasteFormats.ImageToText => await ImageToTextAsync(clipboardData, cancellationToken),

@@ -30,5 +30,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
         }
 
         public string LocalizationHeaderKey { get; set; }
+
+        public bool IsHeaderLiteral { get; init; }
     }
 }

@@ -51,6 +51,7 @@ namespace ShortcutGuide.Helpers
                 AdvancedPasteProperties advancedPasteProperties = SettingsRepository<AdvancedPasteSettings>.GetInstance(settingsUtils).SettingsConfig.Properties;
                 content.Append(HotkeySettingsToYaml(advancedPasteProperties.AdvancedPasteUIShortcut, SettingsResourceLoader.GetString("AdvancedPaste/ModuleTitle"), SettingsResourceLoader.GetString("AdvancedPasteUI_Shortcut/Header")));
                 content.Append(HotkeySettingsToYaml(advancedPasteProperties.PasteAsPlainTextShortcut, SettingsResourceLoader.GetString("AdvancedPaste/ModuleTitle"), SettingsResourceLoader.GetString("PasteAsPlainText_Shortcut/Header")));
+                content.Append(AssignedHotkeySettingsToYaml(advancedPasteProperties.PasteAsSingleLineShortcut, SettingsResourceLoader.GetString("AdvancedPaste/ModuleTitle"), SettingsResourceLoader.GetString("PasteAsSingleLine_Shortcut/Header")));
                 content.Append(HotkeySettingsToYaml(advancedPasteProperties.PasteAsMarkdownShortcut, SettingsResourceLoader.GetString("AdvancedPaste/ModuleTitle"), SettingsResourceLoader.GetString("PasteAsMarkdown_Shortcut/Header")));
                 content.Append(HotkeySettingsToYaml(advancedPasteProperties.PasteAsJsonShortcut, SettingsResourceLoader.GetString("AdvancedPaste/ModuleTitle"), SettingsResourceLoader.GetString("PasteAsJson_Shortcut/Header")));
                 if (advancedPasteProperties.AdditionalActions.ImageToText.IsShown)
@@ -231,6 +232,15 @@ namespace ShortcutGuide.Helpers
             }
 
             return HotkeySettingsToYaml(hotkeySettings.Value, moduleName, description);
+        }
+
+        /// <summary>
+        /// Converts an optional hotkey to YAML only when it is assigned and valid; an unassigned hotkey has no usable chord.
+        /// </summary>
+        /// <inheritdoc cref="HotkeySettingsToYaml(HotkeySettings, string, string?)"/>
+        internal static string AssignedHotkeySettingsToYaml(HotkeySettings? hotkeySettings, string moduleName, string? description = null)
+        {
+            return hotkeySettings?.IsValid() == true ? HotkeySettingsToYaml(hotkeySettings, moduleName, description) : string.Empty;
         }
 
         [GeneratedRegex(@"# <Populate start>[\s\S\n\r]*# <Populate end>")]

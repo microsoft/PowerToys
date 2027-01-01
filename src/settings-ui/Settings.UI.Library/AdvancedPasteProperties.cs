@@ -24,6 +24,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             PasteAsPlainTextShortcut = DefaultPasteAsPlainTextShortcut;
             PasteAsMarkdownShortcut = new();
             PasteAsJsonShortcut = new();
+            PasteAsSingleLineShortcut = new();
             CustomActions = new();
             AdditionalActions = new();
             IsAIEnabled = false;
@@ -101,6 +102,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("paste-as-json-hotkey")]
         public HotkeySettings PasteAsJsonShortcut { get; set; }
+
+        private HotkeySettings _pasteAsSingleLineShortcut = new();
+
+        // Coalesce an explicit JSON null so consumers never see a null shortcut.
+        [JsonPropertyName("paste-as-single-line-hotkey")]
+        public HotkeySettings PasteAsSingleLineShortcut
+        {
+            get => _pasteAsSingleLineShortcut;
+            set => _pasteAsSingleLineShortcut = value ?? new();
+        }
 
         [JsonPropertyName("custom-actions")]
         [CmdConfigureIgnoreAttribute]

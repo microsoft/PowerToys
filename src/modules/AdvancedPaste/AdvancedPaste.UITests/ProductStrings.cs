@@ -9,6 +9,7 @@ internal static class ProductStrings
     // AdvancedPaste\Strings\en-us\Resources.resw: keys match these constant names.
     internal const string PasteAsPlainText = "Paste as plain text";
     internal const string PasteAsMarkdown = "Paste as markdown";
+    internal const string PasteAsSingleLine = "Paste as single line";
     internal const string PasteAsJson = "Paste as JSON";
     internal const string ImageToText = "Image to text";
     internal const string PasteAsTxtFile = "Paste as .txt file";

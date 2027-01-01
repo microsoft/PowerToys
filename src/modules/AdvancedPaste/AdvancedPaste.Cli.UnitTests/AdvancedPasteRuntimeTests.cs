@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -156,6 +157,24 @@ public class AdvancedPasteRuntimeTests
         Assert.IsTrue(executor.WasCalled);
         Assert.AreEqual(expectedFormat, executor.LastPasteFormat?.Format);
         Assert.IsTrue(executor.LastPasteFormat?.IsEnabled);
+    }
+
+    [TestMethod]
+    public async Task SingleLineIsDiscoverableAndReachesExecutorWithoutAI()
+    {
+        var package = new DataPackage();
+        package.SetText("First\r\nSecond");
+        var executor = new TestPasteFormatExecutor();
+        var runtime = new AdvancedPasteRuntime(executor, new TestUserSettings(isAIEnabled: false), isAdvancedPasteEnabled: () => true);
+
+        var action = runtime.GetActions().Single(action => action.Name == "single-line");
+        Assert.AreEqual("built-in", action.Kind);
+        Assert.IsFalse(action.RequiresPrompt);
+
+        await runtime.ExecuteAsync(new CliActionRequest("single-line", null, null, null), package.GetView(), CancellationToken.None);
+
+        Assert.IsTrue(executor.WasCalled);
+        Assert.AreEqual(PasteFormats.SingleLine, executor.LastPasteFormat?.Format);
     }
 
     private static PasteAIConfiguration CreateProviderConfiguration(string providerId)

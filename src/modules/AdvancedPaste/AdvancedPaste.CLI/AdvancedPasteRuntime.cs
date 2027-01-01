@@ -28,6 +28,7 @@ internal sealed class AdvancedPasteRuntime(
         new Dictionary<string, PasteFormats>(StringComparer.OrdinalIgnoreCase)
         {
             ["plain-text"] = PasteFormats.PlainText,
+            ["single-line"] = PasteFormats.SingleLine,
             ["markdown"] = PasteFormats.Markdown,
             ["json"] = PasteFormats.Json,
             ["fix-spelling-and-grammar"] = PasteFormats.FixSpellingAndGrammar,
@@ -63,6 +64,7 @@ internal sealed class AdvancedPasteRuntime(
     private static string GetBuiltInActionDescription(string name) => name switch
     {
         "plain-text" => "Remove formatting and return plain text.",
+        "single-line" => "Join lines with single spaces and trim leading and trailing whitespace.",
         "markdown" => "Convert HTML content to Markdown; plain text passes through.",
         "json" => "Convert CSV, XML, or INI to JSON; existing JSON passes through; other text becomes an array of lines.",
         "fix-spelling-and-grammar" => "Correct text using a configured AI provider.",
