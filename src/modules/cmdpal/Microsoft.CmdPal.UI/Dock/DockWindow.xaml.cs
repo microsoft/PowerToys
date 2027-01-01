@@ -164,6 +164,10 @@ public sealed partial class DockWindow : WindowEx,
         _dock.KeyboardFocusReleaseRequested += (_, _) => ReleaseKeyboardFocus(restoreForeground: true);
 
         InitializeComponent();
+
+        // The theme service is usually initialized before the dock is created, so there may
+        // be no ThemeChanged event to pick the dock theme up from.
+        Root.RequestedTheme = _themeService.CurrentDockTheme.Theme;
         Root.Children.Add(_dock);
         Root.PreviewKeyDown += Root_PreviewKeyDown;
         _hiddenOwnerWindowBehavior.ShowInTaskbar(this, false);
