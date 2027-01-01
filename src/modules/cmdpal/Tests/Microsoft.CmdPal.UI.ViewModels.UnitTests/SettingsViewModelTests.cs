@@ -6,14 +6,17 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Windows.Foundation;
@@ -403,6 +406,320 @@ public class SettingsViewModelTests
         settingsService.Verify(
             service => service.UpdateSettings(It.IsAny<Func<SettingsModel, SettingsModel>>(), It.IsAny<bool>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ExtensionsPage_UpdatesAnOpenFilteredListOnInstallAndRemoval()
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var extensions = new Mock<IExtensionService>();
+        var existing = CreateProvider("existing", "Calculator");
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([existing]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var results = page.FilteredProviders;
+        var original = results[0];
+        page.SearchText = "sample";
+        Assert.IsTrue(page.ShowNoResultsPanel);
+
+        var added = CreateProvider("sample", "Sample Pages");
+        await WaitForProvidersChangedAsync(manager, () =>
+            extensions.Raise(service => service.OnProviderAdded += null, extensions.Object, new[] { added }));
+        Assert.AreEqual(0, results.Count);
+        scheduler.ExecuteAllAvailable();
+
+        Assert.AreSame(results, page.FilteredProviders);
+        Assert.AreEqual("sample", page.SearchText);
+        Assert.IsTrue(page.HasResults);
+        Assert.AreEqual(1, results.Count);
+        Assert.AreSame(added, results[0].Provider);
+        Assert.AreEqual(0, manager.TopLevelCommands.Count);
+
+        await WaitForProvidersChangedAsync(manager, () =>
+            extensions.Raise(service => service.OnProviderRemoved += null, extensions.Object, new[] { added }));
+        scheduler.ExecuteAllAvailable();
+
+        Assert.IsTrue(page.ShowNoResultsPanel);
+        Assert.AreEqual(0, results.Count);
+        page.SearchText = string.Empty;
+        Assert.AreEqual(1, results.Count);
+        Assert.AreSame(original, results[0]);
+    }
+
+    [TestMethod]
+    public async Task ExtensionsPage_ReenablingProviderRefreshesCommandCountAndFilter()
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var provider = new Mock<ICommandProvider>();
+        provider.SetupGet(item => item.Id).Returns("sample");
+        provider.SetupGet(item => item.DisplayName).Returns("Sample Pages");
+        provider.SetupSequence(item => item.TopLevelCommands())
+            .Returns([])
+            .Returns([new CommandItem(new NoOpCommand { Id = "command", Name = "Command" })]);
+        var wrapper = new CommandProviderWrapper(provider.Object, TaskScheduler.Default);
+        var extensions = new Mock<IExtensionService>();
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([wrapper]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var row = page.FilteredProviders[0];
+        var originalSubtext = row.ExtensionSubtext;
+        Assert.AreEqual(0, row.TopLevelCommands.Count);
+
+        row.IsEnabled = false;
+        scheduler.ExecuteAllAvailable();
+        page.SearchText = row.ExtensionSubtext;
+        Assert.AreSame(row, page.FilteredProviders[0]);
+        await WaitForProvidersChangedAsync(manager, () => row.IsEnabled = true);
+        Assert.AreEqual(1, wrapper.TopLevelItems.Length);
+
+        string? updatedSubtext = null;
+        row.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ProviderSettingsViewModel.ExtensionSubtext))
+            {
+                updatedSubtext = row.ExtensionSubtext;
+            }
+        };
+        scheduler.ExecuteAllAvailable();
+
+        Assert.IsTrue(page.ShowNoResultsPanel);
+        Assert.AreEqual(1, row.TopLevelCommands.Count);
+        Assert.AreNotEqual(originalSubtext, row.ExtensionSubtext);
+        Assert.AreEqual(row.ExtensionSubtext, updatedSubtext);
+        page.SearchText = originalSubtext;
+        Assert.IsTrue(page.ShowNoResultsPanel);
+        page.SearchText = row.ExtensionSubtext;
+        Assert.AreSame(row, page.FilteredProviders[0]);
+    }
+
+    [TestMethod]
+    public async Task ExtensionsPage_QueuedRefreshKeepsVisibleRowsUntilReloadFinishes()
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var extensions = new Mock<IExtensionService>();
+        var existing = CreateProvider("existing", "Calculator");
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([existing]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var rows = page.FilteredProviders;
+        var original = rows[0];
+
+        var added = CreateProvider("sample", "Sample Pages");
+        await WaitForProvidersChangedAsync(manager, () =>
+            extensions.Raise(service => service.OnProviderAdded += null, extensions.Object, new[] { added }));
+        Assert.IsTrue(scheduler.PendingCount > 0);
+
+        // Pause the reload after it clears the manager's providers, before it publishes the new list.
+        var reloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providers = new TaskCompletionSource<IEnumerable<CommandProviderWrapper>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => reloadStarted.SetResult())
+            .Returns(providers.Task);
+        var reload = manager.ReloadAllCommandsAsync();
+        try
+        {
+            await reloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            scheduler.ExecuteAllAvailable();
+            Assert.AreEqual(1, rows.Count);
+            Assert.AreSame(original, rows[0]);
+        }
+        finally
+        {
+            providers.SetResult([existing, added]);
+            await reload.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        scheduler.ExecuteAllAvailable();
+        Assert.AreEqual(2, rows.Count);
+        Assert.AreSame(original, rows[0]);
+        Assert.AreSame(added, rows[1].Provider);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ExtensionsPage_DisplaysInitialLoadAndDiscardsOldRowAfterReload(bool hasReplacement)
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var extensions = new Mock<IExtensionService>();
+        var first = CreateProvider("same-id", "Original");
+        var second = CreateProvider("same-id", "Replacement");
+        extensions.SetupSequence(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([first])
+            .ReturnsAsync(hasReplacement ? [second] : []);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var results = page.FilteredProviders;
+        Assert.AreEqual(0, results.Count);
+        await manager.LoadExternalProvidersAsync();
+        scheduler.ExecuteAllAvailable();
+        var row = results[0];
+
+        var providersChanged = false;
+        manager.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(TopLevelCommandManager.CommandProviders))
+            {
+                providersChanged = true;
+            }
+        };
+
+        await manager.ReloadAllCommandsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(providersChanged);
+        scheduler.ExecuteAllAvailable();
+        Assert.AreEqual(hasReplacement ? 1 : 0, results.Count);
+        if (hasReplacement)
+        {
+            Assert.AreSame(second, results[0].Provider);
+            Assert.AreEqual("Replacement", results[0].DisplayName);
+        }
+
+        row.IsEnabled = false;
+        Assert.IsTrue(row.IsEnabled);
+    }
+
+    [TestMethod]
+    public async Task ExtensionsPage_KeepsDistinctWrappersWithTheSameProviderId()
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var first = CreateProvider("shared", "Alpha");
+        var second = CreateProvider("shared", "Beta");
+        var extensions = new Mock<IExtensionService>();
+        extensions.SetupSequence(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([first, second])
+            .ReturnsAsync([second]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var rows = page.FilteredProviders;
+
+        Assert.AreEqual(2, rows.Count);
+        Assert.AreSame(first, rows[0].Provider);
+        Assert.AreSame(second, rows[1].Provider);
+        var retained = rows[1];
+        page.SearchText = "Beta";
+        Assert.AreEqual(1, rows.Count);
+        Assert.AreSame(retained, rows[0]);
+
+        await manager.ReloadAllCommandsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        scheduler.ExecuteAllAvailable();
+        page.SearchText = string.Empty;
+        Assert.AreEqual(1, rows.Count);
+        Assert.AreSame(retained, rows[0]);
+    }
+
+    [TestMethod]
+    [DataRow("first")]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow(" ")]
+    public async Task ExtensionsPage_ReloadReplacesOrRemovesRowWhenProviderIdChanges(string? newId)
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var first = CreateProvider("first", "First");
+        var provider = new Mock<ICommandProvider>();
+        provider.SetupGet(item => item.Id).Returns("second");
+        provider.SetupGet(item => item.DisplayName).Returns("Second");
+        provider.Setup(item => item.TopLevelCommands()).Returns([]);
+        var second = new CommandProviderWrapper(provider.Object, TaskScheduler.Default);
+        var last = CreateProvider("last", "Last");
+        var extensions = new Mock<IExtensionService>();
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([first, second, last]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        await manager.LoadExternalProvidersAsync();
+        var scheduler = new QueuedTaskScheduler();
+        using var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        var rows = page.FilteredProviders;
+        Assert.AreEqual(3, rows.Count);
+        var retained = rows[0];
+        var removed = rows[1];
+
+        // Loading commands updates the ID on the same wrapper that the old row references.
+        provider.SetupGet(item => item.Id).Returns(newId!);
+        await manager.ReloadAllCommandsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(newId, second.ProviderId);
+        scheduler.ExecuteAllAvailable();
+
+        var hasId = !string.IsNullOrWhiteSpace(newId);
+        Assert.AreEqual(hasId ? 3 : 2, rows.Count);
+        Assert.AreSame(retained, rows[0]);
+        Assert.AreSame(first, rows[0].Provider);
+        Assert.AreSame(last, rows[^1].Provider);
+        if (hasId)
+        {
+            Assert.AreSame(second, rows[1].Provider);
+            Assert.AreNotSame(removed, rows[1]);
+        }
+
+        removed.IsEnabled = false;
+        Assert.IsTrue(removed.IsEnabled);
+    }
+
+    [TestMethod]
+    public async Task ExtensionsPage_DisposeIgnoresQueuedAndFutureProviderChanges()
+    {
+        var settings = CreateSettingsService().Object;
+        using var services = new ServiceCollection().AddSingleton(TaskScheduler.Default).AddSingleton(settings).BuildServiceProvider();
+        var extensions = new Mock<IExtensionService>();
+        extensions.Setup(service => service.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([CreateProvider("sample", "Sample Pages")]);
+        using var manager = new TopLevelCommandManager(services, [extensions.Object]);
+        var scheduler = new QueuedTaskScheduler();
+        var page = new SettingsExtensionsViewModel(manager, settings, scheduler);
+        await manager.LoadExternalProvidersAsync();
+        Assert.IsTrue(scheduler.PendingCount > 0);
+
+        page.Dispose();
+        scheduler.ExecuteAllAvailable();
+        Assert.AreEqual(0, page.FilteredProviders.Count);
+
+        await manager.ReloadAllCommandsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(0, scheduler.PendingCount);
+    }
+
+    private static CommandProviderWrapper CreateProvider(string id, string displayName)
+    {
+        var provider = new Mock<ICommandProvider>();
+        provider.SetupGet(item => item.Id).Returns(id);
+        provider.SetupGet(item => item.DisplayName).Returns(displayName);
+        provider.Setup(item => item.TopLevelCommands()).Returns([]);
+        return new CommandProviderWrapper(provider.Object, TaskScheduler.Default);
+    }
+
+    private static async Task WaitForProvidersChangedAsync(TopLevelCommandManager manager, Action action)
+    {
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (!manager.IsLoading && args.PropertyName is nameof(TopLevelCommandManager.CommandProviders) or nameof(TopLevelCommandManager.IsLoading))
+            {
+                changed.TrySetResult();
+            }
+        }
+
+        manager.PropertyChanged += OnChanged;
+        try
+        {
+            action();
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            manager.PropertyChanged -= OnChanged;
+        }
     }
 
     private static Mock<ISettingsService> CreateSettingsService()

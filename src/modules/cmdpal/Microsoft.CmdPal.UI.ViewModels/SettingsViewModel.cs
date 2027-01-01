@@ -34,7 +34,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
     ];
 
     private readonly ISettingsService _settingsService;
-    private readonly TopLevelCommandManager _topLevelCommandManager;
     private readonly IMonitorService? _monitorService;
     private readonly ILanguageService _languageService;
     private readonly TaskScheduler _uiScheduler;
@@ -584,8 +583,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
 
     public ObservableCollection<DockMonitorConfigViewModel> MonitorConfigs { get; } = new();
 
-    public SettingsExtensionsViewModel Extensions { get; }
-
     public SettingsViewModel(
         TopLevelCommandManager topLevelCommandManager,
         TaskScheduler scheduler,
@@ -595,7 +592,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         IMonitorService? monitorService = null)
     {
         _settingsService = settingsService;
-        _topLevelCommandManager = topLevelCommandManager;
         _monitorService = monitorService;
         _languageService = languageService;
         _uiScheduler = scheduler;
@@ -607,16 +603,18 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
 
         PopulateMonitorConfigs();
 
-        var activeProviders = GetCommandProviders();
-        var allProviderSettings = _settingsService.Settings.ProviderSettings;
-
         var fallbacks = new List<FallbackSettingsViewModel>();
         var currentRankings = _settingsService.Settings.FallbackRanks;
         var needsSave = false;
         var currentSettingsModel = _settingsService.Settings;
 
-        foreach (var item in activeProviders)
+        foreach (var item in topLevelCommandManager.CommandProviders)
         {
+            if (string.IsNullOrWhiteSpace(item.ProviderId))
+            {
+                continue;
+            }
+
             var (newModel, providerSettings) = currentSettingsModel.GetProviderSettings(item);
             currentSettingsModel = newModel;
 
@@ -672,7 +670,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         }
 
         FallbackRankings = new ObservableCollection<FallbackSettingsViewModel>(fallbackRankings.OrderBy(o => o.Score).Select(fr => fr.Item));
-        Extensions = new SettingsExtensionsViewModel(CommandProviders, scheduler);
 
         if (needsSave)
         {
@@ -686,40 +683,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
     public void Receive(DockAutoHideConflictMessage message)
     {
         Dock_AutoHideConflict = message.IsConflict;
-    }
-
-    /// <summary>Returns settings for a loaded provider, adding a late provider to this view model.</summary>
-    public ProviderSettingsViewModel? FindOrAddCommandProvider(string providerId)
-    {
-        var existing = CommandProviders.FirstOrDefault(provider =>
-            string.Equals(provider.ProviderId, providerId, StringComparison.Ordinal));
-        if (existing is not null)
-        {
-            return existing;
-        }
-
-        var provider = _topLevelCommandManager.LookupProvider(providerId);
-        if (provider is null)
-        {
-            return null;
-        }
-
-        var currentSettings = _settingsService.Settings;
-        var (updatedSettings, providerSettings) = currentSettings.GetProviderSettings(provider);
-        if (!ReferenceEquals(currentSettings, updatedSettings))
-        {
-            _settingsService.UpdateSettings(
-                settings =>
-                {
-                    (var model, providerSettings) = settings.GetProviderSettings(provider);
-                    return model;
-                },
-                hotReload: false);
-        }
-
-        var providerViewModel = new ProviderSettingsViewModel(provider, providerSettings, _settingsService);
-        CommandProviders.Add(providerViewModel);
-        return providerViewModel;
     }
 
     private void InitializeLanguages(ILanguageService languageService)
@@ -794,12 +757,6 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
             CancellationToken.None,
             TaskCreationOptions.None,
             _uiScheduler);
-    }
-
-    private IEnumerable<CommandProviderWrapper> GetCommandProviders()
-    {
-        var allProviders = _topLevelCommandManager.CommandProviders;
-        return allProviders;
     }
 
     public void ApplyFallbackSort()

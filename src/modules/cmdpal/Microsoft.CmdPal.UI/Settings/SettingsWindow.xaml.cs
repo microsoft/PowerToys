@@ -598,19 +598,14 @@ public sealed partial class SettingsWindow : WindowEx,
             _ = TryReturnToExtensionsPage();
         }
 
-        if (NavFrame.Content is not ExtensionsPage)
-        {
-            NavFrame.Navigate(typeof(ExtensionsPage));
-        }
-
-        if (NavFrame.Content is not ExtensionsPage extensionsPage)
+        if (NavFrame.Content is not ExtensionsPage && !NavFrame.Navigate(typeof(ExtensionsPage)))
         {
             Logger.LogWarning($"Could not open the Extensions page for provider '{providerId}'.");
             return;
         }
 
-        var extension = extensionsPage.FindProvider(providerId);
-        if (extension is null)
+        var provider = _topLevelCommandManager.LookupProvider(providerId);
+        if (provider is null)
         {
             Logger.LogWarning($"Unknown extension settings provider '{providerId}'.");
             NavigateToSettingsTarget(null, focusPage: focusPage);
@@ -618,7 +613,7 @@ public sealed partial class SettingsWindow : WindowEx,
             return;
         }
 
-        if (!NavFrame.Navigate(typeof(ExtensionPage), extension.Provider))
+        if (!NavFrame.Navigate(typeof(ExtensionPage), provider))
         {
             Logger.LogWarning($"Could not open the settings page for provider '{providerId}'.");
             return;

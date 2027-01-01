@@ -43,7 +43,7 @@
                             x:Uid="Settings_ExtensionsPage_SearchBox_Placeholder"
                             HorizontalAlignment="Stretch"
                             local:SettingsPageTarget.Id="search"
-                            Text="{x:Bind viewModel.Extensions.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                            Text="{x:Bind _viewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                             <AutoSuggestBox.QueryIcon>
                                 <SymbolIcon Symbol="Find" />
                             </AutoSuggestBox.QueryIcon>
@@ -65,12 +65,12 @@
                                 x:Name="ItemCounterTextBlock"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource BodyTextBlockStyle}"
-                                Text="{x:Bind viewModel.Extensions.ItemCounterText, Mode=OneWay}" />
+                                Text="{x:Bind _viewModel.ItemCounterText, Mode=OneWay}" />
                             <StackPanel
                                 VerticalAlignment="Center"
                                 Orientation="Horizontal"
                                 Spacing="8"
-                                Visibility="{x:Bind viewModel.Extensions.ShowManualReloadOverlay, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                Visibility="{x:Bind _viewModel.ShowManualReloadOverlay, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ProgressRing
                                     Width="16"
                                     Height="16"
@@ -87,7 +87,7 @@
                                 Style="{StaticResource SubtleButtonStyle}">
                                 <Button.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem x:Uid="Settings_ExtensionsPage_More_Reload_MenuFlyoutItem" Command="{x:Bind viewModel.Extensions.ReloadExtensionsCommand}">
+                                        <MenuFlyoutItem x:Uid="Settings_ExtensionsPage_More_Reload_MenuFlyoutItem" Command="{x:Bind _viewModel.ReloadExtensionsCommand}">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon Glyph="&#xE777;" />
                                             </MenuFlyoutItem.Icon>
@@ -112,7 +112,7 @@
                     <Grid
                         x:Name="NoResultsPanel"
                         Padding="48"
-                        x:Load="{x:Bind viewModel.Extensions.ShowNoResultsPanel, Mode=OneWay}"
+                        x:Load="{x:Bind _viewModel.ShowNoResultsPanel, Mode=OneWay}"
                         CornerRadius="4">
                         <StackPanel
                             HorizontalAlignment="Center"
@@ -130,17 +130,17 @@
                     </Grid>
                     <ItemsRepeater
                         x:Name="ProvidersRepeater"
-                        x:Load="{x:Bind viewModel.Extensions.HasResults, Mode=OneWay}"
-                        ItemsSource="{x:Bind viewModel.Extensions.FilteredProviders, Mode=OneWay}"
                         local:SettingsPageTarget.Id="providers"
-                        Layout="{StaticResource VerticalStackLayout}">
+                        Visibility="{x:Bind _viewModel.HasResults, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="{StaticResource SettingsCardSpacing}" />
+                        </ItemsRepeater.Layout>
                         <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="viewModels:ProviderSettingsViewModel">
                                 <controls:SettingsCard
                                     AutomationProperties.AutomationId="{x:Bind Id, Mode=OneWay}"
                                     Click="SettingsCard_Click"
                                     DataContext="{x:Bind}"
-                                    DataContextChanged="SettingsCard_DataContextChanged"
                                     Description="{x:Bind ExtensionSubtext, Mode=OneWay}"
                                     Header="{x:Bind DisplayName, Mode=OneWay}"
                                     IsClickEnabled="True">
@@ -184,7 +184,9 @@
                                         provider-derived AutomationId (Provider.Id), so tests can locate
                                         the toggle relative to that without ambiguity across rows.
                                     -->
-                                    <ToggleSwitch IsOn="{x:Bind IsEnabled, Mode=TwoWay}" />
+                                    <ToggleSwitch
+                                        AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
+                                        IsOn="{x:Bind IsEnabled, Mode=TwoWay}" />
                                 </controls:SettingsCard>
                             </DataTemplate>
                         </ItemsRepeater.ItemTemplate>

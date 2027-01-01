@@ -140,6 +140,29 @@ public class SettingsSearchTests : CommandPaletteTestBase
 
     [TestMethod]
     [TestCategory("CmdPal")]
+    public void InstalledExtensionsCanBeFilteredAndOpenedAfterVisitingGallery()
+    {
+        OpenSettingsWindow();
+        var calculator = By.AccessibilityId("com.microsoft.cmdpal.builtin.calculator");
+
+        for (var visit = 0; visit < 2; visit++)
+        {
+            var gallery = SettingsSession.Find<NavigationViewItem>("Gallery");
+            gallery.Click();
+            Assert.IsTrue(gallery.WaitForProperty("IsSelected", "true"));
+            SettingsSession.Find<NavigationViewItem>("Installed").Click();
+
+            var search = SettingsSession.Find<TextBox>("Search extensions");
+            search.SetText("zqxzqxzqx");
+            Assert.IsNotNull(SettingsSession.Find("No extensions found"));
+            search.SetText("Calculator");
+            SettingsSession.Find(calculator).Click();
+            Assert.IsNotNull(SettingsSession.Find(By.AccessibilityId("CmdPal_ExtensionPage_Enable")));
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("CmdPal")]
     public void ExtensionEnablementUpdatesRunningPalette()
     {
         OpenSettingsWindow();
