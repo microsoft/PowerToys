@@ -69,10 +69,10 @@ namespace NonLocalizable
 
 namespace
 {
-    // Layouts the mouse wheel cycles through while dragging: the ones with quick-switch
-    // hotkeys assigned (in hotkey order); when fewer than two of those exist, all custom
-    // layouts in the order they appear in the editor.
-    std::vector<GUID> WheelCycleLayoutIds() noexcept
+    // Layouts the mouse wheel (while dragging) and Win+Ctrl+Alt+PageDown/PageUp cycle through:
+    // the ones with quick-switch hotkeys assigned (in hotkey order); when fewer than two of those
+    // exist, all custom layouts in the order they appear in the editor.
+    std::vector<GUID> CycleLayoutIds() noexcept
     {
         auto ids = LayoutHotkeys::instance().GetLayoutIds();
         std::erase_if(ids, [](const GUID& id) { return !CustomLayouts::instance().GetCustomLayoutData(id).has_value(); });
@@ -242,13 +242,13 @@ public:
         [this](bool up) {
             // Swallow the wheel event only when a switch is actually going to happen, otherwise
             // the window under the cursor would become unscrollable for nothing
-            const auto workArea = m_workAreaConfiguration.GetWorkAreaFromCursor();
-            if (!workArea || !NextWheelLayout(*workArea, up).has_value())
+            if (!CanCycleLayout(up))
             {
                 return false;
             }
 
-            PostMessageW(m_window, WM_PRIV_WHEEL_LAYOUT_SWITCH, up ? 1 : 0, NULL);
+            // wheel up cycles backwards, wheel down cycles forward
+            PostMessageW(m_window, WM_PRIV_CYCLE_LAYOUT, up ? 1 : 0, NULL);
             return true;
         })
     {
@@ -359,8 +359,9 @@ private:
     void RefreshLayouts() noexcept;
     bool ShouldProcessSnapHotkey(DWORD vkCode) noexcept;
     void ApplyQuickLayout(int key) noexcept;
-    void CycleLayoutByWheel(bool reverse) noexcept;
-    std::optional<LayoutData> NextWheelLayout(const WorkArea& workArea, bool reverse) const noexcept;
+    void CycleLayout(bool reverse) noexcept;
+    bool CanCycleLayout(bool reverse) const noexcept;
+    std::optional<LayoutData> NextCycleLayout(const WorkArea& workArea, bool reverse) const noexcept;
     void SwitchLayout(WorkArea* workArea, const LayoutData& layout) noexcept;
     void FlashZones() noexcept;
 
@@ -686,6 +687,8 @@ void FancyZones::WindowCreated(HWND window) noexcept
 IFACEMETHODIMP_(bool)
 FancyZones::OnKeyDown(PKBDLLHOOKSTRUCT info) noexcept
 {
+    // This state is fed by the hook, so unlike GetAsyncKeyState it also knows about swallowed keys
+    const bool isAutoRepeat = m_monitorRotationKeyState.IsDown(info->vkCode);
     m_monitorRotationKeyState.Update(info->vkCode, true);
 
     // Return true to swallow the keyboard event
@@ -757,19 +760,37 @@ FancyZones::OnKeyDown(PKBDLLHOOKSTRUCT info) noexcept
         }
 
         bool dragging = m_draggingState.IsDragging();
-        bool changeLayoutWhileNotDragging = !dragging && !shift && win && ctrl && alt && digitPressed != -1;
+        bool changeLayoutWhileNotDragging = !dragging && !shift && win && ctrl && alt;
         // Require Win+Ctrl+Alt even while dragging to prevent accidental layout switches
         // when drag state is stuck (root cause of #410 "steals number keys")
-        bool changeLayoutWhileDragging = dragging && win && ctrl && alt && digitPressed != -1;
+        bool changeLayoutWhileDragging = dragging && win && ctrl && alt;
 
         if (changeLayoutWhileNotDragging || changeLayoutWhileDragging)
         {
-            auto layoutId = LayoutHotkeys::instance().GetLayoutId(digitPressed);
-            if (layoutId.has_value())
+            if (digitPressed != -1)
             {
-                PostMessageW(m_window, WM_PRIV_QUICK_LAYOUT_KEY, 0, static_cast<LPARAM>(digitPressed));
-                Trace::FancyZones::QuickLayoutSwitched(changeLayoutWhileNotDragging);
-                return true;
+                auto layoutId = LayoutHotkeys::instance().GetLayoutId(digitPressed);
+                if (layoutId.has_value())
+                {
+                    PostMessageW(m_window, WM_PRIV_QUICK_LAYOUT_KEY, 0, static_cast<LPARAM>(digitPressed));
+                    Trace::FancyZones::QuickLayoutSwitched(changeLayoutWhileNotDragging);
+                    return true;
+                }
+            }
+            else if (info->vkCode == VK_NEXT || info->vkCode == VK_PRIOR)
+            {
+                const bool reverse = info->vkCode == VK_PRIOR;
+                if (CanCycleLayout(reverse))
+                {
+                    // One switch per key press, so that holding the key doesn't race through the layouts
+                    if (!isAutoRepeat)
+                    {
+                        PostMessageW(m_window, WM_PRIV_CYCLE_LAYOUT, reverse ? 1 : 0, NULL);
+                        Trace::FancyZones::QuickLayoutSwitched(changeLayoutWhileNotDragging);
+                    }
+
+                    return true;
+                }
             }
         }
     }
@@ -1053,10 +1074,9 @@ LRESULT FancyZones::WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         {
             ApplyQuickLayout(static_cast<int>(lparam));
         }
-        else if (message == WM_PRIV_WHEEL_LAYOUT_SWITCH)
+        else if (message == WM_PRIV_CYCLE_LAYOUT)
         {
-            // wheel up cycles backwards, wheel down cycles forward
-            CycleLayoutByWheel(wparam != 0);
+            CycleLayout(wparam != 0);
         }
         else if (message == WM_PRIV_MONITOR_ROTATION_PREVIEW_SHOW)
         {
@@ -1716,7 +1736,7 @@ void FancyZones::ApplyQuickLayout(int key) noexcept
     }
 }
 
-void FancyZones::CycleLayoutByWheel(bool reverse) noexcept
+void FancyZones::CycleLayout(bool reverse) noexcept
 {
     auto workArea = m_workAreaConfiguration.GetWorkAreaFromCursor();
     if (!workArea)
@@ -1724,17 +1744,24 @@ void FancyZones::CycleLayoutByWheel(bool reverse) noexcept
         return;
     }
 
-    const auto layout = NextWheelLayout(*workArea, reverse);
+    const auto layout = NextCycleLayout(*workArea, reverse);
     if (layout.has_value())
     {
         SwitchLayout(workArea, layout.value());
     }
 }
 
-// The layout the wheel would switch the work area to, or nothing when no switch is possible
-std::optional<LayoutData> FancyZones::NextWheelLayout(const WorkArea& workArea, bool reverse) const noexcept
+// Whether cycling would switch the layout of the work area under the cursor
+bool FancyZones::CanCycleLayout(bool reverse) const noexcept
 {
-    const auto ids = WheelCycleLayoutIds();
+    const auto workArea = m_workAreaConfiguration.GetWorkAreaFromCursor();
+    return workArea && NextCycleLayout(*workArea, reverse).has_value();
+}
+
+// The layout cycling would switch the work area to, or nothing when no switch is possible
+std::optional<LayoutData> FancyZones::NextCycleLayout(const WorkArea& workArea, bool reverse) const noexcept
+{
+    const auto ids = CycleLayoutIds();
     if (ids.size() < 2)
     {
         return std::nullopt;
@@ -1755,7 +1782,7 @@ std::optional<LayoutData> FancyZones::NextWheelLayout(const WorkArea& workArea, 
     return CustomLayouts::instance().GetLayout(nextId.value());
 }
 
-// Applies a custom layout picked by a quick switch (hotkey or wheel) to the given work area
+// Applies a custom layout picked by a quick switch (hotkey, cycling keys or wheel) to the given work area
 void FancyZones::SwitchLayout(WorkArea* workArea, const LayoutData& layout) noexcept
 {
     if (!AppliedLayouts::instance().ApplyLayout(workArea->UniqueId(), layout))
