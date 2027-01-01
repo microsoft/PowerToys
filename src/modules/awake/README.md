@@ -22,11 +22,12 @@ The Awake module consists of three projects:
 
 ## How It Works
 
-The module uses the Win32 `SetThreadExecutionState()` API to signal Windows that the system should remain awake:
+The module holds a Windows [power request](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-powercreaterequest) (`PowerCreateRequest()` / `PowerSetRequest()`) for as long as the system should remain awake:
 
-- `ES_SYSTEM_REQUIRED` - Prevents system sleep
-- `ES_DISPLAY_REQUIRED` - Prevents display sleep
-- `ES_CONTINUOUS` - Maintains state until explicitly changed
+- `PowerRequestSystemRequired` - Prevents system sleep
+- `PowerRequestDisplayRequired` - Prevents display sleep
+
+The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
 
 ## Operating Modes
 
@@ -97,6 +98,7 @@ PowerToys.Awake.exe --pid 1234
 |------|---------|
 | `Program.cs` | Entry point & CLI parsing |
 | `Core/Manager.cs` | State orchestration & power management |
+| `Core/PowerRequest.cs` | The power request |
 | `Core/TrayHelper.cs` | System tray UI management |
 | `Core/Models/` | Awake's own types: tray commands and icon actions |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
@@ -147,7 +149,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 
 ### Task Scheduler Idle Detection ([#44134](https://github.com/microsoft/PowerToys/issues/44134))
 
-When "Keep display on" is enabled, Awake uses the `ES_DISPLAY_REQUIRED` flag which blocks Windows Task Scheduler from detecting the system as idle. This prevents scheduled maintenance tasks (like SSD TRIM, disk defragmentation, and other idle-triggered tasks) from running.
+When "Keep display on" is enabled, Awake holds a display power request, which Windows reports as the `ES_DISPLAY_REQUIRED` execution state. That state blocks Windows Task Scheduler from detecting the system as idle. This prevents scheduled maintenance tasks (like SSD TRIM, disk defragmentation, and other idle-triggered tasks) from running.
 
 Per [Microsoft's documentation](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-idle-conditions):
 
@@ -155,7 +157,7 @@ Per [Microsoft's documentation](https://learn.microsoft.com/en-us/windows/win32/
 
 **Workarounds:**
 
-1. **Disable "Keep display on"** - With this setting off, Awake only uses `ES_SYSTEM_REQUIRED` which still prevents sleep but allows Task Scheduler to detect idle state.
+1. **Disable "Keep display on"** - With this setting off, Awake only requests the system (`ES_SYSTEM_REQUIRED`), which still prevents sleep but allows Task Scheduler to detect idle state.
 
 2. **Manually run maintenance tasks** - For example, to run TRIM manually:
    ```powershell

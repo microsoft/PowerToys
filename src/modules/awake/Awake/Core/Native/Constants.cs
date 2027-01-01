@@ -22,6 +22,12 @@ namespace Awake.Core.Native
         internal const int PBT_APMRESUMESUSPEND = 0x0007;
         internal const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
 
+        // Power Requests
+        internal const int PowerRequestDisplayRequired = 0;
+        internal const int PowerRequestSystemRequired = 1;
+        internal const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x00000001;
+        internal const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0;
+
         // Menu Flags
         internal const uint MF_BYPOSITION = 1024;
         internal const uint MF_STRING = 0;

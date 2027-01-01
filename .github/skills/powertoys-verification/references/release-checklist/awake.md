@@ -148,12 +148,12 @@
 - [ ] **Resume, power source and API failure** [ID: AWAKE-POWER] [ADMIN: NO]
   In a dedicated recoverable fixture, resume from actual sleep and separately transition AC to
   battery and back: active Awake state is reapplied and Settings remains functional. With authorized
-  failure instrumentation, make SetThreadExecutionState fail: verify an error and passive/tray
+  failure instrumentation, make PowerSetRequest fail: verify an error and passive/tray
   fallback rather than silently advertising an effective request. Do not modify the installed
   artifact or synthesize a broadcast as a substitute for real resume/power-source coverage.
   - **AWAKE-POWER.resume**: On a dedicated recoverable fixture, real sleep/resume reapplies active requests and Settings remains functional.
   - **AWAKE-POWER.source**: On suitable hardware, both actual AC-to-battery and battery-to-AC transitions reapply active requests.
-  - **AWAKE-POWER.failure**: With authorized failure instrumentation, SetThreadExecutionState failure logs an error and returns to passive/tray fallback.
+  - **AWAKE-POWER.failure**: With authorized failure instrumentation, PowerSetRequest failure logs an error and returns to passive/tray fallback.
 
 ### Integrations and diagnostics
 

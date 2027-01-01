@@ -46,9 +46,17 @@ namespace Awake.Core.Native
         [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
         internal static partial nint CreateFileW(string lpFileName, uint dwDesiredAccess, FileShare dwShareMode, nint lpSecurityAttributes, FileMode dwCreationDisposition, FileAttributes dwFlagsAndAttributes, nint hTemplateFile);
 
-        // kernel32: execution state
+        // kernel32: power requests
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        internal static partial nint PowerCreateRequest(in ReasonContext context);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool PowerSetRequest(nint powerRequest, int requestType);
+
         [LibraryImport("kernel32.dll")]
-        internal static partial ExecutionState SetThreadExecutionState(ExecutionState esFlags);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool CloseHandle(nint hObject);
 
         // user32: window and message loop
         [LibraryImport("user32.dll")]
@@ -74,6 +82,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
         internal static partial uint RegisterWindowMessageW(string lpString);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint RegisterSuspendResumeNotification(nint hRecipient, uint flags);
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

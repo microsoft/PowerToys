@@ -339,9 +339,6 @@ namespace Awake
             Logger.LogInfo($"The value for --expire-at is: {expireAt}");
             Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
 
-            // Start the monitor thread that will be used to track the current state.
-            Manager.StartMonitor();
-
             _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, PowerToys.Interop.Constants.AwakeExitEvent());
             _registeredWaitHandle = ThreadPool.RegisterWaitForSingleObject(
                 _exitEventHandle,
