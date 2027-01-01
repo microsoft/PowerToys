@@ -40,10 +40,10 @@ The request names the active mode, so `powercfg /requests` shows why the compute
 
 ## Command-Line Usage
 
-Awake can also run without PowerToys:
+Awake can also run without PowerToys. The installer puts its command on the `PATH`:
 
 ```
-PowerToys.Awake.exe [<duration>] [command] [options]
+PowerToys.Awake.CLI [<duration>] [command] [options]
 
 Arguments:
   <duration>  How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds.
@@ -62,23 +62,25 @@ Commands:
   status  Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise
 ```
 
-Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
+Awake then prints its state and goes on until Ctrl+C or the end of the time. Mistakes in the arguments are explained, and the exit code is 1.
+
+`PowerToys.Awake.CLI` runs `PowerToys.Awake.exe` from the installation folder and [waits for it](../../../doc/devdocs/cli-conventions.md). Run that one directly to go on at once: Awake opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background.
 
 ### Examples
 
 Keep system awake indefinitely:
 ```powershell
-PowerToys.Awake.exe
+PowerToys.Awake.CLI
 ```
 
 Keep awake for an hour and a half with the screen on:
 ```powershell
-PowerToys.Awake.exe 1h30m --display-on
+PowerToys.Awake.CLI 1h30m --display-on
 ```
 
 Keep awake until a specific time:
 ```powershell
-PowerToys.Awake.exe --until 18:00
+PowerToys.Awake.CLI --until 18:00
 ```
 
 Keep awake for nine hours in the background, such as from Task Scheduler:
@@ -88,21 +90,21 @@ PowerToys.Awake.exe 9h --no-console
 
 Keep awake while another process is running, for two hours at most:
 ```powershell
-PowerToys.Awake.exe 2h --pid 1234
+PowerToys.Awake.CLI 2h --pid 1234
 ```
 
-When Awake is already running, on its own or as part of PowerToys, it takes over the new time instead, or goes on without an end if there is none, and `PowerToys.Awake.exe` prints the new state and returns. The Awake of PowerToys also saves that in its settings. Without `--display-on`, the screen setting stays as it is, and so does what happens when the time is up. That does not work together with `--pid`, `--use-parent-pid` and `--use-pt-config`.
+When Awake is already running, on its own or as part of PowerToys, it takes over the new time instead, or goes on without an end if there is none, and the command prints the new state and returns. The Awake of PowerToys also saves that in its settings. Without `--display-on`, the screen setting stays as it is, and so does what happens when the time is up. That does not work together with `--pid`, `--use-parent-pid` and `--use-pt-config`.
 
 Keep awake for the working hours, and turn it off early:
 ```powershell
-PowerToys.Awake.exe 9h
-PowerToys.Awake.exe off
+PowerToys.Awake.CLI 9h
+PowerToys.Awake.CLI off
 ```
 
 Find out in a script whether Awake keeps the computer awake:
 ```powershell
-$awake = Start-Process PowerToys.Awake.exe status -NoNewWindow -Wait -PassThru
-if ($awake.ExitCode -eq 0) { "Awake" }
+PowerToys.Awake.CLI status
+if ($LASTEXITCODE -eq 0) { "Awake" }
 ```
 
 ## Architecture

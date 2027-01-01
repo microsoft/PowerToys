@@ -52,7 +52,7 @@ Add the reference to your project:
 
 ## RootCommand Setup
 
-- Create a `RootCommand` with a brief description.
+- Create a `RootCommand` with a brief description. It has the name of the executable. To show the command on the `PATH` in the help, create a `Command` with that name instead, and add `HelpOption` and `VersionOption`.
 - Add all options and arguments to the command (`rootCommand.Options.Add(...)`, `rootCommand.Arguments.Add(...)`).
 - `RootCommand` includes the standard `--help` and `--version` options. Remove them from `rootCommand.Options` if the CLI renders its own help or reuses their aliases.
 

@@ -122,12 +122,14 @@
   `--time-limit -1`, `--pid not-a-pid` and `--expire-at not-a-date`; each visibly explains the
   invalid argument, returns nonzero and leaves no new resident process or power request.
   Redirected output alone does not establish text visibility in a parent console. In Command
-  Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder.
+  Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder. Repeat `--help`,
+  `--time-limit -1` and the redirection with `PowerToys.Awake.CLI` from another folder.
   - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version, the build of Awake and the documented options in an owned parent terminal, returns zero and creates no resident instance.
   - **AWAKE-CLI-TEXT.time-error**: --time-limit -1 visibly reports an invalid interval, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.pid-error**: --pid not-a-pid visibly reports an invalid PID, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.date-error**: --expire-at not-a-date visibly reports an invalid deadline, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.file**: --help > help.txt writes the help into the file and nothing into the terminal.
+  - **AWAKE-CLI-TEXT.command**: PowerToys.Awake.CLI is found through the PATH, shows the same text before the next prompt or writes it into the file, and returns the same exit codes. Ctrl+C ends it together with Awake.
 
 - [ ] **Standalone modes and precedence** [ID: AWAKE-CLI-MODES] [ADMIN: NO]
   With integrated Awake disabled, launch without arguments: system sleep is inhibited but display
@@ -156,9 +158,11 @@
   Bind Awake with `--pid` to an owned finite-lived process and separately use `--use-parent-pid`
   from an owned parent shell. Observe active requests while each target lives and Awake's own
   exit/request release after that target exits; do not terminate Awake to simulate the outcome.
-  Run `--use-parent-pid --time-limit 20` as well and keep the parent shell open.
+  Run `--use-parent-pid --time-limit 20` as well and keep the parent shell open. Repeat
+  `--use-parent-pid` with `PowerToys.Awake.CLI`, started in the background by an owned script.
   - **AWAKE-PID.explicit**: --pid keeps Awake active while an owned target lives and Awake exits/releases requests after that target exits naturally.
   - **AWAKE-PID.parent**: --use-parent-pid keeps Awake active while its owned parent lives and Awake exits/releases requests after the parent exits.
+  - **AWAKE-PID.command**: PowerToys.Awake.CLI --use-parent-pid binds Awake to the script; Awake and the command end when the script does.
   - **AWAKE-PID.time**: With --time-limit 20 as well, Awake exits/releases requests when the time is up, although its parent still lives.
 
 - [ ] **Changing the running Awake from a terminal** [ID: AWAKE-CLI-CHANGE] [ADMIN: NO]

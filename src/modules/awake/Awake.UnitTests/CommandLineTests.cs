@@ -159,7 +159,7 @@ public class CommandLineTests
         Assert.AreEqual(string.Empty, output.ToString());
     }
 
-    private static ParseResult Parse(string arguments) => CommandLine.BuildRootCommand(_ => 0).Parse(arguments);
+    private static ParseResult Parse(string arguments) => CommandLine.BuildCommand(_ => 0).Parse(arguments);
 
     private static ParseResult ParseWithoutErrors(string arguments)
     {

@@ -28,6 +28,9 @@
     <CliShim Include="PowerToys.LightSwitch.CLI">
       <RelativeTarget>../PowerToys.LightSwitch.Cli.exe</RelativeTarget>
     </CliShim>
+    <CliShim Include="PowerToys.Awake.CLI">
+      <RelativeTarget>../PowerToys.Awake.exe</RelativeTarget>
+    </CliShim>
   </ItemGroup>
 
   <!--

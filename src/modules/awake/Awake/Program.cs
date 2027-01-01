@@ -5,8 +5,10 @@
 using System;
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
@@ -31,6 +33,8 @@ namespace Awake
         // PowerToys can end one Awake and start the next right after.
         private const int InstanceHandoverMilliseconds = 250;
 
+        private const nint CurrentProcess = -1;
+
         // For telemetry.
         private static string _commandName = "awake";
 
@@ -43,7 +47,7 @@ namespace Awake
                 LoadLanguage();
                 Logger.LogInfo($"Launching {Core.Constants.AppName} with these arguments: {string.Join(' ', args)}");
 
-                RootCommand command = CommandLine.BuildRootCommand(Run);
+                Command command = CommandLine.BuildCommand(Run);
                 ParseResult result = command.Parse(args);
 
                 if (result.CommandResult.Command != command)
@@ -144,7 +148,8 @@ namespace Awake
 
             if (useParentPid)
             {
-                processId = GetParentProcessId();
+                // The command on the PATH runs Awake for another process.
+                processId = GetParentProcessId(GetCommand()?.Handle ?? CurrentProcess);
             }
 
             if ((processId != 0 || useParentPid) && !TryBindTo(processId))
@@ -168,7 +173,7 @@ namespace Awake
                     Manager.OnTrayCommand(mode, value);
                 }
 
-                ShowInConsole(openWindow: processId == 0 && !options.GetValue(CommandLine.NoConsole));
+                ShowInConsole(withChoices: processId == 0 && !options.GetValue(CommandLine.NoConsole));
                 ReportCommand(isSuccessful: true);
                 LogSystemInformation();
                 Logger.DeleteOldLogs();
@@ -210,17 +215,31 @@ namespace Awake
             }
         }
 
-        private static void ShowInConsole(bool openWindow)
+        private static void ShowInConsole(bool withChoices)
         {
-            if (openWindow)
+            if (Manager.IsOwnedByPowerToys)
+            {
+                return;
+            }
+
+            // The terminal waits for the command on the PATH, which waits for Awake.
+            bool isTerminalWaiting = GetCommand() != null;
+
+            if (withChoices && !isTerminalWaiting)
             {
                 ConsoleView.Open();
+                return;
             }
-            else if (!Manager.IsOwnedByPowerToys)
-            {
-                AttachToTerminal();
-                Console.WriteLine(TrayIcon.Text);
 
+            AttachToTerminal();
+            Console.WriteLine(TrayIcon.Text);
+
+            if (isTerminalWaiting)
+            {
+                ConsoleView.StopOnConsoleControl();
+            }
+            else
+            {
                 // Ctrl+C there is meant for something else.
                 Bridge.FreeConsole();
             }
@@ -301,9 +320,16 @@ namespace Awake
             });
         }
 
-        private static int GetParentProcessId()
+        // The command on the PATH, if it started Awake.
+        private static Process? GetCommand()
         {
-            _ = Bridge.NtQueryInformationProcess(-1, 0, out ProcessBasicInformation information, Unsafe.SizeOf<ProcessBasicInformation>(), out _);
+            int parentId = GetParentProcessId(CurrentProcess);
+            return Process.GetProcessesByName(CommandLine.Name).FirstOrDefault(command => command.Id == parentId);
+        }
+
+        private static int GetParentProcessId(nint process)
+        {
+            _ = Bridge.NtQueryInformationProcess(process, 0, out ProcessBasicInformation information, Unsafe.SizeOf<ProcessBasicInformation>(), out _);
             return (int)information.InheritedFromUniqueProcessId;
         }
 

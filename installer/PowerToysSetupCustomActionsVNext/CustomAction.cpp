@@ -1690,6 +1690,7 @@ UINT __stdcall TerminateProcessesCA(MSIHANDLE hInstall)
         L"PowerToys.AdvancedPaste.exe",
         L"PowerToys.AdvancedPaste.Cli.exe",
         L"PowerToys.Awake.exe",
+        L"PowerToys.Awake.CLI.exe",
         L"PowerToys.FancyZones.exe",
         L"PowerToys.FancyZonesEditor.exe",
         L"FancyZonesCLI.exe",
