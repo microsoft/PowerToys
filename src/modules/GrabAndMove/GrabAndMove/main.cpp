@@ -2300,6 +2300,23 @@ static UINT ReplayCapturedModifier(ModifierReplay replay)
     return 0;
 }
 
+// Modifier down and the chord key down in one SendInput call. A separate replay of
+// only the modifier lets the current hook event reach the target first, without
+// LLKHF_ALTDOWN, and can leave the modifier logically down after the physical up.
+static UINT ReplayModifierChord(const KBDLLHOOKSTRUCT& key)
+{
+    INPUT inputs[2] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = static_cast<WORD>(g_modifierSession.key.vk);
+    inputs[0].ki.wScan = static_cast<WORD>(g_modifierSession.key.scanCode);
+    inputs[0].ki.dwFlags = (g_modifierSession.key.flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = static_cast<WORD>(key.vkCode);
+    inputs[1].ki.wScan = static_cast<WORD>(key.scanCode);
+    inputs[1].ki.dwFlags = (key.flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
+    return SendInput(ARRAYSIZE(inputs), inputs, sizeof(INPUT));
+}
+
 static HookDisposition EnterModifierPassthrough(MouseButton button, bool latchHold)
 {
     HookDisposition disposition = HookDisposition::Chain;
@@ -2825,6 +2842,15 @@ static HookDisposition ReleaseModifierSession()
             }
         }
     }
+    else if (g_modifierSession.replayedDown)
+    {
+        // The chord path already injected the modifier down. Pair it with one
+        // injected up. A failed inject still chains the physical up.
+        if (ReplayCapturedModifier(ModifierReplay::UpOnly) != 0)
+        {
+            disposition = HookDisposition::Swallow;
+        }
+    }
 
     g_modifierSession = {};
     return disposition;
@@ -2846,6 +2872,25 @@ static HookDisposition HandleKeyboardEvent(WPARAM message, const KBDLLHOOKSTRUCT
         }
     }
 
+    // Closing the foreground window can drop the modifier keyup after a replayed
+    // chord. Balance that up before this event is delivered, then keep handling it.
+    if (g_modifierSession.replayedDown &&
+        !IsModifierPhysicallyHeld(g_modifierSession.modifier) &&
+        !(IsKeyUpMessage(message) && IsModifierKey(key.vkCode, g_modifierSession.modifier)))
+    {
+        if (ReplayCapturedModifier(ModifierReplay::UpOnly) != 0)
+        {
+            // A keydown of this modifier starts a new session below; its own keyup
+            // must not be swallowed. Any other late physical up is the lost one.
+            if (!(IsKeyDownMessage(message) && IsModifierKey(key.vkCode, g_modifierSession.modifier)))
+            {
+                g_swallowNextModifierUpVk = g_modifierSession.key.vk;
+            }
+
+            g_modifierSession = {};
+        }
+    }
+
     if (HasModifierSession() && IsModifierKey(key.vkCode, g_modifierSession.modifier))
     {
         if (IsKeyDownMessage(message))
@@ -2860,20 +2905,30 @@ static HookDisposition HandleKeyboardEvent(WPARAM message, const KBDLLHOOKSTRUCT
     }
 
     if (HasModifierSession() &&
+        IsKeyDownMessage(message) &&
         !IsModifierKey(key.vkCode, g_modifierSession.modifier) &&
         g_modifierSession.absorbed &&
         !g_modifierSession.consumed &&
         !g_modifierSession.replayedDown)
     {
-        ReplayCapturedModifier(ModifierReplay::DownOnly);
-        g_modifierSession.absorbed = false;
-        // The resize modifier participates in gestures, but still reaches applications
-        // with the activation modifier when no mouse gesture is claimed.
-        if (!IsOppositeResizeModifierKey(key.vkCode))
+        // Swallow the physical keydown only when both injected events were inserted.
+        // If only the modifier was inserted, balance it on release and chain the physical key.
+        // Repeats after a successful replay no longer match and are chained.
+        const UINT inserted = ReplayModifierChord(key);
+        if (inserted != 0)
         {
-            g_modifierSession.pressed = false;
+            g_modifierSession.absorbed = false;
+            if (!IsOppositeResizeModifierKey(key.vkCode))
+            {
+                g_modifierSession.pressed = false;
+            }
+            g_modifierSession.replayedDown = true;
+            if (inserted == 2)
+            {
+                TrackHeldNonModifierKey(key.vkCode, message);
+                return HookDisposition::Swallow;
+            }
         }
-        g_modifierSession.replayedDown = true;
     }
 
     if (HasModifierSession() &&
