@@ -172,6 +172,14 @@ internal static unsafe class MessageLoop
                 ((char*)lParam)[text.Length] = '\0';
                 return text.Length;
 
+            case WM_MEASUREITEM:
+                TrayMenu.Measure(ref *(MeasureItem*)lParam);
+                return 1;
+
+            case WM_DRAWITEM:
+                TrayMenu.Draw(*(DrawItem*)lParam);
+                return 1;
+
             case WM_TIMER when wParam == Manager.TimerId:
                 Manager.Tick();
                 return 0;

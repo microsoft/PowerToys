@@ -186,6 +186,7 @@ BYPOSITION
 CALCRECT
 CALG
 callbackptr
+CALLWNDPROC
 calpwstr
 Cangjie
 canonicalize
@@ -343,6 +344,8 @@ CUSTOMFORMATPLACEHOLDER
 cw5n1h2txyewy
 cvd
 CWMO
+Cwp
+CWPSTRUCT
 CXSCREEN
 CXSMICON
 CXVIRTUALSCREEN
@@ -468,6 +471,8 @@ DROPFILES
 DSPDLOG
 DString
 dto
+Dtt
+DTTOPTS
 dumpbin
 dutil
 DVASPECT
@@ -636,6 +641,7 @@ gameid
 GC'ed
 GCLP
 gdi
+Gdip
 gdiplus
 GDIPVER
 GDISCALED
@@ -646,6 +652,7 @@ GETDESKWALLPAPER
 GETDLGCODE
 GETDPISCALEDSIZE
 getfilesiginforedist
+GETHIGHCONTRAST
 GETHOTKEY
 GETICON
 GETLBTEXT
@@ -736,6 +743,8 @@ HICONSM
 HIDEWINDOW
 Hif
 highcontrast
+HIGHCONTRASTON
+HIGHCONTRASTW
 highlightbackground
 highlightthickness
 HIMAGELIST
@@ -1080,6 +1089,8 @@ MDL
 mdtext
 mdtxt
 mdwn
+MEASUREITEM
+MEASUREITEMSTRUCT
 measuretool
 meme
 memicmp
@@ -1562,7 +1573,6 @@ quickaccent
 quicklinks
 quickmask
 QUNS
-RADIOCHECK
 RAII
 randi
 rasterization
@@ -1951,6 +1961,7 @@ TESTONLY
 testprocess
 TEXCOORD
 TEXTBOXNEWLINE
+TEXTCOLOR
 textextractor
 TEXTINCLUDE
 textvariable

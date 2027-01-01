@@ -84,12 +84,14 @@
   Exit command. Select indefinite, toggle the screen option, then select passive; Settings, persisted
   values, tray status and runtime requests must agree.
   Open the menu with Win+B, the arrow keys and Enter as well, and close it with Escape.
+  Look at it and at its submenus in the light, the dark and a contrast theme of Windows.
   In a default-times fixture, inspect 30 minutes, 1 hour and 2 hours and select each, checking
   the corresponding duration before returning to passive. Open the menu again while an interval runs.
   - **AWAKE-TRAY.left**: Left click opens the real integrated menu with mode/display controls and no standalone Exit.
   - **AWAKE-TRAY.right**: Right click independently opens the same integrated menu and applicable controls.
   - **AWAKE-TRAY.mode**: Tray indefinite and passive selections synchronize Settings, persisted state, tray status and runtime requests.
   - **AWAKE-TRAY.display**: Tray Keep screen on toggles synchronize Settings, persistence, tray status and display requests.
+  - **AWAKE-TRAY.look**: The menu and its submenus have the colors of each theme, round corners on Windows 11, and readable text with an icon for each mode and option.
   - **AWAKE-TRAY.keyboard**: The keyboard opens and controls the same menu, also after a click elsewhere has closed it, and after Escape the icon has the focus again.
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
   - **AWAKE-TRAY.until**: The expiration entry offers the next twelve full hours in the time format of Windows; selecting one persists that hour with its date, activates expiration mode and shows both in Settings.

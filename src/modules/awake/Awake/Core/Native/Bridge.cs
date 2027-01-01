@@ -6,11 +6,14 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+using Awake.Core.Native.Dwmapi;
+using Awake.Core.Native.Gdiplus;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
+using Awake.Core.Native.UxTheme;
 
 [assembly: DisableRuntimeMarshalling]
 
@@ -97,6 +100,12 @@ namespace Awake.Core.Native
         [LibraryImport("user32.dll")]
         internal static partial nint DefWindowProcW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetWindowLongPtrW(nint hWnd, int nIndex);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
+
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
         internal static partial uint RegisterWindowMessageW(string lpString);
 
@@ -155,9 +164,9 @@ namespace Awake.Core.Native
         [LibraryImport("user32.dll")]
         internal static partial nint CreatePopupMenu();
 
-        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+        internal static partial bool InsertMenuItemW(nint hmenu, uint item, [MarshalAs(UnmanagedType.Bool)] bool fByPosition, in MenuItemInfo lpmi);
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -185,20 +194,150 @@ namespace Awake.Core.Native
         [LibraryImport("user32.dll")]
         internal static partial int GetSystemMetrics(int nIndex);
 
+        [LibraryImport("user32.dll")]
+        internal static partial uint GetWindowThreadProcessId(nint hWnd, out int lpdwProcessId);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint SetWindowsHookExW(int idHook, delegate* unmanaged<int, nint, nint, nint> lpfn, nint hmod, uint dwThreadId);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool UnhookWindowsHookEx(nint hhk);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
+
+        // user32: colors and icons
+        [LibraryImport("user32.dll")]
+        internal static partial uint GetSysColor(int nIndex);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SystemParametersInfoW(uint uiAction, uint uiParam, ref HighContrast pvParam, uint fWinIni);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DrawIconEx(nint hdc, int xLeft, int yTop, nint hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, nint hbrFlickerFreeDraw, uint diFlags);
+
         // imm32
         [LibraryImport("imm32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool ImmDisableIME(uint idThread);
 
-        // uxtheme: dark menus. These functions have a number instead of a name.
-        [LibraryImport("uxtheme.dll", EntryPoint = "#104")]
-        internal static partial void RefreshImmersiveColorPolicyState();
+        // dwmapi
+        [LibraryImport("dwmapi.dll")]
+        internal static partial int DwmSetWindowAttribute(nint hwnd, uint dwAttribute, in int pvAttribute, int cbAttribute);
 
-        [LibraryImport("uxtheme.dll", EntryPoint = "#135")]
-        internal static partial void SetPreferredAppMode(int appMode);
+        [LibraryImport("dwmapi.dll")]
+        internal static partial int DwmExtendFrameIntoClientArea(nint hWnd, in Margins pMarInset);
 
-        [LibraryImport("uxtheme.dll", EntryPoint = "#136")]
-        internal static partial void FlushMenuThemes();
+        // gdi32
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreateCompatibleDC(nint hdc);
+
+        [LibraryImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DeleteDC(nint hdc);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, in uint lpBits);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreatePatternBrush(nint hbm);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial int ExcludeClipRect(nint hdc, int left, int top, int right, int bottom);
+
+        [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetTextExtentPoint32W(nint hdc, string lpString, int c, out Point size);
+
+        [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint CreateFontW(int cHeight, int cWidth, int cEscapement, int cOrientation, int cWeight, uint bItalic, uint bUnderline, uint bStrikeOut, uint iCharSet, uint iOutPrecision, uint iClipPrecision, uint iQuality, uint iPitchAndFamily, string pszFaceName);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint SelectObject(nint hdc, nint h);
+
+        [LibraryImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DeleteObject(nint ho);
+
+        // gdiplus
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdiplusStartup(out nint token, in StartupInput input, nint output);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdiplusShutdown(nint token);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipCreateBitmapFromScan0(int width, int height, int stride, int format, nint scan0, out nint bitmap);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDisposeImage(nint image);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipGetImageGraphicsContext(nint image, out nint graphics);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDeleteGraphics(nint graphics);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipGraphicsClear(nint graphics, uint color);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipTranslateWorldTransform(nint graphics, float dx, float dy, int order);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipSetSmoothingMode(nint graphics, int smoothingMode);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipSetPixelOffsetMode(nint graphics, int pixelOffsetMode);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipCreatePath(int fillMode, out nint path);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDeletePath(nint path);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipAddPathArc(nint path, float x, float y, float width, float height, float startAngle, float sweepAngle);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipClosePathFigure(nint path);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipCreateSolidFill(uint color, out nint brush);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipDeleteBrush(nint brush);
+
+        [LibraryImport("gdiplus.dll")]
+        internal static partial void GdipFillPath(nint graphics, nint brush, nint path);
+
+        // uxtheme: drawing with transparency
+        [LibraryImport("uxtheme.dll")]
+        internal static partial int BufferedPaintInit();
+
+        [LibraryImport("uxtheme.dll")]
+        internal static partial int BufferedPaintUnInit();
+
+        [LibraryImport("uxtheme.dll")]
+        internal static partial nint BeginBufferedPaint(nint hdcTarget, in Rect prcTarget, int dwFormat, nint pPaintParams, out nint hdc);
+
+        [LibraryImport("uxtheme.dll")]
+        internal static partial int EndBufferedPaint(nint hBufferedPaint, [MarshalAs(UnmanagedType.Bool)] bool fUpdateTarget);
+
+        [LibraryImport("uxtheme.dll")]
+        internal static partial int GetBufferedPaintBits(nint hBufferedPaint, out nint buffer, out int rowWidth);
+
+        [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint OpenThemeData(nint hwnd, string pszClassList);
+
+        [LibraryImport("uxtheme.dll")]
+        internal static partial int CloseThemeData(nint hTheme);
+
+        [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial int DrawThemeTextEx(nint hTheme, nint hdc, int iPartId, int iStateId, string pszText, int cchText, uint dwTextFlags, ref Rect pRect, in DttOpts pOptions);
 
         // shell32
         [LibraryImport("shell32.dll", SetLastError = true)]

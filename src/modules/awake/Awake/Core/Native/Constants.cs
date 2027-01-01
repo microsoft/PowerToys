@@ -11,7 +11,10 @@ namespace Awake.Core.Native
         internal const uint WM_COMMAND = 0x0111;
         internal const uint WM_USER = 0x0400U;
         internal const uint WM_NULL = 0x0000;
+        internal const uint WM_CREATE = 0x0001;
         internal const uint WM_CLOSE = 0x0010;
+        internal const uint WM_DRAWITEM = 0x002B;
+        internal const uint WM_MEASUREITEM = 0x002C;
         internal const uint WM_GETTEXT = 0x000D;
         internal const uint WM_QUIT = 0x0012;
         internal const uint WM_ENDSESSION = 0x0016;
@@ -19,6 +22,7 @@ namespace Awake.Core.Native
         internal const uint WM_TIMECHANGE = 0x001E;
         internal const uint WM_CONTEXTMENU = 0x007B;
         internal const uint WM_DISPLAYCHANGE = 0x007E;
+        internal const uint WM_NCACTIVATE = 0x0086;
         internal const uint WM_SYSCOMMAND = 0x0112;
         internal const uint WM_TIMER = 0x0113;
         internal const uint WM_MOUSEMOVE = 0x0200;
@@ -55,6 +59,8 @@ namespace Awake.Core.Native
 
         // Windows and Waiting
         internal const uint WS_POPUP = 0x80000000;
+        internal const uint WS_CAPTION = 0x00C00000;
+        internal const int GWL_STYLE = -16;
         internal const uint PM_REMOVE = 0x0001;
         internal const uint QS_ALLINPUT = 0x04FF;
         internal const uint MWMO_INPUTAVAILABLE = 0x0004;
@@ -74,10 +80,9 @@ namespace Awake.Core.Native
 
         // Menu Flags
         internal const uint MF_SEPARATOR = 0x00000800;
-        internal const uint MF_POPUP = 0x00000010;
         internal const uint MF_CHECKED = 0x00000008;
         internal const uint MF_GRAYED = 0x00000001;
-        internal const uint MFT_RADIOCHECK = 0x00000200;
+        internal const uint MFT_OWNERDRAW = 0x00000100;
 
         // Standard Handles
         internal const int STD_INPUT_HANDLE = -10;
@@ -120,14 +125,63 @@ namespace Awake.Core.Native
         internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;
 
+        // Colors
+        internal const uint SPI_GETHIGHCONTRAST = 0x0042;
+        internal const uint HCF_HIGHCONTRASTON = 0x00000001;
+        internal const int COLOR_WINDOW = 5;
+        internal const int COLOR_WINDOWTEXT = 8;
+        internal const int COLOR_HIGHLIGHT = 13;
+        internal const int COLOR_HIGHLIGHTTEXT = 14;
+        internal const int COLOR_GRAYTEXT = 17;
+
+        // Drawing
+        internal const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        internal const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        internal const uint DWMWA_BORDER_COLOR = 34;
+        internal const uint DWMWA_SYSTEMBACKDROP_TYPE = 38;
+        internal const int DWMWA_COLOR_DEFAULT = -1;
+        internal const int DWMWCP_ROUND = 2;
+        internal const int DWMSBT_TRANSIENTWINDOW = 3;
+        internal const int BPBF_TOPDOWNDIB = 2;
+        internal const uint DTT_TEXTCOLOR = 1 << 0;
+        internal const uint DTT_COMPOSITED = 1 << 13;
+        internal const uint DT_CENTER = 0x00000001;
+        internal const uint DT_VCENTER = 0x00000004;
+        internal const uint DT_SINGLELINE = 0x00000020;
+        internal const uint DT_NOPREFIX = 0x00000800;
+        internal const uint DT_END_ELLIPSIS = 0x00008000;
+        internal const uint DT_RTLREADING = 0x00020000;
+        internal const uint DI_NORMAL = 0x0003;
+        internal const uint CLEARTYPE_QUALITY = 5;
+        internal const int PixelFormat32bppPARGB = 0x000E200B;
+        internal const int SmoothingModeAntiAlias = 4;
+        internal const int PixelOffsetModeHalf = 4;
+
         // Track Popup Menu Flags
         internal const uint TPM_RIGHTBUTTON = 0x0002;
         internal const uint TPM_RIGHTALIGN = 0x0008;
         internal const uint TPM_WORKAREA = 0x10000;
 
         // Menu Item Info Flags
+        internal const uint MIIM_STATE = 0x00000001;
+        internal const uint MIIM_ID = 0x00000002;
+        internal const uint MIIM_SUBMENU = 0x00000004;
+        internal const uint MIIM_DATA = 0x00000020;
+        internal const uint MIIM_STRING = 0x00000040;
+        internal const uint MIIM_FTYPE = 0x00000100;
+
+        // Menu Info Flags
         internal const uint MNS_AUTO_DISMISS = 0x10000000;
+        internal const uint MNS_NOCHECK = 0x80000000;
+        internal const uint MIM_BACKGROUND = 0x00000002;
         internal const uint MIM_STYLE = 0x00000010;
+        internal const uint MIM_APPLYTOSUBMENUS = 0x80000000;
+
+        // Hooks
+        internal const int WH_CALLWNDPROC = 4;
+
+        // Owner-drawn Items
+        internal const uint ODS_SELECTED = 0x0001;
 
         // Attach Console
         internal const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;

@@ -65,11 +65,9 @@ internal static unsafe class TrayIcon
     {
         nint previous = _icon;
 
-        nint display = Bridge.MonitorFromWindow(Bridge.FindWindowW("Shell_TrayWnd", null), MONITOR_DEFAULTTOPRIMARY);
-        Bridge.GetDpiForMonitor(display, 0, out uint dpi, out _);
-        int size = Bridge.GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        int size = Bridge.GetSystemMetricsForDpi(SM_CXSMICON, GetDpi());
 
-        _icon = Bridge.LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", _image + ".ico"), IMAGE_ICON, size, size, LR_LOADFROMFILE);
+        _icon = LoadImage(_image, size);
         if (_icon == 0)
         {
             Logger.LogError($"Could not load the tray icon '{_image}'. Error code: {Marshal.GetLastPInvokeError()}");
@@ -77,6 +75,16 @@ internal static unsafe class TrayIcon
 
         Show();
         Bridge.DestroyIcon(previous);
+    }
+
+    internal static nint LoadImage(string name, int size) =>
+        Bridge.LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", name + ".ico"), IMAGE_ICON, size, size, LR_LOADFROMFILE);
+
+    internal static uint GetDpi()
+    {
+        nint display = Bridge.MonitorFromWindow(Bridge.FindWindowW("Shell_TrayWnd", null), MONITOR_DEFAULTTOPRIMARY);
+        Bridge.GetDpiForMonitor(display, 0, out uint dpi, out _);
+        return dpi;
     }
 
     /// <summary>
