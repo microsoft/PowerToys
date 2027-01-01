@@ -15,7 +15,6 @@
 #include <common/utils/winapi_error.h>
 
 #include <filesystem>
-#include <set>
 
 BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
 {
@@ -45,11 +44,6 @@ class Awake : public PowertoyModuleIface
 private:
     bool m_enabled = false;
     PROCESS_INFORMATION p_info = {};
-
-    bool is_process_running()
-    {
-        return WaitForSingleObject(p_info.hProcess, 0) == WAIT_TIMEOUT;
-    }
 
     void launch_process()
     {
@@ -146,27 +140,28 @@ public:
             Trace::EnableAwake(false);
             Logger::trace(L"Disabling Awake...");
 
-            auto exitEvent = CreateEvent(nullptr, false, false, CommonSharedConstants::AWAKE_EXIT_EVENT);
-            if (!exitEvent)
+            // The event stays signaled until Awake has exited, so that an Awake that is busy or still starting notices it too.
+            auto exitEvent = CreateEvent(nullptr, true, false, CommonSharedConstants::AWAKE_EXIT_EVENT);
+            if (!exitEvent || !SetEvent(exitEvent))
             {
-                Logger::warn(L"Failed to create exit event for PowerToys Awake. {}", get_last_error_or_default(GetLastError()));
+                Logger::warn(L"Failed to signal exit event for PowerToys Awake. {}", get_last_error_or_default(GetLastError()));
             }
-            else
+
+            if (WaitForSingleObject(p_info.hProcess, 1500) != WAIT_OBJECT_0)
             {
-                Logger::trace(L"Signaled exit event for PowerToys Awake.");
-                if (!SetEvent(exitEvent))
-                {
-                    Logger::warn(L"Failed to signal exit event for PowerToys Awake. {}", get_last_error_or_default(GetLastError()));
+                Logger::warn(L"PowerToys Awake did not exit after the exit event; terminating it.");
+                TerminateProcess(p_info.hProcess, 1);
+            }
 
-                    // For some reason, we couldn't process the signal correctly, so we still
-                    // need to terminate the Awake process.
-                    TerminateProcess(p_info.hProcess, 1);
-                }
-
+            if (exitEvent)
+            {
                 ResetEvent(exitEvent);
                 CloseHandle(exitEvent);
-                CloseHandle(p_info.hProcess);
             }
+
+            CloseHandle(p_info.hProcess);
+            CloseHandle(p_info.hThread);
+            p_info = {};
         }
 
         m_enabled = false;
