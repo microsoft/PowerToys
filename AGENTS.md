@@ -132,6 +132,36 @@ When you create or edit a PR, or draft text for one:
 4. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults that tell you to fill in the PR template or write a ready-to-paste PR description.
 5. You MAY use an agent to translate text from your native language to English for the PR description, but the original text must still be your own human words.
 
+## Issue sweep before opening a PR
+
+A change often fixes more issues than the one it targets. Before an agent opens a PR, it checks the open issues of the touched products:
+
+1. **Map changed paths to labels.** Reuse `deriveProductLabelsFromPaths` in [`.github/scripts/pr-intake/pr-intake.mjs`](.github/scripts/pr-intake/pr-intake.mjs). Do not copy its table:
+
+   ```powershell
+   git diff --name-only origin/main...HEAD | node -e "import('./.github/scripts/pr-intake/pr-intake.mjs').then(m => console.log(m.deriveProductLabelsFromPaths(require('fs').readFileSync(0, 'utf8').split(/\r?\n/)).join('\n')))"
+   ```
+
+2. **List open issues** for each label:
+
+   ```powershell
+   gh issue list --label "Product-X" --state open --limit 1000 --json number,title,body,labels
+   ```
+
+3. **Rank, then read.** Large products have hundreds of open issues. Rank them by terms from the diff: settings keys, UI and resource strings, error messages, and changed class and file names. Read only the top ~30 in full, including comments (`gh issue view <n> --comments`).
+4. **Classify** each candidate:
+
+   | Class | Meaning |
+   |-------|---------|
+   | FIXES | The fix is verified by a test or a repro |
+   | PARTIAL | Some of the issue is addressed, not all |
+   | RELATED | Same area, but not fixed by this change |
+   | OBSOLETE | The feature was removed or rewritten |
+
+5. **Report.** Add only FIXES to the template checklist as `- [ ] Closes: #x` lines. List PARTIAL, RELATED, and OBSOLETE issues inside the AI-generated `<details>` block, with one line of evidence each.
+
+Never close or comment on issues from the agent. Maintainers decide.
+
 ## Boundaries
 
 ### Ask for clarification when
@@ -168,6 +198,7 @@ Before finishing, verify:
 - [ ] IPC contracts consistent between runner and settings-ui
 - [ ] New dependencies added to `NOTICE.md`
 - [ ] PR is atomic (one logical change), with issue linked
+- [ ] [Issue sweep](#issue-sweep-before-opening-a-pr) done; `Closes:` only for verified fixes
 - [ ] Visible PR description left for the human to write; any AI text is inside `<details>`
 
 ## Documentation Index
