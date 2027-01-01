@@ -345,10 +345,10 @@ public static class Program
                 var monitorNumbers = parseResult.GetValue(CliOptions.MonitorNumber) ?? System.Array.Empty<int>();
                 var monitorId = parseResult.GetValue(CliOptions.MonitorId);
 
-                SetCommandInputs MakeSetInputs(int? number) => new()
+                SetCommandInputs MakeSetInputs(int? number, string? resolvedMonitorId) => new()
                 {
                     MonitorNumber = number,
-                    MonitorId = monitorId,
+                    MonitorId = resolvedMonitorId,
                     Brightness = parseResult.GetValue(CliOptions.Brightness),
                     Contrast = parseResult.GetValue(CliOptions.Contrast),
                     Volume = parseResult.GetValue(CliOptions.Volume),
@@ -361,7 +361,7 @@ public static class Program
 
                 // CLI-side syntactic validation: exactly one setting must be specified. The setting is
                 // independent of the monitor selection, so validate it once before any per-monitor dispatch.
-                var selected = SetCommand.CountSelectedSettings(MakeSetInputs(null));
+                var selected = SetCommand.CountSelectedSettings(MakeSetInputs(null, monitorId));
                 if (selected == 0)
                 {
                     output.WriteError(ArgumentError(CliCommandNames.Set, Resources.Error_NoSettingSpecified));
@@ -376,10 +376,14 @@ public static class Program
 
                 WarnIfMonitorNumberIgnored(output, monitorNumbers, monitorId);
 
-                return await DispatchWriteTargetsAsync(
+                return await DispatchBatchOrSingleWriteAsync(
+                    CliCommandNames.Set,
                     monitorNumbers,
                     monitorId,
-                    number => dispatcher.SendSetAsync(CliRequestBuilder.BuildSet(MakeSetInputs(number)), cancellationToken));
+                    dispatcher,
+                    output,
+                    (number, resolvedId) => dispatcher.SendSetAsync(CliRequestBuilder.BuildSet(MakeSetInputs(number, resolvedId)), cancellationToken),
+                    cancellationToken);
             }
 
             // ── up / down ─────────────────────────────────────────────────────
@@ -390,10 +394,10 @@ public static class Program
                 var monitorId = parseResult.GetValue(CliOptions.MonitorId);
                 var commandName = parseResult.CommandResult.Command.Name;
 
-                AdjustCommandInputs MakeAdjustInputs(int? number) => new()
+                AdjustCommandInputs MakeAdjustInputs(int? number, string? resolvedMonitorId) => new()
                 {
                     MonitorNumber = number,
-                    MonitorId = monitorId,
+                    MonitorId = resolvedMonitorId,
                     Brightness = parseResult.GetValue(CliOptions.BrightnessFlag),
                     Contrast = parseResult.GetValue(CliOptions.ContrastFlag),
                     Volume = parseResult.GetValue(CliOptions.VolumeFlag),
@@ -401,7 +405,7 @@ public static class Program
                 };
 
                 // CLI-side syntactic validation: exactly one continuous setting must be specified.
-                var selected = AdjustCommand.CountSelectedSettings(MakeAdjustInputs(null));
+                var selected = AdjustCommand.CountSelectedSettings(MakeAdjustInputs(null, monitorId));
                 if (selected == 0)
                 {
                     output.WriteError(ArgumentError(commandName, Resources.Error_NoAdjustSettingSpecified));
@@ -416,10 +420,14 @@ public static class Program
 
                 WarnIfMonitorNumberIgnored(output, monitorNumbers, monitorId);
 
-                return await DispatchWriteTargetsAsync(
+                return await DispatchBatchOrSingleWriteAsync(
+                    commandName,
                     monitorNumbers,
                     monitorId,
-                    number => dispatcher.SendAdjustAsync(CliRequestBuilder.BuildAdjust(commandName, MakeAdjustInputs(number)), cancellationToken));
+                    dispatcher,
+                    output,
+                    (number, resolvedId) => dispatcher.SendAdjustAsync(CliRequestBuilder.BuildAdjust(commandName, MakeAdjustInputs(number, resolvedId)), cancellationToken),
+                    cancellationToken);
             }
 
             // ── capabilities ──────────────────────────────────────────────────
@@ -519,6 +527,73 @@ public static class Program
         foreach (var number in monitorNumbers)
         {
             var exit = await dispatchOne(number);
+            if (exit == CliExitCodes.ProviderUnavailable)
+            {
+                return exit;
+            }
+
+            worst = WorseBatchExit(worst, exit);
+        }
+
+        return worst;
+    }
+
+    // Dispatches a write command (set/up/down). For a single-monitor or ID-targeted invocation,
+    // dispatches directly with zero extra round-trips. For a multi-monitor -n batch, fetches the
+    // visible monitor list once and resolves the entire batch to stable monitor IDs before issuing
+    // the first write, so a topology reorder between requests cannot adjust the same display twice
+    // and skip another.
+    internal static async Task<int> DispatchBatchOrSingleWriteAsync(
+        string commandName,
+        IReadOnlyList<int> monitorNumbers,
+        string? monitorId,
+        IpcDispatcher dispatcher,
+        ICliOutput output,
+        Func<int?, string?, Task<int>> dispatchOne,
+        CancellationToken cancellationToken)
+    {
+        var hasId = !string.IsNullOrEmpty(monitorId);
+        if (hasId || monitorNumbers.Count <= 1)
+        {
+            int? single = !hasId && monitorNumbers.Count == 1 ? monitorNumbers[0] : (int?)null;
+            return await dispatchOne(single, monitorId);
+        }
+
+        var (listResult, listExit) = await dispatcher.FetchListAsync(commandName, cancellationToken);
+        if (listResult is null)
+        {
+            return listExit;
+        }
+
+        var idByNumber = new Dictionary<int, string>();
+        foreach (var monitor in listResult.Monitors)
+        {
+            if (monitor.Number > 0 && !string.IsNullOrEmpty(monitor.Id) && !idByNumber.ContainsKey(monitor.Number))
+            {
+                idByNumber[monitor.Number] = monitor.Id;
+            }
+        }
+
+        var worst = CliExitCodes.Ok;
+        foreach (var number in monitorNumbers)
+        {
+            if (!idByNumber.TryGetValue(number, out var resolvedId))
+            {
+                output.WriteError(new CliErrorResult
+                {
+                    Command = commandName,
+                    Error = new CliError
+                    {
+                        Code = CliErrorCodes.MonitorNotFound,
+                        MessageId = CliMessageIds.MonitorNotFoundNumber,
+                        Value = number.ToString(CultureInfo.InvariantCulture),
+                    },
+                });
+                worst = WorseBatchExit(worst, CliExitCodes.MonitorNotFound);
+                continue;
+            }
+
+            var exit = await dispatchOne(null, resolvedId);
             if (exit == CliExitCodes.ProviderUnavailable)
             {
                 return exit;

@@ -611,6 +611,15 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Restores the displayed slider brightness to the last hardware-applied value on the
+    /// underlying <see cref="Monitor"/> without scheduling a hardware write.
+    /// </summary>
+    public void RestoreBrightnessDisplayFromModel()
+    {
+        UpdateBrightnessDisplay(_monitor.CurrentBrightness);
+    }
+
+    /// <summary>
     /// Gets color temperature VCP preset value (from VCP code 0x14).
     /// Read-only in flyout UI - controlled via Settings UI.
     /// Returns the raw VCP value (e.g., 0x05 for 6500K).
@@ -1018,6 +1027,11 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         else if (e.PropertyName is nameof(Monitor.SharesDisplaySource) or nameof(Monitor.IsDisplaySourceVerified))
         {
             OnPropertyChanged(nameof(ShowRefreshRate));
+        }
+        else if (e.PropertyName == nameof(Monitor.MonitorNumber))
+        {
+            OnPropertyChanged(nameof(MonitorNumber));
+            OnPropertyChanged(nameof(DisplayName));
         }
     }
 

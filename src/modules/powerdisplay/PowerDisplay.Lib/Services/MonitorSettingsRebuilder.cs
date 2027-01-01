@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ManagedCommon;
@@ -82,5 +83,51 @@ public static class MonitorSettingsRebuilder
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Refreshes persisted <see cref="IRetainableMonitor.MonitorNumber"/> values by monitor ID
+    /// from the live discovered monitor list (covering both visible and hidden active monitors)
+    /// without altering visibility or feature preferences. Any inactive retained entry whose stale
+    /// number collides with an active monitor's live number is cleared to 0 so Settings never
+    /// displays duplicate monitor numbers.
+    /// </summary>
+    public static void SyncMonitorNumbers<T>(
+        IEnumerable<T> persistedMonitors,
+        IEnumerable<(string Id, int MonitorNumber)> liveMonitors)
+        where T : IRetainableMonitor
+    {
+        ArgumentNullException.ThrowIfNull(persistedMonitors);
+        ArgumentNullException.ThrowIfNull(liveMonitors);
+
+        var liveNumberById = new Dictionary<string, int>(MonitorIdComparer.Instance);
+        var claimedNumbers = new HashSet<int>();
+        foreach (var (id, number) in liveMonitors)
+        {
+            if (string.IsNullOrEmpty(id) || number <= 0)
+            {
+                continue;
+            }
+
+            liveNumberById[id] = number;
+            claimedNumbers.Add(number);
+        }
+
+        foreach (var entry in persistedMonitors)
+        {
+            if (string.IsNullOrEmpty(entry.Id))
+            {
+                continue;
+            }
+
+            if (liveNumberById.TryGetValue(entry.Id, out var liveNumber))
+            {
+                entry.MonitorNumber = liveNumber;
+            }
+            else if (entry.MonitorNumber > 0 && claimedNumbers.Contains(entry.MonitorNumber))
+            {
+                entry.MonitorNumber = 0;
+            }
+        }
     }
 }

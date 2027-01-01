@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -26,6 +27,9 @@ namespace PowerDisplay.Cli.UnitTests;
 [TestClass]
 public class BatchMonitorTests
 {
+    private static readonly string[] ExpectedSwappedBatchIds = { @"\\?\DISPLAY#MON_A#UID1", @"\\?\DISPLAY#MON_B#UID2" };
+    private static readonly string[] ExpectedSingleResolvedId = { @"\\?\DISPLAY#MON_A#UID1" };
+
     private static ParseResult Parse(params string[] args)
         => new PowerDisplayRootCommand().Parse(args);
 
@@ -328,5 +332,209 @@ public class BatchMonitorTests
         Assert.AreEqual(CliExitCodes.ArgumentError, exit);
         Assert.AreEqual(1, output.ErrorCount);
         Assert.AreEqual(CliErrorCodes.ArgumentError, output.LastError!.Error.Code);
+    }
+
+    // ── batch resolution to stable monitor IDs before first write ─────────────
+    [TestMethod]
+    public async Task UpBatch_ResolvesAllTargetsToStableIdsBeforeFirstWrite_SurvivesPathReorder()
+    {
+        const string idA = @"\\?\DISPLAY#MON_A#UID1";
+        const string idB = @"\\?\DISPLAY#MON_B#UID2";
+
+        var root = new PowerDisplayRootCommand();
+        var args = new[] { "up", "-n", "1,2", "--brightness" };
+        var parseResult = root.Parse(args);
+        var output = new RecordingCliOutput();
+
+        var sentCommands = new List<string>();
+        var adjustedIds = new List<string>();
+        var numbersAfterFirstWrite = new Dictionary<string, int>
+        {
+            [idA] = 1,
+            [idB] = 2,
+        };
+
+        var dispatcher = new IpcDispatcher(
+            (requestJson, _, _) =>
+            {
+                var req = JsonSerializer.Deserialize(requestJson, ContractsJsonContext.Default.CliRequestEnvelope)!;
+                sentCommands.Add(req.Command);
+
+                if (req.Command == CliCommandNames.List)
+                {
+                    var list = new CliListResult
+                    {
+                        Monitors = new List<CliMonitorRef>
+                        {
+                            new() { Number = 1, Id = idA, Name = "Monitor A", Method = "DDC/CI" },
+                            new() { Number = 2, Id = idB, Name = "Monitor B", Method = "DDC/CI" },
+                        },
+                    };
+                    return Task.FromResult<string?>(JsonSerializer.Serialize(list, ContractsJsonContext.Default.CliListResult));
+                }
+
+                Assert.AreEqual(CliCommandNames.Up, req.Command);
+                Assert.IsNotNull(req.Adjust);
+                Assert.IsNull(req.Adjust.MonitorNumber, "batch write requests must target resolved stable IDs, not live numbers");
+                Assert.IsFalse(string.IsNullOrEmpty(req.Adjust.MonitorId));
+
+                var targetId = req.Adjust.MonitorId!;
+                adjustedIds.Add(targetId);
+
+                // Simulate a topology swap right after the first write completes.
+                if (adjustedIds.Count == 1)
+                {
+                    numbersAfterFirstWrite[idA] = 2;
+                    numbersAfterFirstWrite[idB] = 1;
+                }
+
+                var result = new CliSetResult
+                {
+                    Command = CliCommandNames.Up,
+                    Setting = CliSettingNames.Brightness,
+                    Monitor = new CliMonitorRef
+                    {
+                        Number = numbersAfterFirstWrite[targetId],
+                        Id = targetId,
+                        Name = targetId == idA ? "Monitor A" : "Monitor B",
+                        Method = "DDC/CI",
+                    },
+                    BeforeDisplay = "50%",
+                    AfterDisplay = "55%",
+                };
+                return Task.FromResult<string?>(JsonSerializer.Serialize(result, ContractsJsonContext.Default.CliSetResult));
+            },
+            output,
+            TimeSpan.FromSeconds(1));
+
+        var exit = await Program.DispatchAsync(root, args, parseResult, dispatcher, output, CancellationToken.None);
+
+        Assert.AreEqual(CliExitCodes.Ok, exit);
+        Assert.AreEqual(3, sentCommands.Count);
+        Assert.AreEqual(CliCommandNames.List, sentCommands[0]);
+        Assert.AreEqual(CliCommandNames.Up, sentCommands[1]);
+        Assert.AreEqual(CliCommandNames.Up, sentCommands[2]);
+        CollectionAssert.AreEqual(ExpectedSwappedBatchIds, adjustedIds);
+        Assert.AreEqual(2, output.StdoutLines.Count, "internal list fetch must not print list output to stdout");
+        Assert.AreEqual(0, output.ErrorCount);
+    }
+
+    [TestMethod]
+    public async Task SetBatch_UnknownMonitorNumberInSnapshot_ReportsMonitorNotFoundWithoutFallbackByNumber()
+    {
+        const string idA = @"\\?\DISPLAY#MON_A#UID1";
+
+        var root = new PowerDisplayRootCommand();
+        var args = new[] { "set", "-n", "1,2", "--brightness", "60" };
+        var parseResult = root.Parse(args);
+        var output = new RecordingCliOutput();
+
+        var setTargets = new List<string>();
+        var dispatcher = new IpcDispatcher(
+            (requestJson, _, _) =>
+            {
+                var req = JsonSerializer.Deserialize(requestJson, ContractsJsonContext.Default.CliRequestEnvelope)!;
+                if (req.Command == CliCommandNames.List)
+                {
+                    var list = new CliListResult
+                    {
+                        Monitors = new List<CliMonitorRef>
+                        {
+                            new() { Number = 1, Id = idA, Name = "Monitor A", Method = "DDC/CI" },
+                        },
+                    };
+                    return Task.FromResult<string?>(JsonSerializer.Serialize(list, ContractsJsonContext.Default.CliListResult));
+                }
+
+                Assert.AreEqual(CliCommandNames.Set, req.Command);
+                Assert.IsNull(req.Set!.MonitorNumber);
+                setTargets.Add(req.Set.MonitorId!);
+
+                var result = new CliSetResult
+                {
+                    Command = CliCommandNames.Set,
+                    Setting = CliSettingNames.Brightness,
+                    Monitor = new CliMonitorRef { Number = 1, Id = idA, Name = "Monitor A", Method = "DDC/CI" },
+                    AfterDisplay = "60%",
+                };
+                return Task.FromResult<string?>(JsonSerializer.Serialize(result, ContractsJsonContext.Default.CliSetResult));
+            },
+            output,
+            TimeSpan.FromSeconds(1));
+
+        var exit = await Program.DispatchAsync(root, args, parseResult, dispatcher, output, CancellationToken.None);
+
+        Assert.AreEqual(CliExitCodes.MonitorNotFound, exit);
+        CollectionAssert.AreEqual(ExpectedSingleResolvedId, setTargets);
+        Assert.AreEqual(1, output.StdoutLines.Count);
+        Assert.AreEqual(1, output.ErrorCount);
+        Assert.AreEqual(CliCommandNames.Set, output.LastError!.Command);
+        Assert.AreEqual(CliErrorCodes.MonitorNotFound, output.LastError.Error.Code);
+        Assert.AreEqual(CliMessageIds.MonitorNotFoundNumber, output.LastError.Error.MessageId);
+        Assert.AreEqual("2", output.LastError.Error.Value);
+    }
+
+    [TestMethod]
+    public async Task UpBatch_ProviderUnavailableDuringResolution_AttributesErrorToCallerCommand()
+    {
+        var root = new PowerDisplayRootCommand();
+        var args = new[] { "up", "-n", "1,2", "--brightness" };
+        var parseResult = root.Parse(args);
+        var output = new RecordingCliOutput();
+
+        var calls = 0;
+        var dispatcher = new IpcDispatcher(
+            (_, _, _) =>
+            {
+                calls++;
+                return Task.FromResult<string?>(null);
+            },
+            output,
+            TimeSpan.FromSeconds(1));
+
+        var exit = await Program.DispatchAsync(root, args, parseResult, dispatcher, output, CancellationToken.None);
+
+        Assert.AreEqual(CliExitCodes.ProviderUnavailable, exit);
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(1, output.ErrorCount);
+        Assert.AreEqual(CliCommandNames.Up, output.LastError!.Command);
+        Assert.AreEqual(CliErrorCodes.ProviderUnavailable, output.LastError.Error.Code);
+    }
+
+    [TestMethod]
+    public async Task UpSingleMonitor_DoesNotIssueExtraListRequest()
+    {
+        var root = new PowerDisplayRootCommand();
+        var args = new[] { "up", "-n", "1", "--brightness" };
+        var parseResult = root.Parse(args);
+        var output = new RecordingCliOutput();
+
+        var sentCommands = new List<string>();
+        var dispatcher = new IpcDispatcher(
+            (requestJson, _, _) =>
+            {
+                var req = JsonSerializer.Deserialize(requestJson, ContractsJsonContext.Default.CliRequestEnvelope)!;
+                sentCommands.Add(req.Command);
+                Assert.AreEqual(1, req.Adjust!.MonitorNumber);
+                Assert.IsNull(req.Adjust.MonitorId);
+
+                var result = new CliSetResult
+                {
+                    Command = CliCommandNames.Up,
+                    Setting = CliSettingNames.Brightness,
+                    Monitor = new CliMonitorRef { Number = 1, Id = "MON-A", Name = "Monitor A", Method = "DDC/CI" },
+                    BeforeDisplay = "50%",
+                    AfterDisplay = "55%",
+                };
+                return Task.FromResult<string?>(JsonSerializer.Serialize(result, ContractsJsonContext.Default.CliSetResult));
+            },
+            output,
+            TimeSpan.FromSeconds(1));
+
+        var exit = await Program.DispatchAsync(root, args, parseResult, dispatcher, output, CancellationToken.None);
+
+        Assert.AreEqual(CliExitCodes.Ok, exit);
+        Assert.AreEqual(1, sentCommands.Count);
+        Assert.AreEqual(CliCommandNames.Up, sentCommands[0]);
     }
 }

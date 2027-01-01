@@ -317,18 +317,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Get all display areas (virtual desktop regions)
             var displayAreas = DisplayArea.FindAll();
 
-            // Get all monitor info from QueryDisplayConfig
-            var allDisplayInfo = DisplayConfigInventory.GetAllMonitorDisplayInfo().Values.ToList();
+            // Capture one QueryDisplayConfig snapshot and use it both to refresh the live
+            // PowerDisplay cards and to build the Identify overlays so managed and unmanaged
+            // displays never mix numbers from different topology snapshots.
+            var complete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var inventory);
+            if (complete)
+            {
+                ApplyDisplayModeRefreshSnapshot(complete: true, inventory);
+            }
 
-            // Build GDI name to MonitorNumber(s) mapping
-            // Note: In mirror mode, multiple monitors may share the same GdiDeviceName
-            var gdiToMonitorNumbers = allDisplayInfo
-                .Where(info => info.MonitorNumber > 0)
-                .GroupBy(info => info.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(info => info.MonitorNumber).Distinct().OrderBy(n => n).ToList(),
-                    StringComparer.OrdinalIgnoreCase);
+            // Build GDI name to MonitorNumber(s) mapping from the same snapshot.
+            // Note: In mirror mode, multiple monitors may share the same GdiDeviceName.
+            var gdiToMonitorNumbers = DisplayConfigInventory.BuildMonitorNumbersByGdiDeviceName(inventory.Values);
 
             // For each DisplayArea, get its HMONITOR, then get GDI device name to find MonitorNumber(s)
             int windowsCreated = 0;
@@ -395,7 +395,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // we have already cleared Monitors below (broadcast would iterate an empty list).
         try
         {
-            _linkedBrightnessCommitTimer?.Stop();
+            CancelPendingLinkedBrightnessCommit();
         }
         catch
         {

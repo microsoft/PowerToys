@@ -72,6 +72,65 @@ public sealed class IpcDispatcher
     public Task<int> SendApplyProfileAsync(CliRequestEnvelope envelope, CancellationToken ct)
         => SendAsync(envelope, ContractsJsonContext.Default.CliApplyProfileResult, _output.WriteApplyProfileResult, ct);
 
+    /// <summary>
+    /// Queries the current visible monitor list without writing it to stdout so multi-monitor
+    /// write batches can resolve all requested monitor numbers to stable monitor IDs from a
+    /// single snapshot before the first write. Any error is attributed to <paramref name="callerCommand"/>.
+    /// </summary>
+    public async Task<(CliListResult? Result, int ExitCode)> FetchListAsync(
+        string callerCommand,
+        CancellationToken ct)
+    {
+        var requestJson = JsonSerializer.Serialize(
+            CliRequestBuilder.BuildList(),
+            ContractsJsonContext.Default.CliRequestEnvelope);
+        var respJson = await _send(requestJson, _connectTimeout, ct);
+
+        if (respJson is null)
+        {
+            return (null, WriteProviderUnavailable(callerCommand));
+        }
+
+        var header = TryReadHeader(respJson);
+        if (header is { IsError: true })
+        {
+            try
+            {
+                var error = JsonSerializer.Deserialize(respJson, ContractsJsonContext.Default.CliErrorResult);
+                if (error is not null)
+                {
+                    _output.WriteError(new CliErrorResult
+                    {
+                        IsError = error.IsError,
+                        Version = error.Version,
+                        Command = callerCommand,
+                        Monitor = error.Monitor,
+                        Error = error.Error,
+                    });
+                    return (null, error.Error.ExitCode);
+                }
+            }
+            catch (JsonException)
+            {
+            }
+
+            _output.WriteError(BuildInternalError(callerCommand, Resources.Error_DeserializeMismatch));
+            return (null, CliExitCodes.InternalError);
+        }
+
+        try
+        {
+            var result = JsonSerializer.Deserialize(respJson, ContractsJsonContext.Default.CliListResult)
+                ?? throw new JsonException($"Deserialized {nameof(CliListResult)} was null.");
+            return (result, CliExitCodes.Ok);
+        }
+        catch (JsonException)
+        {
+            _output.WriteError(BuildInternalError(callerCommand, Resources.Error_DeserializeMismatch));
+            return (null, CliExitCodes.InternalError);
+        }
+    }
+
     // All success envelopes map to exit 0 (the shared success path).
     private Task<int> SendAsync<T>(CliRequestEnvelope envelope, JsonTypeInfo<T> typeInfo, Action<T> write, CancellationToken ct)
         where T : class

@@ -39,9 +39,24 @@ namespace PowerDisplay.Common.Services
         // Controllers stored by type for O(1) lookup based on CommunicationMethod
         private DdcCiController? _ddcController;
         private WmiController? _wmiController;
+
+        // Active display IDs that discovery actually probed and that have remained active since.
+        // Lightweight refreshes only shrink this set (via intersection) when displays drop out;
+        // newly reactivated IDs are never marked probed until discovery has actually run on them.
+        private HashSet<string>? _probedInventoryIds;
+        private List<(string Id, int MonitorNumber)> _discoveryMigrationCandidates = new();
         private bool _disposed;
 
         public IReadOnlyList<Monitor> Monitors => _monitors.AsReadOnly();
+
+        /// <summary>
+        /// Gets the (Id, MonitorNumber) pairs captured by the most recent discovery pass before any
+        /// topology refresh reorders or removes live monitors. Kept separate from <see cref="Monitors"/>
+        /// so one-shot legacy ID migration never swaps or deletes entries for monitors that reordered
+        /// or dropped out during startup.
+        /// </summary>
+        public IReadOnlyList<(string Id, int MonitorNumber)> DiscoveryMigrationCandidates =>
+            _discoveryMigrationCandidates.AsReadOnly();
 
         public MonitorManager(IKnownGoodVcpStore knownGoodStore)
         {
@@ -102,7 +117,7 @@ namespace PowerDisplay.Common.Services
 
             try
             {
-                var discoveredMonitors = await DiscoverFromAllControllersAsync(cancellationToken);
+                var (discoveredMonitors, discoveredActiveIds) = await DiscoverFromAllControllersAsync(cancellationToken);
 
                 // Update collections
                 _monitors.Clear();
@@ -115,8 +130,18 @@ namespace PowerDisplay.Common.Services
                 _monitors.AddRange(sortedMonitors);
                 foreach (var monitor in sortedMonitors)
                 {
+                    if (monitor.DiscoveryMonitorNumber <= 0 && monitor.MonitorNumber > 0)
+                    {
+                        monitor.DiscoveryMonitorNumber = monitor.MonitorNumber;
+                    }
+
                     _monitorLookup[monitor.Id] = monitor;
                 }
+
+                // Capture original discovery candidates before the startup refresh can reorder
+                // numbers or remove a monitor that temporarily dropped out.
+                _discoveryMigrationCandidates = CaptureMigrationCandidates(sortedMonitors);
+                _probedInventoryIds = discoveredActiveIds;
 
                 // Controllers leave Orientation at its default (0) during discovery; query the
                 // live rotation here so the very first read reflects the panel's real orientation
@@ -140,9 +165,10 @@ namespace PowerDisplay.Common.Services
         /// This avoids incorrectly routing a built-in panel that the active (discrete) GPU reports as
         /// DisplayPort-External — the root cause of issue #48587.
         /// </summary>
-        private async Task<List<Monitor>> DiscoverFromAllControllersAsync(CancellationToken cancellationToken)
+        private async Task<(List<Monitor> Monitors, HashSet<string>? ActiveDisplayIds)> DiscoverFromAllControllersAsync(CancellationToken cancellationToken)
         {
-            var inventory = DisplayConfigInventory.GetAllMonitorDisplayInfo();
+            var complete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var inventory);
+            var activeDisplayIds = complete ? ExtractActiveDisplayIds(inventory.Values) : null;
 
             // Filter blacklisted monitors before any controller runs, so blocked displays are
             // never opened, probed, or queried (unlike the per-monitor IsHidden flag). Matching
@@ -174,7 +200,7 @@ namespace PowerDisplay.Common.Services
             if (inventory.Count == 0)
             {
                 Logger.LogWarning("[MonitorManager] QueryDisplayConfig returned no displays — discovery aborted");
-                return new List<Monitor>();
+                return (new List<Monitor>(), activeDisplayIds);
             }
 
             var allDisplays = inventory.Values.ToList();
@@ -201,7 +227,7 @@ namespace PowerDisplay.Common.Services
                 ? (await SafeDiscoverAsync(_ddcController, ddcTargets, cancellationToken)).ToList()
                 : new List<Monitor>();
 
-            return wmiMonitors.Concat(ddcMonitors).ToList();
+            return (wmiMonitors.Concat(ddcMonitors).ToList(), activeDisplayIds);
         }
 
         /// <summary>
@@ -426,17 +452,47 @@ namespace PowerDisplay.Common.Services
 
         /// <summary>
         /// Lightweight refresh after a display mode or topology change: re-map each monitor to
-        /// its current display source, then re-read refresh rates. No DDC/CI rescan.
+        /// its current display source, reconcile missing targets on complete topology reads, and
+        /// re-read refresh rates. No DDC/CI rescan.
         /// </summary>
         public void RefreshDisplayModes()
         {
             var complete = DisplayConfigInventory.TryGetAllMonitorDisplayInfo(out var inventory);
+            RefreshDisplayModes(complete, inventory);
+        }
+
+        /// <summary>
+        /// Lightweight refresh using a caller-supplied <c>QueryDisplayConfig</c> snapshot so
+        /// callers such as Identify can refresh live monitor cards and build overlays from the
+        /// exact same numbering snapshot.
+        /// </summary>
+        public DisplayModeRefreshResult RefreshDisplayModes(
+            bool complete,
+            IReadOnlyDictionary<string, MonitorDisplayInfo> inventory)
+        {
+            ArgumentNullException.ThrowIfNull(inventory);
+
             if (!complete)
             {
                 Logger.LogWarning("[MonitorManager] Display topology read failed or was incomplete; refresh-rate changes are blocked until it succeeds");
             }
 
-            if (ApplyDisplaySources(_monitors, complete ? inventory.Values : null))
+            var hasNewActiveDisplays = false;
+            if (complete)
+            {
+                var activeIds = ExtractActiveDisplayIds(inventory.Values);
+                hasNewActiveDisplays = ReconcileProbedDisplayIds(_probedInventoryIds, activeIds);
+            }
+
+            var result = ReconcileDisplaySources(
+                _monitors,
+                _monitorLookup,
+                complete ? inventory.Values : null) with
+            {
+                HasNewActiveDisplays = hasNewActiveDisplays,
+            };
+
+            if (result.DisplaySourcesChanged)
             {
                 // Orientation is also read per display source.
                 RefreshAllOrientations();
@@ -454,6 +510,76 @@ namespace PowerDisplay.Common.Services
             }
 
             RefreshAllRefreshRates(targetRates);
+
+            return result;
+        }
+
+        /// <summary>
+        /// Reconciles the discovered monitor list against a complete topology snapshot before
+        /// publishing refreshed display sources and live <see cref="Monitor.MonitorNumber"/> values.
+        /// Monitors absent from a complete snapshot are removed from <paramref name="monitors"/>
+        /// and <paramref name="monitorLookup"/> first so a dropped display cannot keep claiming
+        /// a number reassigned to another display.
+        /// </summary>
+        internal static DisplayModeRefreshResult ReconcileDisplaySources(
+            List<Monitor> monitors,
+            Dictionary<string, Monitor>? monitorLookup,
+            IEnumerable<MonitorDisplayInfo>? displays)
+        {
+            ArgumentNullException.ThrowIfNull(monitors);
+
+            if (displays == null)
+            {
+                ApplyDisplaySources(monitors, null);
+                return default;
+            }
+
+            var (displayById, targetsPerSource) = BuildDisplayLookup(displays);
+            var numbersBefore = new Dictionary<string, int>(monitors.Count, MonitorIdComparer.Instance);
+            foreach (var monitor in monitors)
+            {
+                if (!string.IsNullOrEmpty(monitor.Id))
+                {
+                    numbersBefore[monitor.Id] = monitor.MonitorNumber;
+                }
+            }
+
+            var removedAny = false;
+            for (int i = monitors.Count - 1; i >= 0; i--)
+            {
+                var monitor = monitors[i];
+                if (string.IsNullOrEmpty(monitor.Id) || !displayById.ContainsKey(monitor.Id))
+                {
+                    Logger.LogInfo(
+                        $"[MonitorManager] Removing monitor {monitor.Id} (was #{monitor.MonitorNumber}) — no longer present in active display topology");
+                    monitor.IsDisplaySourceVerified = false;
+                    monitor.MonitorNumber = 0;
+                    monitors.RemoveAt(i);
+                    if (!string.IsNullOrEmpty(monitor.Id))
+                    {
+                        monitorLookup?.Remove(monitor.Id);
+                    }
+
+                    removedAny = true;
+                }
+            }
+
+            var sourcesChanged = ApplyDisplaySources(monitors, displayById, targetsPerSource);
+
+            if (monitors.Count > 1)
+            {
+                monitors.Sort((a, b) => a.MonitorNumber.CompareTo(b.MonitorNumber));
+            }
+
+            var numbersChanged = removedAny || monitors.Any(m =>
+                !numbersBefore.TryGetValue(m.Id, out var previousNumber) || previousNumber != m.MonitorNumber);
+
+            return new DisplayModeRefreshResult
+            {
+                DisplaySourcesChanged = sourcesChanged,
+                RemovedAnyMonitors = removedAny,
+                MonitorNumbersChanged = numbersChanged,
+            };
         }
 
         /// <summary>
@@ -463,8 +589,10 @@ namespace PowerDisplay.Common.Services
         /// go to the source that is actually active, and flag monitors whose source is shared.
         /// Every active display counts toward sharing, including ones PowerDisplay doesn't
         /// control. Monitors missing from <paramref name="displays"/> keep their current source
-        /// and sharing flag but become unverified; a null <paramref name="displays"/> (the
-        /// topology could not be read completely) does that to every monitor.
+        /// and sharing flag, become unverified, and have their stale live <see cref="Monitor.MonitorNumber"/>
+        /// cleared to 0 so they cannot collide with renumbered displays; a null <paramref name="displays"/>
+        /// (the topology could not be read completely) marks every monitor unverified without changing
+        /// its cached values.
         /// </summary>
         /// <returns>True if any monitor's display source changed.</returns>
         internal static bool ApplyDisplaySources(IEnumerable<Monitor> monitors, IEnumerable<MonitorDisplayInfo>? displays)
@@ -479,7 +607,84 @@ namespace PowerDisplay.Common.Services
                 return false;
             }
 
-            var sourceById = new Dictionary<string, string>(MonitorIdComparer.Instance);
+            var (displayById, targetsPerSource) = BuildDisplayLookup(displays);
+            return ApplyDisplaySources(monitors, displayById, targetsPerSource);
+        }
+
+        internal static HashSet<string> ExtractActiveDisplayIds(IEnumerable<MonitorDisplayInfo> displays)
+        {
+            var activeIds = new HashSet<string>(MonitorIdComparer.Instance);
+            foreach (var display in displays)
+            {
+                if (string.IsNullOrEmpty(display.GdiDeviceName))
+                {
+                    continue;
+                }
+
+                var id = MonitorIdentity.FromDevicePath(display.DevicePath);
+                if (!string.IsNullOrEmpty(id))
+                {
+                    activeIds.Add(id);
+                }
+            }
+
+            return activeIds;
+        }
+
+        internal static List<(string Id, int MonitorNumber)> CaptureMigrationCandidates(IEnumerable<Monitor> monitors)
+        {
+            ArgumentNullException.ThrowIfNull(monitors);
+
+            return monitors
+                .Where(m => !string.IsNullOrEmpty(m.Id) && m.GetMigrationMonitorNumber() > 0)
+                .Select(m => (m.Id, m.GetMigrationMonitorNumber()))
+                .ToList();
+        }
+
+        internal static bool HasUnseenDisplayIds(
+            IReadOnlyCollection<string> currentActiveIds,
+            IReadOnlySet<string>? previousCompleteIds)
+        {
+            if (previousCompleteIds == null)
+            {
+                return false;
+            }
+
+            foreach (var id in currentActiveIds)
+            {
+                if (!previousCompleteIds.Contains(id))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Checks whether <paramref name="currentActiveIds"/> contains any display target not yet
+        /// probed by discovery, and shrinks <paramref name="probedIds"/> to the subset still active
+        /// so dropped targets trigger a rescan if they later reactivate. Unprobed targets are
+        /// intentionally kept out of <paramref name="probedIds"/> until discovery probes them.
+        /// </summary>
+        internal static bool ReconcileProbedDisplayIds(
+            HashSet<string>? probedIds,
+            IReadOnlyCollection<string> currentActiveIds)
+        {
+            if (probedIds == null)
+            {
+                return false;
+            }
+
+            var hasUnseen = HasUnseenDisplayIds(currentActiveIds, probedIds);
+            probedIds.IntersectWith(currentActiveIds);
+            return hasUnseen;
+        }
+
+        private static (Dictionary<string, MonitorDisplayInfo> DisplayById, Dictionary<string, int> TargetsPerSource) BuildDisplayLookup(
+            IEnumerable<MonitorDisplayInfo> displays)
+        {
+            var displayById = new Dictionary<string, MonitorDisplayInfo>(MonitorIdComparer.Instance);
             var targetsPerSource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var display in displays)
             {
@@ -494,24 +699,47 @@ namespace PowerDisplay.Common.Services
                 var id = MonitorIdentity.FromDevicePath(display.DevicePath);
                 if (!string.IsNullOrEmpty(id))
                 {
-                    sourceById[id] = display.GdiDeviceName;
+                    displayById[id] = display;
                 }
             }
 
+            return (displayById, targetsPerSource);
+        }
+
+        private static bool ApplyDisplaySources(
+            IEnumerable<Monitor> monitors,
+            Dictionary<string, MonitorDisplayInfo> displayById,
+            Dictionary<string, int> targetsPerSource)
+        {
             var changed = false;
             foreach (var monitor in monitors)
             {
-                if (!sourceById.TryGetValue(monitor.Id, out var gdiDeviceName))
+                if (string.IsNullOrEmpty(monitor.Id) || !displayById.TryGetValue(monitor.Id, out var displayInfo))
                 {
                     monitor.IsDisplaySourceVerified = false;
+                    if (monitor.MonitorNumber != 0)
+                    {
+                        Logger.LogInfo($"[MonitorManager] Clearing monitor number for missing target {monitor.Id} (was #{monitor.MonitorNumber})");
+                        monitor.MonitorNumber = 0;
+                    }
+
                     continue;
                 }
 
+                var gdiDeviceName = displayInfo.GdiDeviceName;
                 if (!string.Equals(monitor.GdiDeviceName, gdiDeviceName, StringComparison.OrdinalIgnoreCase))
                 {
                     Logger.LogInfo($"[MonitorManager] Display source for {monitor.Id} changed: {monitor.GdiDeviceName} -> {gdiDeviceName}");
                     monitor.GdiDeviceName = gdiDeviceName;
                     changed = true;
+                }
+
+                // Keep live MonitorNumber aligned with the latest QueryDisplayConfig snapshot
+                // without modifying DiscoveryMonitorNumber (reserved for legacy ID migration).
+                if (displayInfo.MonitorNumber > 0 && monitor.MonitorNumber != displayInfo.MonitorNumber)
+                {
+                    Logger.LogInfo($"[MonitorManager] Monitor number for {monitor.Id} changed: {monitor.MonitorNumber} -> {displayInfo.MonitorNumber}");
+                    monitor.MonitorNumber = displayInfo.MonitorNumber;
                 }
 
                 monitor.SharesDisplaySource = targetsPerSource[gdiDeviceName] > 1;
@@ -713,6 +941,8 @@ namespace PowerDisplay.Common.Services
 
                 _monitors.Clear();
                 _monitorLookup.Clear();
+                _discoveryMigrationCandidates.Clear();
+                _probedInventoryIds = null;
                 _disposed = true;
             }
         }

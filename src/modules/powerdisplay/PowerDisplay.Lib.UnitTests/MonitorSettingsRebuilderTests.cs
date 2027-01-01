@@ -149,4 +149,93 @@ public class MonitorSettingsRebuilderTests
         Assert.AreEqual("x", afterC[0].Id);
         Assert.IsTrue(afterC[0].EnableInputSource);
     }
+
+    [TestMethod]
+    public void SyncMonitorNumbers_VisibleAndHiddenSwapNumbers_UpdatesBothWithoutChangingPreferences()
+    {
+        var visible = new MonitorInfo
+        {
+            Id = @"\\?\DISPLAY#DELD1A8#5&111&0&UID1",
+            MonitorNumber = 2,
+            IsHidden = false,
+            EnableContrast = true,
+            EnableInputSource = false,
+        };
+        var hiddenExisting = new MonitorInfo
+        {
+            Id = @"\\?\DISPLAY#DELD1A8#5&222&0&UID2",
+            MonitorNumber = 2, // Stale number prior to swap
+            IsHidden = true,
+            EnableContrast = false,
+            EnableInputSource = true,
+            LastSeenUtc = Now.AddDays(-1),
+        };
+
+        var rebuilt = MonitorSettingsRebuilder.Rebuild(
+            currentlyDiscovered: new List<MonitorInfo> { visible },
+            existing: new List<MonitorInfo> { hiddenExisting },
+            clock: new FixedClock(Now),
+            retentionDays: 30);
+
+        MonitorSettingsRebuilder.SyncMonitorNumbers(
+            rebuilt,
+            new[]
+            {
+                (visible.Id, 2),
+                (hiddenExisting.Id, 1),
+            });
+
+        var savedVisible = rebuilt.Find(m => m.Id == visible.Id);
+        var savedHidden = rebuilt.Find(m => m.Id == hiddenExisting.Id);
+
+        Assert.IsNotNull(savedVisible);
+        Assert.AreEqual(2, savedVisible.MonitorNumber);
+        Assert.IsFalse(savedVisible.IsHidden);
+        Assert.IsTrue(savedVisible.EnableContrast);
+
+        Assert.IsNotNull(savedHidden);
+        Assert.AreEqual(1, savedHidden.MonitorNumber);
+        Assert.IsTrue(savedHidden.IsHidden);
+        Assert.IsFalse(savedHidden.EnableContrast);
+        Assert.IsTrue(savedHidden.EnableInputSource);
+    }
+
+    [TestMethod]
+    public void SyncMonitorNumbers_InactiveRetainedMonitorCollidingWithLiveNumber_ClearsStaleNumber()
+    {
+        var activeRenumbered = new MonitorInfo
+        {
+            Id = @"\\?\DISPLAY#LEN67B8#5&222&0&UID2",
+            MonitorNumber = 1,
+        };
+        var droppedMonitor1 = new MonitorInfo
+        {
+            Id = @"\\?\DISPLAY#TMX1560#5&111&0&UID1",
+            MonitorNumber = 1, // Stale number now claimed by activeRenumbered
+            EnableInputSource = true,
+            LastSeenUtc = Now.AddDays(-2),
+        };
+        var nonCollidingDisconnected = new MonitorInfo
+        {
+            Id = @"\\?\DISPLAY#SAM7310#5&333&0&UID3",
+            MonitorNumber = 3,
+            EnableInputSource = true,
+            LastSeenUtc = Now.AddDays(-2),
+        };
+
+        var rebuilt = MonitorSettingsRebuilder.Rebuild(
+            currentlyDiscovered: new List<MonitorInfo> { activeRenumbered },
+            existing: new List<MonitorInfo> { droppedMonitor1, nonCollidingDisconnected },
+            clock: new FixedClock(Now),
+            retentionDays: 30);
+
+        MonitorSettingsRebuilder.SyncMonitorNumbers(
+            rebuilt,
+            new[] { (activeRenumbered.Id, 1) });
+
+        Assert.AreEqual(1, rebuilt.Find(m => m.Id == activeRenumbered.Id)!.MonitorNumber);
+        Assert.AreEqual(0, rebuilt.Find(m => m.Id == droppedMonitor1.Id)!.MonitorNumber);
+        Assert.IsTrue(rebuilt.Find(m => m.Id == droppedMonitor1.Id)!.EnableInputSource);
+        Assert.AreEqual(3, rebuilt.Find(m => m.Id == nonCollidingDisconnected.Id)!.MonitorNumber);
+    }
 }
