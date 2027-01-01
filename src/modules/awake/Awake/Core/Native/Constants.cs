@@ -31,10 +31,12 @@ namespace Awake.Core.Native
         internal const uint WM_DISPLAYCHANGE = 0x007E;
         internal const uint WM_NCACTIVATE = 0x0086;
         internal const uint WM_KEYDOWN = 0x0100;
+        internal const uint WM_CHAR = 0x0102;
         internal const uint WM_SYSCOMMAND = 0x0112;
         internal const uint WM_CHANGEUISTATE = 0x0127;
         internal const uint WM_TIMER = 0x0113;
         internal const uint WM_MOUSEMOVE = 0x0200;
+        internal const uint WM_MOUSEWHEEL = 0x020A;
         internal const uint WM_ENTERIDLE = 0x0121;
         internal const int WM_LBUTTONDOWN = 0x0201;
         internal const int WM_LBUTTONDBLCLK = 0x0203;
@@ -59,6 +61,7 @@ namespace Awake.Core.Native
         internal const uint SMTO_ABORTIFHUNG = 0x0002;
         internal const uint MSGFLT_ALLOW = 1;
 
+        internal const int WHEEL_DELTA = 120;
         internal const uint WA_INACTIVE = 0;
         internal const uint UIS_INITIALIZE = 3;
 
@@ -92,6 +95,8 @@ namespace Awake.Core.Native
         internal const int VK_RETURN = 0x0D;
         internal const int VK_ESCAPE = 0x1B;
         internal const int VK_SPACE = 0x20;
+        internal const int VK_UP = 0x26;
+        internal const int VK_DOWN = 0x28;
         internal const int KF_REPEAT = 0x4000;
 
         // Session Changes
