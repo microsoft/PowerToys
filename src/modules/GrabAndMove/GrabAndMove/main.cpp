@@ -14,6 +14,9 @@
 #include "TouchMove.h"
 #include "ResizeGeometry.h"
 
+#include <WindowBorder/CompositionBorder.h>
+#include <winrt/base.h>
+
 #include <dwmapi.h>
 #include <array>
 #include <optional>
@@ -215,6 +218,12 @@ static int g_overlayInfoW = 0, g_overlayInfoH = 0;
 static int g_overlayMarginL = 0, g_overlayMarginT = 0, g_overlayMarginR = 0, g_overlayMarginB = 0;
 static int g_overlayCornerRadius = 0; // physical px; 0 = square corners
 static int g_overlayBorderThickness = 4; // physical px
+static float g_overlayScale = 1.0f; // target window DPI scale
+
+// Composition-drawn border ring (crisp, geometry-only updates). When Composition is
+// unavailable this stays null and the GDI+/region border paths draw the ring instead.
+static std::unique_ptr<PowerToysWindowBorder::CompositionBorder> g_compositionBorder;
+static bool g_compositionBorderVisible = false;
 
 // Fluent "warning" gold - copy of WinUI SystemFillColorCaution
 // (used as a ThemeResource for warnings across the Settings UI). A Win32 layered
@@ -283,6 +292,7 @@ static const wchar_t* const CLASS_NAME = L"GrabAndMove_MsgWnd";
 static const wchar_t* const OVERLAY_CLASS_NAME = L"GrabAndMove_Overlay";
 static const wchar_t* const RESIZE_FILL_CLASS_NAME = L"GrabAndMove_ResizeFill";
 static const wchar_t* const RESIZE_BORDER_CLASS_NAME = L"GrabAndMove_ResizeBorder";
+static const wchar_t* const COMPOSITION_BORDER_CLASS_NAME = L"GrabAndMove_Border";
 static const wchar_t* const APP_TITLE = L"GrabAndMove";
 
 static HANDLE g_hReloadSettingsEvent = nullptr;
@@ -896,6 +906,7 @@ static void PrepareOverlayMetrics(HWND target)
     g_overlayMarginL = g_overlayMarginT = g_overlayMarginR = g_overlayMarginB = 0;
     g_overlayCornerRadius = 0;
     g_overlayBorderThickness = OVERLAY_BORDER_DIP;
+    g_overlayScale = 1.0f;
 
     if (!target)
     {
@@ -918,6 +929,52 @@ static void PrepareOverlayMetrics(HWND target)
 
     g_overlayCornerRadius = static_cast<int>(CornerRadiusForWindow(target) * scale);
     g_overlayBorderThickness = static_cast<int>(OVERLAY_BORDER_DIP * scale);
+    g_overlayScale = scale;
+}
+
+// Positions the Composition ring on the visible frame (screen px). `raise` puts it back
+// on top of the topmost band after an overlay window was raised above it.
+static void UpdateCompositionBorder(int visibleX, int visibleY, int visibleWidth, int visibleHeight, bool raise)
+{
+    if (!g_compositionBorder || visibleWidth <= 0 || visibleHeight <= 0)
+    {
+        return;
+    }
+
+    const RECT frame = { visibleX, visibleY, visibleX + visibleWidth, visibleY + visibleHeight };
+    g_compositionBorder->Update(
+        (raise || !g_compositionBorderVisible) ? HWND_TOPMOST : nullptr,
+        frame,
+        g_overlayScale,
+        static_cast<float>(g_overlayCornerRadius),
+        static_cast<float>(g_overlayBorderThickness),
+        OVERLAY_BORDER_COLOR,
+        1.0f);
+    if (!g_compositionBorderVisible)
+    {
+        g_compositionBorder->Show();
+        g_compositionBorderVisible = true;
+    }
+}
+
+// Same as above for an overlay rect that spans GetWindowRect (includes invisible margins).
+static void UpdateCompositionBorderForWindowRect(int x, int y, int width, int height, bool raise)
+{
+    UpdateCompositionBorder(
+        x + g_overlayMarginL,
+        y + g_overlayMarginT,
+        width - g_overlayMarginL - g_overlayMarginR,
+        height - g_overlayMarginT - g_overlayMarginB,
+        raise);
+}
+
+static void HideCompositionBorder()
+{
+    if (g_compositionBorder && g_compositionBorderVisible)
+    {
+        g_compositionBorder->Hide();
+    }
+    g_compositionBorderVisible = false;
 }
 
 // Draws an antialiased (optionally rounded) border stroke fully inside `rect` using
@@ -1081,6 +1138,7 @@ static void RenderOverlayContent(HWND hwnd, int cw, int ch)
             }
         }
 
+        if (!g_compositionBorder)
         {
             PERF_SCOPE(OverlayBorder);
             DrawOverlayBorder(graphics, visible, g_overlayBorderThickness, g_overlayCornerRadius);
@@ -1488,7 +1546,7 @@ static bool RepositionResizeOverlayCovered(int visibleX, int visibleY, int visib
         const int coverWidth = cover.right - cover.left;
         const int coverHeight = cover.bottom - cover.top;
         if (!SetWindowPos(g_hResizeFillOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags) ||
-            !SetWindowPos(g_hResizeBorderOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags))
+            (!g_compositionBorder && !SetWindowPos(g_hResizeBorderOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags)))
         {
             g_segmentedRegionsValid = false;
             return false;
@@ -1504,8 +1562,15 @@ static bool RepositionResizeOverlayCovered(int visibleX, int visibleY, int visib
     {
         PERF_SCOPE(ResizeBorderPaint);
         PaintUncoveredRegion(g_hResizeFillOverlay, g_resizeFillPaintedRgn);
-        PaintUncoveredRegion(g_hResizeBorderOverlay, g_resizeBorderPaintedRgn);
+        if (!g_compositionBorder)
+        {
+            PaintUncoveredRegion(g_hResizeBorderOverlay, g_resizeBorderPaintedRgn);
+        }
     }
+
+    // The Composition ring only updates geometry, so it follows the target directly. Raise it
+    // whenever the fill window was just re-placed, which may have put the fill above it.
+    UpdateCompositionBorder(visibleX, visibleY, visibleWidth, visibleHeight, !insideCover);
     return true;
 }
 
@@ -1711,10 +1776,12 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
                 height,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
             RenderOverlayContent(g_hOverlay, width, height);
+            UpdateCompositionBorderForWindowRect(x, y, width, height, true);
         }
         return;
     }
 
+    const bool wasSegmentedVisible = g_segmentedOverlayVisible;
     if (g_hOverlay)
     {
         ShowWindow(g_hOverlay, SW_HIDE);
@@ -1746,7 +1813,7 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
                 visibleHeight,
                 positionFlags);
         }
-        if (positions)
+        if (positions && !g_compositionBorder)
         {
             positions = DeferWindowPos(
                 positions,
@@ -1772,17 +1839,21 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
                 visibleWidth,
                 visibleHeight,
                 positionFlags);
-            SetWindowPos(
-                g_hResizeBorderOverlay,
-                g_segmentedOverlayVisible ? nullptr : HWND_TOPMOST,
-                visibleX,
-                visibleY,
-                visibleWidth,
-                visibleHeight,
-                positionFlags);
+            if (!g_compositionBorder)
+            {
+                SetWindowPos(
+                    g_hResizeBorderOverlay,
+                    g_segmentedOverlayVisible ? nullptr : HWND_TOPMOST,
+                    visibleX,
+                    visibleY,
+                    visibleWidth,
+                    visibleHeight,
+                    positionFlags);
+            }
         }
     }
     g_segmentedOverlayVisible = true;
+    UpdateCompositionBorder(visibleX, visibleY, visibleWidth, visibleHeight, !wasSegmentedVisible);
 
     {
         PERF_SCOPE(ResizeBorderPaint);
@@ -1795,7 +1866,7 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
                 RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
             g_resizeFillPainted = true;
         }
-        if (regionsChanged)
+        if (regionsChanged && !g_compositionBorder)
         {
             RedrawWindow(
                 g_hResizeBorderOverlay,
@@ -1860,6 +1931,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
         SetWindowPos(g_hOverlay, HWND_TOPMOST, rc.left, rc.top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     RenderOverlayContent(g_hOverlay, width, height);
+    UpdateCompositionBorderForWindowRect(rc.left, rc.top, width, height, true);
 }
 
 // Repositions (and optionally re-renders) the overlay.
@@ -1913,6 +1985,7 @@ static void RepositionOverlay(int x, int y, int w, int h)
     {
         RenderOverlayContent(g_hOverlay, w, h);
     }
+    UpdateCompositionBorderForWindowRect(x, y, w, h, true);
 }
 
 static void HideOverlay()
@@ -1929,6 +2002,7 @@ static void HideOverlay()
     }
     g_segmentedOverlayVisible = false;
     g_resizeGeometryVisible = false;
+    HideCompositionBorder();
     if (g_hOverlay)
     {
         ShowWindow(g_hOverlay, SW_HIDE);
@@ -4053,6 +4127,8 @@ static void CleanupRuntime()
     FlushPendingPerfReport();
 #endif
 
+    g_compositionBorder = nullptr;
+    g_compositionBorderVisible = false;
     g_touchMove.Destroy();
     if (g_hResizeGeometryOverlay)
     {
@@ -4245,6 +4321,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         CleanupRuntime();
         return 1;
     }
+
+    // The border ring uses Windows.UI.Composition, which needs WinRT on this (UI) thread.
+    // On failure the GDI+/region overlay paths keep drawing the border.
+    try
+    {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+    }
+    catch (...)
+    {
+    }
+    g_compositionBorder = PowerToysWindowBorder::CompositionBorder::Create(
+        hInstance,
+        COMPOSITION_BORDER_CLASS_NAME,
+        PowerToysWindowBorder::Style{ .placement = PowerToysWindowBorder::Placement::Inside, .halo = false, .highlight = true });
     // Optional feature: if this fails, touch move is unavailable but the rest runs.
     g_touchMove.Create(hInstance, &g_touchMoveHost);
     // Pre-load system cursors (fix #6 – avoid LoadCursorW in hot path)

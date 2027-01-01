@@ -176,10 +176,15 @@
     <ClInclude Include="TouchMove.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="resource.h" />
+    <ClInclude Include="$(RepoRoot)src\common\WindowBorder\BorderGeometry.h" />
+    <ClInclude Include="$(RepoRoot)src\common\WindowBorder\CompositionBorder.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="InputSource.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="$(RepoRoot)src\common\WindowBorder\CompositionBorder.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="TouchpadMove.cpp" />
     <ClCompile Include="TouchMove.cpp" />
     <ClCompile Include="pch.cpp">

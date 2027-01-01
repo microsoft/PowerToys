@@ -13,12 +13,14 @@ internal sealed class TestWindow : IDisposable
     private const long WsExTopmost = 0x00000008L;
     private const long WsExLayered = 0x00080000L;
     private const string PinnedProperty = "AlwaysOnTop_Pinned";
+    private const int DoubleClickGuardMS = 150;
 
     private readonly ManualResetEventSlim ready = new();
     private readonly Thread windowThread;
     private System.Windows.Forms.Form? form;
     private Exception? startupFailure;
     private long windowHandle;
+    private long lastCaptionClickTick = long.MinValue / 2;
     private int stopRequested;
     private bool disposed;
 
@@ -127,11 +129,15 @@ internal sealed class TestWindow : IDisposable
             DesktopHygiene.DismissForegroundShellSurface(foreground);
 
             WindowControl.TryBringToForeground(handle);
-            var fixtureBounds = WindowHelper.GetWindowBounds(handle);
-            if (fixtureBounds.Right > fixtureBounds.Left && fixtureBounds.Bottom > fixtureBounds.Top)
+
+            // Only click the caption when activation alone did not stick: each click is a chance to
+            // pair with an earlier one into a caption double-click, which maximizes the fixture.
+            if (WindowControl.WaitForForeground(handle, timeoutMS: 600, requiredConsecutiveMatches: 2))
             {
-                MouseHelper.LeftClickAt((fixtureBounds.Left + fixtureBounds.Right) / 2, fixtureBounds.Top + 16);
+                return;
             }
+
+            ClickCaption(handle);
 
             if (WindowControl.WaitForForeground(handle, timeoutMS: 2_000, requiredConsecutiveMatches: 2))
             {
@@ -215,6 +221,9 @@ internal sealed class TestWindow : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsZoomed(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hWnd, int dwAttribute, out Rect pvAttribute, int cbAttribute);
 
@@ -238,6 +247,26 @@ internal sealed class TestWindow : IDisposable
         }
 
         return handle;
+    }
+
+    // Clicks the same caption point every time, so space clicks beyond the system double-click time.
+    private void ClickCaption(IntPtr handle)
+    {
+        var fixtureBounds = WindowHelper.GetWindowBounds(handle);
+        if (fixtureBounds.Right <= fixtureBounds.Left || fixtureBounds.Bottom <= fixtureBounds.Top)
+        {
+            return;
+        }
+
+        var sinceLastClick = Environment.TickCount64 - lastCaptionClickTick;
+        var minimumGap = GetDoubleClickTime() + DoubleClickGuardMS;
+        if (sinceLastClick < minimumGap)
+        {
+            Thread.Sleep(TimeSpan.FromMilliseconds(minimumGap - sinceLastClick));
+        }
+
+        MouseHelper.LeftClickAt((fixtureBounds.Left + fixtureBounds.Right) / 2, fixtureBounds.Top + 16);
+        lastCaptionClickTick = Environment.TickCount64;
     }
 
     private static T InvokeWithTimeout<T>(System.Windows.Forms.Form target, Func<T> action)
