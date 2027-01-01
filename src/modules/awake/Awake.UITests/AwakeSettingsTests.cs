@@ -140,13 +140,13 @@ public sealed class AwakeSettingsTests : UITestBase
         ui.WaitForSettings(
             properties => DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture).Date == original.AddYears(1).Date,
             "edited expiration date");
-        var expectedHour = (original.Hour + 1) % 24;
-        ui.SetPickerPart("AwakeExpirationSettingsExpanderTime", "HourLoopingSelector", expectedHour.ToString(CultureInfo.InvariantCulture));
+        var expectedMinute = (original.Minute + 1) % 60;
+        ui.SetPickerPart("AwakeExpirationSettingsExpanderTime", "MinuteLoopingSelector", expectedMinute.ToString("00", CultureInfo.InvariantCulture));
         ui.WaitForSettings(
             properties =>
             {
                 var expiration = DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture);
-                return expiration.Date == original.AddYears(1).Date && expiration.Hour == expectedHour && expiration.Minute == original.Minute;
+                return expiration.Date == original.AddYears(1).Date && expiration.Hour == original.Hour && expiration.Minute == expectedMinute;
             },
             "edited expiration time");
         Assert.IsFalse(ui.Settings.Has(By.AccessibilityId("AwakeIntervalSettingsCard"), 500), "Expirable mode must hide duration controls.");
