@@ -134,6 +134,25 @@ namespace PowerDisplay.Common.Services
         }
 
         /// <summary>
+        /// Returns canonical IDs of active QueryDisplayConfig displays that the most
+        /// recent discovery pass did not materialize (for example because DDC/CI
+        /// capabilities were unavailable). Blacklisted displays are omitted.
+        /// </summary>
+        public IReadOnlyList<string> GetUnresolvedActiveDisplayIds()
+        {
+            _discoveryLock.Wait();
+            try
+            {
+                var inventory = DisplayConfigInventory.GetAllMonitorDisplayInfo().Values;
+                return MonitorDiscoveryGap.FindUnresolvedIds(inventory, _monitors, _blacklistService.IsBlocked);
+            }
+            finally
+            {
+                _discoveryLock.Release();
+            }
+        }
+
+        /// <summary>
         /// Discover monitors by capability, not by nominal output technology. WMI runs first
         /// over the full QueryDisplayConfig inventory; every display it claims is a
         /// WMI-controllable internal panel. Whatever WMI does not claim is then sent to DDC/CI.

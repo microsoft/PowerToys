@@ -22,6 +22,12 @@ namespace PowerDisplay.Helpers;
 /// 2. <see cref="PowerSettingsNative.GuidConsoleDisplayState"/> — fires whenever
 ///    the console display transitions on/off/dimmed. Reliable on both S3 and
 ///    S0ix and the only signal that catches idle-blank or lid recovery.
+/// 3. A hidden Win32 window (<see cref="DisplayEventMessageWindow"/>) for
+///    <c>WM_DISPLAYCHANGE</c>, monitor <c>WM_DEVICECHANGE</c>
+///    (<c>GUID_DEVINTERFACE_MONITOR</c>), and session connect/unlock
+///    (<c>WM_WTSSESSION_CHANGE</c>). These cover per-monitor power-off/on
+///    sequences that do not surface as DeviceWatcher Added/Removed or as a
+///    console-wide display-state change.
 ///
 /// Every detected change fires <see cref="DisplayChanging"/> synchronously
 /// (so the ViewModel can lock interactive UI immediately) and then schedules
@@ -47,6 +53,8 @@ public sealed partial class DisplayChangeWatcher : IDisposable
     // Seeded to ON so Windows' initial-state echo on subscription does not
     // trigger a spurious rescan. Mutated only on the dispatcher thread.
     private uint _lastDisplayState = PowerSettingsNative.DisplayStateOn;
+
+    private DisplayEventMessageWindow? _messageWindow;
 
     /// <summary>
     /// Event triggered when display configuration changes (after debounce period).
@@ -102,11 +110,13 @@ public sealed partial class DisplayChangeWatcher : IDisposable
             _isRunning = true;
 
             _deviceWatcher.Start();
+            StartMessageWindow();
         }
         catch (Exception ex)
         {
             Logger.LogError($"[DisplayChangeWatcher] Failed to start: {ex.Message}");
             _isRunning = false;
+            StartMessageWindow();
         }
     }
 
@@ -414,8 +424,60 @@ public sealed partial class DisplayChangeWatcher : IDisposable
             _displayStateCallbackHandle.Free();
         }
 
+        StopMessageWindow();
         Stop();
         CleanupDeviceWatcher();
         CancelDebounce();
+    }
+
+    private void StartMessageWindow()
+    {
+        if (_messageWindow is not null || _disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _messageWindow = new DisplayEventMessageWindow(OnWin32DisplayEvent);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"[DisplayChangeWatcher] Failed to start display event window: {ex.Message}");
+            _messageWindow = null;
+        }
+    }
+
+    private void StopMessageWindow()
+    {
+        if (_messageWindow is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _messageWindow.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"[DisplayChangeWatcher] Error disposing display event window: {ex.Message}");
+        }
+
+        _messageWindow = null;
+    }
+
+    private void OnWin32DisplayEvent(string reason)
+    {
+        _dispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            Logger.LogInfo($"[DisplayChangeWatcher] {reason}; scheduling rescan");
+            NotifyAndSchedule();
+        });
     }
 }
