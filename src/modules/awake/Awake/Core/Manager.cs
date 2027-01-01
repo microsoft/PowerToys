@@ -557,6 +557,21 @@ namespace Awake.Core
             _ => end,
         };
 
+        /// <summary>
+        /// Gets the picture for the tray icon while Awake is on. Its badge is gold if the screen stays on as well.
+        /// </summary>
+        internal static string GetImage(AwakeMode mode, bool keepsScreenOn)
+        {
+            string image = mode switch
+            {
+                AwakeMode.TIMED => "timed",
+                AwakeMode.EXPIRABLE => "expirable",
+                _ => "indefinite",
+            };
+
+            return keepsScreenOn ? $"{image}-screen-on" : image;
+        }
+
         private static bool IsOnBattery() => Bridge.GetSystemPowerStatus(out SystemPowerStatus power) && power.AcLineStatus == AC_LINE_OFFLINE;
 
         private static bool HasBattery() => Bridge.GetSystemPowerStatus(out SystemPowerStatus power) && (power.BatteryFlag & BATTERY_FLAG_NO_BATTERY) == 0;
@@ -836,15 +851,7 @@ namespace Awake.Core
 
         private static void ShowState()
         {
-            string image = Settings.Mode switch
-            {
-                _ when IsPaused => "disabled",
-                AwakeMode.INDEFINITE or AwakeMode.APP => "indefinite",
-                AwakeMode.TIMED => "timed",
-                AwakeMode.EXPIRABLE => "expirable",
-                _ => "disabled",
-            };
-
+            string image = IsWorking ? GetImage(Settings.Mode, KeepsScreenOn) : "disabled";
             string tooltip = $"{Constants.FullAppName}\n{State}";
 
             if (IsWorking)

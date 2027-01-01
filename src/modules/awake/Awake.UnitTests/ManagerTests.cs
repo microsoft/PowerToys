@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 
 using Awake.Core;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -22,6 +23,20 @@ public class ManagerTests
     public void Display_IsKeptOnUnlessItMayTurnOffWhileLocked(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked, bool expected)
     {
         Assert.AreEqual(expected, Manager.IsDisplayRequired(keepDisplayOn, allowDisplayOffWhileLocked, isScreenLocked));
+    }
+
+    [TestMethod]
+    [DataRow(AwakeMode.INDEFINITE, false, "indefinite")]
+    [DataRow(AwakeMode.INDEFINITE, true, "indefinite-screen-on")]
+    [DataRow(AwakeMode.TIMED, false, "timed")]
+    [DataRow(AwakeMode.TIMED, true, "timed-screen-on")]
+    [DataRow(AwakeMode.EXPIRABLE, false, "expirable")]
+    [DataRow(AwakeMode.EXPIRABLE, true, "expirable-screen-on")]
+    [DataRow(AwakeMode.APP, true, "indefinite-screen-on")]
+    public void TrayIcon_ShowsTheModeAndWhetherTheScreenStaysOn(AwakeMode mode, bool keepsScreenOn, string expected)
+    {
+        Assert.AreEqual(expected, Manager.GetImage(mode, keepsScreenOn));
+        Assert.IsTrue(File.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", $"{expected}.ico")));
     }
 
     [TestMethod]
