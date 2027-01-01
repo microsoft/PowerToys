@@ -6,7 +6,6 @@ using System;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -184,7 +183,7 @@ public partial class ListViewModelTests
         ];
     }
 
-    private sealed partial class SearchableStaticPage : ListPage, IBuiltInPresentationLifecycle
+    private sealed partial class SearchableStaticPage : ListPage, IPresentationLifecycle
     {
         public int PresentationStarts { get; private set; }
 
@@ -197,7 +196,7 @@ public partial class ListViewModelTests
             Filters = new LaunchFilters();
         }
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
             PresentationStarts++;
         }

@@ -6,7 +6,6 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -56,13 +55,13 @@ public partial class ParametersPageViewModelTests
             : "label";
     }
 
-    private sealed partial class SelectionPage : ListPage, IBuiltInPresentationLifecycle
+    private sealed partial class SelectionPage : ListPage, IPresentationLifecycle
     {
         public TaskCompletionSource<Guid> Started { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource<Guid> Stopped { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
             Started.SetResult(presentationId);
         }

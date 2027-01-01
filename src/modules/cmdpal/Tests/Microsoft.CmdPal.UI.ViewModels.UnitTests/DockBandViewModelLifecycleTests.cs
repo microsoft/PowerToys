@@ -6,7 +6,6 @@ using System;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
@@ -33,7 +32,7 @@ public partial class DockBandViewModelLifecycleTests
         }
     }
 
-    private sealed partial class BlockingListPage : ListPage, IListPage, IDisposable, IBuiltInPresentationLifecycle
+    private sealed partial class BlockingListPage : ListPage, IListPage, IDisposable, IPresentationLifecycle
     {
         private readonly ManualResetEventSlim _getItemsEntered = new();
         private readonly ManualResetEventSlim _releaseGetItems = new();
@@ -64,7 +63,7 @@ public partial class DockBandViewModelLifecycleTests
 
         public int GetItemsCallCount => Volatile.Read(ref _getItemsCallCount);
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
             PresentationStarted.SetResult(presentationId);
         }
@@ -109,12 +108,12 @@ public partial class DockBandViewModelLifecycleTests
         }
     }
 
-    private sealed partial class SharedPage : ListPage, IBuiltInPresentationLifecycle
+    private sealed partial class SharedPage : ListPage, IPresentationLifecycle
     {
         private readonly Channel<Guid> _started = Channel.CreateUnbounded<Guid>();
         private readonly Channel<Guid> _stopped = Channel.CreateUnbounded<Guid>();
 
-        public void OnPresentationStarted(Guid presentationId)
+        public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
         {
             _started.Writer.TryWrite(presentationId);
         }

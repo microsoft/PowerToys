@@ -44,7 +44,7 @@ public sealed class WindowWalkerPresentationTests
         });
 
         var visit = Guid.NewGuid();
-        page.OnPresentationStarted(visit);
+        page.OnPresentationStarted(visit, null);
         var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
@@ -72,12 +72,12 @@ public sealed class WindowWalkerPresentationTests
         var visit = Guid.NewGuid();
         page.SearchText = "document";
         Assert.IsEmpty(page.GetItems());
-        page.OnPresentationStarted(visit);
+        page.OnPresentationStarted(visit, null);
         Assert.AreEqual("Alpha document", (await NextAsync(snapshots)).Single());
         page.OnPresentationEnded(visit);
 
         title = "Beta document";
-        page.OnPresentationStarted(Guid.NewGuid());
+        page.OnPresentationStarted(Guid.NewGuid(), null);
         Assert.AreEqual("Beta document", (await NextAsync(snapshots)).Single());
 
         page.SearchText = "Alpha";
@@ -107,7 +107,7 @@ public sealed class WindowWalkerPresentationTests
 
         var snapshots = Observe(page);
         var visit = Guid.NewGuid();
-        page.OnPresentationStarted(visit);
+        page.OnPresentationStarted(visit, null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
@@ -115,7 +115,7 @@ public sealed class WindowWalkerPresentationTests
             {
                 page.OnPresentationEnded(visit);
                 visit = Guid.NewGuid();
-                page.OnPresentationStarted(visit);
+                page.OnPresentationStarted(visit, null);
             }
 
             page.SearchText = "New";
@@ -149,10 +149,10 @@ public sealed class WindowWalkerPresentationTests
 
         var snapshots = Observe(page);
         var visit = Guid.NewGuid();
-        page.OnPresentationStarted(visit);
+        page.OnPresentationStarted(visit, null);
         Assert.AreEqual("Previous", (await NextAsync(snapshots)).Single());
         page.OnPresentationEnded(visit);
-        page.OnPresentationStarted(Guid.NewGuid());
+        page.OnPresentationStarted(Guid.NewGuid(), null);
         Assert.AreEqual("Updated", (await NextAsync(snapshots)).Single());
         Assert.AreEqual(2, scans);
     }
@@ -172,7 +172,7 @@ public sealed class WindowWalkerPresentationTests
         });
 
         var snapshots = Observe(page);
-        page.OnPresentationStarted(Guid.NewGuid());
+        page.OnPresentationStarted(Guid.NewGuid(), null);
         Assert.AreEqual("Recovered", (await NextAsync(snapshots)).Single());
         Assert.AreEqual(2, scans);
     }
@@ -188,7 +188,7 @@ public sealed class WindowWalkerPresentationTests
         });
 
         var snapshots = Observe(page);
-        page.OnPresentationStarted(Guid.NewGuid());
+        page.OnPresentationStarted(Guid.NewGuid(), null);
         Assert.IsEmpty(await NextAsync(snapshots));
         Assert.AreEqual(2, calls);
     }
@@ -225,7 +225,7 @@ public sealed class WindowWalkerPresentationTests
             }
         };
 
-        page.OnPresentationStarted(Guid.NewGuid());
+        page.OnPresentationStarted(Guid.NewGuid(), null);
         await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.AreEqual(2, scans);
         Assert.IsEmpty(page.GetItems());
@@ -243,9 +243,9 @@ public sealed class WindowWalkerPresentationTests
 
         var snapshots = Observe(page);
         var id = Guid.NewGuid();
-        page.OnPresentationStarted(id);
+        page.OnPresentationStarted(id, null);
         Assert.IsEmpty(await NextAsync(snapshots));
-        page.OnPresentationStarted(id);
+        page.OnPresentationStarted(id, null);
         for (var i = 0; i < 40; i++)
         {
             page.SearchText = i.ToString(System.Globalization.CultureInfo.InvariantCulture);

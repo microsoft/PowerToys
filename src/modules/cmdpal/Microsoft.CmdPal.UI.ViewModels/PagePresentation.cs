@@ -18,8 +18,7 @@ internal sealed class PagePresentation
     private static readonly int[] RetryDelaysMs = [50, 100];
 
     private readonly Lock _gate = new();
-    private readonly Action<Guid> _start;
-    private readonly Action<Guid> _end;
+    private readonly IPresentationLifecycle _lifecycle;
     private readonly ListViewModel? _dynamicView;
 
     // Each presentation has a unique ID. Guid.Empty means the view is hidden.
@@ -27,10 +26,9 @@ internal sealed class PagePresentation
     private Guid _current;
     private Task? _worker;
 
-    public PagePresentation(Action<Guid> start, Action<Guid> end, ListViewModel? dynamicView)
+    public PagePresentation(IPresentationLifecycle lifecycle, ListViewModel? dynamicView)
     {
-        _start = start;
-        _end = end;
+        _lifecycle = lifecycle;
         _dynamicView = dynamicView;
     }
 
@@ -40,17 +38,12 @@ internal sealed class PagePresentation
         {
             if (page is IPresentationLifecycle observer)
             {
-                return new(id => observer.OnPresentationStarted(id, null), observer.OnPresentationEnded, page is IDynamicListPage ? view : null);
+                return new(observer, page is IDynamicListPage ? view : null);
             }
         }
         catch (Exception ex)
         {
             CoreLogger.LogError("Failed to query optional presentation lifecycle support", ex);
-        }
-
-        if (page is IBuiltInPresentationLifecycle lifecycle)
-        {
-            return new(lifecycle.OnPresentationStarted, lifecycle.OnPresentationEnded, page is IDynamicListPage ? view : null);
         }
 
         return null;
@@ -122,11 +115,11 @@ internal sealed class PagePresentation
             {
                 if (next != Guid.Empty)
                 {
-                    _start(next);
+                    _lifecycle.OnPresentationStarted(next, null);
                 }
                 else
                 {
-                    _end(_current);
+                    _lifecycle.OnPresentationEnded(_current);
                 }
 
                 return;
