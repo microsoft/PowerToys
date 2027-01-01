@@ -7,6 +7,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 
+using Awake.Core.Models;
 using Awake.Core.Native;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -72,7 +73,7 @@ internal static class SettingsFile
             // wants them applied again: another 30 minutes, for instance.
             if (content != _content || (writeTime - _writeTime).Duration() > TimeSpan.FromSeconds(2))
             {
-                settings = JsonSerializer.Deserialize(content, SettingsSerializationContext.Default.AwakeSettings)?.Properties;
+                settings = JsonSerializer.Deserialize(content, AwakeJsonContext.Default.AwakeSettings)?.Properties;
                 (_content, _writeTime) = (content, writeTime);
             }
         });
@@ -82,7 +83,7 @@ internal static class SettingsFile
 
     internal static void Write(AwakeProperties settings)
     {
-        string content = JsonSerializer.Serialize(new AwakeSettings { Properties = settings }, SettingsSerializationContext.Default.AwakeSettings);
+        string content = JsonSerializer.Serialize(new AwakeSettings { Properties = settings }, AwakeJsonContext.Default.AwakeSettings);
 
         Retry(() =>
         {

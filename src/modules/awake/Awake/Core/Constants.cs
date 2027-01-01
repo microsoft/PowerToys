@@ -22,6 +22,8 @@ namespace Awake.Core
         // the pull request is issued.
         internal const string BuildId = "DIDACT_01182026";
 
+        internal static readonly string Version = typeof(Constants).Assembly.GetName().Version!.ToString();
+
         // The way PowerToys writes its version.
         internal static readonly string Title = $"{FullAppName} v{typeof(Constants).Assembly.GetName().Version!.ToString(3)}";
 

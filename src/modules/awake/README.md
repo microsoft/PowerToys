@@ -140,7 +140,8 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 
 - **System.CommandLine** - Command-line parsing
 - **PowerToys.ManagedCommon** - Shared PowerToys utilities
-- **PowerToys.Settings.UI.Lib** - Settings integration
+- **PowerToys.ManagedTelemetry** - Telemetry events
+- `AwakeProperties` and `AwakeMode` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
 - **PowerToys.Interop** - Native interop layer
 
 ## Configuration
