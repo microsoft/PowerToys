@@ -1,0 +1,1893 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Microsoft.CmdPal.UI.Settings.ThemeBuilderPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:converters="using:CommunityToolkit.WinUI.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:dock="using:Microsoft.CmdPal.UI.Dock"
+    xmlns:helpers="using:Microsoft.CmdPal.UI.Helpers"
+    xmlns:local="using:Microsoft.CmdPal.UI.Settings"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ptControls="using:Microsoft.CmdPal.UI.Controls"
+    xmlns:settings="using:Microsoft.CmdPal.UI.ViewModels.Settings"
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    xmlns:viewModels="using:Microsoft.CmdPal.UI.ViewModels"
+    mc:Ignorable="d">
+    <Page.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ms-appx:///CommunityToolkit.WinUI.Controls.Segmented/Segmented/Segmented.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <converters:BoolToVisibilityConverter
+                x:Key="BoolToVisibilityInvertedConverter"
+                FalseValue="Visible"
+                TrueValue="Collapsed" />
+            <Style x:Key="InspectorGroupStyle" TargetType="Expander">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="12,4,12,8" />
+            </Style>
+            <DataTemplate x:Key="SemanticSwatchTemplate" x:DataType="local:SemanticSwatch">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border
+                        Width="18"
+                        Height="18"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        CornerRadius="4"
+                        RequestedTheme="{x:Bind Mode, Mode=OneWay}">
+                        <Border
+                            Background="{x:Bind Brush}"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4" />
+                    </Border>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Label, Mode=OneWay}" />
+                </StackPanel>
+            </DataTemplate>
+            <Style
+                x:Key="SemanticSwatchButton"
+                BasedOn="{StaticResource DefaultButtonStyle}"
+                TargetType="Button">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="4,3" />
+                <Setter Property="ContentTemplate" Value="{StaticResource SemanticSwatchTemplate}" />
+            </Style>
+            <DataTemplate x:Key="InsetInputs" x:DataType="viewModels:ThemeInsetsViewModel">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <NumberBox
+                        x:Uid="Settings_ThemeBuilder_EdgeLeft"
+                        Grid.Column="0"
+                        AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.InsetAutomationId(Region, Property, 'Left')}"
+                        Maximum="{x:Bind Maximum}"
+                        Minimum="0"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind Left, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="Settings_ThemeBuilder_EdgeTop"
+                        Grid.Column="1"
+                        AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.InsetAutomationId(Region, Property, 'Top')}"
+                        Maximum="{x:Bind Maximum}"
+                        Minimum="0"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind Top, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="Settings_ThemeBuilder_EdgeRight"
+                        Grid.Column="2"
+                        AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.InsetAutomationId(Region, Property, 'Right')}"
+                        Maximum="{x:Bind Maximum}"
+                        Minimum="0"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind Right, Mode=TwoWay}" />
+                    <NumberBox
+                        x:Uid="Settings_ThemeBuilder_EdgeBottom"
+                        Grid.Column="3"
+                        AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.InsetAutomationId(Region, Property, 'Bottom')}"
+                        Maximum="{x:Bind Maximum}"
+                        Minimum="0"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind Bottom, Mode=TwoWay}" />
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="SpacingEditor" x:DataType="viewModels:ThemeInsetsViewModel">
+                <StackPanel Spacing="4">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{x:Bind local:ThemeBuilderPage.SpacingName(Property)}" />
+                            <ptControls:ThemeVariantLink
+                                Header="{x:Bind local:ThemeBuilderPage.SpacingName(Property)}"
+                                LinkKey="{x:Bind local:ThemeBuilderPage.PanelLinkKey(Region, Property)}" />
+                        </StackPanel>
+                        <Button
+                            HorizontalAlignment="Right"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.InsetAutomationId(Region, Property, 'Reset')}"
+                            AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.ResetSpacingName(Property)}"
+                            Command="{x:Bind ResetCommand}"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="{x:Bind local:ThemeBuilderPage.ResetSpacingName(Property)}">
+                            <FontIcon FontSize="14" Glyph="&#xE7A7;" />
+                        </Button>
+                    </Grid>
+                    <ContentPresenter
+                        HorizontalContentAlignment="Stretch"
+                        Content="{x:Bind}"
+                        ContentTemplate="{StaticResource InsetInputs}" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="PanelLayoutEditor" x:DataType="viewModels:ThemePanelLayoutViewModel">
+                <StackPanel Spacing="4">
+                    <ptControls:ThemeBuilderPropertyRow
+                        Header="{x:Bind local:ThemeBuilderPage.BorderName(Region)}"
+                        LinkKey="{x:Bind local:ThemeBuilderPage.PanelLinkKey(Region, 'Border')}"
+                        Visibility="{x:Bind HasBorder}">
+                        <ComboBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BorderMode')}"
+                            SelectedIndex="{x:Bind BorderModeIndex, Mode=TwoWay}">
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_BorderDefault" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_BorderNone" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_BorderCustom" />
+                        </ComboBox>
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <StackPanel Spacing="4" Visibility="{x:Bind IsCustomBorder, Mode=OneWay}">
+                        <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_BorderBrush">
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BorderResource')}"
+                                ItemsSource="{x:Bind local:ThemeBuilderPage.BorderBrushNames}"
+                                SelectedIndex="{x:Bind BorderResourceIndex, Mode=TwoWay}" />
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ptControls:ThemeBuilderPropertyRow
+                            x:Uid="Settings_ThemeBuilder_BorderColor"
+                            Visibility="{x:Bind local:ThemeBuilderPage.BorderColorVisibility(BorderResourceIndex), Mode=OneWay}">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ptControls:ColorPickerButton
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BorderColor')}"
+                                    HasSelectedColor="True"
+                                    IsAlphaEnabled="True"
+                                    PaletteColors="{x:Bind Swatches}"
+                                    SelectedColor="{x:Bind BorderColorValue, Mode=TwoWay}" />
+                                <TextBox
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BorderHex')}"
+                                    Text="{x:Bind BorderColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_BorderThickness" Visibility="{x:Bind helpers:BindTransformers.BoolToInvertedVisibility(UseCustomEdges), Mode=OneWay}">
+                            <NumberBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BorderThickness')}"
+                                Maximum="4"
+                                Minimum="1"
+                                SpinButtonPlacementMode="Compact"
+                                Value="{x:Bind BorderThickness, Mode=TwoWay}" />
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_CustomEdges" Visibility="{x:Bind HasEdges}">
+                            <ToggleSwitch
+                                HorizontalAlignment="Right"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'CustomEdges')}"
+                                IsOn="{x:Bind UseCustomEdges, Mode=TwoWay}" />
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ContentPresenter
+                            HorizontalContentAlignment="Stretch"
+                            Content="{x:Bind Edges}"
+                            ContentTemplate="{StaticResource InsetInputs}"
+                            Visibility="{x:Bind UseCustomEdges, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="AdditionalPropertiesEditor" x:DataType="viewModels:ThemeBackgroundViewModel">
+                <StackPanel Spacing="4">
+                    <StackPanel
+                        x:Name="ForegroundEditor"
+                        Spacing="4"
+                        Visibility="{x:Bind IsForegroundVisible, Mode=OneWay}">
+                        <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_Foreground">
+                            <Grid ColumnSpacing="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ForegroundMode')}"
+                                    SelectedIndex="{x:Bind ForegroundModeIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="Settings_ThemeBuilder_ForegroundAuto" />
+                                    <ComboBoxItem x:Uid="Settings_ThemeBuilder_ForegroundCustom" />
+                                    <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialResource" />
+                                </ComboBox>
+                                <Button
+                                    x:Uid="Settings_ThemeBuilder_ResetForeground"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ResetForeground')}"
+                                    Command="{x:Bind ResetForegroundCommand}"
+                                    Style="{StaticResource SubtleButtonStyle}">
+                                    <FontIcon FontSize="14" Glyph="&#xE7A7;" />
+                                </Button>
+                            </Grid>
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ptControls:ThemeBuilderPropertyRow
+                            x:Uid="Settings_ThemeBuilder_ForegroundColor"
+                            Visibility="{x:Bind local:ThemeBuilderPage.ForegroundColorVisibility(ForegroundModeIndex), Mode=OneWay}">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ptControls:ColorPickerButton
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ForegroundColor')}"
+                                    HasSelectedColor="True"
+                                    IsAlphaEnabled="True"
+                                    PaletteColors="{x:Bind Swatches}"
+                                    SelectedColor="{x:Bind ForegroundColorValue, Mode=TwoWay}" />
+                                <TextBox
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ForegroundHex')}"
+                                    Text="{x:Bind ForegroundColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <ptControls:ThemeBuilderPropertyRow
+                            x:Uid="Settings_ThemeBuilder_ForegroundBrush"
+                            Visibility="{x:Bind local:ThemeBuilderPage.ForegroundResourceVisibility(ForegroundModeIndex), Mode=OneWay}">
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ForegroundResource')}"
+                                ItemsSource="{x:Bind local:ThemeBuilderPage.ForegroundBrushNames}"
+                                SelectedIndex="{x:Bind ForegroundResourceIndex, Mode=TwoWay}" />
+                        </ptControls:ThemeBuilderPropertyRow>
+                        <TextBlock
+                            x:Uid="Settings_ThemeBuilder_ForegroundWarning"
+                            Margin="0,0,0,4"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'ForegroundWarning')}"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind HasLowContrast, Mode=OneWay}" />
+                    </StackPanel>
+                    <ContentPresenter
+                        x:Name="MarginEditor"
+                        HorizontalContentAlignment="Stretch"
+                        Content="{x:Bind Layout.Margin}"
+                        ContentTemplate="{StaticResource SpacingEditor}"
+                        Visibility="{x:Bind Layout.Margin.IsVisible, Mode=OneWay, FallbackValue=Collapsed}" />
+                    <ContentPresenter
+                        x:Name="PaddingEditor"
+                        HorizontalContentAlignment="Stretch"
+                        Content="{x:Bind Layout.Padding}"
+                        ContentTemplate="{StaticResource SpacingEditor}"
+                        Visibility="{x:Bind Layout.Padding.IsVisible, Mode=OneWay, FallbackValue=Collapsed}" />
+                    <Button
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'MoreProperties')}"
+                        AutomationProperties.LabeledBy="{x:Bind MorePropertiesLabel}"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Visibility="{x:Bind HasMoreProperties, Mode=OneWay}">
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    x:Uid="Settings_ThemeBuilder_AddForeground"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'AddForeground')}"
+                                    Click="AddProperty_Click"
+                                    Command="{x:Bind AddForegroundCommand}"
+                                    IsEnabled="{x:Bind helpers:BindTransformers.Negate(IsForegroundVisible), Mode=OneWay}"
+                                    Tag="{x:Bind ForegroundEditor}" />
+                                <MenuFlyoutItem
+                                    x:Uid="Settings_ThemeBuilder_AddMargin"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'AddMargin')}"
+                                    Click="AddProperty_Click"
+                                    Command="{x:Bind Layout.Margin.ShowCommand}"
+                                    IsEnabled="{x:Bind helpers:BindTransformers.Negate(Layout.Margin.IsVisible), Mode=OneWay}"
+                                    Tag="{x:Bind MarginEditor}"
+                                    Visibility="{x:Bind Layout.HasSpacing, FallbackValue=Collapsed}" />
+                                <MenuFlyoutItem
+                                    x:Uid="Settings_ThemeBuilder_AddPadding"
+                                    AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'AddPadding')}"
+                                    Click="AddProperty_Click"
+                                    Command="{x:Bind Layout.Padding.ShowCommand}"
+                                    IsEnabled="{x:Bind helpers:BindTransformers.Negate(Layout.Padding.IsVisible), Mode=OneWay}"
+                                    Tag="{x:Bind PaddingEditor}"
+                                    Visibility="{x:Bind Layout.HasSpacing, FallbackValue=Collapsed}" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                        <Grid>
+                            <TextBlock x:Name="MorePropertiesLabel" x:Uid="Settings_ThemeBuilder_MoreProperties" />
+                            <FontIcon HorizontalAlignment="Right" FontSize="16" Glyph="&#xE712;" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="BackgroundEditor" x:DataType="viewModels:ThemeBackgroundViewModel">
+                <StackPanel Spacing="4">
+                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_Material">
+                        <ComboBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'Material')}"
+                            SelectedIndex="{x:Bind MaterialIndex, Mode=TwoWay}">
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialInherit" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialSolid" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialAcrylic" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialTransparent" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialResource" />
+                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_MaterialGradient" />
+                        </ComboBox>
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ptControls:ThemeBuilderPropertyRow
+                        x:Uid="Settings_ThemeBuilder_BrushResource"
+                        Visibility="{x:Bind local:ThemeBuilderPage.ResourceVisibility(MaterialIndex), Mode=OneWay}">
+                        <ComboBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BrushResource')}"
+                            ItemsSource="{x:Bind local:ThemeBuilderPage.FillBrushNames}"
+                            SelectedIndex="{x:Bind BrushResourceIndex, Mode=TwoWay}" />
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ptControls:ThemeBuilderPropertyRow
+                        Header="{x:Bind local:ThemeBuilderPage.BackgroundColorLabel(MaterialIndex), Mode=OneWay}"
+                        Visibility="{x:Bind local:ThemeBuilderPage.ColorVisibility(MaterialIndex), Mode=OneWay}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ptControls:ColorPickerButton
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BackgroundColor')}"
+                                HasSelectedColor="True"
+                                IsAlphaEnabled="True"
+                                PaletteColors="{x:Bind Swatches}"
+                                SelectedColor="{x:Bind BackgroundColorValue, Mode=TwoWay}" />
+                            <TextBox
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'BackgroundHex')}"
+                                Text="{x:Bind BackgroundColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ptControls:ThemeBuilderPropertyRow
+                        x:Uid="Settings_ThemeBuilder_GradientEnd"
+                        Visibility="{x:Bind local:ThemeBuilderPage.GradientVisibility(MaterialIndex), Mode=OneWay}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ptControls:ColorPickerButton
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'GradientEndColor')}"
+                                HasSelectedColor="True"
+                                IsAlphaEnabled="True"
+                                PaletteColors="{x:Bind Swatches}"
+                                SelectedColor="{x:Bind GradientEndColorValue, Mode=TwoWay}" />
+                            <TextBox
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'GradientEndHex')}"
+                                Text="{x:Bind GradientEndColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ptControls:ThemeBuilderPropertyRow
+                        x:Uid="Settings_ThemeBuilder_GradientAngle"
+                        Visibility="{x:Bind local:ThemeBuilderPage.GradientVisibility(MaterialIndex), Mode=OneWay}">
+                        <NumberBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'GradientAngle')}"
+                            Maximum="360"
+                            Minimum="0"
+                            SmallChange="15"
+                            SpinButtonPlacementMode="Compact"
+                            Value="{x:Bind GradientAngle, Mode=TwoWay}" />
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ptControls:ThemeBuilderPropertyRow
+                        x:Uid="Settings_ThemeBuilder_MaterialOpacity"
+                        Visibility="{x:Bind local:ThemeBuilderPage.OpacityVisibility(MaterialIndex), Mode=OneWay}">
+                        <NumberBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind local:ThemeBuilderPage.BackgroundAutomationId(Region, 'MaterialOpacity')}"
+                            Maximum="100"
+                            Minimum="0"
+                            SpinButtonPlacementMode="Compact"
+                            Value="{x:Bind MaterialOpacity, Mode=TwoWay}" />
+                    </ptControls:ThemeBuilderPropertyRow>
+                    <ContentPresenter
+                        HorizontalContentAlignment="Stretch"
+                        Content="{x:Bind Layout}"
+                        ContentTemplate="{StaticResource PanelLayoutEditor}"
+                        Visibility="{x:Bind local:ThemeBuilderPage.PanelLayoutVisibility(Region)}" />
+                    <ContentPresenter
+                        HorizontalContentAlignment="Stretch"
+                        Content="{x:Bind}"
+                        ContentTemplate="{StaticResource AdditionalPropertiesEditor}" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="PanelHeader" x:DataType="viewModels:ThemeBackgroundViewModel">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Text="{x:Bind local:ThemeBuilderPage.PanelName(Region)}"
+                        TextWrapping="WrapWholeWords" />
+                    <Border
+                        Grid.Column="1"
+                        Width="16"
+                        Height="16"
+                        Background="{x:Bind local:ThemeBuilderPage.PanelSwatch(Background), Mode=OneWay}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Visibility="{x:Bind local:ThemeBuilderPage.ColorVisibility(MaterialIndex), Mode=OneWay}" />
+                    <TextBlock
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind local:ThemeBuilderPage.MaterialName(Background), Mode=OneWay}" />
+                </Grid>
+            </DataTemplate>
+            <Style
+                x:Key="PanelGroupStyle"
+                BasedOn="{StaticResource InspectorGroupStyle}"
+                TargetType="Expander">
+                <Setter Property="HeaderTemplate" Value="{StaticResource PanelHeader}" />
+                <Setter Property="ContentTemplate" Value="{StaticResource BackgroundEditor}" />
+            </Style>
+        </ResourceDictionary>
+    </Page.Resources>
+
+    <Grid Padding="16,8,16,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <InfoBar
+                x:Name="ThemeWarningInfoBar"
+                x:Uid="Settings_ThemeBuilder_ThemeWarning"
+                IsClosable="False"
+                Severity="Warning" />
+            <InfoBar
+                x:Uid="Settings_ThemeBuilder_CatalogError"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasCatalogError, Mode=OneWay}"
+                Message="{x:Bind ViewModel.CatalogError, Mode=OneWay}"
+                Severity="Error" />
+            <InfoBar
+                x:Uid="Settings_ThemeBuilder_ValidationError"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasValidationMessage, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ValidationMessage, Mode=OneWay}"
+                Severity="Error" />
+            <InfoBar
+                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_WriteError"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsStatusError, Mode=OneWay}"
+                Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                Severity="Error" />
+            <InfoBar
+                x:Name="PackageInfoBar"
+                IsClosable="True" />
+            <InfoBar
+                x:Name="PreviewErrorInfoBar"
+                x:Uid="Settings_ThemeBuilder_PreviewError"
+                IsClosable="False"
+                Severity="Error" />
+        </StackPanel>
+
+        <SplitView
+            x:Name="Workspace"
+            Grid.Row="1"
+            DisplayMode="Overlay"
+            OpenPaneLength="256"
+            PaneOpened="Workspace_PaneOpened"
+            SizeChanged="Workspace_SizeChanged">
+            <SplitView.Pane>
+                <Grid
+                    Padding="8,16,8,12"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource OverlayCornerRadius}"
+                    RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="8,0" Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                x:Name="SavedThemesHeading"
+                                x:Uid="Settings_ThemeBuilder_SavedThemes"
+                                AutomationProperties.HeadingLevel="Level2"
+                                Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.Themes.Count, Mode=OneWay}" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Uid="Settings_ThemeBuilder_LibraryFull"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind ViewModel.IsCatalogFull, Mode=OneWay}" />
+                    </StackPanel>
+                    <TextBox
+                        x:Name="ThemeFilter"
+                        x:Uid="Settings_ThemeGallery_Search"
+                        Grid.Row="1"
+                        Margin="4,0"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Search"
+                        IsEnabled="{x:Bind ViewModel.CanEditSelection, Mode=OneWay}"
+                        Text="{x:Bind ViewModel.ThemeFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Visibility="{x:Bind ViewModel.HasSavedThemes, Mode=OneWay}" />
+                    <ListView
+                        x:Name="ThemeList"
+                        Grid.Row="2"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_List"
+                        AutomationProperties.LabeledBy="{x:Bind SavedThemesHeading}"
+                        IsEnabled="{x:Bind ViewModel.CanEditSelection, Mode=OneWay}"
+                        ItemsSource="{x:Bind ViewModel.VisibleThemes, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedSavedTheme, Mode=OneWay}"
+                        SelectionChanged="ThemeList_SelectionChanged">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="settings:ThemeDefinition">
+                                <Grid
+                                    Padding="4,8"
+                                    ColumnSpacing="12"
+                                    DataContextChanged="ThemeRow_DataContextChanged">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border
+                                        Width="64"
+                                        Height="38"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource ControlCornerRadius}">
+                                        <Image DataContextChanged="SavedThemePreview_DataContextChanged" Stretch="UniformToFill" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock
+                                            MaxLines="2"
+                                            Text="{x:Bind Name}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="ThemeUsage"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap"
+                                            Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock
+                        x:Uid="Settings_ThemeGallery_NoMatches"
+                        Grid.Row="2"
+                        Margin="8,12"
+                        HorizontalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.NoMatchingThemes, Mode=OneWay}" />
+                    <StackPanel
+                        Grid.Row="2"
+                        MaxWidth="180"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False"
+                        Spacing="8"
+                        Visibility="{x:Bind ViewModel.IsCatalogEmpty, Mode=OneWay}">
+                        <FontIcon
+                            FontSize="24"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE790;" />
+                        <TextBlock
+                            x:Uid="Settings_ThemeBuilder_EmptyCatalogTitle"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Uid="Settings_ThemeBuilder_EmptyCatalogDescription"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </SplitView.Pane>
+            <Grid x:Name="Editor" ColumnSpacing="16" SizeChanged="Editor_SizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="408" />
+                </Grid.ColumnDefinitions>
+                <Grid
+                    x:Name="PreviewCard"
+                    VerticalAlignment="Top"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource OverlayCornerRadius}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid
+                        x:Name="ThemeToolbar"
+                        Padding="8"
+                        ColumnSpacing="8"
+                        SizeChanged="ThemeToolbar_SizeChanged">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="ThemeActions" HorizontalAlignment="Left" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button
+                                x:Name="ShowThemesButton"
+                                x:Uid="Settings_ThemeBuilder_ShowThemes"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ShowThemes"
+                                Click="ShowThemes_Click"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <FontIcon FontSize="16" Glyph="&#xE700;" />
+                            </Button>
+                            <Button
+                                x:Uid="Settings_ThemeBuilder_Rename"
+                                Grid.Column="1"
+                                Padding="4,4"
+                                HorizontalContentAlignment="Stretch"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Rename"
+                                Click="RenameTheme_Click"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.HeadingLevel="Level1"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Text="{x:Bind local:ThemeBuilderPage.ThemeTitle(ViewModel.ThemeName), Mode=OneWay}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap" />
+                                    <FontIcon
+                                        Grid.Column="1"
+                                        FontSize="14"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="&#xE70F;" />
+                                </Grid>
+                            </Button>
+                            <Button
+                                x:Uid="Settings_ThemeBuilder_New"
+                                Grid.Column="2"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_New"
+                                Click="NewTheme_Click"
+                                IsEnabled="{x:Bind ViewModel.CanAddTheme, Mode=OneWay}"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <FontIcon FontSize="16" Glyph="&#xE710;" />
+                            </Button>
+                            <Button
+                                x:Uid="Settings_ThemeBuilder_PackageMenu"
+                                Grid.Column="3"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PackageMenu"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <FontIcon FontSize="16" Glyph="&#xE712;" />
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem
+                                            x:Uid="Settings_ThemeBuilder_Duplicate"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Duplicate"
+                                            Click="DuplicateTheme_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE8C8;}"
+                                            IsEnabled="{x:Bind ViewModel.CanDuplicateTheme, Mode=OneWay}" />
+                                        <MenuFlyoutItem
+                                            x:Uid="Settings_ThemeBuilder_NewWindows98"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_NewWindows98"
+                                            Click="NewWindows98_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE770;}"
+                                            IsEnabled="{x:Bind ViewModel.CanAddTheme, Mode=OneWay}" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Uid="Settings_ThemeBuilder_Import"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Import"
+                                            Click="ImportTheme_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE8B5;}"
+                                            IsEnabled="{x:Bind ViewModel.CanAddTheme, Mode=OneWay}" />
+                                        <MenuFlyoutItem
+                                            x:Uid="Settings_ThemeBuilder_Export"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Export"
+                                            Click="ExportTheme_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE8B6;}"
+                                            IsEnabled="{x:Bind ViewModel.IsDraftValid, Mode=OneWay}" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            x:Uid="Settings_ThemeBuilder_Delete"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Delete"
+                                            Click="DeleteTheme_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE74D;}"
+                                            IsEnabled="{x:Bind ViewModel.CanModifySavedSelection, Mode=OneWay}" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                        <StackPanel
+                            x:Name="PreviewActions"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            Orientation="Horizontal"
+                            Spacing="4">
+                            <controls:Segmented
+                                x:Uid="Settings_ThemeBuilder_PreviewHeading"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Variant"
+                                SelectedIndex="{x:Bind ViewModel.PreviewModeIndex, Mode=OneWay}"
+                                SelectionChanged="Variant_SelectionChanged"
+                                SelectionMode="Single">
+                                <controls:SegmentedItem
+                                    x:Uid="Settings_ThemeBuilder_AutoMode"
+                                    Content="{x:Bind local:ThemeBuilderPage.AutoModeLabel(ViewModel.IsSystemDark), Mode=OneWay}"
+                                    Icon="{ui:FontIcon Glyph=&#xE770;}" />
+                                <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_VariantLight" Icon="{ui:FontIcon Glyph=&#xE706;}" />
+                                <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_VariantDark" Icon="{ui:FontIcon Glyph=&#xE708;}" />
+                            </controls:Segmented>
+                            <Button
+                                x:Uid="Settings_ThemeBuilder_WallpaperRefresh"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_WallpaperRefresh"
+                                Click="RefreshWallpaper_Click"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <FontIcon FontSize="16" Glyph="&#xE72C;" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <ScrollViewer
+                        x:Name="PreviewScroll"
+                        Grid.Row="1"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PreviewScroll"
+                        VerticalScrollBarVisibility="Auto">
+                        <ptControls:ThemeBuilderPreviewHost x:Name="PreviewHost" AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Preview" />
+                    </ScrollViewer>
+                </Grid>
+
+                <Grid
+                    Grid.Column="1"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource OverlayCornerRadius}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border
+                        Padding="16,12"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,0,0,1">
+                        <StackPanel Spacing="8">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock
+                                        x:Name="SurfaceHeading"
+                                        x:Uid="Settings_ThemeBuilder_InspectorTarget"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <Button
+                                        MinHeight="24"
+                                        Padding="6,2"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_LinkSummary"
+                                        AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.LinkHint()}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource SubtleButtonStyle}"
+                                        ToolTipService.ToolTip="{x:Bind local:ThemeBuilderPage.LinkHint()}">
+                                        <Button.Flyout>
+                                            <Flyout>
+                                                <TextBlock MaxWidth="244" Text="{x:Bind local:ThemeBuilderPage.LinkHint()}" TextWrapping="Wrap" />
+                                            </Flyout>
+                                        </Button.Flyout>
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon FontSize="14" Glyph="&#xE71B;" />
+                                            <TextBlock
+                                                x:Name="LinkSummary"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock
+                                    x:Uid="Settings_ThemeBuilder_DirtyBadge"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DirtyBadge"
+                                    AutomationProperties.LiveSetting="Polite"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Visibility="{x:Bind ViewModel.IsDirty, Mode=OneWay}" />
+                            </Grid>
+                            <controls:Segmented
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Surface"
+                                AutomationProperties.LabeledBy="{x:Bind SurfaceHeading}"
+                                SelectedIndex="{x:Bind ViewModel.SurfaceIndex, Mode=OneWay}"
+                                SelectionChanged="Surface_SelectionChanged"
+                                SelectionMode="Single">
+                                <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_SurfaceMain" />
+                                <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_SurfaceDock" />
+                                <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_SurfaceFlyout" />
+                            </controls:Segmented>
+                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.IsDockSurface, Mode=OneWay}">
+                                <TextBlock
+                                    x:Name="RegionHeading"
+                                    x:Uid="Settings_ThemeBuilder_InspectorDockRegion"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}" />
+                                <controls:Segmented
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockRegion"
+                                    AutomationProperties.LabeledBy="{x:Bind RegionHeading}"
+                                    SelectedIndex="{x:Bind ViewModel.DockRegionIndex, Mode=OneWay}"
+                                    SelectionChanged="DockRegion_SelectionChanged"
+                                    SelectionMode="Single">
+                                    <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_DockRegionCanvas" />
+                                    <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_DockRegionStart" />
+                                    <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_DockRegionCenter" />
+                                    <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_DockRegionEnd" />
+                                    <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_DockRegionItems" />
+                                </controls:Segmented>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer
+                        x:Name="InspectorScroll"
+                        Grid.Row="1"
+                        Padding="8"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_InspectorScroll"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="6">
+                            <Expander
+                                x:Name="ThemeGroup"
+                                x:Uid="Settings_ThemeBuilder_InspectorTheme"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ThemeGroup"
+                                Expanding="Group_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_Name">
+                                        <TextBox
+                                            x:Name="ThemeNameBox"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Name"
+                                            Text="{x:Bind ViewModel.ThemeName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_Base">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Base"
+                                            SelectedIndex="{x:Bind ViewModel.BasePresetIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_BaseNormal" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_BaseColorful" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_ClassicControls">
+                                        <ToggleSwitch
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ClassicControls"
+                                            IsOn="{x:Bind ViewModel.ClassicControls, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Name="SemanticColorsGroup"
+                                x:Uid="Settings_ThemeBuilder_SemanticColors"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_SemanticColorsGroup"
+                                Collapsed="SemanticColorsGroup_Collapsed"
+                                Expanding="SemanticColorsGroup_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}">
+                                <StackPanel Spacing="6">
+                                    <FlyoutBase.AttachedFlyout>
+                                        <Flyout x:Name="SemanticFlyout" Closed="SemanticFlyout_Closed">
+                                            <StackPanel Spacing="8">
+                                                <TextBlock x:Name="SemanticPickerHeading" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                <ColorPicker
+                                                    x:Name="SemanticPicker"
+                                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_SemanticPicker"
+                                                    AutomationProperties.LabeledBy="{x:Bind SemanticPickerHeading}"
+                                                    ColorChanged="SemanticPicker_ColorChanged"
+                                                    IsAlphaEnabled="True"
+                                                    IsAlphaSliderVisible="True"
+                                                    IsAlphaTextInputVisible="True"
+                                                    IsHexInputVisible="True" />
+                                                <Grid>
+                                                    <Button
+                                                        x:Name="SemanticReset"
+                                                        x:Uid="Settings_ThemeBuilder_SemanticReset"
+                                                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_SemanticReset"
+                                                        Click="SemanticReset_Click" />
+                                                    <Button
+                                                        x:Uid="Settings_ThemeBuilder_SemanticDone"
+                                                        MinWidth="76"
+                                                        HorizontalAlignment="Right"
+                                                        Click="SemanticDone_Click"
+                                                        Style="{StaticResource AccentButtonStyle}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </FlyoutBase.AttachedFlyout>
+                                    <TextBlock
+                                        x:Uid="Settings_ThemeBuilder_SemanticHint"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap" />
+                                    <Grid Margin="0,6,0,0" ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="104" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            x:Uid="Settings_ThemeBuilder_SemanticForeground"
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <TextBlock
+                                            x:Uid="Settings_ThemeBuilder_SemanticBackground"
+                                            Grid.Column="2"
+                                            HorizontalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </Grid>
+                                    <ItemsControl x:Name="SemanticRows">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:SemanticColorRow">
+                                                <Grid Margin="0,2" ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="104" />
+                                                        <ColumnDefinition Width="104" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border
+                                                        VerticalAlignment="Center"
+                                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                                        CornerRadius="4"
+                                                        RequestedTheme="{x:Bind Background.Mode, Mode=OneWay}">
+                                                        <Border
+                                                            Padding="8,4"
+                                                            Background="{x:Bind Background.Brush}"
+                                                            CornerRadius="4">
+                                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                <FontIcon
+                                                                    FontSize="14"
+                                                                    Foreground="{x:Bind Foreground.Brush}"
+                                                                    Glyph="{x:Bind Glyph}" />
+                                                                <TextBlock Foreground="{x:Bind Foreground.Brush}" Text="{x:Bind Name}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Border>
+                                                    <Button
+                                                        Grid.Column="1"
+                                                        AutomationProperties.AutomationId="{x:Bind Foreground.Id}"
+                                                        AutomationProperties.Name="{x:Bind Foreground.Name}"
+                                                        Click="SemanticSwatch_Click"
+                                                        Content="{x:Bind Foreground}"
+                                                        Style="{StaticResource SemanticSwatchButton}"
+                                                        ToolTipService.ToolTip="{x:Bind Foreground.Name}" />
+                                                    <Button
+                                                        Grid.Column="2"
+                                                        AutomationProperties.AutomationId="{x:Bind Background.Id}"
+                                                        AutomationProperties.Name="{x:Bind Background.Name}"
+                                                        Click="SemanticSwatch_Click"
+                                                        Content="{x:Bind Background}"
+                                                        Style="{StaticResource SemanticSwatchButton}"
+                                                        ToolTipService.ToolTip="{x:Bind Background.Name}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Name="TypographyGroup"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_TypographyGroup"
+                                AutomationProperties.LabeledBy="{x:Bind TypographyHeading}"
+                                Collapsed="TypographyGroup_Collapsed"
+                                Expanding="TypographyGroup_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}">
+                                <Expander.Header>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            x:Name="TypographyHeading"
+                                            x:Uid="Settings_ThemeBuilder_Typography"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            x:Name="TypographySummary"
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_TypographySummary"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Expander.Header>
+                                <StackPanel Spacing="4">
+                                    <TextBlock
+                                        x:Uid="Settings_ThemeBuilder_DockTypographyHint"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.IsDockSurface, Mode=OneWay}" />
+                                    <TextBlock
+                                        x:Name="EditingFontElement"
+                                        Margin="0,6,0,2"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EditingFontElement"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Visibility="Collapsed" />
+                                    <ptControls:ThemeBuilderPropertyRow x:Name="FontFamilyRow" x:Uid="Settings_ThemeBuilder_FontFamily" LinkKey="Font.Family">
+                                        <ComboBox
+                                            x:Name="FontFamilyPicker"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FontFamily"
+                                            SelectionChanged="FontPicker_SelectionChanged" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <TextBlock
+                                        x:Name="MissingFontHint"
+                                        x:Uid="Settings_ThemeBuilder_MissingFont"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_MissingFont"
+                                        AutomationProperties.LiveSetting="Polite"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
+                                    <ptControls:ThemeBuilderPropertyRow x:Name="FontSizeRow" x:Uid="Settings_ThemeBuilder_FontSize" LinkKey="Font.Size">
+                                        <ComboBox
+                                            x:Name="FontSizePicker"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FontSize"
+                                            SelectionChanged="FontPicker_SelectionChanged" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Name="FontWeightRow" x:Uid="Settings_ThemeBuilder_FontWeight" LinkKey="Font.Weight">
+                                        <ComboBox
+                                            x:Name="FontWeightPicker"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FontWeight"
+                                            SelectionChanged="FontPicker_SelectionChanged" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <StackPanel x:Name="SurfaceFontActions" Spacing="4">
+                                        <ItemsControl x:Name="FontOverrides" HorizontalContentAlignment="Stretch">
+                                            <ItemsControl.ItemContainerStyle>
+                                                <Style TargetType="ContentPresenter">
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                </Style>
+                                            </ItemsControl.ItemContainerStyle>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="local:ThemeFontOverrideRow">
+                                                    <Button
+                                                        MinHeight="38"
+                                                        Padding="0,4"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        AutomationProperties.AutomationId="{x:Bind AutomationId}"
+                                                        Click="EditFontOverride_Click"
+                                                        Style="{StaticResource SubtleButtonStyle}"
+                                                        Tag="{x:Bind}">
+                                                        <Grid ColumnSpacing="10">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock VerticalAlignment="Center" Text="{x:Bind Label}" />
+                                                            <TextBlock
+                                                                Grid.Column="1"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Center"
+                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                                Text="{x:Bind Summary}"
+                                                                TextTrimming="CharacterEllipsis" />
+                                                            <FontIcon Grid.Column="2" FontSize="12" Glyph="&#xE76C;" />
+                                                        </Grid>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Grid ColumnSpacing="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button
+                                                x:Name="MoreFontProperties"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_MoreFontProperties"
+                                                AutomationProperties.LabeledBy="{x:Bind MoreFontPropertiesLabel}"
+                                                Style="{StaticResource SubtleButtonStyle}">
+                                                <Button.Flyout>
+                                                    <MenuFlyout x:Name="FontElementMenu" />
+                                                </Button.Flyout>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock x:Name="MoreFontPropertiesLabel" x:Uid="Settings_ThemeBuilder_MoreProperties" TextWrapping="Wrap" />
+                                                    <FontIcon FontSize="14" Glyph="&#xE712;" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button
+                                                x:Uid="Settings_ThemeBuilder_ResetFont"
+                                                Grid.Column="1"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ResetFont"
+                                                Click="ResetFont_Click"
+                                                IsEnabled="{x:Bind ViewModel.HasCustomFont, Mode=OneWay}"
+                                                Style="{StaticResource SubtleButtonStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel
+                                        x:Name="ElementFontActions"
+                                        HorizontalAlignment="Right"
+                                        Orientation="Horizontal"
+                                        Spacing="8"
+                                        Visibility="Collapsed">
+                                        <Button
+                                            x:Name="RemoveFontOverride"
+                                            x:Uid="Settings_ThemeBuilder_RemoveFontOverride"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_RemoveFontOverride"
+                                            Click="RemoveFontOverride_Click"
+                                            Style="{StaticResource SubtleButtonStyle}" />
+                                        <Button
+                                            x:Uid="Settings_ThemeBuilder_FontDone"
+                                            MinWidth="76"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FontDone"
+                                            Click="FontDone_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_InspectorLayout"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_LayoutGroup"
+                                Expanding="Group_Expanding"
+                                IsExpanded="True"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.IsDockCanvasSurface, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockLayoutEnabled" LinkKey="Dock.Enabled">
+                                        <ToggleSwitch
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockLayoutEnabled"
+                                            IsOn="{x:Bind ViewModel.UseDockLayout, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockLayout" LinkKey="Dock.Layout">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockLayout"
+                                            IsEnabled="{x:Bind ViewModel.UseDockLayout, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockLayoutIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DockLayoutFullWidth" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DockLayoutIslands" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DockLayoutPills" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_IslandSpacing" LinkKey="Dock.IslandSpacing" Visibility="{x:Bind ViewModel.ShowDockIslandDefaults, Mode=OneWay}">
+                                        <NumberBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_IslandSpacing"
+                                            IsEnabled="{x:Bind ViewModel.UseDockLayout, Mode=OneWay}"
+                                            Maximum="16"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Compact"
+                                            Value="{x:Bind ViewModel.DockIslandSpacing, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_EdgeStrip" LinkKey="Dock.EdgeStripThickness" Visibility="{x:Bind ViewModel.ShowDockIslandDefaults, Mode=OneWay}">
+                                        <NumberBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EdgeStrip"
+                                            Maximum="6"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Inline"
+                                            Value="{x:Bind ViewModel.DockEdgeStripThickness, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DisplayEdgeBorder" LinkKey="Dock.ShowDisplayEdgeBorder" Visibility="{x:Bind ViewModel.ShowDockIslandDefaults, Mode=OneWay}">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DisplayEdgeBorder"
+                                            SelectedIndex="{x:Bind ViewModel.DockDisplayEdgeBorderIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DisplayEdgeAuto" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DisplayEdgeShow" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_DisplayEdgeHide" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_AnimateDock" LinkKey="Dock.AnimateChanges">
+                                        <ToggleSwitch
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_AnimateDock"
+                                            IsOn="{x:Bind ViewModel.AnimateDockChanges, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_IslandEnds"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_IslandEndsGroup"
+                                Expanding="Group_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.ShowDockGeometry, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock
+                                        x:Uid="Settings_ThemeBuilder_IslandDefaultsHint"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.ShowDockIslandDefaults, Mode=OneWay}" />
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockContour" LinkKey="Geometry.Contour">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockContour"
+                                            IsEnabled="{x:Bind ViewModel.CanEditDockContour, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockContourIndex, Mode=TwoWay}">
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="0"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourInherit" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="1"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourRounded" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="2"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourCapsule" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="3"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourScreenEdge" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="4"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourS" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="5"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourRectangle" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="6"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourTab" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="7"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourChamfered" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="8"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourOppositeChamfer" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="9"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourLeaf" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="10"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockContourTicket" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockEdgeCorners" LinkKey="Geometry.EdgeCorners" Visibility="{x:Bind ViewModel.ShowDockCornerSettings, Mode=OneWay}">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockEdgeCorners"
+                                            IsEnabled="{x:Bind ViewModel.CanEditDockGeometry, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockEdgeCornersIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeSquare" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeStandard" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeRounded" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockOpenCorners" LinkKey="Geometry.OpenCorners" Visibility="{x:Bind ViewModel.ShowDockCornerSettings, Mode=OneWay}">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockOpenCorners"
+                                            IsEnabled="{x:Bind ViewModel.CanEditDockGeometry, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockOpenCornersIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeSquare" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeStandard" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeRounded" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockSlant" LinkKey="Geometry.Slant">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockSlant"
+                                            IsEnabled="{x:Bind ViewModel.CanEditDockGeometry, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockSlantIndex, Mode=TwoWay}">
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="5"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                        SlantAngle="24"
+                                                        SlantValue="0" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockSlantNone" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="5"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                        SlantAngle="24"
+                                                        SlantValue="1" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockSlantTrapezoid" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                            <ComboBoxItem>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <dock:DockSurfaceDecoration
+                                                        Width="40"
+                                                        Height="14"
+                                                        VerticalAlignment="Center"
+                                                        BandRegion="Center"
+                                                        ContourValue="5"
+                                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                        SlantAngle="24"
+                                                        SlantValue="2" />
+                                                    <TextBlock x:Uid="Settings_ThemeBuilder_DockSlantParallelogram" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </ComboBoxItem>
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockSlantAngle" LinkKey="Geometry.SlantAngle" Visibility="{x:Bind ViewModel.CanEditDockSlantAngle, Mode=OneWay}">
+                                        <NumberBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockSlantAngle"
+                                            Maximum="30"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Inline"
+                                            Value="{x:Bind ViewModel.DockSlantAngle, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_AdvancedMask"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_AdvancedMask"
+                                Expanding="Group_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.ShowDockGeometry, Mode=OneWay}">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            x:Uid="Settings_ThemeBuilder_MaskHint"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            TextWrapping="Wrap" />
+                                        <ptControls:ThemeVariantLink
+                                            Grid.Column="1"
+                                            Header="{x:Bind local:ThemeBuilderPage.MaskLabel()}"
+                                            LinkKey="Geometry.CustomPath" />
+                                    </Grid>
+                                    <TextBox
+                                        x:Uid="Settings_ThemeBuilder_DockPath"
+                                        MaxHeight="144"
+                                        AcceptsReturn="True"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockPath"
+                                        FontFamily="Consolas"
+                                        MaxLength="2048"
+                                        Text="{x:Bind ViewModel.DockCustomPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
+
+                            <TextBlock
+                                x:Uid="Settings_ThemeBuilder_DockRegionHint"
+                                Margin="8"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.ShowDockRegionHint, Mode=OneWay}" />
+
+                            <Expander
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_AppearanceGroup"
+                                Expanding="Group_Expanding"
+                                Header="{x:Bind local:ThemeBuilderPage.AppearanceName(ViewModel.SurfaceIndex), Mode=OneWay}"
+                                IsExpanded="True"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.IsSurfaceInspectorVisible, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_CommandBarMode" LinkKey="Palette.CommandBarMode" Visibility="{x:Bind local:ThemeBuilderPage.PaletteVisibility(ViewModel.SurfaceIndex), Mode=OneWay}">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_CommandBarMode"
+                                            SelectedIndex="{x:Bind ViewModel.CommandBarModeIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_CommandBarStandard" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_CommandBarFloating" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ContentPresenter
+                                        HorizontalContentAlignment="Stretch"
+                                        Content="{x:Bind ViewModel.SurfaceBackground}"
+                                        ContentTemplate="{StaticResource BackgroundEditor}" />
+                                </StackPanel>
+                            </Expander>
+
+                            <StackPanel Spacing="6" Visibility="{x:Bind local:ThemeBuilderPage.PaletteVisibility(ViewModel.SurfaceIndex), Mode=OneWay}">
+                                <Expander
+                                    x:Name="SearchBarGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_SearchBarGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.SearchBarBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.SearchBarBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.SearchBarBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                                <Expander
+                                    x:Name="FilterButtonGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FilterButtonGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.FilterButtonBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.FilterButtonBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.FilterButtonBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                                <Expander
+                                    x:Name="FilterPopupGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FilterPopupGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.FilterPopupBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.FilterPopupBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.FilterPopupBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                                <Expander
+                                    x:Name="ResultsGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ResultsGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.ResultsBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.ResultsBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.ResultsBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                                <Expander
+                                    x:Name="CommandBarGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_CommandBarGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.CommandBarBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.CommandBarBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.CommandBarBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                                <Expander
+                                    x:Name="DetailsGroup"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DetailsGroup"
+                                    AutomationProperties.Name="{x:Bind local:ThemeBuilderPage.PanelName(ViewModel.DetailsBackground.Region)}"
+                                    Collapsed="Panel_Collapsed"
+                                    Content="{x:Bind ViewModel.DetailsBackground}"
+                                    Expanding="Panel_Expanding"
+                                    Header="{x:Bind ViewModel.DetailsBackground}"
+                                    Style="{StaticResource PanelGroupStyle}" />
+                            </StackPanel>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_InspectorFrame"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FrameGroup"
+                                Expanding="Group_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.IsSurfaceInspectorVisible, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_BorderBrush">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_BorderResource"
+                                            ItemsSource="{x:Bind local:ThemeBuilderPage.BorderBrushNames}"
+                                            SelectedIndex="{x:Bind ViewModel.BorderResourceIndex, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow
+                                        x:Uid="Settings_ThemeBuilder_BorderColor"
+                                        Visibility="{x:Bind local:ThemeBuilderPage.BorderColorVisibility(ViewModel.BorderResourceIndex), Mode=OneWay}">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ptControls:ColorPickerButton
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_BorderColor"
+                                                HasSelectedColor="True"
+                                                IsAlphaEnabled="True"
+                                                PaletteColors="{x:Bind ViewModel.Swatches}"
+                                                SelectedColor="{x:Bind ViewModel.BorderColorValue, Mode=TwoWay}" />
+                                            <TextBox
+                                                Grid.Column="1"
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_BorderHex"
+                                                Text="{x:Bind ViewModel.BorderColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        </Grid>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_BorderThickness" LinkKey="Surface.Border">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_BorderThickness"
+                                            IsEnabled="{x:Bind ViewModel.UseUniformBorder, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.BorderThicknessIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="0" />
+                                            <ComboBoxItem Content="1" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="3" />
+                                            <ComboBoxItem Content="4" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_CustomEdges">
+                                        <ToggleSwitch
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_CustomEdges"
+                                            IsOn="{x:Bind ViewModel.UseCustomEdges, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <Grid ColumnSpacing="8" Visibility="{x:Bind ViewModel.UseCustomEdges, Mode=OneWay}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <NumberBox
+                                            x:Uid="Settings_ThemeBuilder_EdgeLeft"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EdgeLeft"
+                                            Maximum="4"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Compact"
+                                            Value="{x:Bind ViewModel.BorderLeftThickness, Mode=TwoWay}" />
+                                        <NumberBox
+                                            x:Uid="Settings_ThemeBuilder_EdgeTop"
+                                            Grid.Column="1"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EdgeTop"
+                                            Maximum="4"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Compact"
+                                            Value="{x:Bind ViewModel.BorderTopThickness, Mode=TwoWay}" />
+                                        <NumberBox
+                                            x:Uid="Settings_ThemeBuilder_EdgeRight"
+                                            Grid.Column="2"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EdgeRight"
+                                            Maximum="4"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Compact"
+                                            Value="{x:Bind ViewModel.BorderRightThickness, Mode=TwoWay}" />
+                                        <NumberBox
+                                            x:Uid="Settings_ThemeBuilder_EdgeBottom"
+                                            Grid.Column="3"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_EdgeBottom"
+                                            Maximum="4"
+                                            Minimum="0"
+                                            SpinButtonPlacementMode="Compact"
+                                            Value="{x:Bind ViewModel.BorderBottomThickness, Mode=TwoWay}" />
+                                    </Grid>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_Shape" LinkKey="Surface.Shape" Visibility="{x:Bind ViewModel.ShowSurfaceShape, Mode=OneWay}">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Shape"
+                                            SelectedIndex="{x:Bind ViewModel.ShapeIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeSquare" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeStandard" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeRounded" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapePill" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_InspectorItems"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ItemColorsGroup"
+                                Expanding="Group_Expanding"
+                                IsExpanded="True"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.IsDockItemRegion, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemsEnabled" LinkKey="Dock.Items.Enabled">
+                                        <ToggleSwitch
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemsEnabled"
+                                            IsOn="{x:Bind ViewModel.CustomizeDockItems, Mode=TwoWay}" />
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemBackground">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ptControls:ColorPickerButton
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemBackground"
+                                                HasSelectedColor="True"
+                                                IsAlphaEnabled="True"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                PaletteColors="{x:Bind ViewModel.Swatches}"
+                                                SelectedColor="{x:Bind ViewModel.DockItemBackgroundValue, Mode=TwoWay}" />
+                                            <TextBox
+                                                Grid.Column="1"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemBackgroundHex"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                Text="{x:Bind ViewModel.DockItemBackground, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        </Grid>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemHover">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ptControls:ColorPickerButton
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemHover"
+                                                HasSelectedColor="True"
+                                                IsAlphaEnabled="True"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                PaletteColors="{x:Bind ViewModel.Swatches}"
+                                                SelectedColor="{x:Bind ViewModel.DockItemPointerOverValue, Mode=TwoWay}" />
+                                            <TextBox
+                                                Grid.Column="1"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemHoverHex"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                Text="{x:Bind ViewModel.DockItemPointerOver, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        </Grid>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemPressed">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ptControls:ColorPickerButton
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemPressed"
+                                                HasSelectedColor="True"
+                                                IsAlphaEnabled="True"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                PaletteColors="{x:Bind ViewModel.Swatches}"
+                                                SelectedColor="{x:Bind ViewModel.DockItemPressedValue, Mode=TwoWay}" />
+                                            <TextBox
+                                                Grid.Column="1"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemPressedHex"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                Text="{x:Bind ViewModel.DockItemPressed, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        </Grid>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander
+                                x:Uid="Settings_ThemeBuilder_InspectorFrame"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ItemFrameGroup"
+                                Expanding="Group_Expanding"
+                                Style="{StaticResource InspectorGroupStyle}"
+                                Visibility="{x:Bind ViewModel.IsDockItemRegion, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemBorder">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ptControls:ColorPickerButton
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemBorder"
+                                                HasSelectedColor="True"
+                                                IsAlphaEnabled="True"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                PaletteColors="{x:Bind ViewModel.Swatches}"
+                                                SelectedColor="{x:Bind ViewModel.DockItemBorderValue, Mode=TwoWay}" />
+                                            <TextBox
+                                                Grid.Column="1"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemBorderHex"
+                                                IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                                Text="{x:Bind ViewModel.DockItemBorder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        </Grid>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_BorderThickness" LinkKey="Surface.Border">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemBorderThickness"
+                                            IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockItemBorderThickness, Mode=TwoWay}">
+                                            <ComboBoxItem Content="0" />
+                                            <ComboBoxItem Content="1" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="3" />
+                                            <ComboBoxItem Content="4" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                    <ptControls:ThemeBuilderPropertyRow x:Uid="Settings_ThemeBuilder_DockItemShape" LinkKey="Dock.Items.Shape">
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockItemShape"
+                                            IsEnabled="{x:Bind ViewModel.CustomizeDockItems, Mode=OneWay}"
+                                            SelectedIndex="{x:Bind ViewModel.DockItemShapeIndex, Mode=TwoWay}">
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeSquare" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeStandard" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapeRounded" />
+                                            <ComboBoxItem x:Uid="Settings_ThemeBuilder_ShapePill" />
+                                        </ComboBox>
+                                    </ptControls:ThemeBuilderPropertyRow>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Button
+                        Grid.Row="2"
+                        Margin="12"
+                        HorizontalAlignment="Right"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Apply"
+                        Click="Apply_Click"
+                        Content="{x:Bind local:ThemeBuilderPage.ApplyLabel(ViewModel.UseSeparateThemes, ViewModel.VariantIndex, ViewModel.IsMixed), Mode=OneWay}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{x:Bind ViewModel.CanApply, Mode=OneWay}" />
+                    <Grid
+                        x:Name="DraftActions"
+                        Grid.Row="2"
+                        Padding="12"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,0,0"
+                        ColumnSpacing="8"
+                        Visibility="{x:Bind ViewModel.IsDirty, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox
+                            x:Uid="Settings_ThemeBuilder_ApplyAfterSave"
+                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ApplyAfterSave"
+                            IsChecked="{x:Bind ViewModel.ApplyAfterSave, Mode=TwoWay}"
+                            Visibility="{x:Bind ViewModel.ShowApplyAfterSave, Mode=OneWay}" />
+                        <Button
+                            x:Uid="Settings_ThemeBuilder_Cancel"
+                            Grid.Column="1"
+                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Cancel"
+                            Click="Cancel_Click" />
+                        <Button
+                            x:Uid="Settings_ThemeBuilder_Save"
+                            Grid.Column="2"
+                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Save"
+                            Click="Save_Click"
+                            IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}"
+                            Style="{StaticResource AccentButtonStyle}">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="S" Modifiers="Control" />
+                            </Button.KeyboardAccelerators>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </SplitView>
+    </Grid>
+</Page>

@@ -39,6 +39,7 @@ public sealed class SettingsSearchCatalog(IEnumerable<SettingsSearchResult> entr
         [SettingsLinkIds.General.SendFeedback] = ("Settings_GeneralPage_SendFeedback_Hyperlink.Content", null, Glyphs.Feedback, "Feedback", SettingsLinkIds.General.AboutSection),
         [SettingsLinkIds.Appearance.Page] = ("Settings_PageTitles_AppearancePage", null, Glyphs.Personalization, "Appearance", null),
         [SettingsLinkIds.Appearance.Visuals] = ("Settings_AppearancePage_AppearanceSettingsHeader.Text", null, Glyphs.Personalization, "Appearance", null),
+        [SettingsLinkIds.Appearance.SavedThemes] = ("Settings_AppearancePage_SavedThemes.Header", "Settings_AppearancePage_SavedThemes.Description", Glyphs.Personalization, "SavedThemes", SettingsLinkIds.Appearance.Visuals),
         [SettingsLinkIds.Appearance.Theme] = ("Settings_GeneralPage_AppTheme_SettingsCard.Header", "Settings_GeneralPage_AppTheme_SettingsCard.Description", Glyphs.Theme, "Theme", SettingsLinkIds.Appearance.Visuals),
         [SettingsLinkIds.Appearance.Backdrop] = ("Settings_GeneralPage_BackdropStyle_SettingsCard.Header", "Settings_GeneralPage_BackdropStyle_SettingsCard.Description", Glyphs.Backdrop, "Backdrop", SettingsLinkIds.Appearance.Visuals),
         [SettingsLinkIds.Appearance.Background] = ("Settings_GeneralPage_Background_SettingsExpander.Header", "Settings_GeneralPage_Background_SettingsExpander.Description", Glyphs.Personalization, "Background", SettingsLinkIds.Appearance.Visuals),

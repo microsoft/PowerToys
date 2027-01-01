@@ -83,6 +83,8 @@ public sealed partial class SearchBar : UserControl, INotifyPropertyChanged, ICu
 
     public event EventHandler? SearchTextChanging;
 
+    internal bool HasSearchText => FilterBox.Text.Length > 0;
+
     private static void OnCurrentPageViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         //// TODO: If the Debounce timer hasn't fired, we may want to store the current Filter in the OldValue/prior VM, but we don't want that to go actually do work...

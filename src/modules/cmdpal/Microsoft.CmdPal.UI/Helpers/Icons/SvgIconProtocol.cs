@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 
 namespace Microsoft.CmdPal.UI.Helpers;
@@ -16,7 +17,7 @@ namespace Microsoft.CmdPal.UI.Helpers;
 /// Plain SVGs are passed through without placeholder expansion and share cache entries
 /// across themes. Themed SVGs replace <c>{{ThemeColor}}</c> and <c>{{AccentColor}}</c>
 /// and use distinct light- and dark-theme cache entries. Accent values may be opaque
-/// SVG 1.1 hex colors or one of: danger, subtle, info, warning, success, neutral,
+/// SVG 1.1 hex colors or one of: danger (or error), subtle, info, warning, success, neutral,
 /// dark, or normal. Express transparency in the SVG template with <c>fill-opacity</c>,
 /// <c>stroke-opacity</c>, or <c>opacity</c>.
 /// SVG files are treated as immutable while cached.
@@ -32,6 +33,51 @@ internal static class SvgIconProtocol
     private const string DarkThemeColor = "#FFFFFF";
 
     public static ReadOnlySpan<string> ProtocolPrefixes => ProtocolPrefixValues;
+
+    internal static ThemeSemanticRole? GetSemanticAccent(string value, out int start, out int length)
+    {
+        start = 0;
+        length = 0;
+        if (!value.StartsWith(ThemedPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var payload = value.AsSpan(ThemedPrefix.Length).TrimStart();
+        if (payload.IsEmpty || payload[0] is '<' or '#')
+        {
+            return null;
+        }
+
+        start = value.Length - payload.Length;
+        length = payload.IndexOf('|');
+        return length > 0 ? SemanticIconColor.GetRole(payload[..length]) : null;
+    }
+
+    internal static string ApplyOverrides(string value, ThemeSemanticColorsDefinition colors)
+    {
+        if (GetSemanticAccent(value, out var start, out var length) is not { } role
+            || colors.Get(role)?.Foreground is not { } color)
+        {
+            return value;
+        }
+
+        var payload = value.AsSpan(start + length + 1).TrimStart();
+        if (!IsInline(payload) && !Path.GetExtension(payload).Equals(".svg", StringComparison.OrdinalIgnoreCase))
+        {
+            return value;
+        }
+
+        // SVG 1.1 accepts RGB only. Keep the protocol default for translucent colors.
+        if (color.Length == 9 && color.StartsWith("#FF", StringComparison.OrdinalIgnoreCase))
+        {
+            color = color.Remove(1, 2);
+        }
+
+        return color.Length == 7 && IsOpaqueSvgHexColor(color)
+            ? string.Concat(value.AsSpan(0, start), color, value.AsSpan(start + length))
+            : value;
+    }
 
     public static string GetCacheIdentity(string value)
     {

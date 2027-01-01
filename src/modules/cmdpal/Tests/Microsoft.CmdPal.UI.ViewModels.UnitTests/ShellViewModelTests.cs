@@ -60,6 +60,8 @@ public partial class ShellViewModelTests
             IsInitialized = initialized;
             ModelIsLoading = false;
         }
+
+        public bool Active => IsPageActive;
     }
 
     private static Mock<IAppHostService> CreateAppHostService(AppExtensionHost host)
@@ -248,6 +250,43 @@ public partial class ShellViewModelTests
         {
             WeakReferenceMessenger.Default.UnregisterAll(shell);
             viewModel.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    public async Task PerformCommand_DeferredPageInitializesWithoutReplacingTheCurrentPage()
+    {
+        var host = new TestAppExtensionHost();
+        var page = new TestPage();
+        var next = new TestPageViewModel(page, host, initialized: false);
+        var factory = new Mock<IPageViewModelFactoryService>();
+        factory.Setup(f => f.TryCreatePageViewModel(page, true, host, CommandProviderContext.Empty, null)).Returns(next);
+        using var shell = new ShellViewModel(TaskScheduler.FromCurrentSynchronizationContext(), Mock.Of<IRootPageService>(), factory.Object, CreateAppHostService(host).Object);
+        var previous = shell.CurrentPage;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        next.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PageViewModel.IsInitialized) && next.IsInitialized)
+            {
+                ready.TrySetResult();
+            }
+        };
+        shell.PageNavigationRequested += (_, request) => request.DeferActivation();
+
+        try
+        {
+            shell.Receive(new PerformCommandMessage(CreateCommandViewModel(page, previous)));
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreSame(previous, shell.CurrentPage);
+            Assert.IsFalse(next.Active);
+
+            shell.CurrentPage = next;
+            Assert.IsTrue(next.Active);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(shell);
+            await next.CleanupAsync();
         }
     }
 

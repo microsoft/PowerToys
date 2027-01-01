@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,6 +23,8 @@ public sealed partial class FiltersDropDown : UserControl,
 {
     public event EventHandler? FocusSearchRequested;
 
+    private readonly Style _defaultPresenterStyle;
+    private ResourceDictionary? _buttonBrushes;
     private bool _isDropDownOpen;
     private string? _pendingSearchText;
     private IFilterItemViewModel[] _allItems = [];
@@ -93,11 +96,64 @@ public sealed partial class FiltersDropDown : UserControl,
     public FiltersDropDown()
     {
         this.InitializeComponent();
+        _defaultPresenterStyle = FilterFlyout.FlyoutPresenterStyle;
         SelectedFilterText.Text = _defaultFilterText;
         FilterDropDownButton.AddHandler(
             CharacterReceivedEvent,
             new TypedEventHandler<UIElement, CharacterReceivedRoutedEventArgs>(FilterDropDownButton_CharacterReceived),
             true);
+    }
+
+    internal void ApplyTheme(ThemeFilterAppearance button, ThemeFilterAppearance popup)
+    {
+        PaletteText.ApplyPanel(FilterDropDownButton, button.Foreground, ThemePaletteRegion.FilterButton);
+        PaletteText.ApplyPanel(FilterContent, popup.Foreground, ThemePaletteRegion.FilterPopup);
+
+        if (_buttonBrushes is not null)
+        {
+            FilterDropDownButton.Resources.MergedDictionaries.Remove(_buttonBrushes);
+            FilterDropDownButton.ClearValue(BorderThicknessProperty);
+            _buttonBrushes = null;
+        }
+
+        // Keep the fill stable and let the outline respond to hover and press.
+        if (button.Background is not null || button.BorderBrush is not null)
+        {
+            _buttonBrushes = new ResourceDictionary();
+            if (button.Background is not null)
+            {
+                _buttonBrushes["ButtonBackground"] = button.Background;
+                _buttonBrushes["ButtonBackgroundPointerOver"] = button.Background;
+                _buttonBrushes["ButtonBackgroundPressed"] = button.Background;
+            }
+
+            if (button.BorderBrush is not null && button.BorderThickness is { } thickness)
+            {
+                _buttonBrushes["ButtonBorderBrush"] = button.BorderBrush;
+                FilterDropDownButton.BorderThickness = new Thickness(thickness);
+            }
+
+            FilterDropDownButton.Resources.MergedDictionaries.Add(_buttonBrushes);
+        }
+
+        // The presenter lives in a separate popup, outside the search bar's resource scope.
+        var style = _defaultPresenterStyle;
+        if (popup.Background is not null || popup.BorderBrush is not null)
+        {
+            style = new Style(typeof(FlyoutPresenter)) { BasedOn = _defaultPresenterStyle };
+            if (popup.Background is not null)
+            {
+                style.Setters.Add(new Setter(BackgroundProperty, popup.Background));
+            }
+
+            if (popup.BorderBrush is not null && popup.BorderThickness is { } thickness)
+            {
+                style.Setters.Add(new Setter(BorderBrushProperty, popup.BorderBrush));
+                style.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(thickness)));
+            }
+        }
+
+        FilterFlyout.FlyoutPresenterStyle = style;
     }
 
     private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

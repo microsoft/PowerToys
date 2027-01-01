@@ -13,6 +13,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:viewModels="using:Microsoft.CmdPal.UI.ViewModels"
+    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -33,6 +34,9 @@
                 x:Key="DetailKeyTextBlockStyle"
                 BasedOn="{StaticResource CaptionTextBlockStyle}"
                 TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{ThemeResource CmdPal.Details.FontFamily}" />
+                <Setter Property="FontSize" Value="{ThemeResource CmdPal.Details.CaptionFontSize}" />
+                <Setter Property="FontWeight" Value="{ThemeResource CmdPal.Details.FontWeight}" />
                 <Setter Property="IsTextSelectionEnabled" Value="True" />
                 <Setter Property="TextWrapping" Value="WrapWholeWords" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -42,6 +46,9 @@
                 x:Key="SeparatorKeyTextBlockStyle"
                 BasedOn="{StaticResource BodyStrongTextBlockStyle}"
                 TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{ThemeResource CmdPal.Details.FontFamily}" />
+                <Setter Property="FontSize" Value="{ThemeResource CmdPal.Details.FontSize}" />
+                <Setter Property="FontWeight" Value="{ThemeResource CmdPal.Details.TitleFontWeight}" />
                 <Setter Property="IsTextSelectionEnabled" Value="True" />
                 <Setter Property="TextWrapping" Value="WrapWholeWords" />
             </Style>
@@ -50,6 +57,9 @@
                 x:Key="DetailValueTextBlockStyle"
                 BasedOn="{StaticResource BodyTextBlockStyle}"
                 TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{ThemeResource CmdPal.Details.FontFamily}" />
+                <Setter Property="FontSize" Value="{ThemeResource CmdPal.Details.FontSize}" />
+                <Setter Property="FontWeight" Value="{ThemeResource CmdPal.Details.FontWeight}" />
                 <Setter Property="IsTextSelectionEnabled" Value="True" />
                 <Setter Property="TextWrapping" Value="WrapWholeWords" />
             </Style>
@@ -85,7 +95,12 @@
                                 RequestSite="Details"
                                 SourceKey="{x:Bind Icon, Mode=OneWay}"
                                 SourceRequested="{x:Bind help:IconProvider.SourceRequested20}" />
-                            <TextBlock Style="{StaticResource BodyTextBlockStyle}" Text="{x:Bind Name}" />
+                            <TextBlock
+                                FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                                FontSize="{ThemeResource CmdPal.Details.FontSize}"
+                                FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Text="{x:Bind Name}" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -104,7 +119,12 @@
                         NavigateUri="{x:Bind Link, Mode=OneWay}"
                         UseSystemFocusVisuals="{StaticResource UseSystemFocusVisuals}"
                         Visibility="{x:Bind IsLink, Mode=OneWay}">
-                        <TextBlock Text="{x:Bind Text, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock
+                            FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                            FontSize="{ThemeResource CmdPal.Details.FontSize}"
+                            FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
+                            Text="{x:Bind Text, Mode=OneWay}"
+                            TextWrapping="Wrap" />
                     </HyperlinkButton>
                 </StackPanel>
             </DataTemplate>
@@ -188,6 +208,9 @@
             <DataTemplate x:Key="DetailsMarkdownContentTemplate" x:DataType="viewModels:ContentMarkdownViewModel">
                 <tkcontrols:MarkdownTextBlock
                     Config="{StaticResource DefaultMarkdownConfig}"
+                    FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                    FontSize="{ThemeResource CmdPal.Details.FontSize}"
+                    FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
                     Text="{x:Bind Body, Mode=OneWay}"
                     UseEmphasisExtras="True"
                     UsePipeTables="True" />
@@ -195,6 +218,9 @@
 
             <DataTemplate x:Key="DetailsPlainTextContentTemplate" x:DataType="viewModels:ContentPlainTextViewModel">
                 <extViews:PlainTextContentViewer
+                    FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                    FontSize="{ThemeResource CmdPal.Details.FontSize}"
+                    FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
                     Text="{x:Bind Text, Mode=OneWay}"
                     UseMonospace="{x:Bind UseMonospace, Mode=OneWay}"
                     WordWrapEnabled="{x:Bind WordWrapEnabled, Mode=OneWay}" />
@@ -234,8 +260,9 @@
 
         <TextBlock
             Grid.Row="1"
-            FontSize="18"
-            FontWeight="SemiBold"
+            FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+            FontSize="{ThemeResource CmdPal.Details.TitleFontSize}"
+            FontWeight="{ThemeResource CmdPal.Details.TitleFontWeight}"
             Text="{x:Bind Details.Title, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind Details.Title, Converter={StaticResource DetailsStringNotEmptyToVisibilityConverter}, Mode=OneWay}" />
@@ -245,6 +272,10 @@
             Margin="0,4,0,24"
             Background="Transparent"
             Config="{StaticResource DefaultMarkdownConfig}"
+            FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+            FontSize="{ThemeResource CmdPal.Details.FontSize}"
+            FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
+            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
             IsTabStop="False"
             Text="{x:Bind Details.Body, Mode=OneWay}"
             UseEmphasisExtras="True"

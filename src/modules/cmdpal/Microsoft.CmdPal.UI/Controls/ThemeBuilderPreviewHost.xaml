@@ -1,0 +1,920 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Microsoft.CmdPal.UI.Controls.ThemeBuilderPreviewHost"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:CommunityToolkit.WinUI.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:dock="using:Microsoft.CmdPal.UI.Dock"
+    xmlns:helpers="using:Microsoft.CmdPal.UI.Helpers"
+    xmlns:local="using:Microsoft.CmdPal.UI.Controls"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+    <UserControl.Resources>
+        <converters:BoolToVisibilityConverter x:Key="PreviewBoolToVisibilityConverter" />
+
+        <ControlTemplate x:Key="PalettePreviewListItemTemplate" TargetType="ListViewItem">
+            <ListViewItemPresenter
+                x:Name="Root"
+                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                CheckBoxBorderBrush="{ThemeResource ListViewItemCheckBoxBorderBrush}"
+                CheckBoxBrush="{ThemeResource ListViewItemCheckBoxBrush}"
+                CheckBoxCornerRadius="{ThemeResource ListViewItemCheckBoxCornerRadius}"
+                CheckBoxDisabledBorderBrush="{ThemeResource ListViewItemCheckBoxDisabledBorderBrush}"
+                CheckBoxDisabledBrush="{ThemeResource ListViewItemCheckBoxDisabledBrush}"
+                CheckBoxPointerOverBorderBrush="{ThemeResource ListViewItemCheckBoxPointerOverBorderBrush}"
+                CheckBoxPointerOverBrush="{ThemeResource ListViewItemCheckBoxPointerOverBrush}"
+                CheckBoxPressedBorderBrush="{ThemeResource ListViewItemCheckBoxPressedBorderBrush}"
+                CheckBoxPressedBrush="{ThemeResource ListViewItemCheckBoxPressedBrush}"
+                CheckBoxSelectedBrush="{ThemeResource ListViewItemCheckBoxSelectedBrush}"
+                CheckBoxSelectedDisabledBrush="{ThemeResource ListViewItemCheckBoxSelectedDisabledBrush}"
+                CheckBoxSelectedPointerOverBrush="{ThemeResource ListViewItemCheckBoxSelectedPointerOverBrush}"
+                CheckBoxSelectedPressedBrush="{ThemeResource ListViewItemCheckBoxSelectedPressedBrush}"
+                CheckBrush="{ThemeResource ListViewItemCheckBrush}"
+                CheckDisabledBrush="{ThemeResource ListViewItemCheckDisabledBrush}"
+                CheckMode="{ThemeResource ListViewItemCheckMode}"
+                CheckPressedBrush="{ThemeResource ListViewItemCheckPressedBrush}"
+                ContentMargin="{TemplateBinding Padding}"
+                ContentTransitions="{TemplateBinding ContentTransitions}"
+                Control.IsTemplateFocusTarget="True"
+                CornerRadius="{ThemeResource ListViewItemCornerRadius}"
+                DisabledOpacity="{ThemeResource ListViewItemDisabledThemeOpacity}"
+                DragBackground="{ThemeResource ListViewItemDragBackground}"
+                DragForeground="{ThemeResource ListViewItemDragForeground}"
+                DragOpacity="{ThemeResource ListViewItemDragThemeOpacity}"
+                FocusBorderBrush="{ThemeResource ListViewItemFocusBorderBrush}"
+                FocusSecondaryBorderBrush="{ThemeResource ListViewItemFocusSecondaryBorderBrush}"
+                FocusVisualMargin="{TemplateBinding FocusVisualMargin}"
+                FocusVisualPrimaryBrush="{TemplateBinding FocusVisualPrimaryBrush}"
+                FocusVisualPrimaryThickness="{TemplateBinding FocusVisualPrimaryThickness}"
+                FocusVisualSecondaryBrush="{TemplateBinding FocusVisualSecondaryBrush}"
+                FocusVisualSecondaryThickness="{TemplateBinding FocusVisualSecondaryThickness}"
+                PlaceholderBackground="{ThemeResource ListViewItemPlaceholderBackground}"
+                PointerOverBackground="{ThemeResource ListViewItemBackgroundPointerOver}"
+                PointerOverForeground="{ThemeResource ListViewItemForegroundPointerOver}"
+                PressedBackground="{ThemeResource ListViewItemBackgroundPressed}"
+                ReorderHintOffset="{ThemeResource ListViewItemReorderHintThemeOffset}"
+                SelectedBackground="{ThemeResource ListViewItemBackgroundSelected}"
+                SelectedDisabledBackground="{ThemeResource ListViewItemBackgroundSelectedDisabled}"
+                SelectedForeground="{ThemeResource ListViewItemForegroundSelected}"
+                SelectedPointerOverBackground="{ThemeResource ListViewItemBackgroundSelectedPointerOver}"
+                SelectedPressedBackground="{ThemeResource ListViewItemBackgroundSelectedPressed}"
+                SelectionCheckMarkVisualEnabled="{ThemeResource ListViewItemSelectionCheckMarkVisualEnabled}"
+                SelectionIndicatorBrush="{ThemeResource ListViewItemSelectionIndicatorBrush}"
+                SelectionIndicatorCornerRadius="{ThemeResource ListViewItemSelectionIndicatorCornerRadius}"
+                SelectionIndicatorDisabledBrush="{ThemeResource ListViewItemSelectionIndicatorDisabledBrush}"
+                SelectionIndicatorPointerOverBrush="{ThemeResource ListViewItemSelectionIndicatorPointerOverBrush}"
+                SelectionIndicatorPressedBrush="{ThemeResource ListViewItemSelectionIndicatorPressedBrush}"
+                SelectionIndicatorVisualEnabled="False" />
+        </ControlTemplate>
+
+        <Style
+            x:Key="PalettePreviewItemContainerStyle"
+            BasedOn="{StaticResource DefaultListViewItemStyle}"
+            TargetType="ListViewItem">
+            <Setter Property="AllowFocusOnInteraction" Value="False" />
+            <Setter Property="MinHeight" Value="{ThemeResource CmdPal.List.RowHeight}" />
+            <Setter Property="Height" Value="{ThemeResource CmdPal.List.RowHeight}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template" Value="{StaticResource PalettePreviewListItemTemplate}" />
+        </Style>
+
+        <DataTemplate x:Key="PreviewDetailsTemplate" x:DataType="local:ThemeBuilderPalettePreviewItem">
+            <StackPanel Spacing="8">
+                <local:IconBox
+                    Width="64"
+                    Height="64"
+                    Margin="0,0,0,8"
+                    HorizontalAlignment="Left"
+                    AutomationProperties.AccessibilityView="Raw"
+                    FallbackSource="{x:Bind PlaceholderSource, Mode=OneTime}"
+                    SourceKey="{x:Bind Icon, Mode=OneTime}"
+                    SourceRequested="{x:Bind helpers:IconProvider.SourceRequested64}" />
+                <TextBlock
+                    FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                    FontSize="{ThemeResource CmdPal.Details.TitleFontSize}"
+                    FontWeight="{ThemeResource CmdPal.Details.TitleFontWeight}"
+                    Text="{x:Bind Title}"
+                    TextWrapping="WrapWholeWords" />
+                <TextBlock
+                    FontFamily="{ThemeResource CmdPal.Details.FontFamily}"
+                    FontSize="{ThemeResource CmdPal.Details.FontSize}"
+                    FontWeight="{ThemeResource CmdPal.Details.FontWeight}"
+                    Text="{x:Bind Subtitle, Mode=OneWay}"
+                    TextWrapping="WrapWholeWords" />
+                <local:Tag
+                    HorizontalAlignment="Left"
+                    Text="{x:Bind Shortcut}"
+                    Visibility="{x:Bind HasShortcut, Converter={StaticResource PreviewBoolToVisibilityConverter}}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="PalettePreviewItemTemplate" x:DataType="local:ThemeBuilderPalettePreviewItem">
+            <Grid AutomationProperties.Name="{x:Bind Title, Mode=OneTime}" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <local:IconBox
+                    Width="20"
+                    Height="20"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AccessibilityView="Raw"
+                    FallbackSource="{x:Bind PlaceholderSource, Mode=OneTime}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    SourceKey="{x:Bind Icon, Mode=OneTime}"
+                    SourceRequested="{x:Bind helpers:IconProvider.SourceRequested20}" />
+                <RelativePanel Grid.Column="1">
+                    <TextBlock
+                        x:Name="ResultTitle"
+                        CharacterSpacing="12"
+                        FontFamily="{ThemeResource CmdPal.ItemTitle.FontFamily}"
+                        FontSize="{ThemeResource CmdPal.ItemTitle.FontSize}"
+                        FontWeight="{ThemeResource CmdPal.ItemTitle.FontWeight}"
+                        MaxLines="1"
+                        RelativePanel.AlignVerticalCenterWithPanel="True"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Title, Mode=OneTime}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <TextBlock
+                        Margin="12,0,0,0"
+                        CharacterSpacing="12"
+                        FontFamily="{ThemeResource CmdPal.ItemSubtitle.FontFamily}"
+                        FontSize="{ThemeResource CmdPal.ItemSubtitle.FontSize}"
+                        FontWeight="{ThemeResource CmdPal.ItemSubtitle.FontWeight}"
+                        MaxLines="1"
+                        RelativePanel.AlignVerticalCenterWithPanel="True"
+                        RelativePanel.RightOf="ResultTitle"
+                        Style="{ThemeResource CmdPal.List.SubtitleStyle}"
+                        Text="{x:Bind Subtitle, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                </RelativePanel>
+                <local:Tag
+                    Grid.Column="2"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    Text="{x:Bind Shortcut, Mode=OneTime}"
+                    Visibility="{x:Bind HasShortcut, Mode=OneTime, Converter={StaticResource PreviewBoolToVisibilityConverter}}" />
+            </Grid>
+        </DataTemplate>
+
+        <Style
+            x:Key="PreviewGridItemStyle"
+            BasedOn="{StaticResource CmdPal.GridViewItemStyle}"
+            TargetType="GridViewItem">
+            <Setter Property="Margin" Value="0,0,12,12" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+
+        <DataTemplate x:Key="PreviewGridItemTemplate" x:DataType="local:ThemeBuilderPalettePreviewItem">
+            <Grid
+                Width="104"
+                Height="104"
+                Padding="8"
+                AutomationProperties.Name="{x:Bind Title}"
+                CornerRadius="4"
+                ToolTipService.ToolTip="{x:Bind Title}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <local:IconBox
+                    Width="48"
+                    Height="48"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AccessibilityView="Raw"
+                    FallbackSource="{x:Bind PlaceholderSource}"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    RequestSite="ListItem"
+                    SourceKey="{x:Bind Icon}"
+                    SourceRequested="{x:Bind helpers:IconProvider.SourceRequested64}" />
+                <TextBlock
+                    Grid.Row="1"
+                    Height="32"
+                    Margin="0,8,0,0"
+                    HorizontalAlignment="Center"
+                    CharacterSpacing="12"
+                    FontSize="12"
+                    Text="{x:Bind Title}"
+                    TextAlignment="Center"
+                    TextTrimming="WordEllipsis"
+                    TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="PalettePreviewHotkeyStyle" TargetType="Border">
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.MainShell.HotkeyCornerRadius}" />
+            <Setter Property="MinWidth" Value="20" />
+            <Setter Property="MinHeight" Value="20" />
+        </Style>
+
+        <Style x:Key="PalettePreviewHotkeyTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="CharacterSpacing" Value="4" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="PalettePreviewHotkeyIconStyle" TargetType="FontIcon">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <DataTemplate x:Key="DockBandPreviewTemplate" x:DataType="local:ThemeBuilderDockPreviewBand">
+            <ItemsRepeater ItemsSource="{x:Bind Items, Mode=OneTime}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Orientation="{x:Bind Orientation, Mode=OneTime}" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="local:ThemeBuilderDockPreviewItem">
+                        <dock:DockItemControl
+                            Title="{x:Bind Title}"
+                            AutomationProperties.Name="{x:Bind AutomationName}"
+                            LabelWidthConstraints="{x:Bind LabelWidthConstraints, Mode=OneTime}"
+                            ShowSubtitle="{x:Bind ShowSubtitle}"
+                            ShowTitle="{x:Bind ShowTitle}"
+                            Subtitle="{x:Bind Subtitle}"
+                            Tag="{x:Bind}"
+                            ToolTip="{x:Bind Tooltip, Mode=OneTime}"
+                            UseTabularDigits="{x:Bind UseTabularDigits}"
+                            UseTrailingLabelAlignment="{x:Bind UseTrailingLabelAlignment}">
+                            <dock:DockItemControl.Icon>
+                                <local:IconBox
+                                    Width="16"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    DiagnosticScope="BandItem"
+                                    FallbackSource="{x:Bind PlaceholderSource, Mode=OneTime}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    RequestSite="Dock"
+                                    Source="{x:Bind PlaceholderSource, Mode=OneTime}"
+                                    SourceKey="{x:Bind Icon, Mode=OneTime}"
+                                    SourceRequested="{x:Bind helpers:IconProvider.SourceRequested16}" />
+                            </dock:DockItemControl.Icon>
+                        </dock:DockItemControl>
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="StandardCommands" />
+                <VisualState x:Name="FloatingCommands">
+                    <VisualState.StateTriggers>
+                        <StateTrigger x:Name="FloatingCommandsTrigger" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="MainCommandBarPreview.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandBarSurfaceStyle}" />
+                        <Setter Target="PreviewSettingsCommand.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="PreviewPrimaryCommand.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="PreviewSecondaryCommand.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="PreviewMoreCommands.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid x:Name="PreviewSamples">
+            <Border x:Name="PaletteSection">
+                <Grid x:Name="DesktopPreviewWorkspace" Height="520">
+                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" />
+                    <Border x:Name="PreviewWallpaperColorLayer" />
+                    <Image
+                        x:Name="PreviewWallpaperImage"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Stretch="UniformToFill" />
+                    <ScrollViewer
+                        x:Name="DesktopPreviewViewport"
+                        HorizontalContentAlignment="Center"
+                        VerticalContentAlignment="Center"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DesktopViewport"
+                        Background="Transparent"
+                        HorizontalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Enabled"
+                        MaxZoomFactor="1"
+                        MinZoomFactor="0.1"
+                        SizeChanged="DesktopPreviewViewport_SizeChanged"
+                        VerticalScrollBarVisibility="Auto"
+                        ZoomMode="Disabled">
+                        <Grid
+                            x:Name="DesktopPreviewCanvas"
+                            Width="800"
+                            Height="520"
+                            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DesktopPreview">
+                            <local:CmdPalMainControl
+                                x:Name="MainPalettePreview"
+                                Width="800"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PalettePreviewCard"
+                                CardBorderBrush="{ThemeResource CmdPal.MainShell.SurfaceBorderBrush}"
+                                CardBorderThickness="{ThemeResource CmdPal.MainShell.BorderThickness}"
+                                CardCornerRadius="{ThemeResource CmdPal.MainShell.CornerRadius}"
+                                ShadowPadding="{ThemeResource CmdPal.MainShell.ShadowPadding}">
+                                <local:CmdPalMainControl.MainContent>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid
+                                            x:Name="MainTopBarPreview"
+                                            Style="{ThemeResource CmdPal.MainShell.TopBarSurfaceStyle}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Margin="20,0,0,0" />
+                                                <Image
+                                                    Width="20"
+                                                    Margin="0,0,6,0"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    AutomationProperties.AccessibilityView="Raw"
+                                                    Source="ms-appx:///Assets/icon.svg" />
+                                            </StackPanel>
+                                            <Grid Grid.Column="1" HorizontalAlignment="Stretch">
+                                                <TextBox
+                                                    x:Name="MainSearchBoxPreview"
+                                                    x:Uid="Settings_ThemeBuilder_PreviewSearch"
+                                                    MinHeight="32"
+                                                    VerticalAlignment="Stretch"
+                                                    VerticalContentAlignment="Stretch"
+                                                    AutomationProperties.AutomationId="ThemeBuilderPalettePreviewSearch"
+                                                    IsTabStop="False"
+                                                    ScrollViewer.HorizontalScrollMode="Disabled"
+                                                    Style="{StaticResource SearchTextBoxStyle}"
+                                                    TextWrapping="Wrap" />
+                                            </Grid>
+                                            <Grid Grid.Column="2" HorizontalAlignment="Right">
+                                                <local:FiltersDropDown x:Name="MainFilterPreview" />
+                                            </Grid>
+                                        </Grid>
+                                        <Grid
+                                            x:Name="MainResultsPreview"
+                                            Grid.Row="1"
+                                            Style="{ThemeResource CmdPal.MainShell.ContentSurfaceStyle}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid
+                                                x:Name="PreviewCommandsHeader"
+                                                MinHeight="28"
+                                                Padding="16,0,12,0">
+                                                <TextBlock
+                                                    x:Uid="ExtensionCommandsHeader"
+                                                    Margin="0,8,0,0"
+                                                    FontFamily="{ThemeResource ContentControlThemeFontFamily}"
+                                                    FontSize="{ThemeResource CmdPal.Caption.FontSize}"
+                                                    FontWeight="{ThemeResource CmdPal.List.FontWeight}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}" />
+                                            </Grid>
+                                            <ListView
+                                                x:Name="PalettePreviewResults"
+                                                Grid.Row="1"
+                                                Padding="0,2,0,0"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PaletteResults"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                IsItemClickEnabled="False"
+                                                IsTabStop="False"
+                                                ItemContainerStyle="{StaticResource PalettePreviewItemContainerStyle}"
+                                                ItemTemplate="{StaticResource PalettePreviewItemTemplate}"
+                                                ItemsSource="{x:Bind PalettePreviewItems, Mode=OneTime}"
+                                                SelectedIndex="0"
+                                                SelectionMode="Single">
+                                                <ListView.ItemContainerTransitions>
+                                                    <TransitionCollection />
+                                                </ListView.ItemContainerTransitions>
+                                            </ListView>
+                                            <GridView
+                                                x:Name="PalettePreviewGrid"
+                                                Grid.RowSpan="2"
+                                                Padding="16,16,8,8"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PaletteGrid"
+                                                IsTabStop="False"
+                                                ItemContainerStyle="{StaticResource PreviewGridItemStyle}"
+                                                ItemTemplate="{StaticResource PreviewGridItemTemplate}"
+                                                ItemsSource="{x:Bind PalettePreviewItems}"
+                                                SelectedIndex="0"
+                                                SelectionMode="Single"
+                                                Visibility="Collapsed">
+                                                <GridView.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <ItemsWrapGrid Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </GridView.ItemsPanel>
+                                                <GridView.ItemContainerTransitions>
+                                                    <TransitionCollection />
+                                                </GridView.ItemContainerTransitions>
+                                            </GridView>
+                                            <StackPanel
+                                                x:Name="PalettePreviewEmpty"
+                                                Grid.RowSpan="2"
+                                                Margin="24"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PaletteEmpty"
+                                                Spacing="4"
+                                                Visibility="Collapsed">
+                                                <FontIcon
+                                                    Margin="8"
+                                                    FontSize="48"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Glyph="&#xE721;" />
+                                                <TextBlock
+                                                    x:Uid="Settings_ThemeBuilder_EmptyTitle"
+                                                    Margin="0,4,0,0"
+                                                    FontFamily="{ThemeResource ContentControlThemeFontFamily}"
+                                                    FontSize="{ThemeResource ControlContentThemeFontSize}"
+                                                    FontWeight="SemiBold"
+                                                    TextAlignment="Center"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    x:Uid="Settings_ThemeBuilder_EmptyHint"
+                                                    FontFamily="{ThemeResource ContentControlThemeFontFamily}"
+                                                    FontSize="{ThemeResource ControlContentThemeFontSize}"
+                                                    FontWeight="{ThemeResource CmdPal.List.FontWeight}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    TextAlignment="Center"
+                                                    TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ScrollViewer
+                                                x:Name="MainDetailsPreview"
+                                                Grid.RowSpan="2"
+                                                Grid.Column="1"
+                                                Width="288"
+                                                Margin="{ThemeResource CmdPal.MainShell.DetailsMargin}"
+                                                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PaletteDetails"
+                                                Background="{ThemeResource CmdPal.MainShell.DetailsBackgroundBrush}"
+                                                BorderBrush="{ThemeResource CmdPal.MainShell.DetailsBorderBrush}"
+                                                BorderThickness="{ThemeResource CmdPal.MainShell.DetailsBorderThickness}"
+                                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                                IsTabStop="False"
+                                                Visibility="Collapsed">
+                                                <ContentControl
+                                                    Margin="{ThemeResource CmdPal.MainShell.DetailsPadding}"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Content="{x:Bind local:ThemeBuilderPreviewHost.SelectedPreviewItem(PalettePreviewGrid.Visibility, PalettePreviewGrid.SelectedItem, PalettePreviewResults.SelectedItem), Mode=OneWay}"
+                                                    ContentTemplate="{StaticResource PreviewDetailsTemplate}"
+                                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                    IsTabStop="False" />
+                                            </ScrollViewer>
+                                            <Border
+                                                x:Name="StatusPreviewBacking"
+                                                Grid.Row="2"
+                                                Grid.ColumnSpan="2"
+                                                Margin="16,8"
+                                                VerticalAlignment="Bottom"
+                                                Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                                Visibility="Collapsed">
+                                                <local:StatusInfoBar
+                                                    x:Name="SemanticStatusPreview"
+                                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_StatusPreview"
+                                                    CornerRadius="{ThemeResource ControlCornerRadius}"
+                                                    IsClosable="False"
+                                                    IsOpen="True" />
+                                            </Border>
+                                        </Grid>
+                                        <Grid
+                                            x:Name="MainQuickAccessPreview"
+                                            Grid.Row="1"
+                                            MinHeight="48"
+                                            Padding="10,4"
+                                            Style="{ThemeResource CmdPal.MainShell.QuickAccessSurfaceStyle}"
+                                            Visibility="Collapsed">
+                                            <StackPanel
+                                                HorizontalAlignment="Left"
+                                                Orientation="Horizontal">
+                                                <ItemsRepeater ItemsSource="{x:Bind QuickAccessPreviewItems, Mode=OneTime}">
+                                                    <ItemsRepeater.Layout>
+                                                        <StackLayout Orientation="Horizontal" Spacing="4" />
+                                                    </ItemsRepeater.Layout>
+                                                    <ItemsRepeater.ItemTemplate>
+                                                        <DataTemplate x:DataType="local:ThemeBuilderPalettePreviewItem">
+                                                            <Button
+                                                                Width="40"
+                                                                Height="40"
+                                                                AutomationProperties.Name="{x:Bind Title, Mode=OneTime}"
+                                                                IsTabStop="False"
+                                                                Style="{StaticResource SubtleButtonStyle}">
+                                                                <local:IconBox
+                                                                    Width="20"
+                                                                    Height="20"
+                                                                    AutomationProperties.AccessibilityView="Raw"
+                                                                    FallbackSource="{x:Bind PlaceholderSource, Mode=OneTime}"
+                                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                    SourceKey="{x:Bind Icon, Mode=OneTime}"
+                                                                    SourceRequested="{x:Bind helpers:IconProvider.SourceRequested20}" />
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsRepeater.ItemTemplate>
+                                                </ItemsRepeater>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid
+                                            x:Name="MainCommandBarPreview"
+                                            Grid.Row="2"
+                                            MinHeight="40"
+                                            ColumnSpacing="8"
+                                            Style="{ThemeResource CmdPal.MainShell.CommandBarSurfaceStyle}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button
+                                                x:Name="PreviewSettingsCommand"
+                                                IsTabStop="False"
+                                                Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <FontIcon
+                                                        VerticalAlignment="Center"
+                                                        FontSize="16"
+                                                        Glyph="&#xE713;" />
+                                                    <TextBlock
+                                                        x:Uid="SettingsButtonTextBlock"
+                                                        VerticalAlignment="Center"
+                                                        FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                                                        FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                                                        FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </StackPanel>
+                                            </Button>
+                                            <StackPanel
+                                                x:Name="PreviewCommandActions"
+                                                Grid.Column="2"
+                                                Padding="0,0,4,0"
+                                                HorizontalAlignment="Right"
+                                                Orientation="Horizontal"
+                                                Spacing="4">
+                                                <Button
+                                                    x:Name="PreviewPrimaryCommand"
+                                                    Padding="6,4,4,4"
+                                                    IsTabStop="False"
+                                                    Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock
+                                                            x:Uid="Settings_ThemeBuilder_PreviewOpen"
+                                                            MaxWidth="160"
+                                                            VerticalAlignment="Center"
+                                                            FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                                                            FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                                                            FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
+                                                            MaxLines="1"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            TextWrapping="NoWrap" />
+                                                        <Border Style="{StaticResource PalettePreviewHotkeyStyle}">
+                                                            <FontIcon Glyph="&#xE751;" Style="{StaticResource PalettePreviewHotkeyIconStyle}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button
+                                                    x:Name="PreviewSecondaryCommand"
+                                                    Padding="6,4,4,4"
+                                                    IsTabStop="False"
+                                                    Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock
+                                                            x:Uid="SettingsButtonTextBlock"
+                                                            MaxWidth="160"
+                                                            VerticalAlignment="Center"
+                                                            FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                                                            FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                                                            FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
+                                                            MaxLines="1"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            TextWrapping="NoWrap" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Padding="4,2,4,2" Style="{StaticResource PalettePreviewHotkeyStyle}">
+                                                                <TextBlock Style="{StaticResource PalettePreviewHotkeyTextStyle}" Text="Ctrl" />
+                                                            </Border>
+                                                            <Border Style="{StaticResource PalettePreviewHotkeyStyle}">
+                                                                <FontIcon Glyph="&#xE751;" Style="{StaticResource PalettePreviewHotkeyIconStyle}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button
+                                                    x:Name="PreviewMoreCommands"
+                                                    Padding="6,4,4,4"
+                                                    IsTabStop="False"
+                                                    Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock
+                                                            x:Uid="MoreCommandsButton_Label"
+                                                            VerticalAlignment="Center"
+                                                            FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                                                            FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                                                            FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            TextTrimming="WordEllipsis"
+                                                            TextWrapping="NoWrap" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Border Padding="4,2,4,2" Style="{StaticResource PalettePreviewHotkeyStyle}">
+                                                                <TextBlock Style="{StaticResource PalettePreviewHotkeyTextStyle}" Text="Ctrl" />
+                                                            </Border>
+                                                            <Border Padding="4,2,4,2" Style="{StaticResource PalettePreviewHotkeyStyle}">
+                                                                <TextBlock Style="{StaticResource PalettePreviewHotkeyTextStyle}" Text="K" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Grid>
+                                </local:CmdPalMainControl.MainContent>
+                            </local:CmdPalMainControl>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <Border x:Name="DockSection" Visibility="Collapsed">
+                <Grid
+                    x:Name="DockPreviewOverviewCanvas"
+                    Height="180"
+                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockOverviewCanvas"
+                    SizeChanged="DockPreviewOverviewCanvas_SizeChanged">
+                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" />
+                    <Border x:Name="DockPreviewWallpaperColorLayer" />
+                    <Image
+                        x:Name="DockPreviewWallpaperImage"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Stretch="UniformToFill" />
+
+                    <Grid
+                        x:Name="DockPreviewFrame"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockPreviewBand">
+                        <ContentControl
+                            x:Name="DockSurfacePreview"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch"
+                            Style="{ThemeResource CmdPal.Dock.SurfaceStyle}">
+                            <dock:DockContentControl
+                                x:Name="DockContentPreview"
+                                EdgeStripThickness="{ThemeResource CmdPal.Dock.EdgeStripThickness}"
+                                IsCenterVisible="False"
+                                IsPreview="True">
+                                <dock:DockContentControl.StartSource>
+                                    <ItemsRepeater
+                                        x:Name="StartPreviewRepeater"
+                                        ItemTemplate="{StaticResource DockBandPreviewTemplate}"
+                                        ItemsSource="{x:Null}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout x:Name="StartPreviewLayout" Orientation="Horizontal" />
+                                        </ItemsRepeater.Layout>
+                                    </ItemsRepeater>
+                                </dock:DockContentControl.StartSource>
+                                <dock:DockContentControl.CenterSource>
+                                    <ItemsRepeater
+                                        x:Name="CenterPreviewRepeater"
+                                        ItemTemplate="{StaticResource DockBandPreviewTemplate}"
+                                        ItemsSource="{x:Null}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout x:Name="CenterPreviewLayout" Orientation="Horizontal" />
+                                        </ItemsRepeater.Layout>
+                                    </ItemsRepeater>
+                                </dock:DockContentControl.CenterSource>
+                                <dock:DockContentControl.EndSource>
+                                    <ItemsRepeater
+                                        x:Name="EndPreviewRepeater"
+                                        ItemTemplate="{StaticResource DockBandPreviewTemplate}"
+                                        ItemsSource="{x:Null}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout x:Name="EndPreviewLayout" Orientation="Horizontal" />
+                                        </ItemsRepeater.Layout>
+                                    </ItemsRepeater>
+                                </dock:DockContentControl.EndSource>
+                            </dock:DockContentControl>
+                        </ContentControl>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border x:Name="FlyoutSection" Visibility="Collapsed">
+                <Grid Height="360">
+                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" />
+                    <Border x:Name="FlyoutPreviewWallpaperColorLayer" />
+                    <Image
+                        x:Name="FlyoutPreviewWallpaperImage"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Stretch="UniformToFill" />
+                    <ContentControl
+                        x:Name="FlyoutSurfacePreview"
+                        Margin="24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FlyoutPreview"
+                        BorderThickness="{ThemeResource CmdPal.Dock.Flyout.BorderThickness}"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        Style="{ThemeResource CmdPal.Dock.Flyout.SurfaceStyle}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Style="{ThemeResource CmdPal.Dock.Flyout.TopBarSurfaceStyle}">
+                                <StackPanel
+                                    Margin="16,0"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xE8AD;" />
+                                    <TextBlock
+                                        x:Uid="Settings_ThemeBuilder_PreviewFlyout_Title"
+                                        FontFamily="{ThemeResource CmdPal.SearchBox.FontFamily}"
+                                        FontSize="{ThemeResource CmdPal.SearchBox.FontSize}"
+                                        FontWeight="{ThemeResource CmdPal.SearchBox.FontWeight}"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid Grid.Row="1" Style="{ThemeResource CmdPal.Dock.Flyout.ContentSurfaceStyle}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ListView
+                                    x:Name="FlyoutPreviewResults"
+                                    Width="{ThemeResource CmdPal.Dock.Flyout.Width}"
+                                    Padding="0,4"
+                                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_FlyoutResults"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    IsTabStop="False"
+                                    ItemContainerStyle="{StaticResource PalettePreviewItemContainerStyle}"
+                                    ItemTemplate="{StaticResource PalettePreviewItemTemplate}"
+                                    ItemsSource="{x:Bind QuickAccessPreviewItems, Mode=OneTime}"
+                                    SelectedIndex="0"
+                                    SelectionMode="Single" />
+                                <ScrollViewer
+                                    x:Name="FlyoutDetailsPreview"
+                                    Grid.Column="1"
+                                    Width="280"
+                                    Margin="4"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CmdPal.DividerStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource ControlCornerRadius}"
+                                    IsTabStop="False"
+                                    Visibility="Collapsed">
+                                    <ContentControl
+                                        Margin="16"
+                                        HorizontalContentAlignment="Stretch"
+                                        Content="{x:Bind FlyoutPreviewResults.SelectedItem, Mode=OneWay}"
+                                        ContentTemplate="{StaticResource PreviewDetailsTemplate}"
+                                        IsTabStop="False" />
+                                </ScrollViewer>
+                            </Grid>
+                            <Grid
+                                Grid.Row="2"
+                                MinHeight="44"
+                                Padding="8,4"
+                                Style="{ThemeResource CmdPal.Dock.Flyout.CommandBarSurfaceStyle}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Uid="Settings_ThemeBuilder_PreviewFlyout_Title"
+                                    Padding="8,0"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{ThemeResource CmdPal.FlyoutCommandBar.FontFamily}"
+                                    FontSize="{ThemeResource CmdPal.FlyoutCommandBar.FontSize}"
+                                    FontWeight="{ThemeResource CmdPal.FlyoutCommandBar.FontWeight}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <StackPanel
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Right"
+                                    Orientation="Horizontal"
+                                    Spacing="4">
+                                    <Button IsTabStop="False" Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                        <TextBlock
+                                            x:Uid="Settings_ThemeBuilder_PreviewOpen"
+                                            MaxWidth="160"
+                                            VerticalAlignment="Center"
+                                            FontFamily="{ThemeResource CmdPal.FlyoutCommandBar.FontFamily}"
+                                            FontSize="{ThemeResource CmdPal.FlyoutCommandBar.FontSize}"
+                                            FontWeight="{ThemeResource CmdPal.FlyoutCommandBar.FontWeight}"
+                                            MaxLines="1"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                    </Button>
+                                    <Button IsTabStop="False" Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}">
+                                        <FontIcon Glyph="&#xE712;" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </ContentControl>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid
+            x:Name="PaletteTools"
+            Padding="12,8"
+            ColumnSpacing="8"
+            SizeChanged="PaletteTools_SizeChanged"
+            Visibility="{x:Bind PaletteSection.Visibility, Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="ScenarioLabel"
+                x:Uid="Settings_ThemeBuilder_Scenario"
+                VerticalAlignment="Center" />
+            <ComboBox
+                x:Name="ScenarioPicker"
+                Grid.Column="1"
+                MinWidth="156"
+                MaxWidth="220"
+                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_Scenario"
+                AutomationProperties.LabeledBy="{x:Bind ScenarioLabel}"
+                MaxDropDownHeight="404"
+                SelectionChanged="ScenarioPicker_SelectionChanged" />
+            <CheckBox
+                x:Name="ShowDetailsPreview"
+                x:Uid="Settings_ThemeBuilder_ShowDetails"
+                Grid.Column="3"
+                MinWidth="0"
+                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ShowDetails"
+                Click="ShowDetailsPreview_Click" />
+            <ToggleButton
+                x:Name="ActualSizeButton"
+                x:Uid="Settings_ThemeBuilder_ActualSize"
+                Grid.Column="4"
+                AutomationProperties.AutomationId="CmdPal_ThemeBuilder_ActualSize"
+                Click="ActualSize_Click"
+                Visibility="Collapsed" />
+        </Grid>
+        <Expander
+            x:Name="DockPreviewDetails"
+            x:Uid="Settings_ThemeBuilder_PreviewDetails"
+            Margin="8"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch"
+            AutomationProperties.AutomationId="CmdPal_ThemeBuilder_PreviewDetails"
+            Visibility="{x:Bind DockSection.Visibility, Mode=OneWay}">
+            <StackPanel Spacing="8">
+                <TextBlock
+                    x:Name="DockLayoutCaption"
+                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockLayout"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="DockSnapshotCaption"
+                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockSnapshot"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Uid="Settings_ThemeBuilder_PreviewDockOverview"
+                    AutomationProperties.AutomationId="CmdPal_ThemeBuilder_DockOverview"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Expander>
+        <InfoBar
+            x:Name="WallpaperUnavailableInfoBar"
+            x:Uid="Settings_ThemeBuilder_WallpaperUnavailable"
+            IsClosable="False"
+            IsOpen="False"
+            Severity="Warning" />
+    </StackPanel>
+</UserControl>

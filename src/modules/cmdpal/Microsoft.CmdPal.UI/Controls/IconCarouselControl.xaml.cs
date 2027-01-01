@@ -161,6 +161,7 @@ public sealed partial class IconCarouselControl : UserControl
         maskShape.FillBrush = _compositor.CreateColorBrush(Color.FromArgb(255, 255, 255, 255));
 
         var maskShapeVisual = _compositor.CreateShapeVisual();
+        maskShapeVisual.BorderMode = CompositionBorderMode.Soft;
         maskShapeVisual.Size = new Vector2(CardSize, CardSize);
         maskShapeVisual.Shapes.Add(maskShape);
 
@@ -200,6 +201,7 @@ public sealed partial class IconCarouselControl : UserControl
         bgShape.StrokeThickness = 1f;
 
         var bgVisual = _compositor.CreateShapeVisual();
+        bgVisual.BorderMode = CompositionBorderMode.Soft;
         bgVisual.Size = new Vector2(containerSize, containerSize);
         bgVisual.Shapes.Add(bgShape);
         card.Children.InsertAbove(bgVisual, shadowVisual);
@@ -218,6 +220,7 @@ public sealed partial class IconCarouselControl : UserControl
         surfaceBrush.VerticalAlignmentRatio = 0.5f;
 
         var iconVisual = _compositor.CreateSpriteVisual();
+        iconVisual.BorderMode = CompositionBorderMode.Soft;
         iconVisual.Size = new Vector2(iconSize, iconSize);
         iconVisual.Offset = new Vector3(shadowPad + IconPadding, shadowPad + IconPadding, 0);
         iconVisual.Brush = surfaceBrush;

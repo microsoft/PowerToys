@@ -5,17 +5,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace Microsoft.CmdPal.UI.ViewModels.Dock;
 
-public partial class DockWindowViewModel : ObservableObject, IDisposable
+public partial class DockWindowViewModel : ObservableObject
 {
-    private readonly IThemeService _themeService;
-    private readonly DispatcherQueue _uiDispatcherQueue = DispatcherQueue.GetForCurrentThread()!;
-
     [ObservableProperty]
     public partial ImageSource? BackgroundImageSource { get; private set; }
 
@@ -49,22 +45,9 @@ public partial class DockWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial double ColorizationOpacity { get; private set; }
 
-    public DockWindowViewModel(IThemeService themeService)
+    // The window applies the image and tint in the same pass as the resources and backdrop.
+    public void ApplyTheme(DockThemeSnapshot snapshot)
     {
-        _themeService = themeService;
-        _themeService.ThemeChanged += ThemeService_ThemeChanged;
-        UpdateFromThemeSnapshot();
-    }
-
-    private void ThemeService_ThemeChanged(object? sender, ThemeChangedEventArgs e)
-    {
-        _uiDispatcherQueue.TryEnqueue(UpdateFromThemeSnapshot);
-    }
-
-    private void UpdateFromThemeSnapshot()
-    {
-        var snapshot = _themeService.CurrentDockTheme;
-
         BackgroundImageSource = snapshot.BackgroundImageSource;
         BackgroundImageStretch = snapshot.BackgroundImageStretch;
         BackgroundImageOpacity = snapshot.BackgroundImageOpacity;
@@ -77,14 +60,9 @@ public partial class DockWindowViewModel : ObservableObject, IDisposable
         ShowBackgroundImage = BackgroundImageSource != null;
 
         // Colorization overlay for transparent backdrop
-        ShowColorizationOverlay = snapshot.Backdrop == DockBackdrop.Transparent && snapshot.TintIntensity > 0;
+        ShowColorizationOverlay = snapshot.Material == ThemeMaterialPreset.Inherit &&
+            snapshot.Backdrop == DockBackdrop.Transparent && snapshot.TintIntensity > 0;
         ColorizationColor = snapshot.Tint;
         ColorizationOpacity = snapshot.TintIntensity;
-    }
-
-    public void Dispose()
-    {
-        _themeService.ThemeChanged -= ThemeService_ThemeChanged;
-        GC.SuppressFinalize(this);
     }
 }

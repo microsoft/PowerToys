@@ -35,6 +35,14 @@ public partial class IconDataViewModel : ObservableObject, IIconData
         _model = new(icon);
     }
 
+    // A themed request must not change the extension's original icon or read it again over COM.
+    public IconDataViewModel WithIcon(string icon) => icon == Icon ? this : new IconDataViewModel(null)
+    {
+        Icon = icon,
+        Data = Data,
+        FontFamily = FontFamily,
+    };
+
     // Unsafe, needs to be called on BG thread
     public void InitializeProperties()
     {

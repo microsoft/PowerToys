@@ -19,8 +19,8 @@ public sealed partial class PlainTextContentViewer : UserControl
     private const double MaxFontSize = 72.0;
     private const double FontSizeStep = 2.0;
 
-    private double _defaultFontSize;
-    private double _fontSize;
+    private FontFamily? _monospaceFont;
+    private double _zoomOffset;
 
     public static readonly DependencyProperty WordWrapEnabledProperty = DependencyProperty.Register(
         nameof(WordWrapEnabled), typeof(bool), typeof(PlainTextContentViewer), new PropertyMetadata(false, OnWrapChanged));
@@ -52,10 +52,13 @@ public sealed partial class PlainTextContentViewer : UserControl
     public PlainTextContentViewer()
     {
         InitializeComponent();
-        UpdateFont();
 
-        _defaultFontSize = ContentTextBlock.FontSize;
-        _fontSize = _defaultFontSize;
+        // Standalone content keeps its original font. Details supplies a themed font after construction.
+        FontFamily = FontFamily.XamlAutoFontFamily;
+        RegisterPropertyChangedCallback(FontFamilyProperty, OnViewerFontChanged);
+        RegisterPropertyChangedCallback(FontSizeProperty, OnViewerFontChanged);
+        RegisterPropertyChangedCallback(FontWeightProperty, OnViewerFontChanged);
+        UpdateFont();
 
         IsTabStop = true;
         KeyDown += OnKeyDown;
@@ -64,6 +67,8 @@ public sealed partial class PlainTextContentViewer : UserControl
     private static void OnTextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => (d as PlainTextContentViewer)?.UpdateText();
 
     private static void OnFontChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => (d as PlainTextContentViewer)?.UpdateFont();
+
+    private static void OnViewerFontChanged(DependencyObject sender, DependencyProperty property) => ((PlainTextContentViewer)sender).UpdateFont();
 
     private static void OnWrapChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => (d as PlainTextContentViewer)?.UpdateWordWrap();
 
@@ -93,14 +98,15 @@ public sealed partial class PlainTextContentViewer : UserControl
 
         try
         {
-            ContentTextBlock.FontFamily = UseMonospace ? new FontFamily("Cascadia Mono, Consolas") : FontFamily.XamlAutoFontFamily;
+            ContentTextBlock.FontFamily = UseMonospace ? (_monospaceFont ??= new FontFamily("Cascadia Mono, Consolas")) : FontFamily;
         }
         catch
         {
-            ContentTextBlock.FontFamily = FontFamily.XamlAutoFontFamily;
+            ContentTextBlock.FontFamily = FontFamily;
         }
 
-        InvalidateLayout();
+        ContentTextBlock.FontWeight = FontWeight;
+        ApplyFontSize();
     }
 
     private void CopySelection_Click(object sender, RoutedEventArgs e)
@@ -119,25 +125,26 @@ public sealed partial class PlainTextContentViewer : UserControl
 
     private void ZoomIn()
     {
-        _fontSize = Math.Min(_fontSize + FontSizeStep, MaxFontSize);
+        _zoomOffset = Math.Min(ContentTextBlock.FontSize + FontSizeStep, MaxFontSize) - FontSize;
         ApplyFontSize();
     }
 
     private void ZoomOut()
     {
-        _fontSize = Math.Max(_fontSize - FontSizeStep, MinFontSize);
+        _zoomOffset = Math.Max(ContentTextBlock.FontSize - FontSizeStep, MinFontSize) - FontSize;
         ApplyFontSize();
     }
 
     private void ResetZoom()
     {
-        _fontSize = _defaultFontSize;
+        _zoomOffset = 0;
         ApplyFontSize();
     }
 
     private void ApplyFontSize()
     {
-        ContentTextBlock.FontSize = _fontSize;
+        // Keep the user's zoom relative to the active theme, even when switching variants.
+        ContentTextBlock.FontSize = Math.Clamp(FontSize + _zoomOffset, MinFontSize, MaxFontSize);
         InvalidateLayout();
     }
 

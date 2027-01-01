@@ -22,7 +22,12 @@
         border, drop shadow, and hosts the SystemBackdropElement that paints
         Mica / Acrylic / etc. behind the content.
     -->
-    <controls:CmdPalMainControl x:Name="RootElement">
+    <controls:CmdPalMainControl
+        x:Name="RootElement"
+        CardBorderBrush="{ThemeResource CmdPal.MainShell.SurfaceBorderBrush}"
+        CardBorderThickness="{ThemeResource CmdPal.MainShell.BorderThickness}"
+        CardCornerRadius="{ThemeResource CmdPal.MainShell.CornerRadius}"
+        ShadowPadding="{ThemeResource CmdPal.MainShell.ShadowPadding}">
         <controls:CmdPalMainControl.BackgroundLayer>
             <controls:BlurImageControl
                 HorizontalAlignment="Stretch"

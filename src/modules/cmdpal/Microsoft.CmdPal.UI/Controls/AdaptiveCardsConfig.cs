@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using AdaptiveCards.Rendering.WinUI3;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 using Windows.UI.ViewManagement;
 
@@ -27,9 +28,11 @@ public sealed class AdaptiveCardsConfig
     /// Returns the host config for content shown in <paramref name="theme"/>. Calls that resolve to the
     /// same colors return the same instance, so callers can compare by reference.
     /// </summary>
-    public static AdaptiveHostConfig Create(ElementTheme theme)
+    public static AdaptiveHostConfig Create(ElementTheme theme) => Create(theme, null);
+
+    internal static AdaptiveHostConfig Create(ElementTheme theme, ThemeSemanticColorsDefinition? colors)
     {
-        var json = AdaptiveHostConfigJson.Create(GetTokens(theme));
+        var json = AdaptiveHostConfigJson.Create(GetTokens(theme, colors));
         lock (CacheLock)
         {
             if (CachedConfigs.TryGetValue(json, out var cached))
@@ -48,7 +51,7 @@ public sealed class AdaptiveCardsConfig
         }
     }
 
-    private static AdaptiveCardThemeTokens GetTokens(ElementTheme theme)
+    private static AdaptiveCardThemeTokens GetTokens(ElementTheme theme, ThemeSemanticColorsDefinition? colors)
     {
         if (AccessibilitySettings.HighContrast)
         {
@@ -61,9 +64,10 @@ public sealed class AdaptiveCardsConfig
 
         // Match AccentTextFillColorPrimaryBrush: a darker accent on light surfaces and a
         // lighter accent on dark surfaces.
-        return theme == ElementTheme.Light
+        var tokens = theme == ElementTheme.Light
             ? AdaptiveCardThemeTokens.Light(GetAccent(UIColorType.AccentDark2))
             : AdaptiveCardThemeTokens.Dark(GetAccent(UIColorType.AccentLight3));
+        return tokens.WithSemanticColors(colors);
     }
 
     private static string GetAccent(UIColorType type)

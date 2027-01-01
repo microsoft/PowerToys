@@ -32,7 +32,6 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
     private BackdropSettings? _settings;
     private bool _isBackdropAttached;
-    private bool _isInputActive = true;
     private bool _isDisposed;
 
     public event Action<bool>? BackdropAttachmentChanged;
@@ -40,34 +39,12 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
     public bool IsBackdropAttached => _isBackdropAttached;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the host window is currently activated.
-    /// </summary>
-    public bool IsInputActive
-    {
-        get => _isInputActive;
-        set
-        {
-            _isInputActive = value;
-
-            foreach (var target in _targets.Values)
-            {
-                target?.SetIsInputActive(value);
-            }
-        }
-    }
-
-    /// <summary>
     /// Updates the material rendered by every connected target. Controller cleanup happens
     /// synchronously on the XAML thread; direct brush attachment is deferred through that
     /// thread's dispatcher when the native backdrop link is being handed off.
     /// </summary>
-    public void Update(BackdropParameters backdrop, BackdropControllerKind kind, bool isImageMode, bool hasColorization)
+    public void Update(BackdropParameters backdrop, BackdropControllerKind kind, bool isImageMode, bool hasColorization, BackdropMask? mask = null)
     {
-        if (_isDisposed)
-        {
-            return;
-        }
-
         var settings = new BackdropSettings(
             kind,
             Color.FromArgb(
@@ -79,12 +56,56 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             isImageMode ? 0.0f : backdrop.EffectiveOpacity,
             backdrop.FallbackColor,
             backdrop.EffectiveLuminosityOpacity,
-            hasColorization || isImageMode);
+            hasColorization || isImageMode,
+            mask);
+        ApplySettings(settings);
+    }
+
+    public void UpdateDefaultAcrylic(BackdropMask? mask)
+    {
+        ApplySettings(new BackdropSettings { Kind = BackdropControllerKind.Acrylic, UseDefaultAcrylic = true, Mask = mask });
+    }
+
+    public void UpdateMask(BackdropMask? mask)
+    {
+        if (_settings is { } settings && settings.Mask != mask)
+        {
+            ApplySettings(settings with { Mask = mask });
+        }
+    }
+
+    private void ApplySettings(BackdropSettings settings)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
         _settings = settings;
 
         foreach (var (target, state) in _targets)
         {
             state?.Apply(target, settings);
+        }
+
+        UpdateBackdropAttachmentState();
+    }
+
+    /// <summary>
+    /// Stops rendering the material while keeping the XAML backdrop targets connected.
+    /// A later Update can reuse the same targets.
+    /// </summary>
+    public void Suspend()
+    {
+        if (_isDisposed || _settings is null)
+        {
+            return;
+        }
+
+        _settings = null;
+        foreach (var (target, state) in _targets)
+        {
+            state?.Suspend(target);
         }
 
         UpdateBackdropAttachmentState();
@@ -100,7 +121,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
         try
         {
-            var target = new BackdropTarget(xamlRoot, _isInputActive, UpdateBackdropAttachmentState);
+            var target = new BackdropTarget(xamlRoot, UpdateBackdropAttachmentState);
             _targets[connectedTarget] = target;
 
             if (!_isDisposed && _settings is { } settings)
@@ -129,9 +150,43 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             if (_targets.Remove(disconnectedTarget, out var target))
             {
                 target?.Close(disconnectedTarget);
+                ReleaseDisconnectedBackdropLink(disconnectedTarget);
             }
 
             UpdateBackdropAttachmentState();
+        }
+    }
+
+    private static void ReleaseDisconnectedBackdropLink(ICompositionSupportsSystemBackdrop target)
+    {
+        if (target is not WinRT.IWinRTObject projected)
+        {
+            return;
+        }
+
+        try
+        {
+            // Only SystemBackdropElement's private link requires an owning-thread release.
+            // A window or other shared target must retain its projection.
+            var inspectable = new WinRT.IInspectable(projected.NativeObject);
+            using var inspectionReference = ((WinRT.IWinRTObject)inspectable).NativeObject;
+            if (inspectable.GetRuntimeClassName() != "Microsoft.UI.Content.ContentExternalBackdropLink")
+            {
+                return;
+            }
+
+            // C#/WinRT can cache a separate interface reference. Neither reference may
+            // be left for the CLR finalizer after XAML and the controller disconnect.
+            using var identity = projected.NativeObject;
+            var backdropReference = projected.GetObjectReferenceForType(typeof(ICompositionSupportsSystemBackdrop).TypeHandle);
+            if (!ReferenceEquals(identity, backdropReference))
+            {
+                backdropReference.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to release a disconnected system backdrop link", ex);
         }
     }
 
@@ -202,11 +257,13 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
         float TintOpacity,
         Color FallbackColor,
         float LuminosityOpacity,
-        bool ApplyTint);
+        bool ApplyTint,
+        BackdropMask? Mask,
+        bool UseDefaultAcrylic = false);
 
     private sealed class BackdropTarget
     {
-        private const int SolidAttachRetryCount = 2;
+        private const int AttachRetryCount = 2;
 
         private readonly XamlRoot _xamlRoot;
         private readonly SystemBackdropConfiguration _configuration;
@@ -218,30 +275,25 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
         private WindowsCompositionColorBrush? _solidColorBrush;
         private MicaController? _micaController;
         private DesktopAcrylicController? _acrylicController;
-        private int _queuedSolidAttachRetries;
+        private MaskedTarget? _maskedTarget;
+        private int _queuedAttachRetries;
         private bool _backdropHasTarget;
         private bool _isApplyQueued;
         private bool _isClosed;
 
         public bool IsBackdropAttached => _backdropHasTarget;
 
-        public BackdropTarget(XamlRoot xamlRoot, bool isInputActive, Action backdropAttachmentChanged)
+        public BackdropTarget(XamlRoot xamlRoot, Action backdropAttachmentChanged)
         {
             _xamlRoot = xamlRoot;
             _backdropAttachmentChanged = backdropAttachmentChanged;
             _configuration = new SystemBackdropConfiguration
             {
-                IsInputActive = isInputActive,
+                // The palette hides on deactivation. Switching to the inactive fallback
+                // while cloaked would flash that solid color on the next summon.
+                IsInputActive = true,
                 Theme = ResolveTheme(xamlRoot),
             };
-        }
-
-        public void SetIsInputActive(bool isInputActive)
-        {
-            if (!_isClosed)
-            {
-                _configuration.IsInputActive = isInputActive;
-            }
         }
 
         public void Apply(ICompositionSupportsSystemBackdrop target, BackdropSettings settings)
@@ -253,12 +305,9 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
             if (_isApplyQueued)
             {
-                // Keep only the newest theme choice while a previous controller-to-brush
-                // handoff is waiting for the current dispatcher callback to unwind.
+                // Keep only the newest theme choice during the native backdrop handoff.
                 _queuedSettings = settings;
-                _queuedSolidAttachRetries = settings.Kind == BackdropControllerKind.Solid
-                    ? SolidAttachRetryCount
-                    : 0;
+                _queuedAttachRetries = AttachRetryCount;
                 return;
             }
 
@@ -266,7 +315,14 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
                 target,
                 settings,
                 deferSolidAttach: true,
-                solidAttachRetriesRemaining: SolidAttachRetryCount);
+                attachRetriesRemaining: AttachRetryCount);
+        }
+
+        public void Suspend(ICompositionSupportsSystemBackdrop target)
+        {
+            _queuedSettings = null;
+            _queuedAttachRetries = 0;
+            DetachBackdrop(target);
         }
 
         public void Close(ICompositionSupportsSystemBackdrop target)
@@ -277,15 +333,14 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             }
 
             _isClosed = true;
-            _queuedSettings = null;
-            DetachBackdrop(target);
+            Suspend(target);
         }
 
         private void Apply(
             ICompositionSupportsSystemBackdrop target,
             BackdropSettings settings,
             bool deferSolidAttach,
-            int solidAttachRetriesRemaining)
+            int attachRetriesRemaining)
         {
             _configuration.Theme = ResolveTheme(_xamlRoot);
 
@@ -294,17 +349,40 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
                 return;
             }
 
-            if (settings.Kind == BackdropControllerKind.Solid && _solidColorBrush is not null && _backdropHasTarget)
+            if (_backdropHasTarget && _appliedSettings is { } current && current.Kind == settings.Kind &&
+                (_maskedTarget is not null) == settings.Mask.HasValue)
             {
                 try
                 {
-                    _solidColorBrush.Color = settings.SolidColor;
-                    _appliedSettings = settings;
-                    return;
+                    if (settings.Mask is { } mask && current.Mask != mask)
+                    {
+                        _maskedTarget?.Update(mask);
+                    }
+
+                    // Changing only the clip must not recreate a controller during a resize.
+                    if (current with { Mask = settings.Mask } == settings)
+                    {
+                        _appliedSettings = settings;
+                        return;
+                    }
+
+                    if (_acrylicController is not null && !settings.UseDefaultAcrylic)
+                    {
+                        ApplyAcrylicTint(_acrylicController, settings);
+                        _appliedSettings = settings;
+                        return;
+                    }
+
+                    if (_solidColorBrush is not null)
+                    {
+                        _solidColorBrush.Color = settings.SolidColor;
+                        _appliedSettings = settings;
+                        return;
+                    }
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError("Failed to update solid system backdrop tint", ex);
+                    Logger.LogError("Failed to update system backdrop", ex);
                 }
             }
 
@@ -315,45 +393,60 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             // Let that handoff finish before assigning the color brush.
             if (deferSolidAttach &&
                 settings.Kind == BackdropControllerKind.Solid &&
-                QueueApply(target, settings, SolidAttachRetryCount))
+                QueueApply(target, settings, AttachRetryCount))
             {
                 return;
             }
 
             try
             {
+                _maskedTarget = settings.Mask is { } mask ? new MaskedTarget(target, mask) : null;
+                var brushTarget = _maskedTarget ?? target;
                 switch (settings.Kind)
                 {
                     case BackdropControllerKind.Solid:
-                        AttachSolidColorBrush(target, settings);
+                        AttachSolidColorBrush(brushTarget, settings);
                         break;
 
                     case BackdropControllerKind.Mica:
                     case BackdropControllerKind.MicaAlt:
-                        AttachMicaController(target, settings);
+                        AttachMicaController(brushTarget, settings);
                         break;
 
                     case BackdropControllerKind.Acrylic:
                     case BackdropControllerKind.AcrylicThin:
                     default:
-                        AttachAcrylicController(target, settings);
+                        AttachAcrylicController(brushTarget, settings);
                         break;
                 }
 
-                _appliedSettings = settings;
+                if (_backdropHasTarget)
+                {
+                    _appliedSettings = settings;
+                }
+                else if (_acrylicController is not null || _micaController is not null)
+                {
+                    // A supported controller can reject a target while the prior material
+                    // is disconnecting. Keep the fallback visible during the handoff.
+                    DetachBackdrop(target);
+                    if (attachRetriesRemaining > 0)
+                    {
+                        QueueApply(target, settings, attachRetriesRemaining - 1);
+                    }
+                }
             }
-            catch (UnauthorizedAccessException ex) when (settings.Kind == BackdropControllerKind.Solid)
+            catch (UnauthorizedAccessException ex)
             {
                 DetachBackdrop(target);
 
-                if (solidAttachRetriesRemaining > 0 &&
-                    QueueApply(target, settings, solidAttachRetriesRemaining - 1))
+                if (attachRetriesRemaining > 0 &&
+                    QueueApply(target, settings, attachRetriesRemaining - 1))
                 {
                     return;
                 }
 
                 Logger.LogWarning(
-                    $"Solid backdrop target remained unavailable after the native handoff; using the fallback background. HRESULT: 0x{ex.HResult:X8}.");
+                    $"{settings.Kind} backdrop target remained unavailable after the native handoff. Using the fallback background. HRESULT: 0x{ex.HResult:X8}.");
             }
             catch (Exception ex)
             {
@@ -367,7 +460,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
         private bool QueueApply(
             ICompositionSupportsSystemBackdrop target,
             BackdropSettings settings,
-            int solidAttachRetriesRemaining)
+            int attachRetriesRemaining)
         {
             if (_isClosed)
             {
@@ -375,7 +468,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             }
 
             _queuedSettings = settings;
-            _queuedSolidAttachRetries = solidAttachRetriesRemaining;
+            _queuedAttachRetries = attachRetriesRemaining;
 
             if (_isApplyQueued)
             {
@@ -390,7 +483,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
             _isApplyQueued = false;
             _queuedSettings = null;
-            _queuedSolidAttachRetries = 0;
+            _queuedAttachRetries = 0;
             return false;
         }
 
@@ -399,9 +492,9 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             _isApplyQueued = false;
 
             var settings = _queuedSettings;
-            var solidAttachRetriesRemaining = _queuedSolidAttachRetries;
+            var attachRetriesRemaining = _queuedAttachRetries;
             _queuedSettings = null;
-            _queuedSolidAttachRetries = 0;
+            _queuedAttachRetries = 0;
 
             if (_isClosed || settings is null)
             {
@@ -414,7 +507,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
                     target,
                     settings.Value,
                     deferSolidAttach: false,
-                    solidAttachRetriesRemaining: solidAttachRetriesRemaining);
+                    attachRetriesRemaining: attachRetriesRemaining);
             }
             catch (Exception ex)
             {
@@ -436,6 +529,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             var micaController = _micaController;
             var acrylicController = _acrylicController;
             var backdropHasTarget = _backdropHasTarget;
+            var brushTarget = _maskedTarget ?? target;
 
             _solidColorCompositor = null;
             _solidColorBrush = null;
@@ -445,7 +539,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
             if (solidColorBrush is not null)
             {
-                RemoveTargetAndDispose(solidColorBrush, target, backdropHasTarget);
+                RemoveTargetAndDispose(solidColorBrush, brushTarget, backdropHasTarget);
             }
 
             if (solidColorCompositor is not null)
@@ -455,13 +549,16 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
             if (micaController is not null)
             {
-                RemoveTargetAndDispose(micaController, target, backdropHasTarget);
+                RemoveTargetAndDispose(micaController, brushTarget, backdropHasTarget);
             }
 
             if (acrylicController is not null)
             {
-                RemoveTargetAndDispose(acrylicController, target, backdropHasTarget);
+                RemoveTargetAndDispose(acrylicController, brushTarget, backdropHasTarget);
             }
+
+            _maskedTarget?.Clear();
+            _maskedTarget = null;
         }
 
         private void AttachSolidColorBrush(ICompositionSupportsSystemBackdrop target, BackdropSettings settings)
@@ -499,8 +596,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
             }
 
             controller.SetSystemBackdropConfiguration(_configuration);
-            _backdropHasTarget = true;
-            controller.AddSystemBackdropTarget(target);
+            _backdropHasTarget = controller.AddSystemBackdropTarget(target);
         }
 
         private void AttachAcrylicController(ICompositionSupportsSystemBackdrop target, BackdropSettings settings)
@@ -515,16 +611,24 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
                 Kind = settings.Kind == BackdropControllerKind.AcrylicThin
                     ? DesktopAcrylicKind.Thin
                     : DesktopAcrylicKind.Default,
-                TintColor = settings.TintColor,
-                TintOpacity = settings.TintOpacity,
-                FallbackColor = settings.FallbackColor,
-                LuminosityOpacity = settings.LuminosityOpacity,
             };
             _acrylicController = controller;
 
             controller.SetSystemBackdropConfiguration(_configuration);
-            _backdropHasTarget = true;
-            controller.AddSystemBackdropTarget(target);
+            if (!settings.UseDefaultAcrylic)
+            {
+                ApplyAcrylicTint(controller, settings);
+            }
+
+            _backdropHasTarget = controller.AddSystemBackdropTarget(target);
+        }
+
+        private static void ApplyAcrylicTint(DesktopAcrylicController controller, BackdropSettings settings)
+        {
+            controller.TintColor = settings.TintColor;
+            controller.TintOpacity = settings.TintOpacity;
+            controller.FallbackColor = settings.FallbackColor;
+            controller.LuminosityOpacity = settings.LuminosityOpacity;
         }
 
         private static void RemoveTargetAndDispose(WindowsCompositionColorBrush brush, ICompositionSupportsSystemBackdrop target, bool backdropHasTarget)

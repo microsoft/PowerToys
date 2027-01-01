@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -14,6 +15,20 @@ namespace Microsoft.CmdPal.UI.ViewModels.Services;
 /// </summary>
 public sealed class ThemeSnapshot
 {
+    public ThemeMaterialPreset Material { get; init; } = ThemeMaterialPreset.Inherit;
+
+    public bool ClassicControls { get; init; }
+
+    public ThemeSemanticColorsDefinition? SemanticColors { get; init; }
+
+    public ThemeFontDefinition? PaletteFont { get; init; }
+
+    public ThemePaletteTextColors PaletteTextColors { get; init; }
+
+    public ThemeFilterAppearance FilterButton { get; init; }
+
+    public ThemeFilterAppearance FilterPopup { get; init; }
+
     /// <summary>
     /// Gets the accent tint color used by the Command Palette visuals.
     /// </summary>

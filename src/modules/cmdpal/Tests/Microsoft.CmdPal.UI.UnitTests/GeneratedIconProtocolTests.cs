@@ -5,6 +5,7 @@
 using System.Text;
 using System.Xml.Linq;
 using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -62,6 +63,7 @@ public class GeneratedIconProtocolTests
 
     [DataTestMethod]
     [DataRow("danger", "#C42B1C", "#FF99A4", true, null)]
+    [DataRow("error", "#C42B1C", "#FF99A4", true, null)]
     [DataRow("subtle", "#616161", "#C5C5C5", true, null)]
     [DataRow("info", "#0067C0", "#60CDFF", true, null)]
     [DataRow("warning", "#9D5D00", "#FCE100", true, null)]
@@ -93,6 +95,81 @@ public class GeneratedIconProtocolTests
         Assert.AreEqual(
             isThemeDependent ? ElementTheme.Dark : ElementTheme.Default,
             GeneratedIconProtocol.GetCacheTheme(value, ElementTheme.Dark));
+    }
+
+    [TestMethod]
+    public async Task SemanticOverridesUseForegroundForSwatchesAndContrastingTextOnInitialsBackgrounds()
+    {
+        var colors = new ThemeSemanticColorsDefinition
+        {
+            Error = new() { Foreground = "#80442211", Background = "#FF112233" },
+        };
+        var swatch = SemanticIconColor.ApplyOverrides("|Swatch|DANGER|square|", colors);
+        var initials = SemanticIconColor.ApplyOverrides("|Initials|A%7CB|Error|circle|", colors);
+
+        Assert.AreEqual("|Swatch|#80442211|square|", swatch);
+        Assert.AreEqual("|Initials|A%7CB|#FF112233|circle|", initials);
+        var swatchSvg = await CreateSvgAsync(swatch, ElementTheme.Light);
+        Assert.AreEqual("#442211", GetBackgroundFill(swatchSvg));
+        Assert.AreEqual("0.502", GetBackgroundOpacity(swatchSvg));
+        var initialsSvg = await CreateSvgAsync(initials, ElementTheme.Dark);
+        Assert.AreEqual("#112233", GetBackgroundFill(initialsSvg));
+        Assert.AreEqual("#FFFFFF", GetForegroundFill(initialsSvg));
+    }
+
+    [TestMethod]
+    [DataRow("|Swatch|DANGER|square|", true)]
+    [DataRow("|Swatch|Info", true)]
+    [DataRow("|Initials|A%7CB|error|circle|", true)]
+    [DataRow("|Initials|OK|success", true)]
+    [DataRow("|ThemedSvg|warning|sample.svg", true)]
+    [DataRow("|ThemedSvg|  neutral|<svg/>", true)]
+    [DataRow("|Swatch|#FF112233|", false)]
+    [DataRow("|Swatch|transparent|", false)]
+    [DataRow("|Initials|AB|#FFF|", false)]
+    [DataRow("|Svg|error|<svg/>", false)]
+    [DataRow("|ThemedSvg|#FFF|sample.svg", false)]
+    [DataRow("|ThemedSvg|<svg/>", false)]
+    [DataRow("file:///C:/icons/neutral.png", false)]
+    public void SameModeRefreshTargetsOnlyIconsWithCustomizableTokens(string value, bool expected)
+    {
+        Assert.AreEqual(expected, SemanticIconColor.CanOverride(value));
+    }
+
+    [TestMethod]
+    public void SameModeSwatchesHaveDistinctCacheIdentitiesOnlyWhenTheirResolvedColorsDiffer()
+    {
+        const string Value = "|Swatch|warning";
+        var colors = new ThemeSemanticColorsDefinition { Warning = new() { Foreground = "#DCBA98" } };
+        var draft = colors with { Warning = new() { Foreground = "#112233" } };
+        var liveIdentity = GeneratedIconProtocol.GetCacheIdentity(SemanticIconColor.ApplyOverrides(Value, colors));
+        var draftIdentity = GeneratedIconProtocol.GetCacheIdentity(SemanticIconColor.ApplyOverrides(Value, draft));
+
+        Assert.AreEqual("|Swatch|#DCBA98", liveIdentity);
+        Assert.AreEqual("|Swatch|#112233", draftIdentity);
+        Assert.AreEqual(liveIdentity, GeneratedIconProtocol.GetCacheIdentity(SemanticIconColor.ApplyOverrides("|Swatch|WARNING", colors)));
+    }
+
+    [DataTestMethod]
+    [DataRow("|Swatch|info|#000000|")]
+    [DataRow("|Swatch|info|triangle|")]
+    [DataRow("|Swatch|info|circle|extra|")]
+    [DataRow("|Swatch|neutral|")]
+    [DataRow("|Swatch|#ABC|#123|")]
+    [DataRow("|Initials|AB|transparent|")]
+    [DataRow("|Initials|AB|info|")]
+    [DataRow("|Initials|ABCD|success|")]
+    [DataRow("|Initials|%8X|success|")]
+    [DataRow("|Initials|AB|success|#FFF|")]
+    public void OverridesLeaveLiteralsUnsetChannelsAndInvalidGeneratedIconsUntouched(string value)
+    {
+        var colors = new ThemeSemanticColorsDefinition
+        {
+            Info = new() { Foreground = "#111111" },
+            Success = new() { Background = "#222222" },
+        };
+
+        Assert.AreSame(value, SemanticIconColor.ApplyOverrides(value, colors));
     }
 
     [TestMethod]

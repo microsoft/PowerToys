@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Microsoft.CmdPal.UI.Dock.DockSurfaceDecoration"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <Grid IsHitTestVisible="False">
+        <Grid x:Name="BackdropHost" />
+        <Border
+            x:Name="RoundedBorder"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch" />
+        <Canvas>
+            <Path
+                x:Name="ContourPath"
+                StrokeLineJoin="Round"
+                Visibility="Collapsed" />
+            <Path x:Name="OpenBorder" StrokeLineJoin="Round" />
+        </Canvas>
+    </Grid>
+</UserControl>

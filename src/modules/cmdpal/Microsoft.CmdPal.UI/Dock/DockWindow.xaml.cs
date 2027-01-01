@@ -4,8 +4,10 @@
 
 using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.WinUI;
 using ManagedCommon;
 using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
@@ -21,7 +23,10 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
+using Windows.UI.ViewManagement;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
@@ -64,11 +69,18 @@ public sealed partial class DockWindow : WindowEx,
 #pragma warning restore SA1306 // Field names should begin with lower-case letter
 
     private readonly IThemeService _themeService;
+    private readonly ThemeFonts _fonts = new(dock: true);
     private readonly ISettingsService _settingsService;
     private readonly IMonitorService _monitorService;
     private readonly DockWindowViewModel _windowViewModel;
+    private readonly SurfaceFade _themeFade = new();
+    private readonly UISettings _uiSettings = new();
+    private readonly TranslateTransform _slideTransform = new();
+    private readonly System.Diagnostics.Stopwatch _slideStopwatch = new();
     private readonly HiddenOwnerWindowBehavior _hiddenOwnerWindowBehavior = new();
 
+    private DockThemeSnapshot _appliedTheme;
+    private (DockThemeSnapshot Theme, RenderTargetBitmap Frame)? _outgoingFrame;
     private HWND _hwnd = HWND.Null;
     private APPBARDATA _appBarData;
     private uint _callbackMessageId;
@@ -87,23 +99,21 @@ public sealed partial class DockWindow : WindowEx,
     private DockSize _lastSize;
     private bool _isDisposed;
     private DockAppBarMode _appBarMode;
-    private bool _autoHideRegistrationSucceeded;
+    private DockAutoHideRegistration? _autoHideRegistration;
+    private bool _workAreaChangeQueued;
     private bool _isDockRevealed = true;
     private bool _trackingMouseLeave;
     private RECT _revealedRect;
-    private RECT _collapsedRect;
     private System.Drawing.Rectangle _revealArea;
     private DispatcherQueueTimer? _collapseTimer;
     private DispatcherQueueTimer? _revealPollTimer;
     private DispatcherQueueTimer? _slideTimer;
-    private RECT _slideFromRect;
-    private RECT _slideToRect;
-    private bool _slideIsRevealing;
-    private System.Diagnostics.Stopwatch? _slideStopwatch;
+    private double _visibleFraction = 1;
+    private double _slideStart;
+    private bool _hasSlideRegion;
     private bool _paletteOpenedFromDock;
     private bool _hasKeyboardFocus;
     private HWND _windowBeforeKeyboardFocus = HWND.Null;
-    private const int AutoHideCollapsedThicknessDips = 0;
     private static readonly TimeSpan AutoHideCollapseDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RevealPollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan SlideRevealDuration = TimeSpan.FromMilliseconds(200);
@@ -121,6 +131,19 @@ public sealed partial class DockWindow : WindowEx,
     private DockSide? _sideOverride;
 
     internal bool HasKeyboardFocus => _hasKeyboardFocus;
+
+    internal DockPreviewWindowMetrics GetPreviewWindowMetrics()
+    {
+        var scaleFactor = PInvoke.GetDpiForWindow(_hwnd) / 96.0;
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        return new(
+            position.X / scaleFactor,
+            position.Y / scaleFactor,
+            size.Width / scaleFactor,
+            size.Height / scaleFactor,
+            _isDockRevealed);
+    }
 
     /// <summary>
     /// Gets the effective dock side for this window, respecting per-monitor overrides.
@@ -157,13 +180,23 @@ public sealed partial class DockWindow : WindowEx,
 
         viewModel = dockViewModel;
         _themeService = serviceProvider.GetRequiredService<IThemeService>();
+        _themeService.DockThemeChanging += CaptureDockAsync;
         _themeService.ThemeChanged += ThemeService_ThemeChanged;
         InitializeBackdropSupport();
-        _windowViewModel = new DockWindowViewModel(_themeService);
+        _appliedTheme = _themeService.CurrentDockTheme;
+        _windowViewModel = new DockWindowViewModel();
+        _windowViewModel.ApplyTheme(_appliedTheme);
         _dock = new DockControl(viewModel);
         _dock.KeyboardFocusReleaseRequested += (_, _) => ReleaseKeyboardFocus(restoreForeground: true);
 
         InitializeComponent();
+        Content.RenderTransform = _slideTransform;
+        var theme = _appliedTheme;
+        ClassicControlResources.SetEnabled(_dock, theme.ClassicControls);
+        _fonts.Apply(_dock, theme.DockFont, theme.ClassicControls);
+        ThemeSemanticResources.Apply(_dock, theme.SemanticColors);
+        _dock.ApplyForeground(theme);
+        Root.RequestedTheme = theme.Theme;
         Root.Children.Add(_dock);
         Root.PreviewKeyDown += Root_PreviewKeyDown;
         _hiddenOwnerWindowBehavior.ShowInTaskbar(this, false);
@@ -231,9 +264,13 @@ public sealed partial class DockWindow : WindowEx,
             return;
         }
 
-        _settings = args.DockSettings;
-        RefreshSideOverride();
-        DispatcherQueue.TryEnqueue(UpdateSettingsOnUiThread);
+        // Apply the new edge and its registration together, between animation frames.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _settings = _settingsService.Settings.DockSettings;
+            RefreshSideOverride();
+            UpdateSettingsOnUiThread();
+        });
     }
 
     private void DockWindow_Activated(object sender, WindowActivatedEventArgs args)
@@ -285,17 +322,18 @@ public sealed partial class DockWindow : WindowEx,
         this.viewModel.UpdateSettings(_settings);
         UpdateBackdrop();
 
-        _dock.UpdateSettings(_settings, EffectiveSide);
+        _dock.UpdateSettings(_settings, EffectiveSide, _appliedTheme);
 
         var side = DockSettingsToViews.GetAppBarEdge(EffectiveSide);
-        var desiredMode = GetDesiredAppBarMode();
         var effectiveSize = EffectiveDockSize(_settings, EffectiveSide);
 
         if (_appBarData.hWnd != IntPtr.Zero)
         {
             var sameEdge = _appBarData.uEdge == side;
             var sameSize = _lastSize == effectiveSize;
-            var sameMode = _appBarMode == desiredMode;
+
+            // A rejected auto-hide request stays pinned until its edge becomes available.
+            var sameMode = (_autoHideRegistration is not null) == _settings.AutoHide;
 
             if (sameEdge && sameSize && sameMode)
             {
@@ -308,7 +346,7 @@ public sealed partial class DockWindow : WindowEx,
                 return;
             }
 
-            DestroyAppBar(_hwnd);
+            DestroyAppBar();
         }
 
         CreateAppBar(_hwnd);
@@ -340,7 +378,7 @@ public sealed partial class DockWindow : WindowEx,
         {
             if (_configurationSource is not null)
             {
-                _configurationSource.Theme = _themeService.CurrentDockTheme.Theme switch
+                _configurationSource.Theme = _appliedTheme.Theme switch
                 {
                     ElementTheme.Light => SystemBackdropTheme.Light,
                     ElementTheme.Dark => SystemBackdropTheme.Dark,
@@ -348,7 +386,27 @@ public sealed partial class DockWindow : WindowEx,
                 };
             }
 
-            switch (_settings.Backdrop)
+            var material = _appliedTheme.Material;
+            switch (material)
+            {
+                case ThemeMaterialPreset.Solid:
+                case ThemeMaterialPreset.Resource:
+                case ThemeMaterialPreset.LinearGradient:
+                case ThemeMaterialPreset.Transparent:
+                    if (SystemBackdrop is not TransparentTintBackdrop)
+                    {
+                        CleanupBackdropControllers();
+                        SetupTransparentBackdrop();
+                    }
+
+                    return;
+
+                case ThemeMaterialPreset.Acrylic:
+                    SetupDesktopAcrylic(_appliedTheme.BackdropParameters);
+                    return;
+            }
+
+            switch (_appliedTheme.Backdrop)
             {
                 case DockBackdrop.Transparent:
                     if (SystemBackdrop is not TransparentTintBackdrop)
@@ -369,7 +427,7 @@ public sealed partial class DockWindow : WindowEx,
 
                 case DockBackdrop.Acrylic:
                 default:
-                    SetupDesktopAcrylic(_themeService.CurrentDockTheme.BackdropParameters);
+                    SetupDesktopAcrylic(_appliedTheme.BackdropParameters);
                     break;
             }
         }
@@ -455,7 +513,7 @@ public sealed partial class DockWindow : WindowEx,
         if (_configurationSource is null || !MicaController.IsSupported())
         {
             // Try Acrylic before the transparent fallback on systems without Mica support.
-            SetupDesktopAcrylic(_themeService.CurrentDockTheme.BackdropParameters);
+            SetupDesktopAcrylic(_appliedTheme.BackdropParameters);
             return;
         }
 
@@ -480,18 +538,160 @@ public sealed partial class DockWindow : WindowEx,
 
     private void ThemeService_ThemeChanged(object? sender, ThemeChangedEventArgs e)
     {
-        DispatcherQueue.TryEnqueue(() =>
+        if (DispatcherQueue.HasThreadAccess)
         {
-            UpdateBackdrop();
+            ApplyDockTheme();
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(ApplyDockTheme);
+        }
+    }
 
-            // ActualTheme / RequestedTheme sync,
-            // as pilfered from WindowThemeSynchronizer
-            // LOAD BEARING: Changing the RequestedTheme to Dark then Light then target forces
-            // a refresh of the theme.
-            Root.RequestedTheme = ElementTheme.Dark;
-            Root.RequestedTheme = ElementTheme.Light;
-            Root.RequestedTheme = _themeService.CurrentDockTheme.Theme;
-        });
+    private bool CanCaptureDock() =>
+        Visible && _isDockRevealed && !_dock.IsEditMode && Root.IsLoaded &&
+        Root.ActualWidth > 0 && Root.ActualHeight > 0;
+
+    private async Task CaptureDockAsync(DockThemeSnapshot theme)
+    {
+        if (_isDisposed || !CanCaptureDock())
+        {
+            return;
+        }
+
+        StopThemeTransition();
+        var size = Root.ActualSize;
+        var islands = _dock.FindDescendants().OfType<DockSurfaceDecoration>().ToArray();
+        var background = Root.Background;
+        try
+        {
+            // Preserve the full client bounds without tinting the live window twice.
+            Root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            foreach (var island in islands)
+            {
+                island.UpdateFill(forSnapshot: true);
+            }
+
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(Root).AsTask().WaitAsync(TimeSpan.FromMilliseconds(250));
+            if (!_isDisposed && size == Root.ActualSize && bitmap.PixelWidth > 0 && CanCaptureDock())
+            {
+                _outgoingFrame = (theme, bitmap);
+            }
+        }
+        catch (Exception ex)
+        {
+            // A window can lose its rendering surface while changing displays.
+            Logger.LogDebug($"Skipping dock theme transition: {ex.Message}");
+        }
+        finally
+        {
+            Root.Background = background;
+            foreach (var island in islands)
+            {
+                island.UpdateFill();
+            }
+        }
+    }
+
+    private void ApplyDockTheme()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        var theme = _themeService.CurrentDockTheme;
+        var changed = !_appliedTheme.HasSameAppearance(theme);
+        var previous = _outgoingFrame is { } pending && ReferenceEquals(pending.Theme, theme) && CanCaptureDock()
+            ? pending.Frame
+            : null;
+        _outgoingFrame = null;
+        StopThemeTransition();
+
+        if (previous is not null)
+        {
+            // Native window backdrops are outside the bitmap. Apply their tint
+            // to the cover only, leaving the old material untouched during capture.
+            var backdrop = _appliedTheme.BackdropParameters;
+            ThemeCover.Background = _acrylicController is not null
+                ? new SolidColorBrush(backdrop.TintColor) { Opacity = Math.Max(backdrop.EffectiveOpacity, backdrop.EffectiveLuminosityOpacity) }
+                : _micaController is not null ? new SolidColorBrush(backdrop.FallbackColor) : null;
+            var scale = Root.XamlRoot.RasterizationScale;
+            PreviousTheme.Width = previous.PixelWidth / scale;
+            PreviousTheme.Height = previous.PixelHeight / scale;
+            PreviousTheme.Source = previous;
+            ThemeCover.Visibility = Visibility.Visible;
+            Root.Opacity = 0;
+        }
+
+        _appliedTheme = theme;
+        if (changed)
+        {
+            _windowViewModel.ApplyTheme(theme);
+            if (previous is null)
+            {
+                UpdateBackdrop();
+            }
+
+            ClassicControlResources.SetEnabled(_dock, theme.ClassicControls);
+            _fonts.Apply(_dock, theme.DockFont, theme.ClassicControls);
+            ThemeSemanticResources.Apply(_dock, theme.SemanticColors, refresh: true);
+        }
+
+        // A named foreground can change with the system accent even when the saved theme is unchanged.
+        _dock.ApplyForeground(theme);
+
+        // A mode change refreshes ThemeResource bindings by itself. A replacement
+        // dictionary in the same mode needs one round trip to the opposite mode.
+        if (Root.ActualTheme == theme.Theme)
+        {
+            Root.RequestedTheme = theme.Theme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        }
+
+        Root.RequestedTheme = theme.Theme;
+        _dock.UpdateSettings(_settings, EffectiveSide, theme);
+
+        if (previous is not null)
+        {
+            // Let the coalesced island geometry updates run before revealing the new layout.
+            if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_isDisposed || !ReferenceEquals(theme, _appliedTheme))
+                {
+                    return;
+                }
+
+                Root.UpdateLayout();
+
+                // Native material changes can reach the desktop before XAML.
+                // Keep the old controller until the cover is in place.
+                UpdateBackdrop();
+                if (theme.Appearance?.AnimateChanges != false &&
+                    MotionPreferences.AreAnimationsEnabled(_settingsService.Settings.DisableAnimations, _uiSettings.AnimationsEnabled))
+                {
+                    _themeFade.CrossFade(ThemeCover, Root, StopThemeTransition);
+                }
+                else
+                {
+                    // Even with motion off, reveal the finished layout in one step.
+                    StopThemeTransition();
+                }
+            }))
+            {
+                UpdateBackdrop();
+                StopThemeTransition();
+            }
+        }
+    }
+
+    private void StopThemeTransition()
+    {
+        _themeFade.Stop();
+        ThemeCover.Visibility = Visibility.Collapsed;
+        ThemeCover.Background = null;
+        PreviousTheme.Source = null;
+        Root.Opacity = 1;
     }
 
     /// <summary>
@@ -510,69 +710,59 @@ public sealed partial class DockWindow : WindowEx,
 
         _ = PInvoke.SHAppBarMessage(PInvoke.ABM_NEW, ref _appBarData);
 
-        _appBarMode = DockAppBarMode.None;
-        _autoHideRegistrationSucceeded = false;
-
-        if (GetDesiredAppBarMode() == DockAppBarMode.AutoHide
-            && !IsTaskbarAutoHideOnSameEdge(EffectiveSide)
-            && TryRegisterAutoHideAppBar())
-        {
-            _appBarMode = DockAppBarMode.AutoHide;
-            _autoHideRegistrationSucceeded = true;
-            WeakReferenceMessenger.Default.Send(new ViewModels.Messages.DockAutoHideConflictMessage(false));
-        }
-        else
-        {
-            _appBarMode = DockAppBarMode.Pinned;
-            if (_settings.AutoHide)
-            {
-                var reason = IsTaskbarAutoHideOnSameEdge(EffectiveSide)
-                    ? "taskbar auto-hide conflict"
-                    : "registration rejected";
-                Logger.LogWarning($"Dock auto-hide unavailable ({reason}) on edge {EffectiveSide} for monitor {MonitorForLogs()}. Falling back to pinned mode.");
-                WeakReferenceMessenger.Default.Send(new ViewModels.Messages.DockAutoHideConflictMessage(true));
-            }
-        }
-
         _lastSize = EffectiveDockSize(_settings, EffectiveSide);
-        UpdateWindowPosition();
-
-        if (_appBarMode == DockAppBarMode.AutoHide)
+        if (_settings.AutoHide)
         {
-            // Briefly show the dock at the new position so users can confirm
-            // the move, then schedule a collapse after the standard delay.
-            _isDockRevealed = true;
-            ApplyAutoHideRect(_revealedRect);
-            ScheduleCollapseAutoHideDock();
+            _autoHideRegistration = new DockAutoHideRegistration(
+                hwnd,
+                DockSettingsToViews.GetAppBarEdge(EffectiveSide),
+                _targetMonitor is null ? null : GetMonitorBoundsRect(),
+                PInvoke.SHAppBarMessage);
+
+            var taskbarConflict = IsTaskbarAutoHideOnSameEdge(EffectiveSide);
+            if (_autoHideRegistration.TryRegister(taskbarConflict))
+            {
+                ActivateAutoHide();
+                return;
+            }
+
+            var reason = taskbarConflict ? "taskbar auto-hide conflict" : "registration rejected";
+            Logger.LogWarning($"Dock auto-hide unavailable ({reason}) on edge {EffectiveSide} for monitor {MonitorForLogs()}. Falling back to pinned mode.");
+            WeakReferenceMessenger.Default.Send(new DockAutoHideConflictMessage(true));
         }
+
+        _appBarMode = DockAppBarMode.Pinned;
+        UpdateWindowPosition();
     }
 
-    private void DestroyAppBar(HWND hwnd)
+    private void ActivateAutoHide()
+    {
+        _appBarMode = DockAppBarMode.AutoHide;
+        WeakReferenceMessenger.Default.Send(new DockAutoHideConflictMessage(false));
+        _isDockRevealed = true;
+        UpdateWindowPosition();
+        ScheduleCollapseAutoHideDock();
+    }
+
+    private void DestroyAppBar()
     {
         StopCollapseTimer();
         StopRevealPollTimer();
-        StopSlideAnimation();
-
-        // If the window was hidden via SW_HIDE (auto-hide collapsed state),
-        // make it visible again before transitioning to a new mode.
-        if (_appBarMode == DockAppBarMode.AutoHide && !_isDockRevealed)
+        if (_appBarMode == DockAppBarMode.AutoHide)
         {
-            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            _isDockRevealed = false;
+            FinishSlide();
+            _autoHideRegistration?.Unregister();
         }
 
-        if (_appBarMode == DockAppBarMode.AutoHide && _autoHideRegistrationSucceeded)
-        {
-            _ = TrySetAutoHideRegistration(register: false);
-            _autoHideRegistrationSucceeded = false;
-        }
-
+        _autoHideRegistration = null;
         _ = PInvoke.SHAppBarMessage(PInvoke.ABM_REMOVE, ref _appBarData);
         _appBarData = default;
         _appBarMode = DockAppBarMode.None;
         _trackingMouseLeave = false;
         _isDockRevealed = true;
+        _visibleFraction = 1;
         _revealedRect = default;
-        _collapsedRect = default;
         _revealArea = default;
     }
 
@@ -613,54 +803,60 @@ public sealed partial class DockWindow : WindowEx,
 
     private void UpdateWindowPosition()
     {
-        Logger.LogDebug($"UpdateWindowPosition mode={_appBarMode} autoHideRequested={_settings.AutoHide} monitor={MonitorForLogs()}");
-
-        var dpi = PInvoke.GetDpiForWindow(_hwnd);
-        var scaleFactor = dpi / 96.0;
-        var effectiveSize = EffectiveDockSize(_settings, EffectiveSide);
-
-        if (_appBarMode == DockAppBarMode.AutoHide)
+        if (_appBarMode == DockAppBarMode.None)
         {
-            UpdateAutoHideWindowPosition(effectiveSize, scaleFactor);
             return;
         }
 
-        UpdatePinnedWindowPosition(effectiveSize, scaleFactor);
-    }
+        var side = EffectiveSide;
+        var size = EffectiveDockSize(_settings, side);
+        var thickness = DockGeometry.IsHorizontal(side)
+            ? DockSettingsToViews.HeightForSize(size)
+            : DockSettingsToViews.WidthForSize(size);
+        var scale = _targetMonitor?.ScaleFactor ?? PInvoke.GetDpiForWindow(_hwnd) / 96.0;
+        var bounds = GetMonitorBoundsRect();
+        var pinned = _appBarMode == DockAppBarMode.Pinned;
 
-    private void UpdatePinnedWindowPosition(DockSize effectiveSize, double scaleFactor)
-    {
-        UpdateAppBarDataForEdge(EffectiveSide, effectiveSize, scaleFactor);
-
-        _ = PInvoke.SHAppBarMessage(PInvoke.ABM_QUERYPOS, ref _appBarData);
-
-        switch (EffectiveSide)
+        // Query from physical monitor bounds. The work area can already exclude our own reservation.
+        var changed = DockAppBar.Position(ref _appBarData, bounds, side, (int)(thickness * scale), pinned, PInvoke.SHAppBarMessage);
+        var rect = _appBarData.rc;
+        if (!pinned)
         {
-            case DockSide.Top:
-                _appBarData.rc.bottom = _appBarData.rc.top + (int)(DockSettingsToViews.HeightForSize(effectiveSize) * scaleFactor);
-                break;
-            case DockSide.Bottom:
-                _appBarData.rc.top = _appBarData.rc.bottom - (int)(DockSettingsToViews.HeightForSize(effectiveSize) * scaleFactor);
-                break;
-            case DockSide.Left:
-                _appBarData.rc.right = _appBarData.rc.left + (int)(DockSettingsToViews.WidthForSize(effectiveSize) * scaleFactor);
-                break;
-            case DockSide.Right:
-                _appBarData.rc.left = _appBarData.rc.right - (int)(DockSettingsToViews.WidthForSize(effectiveSize) * scaleFactor);
-                break;
+            _revealArea = DockAutoHideRevealArea.GetBounds(rect, bounds, side);
+            if (_revealedRect.Equals(rect))
+            {
+                // Duplicate Shell notifications must not interrupt a slide.
+                return;
+            }
+
+            if (_slideStopwatch.IsRunning || _hasSlideRegion)
+            {
+                FinishSlide();
+            }
+
+            _revealedRect = rect;
+        }
+        else if (!changed)
+        {
+            return;
         }
 
-        _ = PInvoke.SHAppBarMessage(PInvoke.ABM_SETPOS, ref _appBarData);
+        // Let WinUI adopt the destination DPI before setting the physical size.
+        if (_targetMonitor is { } monitor && PInvoke.GetDpiForWindow(_hwnd) != monitor.Dpi)
+        {
+            const SET_WINDOW_POS_FLAGS move = SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE;
+            PInvoke.SetWindowPos(_hwnd, HWND.Null, monitor.Bounds.Left, monitor.Bounds.Top, 0, 0, move);
+        }
 
-        PInvoke.MoveWindow(
-            _hwnd,
-            _appBarData.rc.left,
-            _appBarData.rc.top,
-            _appBarData.rc.right - _appBarData.rc.left,
-            _appBarData.rc.bottom - _appBarData.rc.top,
-            true);
-
-        _isDockRevealed = true;
+        PInvoke.MoveWindow(_hwnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, true);
+        if (_isDockRevealed)
+        {
+            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            if (!pinned)
+            {
+                EnsureMouseLeaveTracking();
+            }
+        }
     }
 
     /// <summary>
@@ -704,7 +900,7 @@ public sealed partial class DockWindow : WindowEx,
             // ABM_NEW registration, so after a topology change the stale
             // AppBar rect cannot be repositioned correctly. Destroy and
             // recreate to re-register with the new monitor geometry.
-            DestroyAppBar(_hwnd);
+            DestroyAppBar();
             CreateAppBar(_hwnd);
         }
         else
@@ -729,15 +925,7 @@ public sealed partial class DockWindow : WindowEx,
     /// For Left/Right, always use Default size.
     /// </summary>
     private static DockSize EffectiveDockSize(DockSettings settings, DockSide side)
-    {
-        var isHorizontal = side == DockSide.Top || side == DockSide.Bottom;
-        return isHorizontal ? settings.DockSize : DockSize.Default;
-    }
-
-    private DockAppBarMode GetDesiredAppBarMode()
-    {
-        return _settings.AutoHide ? DockAppBarMode.AutoHide : DockAppBarMode.Pinned;
-    }
+        => DockGeometry.GetEffectiveSize(settings.DockSize, side);
 
     /// <summary>
     /// Checks whether the Windows taskbar is set to auto-hide on the same
@@ -761,27 +949,6 @@ public sealed partial class DockWindow : WindowEx,
         var dockEdge = DockSettingsToViews.GetAppBarEdge(side);
 
         return taskbarEdge == dockEdge;
-    }
-
-    private bool TryRegisterAutoHideAppBar()
-    {
-        return TrySetAutoHideRegistration(register: true);
-    }
-
-    private bool TrySetAutoHideRegistration(bool register)
-    {
-        _appBarData.rc = GetMonitorBoundsRect();
-        _appBarData.uEdge = DockSettingsToViews.GetAppBarEdge(EffectiveSide);
-        _appBarData.lParam = register ? new LPARAM(1) : new LPARAM(0);
-
-        if (_targetMonitor is null)
-        {
-            var result = PInvoke.SHAppBarMessage(PInvoke.ABM_SETAUTOHIDEBAR, ref _appBarData);
-            return result != 0;
-        }
-
-        var exResult = PInvoke.SHAppBarMessage(PInvoke.ABM_SETAUTOHIDEBAREX, ref _appBarData);
-        return exResult != 0;
     }
 
     private string MonitorForLogs()
@@ -809,88 +976,6 @@ public sealed partial class DockWindow : WindowEx,
             right = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN),
             bottom = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN),
         };
-    }
-
-    private void UpdateAutoHideWindowPosition(DockSize effectiveSize, double scaleFactor)
-    {
-        UpdateAppBarDataForEdge(EffectiveSide, effectiveSize, scaleFactor);
-
-        _revealedRect = _appBarData.rc;
-        _collapsedRect = BuildCollapsedRect(_revealedRect, EffectiveSide, scaleFactor);
-        _revealArea = DockAutoHideRevealArea.GetBounds(_revealedRect, GetMonitorBoundsRect(), EffectiveSide);
-
-        ApplyAutoHideRect(_isDockRevealed ? _revealedRect : _collapsedRect);
-
-        if (_isDockRevealed)
-        {
-            EnsureMouseLeaveTracking();
-        }
-    }
-
-    private RECT BuildCollapsedRect(RECT revealedRect, DockSide side, double scaleFactor)
-    {
-        var collapsedRect = revealedRect;
-        var thickness = (int)Math.Round(AutoHideCollapsedThicknessDips * scaleFactor);
-
-        switch (side)
-        {
-            case DockSide.Top:
-                collapsedRect.bottom = collapsedRect.top + thickness;
-                break;
-            case DockSide.Bottom:
-                collapsedRect.top = collapsedRect.bottom - thickness;
-                break;
-            case DockSide.Left:
-                collapsedRect.right = collapsedRect.left + thickness;
-                break;
-            case DockSide.Right:
-                collapsedRect.left = collapsedRect.right - thickness;
-                break;
-        }
-
-        return collapsedRect;
-    }
-
-    private void ApplyAutoHideRect(RECT rect)
-    {
-        var width = rect.right - rect.left;
-        var height = rect.bottom - rect.top;
-
-        if (width <= 0 || height <= 0)
-        {
-            // Window is fully collapsed - hide it
-            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_HIDE);
-            return;
-        }
-
-        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-        PInvoke.MoveWindow(
-            _hwnd,
-            rect.left,
-            rect.top,
-            width,
-            height,
-            true);
-    }
-
-    /// <summary>
-    /// Positions the window without forcing a synchronous repaint.
-    /// Used during animation frames for smoother sliding.
-    /// </summary>
-    private void ApplyAutoHideRectNoRepaint(RECT rect)
-    {
-        var width = rect.right - rect.left;
-        var height = rect.bottom - rect.top;
-
-        if (width <= 0 || height <= 0)
-        {
-            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_HIDE);
-            return;
-        }
-
-        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-        const SET_WINDOW_POS_FLAGS flags = SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOCOPYBITS;
-        PInvoke.SetWindowPos(_hwnd, HWND.Null, rect.left, rect.top, width, height, flags);
     }
 
     /// <summary>
@@ -1012,7 +1097,7 @@ public sealed partial class DockWindow : WindowEx,
 
     private void RevealAutoHideDock(bool immediate = false)
     {
-        if (_appBarMode != DockAppBarMode.AutoHide || _isDockRevealed)
+        if (_appBarMode != DockAppBarMode.AutoHide || (_isDockRevealed && !(immediate && _slideStopwatch.IsRunning)))
         {
             return;
         }
@@ -1020,49 +1105,26 @@ public sealed partial class DockWindow : WindowEx,
         StopCollapseTimer();
         StopRevealPollTimer();
         _isDockRevealed = true;
-
-        if (immediate)
-        {
-            StopSlideAnimation();
-            ApplyAutoHideRect(_revealedRect);
-            UpdateTopmostState(bringToFront: true);
-        }
-        else
-        {
-            StartSlideAnimation(_collapsedRect, _revealedRect, isRevealing: true);
-            UpdateTopmostState(bringToFront: true);
-        }
-
-        EnsureMouseLeaveTracking();
+        SlideDock(immediate);
+        UpdateTopmostState(bringToFront: true);
     }
 
     private void CollapseAutoHideDock(bool immediate = false)
     {
-        if (_appBarMode != DockAppBarMode.AutoHide || !_isDockRevealed)
+        if (_appBarMode != DockAppBarMode.AutoHide || (!_isDockRevealed && !(immediate && _slideStopwatch.IsRunning)))
         {
             return;
         }
 
         if (!immediate && !CanCollapseAutoHideDock())
         {
-            // Cursor is still over the dock or a blocking condition exists.
-            // Reschedule so we retry when conditions change.
             ScheduleCollapseAutoHideDock();
             return;
         }
 
         StopCollapseTimer();
         _isDockRevealed = false;
-
-        if (immediate)
-        {
-            StopSlideAnimation();
-            ApplyAutoHideRect(_collapsedRect);
-        }
-        else
-        {
-            StartSlideAnimation(_revealedRect, _collapsedRect, isRevealing: false);
-        }
+        SlideDock(immediate);
 
         // Only start the reveal poll timer if no fullscreen app is blocking this monitor
         if (!_isFullScreenAppOpen)
@@ -1192,88 +1254,96 @@ public sealed partial class DockWindow : WindowEx,
         }
     }
 
-    private void StartSlideAnimation(RECT from, RECT to, bool isRevealing)
+    private void SlideDock(bool immediate)
     {
-        StopSlideAnimation();
-
-        _slideFromRect = from;
-        _slideToRect = to;
-        _slideIsRevealing = isRevealing;
-
-        // Ensure window is visible at start of reveal animation
-        if (isRevealing)
+        if (immediate || !MotionPreferences.AreAnimationsEnabled(_settingsService.Settings.DisableAnimations, _uiSettings.AnimationsEnabled))
         {
-            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            FinishSlide();
+            return;
         }
 
-        _slideStopwatch = System.Diagnostics.Stopwatch.StartNew();
-        _slideTimer ??= CreateSlideTimer();
+        // If the pointer returns during collapse, reverse from the current frame.
+        _slideStart = _visibleFraction;
+        _slideStopwatch.Restart();
+        if (_slideTimer is null)
+        {
+            _slideTimer = DispatcherQueue.CreateTimer();
+            _slideTimer.Interval = SlideFrameInterval;
+            _slideTimer.Tick += (_, _) => OnSlideTimerTick();
+        }
+
         _slideTimer.Start();
-    }
-
-    private void StopSlideAnimation()
-    {
-        _slideTimer?.Stop();
-        _slideStopwatch?.Stop();
-    }
-
-    private DispatcherQueueTimer CreateSlideTimer()
-    {
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = SlideFrameInterval;
-        timer.IsRepeating = true;
-        timer.Tick += (_, _) => OnSlideTimerTick();
-        return timer;
     }
 
     private void OnSlideTimerTick()
     {
-        if (_slideStopwatch is null)
+        if (!_slideStopwatch.IsRunning)
         {
-            StopSlideAnimation();
             return;
         }
 
-        var duration = _slideIsRevealing ? SlideRevealDuration : SlideCollapseDuration;
+        var distance = _isDockRevealed ? 1 - _slideStart : _slideStart;
+        var duration = _isDockRevealed ? SlideRevealDuration : SlideCollapseDuration;
         var elapsed = _slideStopwatch.Elapsed.TotalMilliseconds;
-        var progress = Math.Min(1.0, elapsed / duration.TotalMilliseconds);
-
-        var easedProgress = _slideIsRevealing
-            ? EaseOutCubic(progress)
-            : EaseInCubic(progress);
-
-        var currentRect = LerpRect(_slideFromRect, _slideToRect, easedProgress);
-
-        if (progress >= 1.0)
+        if (elapsed >= duration.TotalMilliseconds * distance)
         {
-            StopSlideAnimation();
-
-            // Final frame: apply exact position with full repaint
-            ApplyAutoHideRect(_slideToRect);
+            FinishSlide();
+            return;
         }
-        else
+
+        var t = elapsed / (duration.TotalMilliseconds * distance);
+        var fraction = _isDockRevealed ? 1 - (distance * Math.Pow(1 - t, 3)) : distance * (1 - (t * t * t));
+        var (dx, dy, region) = DockAutoHideSlide.GetFrame(_revealedRect, EffectiveSide, fraction);
+        var previous = DockAutoHideSlide.GetFrame(_revealedRect, EffectiveSide, _visibleFraction);
+        _visibleFraction = fraction;
+        if (dx == previous.OffsetX && dy == previous.OffsetY)
         {
-            // Intermediate frames: move without synchronous repaint for smoothness
-            ApplyAutoHideRectNoRepaint(currentRect);
+            return;
+        }
+
+        // Keep the HWND entirely on its monitor. Even a clipped HWND can switch DPI
+        // halfway through a slide if its center crosses onto a neighboring display.
+        var firstReveal = _isDockRevealed && !_hasSlideRegion;
+        var scale = Root.XamlRoot.RasterizationScale;
+        _slideTransform.X = dx / scale;
+        _slideTransform.Y = dy / scale;
+        if (!WindowRegion.Set(_hwnd, region.left, region.top, region.right, region.bottom))
+        {
+            FinishSlide();
+            return;
+        }
+
+        _hasSlideRegion = true;
+        if (firstReveal)
+        {
+            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            EnsureMouseLeaveTracking();
         }
     }
 
-    private static double EaseOutCubic(double t) => 1.0 - Math.Pow(1.0 - t, 3);
-
-    private static double EaseInCubic(double t) => t * t * t;
-
-    private static RECT LerpRect(RECT a, RECT b, double t)
+    private void FinishSlide()
     {
-        return new RECT
+        _slideTimer?.Stop();
+        _slideStopwatch.Stop();
+        _visibleFraction = _isDockRevealed ? 1 : 0;
+        if (!_isDockRevealed)
         {
-            left = Lerp(a.left, b.left, t),
-            top = Lerp(a.top, b.top, t),
-            right = Lerp(a.right, b.right, t),
-            bottom = Lerp(a.bottom, b.bottom, t),
-        };
-    }
+            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_HIDE);
+        }
 
-    private static int Lerp(int a, int b, double t) => (int)Math.Round(double.Lerp(a, b, t));
+        _slideTransform.X = 0;
+        _slideTransform.Y = 0;
+        if (_hasSlideRegion)
+        {
+            _hasSlideRegion = !WindowRegion.Clear(_hwnd);
+        }
+
+        if (_isDockRevealed)
+        {
+            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            EnsureMouseLeaveTracking();
+        }
+    }
 
     private void EnsureMouseLeaveTracking()
     {
@@ -1296,33 +1366,41 @@ public sealed partial class DockWindow : WindowEx,
         }
     }
 
+    private void QueueWorkAreaChange()
+    {
+        // Shell callbacks can arrive synchronously while another dock is reserving space.
+        if (!_workAreaChangeQueued && !_isDisposed)
+        {
+            _workAreaChangeQueued = DispatcherQueue.TryEnqueue(HandleWorkAreaChanged);
+        }
+    }
+
     private void HandleWorkAreaChanged()
     {
-        if (_isDisposed)
+        _workAreaChangeQueued = false;
+        if (_isDisposed || _appBarMode == DockAppBarMode.None)
         {
             return;
         }
 
-        var desiredMode = GetDesiredAppBarMode();
-        var taskbarConflict = desiredMode == DockAppBarMode.AutoHide
-            && IsTaskbarAutoHideOnSameEdge(EffectiveSide);
+        if (_autoHideRegistration is not null)
+        {
+            var taskbarConflict = IsTaskbarAutoHideOnSameEdge(EffectiveSide);
+            if (taskbarConflict && _appBarMode == DockAppBarMode.AutoHide)
+            {
+                DestroyAppBar();
+                CreateAppBar(_hwnd);
+                return;
+            }
 
-        if (taskbarConflict && _appBarMode == DockAppBarMode.AutoHide)
-        {
-            // Taskbar started auto-hiding on our edge, switch to pinned
-            DestroyAppBar(_hwnd);
-            CreateAppBar(_hwnd);
+            if (_appBarMode == DockAppBarMode.Pinned && _autoHideRegistration.TryRecover(taskbarConflict, _appBarData.rc))
+            {
+                ActivateAutoHide();
+                return;
+            }
         }
-        else if (!taskbarConflict && _appBarMode == DockAppBarMode.Pinned && desiredMode == DockAppBarMode.AutoHide)
-        {
-            // Taskbar stopped auto-hiding on our edge, try auto-hide again
-            DestroyAppBar(_hwnd);
-            CreateAppBar(_hwnd);
-        }
-        else
-        {
-            UpdateWindowPosition();
-        }
+
+        UpdateWindowPosition();
     }
 
     private void HandleMouseMoveForAutoHide()
@@ -1368,135 +1446,13 @@ public sealed partial class DockWindow : WindowEx,
         ScheduleCollapseAutoHideDock();
     }
 
-    private void UpdateAppBarDataForEdge(DockSide side, DockSize size, double scaleFactor)
-    {
-        Logger.LogDebug("UpdateAppBarDataForEdge");
-        var horizontalHeightDips = DockSettingsToViews.HeightForSize(size);
-        var verticalWidthDips = DockSettingsToViews.WidthForSize(size);
-
-        // Use monitor-specific bounds when available; fall back to primary screen metrics.
-        // In auto-hide mode, use work area on the dock's edge so the dock
-        // positions inward of the taskbar (if the taskbar is on the same edge).
-        int monLeft, monTop, monRight, monBottom;
-        if (_targetMonitor is not null)
-        {
-            monLeft = _targetMonitor.Bounds.Left;
-            monTop = _targetMonitor.Bounds.Top;
-            monRight = _targetMonitor.Bounds.Right;
-            monBottom = _targetMonitor.Bounds.Bottom;
-
-            if (_appBarMode == DockAppBarMode.AutoHide || GetDesiredAppBarMode() == DockAppBarMode.AutoHide)
-            {
-                // Use work area edge only on the side where the dock is positioned.
-                // This keeps the dock inward of the taskbar on the shared edge.
-                switch (side)
-                {
-                    case DockSide.Top:
-                        monTop = _targetMonitor.WorkArea.Top;
-                        break;
-                    case DockSide.Bottom:
-                        monBottom = _targetMonitor.WorkArea.Bottom;
-                        break;
-                    case DockSide.Left:
-                        monLeft = _targetMonitor.WorkArea.Left;
-                        break;
-                    case DockSide.Right:
-                        monRight = _targetMonitor.WorkArea.Right;
-                        break;
-                }
-            }
-        }
-        else
-        {
-            monLeft = 0;
-            monTop = 0;
-            monRight = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN);
-            monBottom = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN);
-
-            if (_appBarMode == DockAppBarMode.AutoHide || GetDesiredAppBarMode() == DockAppBarMode.AutoHide)
-            {
-                // For primary monitor without MonitorInfo, use the system work area
-                unsafe
-                {
-                    RECT workArea = default;
-                    if (PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWORKAREA, 0, &workArea, 0))
-                    {
-                        switch (side)
-                        {
-                            case DockSide.Top:
-                                monTop = workArea.top;
-                                break;
-                            case DockSide.Bottom:
-                                monBottom = workArea.bottom;
-                                break;
-                            case DockSide.Left:
-                                monLeft = workArea.left;
-                                break;
-                            case DockSide.Right:
-                                monRight = workArea.right;
-                                break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (side == DockSide.Top)
-        {
-            _appBarData.uEdge = PInvoke.ABE_TOP;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monTop + (int)(horizontalHeightDips * scaleFactor);
-        }
-        else if (side == DockSide.Bottom)
-        {
-            var heightPixels = (int)(horizontalHeightDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_BOTTOM;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monBottom - heightPixels;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else if (side == DockSide.Left)
-        {
-            var widthPixels = (int)(verticalWidthDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_LEFT;
-            _appBarData.rc.left = monLeft;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monLeft + widthPixels;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else if (side == DockSide.Right)
-        {
-            var widthPixels = (int)(verticalWidthDips * scaleFactor);
-
-            _appBarData.uEdge = PInvoke.ABE_RIGHT;
-            _appBarData.rc.left = monRight - widthPixels;
-            _appBarData.rc.top = monTop;
-            _appBarData.rc.right = monRight;
-            _appBarData.rc.bottom = monBottom;
-        }
-        else
-        {
-            return;
-        }
-    }
-
     private LRESULT CustomWndProc(HWND hwnd, uint msg, WPARAM wParam, LPARAM lParam)
     {
-        // check settings changed
         if (msg == PInvoke.WM_SETTINGCHANGE)
         {
             if (wParam == (uint)SYSTEM_PARAMETERS_INFO_ACTION.SPI_SETWORKAREA)
             {
-                Logger.LogDebug($"WM_SETTINGCHANGE(SPI_SETWORKAREA)");
-
-                // Work area changed - taskbar may have toggled auto-hide or moved.
-                // Re-evaluate whether our auto-hide mode is still valid.
-                DispatcherQueue.TryEnqueue(HandleWorkAreaChanged);
+                QueueWorkAreaChange();
             }
         }
         else if (msg == PInvoke.WM_MOUSEMOVE)
@@ -1610,7 +1566,7 @@ public sealed partial class DockWindow : WindowEx,
         {
             if (wParam.Value == PInvoke.ABN_POSCHANGED)
             {
-                UpdateWindowPosition();
+                QueueWorkAreaChange();
             }
             else if (wParam.Value == PInvoke.ABN_FULLSCREENAPP)
             {
@@ -1637,7 +1593,7 @@ public sealed partial class DockWindow : WindowEx,
             {
                 if (_appBarData.hWnd != IntPtr.Zero)
                 {
-                    DestroyAppBar(_hwnd);
+                    DestroyAppBar();
                 }
 
                 CreateAppBar(_hwnd);
@@ -1662,7 +1618,7 @@ public sealed partial class DockWindow : WindowEx,
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            DestroyAppBar(_hwnd);
+            DestroyAppBar();
 
             this.Close();
         });
@@ -1866,23 +1822,24 @@ public sealed partial class DockWindow : WindowEx,
         }
 
         _isDisposed = true;
+        StopThemeTransition();
 
         _settingsService?.SettingsChanged -= SettingsChangedHandler;
 
         Activated -= DockWindow_Activated;
         Root.PreviewKeyDown -= Root_PreviewKeyDown;
         _themeService.ThemeChanged -= ThemeService_ThemeChanged;
+        _themeService.DockThemeChanging -= CaptureDockAsync;
         WeakReferenceMessenger.Default.UnregisterAll(this);
 
         StopCollapseTimer();
         DisposeBackdrop();
         _dock.Dispose();
-        _windowViewModel.Dispose();
 
         // Remove our app bar registration
         if (_appBarData.hWnd != IntPtr.Zero)
         {
-            DestroyAppBar(_hwnd);
+            DestroyAppBar();
         }
 
         // Unhook the window procedure

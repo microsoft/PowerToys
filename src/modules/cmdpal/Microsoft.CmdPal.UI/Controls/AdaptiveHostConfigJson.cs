@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Globalization;
+
 namespace Microsoft.CmdPal.UI.Controls;
 
 /// <summary>
@@ -142,5 +144,12 @@ internal static class AdaptiveHostConfigJson
     }
 """;
 
-    private static string Subtle(string color) => AdaptiveCardThemeTokens.WithAlpha(color, 0xC0);
+    private static string Subtle(string color)
+    {
+        // Apply the subtle opacity to the author's alpha so translucent text never becomes more opaque.
+        var alpha = color.Length == 9
+            ? byte.Parse(color.AsSpan(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)
+            : byte.MaxValue;
+        return AdaptiveCardThemeTokens.WithAlpha(color, (byte)Math.Round(alpha * 0xC0 / 255d));
+    }
 }

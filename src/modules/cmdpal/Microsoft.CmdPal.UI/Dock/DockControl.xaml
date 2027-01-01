@@ -90,32 +90,13 @@
                 <Setter Property="IsTabStop" Value="False" />
             </Style>
 
-            <x:Double x:Key="DockPageFlyoutWidth">500</x:Double>
-            <!--  A dock page's details panel widens the flyout up to this width.  -->
-            <x:Double x:Key="DockPageFlyoutMaxWidth">1000</x:Double>
-
-            <Style
-                x:Key="DockPageFlyoutStyle"
-                BasedOn="{StaticResource DefaultFlyoutPresenterStyle}"
-                TargetType="FlyoutPresenter">
-                <Setter Property="Margin" Value="0" />
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="Background" Value="{ThemeResource DesktopAcrylicTransparentBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                <!--  The default presenter MaxWidth is narrower than a dock page.  -->
-                <Setter Property="MinWidth" Value="{StaticResource DockPageFlyoutWidth}" />
-                <Setter Property="MaxWidth" Value="{StaticResource DockPageFlyoutMaxWidth}" />
-                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-                <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
-            </Style>
-
             <cpcontrols:ContextMenuFlyout x:Name="ItemContextMenuFlyout" />
 
             <Flyout
                 x:Name="DockPageFlyout"
-                FlyoutPresenterStyle="{StaticResource DockPageFlyoutStyle}"
+                FlyoutPresenterStyle="{ThemeResource CmdPal.Dock.Flyout.PresenterStyle}"
                 ShouldConstrainToRootBounds="False"
-                SystemBackdrop="{ThemeResource AcrylicBackgroundFillColorDefaultBackdrop}" />
+                SystemBackdrop="{ThemeResource CmdPal.Dock.Flyout.SystemBackdrop}" />
 
             <!--  Edit mode context menu for dock bands  -->
             <!--  Disable the cached animation because this menu follows changes to the dock side.  -->
@@ -228,107 +209,111 @@
         x:Name="RootGrid"
         AllowDrop="True"
         Background="Transparent"
-        BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-        BorderThickness="0,0,0,1"
         ContextCanceled="RootGrid_ContextCanceled"
         ContextRequested="RootGrid_ContextRequested"
         DragOver="RootGrid_DragOver"
         Drop="RootGrid_Drop">
-        <!--  Dock content with Start / Center / End sections  -->
-        <local:DockContentControl
-            x:Name="ContentGrid"
-            ContextRequested="RootGrid_ContextRequested"
-            IsEditMode="{x:Bind IsEditMode, Mode=OneWay}">
-            <local:DockContentControl.StartSource>
-                <ListView
-                    x:Name="StartListView"
-                    MinWidth="48"
-                    HorizontalAlignment="Stretch"
-                    DragEnter="BandListView_DragEnter"
-                    DragItemsCompleted="BandListView_DragItemsCompleted"
-                    DragItemsStarting="BandListView_DragItemsStarting"
-                    DragLeave="BandListView_DragLeave"
-                    DragOver="BandListView_DragOver"
-                    Drop="StartListView_Drop"
-                    ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
-                    ItemTemplate="{StaticResource DockBandTemplate}"
-                    ItemsPanel="{StaticResource HorizontalItemsPanel}"
-                    ItemsSource="{x:Bind ViewModel.StartItems, Mode=OneWay}"
-                    SelectionMode="None"
-                    Style="{StaticResource DockBandListViewStyle}" />
-            </local:DockContentControl.StartSource>
-            <local:DockContentControl.StartActionButton>
-                <Button
-                    x:Name="StartAddButton"
-                    x:Uid="Dock_AddBand_StartTooltip"
-                    MinHeight="30"
-                    Click="AddBandButton_Click"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    Tag="Start">
-                    <FontIcon FontSize="12" Glyph="&#xE710;" />
-                </Button>
-            </local:DockContentControl.StartActionButton>
-            <local:DockContentControl.CenterSource>
-                <ListView
-                    x:Name="CenterListView"
-                    MinWidth="48"
-                    HorizontalAlignment="Stretch"
-                    DragEnter="BandListView_DragEnter"
-                    DragItemsCompleted="BandListView_DragItemsCompleted"
-                    DragItemsStarting="BandListView_DragItemsStarting"
-                    DragLeave="BandListView_DragLeave"
-                    DragOver="BandListView_DragOver"
-                    Drop="CenterListView_Drop"
-                    ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
-                    ItemTemplate="{StaticResource DockBandTemplate}"
-                    ItemsPanel="{StaticResource HorizontalItemsPanel}"
-                    ItemsSource="{x:Bind ViewModel.CenterItems, Mode=OneWay}"
-                    SelectionMode="None"
-                    Style="{StaticResource DockBandListViewStyle}" />
-            </local:DockContentControl.CenterSource>
-            <local:DockContentControl.CenterActionButton>
-                <Button
-                    x:Name="CenterAddButton"
-                    x:Uid="Dock_AddBand_CenterTooltip"
-                    MinHeight="30"
-                    Click="AddBandButton_Click"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    Tag="Center">
-                    <FontIcon FontSize="12" Glyph="&#xE710;" />
-                </Button>
-            </local:DockContentControl.CenterActionButton>
+        <ContentControl x:Name="SurfaceHost" Style="{ThemeResource CmdPal.Dock.SurfaceStyle}">
+            <!--  Dock content with Start / Center / End sections  -->
+            <local:DockContentControl
+                x:Name="ContentGrid"
+                EdgeStripThickness="{ThemeResource CmdPal.Dock.EdgeStripThickness}"
+                ContextRequested="RootGrid_ContextRequested"
+                DockSide="{x:Bind DockSide, Mode=OneWay}"
+                DockSize="{x:Bind DockSize, Mode=OneWay}"
+                IsEditMode="{x:Bind IsEditMode, Mode=OneWay}"
+                Orientation="{x:Bind ItemsOrientation, Mode=OneWay}">
+                <local:DockContentControl.StartSource>
+                    <ListView
+                        x:Name="StartListView"
+                        MinWidth="48"
+                        HorizontalAlignment="Stretch"
+                        DragEnter="BandListView_DragEnter"
+                        DragItemsCompleted="BandListView_DragItemsCompleted"
+                        DragItemsStarting="BandListView_DragItemsStarting"
+                        DragLeave="BandListView_DragLeave"
+                        DragOver="BandListView_DragOver"
+                        Drop="StartListView_Drop"
+                        ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
+                        ItemTemplate="{StaticResource DockBandTemplate}"
+                        ItemsPanel="{StaticResource HorizontalItemsPanel}"
+                        ItemsSource="{x:Bind ViewModel.StartItems, Mode=OneWay}"
+                        SelectionMode="None"
+                        Style="{StaticResource DockBandListViewStyle}" />
+                </local:DockContentControl.StartSource>
+                <local:DockContentControl.StartActionButton>
+                    <Button
+                        x:Name="StartAddButton"
+                        x:Uid="Dock_AddBand_StartTooltip"
+                        MinHeight="30"
+                        Click="AddBandButton_Click"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Tag="Start">
+                        <FontIcon FontSize="12" Glyph="&#xE710;" />
+                    </Button>
+                </local:DockContentControl.StartActionButton>
+                <local:DockContentControl.CenterSource>
+                    <ListView
+                        x:Name="CenterListView"
+                        MinWidth="48"
+                        HorizontalAlignment="Stretch"
+                        DragEnter="BandListView_DragEnter"
+                        DragItemsCompleted="BandListView_DragItemsCompleted"
+                        DragItemsStarting="BandListView_DragItemsStarting"
+                        DragLeave="BandListView_DragLeave"
+                        DragOver="BandListView_DragOver"
+                        Drop="CenterListView_Drop"
+                        ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
+                        ItemTemplate="{StaticResource DockBandTemplate}"
+                        ItemsPanel="{StaticResource HorizontalItemsPanel}"
+                        ItemsSource="{x:Bind ViewModel.CenterItems, Mode=OneWay}"
+                        SelectionMode="None"
+                        Style="{StaticResource DockBandListViewStyle}" />
+                </local:DockContentControl.CenterSource>
+                <local:DockContentControl.CenterActionButton>
+                    <Button
+                        x:Name="CenterAddButton"
+                        x:Uid="Dock_AddBand_CenterTooltip"
+                        MinHeight="30"
+                        Click="AddBandButton_Click"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Tag="Center">
+                        <FontIcon FontSize="12" Glyph="&#xE710;" />
+                    </Button>
+                </local:DockContentControl.CenterActionButton>
 
-            <local:DockContentControl.EndSource>
-                <ListView
-                    x:Name="EndListView"
-                    MinWidth="48"
-                    MinHeight="0"
-                    HorizontalContentAlignment="Stretch"
-                    DragEnter="BandListView_DragEnter"
-                    DragItemsCompleted="BandListView_DragItemsCompleted"
-                    DragItemsStarting="BandListView_DragItemsStarting"
-                    DragLeave="BandListView_DragLeave"
-                    DragOver="BandListView_DragOver"
-                    Drop="EndListView_Drop"
-                    ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
-                    ItemTemplate="{StaticResource DockBandTemplate}"
-                    ItemsPanel="{StaticResource HorizontalItemsPanel}"
-                    ItemsSource="{x:Bind ViewModel.EndItems, Mode=OneWay}"
-                    SelectionMode="None"
-                    Style="{StaticResource DockBandListViewStyle}" />
-            </local:DockContentControl.EndSource>
-            <local:DockContentControl.EndActionButton>
-                <Button
-                    x:Name="EndAddButton"
-                    x:Uid="Dock_AddBand_EndTooltip"
-                    MinHeight="30"
-                    Click="AddBandButton_Click"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    Tag="End">
-                    <FontIcon FontSize="12" Glyph="&#xE710;" />
-                </Button>
-            </local:DockContentControl.EndActionButton>
-        </local:DockContentControl>
+                <local:DockContentControl.EndSource>
+                    <ListView
+                        x:Name="EndListView"
+                        MinWidth="48"
+                        MinHeight="0"
+                        HorizontalContentAlignment="Stretch"
+                        DragEnter="BandListView_DragEnter"
+                        DragItemsCompleted="BandListView_DragItemsCompleted"
+                        DragItemsStarting="BandListView_DragItemsStarting"
+                        DragLeave="BandListView_DragLeave"
+                        DragOver="BandListView_DragOver"
+                        Drop="EndListView_Drop"
+                        ItemContainerStyle="{StaticResource DockBandListViewItemStyle}"
+                        ItemTemplate="{StaticResource DockBandTemplate}"
+                        ItemsPanel="{StaticResource HorizontalItemsPanel}"
+                        ItemsSource="{x:Bind ViewModel.EndItems, Mode=OneWay}"
+                        SelectionMode="None"
+                        Style="{StaticResource DockBandListViewStyle}" />
+                </local:DockContentControl.EndSource>
+                <local:DockContentControl.EndActionButton>
+                    <Button
+                        x:Name="EndAddButton"
+                        x:Uid="Dock_AddBand_EndTooltip"
+                        MinHeight="30"
+                        Click="AddBandButton_Click"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Tag="End">
+                        <FontIcon FontSize="12" Glyph="&#xE710;" />
+                    </Button>
+                </local:DockContentControl.EndActionButton>
+            </local:DockContentControl>
+        </ContentControl>
         <TeachingTip
             x:Name="EditButtonsTeachingTip"
             MinWidth="0"
@@ -362,7 +347,7 @@
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <!--  Screen-edge side has no margin; the item insets its own chrome there  -->
-                        <Setter Target="ContentGrid.Margin" Value="4,0,4,2" />
+                        <Setter Target="ContentGrid.Margin" Value="{ThemeResource CmdPal.Dock.ContentMarginTop}" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="DockOnBottom">
@@ -370,8 +355,8 @@
                         <ui:IsEqualStateTrigger Value="{x:Bind DockSide, Mode=OneWay}" To="Bottom" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContentGrid.Margin" Value="4,2,4,0" />
-                        <Setter Target="RootGrid.BorderThickness" Value="0,1,0,0" />
+                        <Setter Target="ContentGrid.Margin" Value="{ThemeResource CmdPal.Dock.ContentMarginBottom}" />
+                        <Setter Target="SurfaceHost.BorderThickness" Value="{ThemeResource CmdPal.Dock.SurfaceBorderThicknessBottom}" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="DockOnLeft">
@@ -379,10 +364,9 @@
                         <ui:IsEqualStateTrigger Value="{x:Bind DockSide, Mode=OneWay}" To="Left" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContentGrid.Orientation" Value="Vertical" />
-                        <Setter Target="ContentGrid.Margin" Value="0,0,2,4" />
-                        <Setter Target="ContentGrid.Padding" Value="0,0,2,8" />
-                        <Setter Target="RootGrid.BorderThickness" Value="0,0,1,0" />
+                        <Setter Target="ContentGrid.Margin" Value="{ThemeResource CmdPal.Dock.ContentMarginLeft}" />
+                        <Setter Target="ContentGrid.Padding" Value="{ThemeResource CmdPal.Dock.ContentPaddingLeft}" />
+                        <Setter Target="SurfaceHost.BorderThickness" Value="{ThemeResource CmdPal.Dock.SurfaceBorderThicknessLeft}" />
                         <Setter Target="StartListView.MinHeight" Value="48" />
                         <Setter Target="CenterListView.MinHeight" Value="48" />
                         <Setter Target="EndListView.MinHeight" Value="48" />
@@ -396,10 +380,9 @@
                         <ui:IsEqualStateTrigger Value="{x:Bind DockSide, Mode=OneWay}" To="Right" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContentGrid.Orientation" Value="Vertical" />
-                        <Setter Target="ContentGrid.Margin" Value="2,0,0,4" />
-                        <Setter Target="ContentGrid.Padding" Value="2,0,0,8" />
-                        <Setter Target="RootGrid.BorderThickness" Value="1,0,0,0" />
+                        <Setter Target="ContentGrid.Margin" Value="{ThemeResource CmdPal.Dock.ContentMarginRight}" />
+                        <Setter Target="ContentGrid.Padding" Value="{ThemeResource CmdPal.Dock.ContentPaddingRight}" />
+                        <Setter Target="SurfaceHost.BorderThickness" Value="{ThemeResource CmdPal.Dock.SurfaceBorderThicknessRight}" />
                         <Setter Target="StartListView.MinHeight" Value="48" />
                         <Setter Target="CenterListView.MinHeight" Value="48" />
                         <Setter Target="EndListView.MinHeight" Value="48" />
@@ -424,7 +407,32 @@
                     <VisualState.Setters>
                         <Setter Target="ContentGrid.Margin" Value="0" />
                         <Setter Target="ContentGrid.Padding" Value="0" />
-                        <Setter Target="RootGrid.BorderThickness" Value="0" />
+                        <Setter Target="SurfaceHost.BorderThickness" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+            <VisualStateGroup x:Name="DockEdgeStates">
+                <VisualState x:Name="InsetIslands" />
+                <VisualState x:Name="AttachedIslands">
+                    <VisualState.StateTriggers>
+                        <StateTrigger IsActive="{ThemeResource CmdPal.Dock.AttachToEdge}" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="ContentGrid.Margin" Value="0" />
+                        <Setter Target="ContentGrid.Padding" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+            <VisualStateGroup x:Name="DockBackdropStates">
+                <VisualState x:Name="ThemedBackdrop" />
+                <VisualState x:Name="TransparentBackdrop">
+                    <VisualState.StateTriggers>
+                        <StateTrigger IsActive="{x:Bind IsTransparentBackdrop, Mode=OneWay}" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="SurfaceHost.Background" Value="Transparent" />
+                        <Setter Target="SurfaceHost.BorderBrush" Value="Transparent" />
+                        <Setter Target="SurfaceHost.BorderThickness" Value="0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>

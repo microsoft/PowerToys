@@ -55,11 +55,12 @@
     <Style x:Key="DefaultDockItemControlStyle" TargetType="local:DockItemControl">
         <Style.Setters>
             <Setter Property="AutomationProperties.LiveSetting" Value="Off" />
-            <Setter Property="Background" Value="{ThemeResource DockItemBackground}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource DockItemBorderBrush}" />
-            <Setter Property="Padding" Value="{StaticResource DockItemPadding}" />
-            <Setter Property="BorderThickness" Value="{ThemeResource ButtonBorderThemeThickness}" />
-            <Setter Property="CornerRadius" Value="{StaticResource DockItemCornerRadius}" />
+            <Setter Property="AnimateChanges" Value="{ThemeResource CmdPal.Dock.AnimateChanges}" />
+            <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBorderBrush}" />
+            <Setter Property="Padding" Value="{ThemeResource CmdPal.Dock.ItemPadding}" />
+            <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.ItemBorderThickness}" />
+            <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.ItemCornerRadius}" />
             <Setter Property="TextVisibility" Value="Visible" />
             <Setter Property="IsTabStop" Value="True" />
             <Setter Property="UseSystemFocusVisuals" Value="True" />
@@ -72,19 +73,7 @@
                             x:Name="PART_RootGrid"
                             Padding="{TemplateBinding InnerMargin}"
                             Background="Transparent">
-                            <!--  Hover/pressed chrome lives on its own layer so it can cross-fade instead of popping in  -->
-                            <Border
-                                x:Name="HoverLayer"
-                                Background="{ThemeResource DockItemBackgroundPointerOver}"
-                                BorderBrush="{ThemeResource DockItemBorderBrushPointerOver}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="{TemplateBinding CornerRadius}"
-                                IsHitTestVisible="False"
-                                Opacity="0">
-                                <Border.OpacityTransition>
-                                    <ScalarTransition Duration="0:0:0.15" />
-                                </Border.OpacityTransition>
-                            </Border>
+                            <!--  Change the backplate itself so an opaque item fill cannot hide hover or press feedback.  -->
                             <Grid
                                 x:Name="PART_BackPlate"
                                 MinWidth="32"
@@ -98,7 +87,7 @@
                                     x:Name="ContentGrid"
                                     AutomationProperties.Name="{TemplateBinding Title}"
                                     Background="Transparent"
-                                    ColumnSpacing="8">
+                                    ColumnSpacing="{ThemeResource CmdPal.Dock.ItemIconLabelSpacing}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -128,8 +117,10 @@
                                             x:Name="TitleText"
                                             HorizontalAlignment="Stretch"
                                             VerticalAlignment="Center"
-                                            FontFamily="Segoe UI"
-                                            FontSize="12"
+                                            FontFamily="{ThemeResource CmdPal.Dock.ItemFontFamily}"
+                                            FontSize="{ThemeResource CmdPal.Dock.ItemFontSize}"
+                                            FontWeight="{ThemeResource CmdPal.Dock.ItemFontWeight}"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                             Text="{TemplateBinding Title}"
                                             TextAlignment="Left"
                                             TextTrimming="CharacterEllipsis"
@@ -139,9 +130,10 @@
                                             Margin="0,-2,0,0"
                                             HorizontalAlignment="Stretch"
                                             VerticalAlignment="Center"
-                                            FontFamily="Segoe UI"
-                                            FontSize="10"
-                                            Foreground="{ThemeResource TextFillColorTertiary}"
+                                            FontFamily="{ThemeResource CmdPal.Dock.ItemSubtitleFontFamily}"
+                                            FontSize="{ThemeResource CmdPal.Dock.ItemSubtitleFontSize}"
+                                            FontWeight="{ThemeResource CmdPal.Dock.ItemSubtitleFontWeight}"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                             Text="{TemplateBinding Subtitle}"
                                             TextAlignment="Left"
                                             TextTrimming="CharacterEllipsis"
@@ -155,25 +147,30 @@
                                         <!--  Ease the icon back to full size when the press ends  -->
                                         <VisualTransition GeneratedDuration="0:0:0.15" From="Pressed" />
                                     </VisualStateGroup.Transitions>
-                                    <!--  Every state sets HoverLayer explicitly; relying on the VSM to revert the setter leaves the chrome stuck on  -->
                                     <VisualState x:Name="Normal">
                                         <VisualState.Setters>
-                                            <Setter Target="HoverLayer.Opacity" Value="0" />
+                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundBrush}" />
+                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBorderBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="PointerOver">
                                         <VisualState.Setters>
-                                            <Setter Target="HoverLayer.Opacity" Value="1" />
-                                            <Setter Target="HoverLayer.BorderBrush" Value="{ThemeResource DockItemBorderBrushPointerOver}" />
+                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundPointerOverBrush}" />
+                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBorderBrushPointerOver}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PressedStatic">
+                                        <VisualState.Setters>
+                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundPressedBrush}" />
+                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBorderBrushPressed}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="Pressed">
                                         <Storyboard>
-                                            <!--  42:34 - the icon shrinks to ~0.81 of its size, everything else stays put  -->
                                             <DoubleAnimation
                                                 Storyboard.TargetName="IconScaleTransform"
                                                 Storyboard.TargetProperty="ScaleX"
-                                                To="0.81"
+                                                To="0.92"
                                                 Duration="0:0:0.09">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut" />
@@ -182,7 +179,7 @@
                                             <DoubleAnimation
                                                 Storyboard.TargetName="IconScaleTransform"
                                                 Storyboard.TargetProperty="ScaleY"
-                                                To="0.81"
+                                                To="0.92"
                                                 Duration="0:0:0.09">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut" />
@@ -190,15 +187,14 @@
                                             </DoubleAnimation>
                                         </Storyboard>
                                         <VisualState.Setters>
-                                            <Setter Target="HoverLayer.Opacity" Value="1" />
-                                            <Setter Target="HoverLayer.BorderBrush" Value="{ThemeResource DockItemBorderBrushPressed}" />
+                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundPressedBrush}" />
+                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBorderBrushPressed}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="Disabled">
                                         <VisualState.Setters>
-                                            <Setter Target="HoverLayer.Opacity" Value="0" />
-                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource DockItemBackground}" />
-                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource DockItemBackground}" />
+                                            <Setter Target="PART_BackPlate.Background" Value="{ThemeResource CmdPal.Dock.ItemBackgroundBrush}" />
+                                            <Setter Target="PART_BackPlate.BorderBrush" Value="{ThemeResource CmdPal.Dock.ItemBackgroundBrush}" />
                                             <Setter Target="IconPresenter.Foreground" Value="{ThemeResource ButtonForegroundDisabled}" />
                                             <Setter Target="TitleText.Foreground" Value="{ThemeResource ButtonForegroundDisabled}" />
                                             <Setter Target="SubtitleText.Foreground" Value="{ThemeResource ButtonForegroundDisabled}" />

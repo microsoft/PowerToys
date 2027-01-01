@@ -14,6 +14,7 @@ namespace Microsoft.CmdPal.UI.Controls;
 public sealed partial class ScreenPreview : UserControl
 {
     private const int WallpaperPreviewDecodePixelWidth = 1024;
+    private readonly WallpaperPreviewCache _wallpaperCache;
 
     public static readonly DependencyProperty PreviewContentProperty =
         DependencyProperty.Register(nameof(PreviewContent), typeof(object), typeof(ScreenPreview), new PropertyMetadata(null!))!;
@@ -28,12 +29,27 @@ public sealed partial class ScreenPreview : UserControl
 
     public Brush? WallpaperBackground => ScreenBorder.Background;
 
+    public bool HasWallpaper { get; private set; }
+
     public ScreenPreview()
     {
         InitializeComponent();
 
         var wallpaperHelper = new WallpaperHelper();
-        WallpaperImage!.Source = wallpaperHelper.GetWallpaperImage(WallpaperPreviewDecodePixelWidth)!;
-        ScreenBorder!.Background = new SolidColorBrush(wallpaperHelper.GetWallpaperColor());
+        _wallpaperCache = new(() => wallpaperHelper.GetPreviewSnapshot(WallpaperPreviewDecodePixelWidth));
+        ApplyWallpaper(_wallpaperCache.Get());
+    }
+
+    public bool RefreshWallpaper()
+    {
+        ApplyWallpaper(_wallpaperCache.Refresh());
+        return HasWallpaper;
+    }
+
+    private void ApplyWallpaper(WallpaperPreviewSnapshot snapshot)
+    {
+        HasWallpaper = snapshot.IsAvailable;
+        WallpaperImage.Source = snapshot.ImageSource;
+        ScreenBorder.Background = new SolidColorBrush(snapshot.BackgroundColor ?? Microsoft.UI.Colors.Black);
     }
 }

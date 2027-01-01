@@ -50,6 +50,8 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     public ContentPageViewModel(IContentPage model, TaskScheduler scheduler, AppExtensionHost host, ICommandProviderContext providerContext)
         : base(model, scheduler, host, providerContext)
     {
+        // Content pages never need a search field, even before the provider responds.
+        HasSearchBox = false;
         _model = new(model);
     }
 

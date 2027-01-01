@@ -36,6 +36,7 @@ using Windows.ApplicationModel.Core;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
+using Windows.UI.ViewManagement;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
@@ -58,7 +59,6 @@ public sealed partial class MainWindow : WindowEx,
     IRecipient<TelemetryCommandStartedMessage>,
     IRecipient<ToggleDevRibbonMessage>,
     IRecipient<GetHwndMessage>,
-    IRecipient<ExpandCompactModeMessage>,
     IRecipient<MaximizeForDialogMessage>,
     IDisposable,
     IHostWindow
@@ -78,6 +78,8 @@ public sealed partial class MainWindow : WindowEx,
     private readonly ICmdPalProtocolActivation _protocolActivation;
     private readonly ViewModels.Models.IMonitorService _monitorService;
     private readonly IThemeService _themeService;
+    private readonly UISettings _uiSettings = new();
+    private readonly SurfaceFade _paletteFade = new();
     private readonly WindowThemeSynchronizer _windowThemeSynchronizer;
     private readonly AccessKeyModeController _accessKeyMode;
     private readonly List<long> _breakthroughTimestamps = [];
@@ -158,6 +160,7 @@ public sealed partial class MainWindow : WindowEx,
         _shellViewModel = App.Current.Services.GetRequiredService<ShellViewModel>();
         _shellViewModel.PageNavigationRequested += ShellViewModel_PageNavigationRequested;
         ShellContent.DragStateChanged += ShellContent_DragStateChanged;
+        ShellContent.CompactLayoutChanged += HandleExpandCompactOnUiThread;
 
         _autoGoHomeTimer = new DispatcherTimer();
         _autoGoHomeTimer.Tick += OnAutoGoHomeTimerOnTick;
@@ -221,7 +224,6 @@ public sealed partial class MainWindow : WindowEx,
         WeakReferenceMessenger.Default.Register<TelemetryCommandStartedMessage>(this);
         WeakReferenceMessenger.Default.Register<ToggleDevRibbonMessage>(this);
         WeakReferenceMessenger.Default.Register<GetHwndMessage>(this);
-        WeakReferenceMessenger.Default.Register<ExpandCompactModeMessage>(this);
         WeakReferenceMessenger.Default.Register<MaximizeForDialogMessage>(this);
 
         // Hide our titlebar.
@@ -345,8 +347,8 @@ public sealed partial class MainWindow : WindowEx,
 
         // The visible card resizes inside the fixed-size HWND (e.g. compact <-> expanded),
         // which does not raise WindowSizeChanged. Recompute the drag regions and the HWND
-        // clip region whenever the card's own size changes so they keep tracking it.
-        RootElement.CardElement.SizeChanged += CardElement_SizeChanged;
+        // clip region when the card commits its bounds.
+        RootElement.CardBoundsChanged += UpdateRegionsForCustomTitleBar;
 
         // Add dev ribbon if enabled. The ribbon lives inside the visible card so it
         // doesn't draw into the transparent shadow area outside the rounded border.
@@ -358,8 +360,6 @@ public sealed partial class MainWindow : WindowEx,
     }
 
     private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateRegionsForCustomTitleBar();
-
-    private void CardElement_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateRegionsForCustomTitleBar();
 
     private void WindowSizeChanged(object sender, WindowSizeChangedEventArgs args) => UpdateRegionsForCustomTitleBar();
 
@@ -785,12 +785,15 @@ public sealed partial class MainWindow : WindowEx,
 
         try
         {
-            var backdrop = _themeService.Current.BackdropParameters;
-            var isImageMode = ViewModel.ShowBackgroundImage;
-            var config = BackdropStyles.Get(backdrop.Style);
-            var hasColorization = _themeService.Current.HasColorization;
-
-            RootElement.ApplyBackdrop(backdrop, config.ControllerKind, isImageMode, hasColorization);
+            // Image bindings update on a separate dispatcher callback. A stale image flag
+            // would suppress the new acrylic tint when switching away from a wallpaper.
+            var snapshot = _themeService.Current;
+            var backdrop = snapshot.BackdropParameters;
+            RootElement.ApplyBackdrop(
+                backdrop,
+                BackdropStyles.Get(backdrop.Style).ControllerKind,
+                snapshot.BackgroundImageSource is not null,
+                snapshot.HasColorization);
         }
         catch (Exception ex)
         {
@@ -930,7 +933,22 @@ public sealed partial class MainWindow : WindowEx,
         // which left the faint OS outline visible until the chrome was toggled.
         ApplyHwndBorderAttributes(_hwndFrameVisible ?? false);
 
-        // Once we're done, uncloak to avoid all animations
+        if (!IsVisibleToUser)
+        {
+            RootElement.Opacity = 1;
+        }
+
+        // Start the card fade before uncloaking. Repositioning an already visible
+        // palette must not flash the search box or interrupt typing.
+        if ((!IsVisibleToUser || _paletteFade.IsHiding) && RootElement.IsLoaded && CanAnimatePalette())
+        {
+            _paletteFade.Show(RootElement);
+        }
+        else
+        {
+            _paletteFade.Stop();
+        }
+
         Uncloak();
 
         PInvoke.SetForegroundWindow(hwnd);
@@ -1148,10 +1166,30 @@ public sealed partial class MainWindow : WindowEx,
         RunOnUiThread(() => _sessionCommandsExecuted++);
     }
 
+    private bool CanAnimatePalette() => MotionPreferences.AreAnimationsEnabled(
+        App.Current.Services.GetRequiredService<ISettingsService>().Settings.DisableAnimations,
+        _uiSettings.AnimationsEnabled);
+
+    public void RequestDismiss(Action dismiss)
+    {
+        // Only explicit user dismissals may wait for a fade. Commands (including
+        // paste), focus loss and startup must hand the foreground back immediately.
+        if (IsVisibleToUser && RootElement.IsLoaded && CanAnimatePalette())
+        {
+            _paletteFade.Hide(RootElement, dismiss);
+        }
+        else
+        {
+            dismiss();
+        }
+    }
+
     private void HideWindow()
     {
-        // Cloak our HWND to avoid all animations.
+        // Suppress native window transitions and release any in-flight card animations.
         var cloaked = Cloak();
+        _paletteFade.Stop();
+        RootElement.StopCardResize();
 
         // Then hide our HWND, to make sure that the OS gives the FG / focus back to another app
         // (there's no way for us to guess what the right hwnd might be, only the OS can do it right)
@@ -1230,6 +1268,10 @@ public sealed partial class MainWindow : WindowEx,
         if (!isVisibleToUser)
         {
             _accessKeyMode.Exit();
+
+            // DWM can expose the previous XAML frame before the next layout and
+            // fade are committed. Leave a transparent frame behind the cloak.
+            RootElement.Opacity = 0;
         }
 
         if (IsVisibleToUser == isVisibleToUser)
@@ -1243,6 +1285,7 @@ public sealed partial class MainWindow : WindowEx,
 
     internal void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _paletteFade.Stop();
         Logger.LogInfo("Command Palette exiting: main window closed.");
         _keyboardListener.Dispose();
         _copilotKeyRegistration?.Dispose();
@@ -1452,38 +1495,18 @@ public sealed partial class MainWindow : WindowEx,
     /// </summary>
     private void ApplyCardWindowRegion(RectInt32 regionPhysical)
     {
-        nint hwnd;
-        unsafe
-        {
-            hwnd = (nint)_hwnd.Value;
-        }
-
-        // Debug frame mode: keep the whole window visible / interactive, no clip.
         if (_hwndFrameVisible == true)
         {
-            _ = SetWindowRgn(hwnd, IntPtr.Zero, true);
+            _ = WindowRegion.Clear(_hwnd);
             return;
         }
 
-        // CreateRectRgn coordinates are relative to the window's top-left. For this
-        // borderless popup the client origin coincides with the window origin, so the
-        // region's client-space physical rect maps directly into window space.
-        var region = CreateRectRgn(
+        _ = WindowRegion.Set(
+            _hwnd,
             regionPhysical.X,
             regionPhysical.Y,
             regionPhysical.X + regionPhysical.Width,
             regionPhysical.Y + regionPhysical.Height);
-        if (region == IntPtr.Zero)
-        {
-            return;
-        }
-
-        // On success SetWindowRgn takes ownership of the region (the OS frees it), so we
-        // only delete it ourselves if the call failed.
-        if (SetWindowRgn(hwnd, region, true) == 0)
-        {
-            _ = DeleteObject(region);
-        }
     }
 
     private static RectInt32 GetRect(Rect bounds, double scale)
@@ -1494,19 +1517,6 @@ public sealed partial class MainWindow : WindowEx,
             _Width: (int)Math.Round(bounds.Width * scale),
             _Height: (int)Math.Round(bounds.Height * scale));
     }
-
-    // Raw interop for the window-region clip. Declared here (rather than via CsWin32)
-    // because SetWindowRgn transfers ownership of the HRGN to the OS on success, which is
-    // awkward to express through CsWin32's SafeHandle-returning region creator.
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeleteObject(IntPtr hObject);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1573,11 +1583,6 @@ public sealed partial class MainWindow : WindowEx,
             // This fallback is a footgun I'd rather remove entirely, but it must remain when Copilot fast path registration fails.
             // If Copilot key fast-path is not registered, external activation (e.g. the Copilot key) must restore search selection and focus.
             Summon(string.Empty);
-        }
-
-        if (RootElement is not null)
-        {
-            RootElement.SetIsInputActive(args.WindowActivationState != WindowActivationState.Deactivated);
         }
     }
 
@@ -1801,6 +1806,12 @@ public sealed partial class MainWindow : WindowEx,
 
     private bool IsPaletteVisibleToUser()
     {
+        // Another press of the hotkey during dismissal should bring the palette back.
+        if (_paletteFade.IsHiding)
+        {
+            return false;
+        }
+
         var isVisible = Visible;
 
         unsafe
@@ -1868,7 +1879,7 @@ public sealed partial class MainWindow : WindowEx,
                 return;
             }
 
-            HideWindow();
+            RequestDismiss(HideWindow);
         }
     }
 
@@ -2122,6 +2133,8 @@ public sealed partial class MainWindow : WindowEx,
         _keyboardListener.Dispose();
         _shellViewModel.PageNavigationRequested -= ShellViewModel_PageNavigationRequested;
         ShellContent.DragStateChanged -= ShellContent_DragStateChanged;
+        ShellContent.CompactLayoutChanged -= HandleExpandCompactOnUiThread;
+        RootElement.CardBoundsChanged -= UpdateRegionsForCustomTitleBar;
         _accessKeyMode.Dispose();
         _copilotKeyRegistration?.Dispose();
         _themeService.ThemeChanged -= ThemeServiceOnThemeChanged;
@@ -2186,14 +2199,6 @@ public sealed partial class MainWindow : WindowEx,
         message.Hwnd = (nint)_hwnd;
     }
 
-    public void Receive(ExpandCompactModeMessage message)
-    {
-        // Always defer so this runs after the current message delivery, alongside ShellPage's
-        // queued compact-state reconciliation. Running inline could apply host constraints before
-        // ShellPage resolves the authoritative navigation and search state.
-        this.DispatcherQueue.TryEnqueue(() => HandleExpandCompactOnUiThread(message.Expanded));
-    }
-
     public void Receive(MaximizeForDialogMessage message)
     {
         // Keep this deferred to preserve the dialog and layout ordering established by ShellPage.
@@ -2210,7 +2215,7 @@ public sealed partial class MainWindow : WindowEx,
 
     // The HWND is already as large as it will ever need to be (and it's transparent), so
     // instead of resizing the window we simply shrink or grow the visible card inside it.
-    private void HandleExpandCompactOnUiThread(bool expanded)
+    private void HandleExpandCompactOnUiThread(bool expanded, bool remeasure = false)
     {
         _lastExpandRequested = expanded;
 
@@ -2222,21 +2227,25 @@ public sealed partial class MainWindow : WindowEx,
             // When compact mode is off, or a dialog is active, the card is
             // always static and fills the entire window, regardless of how much
             // content is currently displayed.
-            RootElement.SetCardStretch(true);
-            RootElement.SetCardMaxHeight(double.PositiveInfinity);
+            RootElement.SetCardLayout(
+                stretch: true,
+                maxHeightDip: double.PositiveInfinity,
+                allowAnimations: false);
         }
         else
         {
             // In compact mode the card sizes itself to its content and anchors to the top.
-            RootElement.SetCardStretch(false);
-
             // The HWND can extend below the current display after moving from a taller monitor.
             // Always clamp an expanded compact card to the visible work area; the transparent
             // portion of the HWND may remain off-screen, but the card and its content must not.
             var cardMaxHeight = expanded
                 ? ComputeExpandedCardMaxHeightDip()
                 : double.PositiveInfinity;
-            RootElement.SetCardMaxHeight(cardMaxHeight);
+            RootElement.SetCardLayout(
+                stretch: false,
+                maxHeightDip: cardMaxHeight,
+                allowAnimations: IsVisibleToUser && !_paletteFade.IsHiding && CanAnimatePalette(),
+                remeasure: remeasure);
         }
     }
 

@@ -16,6 +16,7 @@ using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,7 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
 
     private readonly DockPageFlyoutController _pageFlyoutController;
     private readonly ContextMenuHost _menuHost;
+    private readonly SystemBackdrop _defaultPageFlyoutSystemBackdrop;
 
     private DockViewModel _viewModel;
     private WeakReference<DockItemViewModel>? _lastFocusedItem;
@@ -54,6 +56,7 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
     internal IntPtr OwnerHwnd { get; set; }
 
     internal bool HasOpenTransientUi =>
+        ContentGrid.HasOpenOverflow ||
         ItemContextMenuFlyout.IsOpen ||
         AddBandFlyout.IsOpen ||
         EditModeContextMenu.IsOpen ||
@@ -89,6 +92,15 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         set => SetValue(DockSizeProperty, value);
     }
 
+    public static readonly DependencyProperty IsTransparentBackdropProperty =
+        DependencyProperty.Register(nameof(IsTransparentBackdrop), typeof(bool), typeof(DockControl), new PropertyMetadata(false));
+
+    public bool IsTransparentBackdrop
+    {
+        get => (bool)GetValue(IsTransparentBackdropProperty);
+        set => SetValue(IsTransparentBackdropProperty, value);
+    }
+
     public static readonly DependencyProperty IsEditModeProperty =
         DependencyProperty.Register(nameof(IsEditMode), typeof(bool), typeof(DockControl), new PropertyMetadata(false, OnIsEditModeChanged));
 
@@ -110,6 +122,9 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
     {
         _viewModel = viewModel;
         InitializeComponent();
+        _defaultPageFlyoutSystemBackdrop = DockPageFlyout.SystemBackdrop
+            ?? throw new InvalidOperationException("Dock page flyout must define a default system backdrop.");
+        DockPageFlyout.Opening += DockPageFlyout_Opening;
         var services = App.Current.Services;
         _pageFlyoutController = new(
             DockPageFlyout,
@@ -122,6 +137,9 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
             () => !IsEditMode,
             () => Focus(FocusState.Programmatic));
         _menuHost = new ContextMenuHost(GetDefaultContextMenuAnchor, ItemContextMenuFlyout);
+        ContentGrid.OverflowInvoked += ContentGrid_OverflowInvoked;
+        ContentGrid.OverflowContextRequested += ContentGrid_OverflowContextRequested;
+        ContentGrid.OverflowEscapeRequested += RequestKeyboardFocusRelease;
         Loaded += DockControl_Loaded;
         Unloaded += DockControl_Unloaded;
 
@@ -140,12 +158,16 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         ItemContextMenuFlyout.ViewModel.CommandInvoking -= ContextMenu_CommandInvoking;
         ItemContextMenuFlyout.ViewModel.CommandInvoking += ContextMenu_CommandInvoking;
 
-        ViewModel.CenterItems.CollectionChanged -= CenterItems_CollectionChanged;
-        ViewModel.CenterItems.CollectionChanged += CenterItems_CollectionChanged;
+        ViewModel.StartItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.CenterItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.EndItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.StartItems.CollectionChanged += BandItems_CollectionChanged;
+        ViewModel.CenterItems.CollectionChanged += BandItems_CollectionChanged;
+        ViewModel.EndItems.CollectionChanged += BandItems_CollectionChanged;
 
-        // Bands can be added to CenterItems before Loaded fires (or while unloaded),
+        // Bands can be added before Loaded fires (or while unloaded),
         // and those CollectionChanged notifications are missed. Re-evaluate now.
-        UpdateCenterVisibility();
+        UpdateBandVisibility();
 
         UpdateEditModeTeachingTip();
     }
@@ -153,12 +175,15 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
     private void DockControl_Unloaded(object sender, RoutedEventArgs e)
     {
         WeakReferenceMessenger.Default.UnregisterAll(this);
+        ContentGrid.CloseOverflow();
         _pageFlyoutController.Deactivate();
         _menuHost.Close();
 
         ItemContextMenuFlyout.ViewModel.CommandInvoking -= ContextMenu_CommandInvoking;
 
-        ViewModel.CenterItems.CollectionChanged -= CenterItems_CollectionChanged;
+        ViewModel.StartItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.CenterItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.EndItems.CollectionChanged -= BandItems_CollectionChanged;
 
         if (EditButtonsTeachingTip.IsOpen)
         {
@@ -176,14 +201,15 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         }
     }
 
-    private void CenterItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void BandItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        UpdateCenterVisibility();
+        UpdateBandVisibility();
     }
 
-    private void UpdateCenterVisibility()
+    private void UpdateBandVisibility()
     {
         ContentGrid.IsCenterVisible = IsEditMode || ViewModel.CenterItems.Count > 0;
+        ContentGrid.SetOuterBandsVisible(IsEditMode || ViewModel.StartItems.Count > 0, IsEditMode || ViewModel.EndItems.Count > 0);
     }
 
     public void Receive(EnterDockEditModeMessage message)
@@ -212,8 +238,13 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
 
     private void UpdateEditMode(bool isEditMode)
     {
+        if (isEditMode)
+        {
+            ContentGrid.CloseOverflow();
+        }
+
         // Update center visibility based on edit mode and center items
-        UpdateCenterVisibility();
+        UpdateBandVisibility();
 
         // Enable/disable drag-and-drop based on edit mode
         StartListView.CanDragItems = isEditMode;
@@ -299,21 +330,41 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         WeakReferenceMessenger.Default.Send(new ExitDockEditModeMessage(Discard: true));
     }
 
-    internal void UpdateSettings(DockSettings settings, DockSide? effectiveSide = null)
+    internal void ApplyForeground(DockThemeSnapshot theme) =>
+        ContentGrid.ApplyForeground(
+            theme.Surface,
+            theme.Appearance,
+            new ThemeBrushResolver(theme.BasePreset ?? ThemeBasePreset.Normal, theme.Theme == ElementTheme.Dark, isEmbeddedPreview: false));
+
+    internal void UpdateSettings(
+        DockSettings settings,
+        DockSide side,
+        DockThemeSnapshot theme)
     {
-        var side = effectiveSide ?? settings.Side;
         DockSide = side;
 
         // Compact mode is only supported for Top/Bottom positions
-        var isHorizontal = side == DockSide.Top || side == DockSide.Bottom;
-        var effectiveSize = isHorizontal ? settings.DockSize : DockSize.Default;
+        var isHorizontal = DockGeometry.IsHorizontal(side);
+        var effectiveSize = DockGeometry.GetEffectiveSize(settings.DockSize, side);
         DockSize = effectiveSize;
 
         ItemsOrientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical;
 
-        if (settings.Backdrop == DockBackdrop.Transparent)
+        IsTransparentBackdrop = theme.Material == ThemeMaterialPreset.Transparent ||
+            (theme.Material == ThemeMaterialPreset.Inherit && theme.Backdrop == DockBackdrop.Transparent);
+        DockPageFlyout.SystemBackdrop = theme.UseFlyoutSystemBackdrop ? _defaultPageFlyoutSystemBackdrop : null;
+        if (DockPageFlyout.Content is DockPageControl page)
         {
-            RootGrid.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            page.ApplyFlyoutTheme(theme);
+        }
+    }
+
+    private void DockPageFlyout_Opening(object? sender, object args)
+    {
+        // The page is created for each flyout session, after the dock has loaded.
+        if (DockPageFlyout.Content is DockPageControl page)
+        {
+            page.ApplyFlyoutTheme(App.Current.Services.GetRequiredService<IThemeService>().CurrentDockTheme);
         }
     }
 
@@ -341,7 +392,7 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         // Edit mode owns Escape while bands are being edited.
         if (!IsEditMode && e.Key == VirtualKey.Escape)
         {
-            KeyboardFocusReleaseRequested?.Invoke(this, EventArgs.Empty);
+            RequestKeyboardFocusRelease();
             e.Handled = true;
             return;
         }
@@ -365,14 +416,22 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
     /// </summary>
     internal event EventHandler? KeyboardFocusReleaseRequested;
 
+    private void RequestKeyboardFocusRelease()
+    {
+        if (!IsEditMode)
+        {
+            KeyboardFocusReleaseRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     /// <summary>
     /// Moves focus across bands in either direction, optionally wrapping within this dock.
     /// </summary>
     internal bool TryFocusNextItem(bool moveFromCurrent, bool wrap, bool reverse, bool restoreLastFocus)
     {
         ListView[] listViews = [StartListView, CenterListView, EndListView];
-        List<(ItemsRepeater Repeater, int Index)> items = [];
-        var focusedItem = moveFromCurrent ? FocusManager.GetFocusedElement(XamlRoot) as DockItemControl : null;
+        List<(ItemsRepeater? Repeater, int Index, Button? Overflow)> items = [];
+        var focusedItem = moveFromCurrent ? FocusManager.GetFocusedElement(XamlRoot) : null;
         var focusedIndex = -1;
         var rememberedIndex = -1;
         DockItemViewModel? rememberedItem = null;
@@ -383,6 +442,12 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
 
         foreach (var listView in listViews)
         {
+            var overflow = listView.FindAscendant<ScrollContainer>()?.VisibleOverflowButton;
+            if (overflow is not null && listView == EndListView)
+            {
+                AddOverflow(overflow);
+            }
+
             for (var bandIndex = 0; bandIndex < listView.Items.Count; bandIndex++)
             {
                 var container = listView.ContainerFromIndex(bandIndex) as ListViewItem;
@@ -395,7 +460,14 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
                 // Recycled visual children need not be in data order.
                 for (var itemIndex = 0; itemIndex < source.Count; itemIndex++)
                 {
-                    if (focusedItem is not null && ReferenceEquals(repeater.TryGetElement(itemIndex), focusedItem))
+                    var element = repeater.TryGetElement(itemIndex);
+                    if (overflow is not null && element is not DockItemControl { IsTabStop: true })
+                    {
+                        // The overflow menu owns clipped and unrealized commands.
+                        continue;
+                    }
+
+                    if (focusedItem is not null && ReferenceEquals(element, focusedItem))
                     {
                         focusedIndex = items.Count;
                     }
@@ -405,9 +477,24 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
                         rememberedIndex = items.Count;
                     }
 
-                    items.Add((repeater, itemIndex));
+                    items.Add((repeater, itemIndex, null));
                 }
             }
+
+            if (overflow is not null && listView != EndListView)
+            {
+                AddOverflow(overflow);
+            }
+        }
+
+        void AddOverflow(Button button)
+        {
+            if (ReferenceEquals(button, focusedItem))
+            {
+                focusedIndex = items.Count;
+            }
+
+            items.Add((null, 0, button));
         }
 
         return DockFocusNavigation.TryFocusNext(
@@ -415,8 +502,13 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
             focusedIndex,
             index =>
             {
-                var (repeater, itemIndex) = items[index];
-                if (repeater.GetOrCreateElement(itemIndex) is not DockItemControl item)
+                var (repeater, itemIndex, overflow) = items[index];
+                if (overflow is not null)
+                {
+                    return overflow.Focus(FocusState.Keyboard);
+                }
+
+                if (repeater?.GetOrCreateElement(itemIndex) is not DockItemControl item)
                 {
                     return false;
                 }
@@ -453,6 +545,28 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
         InvokeItem(item, dockItem, borderCenter);
         return true;
     }
+
+    private void ContentGrid_OverflowInvoked(Button anchor, DockItemViewModel item, CommandItemViewModel command)
+    {
+        if (CanUseOverflowItem(anchor, item))
+        {
+            InvokeItem(command, anchor, GetDockItemCenter(anchor));
+        }
+    }
+
+    private void ContentGrid_OverflowContextRequested(Button anchor, DockItemViewModel item, CommandContextItemViewModel? initialSubmenu)
+    {
+        if (CanUseOverflowItem(anchor, item) && item.CanOpenContextMenu)
+        {
+            _menuHost.Show(CreateBandContextMenuRequest(anchor, item, initialSubmenu));
+        }
+    }
+
+    // Providers can replace items while the overflow flyout is open or closing.
+    private bool CanUseOverflowItem(Button anchor, DockItemViewModel item) =>
+        IsLoaded && !IsEditMode && anchor.IsLoaded &&
+        ViewModel.StartItems.Concat(ViewModel.CenterItems).Concat(ViewModel.EndItems)
+            .Any(band => band.Items.Any(candidate => ReferenceEquals(candidate, item)));
 
     private ContextMenuAnchor GetDefaultContextMenuAnchor()
     {
@@ -537,14 +651,19 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
                 return null;
             }
 
-            // Anchor page commands and confirmation dialogs to the invoking dock item.
-            _bandContextMenu = new(dockItem, item, GetDockItemCenter(dockItem));
-            return new ContextMenuRequest(item)
-            {
-                Anchor = GetDefaultContextMenuAnchor() with { Element = dockItem },
-                InitialSubmenu = initialSubmenu,
-            };
+            return CreateBandContextMenuRequest(dockItem, item, initialSubmenu);
         }
+    }
+
+    private ContextMenuRequest CreateBandContextMenuRequest(FrameworkElement anchor, DockItemViewModel item, CommandContextItemViewModel? initialSubmenu)
+    {
+        // Keep pages and confirmations anchored to the dock after the menu closes.
+        _bandContextMenu = new(anchor, item, GetDockItemCenter(anchor));
+        return new ContextMenuRequest(item)
+        {
+            Anchor = GetDefaultContextMenuAnchor() with { Element = anchor },
+            InitialSubmenu = initialSubmenu,
+        };
     }
 
     private void ShowTitlesMenuItem_Click(object sender, RoutedEventArgs e)
@@ -627,6 +746,11 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
 
         _bandContextMenu = null;
         e.Handled = true;
+
+        if (invocation.Target is Button button && !CanUseOverflowItem(button, invocation.Item))
+        {
+            return;
+        }
 
         var message = DockItemActions.WithOwnerContext(e.Message, e.Command);
         message = DockItemActions.WithOwnerContext(message, invocation.Item);
@@ -1087,11 +1211,18 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
     {
         Loaded -= DockControl_Loaded;
         Unloaded -= DockControl_Unloaded;
+        ContentGrid.OverflowInvoked -= ContentGrid_OverflowInvoked;
+        ContentGrid.OverflowContextRequested -= ContentGrid_OverflowContextRequested;
+        ContentGrid.OverflowEscapeRequested -= RequestKeyboardFocusRelease;
+        ContentGrid.CloseOverflow();
         _menuHost.Close();
         ItemContextMenuFlyout.ViewModel.CommandInvoking -= ContextMenu_CommandInvoking;
-        ViewModel.CenterItems.CollectionChanged -= CenterItems_CollectionChanged;
+        ViewModel.StartItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.CenterItems.CollectionChanged -= BandItems_CollectionChanged;
+        ViewModel.EndItems.CollectionChanged -= BandItems_CollectionChanged;
         WeakReferenceMessenger.Default.UnregisterAll(this);
         _pageFlyoutController.Dispose();
+        DockPageFlyout.Opening -= DockPageFlyout_Opening;
         GC.SuppressFinalize(this);
     }
 }

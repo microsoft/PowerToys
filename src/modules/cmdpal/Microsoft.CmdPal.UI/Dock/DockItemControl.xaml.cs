@@ -3,24 +3,39 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CmdPal.UI.Controls;
+using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace Microsoft.CmdPal.UI.Dock;
 
 [ContentProperty(Name = nameof(Icon))]
 public sealed partial class DockItemControl : Control
 {
+    private static readonly UISettings UserInterfaceSettings = new();
+
     public DockItemControl()
     {
         DefaultStyleKey = typeof(DockItemControl);
         RegisterPropertyChangedCallback(FlowDirectionProperty, OnFlowDirectionChanged);
+    }
+
+    public static readonly DependencyProperty AnimateChangesProperty =
+        DependencyProperty.Register(nameof(AnimateChanges), typeof(bool), typeof(DockItemControl), new PropertyMetadata(true));
+
+    public bool AnimateChanges
+    {
+        get => (bool)GetValue(AnimateChangesProperty);
+        set => SetValue(AnimateChangesProperty, value);
     }
 
     public static readonly DependencyProperty ToolTipProperty =
@@ -176,10 +191,12 @@ public sealed partial class DockItemControl : Control
 
     private FrameworkElement? _iconPresenter;
     private FrameworkElement? _backPlate;
+    private ISettingsService? _settingsService;
 
     // Width floor in a horizontal dock, height floor in a vertical one.
     private double _backPlateMinSize;
-    private DockControl? _parentDock;
+    private DockContentControl? _parentDock;
+    private ScrollContainer? _parentScroller;
     private ToolTip? _toolTip;
     private IconBox? _observedIcon;
     private long _iconSourceKeyCallbackToken = -1;
@@ -328,7 +345,11 @@ public sealed partial class DockItemControl : Control
         }
     }
 
-    private void BackPlate_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateChromeSize();
+    private void BackPlate_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateChromeSize();
+        _parentScroller?.OnPinLayoutChanged();
+    }
 
     private void UpdateIconVisibilityState()
     {
@@ -459,24 +480,30 @@ public sealed partial class DockItemControl : Control
     {
         WatchIcon();
 
-        // Walk the visual tree to find our parent DockControl and watch its DockSide.
+        // Walk the visual tree to find our metric-owning DockContentControl and watch its layout.
         // This lets us extend the hit-test area toward the screen edge.
         DependencyObject? parent = VisualTreeHelper.GetParent(this);
-        while (parent is not null and not DockControl)
+        while (parent is not null and not DockContentControl)
         {
+            if (parent is ScrollContainer scroller)
+            {
+                _parentScroller = scroller;
+                scroller.OnPinLayoutChanged();
+            }
+
             parent = VisualTreeHelper.GetParent(parent);
         }
 
-        if (parent is DockControl dock)
+        if (parent is DockContentControl dock)
         {
             _parentDock = dock;
             UpdateInnerMargin();
             UpdateCompactFromParent(dock);
             _dockSideCallbackToken = dock.RegisterPropertyChangedCallback(
-                DockControl.DockSideProperty,
+                DockContentControl.DockSideProperty,
                 OnParentDockSideChanged);
             _dockSizeCallbackToken = dock.RegisterPropertyChangedCallback(
-                DockControl.DockSizeProperty,
+                DockContentControl.DockSizeProperty,
                 OnParentDockSizeChanged);
         }
 
@@ -493,13 +520,15 @@ public sealed partial class DockItemControl : Control
     private void DockItemControl_Unloaded(object sender, RoutedEventArgs e)
     {
         StopWatchingIcon();
+        _parentScroller?.OnPinLayoutChanged();
+        _parentScroller = null;
 
         if (_parentDock is not null)
         {
             if (_dockSideCallbackToken >= 0)
             {
                 _parentDock.UnregisterPropertyChangedCallback(
-                    DockControl.DockSideProperty,
+                    DockContentControl.DockSideProperty,
                     _dockSideCallbackToken);
                 _dockSideCallbackToken = -1;
             }
@@ -507,7 +536,7 @@ public sealed partial class DockItemControl : Control
             if (_dockSizeCallbackToken >= 0)
             {
                 _parentDock.UnregisterPropertyChangedCallback(
-                    DockControl.DockSizeProperty,
+                    DockContentControl.DockSizeProperty,
                     _dockSizeCallbackToken);
                 _dockSizeCallbackToken = -1;
             }
@@ -522,7 +551,7 @@ public sealed partial class DockItemControl : Control
 
     private void OnParentDockSideChanged(DependencyObject sender, DependencyProperty dp)
     {
-        if (sender is DockControl dock)
+        if (sender is DockContentControl)
         {
             UpdateInnerMargin();
             UpdateAlignment();
@@ -533,13 +562,13 @@ public sealed partial class DockItemControl : Control
 
     private void OnParentDockSizeChanged(DependencyObject sender, DependencyProperty dp)
     {
-        if (sender is DockControl dock)
+        if (sender is DockContentControl dock)
         {
             UpdateCompactFromParent(dock);
         }
     }
 
-    private void UpdateCompactFromParent(DockControl dock)
+    private void UpdateCompactFromParent(DockContentControl dock)
     {
         IsCompact = dock.DockSize == DockSize.Compact;
     }
@@ -567,14 +596,28 @@ public sealed partial class DockItemControl : Control
                 side == DockSide.Bottom ? edgeGap : 0);
     }
 
+    private void UpdateInteractionState(string state)
+    {
+        var animate = AnimateChanges && MotionPreferences.AreAnimationsEnabled(
+            (_settingsService ??= App.Current.Services.GetRequiredService<ISettingsService>()).Settings.DisableAnimations,
+            UserInterfaceSettings.AnimationsEnabled);
+        if (_backPlate is Grid grid && (grid.BackgroundTransition is not null) != animate)
+        {
+            grid.BackgroundTransition = animate ? new BrushTransition { Duration = TimeSpan.FromMilliseconds(100) } : null;
+        }
+
+        // Disabling generated transitions alone still runs the pressed state's storyboard.
+        VisualStateManager.GoToState(this, !animate && state == "Pressed" ? "PressedStatic" : state, animate);
+    }
+
     private void Control_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        VisualStateManager.GoToState(this, "PointerOver", true);
+        UpdateInteractionState("PointerOver");
     }
 
     private void Control_PointerExited(object sender, PointerRoutedEventArgs e)
     {
-        VisualStateManager.GoToState(this, "Normal", true);
+        UpdateInteractionState("Normal");
     }
 
     protected override void OnPointerPressed(PointerRoutedEventArgs e)
@@ -582,7 +625,7 @@ public sealed partial class DockItemControl : Control
         if (IsEnabled)
         {
             base.OnPointerPressed(e);
-            VisualStateManager.GoToState(this, "Pressed", true);
+            UpdateInteractionState("Pressed");
         }
     }
 
@@ -593,18 +636,18 @@ public sealed partial class DockItemControl : Control
         // Still over us on release; PointerExited takes it to Normal from there.
         if (IsEnabled)
         {
-            VisualStateManager.GoToState(this, "PointerOver", true);
+            UpdateInteractionState("PointerOver");
         }
     }
 
     protected override void OnPointerCanceled(PointerRoutedEventArgs e)
     {
         base.OnPointerCanceled(e);
-        VisualStateManager.GoToState(this, IsEnabled ? "Normal" : "Disabled", true);
+        UpdateInteractionState(IsEnabled ? "Normal" : "Disabled");
     }
 
     private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        VisualStateManager.GoToState(this, IsEnabled ? "Normal" : "Disabled", true);
+        UpdateInteractionState(IsEnabled ? "Normal" : "Disabled");
     }
 }

@@ -8,6 +8,7 @@ using ManagedCommon;
 using Microsoft.CmdPal.AdaptiveCards.IncrementalRendering;
 using Microsoft.CmdPal.AdaptiveCards.Polyfills;
 using Microsoft.CmdPal.UI.Controls.AdaptiveCards;
+using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -81,7 +82,7 @@ public sealed partial class ContentFormControl : UserControl
     /// <summary>Re-renders the card for the current theme, since host config colors are baked into it.</summary>
     private void RefreshHostConfig()
     {
-        var hostConfig = AdaptiveCardsConfig.Create(ActualTheme);
+        var hostConfig = AdaptiveCardsConfig.Create(ActualTheme, ThemeSemanticResources.Find(this));
         if (ReferenceEquals(hostConfig, _hostConfig))
         {
             return;

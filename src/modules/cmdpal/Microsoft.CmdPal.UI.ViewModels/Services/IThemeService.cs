@@ -27,6 +27,11 @@ public interface IThemeService
     event EventHandler<ThemeChangedEventArgs>? ThemeChanged;
 
     /// <summary>
+    /// Allows visible docks to capture their old appearance before application resources change.
+    /// </summary>
+    event Func<DockThemeSnapshot, Task>? DockThemeChanging;
+
+    /// <summary>
     /// Initializes the theme service and starts listening for theme-related changes.
     /// </summary>
     /// <remarks>
@@ -43,4 +48,14 @@ public interface IThemeService
     /// Gets the current dock theme settings.
     /// </summary>
     DockThemeSnapshot CurrentDockTheme { get; }
+
+    /// <summary>
+    /// Gets the Windows app color mode, independent of the palette and dock preferences.
+    /// </summary>
+    bool IsSystemDark { get; }
+
+    /// <summary>
+    /// Gets a user-actionable warning when a selected custom theme cannot be applied.
+    /// </summary>
+    string? ThemeWarning { get; }
 }

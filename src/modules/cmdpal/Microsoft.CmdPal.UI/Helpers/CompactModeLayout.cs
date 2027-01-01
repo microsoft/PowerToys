@@ -6,6 +6,15 @@ namespace Microsoft.CmdPal.UI.Helpers;
 
 internal static class CompactModeLayout
 {
+    public static bool ShouldDebounceCollapse(
+        bool isSearchUpdate,
+        bool isExpanded,
+        bool requestedExpanded,
+        bool isVisible)
+    {
+        return isSearchUpdate && isExpanded && !requestedExpanded && isVisible;
+    }
+
     public static bool ShouldUpdateForPageChange(
         bool isRootPage,
         bool queryChanged,
@@ -19,11 +28,12 @@ internal static class CompactModeLayout
         bool isTransient,
         bool isNested,
         bool hasQuery,
-        bool hasPageContent)
+        bool hasPageContent,
+        bool isPageLoading)
     {
         return !compactMode ||
             isTransient ||
             hasQuery ||
-            (isNested && hasPageContent);
+            (isNested && (hasPageContent || isPageLoading));
     }
 }

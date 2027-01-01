@@ -1,0 +1,423 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:text="using:Windows.UI.Text">
+
+    <ThemeShadow x:Key="CmdPal.MainShell.Shadow" />
+
+    <!-- Rotate the split in relative coordinates so the ends meet the corners at any aspect ratio. -->
+    <LinearGradientBrush x:Key="CmdPal.Classic.RaisedBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <LinearGradientBrush.RelativeTransform>
+            <RotateTransform Angle="45" CenterX="0.5" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="0.5" Color="White" />
+        <GradientStop Offset="0.5" Color="#404040" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CmdPal.Classic.InsetBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <LinearGradientBrush.RelativeTransform>
+            <RotateTransform Angle="45" CenterX="0.5" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="0.5" Color="#404040" />
+        <GradientStop Offset="0.5" Color="White" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="CmdPal.MainShell.SearchBackgroundBrush" Color="Transparent" />
+    <!-- The presenter supplies the material, including when previewing a different color mode. -->
+    <SolidColorBrush x:Key="CmdPal.MainShell.FilterSearchBrush" Color="Transparent" />
+    <CornerRadius x:Key="CmdPal.MainShell.FilterCornerRadius">8,8,0,0</CornerRadius>
+    <Style x:Key="CmdPal.MainShell.FilterButtonStyle" TargetType="DropDownButton">
+        <Setter Property="MinWidth" Value="200" />
+        <Setter Property="MinHeight" Value="32" />
+        <!--  Match the search field for one line and keep the button compact when a query wraps.  -->
+        <Setter Property="MaxHeight" Value="48" />
+        <Setter Property="Margin" Value="6,0,12,0" />
+        <Setter Property="Padding" Value="16,5,8,5" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <SolidColorBrush x:Key="CmdPal.MainShell.SearchBorderBrush" Color="Transparent" />
+    <Thickness x:Key="CmdPal.MainShell.SearchBorderThickness">0</Thickness>
+    <SolidColorBrush x:Key="CmdPal.MainShell.SearchHighlightBrush" Color="Transparent" />
+    <Thickness x:Key="CmdPal.MainShell.SearchHighlightThickness">0</Thickness>
+    <SolidColorBrush x:Key="CmdPal.MainShell.ContentBorderBrush" Color="Transparent" />
+    <Thickness x:Key="CmdPal.MainShell.ContentBorderThickness">0</Thickness>
+    <CornerRadius x:Key="CmdPal.MainShell.HotkeyCornerRadius">6</CornerRadius>
+    <x:Double x:Key="CmdPal.List.RowHeight">44</x:Double>
+    <x:Double x:Key="CmdPal.List.FontSize">14</x:Double>
+    <text:FontWeight x:Key="CmdPal.List.FontWeight">Normal</text:FontWeight>
+    <x:Double x:Key="CmdPal.Caption.FontSize">12</x:Double>
+    <StaticResource x:Key="CmdPal.SearchBox.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.SearchBox.FontSize" ResourceKey="ControlContentThemeFontSize" />
+    <StaticResource x:Key="CmdPal.SearchBox.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <StaticResource x:Key="CmdPal.ItemTitle.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.ItemTitle.FontSize" ResourceKey="CmdPal.List.FontSize" />
+    <StaticResource x:Key="CmdPal.ItemTitle.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <StaticResource x:Key="CmdPal.ItemSubtitle.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.ItemSubtitle.FontSize" ResourceKey="CmdPal.List.FontSize" />
+    <StaticResource x:Key="CmdPal.ItemSubtitle.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <StaticResource x:Key="CmdPal.Details.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.Details.FontSize" ResourceKey="ControlContentThemeFontSize" />
+    <StaticResource x:Key="CmdPal.Details.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <StaticResource x:Key="CmdPal.Details.CaptionFontSize" ResourceKey="CmdPal.Caption.FontSize" />
+    <StaticResource x:Key="CmdPal.CommandBar.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.CommandBar.FontSize" ResourceKey="CmdPal.Caption.FontSize" />
+    <StaticResource x:Key="CmdPal.CommandBar.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <StaticResource x:Key="CmdPal.FlyoutCommandBar.FontFamily" ResourceKey="ContentControlThemeFontFamily" />
+    <StaticResource x:Key="CmdPal.FlyoutCommandBar.FontSize" ResourceKey="ControlContentThemeFontSize" />
+    <StaticResource x:Key="CmdPal.FlyoutCommandBar.FontWeight" ResourceKey="CmdPal.List.FontWeight" />
+    <x:Double x:Key="CmdPal.Details.TitleFontSize">18</x:Double>
+    <text:FontWeight x:Key="CmdPal.Details.TitleFontWeight">SemiBold</text:FontWeight>
+    <FontFamily x:Key="CmdPal.Dock.ItemFontFamily">Segoe UI</FontFamily>
+    <StaticResource x:Key="CmdPal.Dock.ItemSubtitleFontFamily" ResourceKey="CmdPal.Dock.ItemFontFamily" />
+    <x:Double x:Key="CmdPal.Dock.ItemFontSize">12</x:Double>
+    <x:Double x:Key="CmdPal.Dock.ItemSubtitleFontSize">10</x:Double>
+    <text:FontWeight x:Key="CmdPal.Dock.ItemFontWeight">Normal</text:FontWeight>
+    <StaticResource x:Key="CmdPal.Dock.ItemSubtitleFontWeight" ResourceKey="CmdPal.Dock.ItemFontWeight" />
+    <Style
+        x:Key="CmdPal.List.SubtitleStyle"
+        BasedOn="{StaticResource CaptionTextBlockStyle}"
+        TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <x:Boolean x:Key="CmdPal.Motion.MainShell.Resize.Enabled">True</x:Boolean>
+    <Duration x:Key="CmdPal.Motion.MainShell.Resize.Duration">0:0:0.140</Duration>
+
+    <Thickness x:Key="CmdPal.MainShell.ShadowPadding">16</Thickness>
+    <SolidColorBrush x:Key="CmdPal.MainShell.SurfaceBackgroundBrush" Color="Transparent" />
+    <CornerRadius x:Key="CmdPal.MainShell.CornerRadius">8</CornerRadius>
+    <Thickness x:Key="CmdPal.MainShell.BorderThickness">1</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.TopBarBorderThickness">0,0,0,1</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.TopBarMargin">0</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.TopBarPadding">0,12,0,12</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.ContentMargin">0</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.ContentPadding">0</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.DetailsMargin">4</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.DetailsPadding">16</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.DetailsBorderThickness">1</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.CommandBarMargin">0</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.CommandBarPadding">4</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.CommandBarBorderThickness">0,1,0,0</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.FloatingCommandBarPadding">8,4,8,8</Thickness>
+    <Thickness x:Key="CmdPal.MainShell.FloatingCommandBarBorderThickness">0</Thickness>
+    <x:Boolean x:Key="CmdPal.MainShell.FloatingCommandBar">False</x:Boolean>
+
+    <CornerRadius x:Key="CmdPal.Dock.SurfaceCornerRadius">0</CornerRadius>
+    <StaticResource x:Key="CmdPal.Dock.IslandCornerRadius" ResourceKey="OverlayCornerRadius" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandCornerRadius" ResourceKey="CmdPal.Dock.IslandCornerRadius" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandCornerRadius" ResourceKey="CmdPal.Dock.IslandCornerRadius" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandCornerRadius" ResourceKey="CmdPal.Dock.IslandCornerRadius" />
+    <Thickness x:Key="CmdPal.Dock.SurfaceBorderThicknessTop">0,0,0,1</Thickness>
+    <Thickness x:Key="CmdPal.Dock.SurfaceBorderThicknessBottom">0,1,0,0</Thickness>
+    <Thickness x:Key="CmdPal.Dock.SurfaceBorderThicknessLeft">0,0,1,0</Thickness>
+    <Thickness x:Key="CmdPal.Dock.SurfaceBorderThicknessRight">1,0,0,0</Thickness>
+    <Thickness x:Key="CmdPal.Dock.IslandBorderThickness">1</Thickness>
+    <x:Int32 x:Key="CmdPal.Dock.SurfaceContourPreset">1</x:Int32>
+    <x:Int32 x:Key="CmdPal.Dock.SurfaceEdgeCornersPreset">0</x:Int32>
+    <x:Int32 x:Key="CmdPal.Dock.SurfaceOpenCornersPreset">2</x:Int32>
+    <StaticResource x:Key="CmdPal.Dock.StartIslandContourPreset" ResourceKey="CmdPal.Dock.SurfaceContourPreset" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandContourPreset" ResourceKey="CmdPal.Dock.SurfaceContourPreset" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandContourPreset" ResourceKey="CmdPal.Dock.SurfaceContourPreset" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandEdgeCornersPreset" ResourceKey="CmdPal.Dock.SurfaceEdgeCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandEdgeCornersPreset" ResourceKey="CmdPal.Dock.SurfaceEdgeCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandEdgeCornersPreset" ResourceKey="CmdPal.Dock.SurfaceEdgeCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandOpenCornersPreset" ResourceKey="CmdPal.Dock.SurfaceOpenCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandOpenCornersPreset" ResourceKey="CmdPal.Dock.SurfaceOpenCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandOpenCornersPreset" ResourceKey="CmdPal.Dock.SurfaceOpenCornersPreset" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandBorderThickness" ResourceKey="CmdPal.Dock.IslandBorderThickness" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandBorderThickness" ResourceKey="CmdPal.Dock.IslandBorderThickness" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandBorderThickness" ResourceKey="CmdPal.Dock.IslandBorderThickness" />
+    <x:Boolean x:Key="CmdPal.Dock.AttachToEdge">False</x:Boolean>
+    <x:Boolean x:Key="CmdPal.Dock.StartIslandShowDisplayEdgeBorder">True</x:Boolean>
+    <x:Boolean x:Key="CmdPal.Dock.CenterIslandShowDisplayEdgeBorder">True</x:Boolean>
+    <x:Boolean x:Key="CmdPal.Dock.EndIslandShowDisplayEdgeBorder">True</x:Boolean>
+    <x:Boolean x:Key="CmdPal.Dock.AnimateChanges">True</x:Boolean>
+    <x:Double x:Key="CmdPal.Dock.EdgeStripThickness">0</x:Double>
+    <SolidColorBrush x:Key="CmdPal.Dock.EdgeStripBrush" Color="Transparent" />
+    <x:Int32 x:Key="CmdPal.Dock.StartIslandSlantPreset">0</x:Int32>
+    <x:Double x:Key="CmdPal.Dock.StartIslandSlantAngle">0</x:Double>
+    <x:String x:Key="CmdPal.Dock.StartIslandCustomPath">&#xA0;</x:String>
+    <x:Int32 x:Key="CmdPal.Dock.CenterIslandSlantPreset">0</x:Int32>
+    <x:Double x:Key="CmdPal.Dock.CenterIslandSlantAngle">0</x:Double>
+    <x:String x:Key="CmdPal.Dock.CenterIslandCustomPath">&#xA0;</x:String>
+    <x:Int32 x:Key="CmdPal.Dock.EndIslandSlantPreset">0</x:Int32>
+    <x:Double x:Key="CmdPal.Dock.EndIslandSlantAngle">0</x:Double>
+    <x:String x:Key="CmdPal.Dock.EndIslandCustomPath">&#xA0;</x:String>
+    <x:Double x:Key="CmdPal.Dock.IslandSpacing">0</x:Double>
+    <Thickness x:Key="CmdPal.Dock.IslandPadding">0</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentMarginTop">4,0,4,2</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentMarginBottom">4,2,4,0</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentMarginLeft">0,0,2,4</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentMarginRight">2,0,0,4</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentPaddingLeft">0,0,2,8</Thickness>
+    <Thickness x:Key="CmdPal.Dock.ContentPaddingRight">2,0,0,8</Thickness>
+
+    <x:Double x:Key="CmdPal.Dock.Flyout.Width">500</x:Double>
+    <x:Double x:Key="CmdPal.Dock.Flyout.MaxWidth">1000</x:Double>
+    <x:Double x:Key="CmdPal.Dock.Flyout.MaxHeight">560</x:Double>
+    <StaticResource x:Key="CmdPal.Dock.Flyout.CornerRadius" ResourceKey="OverlayCornerRadius" />
+    <StaticResource x:Key="CmdPal.Dock.Flyout.SystemBackdrop" ResourceKey="AcrylicBackgroundFillColorDefaultBackdrop" />
+    <Thickness x:Key="CmdPal.Dock.Flyout.BorderThickness">1</Thickness>
+    <CornerRadius x:Key="CmdPal.Dock.Flyout.SurfaceCornerRadius">0</CornerRadius>
+
+    <SolidColorBrush x:Key="CmdPal.Dock.SurfaceBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.TransparentSurfaceBorderBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.IslandBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.IslandBorderBrush" Color="Transparent" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandBackgroundBrush" ResourceKey="CmdPal.Dock.IslandBackgroundBrush" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandBackgroundBrush" ResourceKey="CmdPal.Dock.IslandBackgroundBrush" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandBackgroundBrush" ResourceKey="CmdPal.Dock.IslandBackgroundBrush" />
+    <StaticResource x:Key="CmdPal.Dock.StartIslandBorderBrush" ResourceKey="CmdPal.Dock.IslandBorderBrush" />
+    <StaticResource x:Key="CmdPal.Dock.CenterIslandBorderBrush" ResourceKey="CmdPal.Dock.IslandBorderBrush" />
+    <StaticResource x:Key="CmdPal.Dock.EndIslandBorderBrush" ResourceKey="CmdPal.Dock.IslandBorderBrush" />
+
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundPointerOverBrush" Color="#0FFFFFFF" />
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundPressedBrush" Color="#0BFFFFFF" />
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrushPointerOver" Color="#19FFFFFF" />
+    <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrushPressed" Color="#12FFFFFF" />
+    <Thickness x:Key="CmdPal.Dock.ItemBorderThickness">1</Thickness>
+    <CornerRadius x:Key="CmdPal.Dock.ItemCornerRadius">4</CornerRadius>
+    <x:Int32 x:Key="CmdPal.Dock.ItemShapePreset">1</x:Int32>
+    <Thickness x:Key="CmdPal.Dock.ItemPadding">4,0,4,0</Thickness>
+    <x:Double x:Key="CmdPal.Dock.ItemIconLabelSpacing">8</x:Double>
+    <SolidColorBrush x:Key="CmdPal.Dock.Flyout.TopBarBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.Flyout.TopBarBorderBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.Flyout.ContentBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.Flyout.CommandBarBackgroundBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CmdPal.Dock.Flyout.CommandBarBorderBrush" Color="Transparent" />
+
+    <ControlTemplate x:Key="CmdPal.MainShell.SurfaceTemplate" TargetType="ContentControl">
+        <Border CornerRadius="{ThemeResource CmdPal.MainShell.CornerRadius}">
+            <Grid>
+                <Border
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="{ThemeResource CmdPal.MainShell.CornerRadius}" />
+                <ContentPresenter
+                    HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                    Content="{TemplateBinding Content}"
+                    ContentTemplate="{TemplateBinding ContentTemplate}" />
+                <Border
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{ThemeResource CmdPal.MainShell.CornerRadius}"
+                    IsHitTestVisible="False" />
+            </Grid>
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="CmdPal.MainShell.SurfaceStyle" TargetType="ContentControl">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.SurfaceBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.BorderThickness}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Shadow" Value="{ThemeResource CmdPal.MainShell.Shadow}" />
+        <Setter Property="Template" Value="{ThemeResource CmdPal.MainShell.SurfaceTemplate}" />
+    </Style>
+
+    <Style x:Key="CmdPal.MainShell.TopBarSurfaceStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="{ThemeResource CmdPal.MainShell.TopBarMargin}" />
+        <Setter Property="Padding" Value="{ThemeResource CmdPal.MainShell.TopBarPadding}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.TopBarBorderThickness}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.TopBarBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.TopBarBorderBrush}" />
+    </Style>
+
+    <Style x:Key="CmdPal.MainShell.QuickAccessSurfaceStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.QuickAccessBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.SectionBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+
+    <Style x:Key="CmdPal.MainShell.ContentSurfaceStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="{ThemeResource CmdPal.MainShell.ContentMargin}" />
+        <Setter Property="Padding" Value="{ThemeResource CmdPal.MainShell.ContentPadding}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.ContentBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.ContentBorderThickness}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.ContentBackgroundBrush}" />
+    </Style>
+
+    <Style x:Key="CmdPal.MainShell.CommandBarSurfaceStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="{ThemeResource CmdPal.MainShell.CommandBarMargin}" />
+        <Setter Property="Padding" Value="{ThemeResource CmdPal.MainShell.CommandBarPadding}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.CommandBarBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.CommandBarBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.CommandBarBorderThickness}" />
+    </Style>
+
+    <Style x:Key="CmdPal.MainShell.FloatingCommandBarSurfaceStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="{ThemeResource CmdPal.MainShell.CommandBarMargin}" />
+        <Setter Property="Padding" Value="{ThemeResource CmdPal.MainShell.FloatingCommandBarPadding}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.CommandBarBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.FloatingCommandBarBorderThickness}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.FloatingCommandBarBackgroundBrush}" />
+    </Style>
+
+    <Style
+        x:Key="CmdPal.CommandBar.ButtonStyle"
+        BasedOn="{StaticResource SubtleButtonStyle}"
+        TargetType="Button">
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style
+        x:Key="CmdPal.MainShell.FloatingCommandButtonStyle"
+        BasedOn="{StaticResource DefaultButtonStyle}"
+        TargetType="Button">
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlElevationBorderBrush}" />
+        <Setter Property="CornerRadius" Value="12" />
+    </Style>
+
+    <ControlTemplate x:Key="CmdPal.Dock.SurfaceTemplate" TargetType="ContentControl">
+        <Border CornerRadius="{ThemeResource CmdPal.Dock.SurfaceCornerRadius}">
+            <Grid>
+                <Border
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="{ThemeResource CmdPal.Dock.SurfaceCornerRadius}" />
+                <ContentPresenter
+                    HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                    Content="{TemplateBinding Content}"
+                    ContentTemplate="{TemplateBinding ContentTemplate}" />
+                <Border
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{ThemeResource CmdPal.Dock.SurfaceCornerRadius}"
+                    IsHitTestVisible="False" />
+            </Grid>
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="CmdPal.Dock.SurfaceStyle" TargetType="ContentControl">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.SurfaceBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.SurfaceBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.SurfaceBorderThicknessTop}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template" Value="{ThemeResource CmdPal.Dock.SurfaceTemplate}" />
+    </Style>
+
+    <ControlTemplate x:Key="CmdPal.Dock.IslandTemplate" TargetType="ContentControl">
+        <Border
+            Padding="{TemplateBinding Padding}"
+            Background="{TemplateBinding Background}"
+            BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}"
+            CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter
+                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                Content="{TemplateBinding Content}"
+                ContentTemplate="{TemplateBinding ContentTemplate}" />
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="CmdPal.Dock.IslandStyle" TargetType="ContentControl">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.IslandBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.IslandBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.IslandCornerRadius}" />
+        <Setter Property="Padding" Value="{ThemeResource CmdPal.Dock.IslandPadding}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template" Value="{ThemeResource CmdPal.Dock.IslandTemplate}" />
+    </Style>
+
+    <Style
+        x:Key="CmdPal.Dock.StartIslandStyle"
+        BasedOn="{StaticResource CmdPal.Dock.IslandStyle}"
+        TargetType="ContentControl">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.StartIslandBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.StartIslandBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.StartIslandBorderThickness}" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.StartIslandCornerRadius}" />
+    </Style>
+    <Style
+        x:Key="CmdPal.Dock.CenterIslandStyle"
+        BasedOn="{StaticResource CmdPal.Dock.IslandStyle}"
+        TargetType="ContentControl">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.CenterIslandBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.CenterIslandBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.CenterIslandBorderThickness}" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.CenterIslandCornerRadius}" />
+    </Style>
+    <Style
+        x:Key="CmdPal.Dock.EndIslandStyle"
+        BasedOn="{StaticResource CmdPal.Dock.IslandStyle}"
+        TargetType="ContentControl">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.EndIslandBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.EndIslandBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.EndIslandBorderThickness}" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.EndIslandCornerRadius}" />
+    </Style>
+
+    <Style
+        x:Key="CmdPal.Dock.Flyout.PresenterStyle"
+        BasedOn="{StaticResource DefaultFlyoutPresenterStyle}"
+        TargetType="FlyoutPresenter">
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.Flyout.PresenterBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.Flyout.PresenterBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.Dock.Flyout.BorderThickness}" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.Dock.Flyout.CornerRadius}" />
+        <Setter Property="MinWidth" Value="{ThemeResource CmdPal.Dock.Flyout.Width}" />
+        <Setter Property="MaxWidth" Value="{ThemeResource CmdPal.Dock.Flyout.MaxWidth}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+    </Style>
+
+    <ControlTemplate x:Key="CmdPal.Dock.Flyout.SurfaceTemplate" TargetType="ContentControl">
+        <Border
+            Background="{TemplateBinding Background}"
+            BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}"
+            CornerRadius="{ThemeResource CmdPal.Dock.Flyout.SurfaceCornerRadius}">
+            <ContentPresenter
+                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                Content="{TemplateBinding Content}"
+                ContentTemplate="{TemplateBinding ContentTemplate}" />
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="CmdPal.Dock.Flyout.SurfaceStyle" TargetType="ContentControl">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Setter Property="MaxHeight" Value="{ThemeResource CmdPal.Dock.Flyout.MaxHeight}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.Flyout.SurfaceBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.Flyout.SurfaceBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template" Value="{ThemeResource CmdPal.Dock.Flyout.SurfaceTemplate}" />
+    </Style>
+
+    <Style x:Key="CmdPal.Dock.Flyout.TopBarSurfaceStyle" TargetType="Grid">
+        <Setter Property="Padding" Value="0,12,0,12" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.Flyout.TopBarBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.Flyout.TopBarBorderBrush}" />
+    </Style>
+
+    <Style x:Key="CmdPal.Dock.Flyout.ContentSurfaceStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.Flyout.ContentBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.Flyout.ContentBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,1" />
+    </Style>
+
+    <Style x:Key="CmdPal.Dock.Flyout.CommandBarSurfaceStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource CmdPal.Dock.Flyout.CommandBarBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.Dock.Flyout.CommandBarBorderBrush}" />
+    </Style>
+</ResourceDictionary>

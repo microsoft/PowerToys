@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:animations="using:CommunityToolkit.WinUI.Animations"
     xmlns:cmdpalUI="using:Microsoft.CmdPal.UI"
+    xmlns:controls="using:Microsoft.CmdPal.UI.Controls"
     xmlns:converters="using:CommunityToolkit.WinUI.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:help="using:Microsoft.CmdPal.UI.Helpers"
@@ -39,8 +40,9 @@
                     <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
                     <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
                     <Setter Property="BorderThickness" Value="1" />
-                    <Setter Property="CornerRadius" Value="6" />
+                    <Setter Property="CornerRadius" Value="{ThemeResource CmdPal.MainShell.HotkeyCornerRadius}" />
                     <Setter Property="MinWidth" Value="20" />
+                    <Setter Property="MinHeight" Value="20" />
                 </Style.Setters>
             </Style>
 
@@ -62,9 +64,10 @@
     </UserControl.Resources>
 
     <Grid
+        x:Name="CommandBarSurface"
         MinHeight="40"
-        Padding="4"
-        ColumnSpacing="8">
+        ColumnSpacing="8"
+        Style="{ThemeResource CmdPal.MainShell.CommandBarSurfaceStyle}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
@@ -79,7 +82,7 @@
                 x:Name="StatusMessagesButton"
                 x:Uid="StatusMessagesButton"
                 Padding="4"
-                Style="{StaticResource SubtleButtonStyle}"
+                Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
                 Visibility="{x:Bind CurrentPageViewModel.HasStatusMessage, Mode=OneWay}">
                 <InfoBadge Value="{x:Bind CurrentPageViewModel.StatusMessages.Count, Mode=OneWay}" />
                 <Button.Flyout>
@@ -92,7 +95,7 @@
                             <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="viewModels:StatusMessageViewModel">
                                     <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Bottom">
-                                        <InfoBar
+                                        <controls:StatusInfoBar
                                             CornerRadius="{ThemeResource ControlCornerRadius}"
                                             IsClosable="False"
                                             IsOpen="True"
@@ -111,7 +114,7 @@
             x:Uid="SettingsButton"
             AccessKey="S"
             Click="SettingsIcon_Clicked"
-            Style="{StaticResource SubtleButtonStyle}"
+            Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
             Visibility="{x:Bind CurrentPageViewModel.IsRootPage, Mode=OneWay}">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon
@@ -121,12 +124,18 @@
                 <TextBlock
                     x:Uid="SettingsButtonTextBlock"
                     VerticalAlignment="Center"
+                    FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                    FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                    FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
                     Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
         </Button>
         <TextBlock
             Grid.Column="1"
             VerticalAlignment="Center"
+            FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+            FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+            FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
             Style="{StaticResource CaptionTextBlockStyle}"
             Text="{x:Bind CurrentPageViewModel.Title, Mode=OneWay}"
             TextTrimming="CharacterEllipsis"
@@ -143,14 +152,16 @@
                 Padding="6,4,4,4"
                 AutomationProperties.AutomationId="PrimaryCommandButton"
                 AutomationProperties.Name="{x:Bind ViewModel.PrimaryCommand.Name, Mode=OneWay}"
-                Background="Transparent"
                 Click="PrimaryButton_Clicked"
-                Style="{StaticResource SubtleButtonStyle}"
+                Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
                 Visibility="{x:Bind ViewModel.HasPrimaryCommand, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock
                         MaxWidth="160"
                         VerticalAlignment="Center"
+                        FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                        FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                        FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
                         MaxLines="1"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind ViewModel.PrimaryCommand.Name, Mode=OneWay}"
@@ -167,12 +178,15 @@
                 AutomationProperties.AutomationId="SecondaryCommandButton"
                 AutomationProperties.Name="{x:Bind ViewModel.SecondaryCommand.Name, Mode=OneWay}"
                 Click="SecondaryButton_Clicked"
-                Style="{StaticResource SubtleButtonStyle}"
+                Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
                 Visibility="{x:Bind ViewModel.HasSecondaryCommand, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock
                         MaxWidth="160"
                         VerticalAlignment="Center"
+                        FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                        FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                        FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
                         MaxLines="1"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind ViewModel.SecondaryCommand.Name, Mode=OneWay}"
@@ -194,12 +208,15 @@
                 Padding="6,4,4,4"
                 AutomationProperties.AutomationId="MoreContextMenuButton"
                 Click="MoreCommandsButton_Clicked"
-                Style="{StaticResource SubtleButtonStyle}"
+                Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
                 Visibility="{x:Bind ViewModel.ShouldShowMoreCommandsButton, Mode=OneWay}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock
                         x:Uid="MoreCommandsButton_Label"
                         VerticalAlignment="Center"
+                        FontFamily="{ThemeResource CmdPal.CommandBar.FontFamily}"
+                        FontSize="{ThemeResource CmdPal.CommandBar.FontSize}"
+                        FontWeight="{ThemeResource CmdPal.CommandBar.FontWeight}"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         TextTrimming="WordEllipsis"
                         TextWrapping="NoWrap" />
@@ -214,5 +231,24 @@
                 </StackPanel>
             </Button>
         </StackPanel>
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="StandardCommands" />
+                <VisualState x:Name="FloatingCommands">
+                    <VisualState.StateTriggers>
+                        <StateTrigger IsActive="{ThemeResource CmdPal.MainShell.FloatingCommandBar}" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="CommandBarSurface.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandBarSurfaceStyle}" />
+                        <Setter Target="SettingsIconButton.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="StatusMessagesButton.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="PrimaryButton.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="SecondaryButton.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                        <Setter Target="MoreCommandsButton.Style" Value="{StaticResource CmdPal.MainShell.FloatingCommandButtonStyle}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
     </Grid>
 </UserControl>

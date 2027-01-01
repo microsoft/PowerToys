@@ -18,4 +18,9 @@ public interface IHostWindow
     /// Gets a value indicating whether the window is visible to the user, taking account not only window visibility but also cloaking.
     /// </summary>
     bool IsVisibleToUser { get; }
+
+    /// <summary>
+    /// Requests dismissal from the UI. A new summon can cancel a pending exit.
+    /// </summary>
+    void RequestDismiss(Action dismiss);
 }

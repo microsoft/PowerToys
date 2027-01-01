@@ -17,4 +17,16 @@ public sealed class PageNavigationRequestedEventArgs(
     public CancellationToken CancellationToken { get; } = cancellationToken;
 
     public bool TransientPage { get; } = transientPage;
+
+    internal bool IsActivationDeferred { get; private set; }
+
+    /// <summary>
+    /// Keeps the outgoing page active while the frame waits for the destination.
+    /// The frame must either activate the page or discard it.
+    /// </summary>
+    public void DeferActivation()
+    {
+        Page.SuspendForNavigation();
+        IsActivationDeferred = true;
+    }
 }

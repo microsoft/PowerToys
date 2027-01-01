@@ -5,11 +5,15 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:cpcontrols="using:Microsoft.CmdPal.UI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:Microsoft.CmdPal.UI.Dock"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="using:CommunityToolkit.WinUI"
     mc:Ignorable="d">
 
-    <Grid x:Name="ContentGrid" Background="Transparent">
+    <Grid
+        x:Name="ContentGrid"
+        Background="Transparent"
+        ColumnSpacing="{ThemeResource CmdPal.Dock.IslandSpacing}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="StartColumn" Width="*" />
             <ColumnDefinition x:Name="CenterColumn" Width="Auto" />
@@ -20,33 +24,116 @@
             <RowDefinition x:Name="CenterRow" Height="Auto" />
             <RowDefinition x:Name="EndRow" Height="*" />
         </Grid.RowDefinitions>
-
-        <cpcontrols:ScrollContainer
-            x:Name="StartScroller"
+        <local:DockSurfaceDecoration
+            x:Name="EdgeStrip"
+            Grid.RowSpan="3"
+            Grid.ColumnSpan="3"
+            BandRegion="Surface"
+            ContourValue="5"
+            DockSide="{x:Bind DockSide, Mode=OneWay}"
+            Fill="{ThemeResource CmdPal.Dock.EdgeStripBrush}"
+            Visibility="Collapsed" />
+        <local:DockIslandPanel
+            x:Name="StartIslandHost"
             Grid.RowSpan="3"
             HorizontalAlignment="Left"
-            VerticalAlignment="Stretch"
-            ActionButton="{x:Bind StartActionButton, Mode=OneWay}"
-            Source="{x:Bind StartSource, Mode=OneWay}" />
+            VerticalAlignment="Stretch">
+            <local:DockSurfaceDecoration
+                x:Name="StartDecoration"
+                BandRegion="Start"
+                CustomPath="{ThemeResource CmdPal.Dock.StartIslandCustomPath}"
+                SlantValue="{ThemeResource CmdPal.Dock.StartIslandSlantPreset}"
+                SlantAngle="{ThemeResource CmdPal.Dock.StartIslandSlantAngle}"
+                ContourValue="{ThemeResource CmdPal.Dock.StartIslandContourPreset}"
+                DockSide="{x:Bind DockSide, Mode=OneWay}"
+                EdgeCornersValue="{ThemeResource CmdPal.Dock.StartIslandEdgeCornersPreset}"
+                Fill="{ThemeResource CmdPal.Dock.StartIslandBackgroundBrush}"
+                OpenCornersValue="{ThemeResource CmdPal.Dock.StartIslandOpenCornersPreset}"
+                ShowDisplayEdgeBorder="{ThemeResource CmdPal.Dock.StartIslandShowDisplayEdgeBorder}"
+                Stroke="{ThemeResource CmdPal.Dock.StartIslandBorderBrush}"
+                StrokeThickness="{ThemeResource CmdPal.Dock.StartIslandBorderThickness}" />
+            <ContentControl
+                x:Name="StartIsland"
+                Margin="{x:Bind StartDecoration.ContentInset, Mode=OneWay}"
+                Padding="0"
+                Background="Transparent"
+                BorderThickness="0"
+                Style="{ThemeResource CmdPal.Dock.StartIslandStyle}">
+                <cpcontrols:ScrollContainer
+                    x:Name="StartScroller"
+                    ActionButton="{x:Bind StartActionButton, Mode=OneWay}"
+                    Source="{x:Bind StartSource, Mode=OneWay}" />
+            </ContentControl>
+        </local:DockIslandPanel>
 
-        <cpcontrols:ScrollContainer
-            x:Name="CenterScroller"
+        <local:DockIslandPanel
+            x:Name="CenterIslandHost"
             Grid.RowSpan="3"
             Grid.Column="1"
             HorizontalAlignment="Center"
-            VerticalAlignment="Stretch"
-            ActionButton="{x:Bind CenterActionButton, Mode=OneWay}"
-            Source="{x:Bind CenterSource, Mode=OneWay}" />
+            VerticalAlignment="Stretch">
+            <local:DockSurfaceDecoration
+                x:Name="CenterDecoration"
+                BandRegion="Center"
+                CustomPath="{ThemeResource CmdPal.Dock.CenterIslandCustomPath}"
+                SlantValue="{ThemeResource CmdPal.Dock.CenterIslandSlantPreset}"
+                SlantAngle="{ThemeResource CmdPal.Dock.CenterIslandSlantAngle}"
+                ContourValue="{ThemeResource CmdPal.Dock.CenterIslandContourPreset}"
+                DockSide="{x:Bind DockSide, Mode=OneWay}"
+                EdgeCornersValue="{ThemeResource CmdPal.Dock.CenterIslandEdgeCornersPreset}"
+                Fill="{ThemeResource CmdPal.Dock.CenterIslandBackgroundBrush}"
+                OpenCornersValue="{ThemeResource CmdPal.Dock.CenterIslandOpenCornersPreset}"
+                ShowDisplayEdgeBorder="{ThemeResource CmdPal.Dock.CenterIslandShowDisplayEdgeBorder}"
+                Stroke="{ThemeResource CmdPal.Dock.CenterIslandBorderBrush}"
+                StrokeThickness="{ThemeResource CmdPal.Dock.CenterIslandBorderThickness}" />
+            <ContentControl
+                x:Name="CenterIsland"
+                Margin="{x:Bind CenterDecoration.ContentInset, Mode=OneWay}"
+                Padding="0"
+                Background="Transparent"
+                BorderThickness="0"
+                Style="{ThemeResource CmdPal.Dock.CenterIslandStyle}">
+                <cpcontrols:ScrollContainer
+                    x:Name="CenterScroller"
+                    ActionButton="{x:Bind CenterActionButton, Mode=OneWay}"
+                    Source="{x:Bind CenterSource, Mode=OneWay}" />
+            </ContentControl>
+        </local:DockIslandPanel>
 
-        <cpcontrols:ScrollContainer
-            x:Name="EndScroller"
+        <local:DockIslandPanel
+            x:Name="EndIslandHost"
             Grid.RowSpan="3"
             Grid.Column="2"
             HorizontalAlignment="Right"
-            VerticalAlignment="Stretch"
-            ActionButton="{x:Bind EndActionButton, Mode=OneWay}"
-            ContentAlignment="End"
-            Source="{x:Bind EndSource, Mode=OneWay}" />
+            VerticalAlignment="Stretch">
+            <local:DockSurfaceDecoration
+                x:Name="EndDecoration"
+                BandRegion="End"
+                CustomPath="{ThemeResource CmdPal.Dock.EndIslandCustomPath}"
+                SlantValue="{ThemeResource CmdPal.Dock.EndIslandSlantPreset}"
+                SlantAngle="{ThemeResource CmdPal.Dock.EndIslandSlantAngle}"
+                ContourValue="{ThemeResource CmdPal.Dock.EndIslandContourPreset}"
+                DockSide="{x:Bind DockSide, Mode=OneWay}"
+                EdgeCornersValue="{ThemeResource CmdPal.Dock.EndIslandEdgeCornersPreset}"
+                Fill="{ThemeResource CmdPal.Dock.EndIslandBackgroundBrush}"
+                OpenCornersValue="{ThemeResource CmdPal.Dock.EndIslandOpenCornersPreset}"
+                ShowDisplayEdgeBorder="{ThemeResource CmdPal.Dock.EndIslandShowDisplayEdgeBorder}"
+                Stroke="{ThemeResource CmdPal.Dock.EndIslandBorderBrush}"
+                StrokeThickness="{ThemeResource CmdPal.Dock.EndIslandBorderThickness}" />
+            <ContentControl
+                x:Name="EndIsland"
+                Margin="{x:Bind EndDecoration.ContentInset, Mode=OneWay}"
+                Padding="0"
+                Background="Transparent"
+                BorderThickness="0"
+                Style="{ThemeResource CmdPal.Dock.EndIslandStyle}">
+                <cpcontrols:ScrollContainer
+                    x:Name="EndScroller"
+                    ActionButton="{x:Bind EndActionButton, Mode=OneWay}"
+                    ContentAlignment="End"
+                    Source="{x:Bind EndSource, Mode=OneWay}" />
+            </ContentControl>
+        </local:DockIslandPanel>
 
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="OrientationStates">
@@ -56,6 +143,8 @@
                         <ui:IsEqualStateTrigger Value="{x:Bind Orientation, Mode=OneWay}" To="Vertical" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
+                        <Setter Target="ContentGrid.ColumnSpacing" Value="0" />
+                        <Setter Target="ContentGrid.RowSpacing" Value="{ThemeResource CmdPal.Dock.IslandSpacing}" />
                         <Setter Target="StartColumn.Width" Value="*" />
                         <Setter Target="CenterColumn.Width" Value="*" />
                         <Setter Target="EndColumn.Width" Value="*" />
@@ -64,29 +153,49 @@
                         <Setter Target="CenterRow.Height" Value="Auto" />
                         <Setter Target="EndRow.Height" Value="*" />
 
-                        <Setter Target="StartScroller.(Grid.Row)" Value="0" />
-                        <Setter Target="StartScroller.(Grid.RowSpan)" Value="1" />
-                        <Setter Target="StartScroller.(Grid.Column)" Value="0" />
-                        <Setter Target="StartScroller.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="StartIslandHost.(Grid.Row)" Value="0" />
+                        <Setter Target="StartIslandHost.(Grid.RowSpan)" Value="1" />
+                        <Setter Target="StartIslandHost.(Grid.Column)" Value="0" />
+                        <Setter Target="StartIslandHost.(Grid.ColumnSpan)" Value="3" />
                         <Setter Target="StartScroller.Orientation" Value="Vertical" />
-                        <Setter Target="StartScroller.HorizontalAlignment" Value="Stretch" />
-                        <Setter Target="StartScroller.VerticalAlignment" Value="Top" />
+                        <Setter Target="StartIslandHost.HorizontalAlignment" Value="Stretch" />
+                        <Setter Target="StartIslandHost.VerticalAlignment" Value="Top" />
 
-                        <Setter Target="CenterScroller.(Grid.Row)" Value="1" />
-                        <Setter Target="CenterScroller.(Grid.RowSpan)" Value="1" />
-                        <Setter Target="CenterScroller.(Grid.Column)" Value="0" />
-                        <Setter Target="CenterScroller.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="CenterIslandHost.(Grid.Row)" Value="1" />
+                        <Setter Target="CenterIslandHost.(Grid.RowSpan)" Value="1" />
+                        <Setter Target="CenterIslandHost.(Grid.Column)" Value="0" />
+                        <Setter Target="CenterIslandHost.(Grid.ColumnSpan)" Value="3" />
                         <Setter Target="CenterScroller.Orientation" Value="Vertical" />
-                        <Setter Target="CenterScroller.HorizontalAlignment" Value="Stretch" />
-                        <Setter Target="CenterScroller.VerticalAlignment" Value="Center" />
+                        <Setter Target="CenterIslandHost.HorizontalAlignment" Value="Stretch" />
+                        <Setter Target="CenterIslandHost.VerticalAlignment" Value="Center" />
 
-                        <Setter Target="EndScroller.(Grid.Row)" Value="2" />
-                        <Setter Target="EndScroller.(Grid.RowSpan)" Value="1" />
-                        <Setter Target="EndScroller.(Grid.Column)" Value="0" />
-                        <Setter Target="EndScroller.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="EndIslandHost.(Grid.Row)" Value="2" />
+                        <Setter Target="EndIslandHost.(Grid.RowSpan)" Value="1" />
+                        <Setter Target="EndIslandHost.(Grid.Column)" Value="0" />
+                        <Setter Target="EndIslandHost.(Grid.ColumnSpan)" Value="3" />
                         <Setter Target="EndScroller.Orientation" Value="Vertical" />
-                        <Setter Target="EndScroller.HorizontalAlignment" Value="Stretch" />
-                        <Setter Target="EndScroller.VerticalAlignment" Value="Bottom" />
+                        <Setter Target="EndIslandHost.HorizontalAlignment" Value="Stretch" />
+                        <Setter Target="EndIslandHost.VerticalAlignment" Value="Bottom" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <VisualStateGroup x:Name="LongAxisCompressionStates">
+                <VisualState x:Name="RuntimeLongAxisState" />
+                <VisualState x:Name="CompressedHorizontalState">
+                    <VisualState.Setters>
+                        <Setter Target="ContentGrid.HorizontalAlignment" Value="Center" />
+                        <Setter Target="StartColumn.Width" Value="Auto" />
+                        <Setter Target="CenterColumn.Width" Value="Auto" />
+                        <Setter Target="EndColumn.Width" Value="Auto" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompressedVerticalState">
+                    <VisualState.Setters>
+                        <Setter Target="ContentGrid.VerticalAlignment" Value="Center" />
+                        <Setter Target="StartRow.Height" Value="Auto" />
+                        <Setter Target="CenterRow.Height" Value="Auto" />
+                        <Setter Target="EndRow.Height" Value="Auto" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -102,7 +211,7 @@
                         <Setter Target="CenterRow.Height" Value="0" />
                         <Setter Target="EndColumn.Width" Value="Auto" />
                         <Setter Target="EndRow.Height" Value="Auto" />
-                        <Setter Target="CenterScroller.Visibility" Value="Collapsed" />
+                        <Setter Target="CenterIslandHost.Visibility" Value="Collapsed" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -115,18 +224,15 @@
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="CenterScroller.MinWidth" Value="48" />
-                        <Setter Target="StartScroller.BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                        <Setter Target="StartScroller.Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                        <Setter Target="StartScroller.BorderThickness" Value="1" />
-                        <Setter Target="StartScroller.CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
-                        <Setter Target="CenterScroller.BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                        <Setter Target="CenterScroller.Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                        <Setter Target="CenterScroller.BorderThickness" Value="1" />
-                        <Setter Target="CenterScroller.CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
-                        <Setter Target="EndScroller.BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                        <Setter Target="EndScroller.Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                        <Setter Target="EndScroller.BorderThickness" Value="1" />
-                        <Setter Target="EndScroller.CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+                        <Setter Target="StartDecoration.Stroke" Value="{ThemeResource CmdPal.Dock.IslandEditBorderBrush}" />
+                        <Setter Target="StartDecoration.Fill" Value="{ThemeResource CmdPal.Dock.IslandEditBackgroundBrush}" />
+                        <Setter Target="StartDecoration.StrokeThickness" Value="{ThemeResource CmdPal.Dock.IslandBorderThickness}" />
+                        <Setter Target="CenterDecoration.Stroke" Value="{ThemeResource CmdPal.Dock.IslandEditBorderBrush}" />
+                        <Setter Target="CenterDecoration.Fill" Value="{ThemeResource CmdPal.Dock.IslandEditBackgroundBrush}" />
+                        <Setter Target="CenterDecoration.StrokeThickness" Value="{ThemeResource CmdPal.Dock.IslandBorderThickness}" />
+                        <Setter Target="EndDecoration.Stroke" Value="{ThemeResource CmdPal.Dock.IslandEditBorderBrush}" />
+                        <Setter Target="EndDecoration.Fill" Value="{ThemeResource CmdPal.Dock.IslandEditBackgroundBrush}" />
+                        <Setter Target="EndDecoration.StrokeThickness" Value="{ThemeResource CmdPal.Dock.IslandBorderThickness}" />
                         <Setter Target="StartScroller.ActionButtonVisibility" Value="Visible" />
                         <Setter Target="CenterScroller.ActionButtonVisibility" Value="Visible" />
                         <Setter Target="EndScroller.ActionButtonVisibility" Value="Visible" />

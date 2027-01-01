@@ -4,6 +4,7 @@
 
 using ManagedCommon;
 using Microsoft.CmdPal.UI.Controls;
+using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,15 +41,15 @@ public static partial class IconProvider
         _loader = serviceProvider.GetRequiredService<IIconLoaderService>();
     }
 
-    internal static void SourceRequestedPreview(SourceRequestedEventArgs args, ImagePreviewDecode? decode = null)
+    internal static void SourceRequestedPreview(IconBox sender, SourceRequestedEventArgs args, ImagePreviewDecode? decode = null)
     {
         var provider = decode is null
             ? _providerUnbound
             : new IconSourceProvider(_loader, decode.Bounds, isPriority: true, previewDecode: decode);
-        SourceRequestedCore(provider, args);
+        SourceRequestedCore(provider, sender, args);
     }
 
-    private static async void SourceRequestedCore(IIconSourceProvider service, SourceRequestedEventArgs args)
+    private static async void SourceRequestedCore(IIconSourceProvider service, IconBox sender, SourceRequestedEventArgs args)
     {
         if (args.Key is null)
         {
@@ -73,6 +74,15 @@ public static partial class IconProvider
                 };
                 args.ExpectsImageSource = true;
             }
+            else if (iconData?.Icon is { Length: > 0 } iconString && iconString[0] == '|'
+                && iconData.Data.Unsafe is null && SemanticIconColor.CanOverride(iconString))
+            {
+                sender.UsesThemeColors = true;
+                if (ThemeSemanticResources.Find(sender) is { } colors)
+                {
+                    iconData = iconData.WithIcon(SemanticIconColor.ApplyOverrides(iconString, colors));
+                }
+            }
 
             args.Value = iconData is null
                 ? null
@@ -95,23 +105,21 @@ public static partial class IconProvider
         }
     }
 
-#pragma warning disable IDE0060 // Remove unused parameter
     public static void SourceRequested16(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_provider16, args);
+        => SourceRequestedCore(_provider16, sender, args);
 
     public static void SourceRequested20(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_provider20, args);
+        => SourceRequestedCore(_provider20, sender, args);
 
     public static void SourceRequested32(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_provider32, args);
+        => SourceRequestedCore(_provider32, sender, args);
 
     public static void SourceRequested64(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_provider64, args);
+        => SourceRequestedCore(_provider64, sender, args);
 
     public static void SourceRequested256(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_provider256, args);
+        => SourceRequestedCore(_provider256, sender, args);
 
     public static void SourceRequestedOriginal(IconBox sender, SourceRequestedEventArgs args)
-        => SourceRequestedCore(_providerUnbound, args);
-#pragma warning restore IDE0060 // Remove unused parameter
+        => SourceRequestedCore(_providerUnbound, sender, args);
 }

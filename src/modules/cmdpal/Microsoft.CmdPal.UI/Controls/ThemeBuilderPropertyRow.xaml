@@ -1,0 +1,50 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Microsoft.CmdPal.UI.Controls.ThemeBuilderPropertyRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:Microsoft.CmdPal.UI.Controls"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    IsTabStop="False"
+    mc:Ignorable="d">
+    <Border
+        MinHeight="40"
+        Padding="0,4"
+        Background="Transparent"
+        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+        BorderThickness="0,0,0,1">
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid Margin="0,0,-8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="HeaderLabel"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    Text="{x:Bind Header, Mode=OneWay}"
+                    TextWrapping="WrapWholeWords" />
+                <local:ThemeVariantLink
+                    x:Name="VariantLink"
+                    Grid.Column="1"
+                    x:Load="{x:Bind local:ThemeBuilderPropertyRow.HasLink(LinkKey), Mode=OneWay}"
+                    Header="{x:Bind Header, Mode=OneWay}"
+                    LinkKey="{x:Bind LinkKey, Mode=OneWay}" />
+            </Grid>
+            <ContentPresenter
+                Grid.Column="1"
+                MinWidth="0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                HorizontalContentAlignment="Stretch"
+                Content="{x:Bind Value, Mode=OneWay}" />
+        </Grid>
+    </Border>
+</UserControl>

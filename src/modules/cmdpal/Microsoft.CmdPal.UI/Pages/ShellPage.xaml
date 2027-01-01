@@ -66,10 +66,7 @@
             ShouldConstrainToRootBounds="False"
             Target="{x:Bind SearchBox}" />
 
-        <Grid
-            x:Name="TopBarSurface"
-            Grid.Row="0"
-            Background="{ThemeResource LayerOnAcrylicPrimaryBackgroundBrush}">
+        <Grid x:Name="TopBarSurface" Grid.Row="0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -77,11 +74,9 @@
             <!--  Back button and search box  -->
             <Grid
                 x:Name="TopBarGrid"
-                Padding="0,12,0,12"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch"
-                BorderBrush="{ThemeResource CmdPal.TopBarBorderBrush}"
-                BorderThickness="{x:Bind h:BindTransformers.BottomBorderThicknessWhenAll(ViewModel.IsSearchBoxVisible, ExpandedMode), Mode=OneWay}">
+                Style="{ThemeResource CmdPal.MainShell.TopBarSurfaceStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -99,39 +94,9 @@
                         Width="20"
                         Margin="0,0,6,0"
                         HorizontalAlignment="Center"
-                        ui:VisualExtensions.NormalizedCenterPoint="0.5,0.5"
                         AutomationProperties.AccessibilityView="Raw"
                         Source="ms-appx:///Assets/icon.svg"
-                        Visibility="{x:Bind ViewModel.CurrentPage.IsRootPage, Mode=OneWay}">
-                        <animations:Implicit.ShowAnimations>
-                            <animations:OpacityAnimation
-                                EasingMode="EaseIn"
-                                EasingType="Cubic"
-                                From="0"
-                                To="1.0"
-                                Duration="0:0:0.187" />
-                            <animations:ScaleAnimation
-                                EasingMode="EaseIn"
-                                EasingType="Cubic"
-                                From="0.5"
-                                To="1"
-                                Duration="0:0:0.187" />
-                        </animations:Implicit.ShowAnimations>
-                        <animations:Implicit.HideAnimations>
-                            <animations:OpacityAnimation
-                                EasingMode="EaseOut"
-                                EasingType="Cubic"
-                                From="1.0"
-                                To="0"
-                                Duration="0:0:0.187" />
-                            <animations:ScaleAnimation
-                                EasingMode="EaseOut"
-                                EasingType="Cubic"
-                                From="1"
-                                To="0.5"
-                                Duration="0:0:0.187" />
-                        </animations:Implicit.HideAnimations>
-                    </Image>
+                        Visibility="{x:Bind ViewModel.CurrentPage.IsRootPage, Mode=OneWay}" />
                     <Button
                         x:Name="BackButton"
                         x:Uid="BackButton"
@@ -139,110 +104,31 @@
                         Padding="4"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        ui:VisualExtensions.NormalizedCenterPoint="0.5,0.5"
                         Click="BackButton_Clicked"
                         Content="{ui:FontIcon Glyph=&#xE76B;,
                                               FontSize=14}"
                         FontSize="16"
                         Style="{StaticResource SubtleButtonStyle}"
-                        Visibility="{x:Bind ViewModel.CurrentPage.HasBackButton, Mode=OneWay}">
-                        <animations:Implicit.ShowAnimations>
-                            <animations:OpacityAnimation
-                                EasingMode="EaseIn"
-                                EasingType="Cubic"
-                                From="0"
-                                To="1.0"
-                                Duration="0:0:0.333" />
-                            <animations:ScaleAnimation
-                                From="0.5"
-                                To="1"
-                                Duration="0:0:0.333" />
-                            <animations:TranslationAnimation
-                                From="16,0,0"
-                                To="0,0,0"
-                                Duration="0:0:0.333" />
-                        </animations:Implicit.ShowAnimations>
-                        <animations:Implicit.HideAnimations>
-                            <animations:OpacityAnimation
-                                EasingMode="EaseOut"
-                                EasingType="Cubic"
-                                From="1.0"
-                                To="0"
-                                Duration="0:0:0.333" />
-                            <animations:ScaleAnimation
-                                EasingMode="EaseOut"
-                                EasingType="Cubic"
-                                From="1"
-                                To="0.5"
-                                Duration="0:0:0.333" />
-                            <animations:TranslationAnimation
-                                EasingMode="EaseOut"
-                                EasingType="Cubic"
-                                From="0,0,0"
-                                To="16,0,0"
-                                Duration="0:0:0.187" />
-                        </animations:Implicit.HideAnimations>
-                    </Button>
+                        Visibility="{x:Bind ViewModel.CurrentPage.HasBackButton, Mode=OneWay}" />
                     <cpcontrols:IconBox
                         Grid.Column="1"
                         Width="20"
                         Margin="4,0,4,0"
                         VerticalAlignment="Center"
-                        ui:VisualExtensions.NormalizedCenterPoint="0.5,0.5"
                         DiagnosticScope="CurrentPage"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         RequestSite="PageHeader"
                         SourceKey="{x:Bind ViewModel.CurrentPage.Icon, Mode=OneWay}"
                         SourceRequested="{x:Bind help:IconProvider.SourceRequested20}"
-                        Visibility="{x:Bind ViewModel.CurrentPage.IsRootPage, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
-                        <animations:Implicit.ShowAnimations>
-                            <animations:OpacityAnimation
-                                From="0"
-                                To="1.0"
-                                Duration="0:0:0.333" />
-                            <animations:ScaleAnimation
-                                From="0.8"
-                                To="1"
-                                Duration="0:0:0.333" />
-                            <animations:TranslationAnimation
-                                From="8,0,0"
-                                To="0,0,0"
-                                Duration="0:0:0.187" />
-                        </animations:Implicit.ShowAnimations>
-                        <animations:Implicit.HideAnimations>
-                            <animations:OpacityAnimation
-                                From="1.0"
-                                To="0"
-                                Duration="0:0:0.333" />
-                            <animations:ScaleAnimation
-                                From="1"
-                                To="0.8"
-                                Duration="0:0:0.333" />
-                            <animations:TranslationAnimation
-                                From="0,0,0"
-                                To="8,0,0"
-                                Duration="0:0:0.187" />
-                        </animations:Implicit.HideAnimations>
-                    </cpcontrols:IconBox>
+                        Visibility="{x:Bind ViewModel.CurrentPage.IsRootPage, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}" />
                 </StackPanel>
-                <!--  Search box: wrapped in a grid to enable RepositionThemeTransitions  -->
-                <Grid Grid.Column="1" HorizontalAlignment="Stretch">
-                    <cpcontrols:SearchBar
-                        x:Name="SearchBox"
-                        HorizontalAlignment="Stretch"
-                        ActiveFocusTargetChanged="SearchBox_ActiveFocusTargetChanged"
-                        CurrentPageViewModel="{x:Bind ViewModel.CurrentPage, Mode=OneWay}" />
-                    <Grid.Transitions>
-                        <TransitionCollection>
-                            <RepositionThemeTransition />
-                        </TransitionCollection>
-                    </Grid.Transitions>
-                </Grid>
-                <!--  Filter: wrapped in a grid to enable RepositionThemeTransitions  -->
-                <Grid
-                    Grid.Column="2"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top">
+                <cpcontrols:SearchBar
+                    x:Name="SearchBox"
+                    Grid.Column="1"
+                    HorizontalAlignment="Stretch"
+                    ActiveFocusTargetChanged="SearchBox_ActiveFocusTargetChanged"
+                    CurrentPageViewModel="{x:Bind ViewModel.CurrentPage, Mode=OneWay}" />
+                <Grid Grid.Column="2" HorizontalAlignment="Right">
                     <cpcontrols:FiltersDropDown
                         x:Name="FiltersDropDown"
                         HorizontalAlignment="Right"
@@ -251,23 +137,11 @@
             </Grid>
 
             <ProgressBar
-                Grid.ColumnSpan="2"
+                x:Name="PageLoadingProgress"
                 VerticalAlignment="Bottom"
+                IsHitTestVisible="False"
                 IsIndeterminate="True"
-                Visibility="{x:Bind ViewModel.CurrentPage.IsLoading, Mode=OneWay}">
-                <animations:Implicit.ShowAnimations>
-                    <animations:OpacityAnimation
-                        From="0"
-                        To="1.0"
-                        Duration="0:0:0.333" />
-                </animations:Implicit.ShowAnimations>
-                <animations:Implicit.HideAnimations>
-                    <animations:OpacityAnimation
-                        From="1.0"
-                        To="0"
-                        Duration="0:0:0.333" />
-                </animations:Implicit.HideAnimations>
-            </ProgressBar>
+                Visibility="Collapsed" />
 
         </Grid>
 
@@ -283,9 +157,7 @@
             MinHeight="48"
             Padding="10,4"
             AutomationProperties.LandmarkType="Custom"
-            Background="{ThemeResource LayerOnAcrylicSecondaryBackgroundBrush}"
-            BorderBrush="{ThemeResource CmdPal.DividerStrokeColorDefaultBrush}"
-            BorderThickness="0,1,0,0"
+            Style="{ThemeResource CmdPal.MainShell.QuickAccessSurfaceStyle}"
             Visibility="{x:Bind IsQuickAccessShelfVisible, Mode=OneWay}">
             <Grid.ContextFlyout>
                 <MenuFlyout>
@@ -473,7 +345,7 @@
 
         <Grid
             Grid.Row="1"
-            Background="{ThemeResource LayerOnAcrylicPrimaryBackgroundBrush}"
+            Style="{ThemeResource CmdPal.MainShell.ContentSurfaceStyle}"
             Visibility="{x:Bind ExpandedMode, Mode=OneWay}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -499,7 +371,7 @@
                 <ScrollViewer
                     x:Name="DetailsContent"
                     Grid.Column="1"
-                    Margin="4"
+                    Margin="{ThemeResource CmdPal.MainShell.DetailsMargin}"
                     HorizontalAlignment="Stretch"
                     ui:VisualExtensions.NormalizedCenterPoint="0.5,0.5"
                     AutomationProperties.AccessibilityView="Content"
@@ -507,34 +379,14 @@
                     AutomationProperties.LandmarkType="Custom"
                     AutomationProperties.LocalizedLandmarkType="Details"
                     AutomationProperties.Name="{x:Bind ViewModel.Details.Title, Mode=OneWay}"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CmdPal.DividerStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{StaticResource ControlCornerRadius}"
+                    Background="{ThemeResource CmdPal.MainShell.DetailsBackgroundBrush}"
+                    BorderBrush="{ThemeResource CmdPal.MainShell.DetailsBorderBrush}"
+                    BorderThickness="{ThemeResource CmdPal.MainShell.DetailsBorderThickness}"
+                    CornerRadius="{ThemeResource ControlCornerRadius}"
                     IsTabStop="True"
                     UseSystemFocusVisuals="{StaticResource UseSystemFocusVisuals}"
                     Visibility="Collapsed">
-                    <animations:Implicit.ShowAnimations>
-                        <animations:OpacityAnimation
-                            From="0"
-                            To="1.0"
-                            Duration="0:0:0.187" />
-                        <animations:TranslationAnimation
-                            From="24,0,0"
-                            To="0,0,0"
-                            Duration="0:0:0.187" />
-                    </animations:Implicit.ShowAnimations>
-                    <animations:Implicit.HideAnimations>
-                        <animations:OpacityAnimation
-                            From="1.0"
-                            To="0"
-                            Duration="0:0:0.187" />
-                        <animations:TranslationAnimation
-                            From="0,0,0"
-                            To="24,0,0"
-                            Duration="0:0:0.187" />
-                    </animations:Implicit.HideAnimations>
-                    <cpcontrols:DetailsPane Margin="16" Details="{x:Bind ViewModel.Details, Mode=OneWay}" />
+                    <cpcontrols:DetailsPane Margin="{ThemeResource CmdPal.MainShell.DetailsPadding}" Details="{x:Bind ViewModel.Details, Mode=OneWay}" />
                 </ScrollViewer>
                 <!--  /DetailsContent  -->
             </Grid>
@@ -576,35 +428,42 @@
             Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
             CornerRadius="{ThemeResource ControlCornerRadius}"
             Visibility="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}">
-            <InfoBar
+            <cpcontrols:StatusInfoBar
                 CornerRadius="{ThemeResource ControlCornerRadius}"
                 IsOpen="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}"
                 Message="{x:Bind ViewModel.CurrentPage.MostRecentStatusMessage.Message, Mode=OneWay}"
                 Severity="{x:Bind ViewModel.CurrentPage.MostRecentStatusMessage.State, Mode=OneWay, Converter={StaticResource MessageStateToSeverityConverter}}">
 
-                <InfoBar.Content>
+                <cpcontrols:StatusInfoBar.Content>
                     <ProgressBar
                         Margin="0,-20,0,0"
                         IsIndeterminate="{x:Bind ViewModel.CurrentPage.MostRecentStatusMessage.Progress.IsIndeterminate, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.CurrentPage.MostRecentStatusMessage.HasProgress, Mode=OneWay}"
                         Value="{x:Bind ViewModel.CurrentPage.MostRecentStatusMessage.Progress.ProgressPercent, Mode=OneWay}" />
                     <!--  Margin="0,0,0,6" MaxWidth="200"/>  -->
-                </InfoBar.Content>
-            </InfoBar>
+                </cpcontrols:StatusInfoBar.Content>
+            </cpcontrols:StatusInfoBar>
         </StackPanel>
 
-        <Grid
+        <!--  Reserve the measured command height in both layouts so the last result stays visible.  -->
+        <cpcontrols:CommandBar
+            x:Name="MainCommandBar"
             Grid.Row="2"
-            Background="{ThemeResource LayerOnAcrylicSecondaryBackgroundBrush}"
-            BorderBrush="{ThemeResource CmdPal.DividerStrokeColorDefaultBrush}"
-            BorderThickness="0,1,0,0"
-            Visibility="{x:Bind ExpandedMode, Mode=OneWay}">
-            <cpcontrols:CommandBar
-                x:Name="MainCommandBar"
-                CurrentPageViewModel="{x:Bind ViewModel.CurrentPage, Mode=OneWay}" />
-        </Grid>
+            CurrentPageViewModel="{x:Bind ViewModel.CurrentPage, Mode=OneWay}"
+            Visibility="{x:Bind ExpandedMode, Mode=OneWay}" />
 
         <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="SearchDividerHidden">
+                    <VisualState.StateTriggers>
+                        <StateTrigger IsActive="{x:Bind h:BindTransformers.Negate(ViewModel.IsSearchBoxVisible), Mode=OneWay}" />
+                        <StateTrigger IsActive="{x:Bind h:BindTransformers.Negate(ExpandedMode), Mode=OneWay}" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="TopBarGrid.BorderThickness" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
             <VisualStateGroup>
                 <VisualState x:Name="DetailsCollapsed" />
                 <VisualState x:Name="DetailsVisible">
@@ -622,9 +481,6 @@
                     Why disable it and make it transparent?
                     To prevent the container from collapsing, ensuring the layout metrics remain unchanged.
                 -->
-                <VisualStateGroup.Transitions>
-                    <VisualTransition GeneratedDuration="0:0:0.187" To="SearchBarCollapsed" />
-                </VisualStateGroup.Transitions>
                 <VisualState x:Name="SearchBarVisible" />
                 <VisualState x:Name="SearchBarCollapsed">
                     <VisualState.StateTriggers>

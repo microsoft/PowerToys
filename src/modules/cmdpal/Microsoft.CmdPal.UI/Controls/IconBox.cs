@@ -58,6 +58,8 @@ public partial class IconBox : ContentControl
 
     internal ImageDecodeMode DecodeMode { get; set; }
 
+    internal bool UsesThemeColors { get; set; }
+
     /// <summary>
     /// Gets or sets an optional static developer-authored label that distinguishes placements within a <see cref="RequestSite"/>.
     /// Do not bind this property to item or user data.
@@ -214,7 +216,8 @@ public partial class IconBox : ContentControl
 
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (_lastTheme == ActualTheme)
+        // A palette edit can replace the semantic brushes without changing light/dark mode.
+        if (_lastTheme == ActualTheme && !UsesThemeColors)
         {
             return;
         }
@@ -242,7 +245,7 @@ public partial class IconBox : ContentControl
 
         UpdateXamlRootSubscription(XamlRoot);
 
-        if (SourceKey is not null && (changedTheme || changedScale))
+        if (SourceKey is not null && (changedTheme || changedScale || UsesThemeColors))
         {
             var reason = IconRequestReason.Loaded;
             if (changedTheme)
@@ -730,6 +733,7 @@ public partial class IconBox : ContentControl
         }
 
         self.AdvanceRequestVersion();
+        self.UsesThemeColors = false;
         self._presentation.BeginSourceChange();
 
         if (e.NewValue is null)

@@ -11,22 +11,12 @@ internal static class DockSettingsToViews
 {
     public static double WidthForSize(DockSize size)
     {
-        return size switch
-        {
-            DockSize.Default => 86,
-            DockSize.Compact => 86,
-            _ => throw new NotImplementedException(),
-        };
+        return DockGeometry.DefaultDockWidth;
     }
 
     public static double HeightForSize(DockSize size)
     {
-        return size switch
-        {
-            DockSize.Default => 38,
-            DockSize.Compact => 24,
-            _ => throw new NotImplementedException(),
-        };
+        return DockGeometry.GetHeightForSize(size);
     }
 
     public static uint GetAppBarEdge(DockSide side)

@@ -378,28 +378,25 @@ public partial class ShellViewModel : ObservableObject,
                         new(extensionId, commandId, commandName, true, 0));
                 }
 
-                // Kick off async loading of our ViewModel
-                LoadPageViewModelAsync(pageViewModel, navigationToken)
-                    .ContinueWith(
-                        (Task t) =>
+                // Let the frame defer activation before initialization can
+                // publish the new page's command bar or details.
+                var request = new PageNavigationRequestedEventArgs(pageViewModel, message.WithAnimation, message.TransientPage, navigationToken);
+                PageNavigationRequested?.Invoke(this, request);
+                var loading = request.IsActivationDeferred
+                    ? PageNavigationService.InitializePageAsync(pageViewModel, navigationToken)
+                    : LoadPageViewModelAsync(pageViewModel, navigationToken);
+                _ = loading.ContinueWith(
+                    (Task t) =>
+                    {
+                        // Clean up the navigation token if it is still ours.
+                        if (Interlocked.CompareExchange(ref _navigationCts, null, newCts) == newCts)
                         {
-                            // clean up the navigation token if it's still ours
-                            if (Interlocked.CompareExchange(ref _navigationCts, null, newCts) == newCts)
-                            {
-                                newCts.Dispose();
-                            }
-                        },
-                        navigationToken,
-                        TaskContinuationOptions.None,
-                        _scheduler);
-
-                // While we're loading in the background, immediately move to the next page.
-                PageNavigationRequested?.Invoke(
-                    this,
-                    new(pageViewModel, message.WithAnimation, message.TransientPage, navigationToken));
-
-                // Note: Originally we set our page back in the ViewModel here, but that now happens in response to the Frame navigating triggered from the above
-                // See RootFrame_Navigated event handler.
+                            newCts.Dispose();
+                        }
+                    },
+                    navigationToken,
+                    TaskContinuationOptions.None,
+                    _scheduler);
             }
             else if ((resolved is null ? command as IInvokableCommand : resolvedInvokable) is { } invokable)
             {

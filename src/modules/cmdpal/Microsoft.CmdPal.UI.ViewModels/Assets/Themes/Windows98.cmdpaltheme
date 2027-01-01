@@ -1,0 +1,237 @@
+{
+  "Format": "CommandPaletteTheme",
+  "FormatVersion": 1,
+  "Theme": {
+    "SchemaVersion": 1,
+    "Id": "64e83ee2-5bf4-4506-86ae-96d97a6e2d11",
+    "Name": "Windows 98",
+    "Metadata": {
+      "Author": "CmdPal design samples",
+      "Description": "Three stacked panels in classic silver or midnight slate, with beveled dividers, raised buttons and inset fields."
+    },
+    "BasePreset": "Normal",
+    "ClassicControls": true,
+    "Light": {
+      "MainShell": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0",
+        "BorderColor": "#FF808080",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      },
+      "SearchBarBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0"
+      },
+      "ResultsBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0"
+      },
+      "CommandBarBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0"
+      },
+      "DetailsBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFFFFFFF"
+      },
+      "SearchBarLayout": {
+        "Border": {
+          "Color": "#FF808080",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Padding": {
+          "Left": 6,
+          "Top": 6,
+          "Right": 6,
+          "Bottom": 6
+        }
+      },
+      "ResultsLayout": {
+        "Padding": {
+          "Left": 2,
+          "Top": 2,
+          "Right": 2,
+          "Bottom": 2
+        }
+      },
+      "CommandBarLayout": {
+        "Border": {
+          "Color": "#FF808080",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Padding": {
+          "Left": 5,
+          "Top": 5,
+          "Right": 5,
+          "Bottom": 5
+        }
+      },
+      "DetailsLayout": {
+        "Border": {
+          "Color": "#FF808080",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Margin": {
+          "Left": 4,
+          "Top": 4,
+          "Right": 4,
+          "Bottom": 4
+        },
+        "Padding": {
+          "Left": 10,
+          "Top": 10,
+          "Right": 10,
+          "Bottom": 10
+        }
+      },
+      "Dock": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0",
+        "BorderColor": "#FF808080",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      },
+      "DockAppearance": {
+        "Enabled": true,
+        "AnimateChanges": false,
+        "Layout": "FullWidth",
+        "Items": {
+          "Enabled": true,
+          "BackgroundColor": "#FFC0C0C0",
+          "PointerOverColor": "#FFD4D4D4",
+          "PressedColor": "#FFE0E0E0",
+          "BorderColor": "#FF808080",
+          "BorderThickness": 2,
+          "Shape": "Square",
+          "HorizontalPadding": 6,
+          "IconLabelSpacing": 4
+        }
+      },
+      "DockFlyout": {
+        "Material": "Solid",
+        "BackgroundColor": "#FFC0C0C0",
+        "BorderColor": "#FF808080",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      }
+    },
+    "Dark": {
+      "MainShell": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F",
+        "BorderColor": "#FF8794A5",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      },
+      "SearchBarBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F"
+      },
+      "ResultsBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F"
+      },
+      "CommandBarBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F"
+      },
+      "DetailsBackground": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF111822"
+      },
+      "SearchBarLayout": {
+        "Border": {
+          "Color": "#FF8794A5",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Padding": {
+          "Left": 6,
+          "Top": 6,
+          "Right": 6,
+          "Bottom": 6
+        }
+      },
+      "ResultsLayout": {
+        "Padding": {
+          "Left": 2,
+          "Top": 2,
+          "Right": 2,
+          "Bottom": 2
+        }
+      },
+      "CommandBarLayout": {
+        "Border": {
+          "Color": "#FF8794A5",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Padding": {
+          "Left": 5,
+          "Top": 5,
+          "Right": 5,
+          "Bottom": 5
+        }
+      },
+      "DetailsLayout": {
+        "Border": {
+          "Color": "#FF8794A5",
+          "BorderResource": "CmdPal.Classic.InsetBrush",
+          "Thickness": 2
+        },
+        "Margin": {
+          "Left": 4,
+          "Top": 4,
+          "Right": 4,
+          "Bottom": 4
+        },
+        "Padding": {
+          "Left": 10,
+          "Top": 10,
+          "Right": 10,
+          "Bottom": 10
+        }
+      },
+      "Dock": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F",
+        "BorderColor": "#FF8794A5",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      },
+      "DockAppearance": {
+        "Enabled": true,
+        "AnimateChanges": false,
+        "Layout": "FullWidth",
+        "Items": {
+          "Enabled": true,
+          "BackgroundColor": "#FF46515F",
+          "PointerOverColor": "#FF505E70",
+          "PressedColor": "#FF35404E",
+          "BorderColor": "#FF8794A5",
+          "BorderThickness": 2,
+          "Shape": "Square",
+          "HorizontalPadding": 6,
+          "IconLabelSpacing": 4
+        }
+      },
+      "DockFlyout": {
+        "Material": "Solid",
+        "BackgroundColor": "#FF46515F",
+        "BorderColor": "#FF8794A5",
+        "BorderResource": "CmdPal.Classic.RaisedBrush",
+        "BorderThickness": 2,
+        "Shape": "Square"
+      }
+    }
+  }
+}

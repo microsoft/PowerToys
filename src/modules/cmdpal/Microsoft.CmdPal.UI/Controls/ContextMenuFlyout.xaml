@@ -37,9 +37,7 @@
     <Grid x:Name="MenuAnimationRoot">
         <SystemBackdropElement
             x:Name="MenuBackdrop"
-            Margin="{ThemeResource FlyoutBorderThemeThickness}"
-            CornerRadius="{ThemeResource OverlayCornerRadius}"
-            SystemBackdrop="{ThemeResource AcrylicBackgroundFillColorDefaultBackdrop}" />
+            Margin="{ThemeResource FlyoutBorderThemeThickness}" />
         <Border
             x:Name="MenuSurface"
             Background="{ThemeResource DesktopAcrylicTransparentBrush}"

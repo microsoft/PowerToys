@@ -33,6 +33,7 @@ public sealed class SettingsLinkResolver : ISettingsLinkResolver
 
         new(SettingsLinkIds.Appearance.Page, SettingsPageTags.Appearance),
         CreateTarget(SettingsLinkIds.Appearance.Visuals, SettingsPageTags.Appearance, "visuals-section"),
+        CreateTarget(SettingsLinkIds.Appearance.SavedThemes, SettingsPageTags.Appearance, "saved-themes"),
         CreateTarget(SettingsLinkIds.Appearance.Theme, SettingsPageTags.Appearance, "theme"),
         CreateTarget(SettingsLinkIds.Appearance.Backdrop, SettingsPageTags.Appearance, "backdrop"),
         CreateTarget(SettingsLinkIds.Appearance.Background, SettingsPageTags.Appearance, "background"),

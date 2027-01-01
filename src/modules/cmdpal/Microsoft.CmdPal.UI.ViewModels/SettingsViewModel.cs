@@ -423,13 +423,16 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         }
     }
 
-    public bool DisableAnimations
+    public bool AnimatePalette
     {
-        get => _settingsService.Settings.DisableAnimations;
-        set
-        {
-            _settingsService.UpdateSettings(s => s with { DisableAnimations = value });
-        }
+        get => !_settingsService.Settings.DisableAnimations;
+        set => _settingsService.UpdateSettings(s => s with { DisableAnimations = !value });
+    }
+
+    public bool AnimatePageNavigation
+    {
+        get => _settingsService.Settings.AnimatePageNavigation;
+        set => _settingsService.UpdateSettings(s => s with { AnimatePageNavigation = value });
     }
 
     public int AutoGoBackIntervalIndex

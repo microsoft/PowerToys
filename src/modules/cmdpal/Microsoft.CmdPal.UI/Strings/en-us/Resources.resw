@@ -664,7 +664,19 @@ Home: highest position. End: lowest position.</value>
     <value>Quit Command Palette with Alt+F4</value>
   </data>
   <data name="Settings_GeneralPage_DisableAnimations_SettingsCard.Header" xml:space="preserve">
-    <value>Disable page transition animations</value>
+    <value>Animations</value>
+  </data>
+  <data name="Settings_GeneralPage_DisableAnimations_SettingsCard.Description" xml:space="preserve">
+    <value>Choose which transitions play when animation effects are on in Windows</value>
+  </data>
+  <data name="Settings_AppearancePage_PaletteAnimations.Header" xml:space="preserve">
+    <value>Palette window, details pane and dock</value>
+  </data>
+  <data name="Settings_AppearancePage_PageAnimations.Header" xml:space="preserve">
+    <value>Page navigation</value>
+  </data>
+  <data name="Settings_AppearancePage_PageAnimations.Description" xml:space="preserve">
+    <value>Briefly fade in content when opening a page or going back</value>
   </data>
   <data name="Settings_GeneralPage_EnableDock_SettingsCard.Header" xml:space="preserve">
     <value>Enable Dock</value>
@@ -1039,11 +1051,23 @@ Home: highest position. End: lowest position.</value>
   <data name="Settings_GeneralPage_NavigationViewItem_Appearance.Content" xml:space="preserve">
     <value>Personalization</value>
   </data>
+  <data name="Settings_AppearancePage_BuiltIn.Header" xml:space="preserve">
+    <value>Built-in appearance</value>
+  </data>
+  <data name="Settings_AppearancePage_BuiltIn.Description" xml:space="preserve">
+    <value>Adjust the backdrop, color and image used by the built-in theme</value>
+  </data>
+  <data name="DockAppearance_Themes.Header" xml:space="preserve">
+    <value>Dock theme</value>
+  </data>
+  <data name="DockAppearance_Themes.Description" xml:space="preserve">
+    <value>Choose a theme for the dock or its flyouts in Personalization</value>
+  </data>
   <data name="Settings_GeneralPage_AppTheme_SettingsCard.Header" xml:space="preserve">
-    <value>App theme mode</value>
+    <value>Palette color mode</value>
   </data>
   <data name="Settings_GeneralPage_AppTheme_SettingsCard.Description" xml:space="preserve">
-    <value>Select which app theme to display</value>
+    <value>Choose the light or dark version of the theme, or follow Windows</value>
   </data>
   <data name="Settings_AppearancePage_AppearanceSettingsHeader.Text" xml:space="preserve">
     <value>Appearance</value>
@@ -1138,6 +1162,9 @@ Home: highest position. End: lowest position.</value>
   <data name="OptionalColorPickerButton_CustomColorsSectionHeading.Text" xml:space="preserve">
     <value>Custom colors</value>
   </data>
+  <data name="Settings_GeneralPage_ColorizationMode.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Background</value>
+  </data>
   <data name="Settings_GeneralPage_ColorizationMode_None.Content" xml:space="preserve">
     <value>None</value>
   </data>
@@ -1164,9 +1191,6 @@ Home: highest position. End: lowest position.</value>
   </data>
   <data name="Settings_GeneralPage_BackgroundImage_SettingsCard.Header" xml:space="preserve">
     <value>Background image</value>
-  </data>
-  <data name="Settings_GeneralPage_NoBackground_DescriptionTextBlock.Text" xml:space="preserve">
-    <value>No additional settings are available.</value>
   </data>
   <data name="Settings_GeneralPage_Background_SettingsExpander.Header" xml:space="preserve">
     <value>Background</value>
@@ -1247,10 +1271,10 @@ Home: highest position. End: lowest position.</value>
     <value>Version {0}</value>
   </data>
   <data name="DockAppearance_AppTheme_SettingsCard.Header" xml:space="preserve">
-    <value>Theme mode</value>
+    <value>Dock color mode</value>
   </data>
   <data name="DockAppearance_AppTheme_SettingsCard.Description" xml:space="preserve">
-    <value>Select which theme to display</value>
+    <value>Choose the light or dark version for the dock and its flyouts, or follow Windows</value>
   </data>
   <data name="DockAppearance_Backdrop_SettingsCard.Header" xml:space="preserve">
     <value>Material</value>
@@ -1275,9 +1299,6 @@ Home: highest position. End: lowest position.</value>
   </data>
   <data name="DockAppearance_ColorizationMode.Header" xml:space="preserve">
     <value>Colorization mode</value>
-  </data>
-  <data name="DockAppearance_NoBackground_DescriptionTextBlock.Text" xml:space="preserve">
-    <value>No settings</value>
   </data>
   <data name="DockAppearance_WindowsAccentColor_SettingsCard.Header" xml:space="preserve">
     <value>System accent color</value>
@@ -1507,6 +1528,9 @@ Home: highest position. End: lowest position.</value>
   </data>
   <data name="Dock_AddBand_EndTooltip.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Add band to end</value>
+  </data>
+  <data name="Dock_OverflowButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More dock commands</value>
   </data>
   <data name="Dock_EditMode_Save.Content" xml:space="preserve">
     <value>Save</value>
@@ -2075,8 +2099,8 @@ Home: highest position. End: lowest position.</value>
     <comment>Search aliases for dock background colors.</comment>
   </data>
   <data name="SettingsSearch_Keywords_Animations" xml:space="preserve">
-    <value>motion movement transitions effects reduce</value>
-    <comment>Search aliases for disabling animations.</comment>
+    <value>motion movement transitions effects reduce disable page navigation fade palette dock</value>
+    <comment>Search aliases for animation settings.</comment>
   </data>
   <data name="SettingsSearch_Keywords_OpeningMode" xml:space="preserve">
     <value>compact full mode expanded search box small mini minimal collapsed</value>
@@ -2201,5 +2225,1068 @@ Home: highest position. End: lowest position.</value>
   </data>
   <data name="TrayPalette_OpenSettings.AutomationProperties.Name" xml:space="preserve">
     <value>Command Palette settings</value>
+  </data>
+  <data name="Settings_AppearancePage_OpenThemeBuilderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Open Theme Builder</value>
+  </data>
+  <data name="Settings_AppearancePage_OpenThemeBuilderButton_Text.Text" xml:space="preserve">
+    <value>Open Theme Builder</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Title.Text" xml:space="preserve">
+    <value>Theme Builder</value>
+  </data>
+  <data name="Settings_ThemeBuilder_New.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>New theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_New.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>New theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShowThemes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Saved themes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShowThemes.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Saved themes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Rename.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Rename theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Rename.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Rename theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LibraryFull.Text" xml:space="preserve">
+    <value>Delete a saved theme to make room for a new one.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ActualSize.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Show at actual size</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ActualSize.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Show at actual size</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ActualSize.Content" xml:space="preserve">
+    <value>100%</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Apply.Content" xml:space="preserve">
+    <value>Apply theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InUse" xml:space="preserve">
+    <value>In use</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BuiltIn" xml:space="preserve">
+    <value>Built-in appearance</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewError.Title" xml:space="preserve">
+    <value>Couldn’t update the preview</value>
+  </data>
+  <data name="Settings_ThemeBuilder_WallpaperRefresh.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Refresh wallpaper</value>
+  </data>
+  <data name="Settings_ThemeBuilder_WallpaperRefresh.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Refresh wallpaper</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDetails.Header" xml:space="preserve">
+    <value>Preview details</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewOpen.Text" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewFilter.Text" xml:space="preserve">
+    <value>All commands</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewSearch.PlaceholderText" xml:space="preserve">
+    <value>Search for apps, files and commands</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorLayout.Header" xml:space="preserve">
+    <value>Dock layout</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Delete_Title" xml:space="preserve">
+    <value>Delete theme?</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Delete_Message" xml:space="preserve">
+    <value>“{0}” will be removed from this device.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Delete_Confirm" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Discard_Title" xml:space="preserve">
+    <value>Discard changes?</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Discard_Message" xml:space="preserve">
+    <value>You’ll lose any changes you’ve made since the last save.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Discard_Confirm" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Duplicate.Text" xml:space="preserve">
+    <value>Duplicate</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Delete.Text" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ThemeWarning.Title" xml:space="preserve">
+    <value>Custom theme fallback</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CatalogError.Title" xml:space="preserve">
+    <value>Theme catalog could not be loaded</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ValidationError.Title" xml:space="preserve">
+    <value>Theme needs attention</value>
+  </data>
+  <data name="Settings_ThemeBuilder_UnsavedNavigation.Title" xml:space="preserve">
+    <value>Unsaved theme changes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_UnsavedNavigation.Message" xml:space="preserve">
+    <value>Save or discard the draft before leaving Theme Builder.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SavedThemes.Text" xml:space="preserve">
+    <value>Saved themes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EmptyCatalogTitle.Text" xml:space="preserve">
+    <value>No saved themes yet</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EmptyCatalogDescription.Text" xml:space="preserve">
+    <value>Edit the starter theme, then save it to see it here.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Name.Header" xml:space="preserve">
+    <value>Theme name</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Base.Header" xml:space="preserve">
+    <value>Built-in base</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BaseNormal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BaseColorful.Content" xml:space="preserve">
+    <value>Colorful</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AutoLight" xml:space="preserve">
+    <value>Auto (light)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AutoDark" xml:space="preserve">
+    <value>Auto (dark)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AutoMode.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Preview the current Windows mode. Unsaved edits stay on the variant you’re editing.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ModeAssignments" xml:space="preserve">
+    <value>Light · {0}     Dark · {1}</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ApplyLight" xml:space="preserve">
+    <value>Apply to light mode</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ApplyDark" xml:space="preserve">
+    <value>Apply to dark mode</value>
+  </data>
+  <data name="Settings_ThemeBuilder_VariantLight.Content" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings_ThemeBuilder_VariantDark.Content" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkedProperty" xml:space="preserve">
+    <value>{0} (shared by light and dark)</value>
+    <comment>{0} is the name of the property in Theme Builder.</comment>
+  </data>
+  <data name="Settings_ThemeBuilder_SeparateProperty" xml:space="preserve">
+    <value>{0} (edited separately in light and dark)</value>
+    <comment>{0} is the name of the property in Theme Builder.</comment>
+  </data>
+  <data name="Settings_ThemeBuilder_Property" xml:space="preserve">
+    <value>Property</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Unlink" xml:space="preserve">
+    <value>Edit separately for light and dark</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkFromLight" xml:space="preserve">
+    <value>Use light value for both</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkFromDark" xml:space="preserve">
+    <value>Use dark value for both</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkValue" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>{0} is the action to apply the light or dark value to both modes. {1} is the current property value.</comment>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkHint" xml:space="preserve">
+    <value>Layout and fonts are shared between light and dark. Use the link beside a property to edit it separately.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LinkCount" xml:space="preserve">
+    <value>{0} unlinked</value>
+    <comment>{0} is the number of properties edited separately in each mode.</comment>
+  </data>
+  <data name="Settings_ThemeBuilder_SurfaceMain.Content" xml:space="preserve">
+    <value>Main palette</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SurfaceDock.Content" xml:space="preserve">
+    <value>Dock</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SurfaceFlyout.Content" xml:space="preserve">
+    <value>Dock flyout</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DefaultMaterial" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_WholePalette" xml:space="preserve">
+    <value>Whole palette</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SearchBar" xml:space="preserve">
+    <value>Search bar</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FilterButton" xml:space="preserve">
+    <value>Filter button</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FilterPopup" xml:space="preserve">
+    <value>Filter popup</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Results" xml:space="preserve">
+    <value>Results</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CommandBar" xml:space="preserve">
+    <value>Command bar</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DetailsPane" xml:space="preserve">
+    <value>Details pane</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DividerBelow" xml:space="preserve">
+    <value>Divider below</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DividerAbove" xml:space="preserve">
+    <value>Divider above</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PanelBorder" xml:space="preserve">
+    <value>Border</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderDefault.Content" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderNone.Content" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderCustom.Content" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MoreProperties.Text" xml:space="preserve">
+    <value>More properties</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AddForeground.Text" xml:space="preserve">
+    <value>Foreground</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Foreground.Header" xml:space="preserve">
+    <value>Foreground</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ForegroundAuto.Content" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ForegroundCustom.Content" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ForegroundColor.Header" xml:space="preserve">
+    <value>Text color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ForegroundBrush.Header" xml:space="preserve">
+    <value>Text brush</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ForegroundWarning.Text" xml:space="preserve">
+    <value>Text may be hard to read on this background.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ResetForeground.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reset foreground to Auto</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ResetForeground.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reset foreground to Auto</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AddMargin.Text" xml:space="preserve">
+    <value>Margin</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AddPadding.Text" xml:space="preserve">
+    <value>Padding</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ResetMargin" xml:space="preserve">
+    <value>Reset margin</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ResetPadding" xml:space="preserve">
+    <value>Reset padding</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShowDetails.Content" xml:space="preserve">
+    <value>Show details</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Material.Header" xml:space="preserve">
+    <value>Material</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialInherit.Content" xml:space="preserve">
+    <value>Use base material</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialSolid.Content" xml:space="preserve">
+    <value>Solid</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialAcrylic.Content" xml:space="preserve">
+    <value>Acrylic</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialTransparent.Content" xml:space="preserve">
+    <value>Transparent</value>
+  </data>
+  <data name="Settings_ThemeBuilder_NewWindows98.Text" xml:space="preserve">
+    <value>New from Windows 98</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ClassicControls.Header" xml:space="preserve">
+    <value>Classic controls</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Scenario.Text" xml:space="preserve">
+    <value>Scenario</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ScenarioResults" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ScenarioSemanticIcons" xml:space="preserve">
+    <value>Semantic icons</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ScenarioGrid" xml:space="preserve">
+    <value>Grid</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ScenarioLongText" xml:space="preserve">
+    <value>Long text</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ScenarioEmpty" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EmptyTitle.Text" xml:space="preserve">
+    <value>No results found</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EmptyHint.Text" xml:space="preserve">
+    <value>Try another search term or change the filter.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleInfo" xml:space="preserve">
+    <value>Updates available</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleWarning" xml:space="preserve">
+    <value>Low disk space</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleError" xml:space="preserve">
+    <value>Sync failed</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleSuccess" xml:space="preserve">
+    <value>Backup complete</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleNeutral" xml:space="preserve">
+    <value>Sync paused</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleInitials" xml:space="preserve">
+    <value>Initials</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleBackground" xml:space="preserve">
+    <value>Info background</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleSwatch" xml:space="preserve">
+    <value>Color swatch</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleForeground" xml:space="preserve">
+    <value>Success foreground</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongDocument" xml:space="preserve">
+    <value>Quarterly accessibility review and recommendations for desktop applications.docx</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongDocumentPath" xml:space="preserve">
+    <value>C:\Users\Alex\Documents\Design system\Accessibility\Reports and recommendations\Quarterly review</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongFolder" xml:space="preserve">
+    <value>Project archive</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongFolderPath" xml:space="preserve">
+    <value>C:\Users\Alex\Documents\Shared projects\Windows desktop\Previous releases\Design explorations and prototypes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongMeeting" xml:space="preserve">
+    <value>International design review and accessibility workshop</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongMeetingDetails" xml:space="preserve">
+    <value>Thursday, 10:30 AM to 12:00 PM · Building 12, conference room 304, or join online</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongBookmark" xml:space="preserve">
+    <value>Command Palette documentation</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongBookmarkUrl" xml:space="preserve">
+    <value>https://learn.microsoft.com/windows/powertoys/command-palette/adding-extensions</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongCommand" xml:space="preserve">
+    <value>Open the current project in a new terminal window with the default profile</value>
+  </data>
+  <data name="Settings_ThemeBuilder_LongCommandDetails" xml:space="preserve">
+    <value>Start a new session in the project folder and restore the last working directory for each tab.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_StatusSampleInfo" xml:space="preserve">
+    <value>Sample info message</value>
+  </data>
+  <data name="Settings_ThemeBuilder_StatusSampleWarning" xml:space="preserve">
+    <value>Sample warning message</value>
+  </data>
+  <data name="Settings_ThemeBuilder_StatusSampleError" xml:space="preserve">
+    <value>Sample error message</value>
+  </data>
+  <data name="Settings_ThemeBuilder_StatusSampleSuccess" xml:space="preserve">
+    <value>Sample success message</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticColors.Header" xml:space="preserve">
+    <value>Semantic colors</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticHint.Text" xml:space="preserve">
+    <value>Select a swatch to change its color for this mode.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticForeground.Text" xml:space="preserve">
+    <value>Foreground</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticBackground.Text" xml:space="preserve">
+    <value>Background</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticInfo" xml:space="preserve">
+    <value>Info</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticWarning" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticError" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticSuccess" xml:space="preserve">
+    <value>Success</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticNeutral" xml:space="preserve">
+    <value>Neutral</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticDefault" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticReset.Content" xml:space="preserve">
+    <value>Use default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SemanticDone.Content" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Typography.Text" xml:space="preserve">
+    <value>Typography</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontFamily.Header" xml:space="preserve">
+    <value>Font family</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontSize.Header" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontWeight.Header" xml:space="preserve">
+    <value>Weight</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockTypographyHint.Text" xml:space="preserve">
+    <value>All dock regions share these settings.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MissingFont.Text" xml:space="preserve">
+    <value>This font isn’t installed. CmdPal uses the inherited font on this PC and keeps your choice in the theme.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InheritFont" xml:space="preserve">
+    <value>Inherit</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontSearchBox" xml:space="preserve">
+    <value>Search box</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontItemTitle" xml:space="preserve">
+    <value>Item title</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontItemSubtitle" xml:space="preserve">
+    <value>Item subtitle</value>
+  </data>
+  <data name="Settings_ThemeBuilder_SampleSubtitle" xml:space="preserve">
+    <value>Sample subtitle</value>
+  </data>
+  <data name="Settings_ThemeBuilder_RemoveFontOverride.Content" xml:space="preserve">
+    <value>Remove override</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontDone.Content" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DefaultFont" xml:space="preserve">
+    <value>Default font</value>
+  </data>
+  <data name="Settings_ThemeBuilder_UseDefaultFont" xml:space="preserve">
+    <value>Use default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontRegular" xml:space="preserve">
+    <value>Regular</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontMedium" xml:space="preserve">
+    <value>Medium</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontSemibold" xml:space="preserve">
+    <value>Semibold</value>
+  </data>
+  <data name="Settings_ThemeBuilder_FontBold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ResetFont.Content" xml:space="preserve">
+    <value>Reset typography</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_CmdPal_Classic_RaisedBrush" xml:space="preserve">
+    <value>Raised edge</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_CmdPal_Classic_InsetBrush" xml:space="preserve">
+    <value>Sunken edge</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialResource.Content" xml:space="preserve">
+    <value>Named brush</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialGradient.Content" xml:space="preserve">
+    <value>Linear gradient</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BrushResource.Header" xml:space="preserve">
+    <value>Brush</value>
+  </data>
+  <data name="Settings_ThemeBuilder_GradientStart" xml:space="preserve">
+    <value>Start color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_GradientEnd.Header" xml:space="preserve">
+    <value>End color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_GradientAngle.Header" xml:space="preserve">
+    <value>Angle (°)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderBrush.Header" xml:space="preserve">
+    <value>Border brush</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CustomColor" xml:space="preserve">
+    <value>Custom color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_TextFillColorPrimaryBrush" xml:space="preserve">
+    <value>Primary text</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_TextFillColorSecondaryBrush" xml:space="preserve">
+    <value>Secondary text</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_AccentTextFillColorPrimaryBrush" xml:space="preserve">
+    <value>Accent text</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_TextOnAccentFillColorPrimaryBrush" xml:space="preserve">
+    <value>Text on accent</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_LayerOnAcrylicPrimaryBackgroundBrush" xml:space="preserve">
+    <value>Acrylic layer · Primary</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_LayerOnAcrylicSecondaryBackgroundBrush" xml:space="preserve">
+    <value>Acrylic layer · Secondary</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_LayerFillColorDefaultBrush" xml:space="preserve">
+    <value>Layer</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_CardBackgroundFillColorDefaultBrush" xml:space="preserve">
+    <value>Card</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_ControlFillColorDefaultBrush" xml:space="preserve">
+    <value>Control</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_SolidBackgroundFillColorBaseBrush" xml:space="preserve">
+    <value>Base background</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_AccentFillColorDefaultBrush" xml:space="preserve">
+    <value>System accent</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_DividerStrokeColorDefaultBrush" xml:space="preserve">
+    <value>Divider</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_CardStrokeColorDefaultBrush" xml:space="preserve">
+    <value>Card outline</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_ControlStrokeColorDefaultBrush" xml:space="preserve">
+    <value>Control outline</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Brush_SurfaceStrokeColorDefaultBrush" xml:space="preserve">
+    <value>Surface outline</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BackgroundColor.Header" xml:space="preserve">
+    <value>Background</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaterialOpacity.Header" xml:space="preserve">
+    <value>Opacity (%)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderColor.Header" xml:space="preserve">
+    <value>Border color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_BorderThickness.Header" xml:space="preserve">
+    <value>Border thickness</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Shape.Header" xml:space="preserve">
+    <value>Shape</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShapeSquare.Content" xml:space="preserve">
+    <value>Square</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShapeStandard.Content" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShapeRounded.Content" xml:space="preserve">
+    <value>Rounded</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ApplyAfterSave.Content" xml:space="preserve">
+    <value>Apply after saving</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Cancel.Content" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Save.Content" xml:space="preserve">
+    <value>Save theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewMain_Title.Text" xml:space="preserve">
+    <value>Main palette</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDock_Title.Text" xml:space="preserve">
+    <value>Dock and islands</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewFlyout_Title.Text" xml:space="preserve">
+    <value>Dock flyout</value>
+  </data>
+  <data name="Settings_ThemeBuilder_WallpaperUnavailable.Title" xml:space="preserve">
+    <value>Desktop background unavailable</value>
+  </data>
+  <data name="Settings_ThemeBuilder_WallpaperUnavailable.Message" xml:space="preserve">
+    <value>The theme preview is using a neutral background. Refresh the wallpaper or continue editing normally.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewPaletteStateFormat" xml:space="preserve">
+    <value>{0} palette · {1}</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewPaletteStandard" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewPaletteCompact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewShelfOn" xml:space="preserve">
+    <value>shelf on</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewShelfOff" xml:space="preserve">
+    <value>shelf off</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockStateFormat" xml:space="preserve">
+    <value>{0} dock · {1} edge · {2:0.##} DIP · {3} islands · {4}/{5}/{6} bands · {7} items</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSourceFormat" xml:space="preserve">
+    <value>{0} · {1} · {2:0.##} × {3:0.##} DIP · Dock {4:0.##} × {5:0.##} DIP at {6:0.##}, {7:0.##}</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSourceRuntime" xml:space="preserve">
+    <value>Live dock</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSourceApproximation" xml:space="preserve">
+    <value>Sample dock</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockOverview.Text" xml:space="preserve">
+    <value>Items appear at actual size. Gaps between islands may be smaller to fit the preview.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockNoRuntime" xml:space="preserve">
+    <value>This sample uses your dock settings. Hidden or unavailable items may be missing.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockAutoHidden" xml:space="preserve">
+    <value>Your dock is set to auto-hide. The preview shows it expanded.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockNoMonitor" xml:space="preserve">
+    <value>The preview uses a sample 1920 × 1080 display.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockMultipleRuntimeFormat" xml:space="preserve">
+    <value>Showing the primary dock of {0} active docks.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockStandard" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockCompact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSideLeft" xml:space="preserve">
+    <value>left</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSideTop" xml:space="preserve">
+    <value>top</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSideRight" xml:space="preserve">
+    <value>right</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewDockSideBottom" xml:space="preserve">
+    <value>bottom</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DirtyBadge.Text" xml:space="preserve">
+    <value>Unsaved draft</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PreviewHeading.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Preview color mode</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorTheme.Header" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorTarget.Text" xml:space="preserve">
+    <value>Edit surface</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorDockRegion.Text" xml:space="preserve">
+    <value>Dock region</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorAppearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorFrame.Header" xml:space="preserve">
+    <value>Border and shape</value>
+  </data>
+  <data name="Settings_ThemeBuilder_InspectorItems.Header" xml:space="preserve">
+    <value>Item colors</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Surface.Header" xml:space="preserve">
+    <value>Edit surface</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegion.Header" xml:space="preserve">
+    <value>Dock region</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionCanvas.Content" xml:space="preserve">
+    <value>Canvas</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionStart.Content" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionCenter.Content" xml:space="preserve">
+    <value>Center</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionEnd.Content" xml:space="preserve">
+    <value>End</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionItems.Content" xml:space="preserve">
+    <value>Items</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockLayoutEnabled.Header" xml:space="preserve">
+    <value>Custom layout</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockLayout.Header" xml:space="preserve">
+    <value>Layout</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockLayoutFullWidth.Content" xml:space="preserve">
+    <value>Continuous bar</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockLayoutIslands.Content" xml:space="preserve">
+    <value>Adaptive islands</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockLayoutPills.Content" xml:space="preserve">
+    <value>Floating pills</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContour.Header" xml:space="preserve">
+    <value>End shape</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourInherit.Text" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourRounded.Text" xml:space="preserve">
+    <value>Rounded</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourCapsule.Text" xml:space="preserve">
+    <value>Capsule</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourScreenEdge.Text" xml:space="preserve">
+    <value>Screen edge</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourS.Text" xml:space="preserve">
+    <value>S-curve</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockEdgeCorners.Header" xml:space="preserve">
+    <value>Screen-edge corners</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockOpenCorners.Header" xml:space="preserve">
+    <value>Open-end corners</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockDensity.Header" xml:space="preserve">
+    <value>Layout density</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockDensityCompact.Content" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockDensityStandard.Content" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockDensityComfortable.Content" xml:space="preserve">
+    <value>Comfortable</value>
+  </data>
+  <data name="Settings_ThemeBuilder_IslandSpacing.Header" xml:space="preserve">
+    <value>Island spacing</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CustomEdges.Header" xml:space="preserve">
+    <value>Per-edge widths</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EdgeLeft.Header" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EdgeTop.Header" xml:space="preserve">
+    <value>Top</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EdgeRight.Header" xml:space="preserve">
+    <value>Right</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EdgeBottom.Header" xml:space="preserve">
+    <value>Bottom</value>
+  </data>
+  <data name="Settings_ThemeBuilder_ShapePill.Content" xml:space="preserve">
+    <value>Pill</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemsEnabled.Header" xml:space="preserve">
+    <value>Custom style</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemBackground.Header" xml:space="preserve">
+    <value>Background</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemHover.Header" xml:space="preserve">
+    <value>Hover</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemPressed.Header" xml:space="preserve">
+    <value>Pressed</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemBorder.Header" xml:space="preserve">
+    <value>Border color</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemShape.Header" xml:space="preserve">
+    <value>Shape</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemPadding.Header" xml:space="preserve">
+    <value>Item horizontal padding</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockItemGap.Header" xml:space="preserve">
+    <value>Icon and label spacing</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Save.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Light and dark variants are saved together.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Close_Title" xml:space="preserve">
+    <value>Save theme changes?</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Close_Message" xml:space="preserve">
+    <value>You have unsaved changes in Theme Builder.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Close_Save" xml:space="preserve">
+    <value>Save and close</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Close_Discard" xml:space="preserve">
+    <value>Discard and close</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Close_KeepEditing" xml:space="preserve">
+    <value>Keep editing</value>
+  </data>
+  <data name="Settings_ThemeGallery_Title.Header" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Settings_ThemeGallery_Edit.Content" xml:space="preserve">
+    <value>Edit theme</value>
+  </data>
+  <data name="Settings_ThemeGallery_Undo.Content" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="Settings_ThemeGallery_LightAssignment.Text" xml:space="preserve">
+    <value>Theme for light mode</value>
+  </data>
+  <data name="Settings_ThemeGallery_DarkAssignment.Text" xml:space="preserve">
+    <value>Theme for dark mode</value>
+  </data>
+  <data name="Settings_ThemeGallery_Tiles.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Saved themes</value>
+  </data>
+  <data name="Settings_ThemeGallery_Scope.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Apply to</value>
+  </data>
+  <data name="Settings_ThemeGallery_ApplyTo.Text" xml:space="preserve">
+    <value>Apply to</value>
+  </data>
+  <data name="Settings_ThemeGallery_All.Content" xml:space="preserve">
+    <value>All surfaces</value>
+  </data>
+  <data name="Settings_ThemeGallery_Palette.Content" xml:space="preserve">
+    <value>Palette</value>
+  </data>
+  <data name="Settings_ThemeGallery_Mixed" xml:space="preserve">
+    <value>Current mix</value>
+  </data>
+  <data name="Settings_ThemeGallery_ApplyAll" xml:space="preserve">
+    <value>Apply to all surfaces</value>
+  </data>
+  <data name="Settings_ThemeGallery_Sources" xml:space="preserve">
+    <value>Palette · {0}     Dock · {1}     Flyout · {2}</value>
+  </data>
+  <data name="Settings_ThemeGallery_BuiltIn" xml:space="preserve">
+    <value>Built-in</value>
+  </data>
+  <data name="Settings_ThemeGallery_SaveMix.Content" xml:space="preserve">
+    <value>Save mix as…</value>
+  </data>
+  <data name="Settings_ThemeGallery_SaveTitle" xml:space="preserve">
+    <value>Save mix as a theme</value>
+  </data>
+  <data name="Settings_ThemeGallery_SaveHint" xml:space="preserve">
+    <value>Copy the current light and dark settings into an independent theme.</value>
+  </data>
+  <data name="Settings_ThemeGallery_DuplicateName" xml:space="preserve">
+    <value>A theme with this name already exists. Choose a different name.</value>
+  </data>
+  <data name="Settings_ThemeGallery_SaveError" xml:space="preserve">
+    <value>This mix couldn’t be saved. Check the theme name and sources.</value>
+  </data>
+  <data name="Settings_ThemeGallery_Search.PlaceholderText" xml:space="preserve">
+    <value>Search by name or author</value>
+  </data>
+  <data name="Settings_ThemeGallery_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Search themes by name or author</value>
+  </data>
+  <data name="Settings_ThemeGallery_NoMatches.Text" xml:space="preserve">
+    <value>No matching themes</value>
+  </data>
+  <data name="Settings_ThemeGallery_Count" xml:space="preserve">
+    <value>{0} themes</value>
+  </data>
+  <data name="Settings_ThemeGallery_Results" xml:space="preserve">
+    <value>{0} of {1}</value>
+  </data>
+  <data name="Settings_AppearancePage_SavedThemes.Header" xml:space="preserve">
+    <value>Saved themes</value>
+  </data>
+  <data name="Settings_AppearancePage_SavedThemes.Description" xml:space="preserve">
+    <value>Use one theme with both variants or choose a theme for each color mode.</value>
+  </data>
+  <data name="Settings_AppearancePage_SeparateThemes.Header" xml:space="preserve">
+    <value>Choose separate light and dark themes</value>
+  </data>
+  <data name="Settings_AppearancePage_ResetColorModes.Content" xml:space="preserve">
+    <value>Reset color modes</value>
+  </data>
+  <data name="Settings_AppearancePage_FollowWindows.Header" xml:space="preserve">
+    <value>Follow Windows for palette and dock</value>
+  </data>
+  <data name="Settings_AppearancePage_LightTheme.Header" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings_AppearancePage_DarkTheme.Header" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings_AppearancePage_SavedThemePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Active theme</value>
+  </data>
+  <data name="SettingsSearch_Keywords_SavedThemes" xml:space="preserve">
+    <value>custom themes theme builder gallery mix surfaces flyout edit create light dark follow Windows automatic</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_FileType" xml:space="preserve">
+    <value>Command Palette theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_ImportTitle" xml:space="preserve">
+    <value>Import theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Import" xml:space="preserve">
+    <value>Import as draft</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_ExportTitle" xml:space="preserve">
+    <value>Export theme</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Author" xml:space="preserve">
+    <value>Author (optional)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Description" xml:space="preserve">
+    <value>Description (optional)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_ImportError" xml:space="preserve">
+    <value>Couldn’t import the theme. Choose a valid .cmdpaltheme file.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_ExportError" xml:space="preserve">
+    <value>Couldn’t export the theme. Choose a writable .cmdpaltheme file.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Package_Exported" xml:space="preserve">
+    <value>Theme exported.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PackageMenu.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More theme options</value>
+  </data>
+  <data name="Settings_ThemeBuilder_PackageMenu.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>More theme options</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Import.Text" xml:space="preserve">
+    <value>Import theme…</value>
+  </data>
+  <data name="Settings_ThemeBuilder_Export.Text" xml:space="preserve">
+    <value>Export theme…</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CommandBarMode.Header" xml:space="preserve">
+    <value>Command bar</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CommandBarStandard.Content" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Settings_ThemeBuilder_CommandBarFloating.Content" xml:space="preserve">
+    <value>Floating</value>
+  </data>
+  <data name="Settings_ThemeBuilder_EdgeStrip.Header" xml:space="preserve">
+    <value>Connecting strip (px)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DisplayEdgeBorder.Header" xml:space="preserve">
+    <value>Display edge border</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DisplayEdgeAuto.Content" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DisplayEdgeShow.Content" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DisplayEdgeHide.Content" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AnimateDock.Header" xml:space="preserve">
+    <value>Animate changes</value>
+  </data>
+  <data name="Settings_ThemeBuilder_IslandEnds.Header" xml:space="preserve">
+    <value>Island ends</value>
+  </data>
+  <data name="Settings_ThemeBuilder_IslandDefaultsHint.Text" xml:space="preserve">
+    <value>Set defaults for all islands here. Choose Start, Center or End to override the shape or material.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockRegionHint.Text" xml:space="preserve">
+    <value>On Canvas, turn on Custom layout and choose Adaptive islands or Floating pills to edit this region.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourRectangle.Text" xml:space="preserve">
+    <value>Rectangle</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourTab.Text" xml:space="preserve">
+    <value>Tab</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourChamfered.Text" xml:space="preserve">
+    <value>Chamfered</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourOppositeChamfer.Text" xml:space="preserve">
+    <value>Opposite chamfer</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourLeaf.Text" xml:space="preserve">
+    <value>Leaf</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockContourTicket.Text" xml:space="preserve">
+    <value>Ticket</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockSlant.Header" xml:space="preserve">
+    <value>Slant</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockSlantNone.Text" xml:space="preserve">
+    <value>No slant</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockSlantTrapezoid.Text" xml:space="preserve">
+    <value>Trapezoid</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockSlantParallelogram.Text" xml:space="preserve">
+    <value>Parallelogram</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockSlantAngle.Header" xml:space="preserve">
+    <value>Angle (°)</value>
+  </data>
+  <data name="Settings_ThemeBuilder_AdvancedMask.Header" xml:space="preserve">
+    <value>Advanced shape</value>
+  </data>
+  <data name="Settings_ThemeBuilder_MaskHint.Text" xml:space="preserve">
+    <value>Draw a closed outline with M, L, C and Z using coordinates from 0 to 100. The top faces the screen edge. On long islands, only the middle stretches. Clear the path to use the shape and slant above.</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockPath.Header" xml:space="preserve">
+    <value>Curve mask</value>
+  </data>
+  <data name="Settings_ThemeBuilder_DockPath.PlaceholderText" xml:space="preserve">
+    <value>M 0 0 L 100 0 C 100 65 85 100 75 100 L 25 100 C 15 100 0 65 0 0 Z</value>
   </data>
 </root>

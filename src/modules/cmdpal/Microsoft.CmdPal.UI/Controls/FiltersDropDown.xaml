@@ -59,13 +59,10 @@
     <DropDownButton
         x:Name="FilterDropDownButton"
         x:Uid="FiltersDropDown"
-        MinWidth="200"
-        Margin="0,0,12,0"
-        Padding="16,5,8,5"
-        VerticalAlignment="Center"
-        HorizontalContentAlignment="Left"
         AccessKey="F"
+        AutomationProperties.AutomationId="CmdPal_FilterButton"
         PreviewKeyDown="FilterDropDownButton_PreviewKeyDown"
+        Style="{ThemeResource CmdPal.MainShell.FilterButtonStyle}"
         Visibility="{x:Bind ViewModel.ShouldShowFilters, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
         <DropDownButton.Content>
             <StackPanel Orientation="Horizontal">
@@ -96,7 +93,7 @@
                         <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
                     </Style>
                 </Flyout.FlyoutPresenterStyle>
-                <Grid MinWidth="200">
+                <Grid x:Name="FilterContent" MinWidth="200">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -105,11 +102,12 @@
                     <TextBox
                         x:Name="FilterSearchBox"
                         x:Uid="FilterSearchBox"
+                        AutomationProperties.AutomationId="CmdPal_FilterSearch"
                         Margin="0"
                         Padding="10,7,6,8"
-                        Background="{ThemeResource AcrylicBackgroundFillColorBaseBrush}"
+                        Background="{ThemeResource CmdPal.MainShell.FilterSearchBrush}"
                         BorderThickness="0,0,0,2"
-                        CornerRadius="8,8,0,0"
+                        CornerRadius="{ThemeResource CmdPal.MainShell.FilterCornerRadius}"
                         PreviewKeyDown="FilterSearchBox_PreviewKeyDown"
                         Style="{StaticResource SearchTextBoxStyle}"
                         TextChanged="FilterSearchBox_TextChanged" />

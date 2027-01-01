@@ -16,12 +16,14 @@
 
     <Style x:Key="SearchTextBoxStyle" TargetType="TextBox">
         <Setter Property="Foreground" Value="{ThemeResource TextControlForeground}" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="PlaceholderForeground" Value="{ThemeResource TextControlPlaceholderForeground}" />
+        <Setter Property="Background" Value="{ThemeResource CmdPal.MainShell.SearchBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.MainShell.SearchBorderBrush}" />
         <Setter Property="SelectionHighlightColor" Value="{ThemeResource TextControlSelectionHighlightColor}" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
-        <Setter Property="FontSize" Value="{ThemeResource ControlContentThemeFontSize}" />
+        <Setter Property="BorderThickness" Value="{ThemeResource CmdPal.MainShell.SearchBorderThickness}" />
+        <Setter Property="FontFamily" Value="{ThemeResource CmdPal.SearchBox.FontFamily}" />
+        <Setter Property="FontSize" Value="{ThemeResource CmdPal.SearchBox.FontSize}" />
+        <Setter Property="FontWeight" Value="{ThemeResource CmdPal.SearchBox.FontWeight}" />
         <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Auto" />
         <Setter Property="ScrollViewer.VerticalScrollMode" Value="Auto" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
@@ -38,7 +40,11 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Grid>
+                    <Grid
+                        MinWidth="{TemplateBinding MinWidth}"
+                        MinHeight="{TemplateBinding MinHeight}"
+                        BorderBrush="{ThemeResource CmdPal.MainShell.SearchHighlightBrush}"
+                        BorderThickness="{ThemeResource CmdPal.MainShell.SearchHighlightThickness}">
                         <Grid.Resources>
                             <Style x:Name="DeleteButtonStyle" TargetType="Button">
                                 <Setter Property="Template">
@@ -129,8 +135,6 @@
                             x:Name="BorderElement"
                             Grid.Column="1"
                             Grid.ColumnSpan="2"
-                            MinWidth="{TemplateBinding MinWidth}"
-                            MinHeight="{TemplateBinding MinHeight}"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
@@ -158,6 +162,9 @@
                             Grid.ColumnSpan="1"
                             Margin="{TemplateBinding BorderThickness}"
                             Padding="{TemplateBinding Padding}"
+                            FontFamily="{TemplateBinding FontFamily}"
+                            FontSize="{TemplateBinding FontSize}"
+                            FontWeight="{TemplateBinding FontWeight}"
                             IsHitTestVisible="False"
                             Text="{TemplateBinding PlaceholderText}"
                             TextAlignment="{TemplateBinding TextAlignment}"
@@ -200,6 +207,7 @@
                             CharacterSpacing="15"
                             FontFamily="{TemplateBinding FontFamily}"
                             FontSize="{TemplateBinding FontSize}"
+                            FontWeight="{TemplateBinding FontWeight}"
                             Text="{TemplateBinding Description}"
                             TextWrapping="{TemplateBinding TextWrapping}">
                             <TextBlock.Foreground>
@@ -339,8 +347,9 @@
         <Setter Property="BorderBrush" Value="{ThemeResource CmdPal.ParameterBorderBrush}" />
         <Setter Property="SelectionHighlightColor" Value="{ThemeResource CmdPal.ParameterSelectionHighlightColor}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
-        <Setter Property="FontSize" Value="{ThemeResource ControlContentThemeFontSize}" />
+        <Setter Property="FontFamily" Value="{ThemeResource CmdPal.SearchBox.FontFamily}" />
+        <Setter Property="FontSize" Value="{ThemeResource CmdPal.SearchBox.FontSize}" />
+        <Setter Property="FontWeight" Value="{ThemeResource CmdPal.SearchBox.FontWeight}" />
         <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Auto" />
         <Setter Property="ScrollViewer.VerticalScrollMode" Value="Auto" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
@@ -387,6 +396,9 @@
                             x:Name="PlaceholderTextContentPresenter"
                             Margin="{TemplateBinding BorderThickness}"
                             Padding="{TemplateBinding Padding}"
+                            FontFamily="{TemplateBinding FontFamily}"
+                            FontSize="{TemplateBinding FontSize}"
+                            FontWeight="{TemplateBinding FontWeight}"
                             Foreground="{TemplateBinding PlaceholderForeground}"
                             IsHitTestVisible="False"
                             Text="{TemplateBinding PlaceholderText}"

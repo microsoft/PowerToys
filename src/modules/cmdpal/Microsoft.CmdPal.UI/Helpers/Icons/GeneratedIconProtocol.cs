@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Text;
 using System.Xml;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 
 namespace Microsoft.CmdPal.UI.Helpers;
@@ -17,7 +18,7 @@ namespace Microsoft.CmdPal.UI.Helpers;
 /// Percent encoding keeps this hand-authored protocol legible; the machine-generated
 /// app-icon protocol uses length-prefixed fields instead.
 /// Colors use the XAML #RGB, #ARGB, #RRGGBB, or #AARRGGBB forms.
-/// Both protocols also accept danger, subtle, info, warning, success, neutral,
+/// Both protocols also accept danger (or error), subtle, info, warning, success, neutral,
 /// dark, normal, or transparent as a semantic color. A semantic color supplies
 /// both light and dark values and may be followed only by an optional shape. Use
 /// two explicit hex colors to customize the light and dark values separately.
@@ -33,6 +34,59 @@ internal static class GeneratedIconProtocol
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     public static ReadOnlySpan<string> ProtocolPrefixes => ProtocolPrefixValues;
+
+    internal static bool HasSemanticColor(string value)
+    {
+        var kind = Classify(value);
+        if (kind == Kind.None)
+        {
+            return false;
+        }
+
+        var payload = value.AsSpan(kind == Kind.Initials ? InitialsPrefix.Length : SwatchPrefix.Length);
+        return (kind != Kind.Initials || TryReadToken(ref payload, out _))
+            && TryReadToken(ref payload, out var color)
+            && SemanticIconColor.GetRole(color) is not null;
+    }
+
+    internal static string ApplyOverrides(string value, Kind kind, ThemeSemanticColorsDefinition colors)
+    {
+        var isInitials = kind == Kind.Initials;
+        var start = isInitials ? InitialsPrefix.Length : SwatchPrefix.Length;
+        var payload = TrimOptionalTrailingSeparator(value.AsSpan(start));
+        scoped ReadOnlySpan<char> initials = default;
+        if (isInitials)
+        {
+            if (!TryReadToken(ref payload, out initials))
+            {
+                return value;
+            }
+
+            start += initials.Length + 1;
+        }
+
+        if (!TryReadToken(ref payload, out var token) || token[0] == '#')
+        {
+            return value;
+        }
+
+        var pair = SemanticIconColor.GetOverride(token, colors);
+        var color = isInitials ? pair?.Background : pair?.Foreground;
+
+        // Validate the semantic grammar before substituting a literal. Otherwise a
+        // disallowed second color could become a valid light and dark pair.
+        if (color is not { Length: 7 or 9 } || !TryParseColor(color, out _) || !TryParseOptionalShape(ref payload, out _))
+        {
+            return value;
+        }
+
+        if (isInitials && !IsCanonicalAsciiInitials(initials) && !TryNormalizeInitials(initials, out _))
+        {
+            return value;
+        }
+
+        return string.Concat(value.AsSpan(0, start), color, value.AsSpan(start + token.Length));
+    }
 
     public static string GetCacheIdentity(string value)
     {
@@ -437,10 +491,20 @@ internal static class GeneratedIconProtocol
 
         // Preserve the original ASCII behavior while making canonically equivalent
         // Unicode spellings share rendering and cache identity.
-        var normalized = decoded
-            .Normalize(NormalizationForm.FormC)
-            .ToUpperInvariant()
-            .Normalize(NormalizationForm.FormC);
+        string normalized;
+        try
+        {
+            normalized = decoded
+                .Normalize(NormalizationForm.FormC)
+                .ToUpperInvariant()
+                .Normalize(NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            // Invalid UTF-16 cannot be normalized.
+            return false;
+        }
+
         if (normalized.Length is < 1 or > MaxInitialsLength)
         {
             return false;
@@ -829,22 +893,12 @@ internal static class GeneratedIconProtocol
     private static RgbaColor GetContrastingForeground(RgbaColor background, ElementTheme theme)
     {
         var surface = theme == ElementTheme.Dark ? (byte)32 : byte.MaxValue;
-        var red = Composite(background.R, background.A, surface);
-        var green = Composite(background.G, background.A, surface);
-        var blue = Composite(background.B, background.A, surface);
-        var luminance = (0.2126 * ToLinear(red)) + (0.7152 * ToLinear(green)) + (0.0722 * ToLinear(blue));
-        return luminance > 0.179
+        var red = ColorContrast.Composite(background.R, background.A, surface);
+        var green = ColorContrast.Composite(background.G, background.A, surface);
+        var blue = ColorContrast.Composite(background.B, background.A, surface);
+        return ColorContrast.PreferBlack(red, green, blue)
             ? new RgbaColor(255, 0, 0, 0)
             : new RgbaColor(255, 255, 255, 255);
-    }
-
-    private static byte Composite(byte foreground, byte alpha, byte background) =>
-        (byte)(((foreground * alpha) + (background * (byte.MaxValue - alpha)) + 127) / byte.MaxValue);
-
-    private static double ToLinear(byte channel)
-    {
-        var value = channel / 255d;
-        return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
     }
 
     internal enum Kind

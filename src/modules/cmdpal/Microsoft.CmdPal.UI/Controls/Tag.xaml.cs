@@ -43,12 +43,6 @@ public partial class Tag : Control
         set => SetValue(TextProperty, value);
     }
 
-    private static Brush? OriginalBg => Application.Current.Resources["TagBackground"] as Brush;
-
-    private static Brush? OriginalFg => Application.Current.Resources["TagForeground"] as Brush;
-
-    private static Brush? OriginalBorder => Application.Current.Resources["TagBorderBrush"] as Brush;
-
     public static readonly DependencyProperty ForegroundColorProperty =
         DependencyProperty.Register(nameof(ForegroundColor), typeof(OptionalColor), typeof(Tag), new PropertyMetadata(null, OnForegroundColorPropertyChanged));
 
@@ -92,7 +86,7 @@ public partial class Tag : Control
             // If we have a BG color, then don't apply a border.
             if (tag.BackgroundColor is OptionalColor bg && bg.HasValue)
             {
-                tag.BorderBrush = OriginalBorder;
+                tag.ClearValue(BorderBrushProperty);
             }
             else
             {
@@ -102,8 +96,8 @@ public partial class Tag : Control
         }
         else
         {
-            tag.Foreground = OriginalFg;
-            tag.BorderBrush = OriginalBorder;
+            tag.ClearValue(ForegroundProperty);
+            tag.ClearValue(BorderBrushProperty);
         }
     }
 
@@ -119,13 +113,10 @@ public partial class Tag : Control
         {
             tag.Background = brush;
 
-            // Since we have a BG here, we never want a border.
-            tag.BorderBrush = OriginalBorder;
-
             // If we have a FG color, then don't apply a border.
             if (tag.ForegroundColor is OptionalColor fg && fg.HasValue)
             {
-                tag.BorderBrush = OriginalBorder;
+                tag.ClearValue(BorderBrushProperty);
             }
             else
             {
@@ -136,7 +127,7 @@ public partial class Tag : Control
         else
         {
             // No BG color here.
-            tag.Background = OriginalBg;
+            tag.ClearValue(BackgroundProperty);
 
             // If we have a FG color, then don't apply a border.
             if (tag.ForegroundColor is OptionalColor fg && fg.HasValue)
@@ -146,7 +137,7 @@ public partial class Tag : Control
             else
             {
                 // Otherwise (no foreground), use the FG as the border
-                tag.BorderBrush = OriginalBorder;
+                tag.ClearValue(BorderBrushProperty);
             }
         }
     }

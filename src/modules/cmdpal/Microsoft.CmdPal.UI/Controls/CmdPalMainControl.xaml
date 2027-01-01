@@ -11,10 +11,6 @@
     IsTabStop="False"
     mc:Ignorable="d">
 
-    <UserControl.Resources>
-        <ThemeShadow x:Key="CardShadow" />
-    </UserControl.Resources>
-
     <!--  Outer transparent host. Padding leaves room for the drop shadow.  -->
     <Grid x:Name="ShadowHost" Padding="{x:Bind ShadowPadding, Mode=OneWay}">
 
@@ -23,19 +19,17 @@
             Border draws the 1px stroke and clips children to the rounded shape.
             ThemeShadow + a Translation on Z casts the drop shadow outside the card.
         -->
-        <Border
-            x:Name="CardBorder"
+        <ContentControl
+            x:Name="CardSurface"
             VerticalAlignment="Top"
-            Background="Transparent"
-            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="{x:Bind CardCornerRadius, Mode=OneWay}"
-            Shadow="{StaticResource CardShadow}"
+            BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
+            BorderThickness="{x:Bind CardBorderThickness, Mode=OneWay}"
+            Style="{ThemeResource CmdPal.MainShell.SurfaceStyle}"
             Translation="0,0,32">
 
             <Grid x:Name="CardContent">
                 <!--  System backdrop (Mica / Acrylic / etc.) drawn only behind the card  -->
-                <controls:SystemBackdropElement x:Name="BackdropElement" CornerRadius="{x:Bind CardCornerRadius, Mode=OneWay}" />
+                <controls:SystemBackdropElement x:Name="BackdropElement" />
 
                 <!--  Optional background image (sits between backdrop and content)  -->
                 <ContentPresenter
@@ -50,8 +44,9 @@
                     x:Name="MainContentPresenter"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Stretch"
+                    Background="{ThemeResource CmdPal.MainShell.SurfaceBackgroundBrush}"
                     Content="{x:Bind MainContent, Mode=OneWay}" />
             </Grid>
-        </Border>
+        </ContentControl>
     </Grid>
 </UserControl>

@@ -4,6 +4,7 @@
 
 using System.Text;
 using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -127,6 +128,7 @@ public class SvgIconProtocolTests
 
     [DataTestMethod]
     [DataRow("danger", "#C42B1C", "#FF99A4")]
+    [DataRow("error", "#C42B1C", "#FF99A4")]
     [DataRow("subtle", "#616161", "#C5C5C5")]
     [DataRow("info", "#0067C0", "#60CDFF")]
     [DataRow("warning", "#9D5D00", "#FCE100")]
@@ -146,6 +148,46 @@ public class SvgIconProtocolTests
 
         StringAssert.Contains(Encoding.UTF8.GetString(lightSvg), $"id=\"accent\" fill=\"{expectedLight}\"");
         StringAssert.Contains(Encoding.UTF8.GetString(darkSvg), $"id=\"accent\" fill=\"{expectedDark}\"");
+    }
+
+    [DataTestMethod]
+    [DataRow("#ff123456")]
+    [DataRow("#123456")]
+    public void OnlyTheExplicitSemanticSvgAccentIsReplacedWithOpaqueForeground(string color)
+    {
+        var colors = new ThemeSemanticColorsDefinition { Success = new() { Foreground = color, Background = "#FFFEDCBA" } };
+        var resolved = SemanticIconColor.ApplyOverrides($"|ThemedSvg|  sUcCeSs|{Template}", colors);
+
+        Assert.AreEqual($"|ThemedSvg|  #123456|{Template}", resolved);
+        Assert.IsTrue(SvgIconProtocol.TryCreateSvg(resolved, ElementTheme.Dark, out var svg));
+        var text = Encoding.UTF8.GetString(svg);
+        StringAssert.Contains(text, "id=\"theme\" fill=\"#FFFFFF\"");
+        StringAssert.Contains(text, "id=\"accent\" fill=\"#123456\"");
+    }
+
+    [TestMethod]
+    public void SemanticFileAccentPreservesThePathAndRejectsTranslucentOverrides()
+    {
+        const string Value = "|ThemedSvg|neutral|C:\\Icons\\neutral.svg";
+        var colors = new ThemeSemanticColorsDefinition { Neutral = new() { Foreground = "#FF112233" } };
+        var translucent = colors with { Neutral = new() { Foreground = "#80112233" } };
+
+        Assert.AreEqual("|ThemedSvg|#112233|C:\\Icons\\neutral.svg", SemanticIconColor.ApplyOverrides(Value, colors));
+        Assert.AreSame(Value, SemanticIconColor.ApplyOverrides(Value, translucent));
+    }
+
+    [DataTestMethod]
+    [DataRow("|Svg|<svg>info</svg>")]
+    [DataRow("|ThemedSvg|<svg>info|info</svg>")]
+    [DataRow("|ThemedSvg|#FF0000|<svg/>")]
+    [DataRow("|ThemedSvg|transparent|<svg/>")]
+    [DataRow("|ThemedSvg|warning|<svg/>")]
+    [DataRow("|ThemedSvg|info|")]
+    [DataRow("|ThemedSvg|info|invalid.txt")]
+    public void UnrelatedAndMalformedSvgInputsKeepTheirOriginalIdentity(string value)
+    {
+        var colors = new ThemeSemanticColorsDefinition { Info = new() { Foreground = "#FF010203" } };
+        Assert.AreSame(value, SemanticIconColor.ApplyOverrides(value, colors));
     }
 
     [DataTestMethod]

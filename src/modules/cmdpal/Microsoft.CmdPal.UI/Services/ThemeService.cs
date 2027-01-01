@@ -27,7 +27,10 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
     private static readonly TimeSpan ReloadDebounceInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly UISettings _uiSettings;
+    private readonly AccessibilitySettings _accessibilitySettings;
     private readonly ISettingsService _settingsService;
+    private readonly IThemeCatalogService _themeCatalogService;
+    private readonly ThemeResourceCompiler _themeResourceCompiler;
 
     private readonly ResourceSwapper _resourceSwapper;
     private readonly NormalThemeProvider _normalThemeProvider;
@@ -36,22 +39,29 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
     private DispatcherQueue? _dispatcherQueue;
     private DispatcherQueueTimer? _dispatcherQueueTimer;
     private bool _isInitialized;
-    private bool _disposed;
+    private int _reloadVersion;
+    private volatile bool _disposed;
     private InternalThemeState _currentState;
     private DockThemeSnapshot _currentDockState;
 
     public event EventHandler<ThemeChangedEventArgs>? ThemeChanged;
 
+    public event Func<DockThemeSnapshot, Task>? DockThemeChanging;
+
     public ThemeSnapshot Current => Volatile.Read(ref _currentState).Snapshot;
 
     public DockThemeSnapshot CurrentDockTheme => Volatile.Read(ref _currentDockState);
+
+    public string? ThemeWarning { get; private set; }
+
+    public bool IsSystemDark { get; private set; }
 
     /// <summary>
     /// Initializes the theme service. Must be called after the application window is activated and on UI thread.
     /// </summary>
     public void Initialize()
     {
-        if (_isInitialized)
+        if (_isInitialized || _disposed)
         {
             return;
         }
@@ -69,74 +79,82 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
         Reload();
     }
 
-    private void Reload()
+    private async void Reload()
     {
-        if (!_isInitialized)
+        if (!_isInitialized || _disposed)
         {
             return;
         }
 
-        // provider selection
-        var themeColorIntensity = Math.Clamp(_settingsService.Settings.CustomThemeColorIntensity, 0, 100);
-        var imageTintIntensity = Math.Clamp(_settingsService.Settings.BackgroundImageTintIntensity, 0, 100);
-        var effectiveColorIntensity = _settingsService.Settings.ColorizationMode == ColorizationMode.Image
-            ? imageTintIntensity
-            : themeColorIntensity;
+        // Use the same Windows mode and settings snapshot for every surface in this refresh.
+        var settings = _settingsService.Settings;
+        var dockSettings = settings.DockSettings;
+        IsSystemDark = _uiSettings.GetColorValue(UIColorType.Background).CalculateBrightness() < 0.5;
+        var effectiveTheme = ThemeResourceCompiler.ResolveMode(settings.Theme, IsSystemDark);
+        var dockEffectiveTheme = ThemeResourceCompiler.ResolveMode(dockSettings.Theme, IsSystemDark);
+        var (light, dark, preparedResources) = PrepareThemes(settings);
+        var preparedTheme = effectiveTheme == ElementTheme.Dark ? dark : light;
+        var dockTheme = dockEffectiveTheme == ElementTheme.Dark ? dark : light;
+        var paletteStyle = preparedTheme?.GetStyle(effectiveTheme == ElementTheme.Dark, ThemeTarget.Palette);
+        var dockStyle = dockTheme?.GetStyle(dockEffectiveTheme == ElementTheme.Dark, ThemeTarget.Dock);
+        var flyoutStyle = dockTheme?.GetStyle(dockEffectiveTheme == ElementTheme.Dark, ThemeTarget.Flyout);
 
-        IThemeProvider provider = UseColorfulProvider(effectiveColorIntensity) ? _colorfulThemeProvider : _normalThemeProvider;
-
-        // Calculate values
-        var tint = _settingsService.Settings.ColorizationMode switch
-        {
-            ColorizationMode.CustomColor => _settingsService.Settings.CustomThemeColor,
-            ColorizationMode.WindowsAccentColor => _uiSettings.GetColorValue(UIColorType.Accent),
-            ColorizationMode.Image => _settingsService.Settings.CustomThemeColor,
-            _ => Colors.Transparent,
-        };
-        var effectiveTheme = GetElementTheme((ElementTheme)_settingsService.Settings.Theme);
-        var imageSource = _settingsService.Settings.ColorizationMode == ColorizationMode.Image
-            ? LoadImageSafe(_settingsService.Settings.BackgroundImagePath)
+        var accent = _uiSettings.GetColorValue(UIColorType.Accent);
+        var imageSource = settings.ColorizationMode == ColorizationMode.Image
+            ? LoadImageSafe(settings.BackgroundImagePath)
             : null;
-        var stretch = _settingsService.Settings.BackgroundImageFit switch
-        {
-            BackgroundImageFit.Fill => Stretch.Fill,
-            _ => Stretch.UniformToFill,
-        };
-        var opacity = Math.Clamp(_settingsService.Settings.BackgroundImageOpacity, 0, 100) / 100.0;
-
-        // create input and offload to actual theme provider
-        var context = new ThemeContext
-        {
-            Tint = tint,
-            ColorIntensity = effectiveColorIntensity,
-            Theme = effectiveTheme,
-            BackgroundImageSource = imageSource,
-            BackgroundImageStretch = stretch,
-            BackgroundImageOpacity = opacity,
-            BackdropStyle = _settingsService.Settings.BackdropStyle,
-            BackdropOpacity = Math.Clamp(_settingsService.Settings.BackdropOpacity, 0, 100) / 100f,
-        };
+        var context = ThemeContext.ForPalette(settings, effectiveTheme, paletteStyle, accent, imageSource);
+        var provider = GetProvider(context);
+        var tint = context.Tint;
+        var effectiveColorIntensity = context.ColorIntensity.GetValueOrDefault();
         var backdrop = provider.GetBackdropParameters(context);
-        var blur = _settingsService.Settings.BackgroundImageBlurAmount;
-        var brightness = _settingsService.Settings.BackgroundImageBrightness;
+        var customVariant = preparedTheme is null
+            ? null
+            : effectiveTheme == ElementTheme.Dark ? preparedTheme.Dark : preparedTheme.Light;
+        var materialResolution = customVariant is null
+            ? new ThemeMaterialResolution(ThemeMaterialPreset.Inherit, backdrop, false)
+            : ThemeMaterialResolver.Resolve(customVariant.MainShell, backdrop);
+        if (materialResolution.IsExplicit)
+        {
+            backdrop = materialResolution.Backdrop;
+            tint = backdrop.TintColor;
+            imageSource = null;
+        }
+
+        var blur = settings.BackgroundImageBlurAmount;
+        var brightness = settings.BackgroundImageBrightness;
 
         // Create public snapshot (no provider!)
         var hasColorization = effectiveColorIntensity > 0
-            && _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor or ColorizationMode.Image;
+            && settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor or ColorizationMode.Image;
 
+        var isDark = effectiveTheme == ElementTheme.Dark;
+        var brushes = paletteStyle is null ? null : new ThemeBrushResolver(paletteStyle.BasePreset, isDark, isEmbeddedPreview: false);
+        var filters = customVariant is null || brushes is null || paletteStyle is not { BuiltIn: false }
+            ? default
+            : ThemeMaterialResolver.ResolveFilters(customVariant, isDark, brushes);
         var snapshot = new ThemeSnapshot
         {
+            FilterButton = filters.Button,
+            FilterPopup = filters.Popup,
+            ClassicControls = paletteStyle?.ClassicControls == true,
+            SemanticColors = paletteStyle?.SemanticColors,
+            PaletteFont = customVariant?.PaletteFont,
+            PaletteTextColors = customVariant is null || paletteStyle is null || brushes is null
+                ? default
+                : ThemeMaterialResolver.GetPaletteTextColors(customVariant, paletteStyle, isDark, brushes),
+            Material = materialResolution.Material,
             Tint = tint,
             TintIntensity = effectiveColorIntensity / 100f,
             Theme = effectiveTheme,
             BackgroundImageSource = imageSource,
-            BackgroundImageStretch = stretch,
-            BackgroundImageOpacity = opacity,
+            BackgroundImageStretch = context.BackgroundImageStretch,
+            BackgroundImageOpacity = context.BackgroundImageOpacity,
             BackdropParameters = backdrop,
-            BackdropOpacity = context.BackdropOpacity,
+            BackdropOpacity = materialResolution.IsExplicit ? backdrop.EffectiveOpacity : context.BackdropOpacity,
             BlurAmount = blur,
             BackgroundBrightness = brightness / 100f,
-            HasColorization = hasColorization,
+            HasColorization = materialResolution.IsExplicit || hasColorization,
         };
 
         // Bundle with provider for internal use
@@ -146,75 +164,109 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
             Provider = provider,
         };
 
-        // Atomic swap
-        Interlocked.Exchange(ref _currentState, newState);
-
         // Compute DockThemeSnapshot from DockSettings
-        var dockSettings = _settingsService.Settings.DockSettings;
         var isMicaDock = dockSettings.Backdrop is DockBackdrop.Mica or DockBackdrop.MicaAlt;
-        var dockIntensity = isMicaDock ? 0 : Math.Clamp(dockSettings.CustomThemeColorIntensity, 0, 100);
-        IThemeProvider dockProvider = dockIntensity > 0 && dockSettings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor or ColorizationMode.Image
-                ? _colorfulThemeProvider
-                : _normalThemeProvider;
-
-        var dockTint = dockSettings.ColorizationMode switch
-        {
-            ColorizationMode.CustomColor => dockSettings.CustomThemeColor,
-            ColorizationMode.WindowsAccentColor => _uiSettings.GetColorValue(UIColorType.Accent),
-            ColorizationMode.Image => dockSettings.CustomThemeColor,
-            _ => Colors.Transparent,
-        };
-        var dockEffectiveTheme = GetElementTheme((ElementTheme)dockSettings.Theme);
         var dockImageSource = !isMicaDock && dockSettings.ColorizationMode == ColorizationMode.Image
             ? LoadImageSafe(dockSettings.BackgroundImagePath)
             : null;
-        var dockStretch = dockSettings.BackgroundImageFit switch
-        {
-            BackgroundImageFit.Fill => Stretch.Fill,
-            _ => Stretch.UniformToFill,
-        };
-        var dockOpacity = Math.Clamp(dockSettings.BackgroundImageOpacity, 0, 100) / 100.0;
-
-        var dockContext = new ThemeContext
-        {
-            // Mica uses system defaults; keep Acrylic parameters ready for its fallback.
-            BackdropStyle = BackdropStyle.Acrylic,
-            Tint = dockTint,
-            ColorIntensity = dockIntensity,
-            Theme = dockEffectiveTheme,
-            BackgroundImageSource = dockImageSource,
-            BackgroundImageStretch = dockStretch,
-            BackgroundImageOpacity = dockOpacity,
-        };
+        var dockContext = ThemeContext.ForDock(dockSettings, dockEffectiveTheme, dockStyle, accent, dockImageSource);
+        var dockProvider = GetProvider(dockContext);
+        var dockTint = dockContext.Tint;
         var dockBackdrop = dockProvider.GetBackdropParameters(dockContext);
+        var dockCustomVariant = dockTheme is null
+            ? null
+            : dockEffectiveTheme == ElementTheme.Dark ? dockTheme.Dark : dockTheme.Light;
+        var dockMaterialResolution = dockCustomVariant is null
+            ? new ThemeMaterialResolution(ThemeMaterialPreset.Inherit, dockBackdrop, false)
+            : ThemeMaterialResolver.ResolveDock(
+                dockCustomVariant.Dock,
+                dockCustomVariant.DockAppearance,
+                dockBackdrop);
+        if (dockMaterialResolution.IsExplicit)
+        {
+            dockBackdrop = dockMaterialResolution.Backdrop;
+            dockTint = dockBackdrop.TintColor;
+            dockImageSource = null;
+        }
+
         var dockBlur = dockSettings.BackgroundImageBlurAmount;
         var dockBrightness = dockSettings.BackgroundImageBrightness;
 
         var dockSnapshot = new DockThemeSnapshot
         {
+            BasePreset = dockStyle?.BasePreset,
+            Surface = dockCustomVariant?.Dock,
+            Appearance = dockCustomVariant?.DockAppearance,
+            BackgroundImagePath = dockImageSource is null ? null : dockSettings.BackgroundImagePath,
+            ClassicControls = dockStyle?.ClassicControls == true,
+            SemanticColors = dockStyle?.SemanticColors,
+            FlyoutClassicControls = flyoutStyle?.ClassicControls == true,
+            FlyoutSemanticColors = flyoutStyle?.SemanticColors,
+            FlyoutForeground = flyoutStyle is { BuiltIn: false }
+                ? ThemeMaterialResolver.ResolveForeground(
+                    dockCustomVariant?.DockFlyout,
+                    new ThemeBrushResolver(flyoutStyle.BasePreset, dockEffectiveTheme == ElementTheme.Dark, isEmbeddedPreview: false))
+                : default,
+            DockFont = dockCustomVariant?.DockFont,
+            FlyoutFont = dockCustomVariant?.FlyoutFont,
+            Material = dockMaterialResolution.Material,
+            UseFlyoutSystemBackdrop = ThemeMaterialResolver.ShouldUseFlyoutSystemBackdrop(dockCustomVariant?.DockFlyout.Material ?? ThemeMaterialPreset.Inherit),
             Tint = dockTint,
-            TintIntensity = dockIntensity / 100f,
+            TintIntensity = dockContext.ColorIntensity.GetValueOrDefault() / 100f,
             Theme = dockEffectiveTheme,
             Backdrop = dockSettings.Backdrop,
             BackgroundImageSource = dockImageSource,
-            BackgroundImageStretch = dockStretch,
-            BackgroundImageOpacity = dockOpacity,
+            BackgroundImageStretch = dockContext.BackgroundImageStretch,
+            BackgroundImageOpacity = dockContext.BackgroundImageOpacity,
             BackdropParameters = dockBackdrop,
             BlurAmount = dockBlur,
             BackgroundBrightness = dockBrightness / 100f,
         };
 
+        // RenderTargetBitmap completes on a later frame. Keep the old dictionaries
+        // and both snapshots current until every visible monitor has captured it.
+        var version = ++_reloadVersion;
+        if (DockThemeChanging is { } changing && !CurrentDockTheme.HasSameAppearance(dockSnapshot))
+        {
+            await Task.WhenAll(changing.GetInvocationList().Cast<Func<DockThemeSnapshot, Task>>().Select(capture => capture(dockSnapshot)));
+            if (_disposed || version != _reloadVersion)
+            {
+                return;
+            }
+        }
+
+        Interlocked.Exchange(ref _currentState, newState);
         Interlocked.Exchange(ref _currentDockState, dockSnapshot);
 
-        _resourceSwapper.TryActivateTheme(provider.ThemeKey);
+        if (preparedResources is not null && dockEffectiveTheme != effectiveTheme && dockProvider != provider)
+        {
+            // The palette supplies the application base. Give the opposite dock mode its
+            // own defaults beneath the explicit overrides without changing other windows.
+            var mode = dockEffectiveTheme == ElementTheme.Dark ? "Dark" : "Light";
+            if (!preparedResources.ThemeDictionaries.TryGetValue(mode, out var overrides))
+            {
+                overrides = new ResourceDictionary();
+                preparedResources.ThemeDictionaries.Add(mode, overrides);
+            }
+
+            // Merge a fresh root. WinUI forbids sharing a child already owned by ThemeDictionaries.
+            ((ResourceDictionary)overrides).MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(dockProvider.ResourcePath) });
+        }
+
+        if (!_resourceSwapper.TryActivateTheme(provider.ThemeKey, preparedResources))
+        {
+            ThemeWarning = $"The registered theme '{provider.ThemeKey}' could not be activated.";
+            Logger.LogWarning(ThemeWarning);
+            if (preparedResources is not null && !_resourceSwapper.TryActivateTheme(provider.ThemeKey))
+            {
+                Logger.LogWarning($"The fallback theme '{provider.ThemeKey}' could not be activated.");
+            }
+        }
+
         ThemeChanged?.Invoke(this, new ThemeChangedEventArgs());
     }
 
-    private bool UseColorfulProvider(int effectiveColorIntensity)
-    {
-        return _settingsService.Settings.ColorizationMode == ColorizationMode.Image
-               || (effectiveColorIntensity > 0 && _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor);
-    }
+    private IThemeProvider GetProvider(ThemeContext context) => context.UseColorful ? _colorfulThemeProvider : _normalThemeProvider;
 
     private static BitmapImage? LoadImageSafe(string? path)
     {
@@ -245,17 +297,25 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
         }
     }
 
-    public ThemeService(ResourceSwapper resourceSwapper, ISettingsService settingsService)
+    public ThemeService(
+        ResourceSwapper resourceSwapper,
+        ISettingsService settingsService,
+        IThemeCatalogService themeCatalogService,
+        ThemeResourceCompiler themeResourceCompiler)
     {
         ArgumentNullException.ThrowIfNull(resourceSwapper);
 
         _settingsService = settingsService;
         _settingsService.SettingsChanged += SettingsOnSettingsChanged;
+        _themeCatalogService = themeCatalogService;
+        _themeCatalogService.CatalogChanged += ThemeCatalogOnCatalogChanged;
+        _themeResourceCompiler = themeResourceCompiler;
 
         _resourceSwapper = resourceSwapper;
 
         _uiSettings = new UISettings();
         _uiSettings.ColorValuesChanged += UiSettings_ColorValuesChanged;
+        _accessibilitySettings = new AccessibilitySettings();
 
         _normalThemeProvider = new NormalThemeProvider(_uiSettings);
         _colorfulThemeProvider = new ColorfulThemeProvider(_uiSettings);
@@ -302,24 +362,19 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
 
     private void RequestReload()
     {
-        if (!_isInitialized || _dispatcherQueueTimer is null)
+        if (_disposed || _dispatcherQueue is not { } queue)
         {
             return;
         }
 
-        _dispatcherQueueTimer.Debounce(Reload, ReloadDebounceInterval);
-    }
-
-    private ElementTheme GetElementTheme(ElementTheme theme)
-    {
-        return theme switch
+        // Windows can raise color changes on a worker thread.
+        if (!queue.HasThreadAccess)
         {
-            ElementTheme.Light => ElementTheme.Light,
-            ElementTheme.Dark => ElementTheme.Dark,
-            _ => _uiSettings.GetColorValue(UIColorType.Background).CalculateBrightness() < 0.5
-                ? ElementTheme.Dark
-                : ElementTheme.Light,
-        };
+            queue.TryEnqueue(RequestReload);
+            return;
+        }
+
+        _dispatcherQueueTimer?.Debounce(Reload, ReloadDebounceInterval);
     }
 
     private void SettingsOnSettingsChanged(ISettingsService sender, SettingsModel args)
@@ -330,6 +385,86 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
     private void UiSettings_ColorValuesChanged(UISettings sender, object args)
     {
         RequestReload();
+    }
+
+    private void ThemeCatalogOnCatalogChanged(object? sender, EventArgs args)
+    {
+        RequestReload();
+    }
+
+    private (ThemeDefinition? Light, ThemeDefinition? Dark, ResourceDictionary? Resources) PrepareThemes(SettingsModel settings)
+    {
+        ThemeWarning = null;
+        var lightSelection = settings.GetThemeSelection(dark: false);
+        var darkSelection = settings.GetThemeSelection(dark: true);
+        if (!lightSelection.HasCustomTheme && !darkSelection.HasCustomTheme)
+        {
+            return default;
+        }
+
+        if (IsHighContrastActive())
+        {
+            ThemeWarning = "The custom theme is paused while Windows High Contrast is active.";
+            return default;
+        }
+
+        if (_themeCatalogService.LoadError is { } error)
+        {
+            ThemeWarning = error;
+            return default;
+        }
+
+        var resources = new ResourceDictionary();
+        if (lightSelection == darkSelection)
+        {
+            var shared = Prepare(lightSelection, ElementTheme.Default);
+            return shared is null ? default : (shared, shared, resources);
+        }
+
+        var light = Prepare(lightSelection, ElementTheme.Light);
+        var dark = Prepare(darkSelection, ElementTheme.Dark);
+        return light is null && dark is null ? default : (light, dark, resources);
+
+        ThemeDefinition? Find(string id)
+        {
+            if (_themeCatalogService.TryGetTheme(id, out var theme) && theme is not null)
+            {
+                return theme;
+            }
+
+            ThemeWarning ??= $"The selected theme '{id}' was not found. The built-in appearance will be used in its place.";
+            return null;
+        }
+
+        ThemeDefinition? Prepare(ThemeSelection selection, ElementTheme mode)
+        {
+            var theme = ThemeComposition.Resolve(selection, Find);
+            if (theme is null)
+            {
+                return null;
+            }
+
+            if (!_themeResourceCompiler.TryCompile(theme, mode, resources, out var compileError))
+            {
+                ThemeWarning ??= compileError;
+                return null;
+            }
+
+            return theme;
+        }
+    }
+
+    private bool IsHighContrastActive()
+    {
+        try
+        {
+            return _accessibilitySettings.HighContrast;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning($"Failed to query Windows High Contrast; custom themes will remain disabled. {ex.Message}");
+            return true;
+        }
     }
 
     public void Dispose()
@@ -343,6 +478,7 @@ internal sealed partial class ThemeService : IThemeService, IDisposable
         _dispatcherQueueTimer?.Stop();
         _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
         _settingsService.SettingsChanged -= SettingsOnSettingsChanged;
+        _themeCatalogService.CatalogChanged -= ThemeCatalogOnCatalogChanged;
     }
 
     private sealed class InternalThemeState

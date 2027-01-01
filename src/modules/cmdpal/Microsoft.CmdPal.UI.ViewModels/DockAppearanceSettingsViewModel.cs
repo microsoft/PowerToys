@@ -73,6 +73,7 @@ public sealed partial class DockAppearanceSettingsViewModel : ObservableObject, 
                 OnPropertyChanged(nameof(BackdropIndex));
                 OnPropertyChanged(nameof(IsMicaBackdrop));
                 OnPropertyChanged(nameof(SupportsColorization));
+                NotifyBackgroundControlsChanged();
                 DebouncedReapply();
             }
         }
@@ -92,18 +93,12 @@ public sealed partial class DockAppearanceSettingsViewModel : ObservableObject, 
                 _settingsService.UpdateSettings(s => s with { DockSettings = s.DockSettings with { ColorizationMode = value } });
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ColorizationModeIndex));
-                OnPropertyChanged(nameof(IsCustomTintVisible));
-                OnPropertyChanged(nameof(IsCustomTintIntensityVisible));
-                OnPropertyChanged(nameof(IsBackgroundControlsVisible));
-                OnPropertyChanged(nameof(IsNoBackgroundVisible));
-                OnPropertyChanged(nameof(IsAccentColorControlsVisible));
+                NotifyBackgroundControlsChanged();
 
                 if (value == ColorizationMode.WindowsAccentColor)
                 {
                     ThemeColor = _currentSystemAccentColor;
                 }
-
-                IsColorizationDetailsExpanded = value != ColorizationMode.None;
 
                 DebouncedReapply();
             }
@@ -239,20 +234,15 @@ public sealed partial class DockAppearanceSettingsViewModel : ObservableObject, 
         };
     }
 
-    [ObservableProperty]
-    public partial bool IsColorizationDetailsExpanded { get; set; }
+    public bool IsCustomTintVisible => SupportsColorization && _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.Image;
 
-    public bool IsCustomTintVisible => _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.Image;
+    public bool IsCustomTintIntensityVisible => SupportsColorization && _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor or ColorizationMode.Image;
 
-    public bool IsCustomTintIntensityVisible => _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor or ColorizationMode.Image;
+    public bool IsBackgroundControlsVisible => SupportsColorization && _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.Image;
 
-    public bool IsBackgroundControlsVisible => _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.Image;
+    public bool IsAccentColorControlsVisible => SupportsColorization && _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.WindowsAccentColor;
 
-    public bool IsNoBackgroundVisible => _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.None;
-
-    public bool IsAccentColorControlsVisible => _settingsService.Settings.DockSettings.ColorizationMode is ColorizationMode.WindowsAccentColor;
-
-    public ElementTheme EffectiveTheme => _elementThemeOverride ?? _themeService.Current.Theme;
+    public ElementTheme EffectiveTheme => _elementThemeOverride ?? _themeService.CurrentDockTheme.Theme;
 
     public Color EffectiveThemeColor => ColorizationMode switch
     {
@@ -284,8 +274,14 @@ public sealed partial class DockAppearanceSettingsViewModel : ObservableObject, 
         UpdateAccentColor(_uiSettings);
 
         Reapply();
+    }
 
-        IsColorizationDetailsExpanded = _settingsService.Settings.DockSettings.ColorizationMode != ColorizationMode.None;
+    private void NotifyBackgroundControlsChanged()
+    {
+        OnPropertyChanged(nameof(IsCustomTintVisible));
+        OnPropertyChanged(nameof(IsCustomTintIntensityVisible));
+        OnPropertyChanged(nameof(IsBackgroundControlsVisible));
+        OnPropertyChanged(nameof(IsAccentColorControlsVisible));
     }
 
     private void UiSettingsOnColorValuesChanged(UISettings sender, object args) => _uiDispatcher.TryEnqueue(() => UpdateAccentColor(sender));
@@ -301,6 +297,8 @@ public sealed partial class DockAppearanceSettingsViewModel : ObservableObject, 
 
     private void ThemeServiceOnThemeChanged(object? sender, ThemeChangedEventArgs e)
     {
+        OnPropertyChanged(nameof(Theme));
+        OnPropertyChanged(nameof(ThemeIndex));
         _saveTimer.Debounce(Reapply, TimeSpan.FromMilliseconds(200));
     }
 

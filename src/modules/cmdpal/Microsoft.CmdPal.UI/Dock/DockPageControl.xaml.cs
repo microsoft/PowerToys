@@ -8,6 +8,7 @@ using CommunityToolkit.WinUI;
 using ManagedCommon;
 using Microsoft.CmdPal.UI.Controls;
 using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Services;
@@ -23,6 +24,7 @@ namespace Microsoft.CmdPal.UI.Dock;
 public sealed partial class DockPageControl : UserControl, IDisposable, ISearchBarHost
 {
     private readonly PageInteractionCoordinator _pageInteractions;
+    private readonly ThemeFonts _fonts = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _detailsTimer;
     private IListInteractionSource? _listInteractionSource;
@@ -73,6 +75,21 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     }
 
     internal bool HasOpenTransientUi => PageCommandBar.HasOpenTransientUi;
+
+    internal void ApplyFlyoutTheme(DockThemeSnapshot theme)
+    {
+        ClassicControlResources.SetEnabled(this, theme.FlyoutClassicControls);
+        var fontsChanged = _fonts.Apply(this, theme.FlyoutFont, theme.FlyoutClassicControls);
+        var colorsChanged = ThemeSemanticResources.Apply(this, theme.FlyoutSemanticColors, refresh: true);
+        var foregroundChanged = PaletteText.ApplyPanel(this, theme.FlyoutForeground, ThemePaletteRegion.WholePalette, theme.FlyoutSemanticColors?.Neutral is null);
+        if ((fontsChanged || colorsChanged || foregroundChanged) && IsLoaded)
+        {
+            // Refresh an already open popup even if the Windows color mode is unchanged.
+            var requested = RequestedTheme;
+            RequestedTheme = ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+            RequestedTheme = requested;
+        }
+    }
 
     bool ISearchBarHost.CanFocusSearchBar => !_isDisposed && IsLoaded && XamlRoot is not null;
 

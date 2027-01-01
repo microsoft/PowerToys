@@ -271,7 +271,7 @@ public sealed partial class ImageContentViewer : UserControl
         if (!CanDecodeToBounds(args.Key as IconInfoViewModel, args.Theme))
         {
             _previewDecode = null;
-            IconProvider.SourceRequestedPreview(args);
+            IconProvider.SourceRequestedPreview(sender, args);
             return;
         }
 
@@ -280,7 +280,7 @@ public sealed partial class ImageContentViewer : UserControl
         _previewDecode = decode;
         if (!bounds.IsEmpty)
         {
-            IconProvider.SourceRequestedPreview(args, decode);
+            IconProvider.SourceRequestedPreview(sender, args, decode);
         }
     }
 

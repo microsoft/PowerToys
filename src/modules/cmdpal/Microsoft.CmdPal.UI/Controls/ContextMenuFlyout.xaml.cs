@@ -43,7 +43,18 @@ public sealed partial class ContextMenuFlyout : Flyout
     public ContextMenuFlyout()
     {
         InitializeComponent();
+        MenuBackdrop.SystemBackdrop = new TintedControllerBackdrop();
+        MenuBackdrop.SizeChanged += (_, _) => UpdateMenuBackdrop();
+        MenuBackdrop.ActualThemeChanged += (_, _) => UpdateMenuBackdrop();
         _session = new(() => IsOpen, Hide, ViewModel.Close, callback => DispatcherQueue.TryEnqueue(() => callback()));
+    }
+
+    private void UpdateMenuBackdrop()
+    {
+        if (MenuBackdrop.SystemBackdrop is TintedControllerBackdrop backdrop)
+        {
+            backdrop.UpdateDefaultAcrylic(TintedControllerBackdrop.BackdropMask.Rounded(MenuBackdrop, MenuSurface.CornerRadius.TopLeft));
+        }
     }
 
     /// <summary>

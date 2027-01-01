@@ -15,6 +15,32 @@ namespace Microsoft.CmdPal.UI.ViewModels.Services;
 /// </summary>
 public sealed class DockThemeSnapshot
 {
+    public ThemeBasePreset? BasePreset { get; init; }
+
+    public ThemeSurfaceDefinition? Surface { get; init; }
+
+    public ThemeDockAppearanceDefinition? Appearance { get; init; }
+
+    public string? BackgroundImagePath { get; init; }
+
+    public ThemeMaterialPreset Material { get; init; } = ThemeMaterialPreset.Inherit;
+
+    public bool ClassicControls { get; init; }
+
+    public ThemeSemanticColorsDefinition? SemanticColors { get; init; }
+
+    public ThemeFontDefinition? DockFont { get; init; }
+
+    public ThemeFontDefinition? FlyoutFont { get; init; }
+
+    public bool FlyoutClassicControls { get; init; }
+
+    public ThemeSemanticColorsDefinition? FlyoutSemanticColors { get; init; }
+
+    public Color FlyoutForeground { get; init; }
+
+    public bool UseFlyoutSystemBackdrop { get; init; } = true;
+
     /// <summary>
     /// Gets the accent tint color used by the Dock visuals.
     /// </summary>
@@ -70,4 +96,25 @@ public sealed class DockThemeSnapshot
     /// Gets the brightness adjustment for the background (0-1 range).
     /// </summary>
     public required float BackgroundBrightness { get; init; }
+
+    // Reloads also occur for unrelated settings and flyout-only edits. Images may be
+    // recreated by a reload, so compare their source rather than the XAML instances.
+    public bool HasSameAppearance(DockThemeSnapshot other) =>
+        Theme == other.Theme &&
+        BasePreset == other.BasePreset &&
+        Surface == other.Surface &&
+        Appearance == other.Appearance &&
+        Material == other.Material &&
+        ClassicControls == other.ClassicControls &&
+        SemanticColors == other.SemanticColors &&
+        DockFont == other.DockFont &&
+        Backdrop == other.Backdrop &&
+        BackdropParameters == other.BackdropParameters &&
+        Tint == other.Tint &&
+        TintIntensity == other.TintIntensity &&
+        BackgroundImagePath == other.BackgroundImagePath &&
+        BackgroundImageStretch == other.BackgroundImageStretch &&
+        BackgroundImageOpacity == other.BackgroundImageOpacity &&
+        BlurAmount == other.BlurAmount &&
+        BackgroundBrightness == other.BackgroundBrightness;
 }

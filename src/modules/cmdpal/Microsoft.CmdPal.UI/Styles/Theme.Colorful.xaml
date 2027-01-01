@@ -5,6 +5,25 @@
         <ResourceDictionary x:Key="Dark">
             <StaticResource x:Key="LayerOnAcrylicPrimaryBackgroundBrush" ResourceKey="LayerOnAccentAcrylicFillColorDefaultBrush" />
             <SolidColorBrush x:Key="LayerOnAcrylicSecondaryBackgroundBrush" Color="Transparent" />
+            <StaticResource x:Key="CmdPal.MainShell.SurfaceBorderBrush" ResourceKey="SurfaceStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.TopBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.TopBarBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.ContentBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.QuickAccessBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.CommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.FloatingCommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.DetailsBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.SectionBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.CommandBarBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.DetailsBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.SurfaceBorderBrush" ResourceKey="SurfaceStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.PresenterBackgroundBrush" ResourceKey="DesktopAcrylicTransparentBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.PresenterBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.SurfaceBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.SurfaceBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.ContentBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
             <StaticResource x:Key="CmdPal.ParameterForegroundBrush" ResourceKey="TextControlForeground" />
             <StaticResource x:Key="CmdPal.ParameterForegroundPointerOverBrush" ResourceKey="TextControlForegroundPointerOver" />
             <StaticResource x:Key="CmdPal.ParameterForegroundFocusedBrush" ResourceKey="TextControlForegroundFocused" />
@@ -30,6 +49,25 @@
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="LayerOnAcrylicPrimaryBackgroundBrush" Color="#A0FFFFFF" />
             <SolidColorBrush x:Key="LayerOnAcrylicSecondaryBackgroundBrush" Color="Transparent" />
+            <StaticResource x:Key="CmdPal.MainShell.SurfaceBorderBrush" ResourceKey="SurfaceStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.TopBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.TopBarBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.ContentBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.QuickAccessBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.CommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.FloatingCommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.DetailsBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.SectionBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.CommandBarBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.DetailsBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.SurfaceBorderBrush" ResourceKey="SurfaceStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.PresenterBackgroundBrush" ResourceKey="DesktopAcrylicTransparentBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.PresenterBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.SurfaceBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.SurfaceBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.ContentBorderBrush" ResourceKey="DividerStrokeColorDefaultBrush" />
             <StaticResource x:Key="CmdPal.ParameterForegroundBrush" ResourceKey="TextControlForeground" />
             <StaticResource x:Key="CmdPal.ParameterForegroundPointerOverBrush" ResourceKey="TextControlForegroundPointerOver" />
             <StaticResource x:Key="CmdPal.ParameterForegroundFocusedBrush" ResourceKey="TextControlForegroundFocused" />
@@ -55,6 +93,31 @@
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="LayerOnAcrylicPrimaryBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="LayerOnAcrylicSecondaryBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="CmdPal.MainShell.SurfaceBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <StaticResource x:Key="CmdPal.MainShell.TopBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <SolidColorBrush x:Key="CmdPal.MainShell.TopBarBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <StaticResource x:Key="CmdPal.MainShell.ContentBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.QuickAccessBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.CommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicSecondaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.FloatingCommandBarBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <StaticResource x:Key="CmdPal.MainShell.DetailsBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <SolidColorBrush x:Key="CmdPal.MainShell.SectionBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.MainShell.CommandBarBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.MainShell.DetailsBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.SurfaceBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundPointerOverBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBackgroundPressedBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.ItemBorderBrushPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBackgroundBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.IslandEditBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.PresenterBackgroundBrush" ResourceKey="DesktopAcrylicTransparentBrush" />
+            <SolidColorBrush x:Key="CmdPal.Dock.Flyout.PresenterBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <StaticResource x:Key="CmdPal.Dock.Flyout.SurfaceBackgroundBrush" ResourceKey="LayerOnAcrylicPrimaryBackgroundBrush" />
+            <SolidColorBrush x:Key="CmdPal.Dock.Flyout.SurfaceBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="CmdPal.Dock.Flyout.ContentBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <StaticResource x:Key="CmdPal.ParameterForegroundBrush" ResourceKey="TextControlForeground" />
             <StaticResource x:Key="CmdPal.ParameterForegroundPointerOverBrush" ResourceKey="TextControlForegroundPointerOver" />
             <StaticResource x:Key="CmdPal.ParameterForegroundFocusedBrush" ResourceKey="TextControlForegroundFocused" />

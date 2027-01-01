@@ -2,7 +2,10 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using ManagedCommon;
+using Microsoft.CmdPal.UI.Helpers;
+using Microsoft.CmdPal.UI.Services;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.UI;
@@ -22,6 +25,14 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
 {
     private readonly TintedControllerBackdrop _backdrop = new();
     private Color _cardFallbackBackground;
+    private SolidColorBrush? _cardBackgroundBrush;
+    private CompactResize? _resize;
+    private long _lastResizeFrame;
+    private int _framesBeforeClip;
+    private bool _measuringCard;
+    private bool _cardLayoutInitialized;
+    private bool _cardLayoutStretch;
+    private double _cardLayoutMaxHeight;
 
     public static readonly DependencyProperty MainContentProperty =
         DependencyProperty.Register(
@@ -50,6 +61,20 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
             typeof(CornerRadius),
             typeof(CmdPalMainControl),
             new PropertyMetadata(new CornerRadius(8)));
+
+    public static readonly DependencyProperty CardBorderBrushProperty =
+        DependencyProperty.Register(
+            nameof(CardBorderBrush),
+            typeof(Brush),
+            typeof(CmdPalMainControl),
+            new PropertyMetadata(null));
+
+    public static readonly DependencyProperty CardBorderThicknessProperty =
+        DependencyProperty.Register(
+            nameof(CardBorderThickness),
+            typeof(Thickness),
+            typeof(CmdPalMainControl),
+            new PropertyMetadata(new Thickness(1)));
 
     /// <summary>
     /// Gets or sets the main UI content hosted inside the card (e.g. the ShellPage).
@@ -90,11 +115,25 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
         set => SetValue(CardCornerRadiusProperty, value);
     }
 
+    public Brush? CardBorderBrush
+    {
+        get => (Brush?)GetValue(CardBorderBrushProperty);
+        set => SetValue(CardBorderBrushProperty, value);
+    }
+
+    public Thickness CardBorderThickness
+    {
+        get => (Thickness)GetValue(CardBorderThicknessProperty);
+        set => SetValue(CardBorderThicknessProperty, value);
+    }
+
     /// <summary>
-    /// Gets the visible card border. Drag regions should be computed against this element
+    /// Gets the visible card surface. Drag regions should be computed against this element
     /// so they line up with what the user sees, not the (larger, transparent) HWND.
     /// </summary>
-    public FrameworkElement CardElement => CardBorder;
+    public FrameworkElement CardElement => CardSurface;
+
+    internal event Action? CardBoundsChanged;
 
     /// <summary>
     /// Gets the panel inside the card that hosts the backdrop, background layer, and main
@@ -106,18 +145,113 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
     public CmdPalMainControl()
     {
         this.InitializeComponent();
+        CardSurface.SizeChanged += CardSurface_SizeChanged;
         _backdrop.BackdropAttachmentChanged += OnBackdropAttachmentChanged;
-        BackdropElement.SystemBackdrop = _backdrop;
+        BackdropElement.SizeChanged += (_, _) => UpdateBackdropMask();
+        RegisterPropertyChangedCallback(CardCornerRadiusProperty, (_, _) => UpdateBackdropMask());
+    }
+
+    private TintedControllerBackdrop.BackdropMask? GetBackdropMask() =>
+        TintedControllerBackdrop.BackdropMask.Rounded(BackdropElement, CardCornerRadius.TopLeft);
+
+    private void UpdateBackdropMask()
+    {
+        // A temporary target height would stretch the corners of the visible card.
+        if (!_measuringCard)
+        {
+            _backdrop.UpdateMask(GetBackdropMask());
+        }
+    }
+
+    private void CardSurface_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // SetWindowRgn takes effect before the corresponding XAML frame. A temporary
+        // measurement or a shrinking region would cut off the card still on screen.
+        if (!_measuringCard && _framesBeforeClip == 0 && _resize is not { IsCollapsing: true })
+        {
+            CardBoundsChanged?.Invoke();
+        }
     }
 
     /// <summary>
-    /// Clamps the maximum height of the visible card (in DIPs). Use this to keep an expanded
-    /// compact card from growing past the bottom of the display. Pass
-    /// <see cref="double.PositiveInfinity"/> to remove the clamp.
+    /// Applies the compact card's target layout. A settled content page can change
+    /// the target height without changing the work area or the expanded state.
     /// </summary>
-    public void SetCardMaxHeight(double maxHeightDip)
+    public void SetCardLayout(bool stretch, double maxHeightDip, bool allowAnimations, bool remeasure = false)
     {
-        CardBorder.MaxHeight = maxHeightDip;
+        var layoutChanged = !_cardLayoutInitialized ||
+            stretch != _cardLayoutStretch ||
+            !AreEquivalentLengths(maxHeightDip, _cardLayoutMaxHeight);
+
+        _cardLayoutInitialized = true;
+        _cardLayoutStretch = stretch;
+        _cardLayoutMaxHeight = maxHeightDip;
+
+        if (!layoutChanged && !remeasure)
+        {
+            return;
+        }
+
+        var currentHeight = CardSurface.ActualHeight;
+        var previousResize = _resize;
+        StopCardResize();
+
+        CardSurface.VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        CardSurface.MaxHeight = maxHeightDip;
+        CardSurface.Height = double.NaN;
+        _measuringCard = true;
+        try
+        {
+            CardSurface.UpdateLayout();
+        }
+        finally
+        {
+            _measuringCard = false;
+        }
+
+        var targetHeight = CardSurface.ActualHeight;
+        if (!allowAnimations ||
+            stretch ||
+            currentHeight <= 0 ||
+            targetHeight <= 0 ||
+            Math.Abs(targetHeight - currentHeight) < 0.5 ||
+            !IsPaletteResizeMotionEnabled())
+        {
+            UpdateBackdropMask();
+            if (remeasure && targetHeight > 0 && currentHeight > targetHeight + 0.5 && CardSurface.IsLoaded)
+            {
+                // The smaller XAML card is ready immediately. Let two render passes
+                // reach the compositor before clipping the old command bar away.
+                _framesBeforeClip = 3;
+                CompositionTarget.Rendering += ResizeCardOnRendering;
+            }
+            else
+            {
+                CardBoundsChanged?.Invoke();
+            }
+
+            return;
+        }
+
+        if (targetHeight > currentHeight)
+        {
+            // Keep results and the command bar at their final positions. The card
+            // reveals the laid-out page without squeezing it into each interim height.
+            MainContentPresenter.MinHeight = MainContentPresenter.ActualHeight;
+        }
+
+        if (previousResize?.HasTarget(targetHeight) == true)
+        {
+            _resize = previousResize;
+        }
+        else
+        {
+            _resize = new CompactResize(currentHeight, targetHeight, GetPaletteResizeDuration());
+            _lastResizeFrame = Stopwatch.GetTimestamp();
+        }
+
+        CardSurface.Height = currentHeight;
+        CompositionTarget.Rendering += ResizeCardOnRendering;
     }
 
     /// <summary>
@@ -127,27 +261,22 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
     /// </summary>
     public double GetCardHeight()
     {
-        CardBorder.UpdateLayout();
-        return CardBorder.ActualHeight;
+        CardSurface.UpdateLayout();
+        return CardSurface.ActualHeight;
     }
 
-    /// <summary>
-    /// When <paramref name="stretch"/> is <see langword="true"/>, the card stretches to fill
-    /// the entire window vertically (non-compact mode). When <see langword="false"/>, the card
-    /// sizes itself to its content and anchors to the top of the window (compact mode).
-    /// </summary>
-    public void SetCardStretch(bool stretch)
+    internal void StopCardResize()
     {
-        CardBorder.VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Top;
-    }
+        if (_resize is null && _framesBeforeClip == 0)
+        {
+            return;
+        }
 
-    /// <summary>
-    /// Forwards the host window's activation state to the current backdrop so the system can
-    /// render its active / inactive appearance correctly.
-    /// </summary>
-    public void SetIsInputActive(bool isActive)
-    {
-        _backdrop.IsInputActive = isActive;
+        CompositionTarget.Rendering -= ResizeCardOnRendering;
+        _framesBeforeClip = 0;
+        _resize = null;
+        MainContentPresenter.ClearValue(MinHeightProperty);
+        CardSurface.Height = double.NaN;
     }
 
     /// <summary>
@@ -161,6 +290,7 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
 
     public void Dispose()
     {
+        StopCardResize();
         _backdrop.Dispose();
     }
 
@@ -177,13 +307,19 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
         {
             // The border fill sits underneath SystemBackdropElement and remains a ready
             // fallback if a controller or composition brush cannot attach.
-            _cardFallbackBackground = CreateCardBackground(backdrop, kind);
+            _cardFallbackBackground = ThemeMaterialResolver.GetBackdropFallbackColor(backdrop, kind);
             SetCardBackground(_cardFallbackBackground);
+
+            BackdropElement.Visibility = Visibility.Visible;
+            if (BackdropElement.SystemBackdrop is null)
+            {
+                BackdropElement.SystemBackdrop = _backdrop;
+            }
 
             // Update the controller behind the one long-lived SystemBackdrop. Replacing the
             // SystemBackdrop property would create short-lived, thread-affine target
             // projections that C#/WinRT can otherwise release from its finalizer thread.
-            _backdrop.Update(backdrop, kind, isImageMode, hasColorization);
+            _backdrop.Update(backdrop, kind, isImageMode, hasColorization, GetBackdropMask());
             UpdateCardBackground(_backdrop.IsBackdropAttached);
         }
         catch (Exception ex)
@@ -193,16 +329,74 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
         }
     }
 
+    /// <summary>
+    /// Paints the embedded preview over its own wallpaper without attaching a desktop backdrop.
+    /// </summary>
+    internal void ApplyPreviewBackdrop(BackdropParameters backdrop)
+    {
+        BackdropElement.Visibility = Visibility.Collapsed;
+        CardSurface.Background = ThemeMaterialResolver.CreateSurfaceBrush(backdrop, isEmbeddedPreview: true);
+    }
+
     private void SetCardBackground(Color color)
     {
-        if (CardBorder.Background is SolidColorBrush background)
+        _cardBackgroundBrush ??= new SolidColorBrush();
+        _cardBackgroundBrush.Color = color;
+        CardSurface.Background = _cardBackgroundBrush;
+    }
+
+    private static bool AreEquivalentLengths(double left, double right)
+    {
+        if (double.IsInfinity(left) && double.IsInfinity(right))
         {
-            background.Color = color;
+            return true;
         }
-        else
+
+        return Math.Abs(left - right) < 0.5;
+    }
+
+    private static bool IsPaletteResizeMotionEnabled()
+    {
+        return Application.Current.Resources["CmdPal.Motion.MainShell.Resize.Enabled"] is true;
+    }
+
+    private static TimeSpan GetPaletteResizeDuration()
+    {
+        return Application.Current.Resources["CmdPal.Motion.MainShell.Resize.Duration"] is Duration { HasTimeSpan: true } duration
+            ? duration.TimeSpan
+            : TimeSpan.FromMilliseconds(140);
+    }
+
+    private void ResizeCardOnRendering(object? sender, object args)
+    {
+        if (_framesBeforeClip > 0)
         {
-            CardBorder.Background = new SolidColorBrush(color);
+            if (--_framesBeforeClip == 0)
+            {
+                CompositionTarget.Rendering -= ResizeCardOnRendering;
+                CardBoundsChanged?.Invoke();
+            }
+
+            return;
         }
+
+        if (_resize is not { } resize)
+        {
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var height = resize.Advance(Stopwatch.GetElapsedTime(_lastResizeFrame, now));
+        _lastResizeFrame = now;
+        if (!resize.IsComplete)
+        {
+            CardSurface.Height = height;
+            return;
+        }
+
+        StopCardResize();
+        CardSurface.UpdateLayout();
+        CardBoundsChanged?.Invoke();
     }
 
     private void OnBackdropAttachmentChanged(bool isBackdropAttached)
@@ -213,19 +407,5 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
     private void UpdateCardBackground(bool isBackdropAttached)
     {
         SetCardBackground(isBackdropAttached ? Colors.Transparent : _cardFallbackBackground);
-    }
-
-    private static Color CreateCardBackground(BackdropParameters backdrop, BackdropControllerKind kind)
-    {
-        if (kind == BackdropControllerKind.Solid)
-        {
-            return Color.FromArgb(
-                (byte)(backdrop.EffectiveOpacity * 255),
-                backdrop.TintColor.R,
-                backdrop.TintColor.G,
-                backdrop.TintColor.B);
-        }
-
-        return backdrop.FallbackColor;
     }
 }

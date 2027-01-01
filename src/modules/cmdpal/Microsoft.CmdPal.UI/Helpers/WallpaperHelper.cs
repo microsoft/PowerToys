@@ -77,43 +77,54 @@ internal sealed partial class WallpaperHelper
     /// Gets the wallpaper background color.
     /// </summary>
     /// <returns>The wallpaper background color, or black if it cannot be determined.</returns>
-    public Color GetWallpaperColor()
+    public bool TryGetWallpaperColor(out Color color)
     {
         try
         {
             if (_desktopWallpaper is null)
             {
-                return Colors.Black;
+                color = default;
+                return false;
             }
 
             _desktopWallpaper.GetBackgroundColor(out var colorref);
             var r = (byte)(colorref.Value & 0x000000FF);
             var g = (byte)((colorref.Value & 0x0000FF00) >> 8);
             var b = (byte)((colorref.Value & 0x00FF0000) >> 16);
-            return Color.FromArgb(255, r, g, b);
+            color = Color.FromArgb(255, r, g, b);
+            return true;
         }
         catch (Exception ex)
         {
             Logger.LogError("Failed to load wallpaper color", ex);
-            return Colors.Black;
+            color = default;
+            return false;
         }
     }
+
+    /// <summary>
+    /// Gets the wallpaper background color.
+    /// </summary>
+    /// <returns>The wallpaper background color, or black if it cannot be determined.</returns>
+    public Color GetWallpaperColor() =>
+        TryGetWallpaperColor(out var color) ? color : Colors.Black;
 
     /// <summary>
     /// Gets the wallpaper image for the primary monitor.
     /// </summary>
     /// <returns>The wallpaper image, or null if it cannot be determined.</returns>
-    public BitmapImage? GetWallpaperImage(int decodePixelWidth = 0)
+    public bool TryGetWallpaperImage(int decodePixelWidth, out BitmapImage? image)
     {
         try
         {
             var path = GetWallpaperPathForFirstMonitor();
             if (string.IsNullOrWhiteSpace(path))
             {
-                return null;
+                image = null;
+                return false;
             }
 
-            var image = new BitmapImage();
+            image = new BitmapImage();
             if (decodePixelWidth > 0)
             {
                 image.DecodePixelWidth = decodePixelWidth;
@@ -124,17 +135,33 @@ internal sealed partial class WallpaperHelper
             if (randomAccessStream == null)
             {
                 Logger.LogError("Failed to convert file stream to RandomAccessStream for wallpaper image.");
-                return null;
+                image = null;
+                return false;
             }
 
             image.SetSource(randomAccessStream);
-            return image;
+            return true;
         }
         catch (Exception ex)
         {
             Logger.LogError("Failed to load wallpaper image", ex);
-            return null;
+            image = null;
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Gets the wallpaper image for the primary monitor.
+    /// </summary>
+    /// <returns>The wallpaper image, or null if it cannot be determined.</returns>
+    public BitmapImage? GetWallpaperImage(int decodePixelWidth = 0) =>
+        TryGetWallpaperImage(decodePixelWidth, out var image) ? image : null;
+
+    public WallpaperPreviewSnapshot GetPreviewSnapshot(int decodePixelWidth)
+    {
+        var image = GetWallpaperImage(decodePixelWidth);
+        var hasColor = TryGetWallpaperColor(out var color);
+        return new(image, hasColor ? color : null);
     }
 
     // blittable type for COM interop

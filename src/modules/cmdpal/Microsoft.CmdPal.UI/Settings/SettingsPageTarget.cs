@@ -83,6 +83,19 @@ public static class SettingsPageTarget
             return element;
         }
 
+        // A collapsed expander may not have realized its items in the visual tree yet.
+        if (root is SettingsExpander { IsExpanded: false } expander)
+        {
+            foreach (var item in expander.Items.OfType<FrameworkElement>())
+            {
+                if (string.Equals(GetId(item), targetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    expander.IsExpanded = true;
+                    return item;
+                }
+            }
+        }
+
         var childCount = VisualTreeHelper.GetChildrenCount(root);
         for (var index = 0; index < childCount; index++)
         {

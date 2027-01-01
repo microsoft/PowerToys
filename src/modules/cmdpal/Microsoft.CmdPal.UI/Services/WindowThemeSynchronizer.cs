@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CmdPal.Common.Services;
+using Microsoft.CmdPal.UI.Controls;
+using Microsoft.CmdPal.UI.Pages;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.UI.Xaml;
 
@@ -15,6 +17,7 @@ internal sealed partial class WindowThemeSynchronizer : IDisposable
 {
     private readonly IThemeService _themeService;
     private readonly Window _window;
+    private readonly ThemeFonts _fonts = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WindowThemeSynchronizer"/> class and subscribes to theme changes.
@@ -61,10 +64,19 @@ internal sealed partial class WindowThemeSynchronizer : IDisposable
 
     private void ApplyRequestedTheme(FrameworkElement fe)
     {
+        var theme = _themeService.Current;
+        ClassicControlResources.SetEnabled(fe, theme.ClassicControls);
+        _fonts.Apply(fe, theme.PaletteFont, theme.ClassicControls);
+        ThemeSemanticResources.Apply(fe, theme.SemanticColors, refresh: true);
+        if (fe is CmdPalMainControl { MainContent: ShellPage shell })
+        {
+            shell.ApplyPaletteText(theme);
+        }
+
         // LOAD BEARING: Changing the RequestedTheme to Dark then Light then target forces
         // a refresh of the theme.
         fe.RequestedTheme = ElementTheme.Dark;
         fe.RequestedTheme = ElementTheme.Light;
-        fe.RequestedTheme = _themeService.Current.Theme;
+        fe.RequestedTheme = theme.Theme;
     }
 }

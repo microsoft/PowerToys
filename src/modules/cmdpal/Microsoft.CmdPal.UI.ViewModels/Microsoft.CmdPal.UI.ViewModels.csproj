@@ -42,6 +42,7 @@
   <ItemGroup>
     <None Remove="Assets\CreateExtension.svg" />
     <None Remove="Assets\template.zip" />
+    <None Remove="Assets\Themes\Windows98.cmdpaltheme" />
   </ItemGroup>
 
   <ItemGroup>
@@ -58,6 +59,7 @@
     </Content>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\Themes\Windows98.cmdpaltheme" LogicalName="Assets.Themes.Windows98.cmdpaltheme" />
     <EmbeddedResource Update="Properties\Resources.resx">
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
       <Generator>PublicResXFileCodeGenerator</Generator>

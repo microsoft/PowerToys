@@ -6,6 +6,7 @@
     xmlns:controls="using:Microsoft.CmdPal.UI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -26,6 +27,9 @@
             Grid.Column="0"
             Padding="8,0"
             VerticalAlignment="Center"
+            FontFamily="{ThemeResource CmdPal.FlyoutCommandBar.FontFamily}"
+            FontSize="{ThemeResource CmdPal.FlyoutCommandBar.FontSize}"
+            FontWeight="{ThemeResource CmdPal.FlyoutCommandBar.FontWeight}"
             Text="{x:Bind CurrentPage.Title, Mode=OneWay}"
             TextTrimming="CharacterEllipsis"
             TextWrapping="NoWrap" />
@@ -35,25 +39,45 @@
             AutomationProperties.AutomationId="PrimaryCommandButton"
             AutomationProperties.Name="{x:Bind ViewModel.PrimaryCommand.Name, Mode=OneWay}"
             Click="PrimaryButton_Click"
-            Content="{x:Bind ViewModel.PrimaryCommand.Name, Mode=OneWay}"
-            Style="{StaticResource SubtleButtonStyle}"
-            Visibility="{x:Bind ViewModel.HasPrimaryCommand, Mode=OneWay}" />
+            Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
+            Visibility="{x:Bind ViewModel.HasPrimaryCommand, Mode=OneWay}">
+            <TextBlock
+                MaxWidth="160"
+                VerticalAlignment="Center"
+                FontFamily="{ThemeResource CmdPal.FlyoutCommandBar.FontFamily}"
+                FontSize="{ThemeResource CmdPal.FlyoutCommandBar.FontSize}"
+                FontWeight="{ThemeResource CmdPal.FlyoutCommandBar.FontWeight}"
+                MaxLines="1"
+                Text="{x:Bind ViewModel.PrimaryCommand.Name, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+        </Button>
         <Button
             x:Name="SecondaryButton"
             Grid.Column="2"
             AutomationProperties.AutomationId="SecondaryCommandButton"
             AutomationProperties.Name="{x:Bind ViewModel.SecondaryCommand.Name, Mode=OneWay}"
             Click="SecondaryButton_Click"
-            Content="{x:Bind ViewModel.SecondaryCommand.Name, Mode=OneWay}"
-            Style="{StaticResource SubtleButtonStyle}"
-            Visibility="{x:Bind ViewModel.HasSecondaryCommand, Mode=OneWay}" />
+            Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
+            Visibility="{x:Bind ViewModel.HasSecondaryCommand, Mode=OneWay}">
+            <TextBlock
+                MaxWidth="160"
+                VerticalAlignment="Center"
+                FontFamily="{ThemeResource CmdPal.FlyoutCommandBar.FontFamily}"
+                FontSize="{ThemeResource CmdPal.FlyoutCommandBar.FontSize}"
+                FontWeight="{ThemeResource CmdPal.FlyoutCommandBar.FontWeight}"
+                MaxLines="1"
+                Text="{x:Bind ViewModel.SecondaryCommand.Name, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+        </Button>
         <Button
             x:Name="MoreCommandsButton"
             x:Uid="MoreCommandsButton"
             Grid.Column="3"
             AutomationProperties.AutomationId="MoreContextMenuButton"
             Click="MoreCommandsButton_Click"
-            Style="{StaticResource SubtleButtonStyle}"
+            Style="{ThemeResource CmdPal.CommandBar.ButtonStyle}"
             Visibility="{x:Bind ViewModel.ShouldShowMoreCommandsButton, Mode=OneWay}">
             <FontIcon Glyph="&#xE712;" />
         </Button>

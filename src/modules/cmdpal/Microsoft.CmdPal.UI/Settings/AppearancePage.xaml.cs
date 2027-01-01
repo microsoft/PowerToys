@@ -9,6 +9,7 @@ using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.Messages;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Services;
+using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
@@ -19,6 +20,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.Graphics.Imaging;
 using Windows.Win32.Foundation;
+using RS_ = Microsoft.CmdPal.UI.Helpers.ResourceLoaderInstance;
 
 namespace Microsoft.CmdPal.UI.Settings;
 
@@ -34,6 +36,8 @@ public sealed partial class AppearancePage : Page, IDisposable
 
     internal SettingsViewModel ViewModel { get; }
 
+    internal SavedThemePickerViewModel SavedThemes { get; }
+
     public AppearancePage()
     {
         InitializeComponent();
@@ -43,10 +47,21 @@ public sealed partial class AppearancePage : Page, IDisposable
         var settingsService = App.Current.Services.GetRequiredService<ISettingsService>();
         var languageService = App.Current.Services.GetRequiredService<ILanguageService>();
         ViewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, themeService, settingsService, languageService);
+        SavedThemes = new SavedThemePickerViewModel(
+            settingsService,
+            App.Current.Services.GetRequiredService<IThemeCatalogService>(),
+            themeService,
+            RS_.GetString("Settings_ThemeBuilder_BuiltIn"));
+        SavedThemes.PropertyChanged += SavedThemes_PropertyChanged;
         Unloaded += AppearancePage_Unloaded;
     }
 
-    public void Dispose() => ViewModel.Dispose();
+    public void Dispose()
+    {
+        SavedThemes.PropertyChanged -= SavedThemes_PropertyChanged;
+        SavedThemes.Dispose();
+        ViewModel.Dispose();
+    }
 
     private void AppearancePage_Unloaded(object sender, RoutedEventArgs e)
     {
@@ -216,5 +231,13 @@ public sealed partial class AppearancePage : Page, IDisposable
     private void OpenCommandPalette_Click(object sender, RoutedEventArgs e)
     {
         WeakReferenceMessenger.Default.Send<HotkeySummonMessage>(new(string.Empty, HWND.Null));
+    }
+
+    private void OpenThemeBuilder_Click(object sender, RoutedEventArgs e)
+    {
+        ThemeBuilderWindow.ShowBuilder(
+            SavedThemes.Target == ThemeTarget.All ? SavedThemes.Selection.Palette : SavedThemes.Selection.Get(SavedThemes.Target),
+            SavedThemes.Target,
+            SavedThemes.BuilderDark);
     }
 }

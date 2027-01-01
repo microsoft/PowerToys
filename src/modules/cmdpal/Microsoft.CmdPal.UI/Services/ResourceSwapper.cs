@@ -210,13 +210,13 @@ internal sealed partial class ResourceSwapper
             }
         }
 
-        ActivateThemeInternal(theme, uri);
+        ActivateThemeInternal(theme, uri, null);
     }
 
     /// <summary>
     /// Tries to activate a theme by name without throwing.
     /// </summary>
-    public bool TryActivateTheme(string theme)
+    public bool TryActivateTheme(string theme, ResourceDictionary? overrideResources = null)
     {
         if (string.IsNullOrWhiteSpace(theme))
         {
@@ -232,7 +232,7 @@ internal sealed partial class ResourceSwapper
             }
         }
 
-        ActivateThemeInternal(theme, uri);
+        ActivateThemeInternal(theme, uri, overrideResources);
         return true;
     }
 
@@ -243,7 +243,7 @@ internal sealed partial class ResourceSwapper
     {
         ArgumentNullException.ThrowIfNull(dictionaryUri);
 
-        ActivateThemeInternal(GetNameForUri(dictionaryUri), dictionaryUri);
+        ActivateThemeInternal(GetNameForUri(dictionaryUri), dictionaryUri, null);
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ internal sealed partial class ResourceSwapper
         }
     }
 
-    private void ActivateThemeInternal(string? name, Uri dictionaryUri)
+    private void ActivateThemeInternal(string? name, Uri dictionaryUri, ResourceDictionary? overrideResources)
     {
         lock (_resourceSwapGate)
         {
@@ -283,30 +283,44 @@ internal sealed partial class ResourceSwapper
 
         if (ApplyToAppResources)
         {
-            ActivateThemeCore(dictionaryUri);
+            ActivateThemeCore(dictionaryUri, overrideResources);
         }
 
         OnResourcesSwapped(new(name, dictionaryUri));
     }
 
-    private void ActivateThemeCore(Uri dictionaryUri)
+    private void ActivateThemeCore(Uri dictionaryUri, ResourceDictionary? overrideResources)
     {
         var app = Application.Current ?? throw new InvalidOperationException("Application.Current is null");
 
-        // Remove previously applied base theme dictionary
+        var newDict = new ResourceDictionary { Source = dictionaryUri };
+
+        // Remove previously applied base theme dictionary only after the replacement loads.
         if (_activeDictionary is not null)
         {
             _ = app.Resources.MergedDictionaries.Remove(_activeDictionary);
             _activeDictionary = null;
         }
 
-        // Load and merge the new base theme dictionary
-        var newDict = new ResourceDictionary { Source = dictionaryUri };
         app.Resources.MergedDictionaries.Add(newDict);
         _activeDictionary = newDict;
 
-        // Ensure override dictionary exists and is merged last, then clear it to avoid leaking stale overrides
-        _overrideDictionary = GetOverrideDictionary(clear: true);
+        var overridesSlot = app.Resources.MergedDictionaries.OfType<MutableOverridesDictionary>().FirstOrDefault();
+        if (overridesSlot is null)
+        {
+            overridesSlot = new MutableOverridesDictionary();
+            app.Resources.MergedDictionaries.Add(overridesSlot);
+        }
+        else
+        {
+            _ = app.Resources.MergedDictionaries.Remove(overridesSlot);
+            app.Resources.MergedDictionaries.Add(overridesSlot);
+        }
+
+        var prepared = overrideResources ?? new ResourceDictionary();
+        overridesSlot.MergedDictionaries.Clear();
+        overridesSlot.MergedDictionaries.Add(prepared);
+        _overrideDictionary = prepared;
     }
 
     private string? GetNameForUri(Uri dictionaryUri)

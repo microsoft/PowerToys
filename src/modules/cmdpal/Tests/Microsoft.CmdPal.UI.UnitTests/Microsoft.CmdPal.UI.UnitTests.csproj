@@ -31,6 +31,75 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\Theme.Surface.xaml"
+          Link="SurfaceThemeResources\Theme.Surface.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\Theme.Normal.xaml"
+          Link="SurfaceThemeResources\Theme.Normal.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\Theme.Colorful.xaml"
+          Link="SurfaceThemeResources\Theme.Colorful.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\TextBox.xaml"
+          Link="SurfaceThemeResources\TextBox.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\Theme.Classic.xaml"
+          Link="SurfaceThemeResources\Theme.Classic.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\ExtViews\ListItemsView.xaml"
+          Link="UIControlResources\ListItemsView.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Settings\AppearancePage.xaml"
+          Link="ThemeBuilderResources\AppearancePage.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Settings\DockSettingsPage.xaml"
+          Link="ThemeBuilderResources\DockSettingsPage.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Settings\ThemeBuilderPage.xaml"
+          Link="ThemeBuilderResources\ThemeBuilderPage.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\ThemeBuilderPreviewHost.xaml"
+          Link="ThemeBuilderResources\ThemeBuilderPreviewHost.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Styles\Button.xaml"
+          Link="UIControlResources\Button.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\ScrollContainer.xaml"
+          Link="UIControlResources\ScrollContainer.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Pages\ShellPage.xaml"
+          Link="UIControlResources\ShellPage.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\SearchBar.xaml"
+          Link="UIControlResources\SearchBar.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\FiltersDropDown.xaml"
+          Link="UIControlResources\FiltersDropDown.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Dock\DockPageCommandBar.xaml"
+          Link="UIControlResources\DockPageCommandBar.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\CommandBar.xaml"
+          Link="UIControlResources\CommandBar.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Controls\DetailsPane.xaml"
+          Link="UIControlResources\DetailsPane.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Dock\DockItemControl.xaml"
+          Link="UIControlResources\DockItemControl.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Dock\DockContentControl.xaml"
+          Link="UIControlResources\DockContentControl.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Dock\DockControl.xaml"
+          Link="UIControlResources\DockControl.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Microsoft.CmdPal.UI\Strings\en-us\Resources.resw"
+          Link="ThemeBuilderResources\Resources.resw"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\Microsoft.CmdPal.Common\Microsoft.CmdPal.Common.csproj" />
     <ProjectReference Include="..\..\Microsoft.CmdPal.UI.ViewModels\Microsoft.CmdPal.UI.ViewModels.csproj" />
     <ProjectReference Include="..\..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
@@ -43,8 +112,30 @@
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\WindowsRunHistory.cs" Link="Helpers\WindowsRunHistory.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\DockFocusNavigation.cs" Link="Helpers\DockFocusNavigation.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\DockItemActions.cs" Link="Helpers\DockItemActions.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockAppBar.cs" Link="Dock\DockAppBar.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockAutoHideRegistration.cs" Link="Dock\DockAutoHideRegistration.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockAutoHideRevealArea.cs" Link="Dock\DockAutoHideRevealArea.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockAutoHideSlide.cs" Link="Dock\DockAutoHideSlide.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockGeometry.cs" Link="Dock\DockGeometry.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockPreviewSnapshot.cs" Link="Dock\DockPreviewSnapshot.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockSettingsToViews.cs" Link="Dock\DockSettingsToViews.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\AdaptiveCardThemeTokens.cs" Link="Controls\AdaptiveCardThemeTokens.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\AdaptiveHostConfigJson.cs" Link="Controls\AdaptiveHostConfigJson.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\DockOverflowItem.cs" Link="Controls\DockOverflowItem.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\ThemeBuilderDockPreviewBand.cs" Link="Controls\ThemeBuilderDockPreviewBand.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\ThemeBuilderDockPreviewItem.cs" Link="Controls\ThemeBuilderDockPreviewItem.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\ThemeBuilderPalettePreviewItem.cs" Link="Controls\ThemeBuilderPalettePreviewItem.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\ThemePreviewSamples.cs" Link="Controls\ThemePreviewSamples.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\ThemePreviewScenario.cs" Link="Controls\ThemePreviewScenario.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Dock\DockPageBackNavigation.cs" Link="Dock\DockPageBackNavigation.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeBrushResolver.cs" Link="Services\ThemeBrushResolver.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeSemanticResources.cs" Link="Services\ThemeSemanticResources.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeFontResolver.cs" Link="Services\ThemeFontResolver.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeContext.cs" Link="Services\ThemeContext.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeMaterialResolver.cs" Link="Services\ThemeMaterialResolver.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Services\ThemeResourceCompiler.cs" Link="Services\ThemeResourceCompiler.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\WallpaperPreviewCache.cs" Link="Helpers\WallpaperPreviewCache.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\WallpaperPreviewSnapshot.cs" Link="Helpers\WallpaperPreviewSnapshot.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Controls\SearchBarBackRequestKind.cs" Link="Controls\SearchBarBackRequestKind.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\DockDropHelper.cs" Link="Helpers\DockDropHelper.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\QuickAccessShelfItemActions.cs" Link="Helpers\QuickAccessShelfItemActions.cs" />
@@ -68,12 +159,16 @@
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\BinaryIconReference.cs" Link="Helpers\Icons\BinaryIconReference.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\CompactPositionConstraints.cs" Link="Helpers\CompactPositionConstraints.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\CompactModeLayout.cs" Link="Helpers\CompactModeLayout.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\CompactContentHeight.cs" Link="Helpers\CompactContentHeight.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\CompactResize.cs" Link="Helpers\CompactResize.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\MotionPreferences.cs" Link="Helpers\MotionPreferences.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\CachedIconSourceProvider.cs" Link="Helpers\Icons\CachedIconSourceProvider.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\IconDispatcherMaterializationKind.cs" Link="Helpers\Icons\IconDispatcherMaterializationKind.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\IconDispatcherUiSliceKind.cs" Link="Helpers\Icons\IconDispatcherUiSliceKind.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\FontIconGlyphClassifier.cs" Link="Helpers\Icons\FontIconGlyphClassifier.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\FontIconGlyphKind.cs" Link="Helpers\Icons\FontIconGlyphKind.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\FontIconSizeCalculator.cs" Link="Helpers\Icons\FontIconSizeCalculator.cs" />
+    <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\ColorContrast.cs" Link="Helpers\ColorContrast.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\GeneratedIconProtocol.cs" Link="Helpers\Icons\GeneratedIconProtocol.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\GeneratedIconProtocolProcessor.cs" Link="Helpers\Icons\GeneratedIconProtocolProcessor.cs" />
     <Compile Include="..\..\Microsoft.CmdPal.UI\Helpers\Icons\HIconSoftwareBitmapConverter.cs" Link="Helpers\Icons\HIconSoftwareBitmapConverter.cs" />

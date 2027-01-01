@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.CmdPal.UI.ViewModels.Settings;
+
 namespace Microsoft.CmdPal.UI.Controls;
 
 /// <summary>
@@ -83,6 +85,18 @@ internal sealed record AdaptiveCardThemeTokens
         WarningBackground = window,
         AttentionBackground = window,
         Separator = text,
+    };
+
+    public AdaptiveCardThemeTokens WithSemanticColors(ThemeSemanticColorsDefinition? colors) => colors is null ? this : this with
+    {
+        Accent = colors.Info?.Foreground ?? Accent,
+        AccentBackground = colors.Info?.Background ?? AccentBackground,
+        Good = colors.Success?.Foreground ?? Good,
+        GoodBackground = colors.Success?.Background ?? GoodBackground,
+        Warning = colors.Warning?.Foreground ?? Warning,
+        WarningBackground = colors.Warning?.Background ?? WarningBackground,
+        Attention = colors.Error?.Foreground ?? Attention,
+        AttentionBackground = colors.Error?.Background ?? AttentionBackground,
     };
 
     /// <summary>Formats an opaque color as <c>#AARRGGBB</c>.</summary>

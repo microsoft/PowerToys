@@ -12,6 +12,16 @@
     xmlns:ui="using:CommunityToolkit.WinUI"
     mc:Ignorable="d">
     <Page.Resources>
+        <Style
+            x:Key="ThemeTileStyle"
+            BasedOn="{StaticResource DefaultGridViewItemStyle}"
+            TargetType="GridViewItem">
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Padding" Value="7" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
         <!--  Radio semantics keep one option selected; visuals mirror GridViewItem selection.  -->
         <Style x:Key="PreviewTileRadioButtonStyle" TargetType="RadioButton">
             <Setter Property="Background" Value="{ThemeResource GridViewItemBackground}" />
@@ -108,28 +118,33 @@
 
                     <TextBlock
                         x:Uid="Settings_AppearancePage_AppearanceSettingsHeader"
+                        Margin="1,0,0,6"
                         local:SettingsPageTarget.Id="visuals-section"
                         Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
                     <StackPanel
                         Margin="0,0,0,16"
-                        HorizontalAlignment="Left"
                         Orientation="Horizontal"
+                        SizeChanged="PreviewRow_SizeChanged"
                         Spacing="16">
                         <ptControls:ScreenPreview x:Name="AppearanceScreenPreview">
-                            <ptControls:CommandPalettePreview
-                                PreviewBackdropStyle="{x:Bind ViewModel.Appearance.EffectiveBackdropStyle, Mode=OneWay}"
-                                PreviewBackgroundColor="{x:Bind ViewModel.Appearance.EffectiveBackdrop.TintColor, Mode=OneWay}"
-                                PreviewBackgroundImageBlurAmount="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageBlurAmount, Mode=OneWay}"
-                                PreviewBackgroundImageBrightness="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageBrightness, Mode=OneWay}"
-                                PreviewBackgroundImageFit="{x:Bind ViewModel.Appearance.BackgroundImageFit, Mode=OneWay}"
-                                PreviewBackgroundImageOpacity="{x:Bind ViewModel.Appearance.EffectiveImageOpacity, Mode=OneWay}"
-                                PreviewBackgroundImageSource="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageSource, Mode=OneWay}"
-                                PreviewBackgroundImageTint="{x:Bind ViewModel.Appearance.EffectiveThemeColor, Mode=OneWay}"
-                                PreviewBackgroundImageTintIntensity="{x:Bind ViewModel.Appearance.EffectiveTintIntensity, Mode=OneWay}"
-                                PreviewEffectiveOpacity="{x:Bind ViewModel.Appearance.EffectiveBackdrop.EffectiveOpacity, Mode=OneWay}"
-                                RequestedTheme="{x:Bind ViewModel.Appearance.EffectiveTheme, Mode=OneWay}" />
+                            <Grid Width="200" Height="120">
+                                <ptControls:CommandPalettePreview
+                                    x:Name="BuiltInPreview"
+                                    PreviewBackdropStyle="{x:Bind ViewModel.Appearance.EffectiveBackdropStyle, Mode=OneWay}"
+                                    PreviewBackgroundColor="{x:Bind ViewModel.Appearance.EffectiveBackdrop.TintColor, Mode=OneWay}"
+                                    PreviewBackgroundImageBlurAmount="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageBlurAmount, Mode=OneWay}"
+                                    PreviewBackgroundImageBrightness="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageBrightness, Mode=OneWay}"
+                                    PreviewBackgroundImageFit="{x:Bind ViewModel.Appearance.BackgroundImageFit, Mode=OneWay}"
+                                    PreviewBackgroundImageOpacity="{x:Bind ViewModel.Appearance.EffectiveImageOpacity, Mode=OneWay}"
+                                    PreviewBackgroundImageSource="{x:Bind ViewModel.Appearance.EffectiveBackgroundImageSource, Mode=OneWay}"
+                                    PreviewBackgroundImageTint="{x:Bind ViewModel.Appearance.EffectiveThemeColor, Mode=OneWay}"
+                                    PreviewBackgroundImageTintIntensity="{x:Bind ViewModel.Appearance.EffectiveTintIntensity, Mode=OneWay}"
+                                    PreviewEffectiveOpacity="{x:Bind ViewModel.Appearance.EffectiveBackdrop.EffectiveOpacity, Mode=OneWay}"
+                                    RequestedTheme="{x:Bind ViewModel.Appearance.EffectiveTheme, Mode=OneWay}" />
+                                <Image x:Name="PaletteArtwork" Stretch="Uniform" />
+                            </Grid>
                         </ptControls:ScreenPreview>
-                        <StackPanel VerticalAlignment="Bottom" Spacing="8">
+                        <StackPanel x:Name="PreviewActions" VerticalAlignment="Bottom" Spacing="8">
                             <Button
                                 x:Uid="Settings_AppearancePage_OpenCommandPaletteButton"
                                 MinWidth="200"
@@ -140,6 +155,19 @@
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon FontSize="16" Glyph="&#xE8A7;" />
                                     <TextBlock x:Uid="Settings_AppearancePage_OpenCommandPaletteButton_Text" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="OpenThemeBuilder"
+                                x:Uid="Settings_AppearancePage_OpenThemeBuilderButton"
+                                MinWidth="200"
+                                HorizontalContentAlignment="Left"
+                                AutomationProperties.AutomationId="CmdPal_AppearancePage_OpenThemeBuilder"
+                                Click="OpenThemeBuilder_Click"
+                                Style="{StaticResource SubtleButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xE70F;" />
+                                    <TextBlock x:Uid="Settings_AppearancePage_OpenThemeBuilderButton_Text" />
                                 </StackPanel>
                             </Button>
                             <Button
@@ -156,6 +184,247 @@
                             </Button>
                         </StackPanel>
                     </StackPanel>
+
+                    <controls:SettingsExpander
+                        x:Name="ThemeGallery"
+                        x:Uid="Settings_ThemeGallery_Title"
+                        local:SettingsPageTarget.Id="saved-themes"
+                        AutomationProperties.AutomationId="CmdPal_ThemeGallery_Expander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE790;}"
+                        IsExpanded="True">
+                        <controls:SettingsExpander.Resources>
+                            <ResourceDictionary>
+                                <ResourceDictionary.MergedDictionaries>
+                                    <ResourceDictionary
+                                        Source="ms-appx:///CommunityToolkit.WinUI.Controls.Segmented/Segmented/Segmented.xaml" />
+                                </ResourceDictionary.MergedDictionaries>
+                            </ResourceDictionary>
+                        </controls:SettingsExpander.Resources>
+                        <controls:SettingsExpander.Description>
+                            <TextBlock
+                                x:Name="CurrentThemeTitle"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextTrimming="CharacterEllipsis" />
+                        </controls:SettingsExpander.Description>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Uid="Settings_ThemeGallery_Undo"
+                                AutomationProperties.AutomationId="CmdPal_ThemeGallery_Undo"
+                                Click="UndoTheme_Click"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Visibility="{x:Bind SavedThemes.CanUndo, Mode=OneWay}" />
+                            <Button
+                                x:Name="EditTheme"
+                                x:Uid="Settings_ThemeGallery_Edit"
+                                AutomationProperties.AutomationId="CmdPal_ThemeGallery_Edit"
+                                Click="OpenThemeBuilder_Click"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard x:Uid="Settings_AppearancePage_SeparateThemes">
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="CmdPal_AppearancePage_SeparateThemes"
+                                    IsOn="{x:Bind SavedThemes.UseSeparateThemes, Mode=TwoWay}" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard
+                                x:Name="ThemeAssignments"
+                                HorizontalContentAlignment="Stretch"
+                                ContentAlignment="Vertical"
+                                Visibility="{x:Bind SavedThemes.UseSeparateThemes, Mode=OneWay}">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton
+                                        x:Name="LightAssignment"
+                                        Grid.Column="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeGallery_LightAssignment"
+                                        Checked="ThemeAssignment_Checked"
+                                        GroupName="ThemeAssignment">
+                                        <StackPanel>
+                                            <TextBlock
+                                                x:Name="LightAssignmentLabel"
+                                                x:Uid="Settings_ThemeGallery_LightAssignment"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                x:Name="LightAssignmentName"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton
+                                        x:Name="DarkAssignment"
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.AutomationId="CmdPal_ThemeGallery_DarkAssignment"
+                                        Checked="ThemeAssignment_Checked"
+                                        GroupName="ThemeAssignment">
+                                        <StackPanel>
+                                            <TextBlock
+                                                x:Name="DarkAssignmentLabel"
+                                                x:Uid="Settings_ThemeGallery_DarkAssignment"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                x:Name="DarkAssignmentName"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Grid>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard HorizontalContentAlignment="Stretch" ContentAlignment="Vertical">
+                                <StackPanel SizeChanged="Gallery_SizeChanged" Spacing="10">
+                                    <Grid x:Name="ThemeSummary" ColumnSpacing="12" Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Border x:Name="CurrentThumbnail" Width="112" Height="60" CornerRadius="4">
+                                            <Image x:Name="CurrentArtwork" Stretch="UniformToFill" />
+                                        </Border>
+                                        <TextBlock
+                                            x:Name="CurrentThemeSources"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap" />
+                                        <Button
+                                            x:Name="SaveMix"
+                                            x:Uid="Settings_ThemeGallery_SaveMix"
+                                            Grid.Column="2"
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeGallery_SaveMix"
+                                            Click="SaveMix_Click"
+                                            Style="{StaticResource SubtleButtonStyle}"
+                                            Visibility="{x:Bind SavedThemes.CanSaveMix, Mode=OneWay}" />
+                                    </Grid>
+
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock
+                                            x:Name="ApplyToLabel"
+                                            x:Uid="Settings_ThemeGallery_ApplyTo"
+                                            VerticalAlignment="Center" />
+                                        <controls:Segmented
+                                            x:Name="ThemeScope"
+                                            x:Uid="Settings_ThemeGallery_Scope"
+                                            Grid.Column="1"
+                                            MaxWidth="508"
+                                            HorizontalAlignment="Left"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeGallery_Scope"
+                                            Loaded="ThemeScope_Loaded"
+                                            SelectionChanged="ThemeScope_SelectionChanged"
+                                            SelectionMode="Single">
+                                            <controls:SegmentedItem x:Uid="Settings_ThemeGallery_All" />
+                                            <controls:SegmentedItem x:Uid="Settings_ThemeGallery_Palette" />
+                                            <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_SurfaceDock" />
+                                            <controls:SegmentedItem x:Uid="Settings_ThemeBuilder_SurfaceFlyout" />
+                                        </controls:Segmented>
+                                        <TextBox
+                                            x:Name="GallerySearch"
+                                            x:Uid="Settings_ThemeGallery_Search"
+                                            Grid.Column="2"
+                                            Width="224"
+                                            AutomationProperties.AutomationId="CmdPal_ThemeGallery_Search"
+                                            TextChanged="GallerySearch_TextChanged"
+                                            Visibility="Collapsed" />
+                                    </Grid>
+
+                                    <GridView
+                                        x:Name="ThemeTiles"
+                                        x:Uid="Settings_ThemeGallery_Tiles"
+                                        MaxHeight="420"
+                                        Padding="0"
+                                        AutomationProperties.AutomationId="CmdPal_AppearancePage_SavedTheme"
+                                        ContainerContentChanging="ThemeTiles_ContainerContentChanging"
+                                        ItemContainerStyle="{StaticResource ThemeTileStyle}"
+                                        Loaded="ThemeTiles_Loaded"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                        ScrollViewer.VerticalScrollMode="Auto"
+                                        SelectionChanged="ThemeTiles_SelectionChanged"
+                                        SelectionMode="Single"
+                                        SingleSelectionFollowsFocus="False"
+                                        SizeChanged="ThemeTiles_SizeChanged">
+                                        <GridView.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <ItemsWrapGrid
+                                                    CacheLength="1"
+                                                    ItemHeight="90"
+                                                    ItemWidth="150"
+                                                    Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </GridView.ItemsPanel>
+                                        <GridView.ItemTemplate>
+                                            <DataTemplate x:DataType="local:ThemeGalleryItem">
+                                                <Border
+                                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6">
+                                                    <Grid>
+                                                        <Image Source="{x:Bind Preview}" Stretch="Uniform" />
+                                                        <TextBlock
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Text="{x:Bind Label}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </GridView.ItemTemplate>
+                                    </GridView>
+                                    <TextBlock
+                                        x:Name="NoMatchingThemes"
+                                        x:Uid="Settings_ThemeGallery_NoMatches"
+                                        Margin="0,16"
+                                        HorizontalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Visibility="Collapsed" />
+                                    <TextBlock
+                                        x:Name="GalleryResults"
+                                        HorizontalAlignment="Right"
+                                        AutomationProperties.LiveSetting="Polite"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}" />
+                                </StackPanel>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard
+                                x:Uid="Settings_AppearancePage_FollowWindows"
+                                Visibility="{x:Bind SavedThemes.HasPinnedMode, Mode=OneWay}">
+                                <Button
+                                    x:Uid="Settings_AppearancePage_ResetColorModes"
+                                    AutomationProperties.AutomationId="CmdPal_AppearancePage_FollowWindows"
+                                    Command="{x:Bind SavedThemes.FollowWindowsCommand}" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+                    <InfoBar
+                        x:Uid="Settings_ThemeBuilder_ThemeWarning"
+                        IsClosable="False"
+                        IsOpen="{x:Bind SavedThemes.HasWarning, Mode=OneWay}"
+                        Message="{x:Bind SavedThemes.Warning, Mode=OneWay}"
+                        Severity="Warning" />
 
                     <controls:SettingsCard
                         x:Uid="Settings_GeneralPage_AppTheme_SettingsCard"
@@ -191,22 +460,25 @@
                     </controls:SettingsCard>
 
                     <controls:SettingsExpander
-                        x:Uid="Settings_GeneralPage_BackdropStyle_SettingsCard"
+                        x:Uid="Settings_AppearancePage_BuiltIn"
                         local:SettingsPageTarget.Id="backdrop"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xF5EF;}"
-                        IsExpanded="{x:Bind ViewModel.Appearance.IsBackdropOpacityVisible, Mode=OneWay}">
-                        <ComboBox
-                            MinWidth="{StaticResource SettingActionControlMinWidth}"
-                            AutomationProperties.AutomationId="CmdPal_AppearancePage_BackdropStyle"
-                            SelectedIndex="{x:Bind ViewModel.Appearance.BackdropStyleIndex, Mode=TwoWay}">
-                            <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Acrylic" />
-                            <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Transparent" />
-                            <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Mica" />
-                            <!--  Hidden: preview not working well, kept to preserve index mapping  -->
-                            <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_AcrylicThin" Visibility="Collapsed" />
-                            <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_MicaAlt" />
-                        </ComboBox>
+                        AutomationProperties.AutomationId="CmdPal_AppearancePage_BuiltIn"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
                         <controls:SettingsExpander.Items>
+                            <controls:SettingsCard x:Uid="Settings_GeneralPage_BackdropStyle_SettingsCard">
+                                <ComboBox
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="CmdPal_AppearancePage_BackdropStyle"
+                                    SelectedIndex="{x:Bind ViewModel.Appearance.BackdropStyleIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Acrylic" />
+                                    <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Transparent" />
+                                    <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_Mica" />
+                                    <!--  Hidden: preview not working well, kept to preserve index mapping  -->
+                                    <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_AcrylicThin" Visibility="Collapsed" />
+                                    <ComboBoxItem x:Uid="Settings_GeneralPage_BackdropStyle_MicaAlt" />
+                                </ComboBox>
+                            </controls:SettingsCard>
+
                             <!--  Mica description (no opacity control)  -->
                             <controls:SettingsCard
                                 x:Uid="Settings_GeneralPage_MicaBackdrop_SettingsCard"
@@ -232,47 +504,28 @@
                                     StepFrequency="1"
                                     Value="{x:Bind ViewModel.Appearance.BackdropOpacity, Mode=TwoWay}" />
                             </controls:SettingsCard>
-                        </controls:SettingsExpander.Items>
-                    </controls:SettingsExpander>
 
-                    <controls:SettingsExpander
-                        x:Uid="Settings_GeneralPage_Background_SettingsExpander"
-                        local:SettingsPageTarget.Id="background"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE790;}"
-                        IsEnabled="{x:Bind ViewModel.Appearance.IsBackgroundSettingsEnabled, Mode=OneWay}"
-                        IsExpanded="{x:Bind ViewModel.Appearance.IsColorizationDetailsExpanded, Mode=TwoWay}">
-                        <Grid>
-                            <ComboBox
-                                x:Uid="Settings_GeneralPage_ColorizationMode"
-                                MinWidth="{StaticResource SettingActionControlMinWidth}"
-                                AutomationProperties.AutomationId="CmdPal_AppearancePage_ColorizationMode"
-                                SelectedIndex="{x:Bind ViewModel.Appearance.ColorizationModeIndex, Mode=TwoWay}"
-                                Visibility="{x:Bind ViewModel.Appearance.IsBackgroundSettingsEnabled, Mode=OneWay}">
-                                <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_None" />
-                                <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_WindowsAccent" />
-                                <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_CustomColor" />
-                                <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_Image" />
-                            </ComboBox>
-                            <TextBlock
-                                x:Uid="Settings_GeneralPage_Background_NotAvailable"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Visibility="{x:Bind ViewModel.Appearance.IsBackgroundNotAvailableVisible, Mode=OneWay}" />
-                        </Grid>
-                        <controls:SettingsExpander.Items>
-                            <!--  none  -->
                             <controls:SettingsCard
-                                x:Uid="Settings_GeneralPage_NoBackground_SettingsCard"
-                                HorizontalContentAlignment="Stretch"
-                                ContentAlignment="Vertical"
-                                Visibility="{x:Bind ViewModel.Appearance.IsNoBackgroundVisible, Mode=OneWay}">
-                                <TextBlock
-                                    x:Uid="Settings_GeneralPage_NoBackground_DescriptionTextBlock"
-                                    Margin="24"
-                                    HorizontalAlignment="Stretch"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    HorizontalTextAlignment="Center"
-                                    TextAlignment="Center"
-                                    TextWrapping="WrapWholeWords" />
+                                x:Uid="Settings_GeneralPage_Background_SettingsExpander"
+                                local:SettingsPageTarget.Id="background"
+                                IsEnabled="{x:Bind ViewModel.Appearance.IsBackgroundSettingsEnabled, Mode=OneWay}">
+                                <Grid>
+                                    <ComboBox
+                                        x:Uid="Settings_GeneralPage_ColorizationMode"
+                                        MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                        AutomationProperties.AutomationId="CmdPal_AppearancePage_ColorizationMode"
+                                        SelectedIndex="{x:Bind ViewModel.Appearance.ColorizationModeIndex, Mode=TwoWay}"
+                                        Visibility="{x:Bind ViewModel.Appearance.IsBackgroundSettingsEnabled, Mode=OneWay}">
+                                        <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_None" />
+                                        <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_WindowsAccent" />
+                                        <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_CustomColor" />
+                                        <ComboBoxItem x:Uid="Settings_GeneralPage_ColorizationMode_Image" />
+                                    </ComboBox>
+                                    <TextBlock
+                                        x:Uid="Settings_GeneralPage_Background_NotAvailable"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Visibility="{x:Bind ViewModel.Appearance.IsBackgroundNotAvailableVisible, Mode=OneWay}" />
+                                </Grid>
                             </controls:SettingsCard>
 
                             <!--  system accent color  -->
@@ -372,16 +625,22 @@
                                         Command="{x:Bind ViewModel.Appearance.ResetBackgroundImagePropertiesCommand}" />
                                 </StackPanel>
                             </controls:SettingsCard>
-
                         </controls:SettingsExpander.Items>
                     </controls:SettingsExpander>
 
-                    <controls:SettingsCard
+                    <controls:SettingsExpander
                         x:Uid="Settings_GeneralPage_DisableAnimations_SettingsCard"
                         local:SettingsPageTarget.Id="disable-animations"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE945;}">
-                        <ToggleSwitch AutomationProperties.AutomationId="CmdPal_AppearancePage_DisableAnimations" IsOn="{x:Bind ViewModel.DisableAnimations, Mode=TwoWay}" />
-                    </controls:SettingsCard>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard x:Uid="Settings_AppearancePage_PaletteAnimations">
+                                <ToggleSwitch AutomationProperties.AutomationId="CmdPal_AppearancePage_AnimatePalette" IsOn="{x:Bind ViewModel.AnimatePalette, Mode=TwoWay}" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Uid="Settings_AppearancePage_PageAnimations">
+                                <ToggleSwitch AutomationProperties.AutomationId="CmdPal_AppearancePage_AnimatePageNavigation" IsOn="{x:Bind ViewModel.AnimatePageNavigation, Mode=TwoWay}" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
 
                     <TextBlock
                         x:Uid="Settings_AppearancePage_LayoutSettingsHeader"

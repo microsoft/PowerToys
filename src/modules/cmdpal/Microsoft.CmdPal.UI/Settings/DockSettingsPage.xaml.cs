@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using ManagedCommon;
+using Microsoft.CmdPal.UI.Messages;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Models;
@@ -21,6 +22,7 @@ public sealed partial class DockSettingsPage : Page, IDisposable
 {
     private readonly TaskScheduler _mainTaskScheduler = TaskScheduler.FromCurrentSynchronizationContext();
     private readonly ISettingsService _settingsService;
+    private readonly IThemeService _themeService;
     private readonly IMonitorService? _monitorService;
 
     internal SettingsViewModel ViewModel { get; }
@@ -31,13 +33,13 @@ public sealed partial class DockSettingsPage : Page, IDisposable
     {
         this.InitializeComponent();
 
-        var themeService = App.Current.Services.GetService<IThemeService>()!;
+        _themeService = App.Current.Services.GetRequiredService<IThemeService>();
         var topLevelCommandManager = App.Current.Services.GetService<TopLevelCommandManager>()!;
         _settingsService = App.Current.Services.GetRequiredService<ISettingsService>();
         var languageService = App.Current.Services.GetRequiredService<ILanguageService>();
         _monitorService = App.Current.Services.GetService<IMonitorService>();
 
-        ViewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, themeService, _settingsService, languageService, _monitorService);
+        ViewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, _themeService, _settingsService, languageService, _monitorService);
 
         Loaded += DockSettingsPage_Loaded;
         Unloaded += DockSettingsPage_Unloaded;
@@ -50,6 +52,7 @@ public sealed partial class DockSettingsPage : Page, IDisposable
     {
         Loaded -= DockSettingsPage_Loaded;
         Unloaded -= DockSettingsPage_Unloaded;
+        _themeService.ThemeChanged -= OnThemeChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
         if (_monitorService is not null)
         {
@@ -61,6 +64,8 @@ public sealed partial class DockSettingsPage : Page, IDisposable
 
     private void DockSettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _themeService.ThemeChanged += OnThemeChanged;
+        UpdateDockTheme();
         _settingsService.SettingsChanged += OnSettingsChanged;
         if (_monitorService is not null)
         {
@@ -73,11 +78,29 @@ public sealed partial class DockSettingsPage : Page, IDisposable
 
     private void DockSettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        _themeService.ThemeChanged -= OnThemeChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
         if (_monitorService is not null)
         {
             _monitorService.MonitorsChanged -= OnMonitorsChanged;
         }
+    }
+
+    private void OpenThemes_Click(object sender, RoutedEventArgs e) =>
+        Frame.Navigate(typeof(AppearancePage), SettingsPageTags.Dock);
+
+    private void OnThemeChanged(object? sender, ThemeChangedEventArgs e) =>
+        DispatcherQueue.TryEnqueue(UpdateDockTheme);
+
+    private void UpdateDockTheme()
+    {
+        var dark = ViewModel.DockAppearance.EffectiveTheme == ElementTheme.Dark;
+        var id = _settingsService.Settings.GetThemeSelection(dark).Dock;
+        var catalog = App.Current.Services.GetRequiredService<IThemeCatalogService>();
+        DockThemeName.Text = id is not null && catalog.TryGetTheme(id, out var theme) && theme is not null
+            ? theme.Name
+            : Helpers.ResourceLoaderInstance.GetString("Settings_ThemeGallery_BuiltIn");
+        ToolTipService.SetToolTip(DockThemeName, DockThemeName.Text);
     }
 
     private void OnSettingsChanged(ISettingsService sender, SettingsModel settings)

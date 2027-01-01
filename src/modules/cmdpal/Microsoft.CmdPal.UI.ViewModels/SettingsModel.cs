@@ -190,6 +190,8 @@ public record SettingsModel
 
     public bool DisableAnimations { get; init; } = true;
 
+    public bool AnimatePageNavigation { get; init; }
+
     public WindowPosition? LastWindowPosition { get; init; }
 
     public TimeSpan AutoGoHomeInterval { get; init; } = Timeout.InfiniteTimeSpan;
@@ -230,6 +232,20 @@ public record SettingsModel
     public BackdropStyle BackdropStyle { get; init; }
 
     public int BackdropOpacity { get; init; } = 100;
+
+    public string? ActiveCustomThemeId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseSeparateThemes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DarkCustomThemeId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThemeSelection? CustomThemeSurfaces { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThemeSelection? DarkCustomThemeSurfaces { get; init; }
 
     // </Theme settings>
 
@@ -296,6 +312,42 @@ public record SettingsModel
 
     private static bool GetWindowsKeyHotkeyFeatureFlag() =>
         Environment.GetEnvironmentVariable("CMDPAL_ENABLE_WIN_HOTKEY") == "1";
+
+    // Keep the original single-ID format unless different surfaces actually use different themes.
+    public ThemeSelection GetThemeSelection(bool dark) => UseSeparateThemes && dark
+        ? DarkCustomThemeSurfaces ?? ThemeSelection.All(DarkCustomThemeId)
+        : CustomThemeSurfaces ?? ThemeSelection.All(ActiveCustomThemeId);
+
+    public string? GetCustomThemeId(bool dark) => GetThemeSelection(dark).Palette;
+
+    public SettingsModel WithCustomTheme(bool dark, string? id) =>
+        WithThemeSelection(dark, ThemeSelection.All(id));
+
+    public SettingsModel WithThemeSelection(bool dark, ThemeSelection selection)
+    {
+        var mix = selection.IsMixed ? selection : null;
+        var id = mix is null ? selection.Palette : null;
+        return UseSeparateThemes && dark
+            ? this with { DarkCustomThemeId = id, DarkCustomThemeSurfaces = mix }
+            : this with { ActiveCustomThemeId = id, CustomThemeSurfaces = mix };
+    }
+
+    public SettingsModel WithSeparateThemes(bool enabled, bool isDark)
+    {
+        if (enabled == UseSeparateThemes)
+        {
+            return this;
+        }
+
+        var selected = GetThemeSelection(isDark);
+        var result = this with
+        {
+            UseSeparateThemes = enabled,
+            DarkCustomThemeId = null,
+            DarkCustomThemeSurfaces = null,
+        };
+        return result.WithThemeSelection(false, selected).WithThemeSelection(true, selected);
+    }
 
     public (SettingsModel Model, ProviderSettings Settings) GetProviderSettings(CommandProviderWrapper provider)
     {
@@ -576,6 +628,8 @@ public record SettingsModel
 [JsonSerializable(typeof(Color))]
 [JsonSerializable(typeof(HistoryItem))]
 [JsonSerializable(typeof(SettingsModel))]
+[JsonSerializable(typeof(ThemeCatalog))]
+[JsonSerializable(typeof(ThemePackage))]
 [JsonSerializable(typeof(WindowPosition))]
 [JsonSerializable(typeof(AppStateModel))]
 [JsonSerializable(typeof(RecentCommandsManager))]

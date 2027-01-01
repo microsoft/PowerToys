@@ -302,6 +302,10 @@ public partial class App : Application, IDisposable
         services.AddSingleton<TrayIconService>();
 
         services.AddSingleton<IThemeService, ThemeService>();
+        services.AddSingleton<ThemeDefinitionValidator>();
+        services.AddSingleton<IThemeCatalogService, ThemeCatalogService>();
+        services.AddSingleton<ThemeResourceCompiler>();
+        services.AddTransient<ThemeBuilderViewModel>();
         services.AddSingleton<ResourceSwapper>();
 
         services.AddIconServices(dispatcherQueue);
@@ -345,6 +349,7 @@ public partial class App : Application, IDisposable
             new Dock.DockWindowManager(
                 sp.GetRequiredService<IMonitorService>(),
                 sp.GetRequiredService<ISettingsService>(),
+                sp.GetRequiredService<TopLevelCommandManager>(),
                 Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
     }
 

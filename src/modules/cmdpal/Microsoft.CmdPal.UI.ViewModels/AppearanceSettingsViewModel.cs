@@ -130,21 +130,13 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
                 _settingsService.UpdateSettings(s => s with { ColorizationMode = value });
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ColorizationModeIndex));
-                OnPropertyChanged(nameof(IsCustomTintVisible));
-                OnPropertyChanged(nameof(IsColorIntensityVisible));
-                OnPropertyChanged(nameof(IsImageTintIntensityVisible));
+                NotifyBackgroundControlsChanged();
                 OnPropertyChanged(nameof(EffectiveTintIntensity));
-                OnPropertyChanged(nameof(IsBackgroundControlsVisible));
-                OnPropertyChanged(nameof(IsNoBackgroundVisible));
-                OnPropertyChanged(nameof(IsAccentColorControlsVisible));
-                OnPropertyChanged(nameof(IsResetButtonVisible));
 
                 if (value == ColorizationMode.WindowsAccentColor)
                 {
                     ThemeColor = _currentSystemAccentColor;
                 }
-
-                IsColorizationDetailsExpanded = value != ColorizationMode.None;
 
                 DebouncedReapply();
             }
@@ -330,10 +322,7 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
                 OnPropertyChanged(nameof(IsBackgroundSettingsEnabled));
                 OnPropertyChanged(nameof(IsBackgroundNotAvailableVisible));
 
-                if (!IsBackgroundSettingsEnabled)
-                {
-                    IsColorizationDetailsExpanded = false;
-                }
+                NotifyBackgroundControlsChanged();
 
                 DebouncedReapply();
             }
@@ -385,14 +374,11 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
             ? (BackgroundImageOpacity / 100f) * Math.Sqrt(_settingsService.Settings.BackdropOpacity / 100.0)
             : (BackgroundImageOpacity / 100f);
 
-    [ObservableProperty]
-    public partial bool IsColorizationDetailsExpanded { get; set; }
+    public bool IsCustomTintVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.Image;
 
-    public bool IsCustomTintVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.Image;
+    public bool IsColorIntensityVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor;
 
-    public bool IsColorIntensityVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.CustomColor or ColorizationMode.WindowsAccentColor;
-
-    public bool IsImageTintIntensityVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
+    public bool IsImageTintIntensityVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
 
     /// <summary>
     /// Gets the effective tint intensity for the preview, based on the current colorization mode.
@@ -401,13 +387,11 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
         ? _settingsService.Settings.BackgroundImageTintIntensity
         : _settingsService.Settings.CustomThemeColorIntensity;
 
-    public bool IsBackgroundControlsVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
+    public bool IsBackgroundControlsVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
 
-    public bool IsNoBackgroundVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.None;
+    public bool IsAccentColorControlsVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.WindowsAccentColor;
 
-    public bool IsAccentColorControlsVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.WindowsAccentColor;
-
-    public bool IsResetButtonVisible => _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
+    public bool IsResetButtonVisible => IsBackgroundSettingsEnabled && _settingsService.Settings.ColorizationMode is ColorizationMode.Image;
 
     public BackdropParameters EffectiveBackdrop { get; private set; } = new(Colors.Black, Colors.Black, 0.5f, 0.5f);
 
@@ -448,8 +432,16 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
         UpdateAccentColor(_uiSettings);
 
         Reapply();
+    }
 
-        IsColorizationDetailsExpanded = _settingsService.Settings.ColorizationMode != ColorizationMode.None && IsBackgroundSettingsEnabled;
+    private void NotifyBackgroundControlsChanged()
+    {
+        OnPropertyChanged(nameof(IsCustomTintVisible));
+        OnPropertyChanged(nameof(IsColorIntensityVisible));
+        OnPropertyChanged(nameof(IsImageTintIntensityVisible));
+        OnPropertyChanged(nameof(IsBackgroundControlsVisible));
+        OnPropertyChanged(nameof(IsAccentColorControlsVisible));
+        OnPropertyChanged(nameof(IsResetButtonVisible));
     }
 
     private void UiSettingsOnColorValuesChanged(UISettings sender, object args) => _uiDispatcher.TryEnqueue(() => UpdateAccentColor(sender));
@@ -465,6 +457,8 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
 
     private void ThemeServiceOnThemeChanged(object? sender, ThemeChangedEventArgs e)
     {
+        OnPropertyChanged(nameof(Theme));
+        OnPropertyChanged(nameof(ThemeIndex));
         _saveTimer.Debounce(Reapply, TimeSpan.FromMilliseconds(200));
     }
 
@@ -508,6 +502,8 @@ public sealed partial class AppearanceSettingsViewModel : ObservableObject, IDis
     [RelayCommand]
     private void ResetAppearanceSettings()
     {
+        _settingsService.UpdateSettings(settings => settings.WithSeparateThemes(false, false).WithCustomTheme(false, null));
+
         // Reset theme
         Theme = UserTheme.Default;
 

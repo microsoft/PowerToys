@@ -33,6 +33,7 @@ public static class SettingsLinkIds
     {
         public const string Page = "appearance";
         public const string Visuals = "appearance-visuals";
+        public const string SavedThemes = "appearance-saved-themes";
         public const string Theme = "appearance-theme";
         public const string Backdrop = "appearance-backdrop";
         public const string Background = "appearance-background";

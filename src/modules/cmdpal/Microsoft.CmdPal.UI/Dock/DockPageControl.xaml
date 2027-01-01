@@ -11,7 +11,10 @@
     xmlns:ui="using:CommunityToolkit.WinUI"
     mc:Ignorable="d">
 
-    <Grid MaxHeight="560" Background="{ThemeResource LayerOnAcrylicPrimaryBackgroundBrush}">
+    <ContentControl
+        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+        Style="{ThemeResource CmdPal.Dock.Flyout.SurfaceStyle}">
+        <Grid>
         <!--
             These transitions are deliberately Storyboards, not the Implicit Show/Hide
             composition animations that ShellPage uses. In this windowed flyout, the
@@ -106,7 +109,7 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <Grid Padding="0,12,0,12">
+            <Grid Style="{ThemeResource CmdPal.Dock.Flyout.TopBarSurfaceStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -204,8 +207,7 @@
 
         <Grid
             Grid.Row="1"
-            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-            BorderThickness="0,1,0,1">
+            Style="{ThemeResource CmdPal.Dock.Flyout.ContentSurfaceStyle}">
             <Grid.ColumnDefinitions>
                 <!--
                     The page keeps the flyout's default content width (the 500px presenter
@@ -246,9 +248,13 @@
             </ScrollViewer>
         </Grid>
 
-        <local:DockPageCommandBar
-            x:Name="PageCommandBar"
+        <Grid
             Grid.Row="2"
-            CurrentPage="{x:Bind Navigation.CurrentPage, Mode=OneWay}" />
-    </Grid>
+            Style="{ThemeResource CmdPal.Dock.Flyout.CommandBarSurfaceStyle}">
+            <local:DockPageCommandBar
+                x:Name="PageCommandBar"
+                CurrentPage="{x:Bind Navigation.CurrentPage, Mode=OneWay}" />
+        </Grid>
+        </Grid>
+    </ContentControl>
 </UserControl>

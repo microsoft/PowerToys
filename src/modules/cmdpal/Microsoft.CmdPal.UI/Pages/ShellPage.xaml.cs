@@ -36,6 +36,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.UI.ViewManagement;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 using KeyChordHelpers = Microsoft.CommandPalette.Extensions.Toolkit.KeyChordHelpers;
 using VirtualKey = Windows.System.VirtualKey;
@@ -64,6 +65,9 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     ISearchBarHost,
     IDisposable
 {
+    // Set to false to compare against fixed-height compact pages during development.
+    private const bool FitCompactContentPages = true;
+
     private const double QuickAccessShelfButtonWidth = 40;
     private const double QuickAccessShelfSpacing = 4;
     private const double QuickAccessShelfDragThreshold = 4;
@@ -76,10 +80,16 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     private readonly ContextMenuHost _quickAccessShelfMenuHost;
 
     private readonly DispatcherQueueTimer _debounceTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+    private readonly SurfaceFade _detailsFade = new();
+    private readonly DispatcherQueueTimer _compactLayoutTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+    private readonly DispatcherQueueTimer _contentHeightTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+    private readonly CompactContentHeight _contentHeight = new();
 
     private readonly TaskScheduler _mainTaskScheduler = TaskScheduler.FromCurrentSynchronizationContext();
 
-    private readonly SlideNavigationTransitionInfo _slideRightTransition = new() { Effect = SlideNavigationTransitionEffect.FromRight };
+    private readonly SurfaceFade _pageFade = new();
+    private readonly DispatcherQueueTimer _pageLoadingTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+    private readonly DispatcherQueueTimer _contentWaitTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
     private readonly SuppressNavigationTransitionInfo _noAnimation = new();
 
     private readonly ToastWindow _toast = new();
@@ -96,6 +106,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     private readonly IContextMenuFactory _contextMenuFactory;
 
     private readonly AccessKeyModeController _accessKeyMode;
+
+    private UISettings? _uiSettings;
 
     // The last compact-layout settings we reacted to. Lets us ignore hot-reloads of unrelated
     // settings and only re-evaluate the layout when one of these settings changes.
@@ -136,12 +148,16 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     // The keyboard hook reads this synchronously, so update it only when XAML focus changes.
     private bool _canHandleAccessKeys = true;
     private bool _isDisposed;
+    private int _compactLayoutVersion;
     private IListInteractionSource? _listInteractionSource;
 
     public event EventHandler<PageDragStateChangedEventArgs>? DragStateChanged;
 
+    internal event Action<bool, bool>? CompactLayoutChanged;
+
     private IHostWindow? _hostWindow;
     private PageViewModel? _compactLayoutPage;
+    private PageNavigationRequestedEventArgs? _pendingContent;
 
     public ShellViewModel ViewModel { get; private set; }
 
@@ -188,17 +204,11 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     // Ignore shell shortcuts while a ContentDialog is active.
     private bool IsContentDialogActive => _dialogHost.IsDialogActive;
 
-    /// <summary>
-    /// Gets the default page animation, depending on the settings
-    /// </summary>
-    private NavigationTransitionInfo DefaultPageAnimation
-    {
-        get
-        {
-            var settings = App.Current.Services.GetRequiredService<ISettingsService>().Settings;
-            return settings.DisableAnimations ? _noAnimation : _slideRightTransition;
-        }
-    }
+    private bool AnimationsEnabled => MotionPreferences.AreAnimationsEnabled(
+        _settingsService.Settings.DisableAnimations,
+        (_uiSettings ??= new UISettings()).AnimationsEnabled);
+
+    private bool CanAnimateDetails => ExpandedMode && HostWindow?.IsVisibleToUser == true && AnimationsEnabled;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -296,15 +306,74 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         FocusManager.GotFocus += FocusManager_GotFocus;
         FocusManager.LosingFocus += FocusManager_LosingFocus;
 
-        RootFrame.Navigate(typeof(LoadingPage), new AsyncNavigationRequest(ViewModel, CancellationToken.None));
+        _contentWaitTimer.Interval = TimeSpan.FromMilliseconds(650);
+        _contentWaitTimer.IsRepeating = false;
+        _contentWaitTimer.Tick += ContentWaitTimer_Tick;
+        _contentHeightTimer.Interval = TimeSpan.FromMilliseconds(100);
+        _contentHeightTimer.IsRepeating = false;
+        _contentHeightTimer.Tick += ContentHeightTimer_Tick;
+        _pageLoadingTimer.Interval = TimeSpan.FromMilliseconds(180);
+        _pageLoadingTimer.IsRepeating = false;
+        _pageLoadingTimer.Tick += PageLoadingTimer_Tick;
+        RootFrame.Navigate(typeof(LoadingPage), new AsyncNavigationRequest(ViewModel, CancellationToken.None), _noAnimation);
 
         var pageAnnouncementFormat = ResourceLoaderInstance.GetString("ScreenReader_Announcement_NavigatedToPage0");
         _pageNavigatedAnnouncement = CompositeFormat.Parse(pageAnnouncementFormat);
         _quickAccessShelfChangeOrderDragCaption = ResourceLoaderInstance.GetString("QuickAccessShelfChangeOrderDragCaption");
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var desired = base.MeasureOverride(availableSize);
+
+        // Measure the whole shell, including the header and command bar. Keep
+        // reporting the previous height until the new content has settled.
+        if (_compactMode && ExpandedMode && double.IsFinite(availableSize.Height))
+        {
+            if (CanFitContent && _contentHeight.Observe(desired.Height, availableSize.Height))
+            {
+                _contentHeightTimer.Stop();
+                _contentHeightTimer.Start();
+            }
+
+            desired.Height = _contentHeight.GetHeight(availableSize.Height);
+        }
+
+        return desired;
+    }
+
+    private bool CanFitContent => FitCompactContentPages && !_isDisposed && _compactMode && ExpandedMode &&
+        _compactLayoutPage is ContentPageViewModel { IsLoading: false, Content.Count: > 0 } &&
+        _pendingContent is null && HostWindow?.IsVisibleToUser == true;
+
+    private void ContentHeightTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (!CanFitContent)
+        {
+            _contentHeight.Cancel();
+            return;
+        }
+
+        if (_contentHeight.TryCommit())
+        {
+            InvalidateMeasure();
+            CompactLayoutChanged?.Invoke(ExpandedMode, true);
+        }
+    }
+
+    private void CancelContentHeightUpdate()
+    {
+        _contentHeightTimer.Stop();
+        _contentHeight.Cancel();
+    }
+
     private void HandleNavigateBack(bool fromBackspace = false)
     {
+        if (CancelPendingContent())
+        {
+            return;
+        }
+
         var settings = App.Current.Services.GetRequiredService<ISettingsService>().Settings;
 
         if (RootFrame.CanGoBack)
@@ -320,51 +389,175 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             if (!fromBackspace)
             {
                 // If we can't go back then we must be at the top and thus escape again should quit.
-                WeakReferenceMessenger.Default.Send(new DismissMessage());
+                RequestDismiss(static () => WeakReferenceMessenger.Default.Send(new DismissMessage()));
 
                 PowerToysTelemetry.Log.WriteEvent(new CmdPalDismissedOnEsc());
             }
         }
     }
 
+    private void RequestDismiss(Action dismiss)
+    {
+        if (HostWindow is { } host)
+        {
+            host.RequestDismiss(dismiss);
+        }
+        else
+        {
+            dismiss();
+        }
+    }
+
     private void ViewModel_PageNavigationRequested(object? sender, PageNavigationRequestedEventArgs message)
     {
-        // TODO GH #526 This needs more better locking too
-        _ = _queue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        var prepareContent = message.Page is ContentPageViewModel && !message.TransientPage;
+        if (prepareContent)
         {
-            if (message.CancellationToken.IsCancellationRequested)
+            message.DeferActivation();
+        }
+
+        if (!_queue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        {
+            CancelPendingContent();
+            if (_isDisposed || message.CancellationToken.IsCancellationRequested)
             {
+                if (prepareContent)
+                {
+                    _ = message.Page.CleanupAsync();
+                }
+
                 return;
             }
 
-            // Also hide our details pane about here, if we had one
-            HideDetails();
-            MainCommandBar.CloseContextMenu();
-            _pageInteractions.AttachPage(message.Page);
-            AttachInteractionTarget(null);
-
-            // Navigate to the appropriate host page for that VM
-            RootFrame.Navigate(
-                message.Page switch
-                {
-                    ListViewModel => typeof(ListPage),
-                    ContentPageViewModel => typeof(ContentPage),
-                    ParametersPageViewModel => typeof(ParametersPage),
-                    _ => throw new NotSupportedException(),
-                },
-                new AsyncNavigationRequest(message.Page, message.CancellationToken),
-                message.WithAnimation ? DefaultPageAnimation : _noAnimation);
-
-            PowerToysTelemetry.Log.WriteEvent(new OpenPage(RootFrame.BackStackDepth, message.Page.Id));
-
-            // Telemetry: Send navigation depth for session max depth tracking
-            WeakReferenceMessenger.Default.Send(new NavigationDepthMessage(RootFrame.BackStackDepth));
-
-            if (!ViewModel.IsNested)
+            // Keep the real outgoing page in place for a short fetch. Back and
+            // typing can cancel without pushing an empty page onto the stack.
+            if (prepareContent && ExpandedMode && HostWindow?.IsVisibleToUser == true &&
+                message.Page is ContentPageViewModel content && content.Content.Count == 0 &&
+                string.IsNullOrEmpty(content.ErrorMessage))
             {
-                ClearPageHistory(RootFrame.BackStack);
+                MainCommandBar.CloseContextMenu();
+                CancelContentHeightUpdate();
+                _pendingContent = message;
+                content.Content.CollectionChanged += PendingContent_CollectionChanged;
+                content.PropertyChanged += PendingContent_PropertyChanged;
+                _contentWaitTimer.Start();
+                UpdatePageLoadingProgress();
+                return;
             }
-        });
+
+            NavigateToPage(message);
+        }) && prepareContent)
+        {
+            _ = message.Page.CleanupAsync();
+        }
+    }
+
+    private void PendingContent_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems?.Count > 0)
+        {
+            // Let the provider finish publishing the entire collection first.
+            var pending = _pendingContent;
+            _queue.TryEnqueue(() => CompletePendingContent(pending));
+        }
+    }
+
+    private void PendingContent_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PageViewModel.ErrorMessage) && !string.IsNullOrEmpty(_pendingContent?.Page.ErrorMessage))
+        {
+            CompletePendingContent(_pendingContent);
+        }
+    }
+
+    private void ContentWaitTimer_Tick(DispatcherQueueTimer sender, object args) => CompletePendingContent(_pendingContent);
+
+    private void CompletePendingContent(PageNavigationRequestedEventArgs? pending)
+    {
+        if (pending is null || !ReferenceEquals(_pendingContent, pending))
+        {
+            return;
+        }
+
+        if (pending.CancellationToken.IsCancellationRequested || _isDisposed || HostWindow?.IsVisibleToUser != true)
+        {
+            CancelPendingContent();
+            return;
+        }
+
+        DetachPendingContent();
+        NavigateToPage(pending);
+    }
+
+    private bool CancelPendingContent()
+    {
+        if (_pendingContent is not { } pending)
+        {
+            return false;
+        }
+
+        DetachPendingContent();
+        _ = pending.Page.CleanupAsync();
+        InvalidateMeasure();
+        UpdatePageLoadingProgress();
+        return true;
+    }
+
+    private void DetachPendingContent()
+    {
+        _contentWaitTimer.Stop();
+        if (_pendingContent?.Page is ContentPageViewModel content)
+        {
+            content.Content.CollectionChanged -= PendingContent_CollectionChanged;
+            content.PropertyChanged -= PendingContent_PropertyChanged;
+        }
+
+        _pendingContent = null;
+    }
+
+    private void NavigateToPage(PageNavigationRequestedEventArgs message)
+    {
+        // Also hide our details pane about here, if we had one
+        HideDetails();
+        MainCommandBar.CloseContextMenu();
+        _pageInteractions.AttachPage(message.Page);
+        AttachInteractionTarget(null);
+
+        // Navigate to the appropriate host page for that VM
+        RootFrame.Navigate(
+            message.Page switch
+            {
+                ListViewModel => typeof(ListPage),
+                ContentPageViewModel => typeof(ContentPage),
+                ParametersPageViewModel => typeof(ParametersPage),
+                _ => throw new NotSupportedException(),
+            },
+            new AsyncNavigationRequest(message.Page, message.CancellationToken),
+            _noAnimation);
+        FadeNavigatedPage(message.WithAnimation);
+
+        PowerToysTelemetry.Log.WriteEvent(new OpenPage(RootFrame.BackStackDepth, message.Page.Id));
+
+        // Telemetry: Send navigation depth for session max depth tracking
+        WeakReferenceMessenger.Default.Send(new NavigationDepthMessage(RootFrame.BackStackDepth));
+
+        if (!ViewModel.IsNested)
+        {
+            ClearPageHistory(RootFrame.BackStack);
+        }
+    }
+
+    private void FadeNavigatedPage(bool withAnimation)
+    {
+        _pageFade.Stop();
+        if (MotionPreferences.ShouldFadePage(
+            _settingsService.Settings.AnimatePageNavigation,
+            (_uiSettings ??= new UISettings()).AnimationsEnabled,
+            withAnimation,
+            ExpandedMode && HostWindow?.IsVisibleToUser == true))
+        {
+            _pageFade.Show(RootFrame);
+        }
     }
 
     private static void ClearPageHistory(IList<Microsoft.UI.Xaml.Navigation.PageStackEntry> history)
@@ -601,10 +794,17 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
                 {
                     if (ReferenceEquals(sourcePage, _pageInteractions.CurrentPage))
                     {
-                        HideDetails();
+                        if (ViewModel.IsDetailsVisible && CanAnimateDetails)
+                        {
+                            _detailsFade.Hide(DetailsContent, HideDetails);
+                        }
+                        else
+                        {
+                            HideDetails();
+                        }
                     }
                 },
-                interval: TimeSpan.FromMilliseconds(150),
+                interval: TimeSpan.FromMilliseconds(CanAnimateDetails ? 100 : 150),
                 immediate: false);
             return;
         }
@@ -614,7 +814,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void ShowDetails(PageViewModel? sourcePage, DetailsViewModel details)
     {
-        var wasVisible = ViewModel.IsDetailsVisible;
+        var wasVisible = ViewModel.IsDetailsVisible && !_detailsFade.IsHiding;
 
         // GH #322:
         // For inexplicable reasons, if you try to change the details too fast,
@@ -649,9 +849,18 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
             try
             {
+                var opening = !ViewModel.IsDetailsVisible || _detailsFade.IsHiding;
                 DetailsContent.ChangeView(null, 0, null, true);
                 ViewModel.Details = details;
                 ViewModel.IsDetailsVisible = true;
+                if (opening && CanAnimateDetails)
+                {
+                    _detailsFade.Show(DetailsContent);
+                }
+                else if (_detailsFade.IsHiding)
+                {
+                    _detailsFade.Stop();
+                }
             }
             catch (Exception ex)
             {
@@ -664,6 +873,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void HideDetails()
     {
+        _detailsFade.Stop();
         ViewModel.Details = null;
         ViewModel.IsDetailsVisible = false;
     }
@@ -748,6 +958,11 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void GoBack(bool withAnimation = true, bool focusSearch = true)
     {
+        if (CancelPendingContent())
+        {
+            return;
+        }
+
         HideDetails();
 
         ViewModel.CancelNavigation();
@@ -760,14 +975,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         // However, we do a good job here, see ForwardStack.Clear below, and BackStack.Clear above about managing that.
         if (RootFrame.CanGoBack)
         {
-            if (withAnimation)
-            {
-                RootFrame.GoBack();
-            }
-            else
-            {
-                RootFrame.GoBack(_noAnimation);
-            }
+            RootFrame.GoBack(_noAnimation);
+            FadeNavigatedPage(withAnimation);
 
             // Don't store pages we're navigating away from in the Frame cache
             // TODO: In the future we probably want a short cache (3-5?) of recent VMs in case the user re-navigates
@@ -801,10 +1010,11 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void GoHome(bool withAnimation = true, bool focusSearch = true)
     {
+        CancelPendingContent();
         while (RootFrame.CanGoBack)
         {
             // don't focus on each step, just at the end
-            GoBack(withAnimation, focusSearch: false);
+            GoBack(withAnimation && RootFrame.BackStackDepth == 1, focusSearch: false);
         }
 
         // focus search box, even if we were already home (but only when the palette is on
@@ -885,10 +1095,10 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
                 HandleNavigateBack(e.FromBackspace);
                 break;
             case SearchBarBackRequestKind.Dismiss:
-                WeakReferenceMessenger.Default.Send(new DismissMessage(ForceGoHome: true));
+                RequestDismiss(static () => WeakReferenceMessenger.Default.Send(new DismissMessage(ForceGoHome: true)));
                 break;
             case SearchBarBackRequestKind.Hide:
-                WeakReferenceMessenger.Default.Send(new HideWindowMessage());
+                RequestDismiss(static () => WeakReferenceMessenger.Default.Send(new HideWindowMessage()));
                 break;
         }
     }
@@ -948,6 +1158,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void SearchBox_SearchTextChanging(object? sender, EventArgs e)
     {
+        CancelPendingContent();
         _pendingShelfEnabledFeedback = false;
         if (QuickAccessShelfEmptyTeachingTip.IsOpen)
         {
@@ -970,11 +1181,30 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void HostWindow_IsVisibleToUserChanged(object? sender, EventArgs e)
     {
+        UpdatePageLoadingProgress();
         if (HostWindow?.IsVisibleToUser != true)
         {
+            CancelPendingContent();
+            _pageFade.Stop();
+            CancelContentHeightUpdate();
+            CancelCompactLayoutUpdate();
+            if (_detailsFade.IsHiding)
+            {
+                HideDetails();
+            }
+            else
+            {
+                _detailsFade.Stop();
+            }
+
             ReleaseQuickAccessShelfContext();
             DismissQuickAccessShelfFeedback();
             return;
+        }
+
+        if (_compactLayoutPage is ContentPageViewModel)
+        {
+            InvalidateMeasure();
         }
 
         if (_pendingTopBarFocusRestore &&
@@ -1044,6 +1274,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
 
         ObservePageForCompactLayout(ViewModel.CurrentPage);
+        UpdatePageLoadingProgress();
         _pageInteractions.AttachPage(ViewModel.CurrentPage);
         AttachInteractionTarget(e.Content as IPageInteractionTarget);
 
@@ -1065,7 +1296,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     /// navigating, so the search-text transition alone would otherwise collapse the page.
     /// Transient pages always show the expanded UI, ignoring the compact setting entirely.
     /// </summary>
-    private void UpdateCompactModeForCurrentPage()
+    private void UpdateCompactModeForCurrentPage(bool isSearchUpdate = false)
     {
         var settings = App.Current.Services.GetRequiredService<ISettingsService>().Settings;
 
@@ -1077,13 +1308,25 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         var nested = ViewModel.IsNested && !isRootPage;
         var hasQuery = !string.IsNullOrEmpty(ViewModel.CurrentPage?.SearchTextBox);
         var hasPageContent = ViewModel.CurrentPage?.HasContent != false;
-        HandleExpandCompactOnUiThread(
-            CompactModeLayout.ShouldExpand(
-                settings.CompactMode,
-                ViewModel.IsTransient,
-                nested,
-                hasQuery,
-                hasPageContent));
+        var isPageLoading = ViewModel.CurrentPage?.IsLoading == true;
+        var expanded = CompactModeLayout.ShouldExpand(
+            settings.CompactMode,
+            ViewModel.IsTransient,
+            nested,
+            hasQuery,
+            hasPageContent,
+            isPageLoading);
+
+        // Show results on the first keystroke. When a query briefly goes empty
+        // during replacement, keep the page and the card expanded together.
+        if (CompactModeLayout.ShouldDebounceCollapse(isSearchUpdate, ExpandedMode, expanded, HostWindow?.IsVisibleToUser == true) &&
+            AnimationsEnabled)
+        {
+            QueueCompactLayoutUpdate(isSearchUpdate: true);
+            return;
+        }
+
+        HandleExpandCompactOnUiThread(expanded);
     }
 
     private void ObservePageForCompactLayout(PageViewModel page)
@@ -1098,22 +1341,90 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             _compactLayoutPage.PropertyChanged -= CompactLayoutPage_PropertyChanged;
         }
 
+        CancelContentHeightUpdate();
         _compactLayoutPage = page;
         _compactLayoutPage.PropertyChanged += CompactLayoutPage_PropertyChanged;
     }
 
+    private bool IsPageLoading => !_isDisposed && HostWindow?.IsVisibleToUser == true &&
+        (_pendingContent is not null || ViewModel.CurrentPage.IsLoading);
+
+    private void UpdatePageLoadingProgress()
+    {
+        _pageLoadingTimer.Stop();
+        PageLoadingProgress.Visibility = Visibility.Collapsed;
+        if (IsPageLoading)
+        {
+            _pageLoadingTimer.Start();
+        }
+    }
+
+    private void PageLoadingTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (IsPageLoading)
+        {
+            PageLoadingProgress.Visibility = Visibility.Visible;
+        }
+    }
+
     private void CompactLayoutPage_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PageViewModel.IsLoading))
+        {
+            UpdatePageLoadingProgress();
+            if (sender is ContentPageViewModel)
+            {
+                CancelContentHeightUpdate();
+                InvalidateMeasure();
+            }
+        }
+
         var queryChanged = e.PropertyName is nameof(PageViewModel.SearchTextBox);
         var contentChanged = e.PropertyName is nameof(PageViewModel.HasContent)
-            or nameof(PageViewModel.ErrorMessage);
-        if (CompactModeLayout.ShouldUpdateForPageChange(
-            ViewModel.CurrentPage?.IsRootPage == true,
-            queryChanged,
-            contentChanged))
+            or nameof(PageViewModel.ErrorMessage)
+            or nameof(PageViewModel.IsLoading);
+        if (!CompactModeLayout.ShouldUpdateForPageChange(
+                ViewModel.CurrentPage?.IsRootPage == true,
+                queryChanged,
+                contentChanged))
         {
-            UpdateCompactModeForCurrentPage();
+            return;
         }
+
+        if (queryChanged || ViewModel.CurrentPage?.IsRootPage == true)
+        {
+            UpdateCompactModeForCurrentPage(isSearchUpdate: queryChanged);
+            return;
+        }
+
+        QueueCompactLayoutUpdate();
+    }
+
+    private void CancelCompactLayoutUpdate()
+    {
+        _compactLayoutTimer.Stop();
+        _compactLayoutVersion++;
+    }
+
+    private void QueueCompactLayoutUpdate(bool isSearchUpdate = false)
+    {
+        var page = ViewModel.CurrentPage;
+        var version = ++_compactLayoutVersion;
+        _compactLayoutTimer.Debounce(
+            () => _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                // Input can still be queued when the timer expires under load.
+                // Let it run first and check the text even if filtering is delayed.
+                if (_isDisposed || version != _compactLayoutVersion ||
+                    !ReferenceEquals(page, ViewModel.CurrentPage) ||
+                    (isSearchUpdate && SearchBox.HasSearchText))
+                {
+                    return;
+                }
+
+                UpdateCompactModeForCurrentPage();
+            }),
+            TimeSpan.FromMilliseconds(100));
     }
 
     private void FocusAfterLoaded(object sender, RoutedEventArgs e)
@@ -1942,6 +2253,12 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         return true;
     }
 
+    internal void ApplyPaletteText(ThemeSnapshot theme)
+    {
+        PaletteText.Apply(theme.PaletteTextColors, theme.SemanticColors, TopBarGrid, ContentGrid, MainCommandBar, DetailsContent);
+        FiltersDropDown.ApplyTheme(theme.FilterButton, theme.FilterPopup);
+    }
+
     internal bool TryHandleAccessKey(KeyChord chord)
     {
         if (!_canHandleAccessKeys ||
@@ -2064,6 +2381,9 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
         switch (e.Key)
         {
+            case VirtualKey.Escape when shellPage.CancelPendingContent():
+                e.Handled = true;
+                break;
             case VirtualKey.Left when modifiers.OnlyAlt: // Alt+Left arrow
                 ((ShellPage)sender).HandleNavigateBack();
                 e.Handled = true;
@@ -2332,9 +2652,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     public void Receive(ExpandCompactModeMessage message)
     {
-        // Down/Tab expands the shell synchronously before broadcasting this message so the
-        // host can resize the card. In that case the requested state is already applied;
-        // re-evaluating from the empty query would immediately collapse it again.
+        // The layout may already reflect this search update.
         if (ExpandedMode == message.Expanded)
         {
             return;
@@ -2345,7 +2663,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         // 1-character alias clears the home search (sending a "collapse") right as we
         // navigate to a nested page that must stay expanded. Recomputing here keeps the
         // final state consistent regardless of message/navigation ordering.
-        this.DispatcherQueue.TryEnqueue(UpdateCompactModeForCurrentPage);
+        this.DispatcherQueue.TryEnqueue(() => UpdateCompactModeForCurrentPage(isSearchUpdate: true));
     }
 
     private static RecentCommandsPlacement GetQuickAccessShelfRecentCommandsPlacement(SettingsModel settings)
@@ -2452,6 +2770,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void HandleExpandCompactOnUiThread(bool expanded)
     {
+        CancelCompactLayoutUpdate();
         var settings = App.Current.Services.GetRequiredService<ISettingsService>().Settings;
         var newExpanded = settings.CompactMode ? expanded : true;
 
@@ -2464,9 +2783,19 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
 
         this.ExpandedMode = newExpanded;
+        var resetHeight = (!_compactMode || !newExpanded || _compactLayoutPage is not ContentPageViewModel) &&
+            _contentHeight.Reset();
+        if (resetHeight)
+        {
+            InvalidateMeasure();
+        }
+
         PropertyChanged?.Invoke(this, new(nameof(ExpandedMode)));
         NotifyQuickAccessShelfVisibilityChanged();
-        WeakReferenceMessenger.Default.Send<ExpandCompactModeMessage>(new(newExpanded));
+
+        // Resize before XAML can lay out the newly hidden results at their
+        // collapsed height. The host needs the previous height to animate from.
+        CompactLayoutChanged?.Invoke(newExpanded, resetHeight);
     }
 
     /// <summary>
@@ -2477,6 +2806,12 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     /// </summary>
     private bool TryExpandCollapsedCompact()
     {
+        // A browse key during the grace period keeps the home page expanded.
+        if (ViewModel.CurrentPage?.IsRootPage == true)
+        {
+            CancelCompactLayoutUpdate();
+        }
+
         if (!_compactMode || ExpandedMode)
         {
             return false;
@@ -2499,6 +2834,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
 
         this.ExpandedMode = false;
+        CancelContentHeightUpdate();
+        _contentHeight.Reset();
         PropertyChanged?.Invoke(this, new(nameof(ExpandedMode)));
         NotifyQuickAccessShelfVisibilityChanged();
         this.UpdateLayout();
@@ -2523,6 +2860,16 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
 
         _isDisposed = true;
+        _debounceTimer.Stop();
+        _detailsFade.Stop();
+        _pageFade.Stop();
+        CancelPendingContent();
+        _contentWaitTimer.Tick -= ContentWaitTimer_Tick;
+        CancelContentHeightUpdate();
+        _contentHeightTimer.Tick -= ContentHeightTimer_Tick;
+        _pageLoadingTimer.Stop();
+        _pageLoadingTimer.Tick -= PageLoadingTimer_Tick;
+        CancelCompactLayoutUpdate();
         _itemActions.Dispose();
         _externalCommandLinks.Dispose();
         _dialogHost.Dispose();
