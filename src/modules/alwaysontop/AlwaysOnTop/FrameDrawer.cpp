@@ -47,17 +47,15 @@ FrameDrawer::FrameDrawer(HWND window) :
 {
 }
 
+void FrameDrawer::ReleaseRenderTargets()
+{
+    m_borderBrush = nullptr;
+    m_renderTarget = nullptr;
+    m_renderTargetSizeHash = {};
+}
+
 bool FrameDrawer::CreateRenderTargets(const RECT& clientRect)
 {
-    HRESULT hr;
-
-    constexpr float DPI = 96.f; // Always using the default in DPI-aware mode
-    const auto renderTargetProperties = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_DEFAULT,
-        D2D1::PixelFormat(DXGI_FORMAT_UNKNOWN, D2D1_ALPHA_MODE_PREMULTIPLIED),
-        DPI,
-        DPI);
-
     const auto renderTargetSize = D2D1::SizeU(clientRect.right - clientRect.left, clientRect.bottom - clientRect.top);
     const auto rectHash = D2DRectUHash(renderTargetSize);
     if (m_renderTarget && rectHash == m_renderTargetSizeHash)
@@ -66,24 +64,73 @@ bool FrameDrawer::CreateRenderTargets(const RECT& clientRect)
         return true;
     }
 
-    m_renderTarget = nullptr;
-    m_borderBrush = nullptr;
-
-    const auto hwndRenderTargetProperties = D2D1::HwndRenderTargetProperties(m_window, renderTargetSize, D2D1_PRESENT_OPTIONS_NONE);
-
-    hr = GetD2DFactory()->CreateHwndRenderTarget(renderTargetProperties, hwndRenderTargetProperties, m_renderTarget.put());
-
-    if (!SUCCEEDED(hr) || !m_renderTarget)
+    // The border window is a layered window, and its content is supplied with UpdateLayeredWindow.
+    // Don't render through ID2D1HwndRenderTarget here: it presents through a swap chain, which the
+    // system may compose as a separate, opaque surface. When that happens the alpha channel is
+    // ignored and every transparent pixel of the border window turns black.
+    if (!m_renderTarget)
     {
+        constexpr float DPI = 96.f; // Always using the default in DPI-aware mode
+        const auto renderTargetProperties = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            DPI,
+            DPI);
+
+        HRESULT hr = GetD2DFactory()->CreateDCRenderTarget(&renderTargetProperties, m_renderTarget.put());
+        if (FAILED(hr) || !m_renderTarget)
+        {
+            ReleaseRenderTargets();
+            return false;
+        }
+
+        m_renderTarget->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+        hr = m_renderTarget->CreateSolidColorBrush(m_sceneRect.borderColor, m_borderBrush.put());
+        if (FAILED(hr))
+        {
+            ReleaseRenderTargets();
+            return false;
+        }
+    }
+
+    if (!m_surfaceDC)
+    {
+        m_surfaceDC.reset(CreateCompatibleDC(nullptr));
+        if (!m_surfaceDC)
+        {
+            ReleaseRenderTargets();
+            return false;
+        }
+    }
+
+    const SIZE surfaceSize{ (std::max)(clientRect.right - clientRect.left, 1L), (std::max)(clientRect.bottom - clientRect.top, 1L) };
+
+    BITMAPINFO bitmapInfo{};
+    bitmapInfo.bmiHeader.biSize = sizeof(bitmapInfo.bmiHeader);
+    bitmapInfo.bmiHeader.biWidth = surfaceSize.cx;
+    bitmapInfo.bmiHeader.biHeight = -surfaceSize.cy; // top-down
+    bitmapInfo.bmiHeader.biPlanes = 1;
+    bitmapInfo.bmiHeader.biBitCount = 32;
+    bitmapInfo.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    wil::unique_hbitmap surfaceBitmap{ CreateDIBSection(m_surfaceDC.get(), &bitmapInfo, DIB_RGB_COLORS, &bits, nullptr, 0) };
+    if (!surfaceBitmap)
+    {
+        ReleaseRenderTargets();
         return false;
     }
 
-    m_renderTarget->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    // Selecting the new bitmap releases the previous one from the DC, so it can be deleted afterwards
+    SelectObject(m_surfaceDC.get(), surfaceBitmap.get());
+    m_surfaceBitmap = std::move(surfaceBitmap);
+    m_surfaceSize = surfaceSize;
 
-    hr = m_renderTarget->CreateSolidColorBrush(m_sceneRect.borderColor, m_borderBrush.put());
-    if (FAILED(hr))
+    const RECT surfaceRect{ 0, 0, surfaceSize.cx, surfaceSize.cy };
+    if (FAILED(m_renderTarget->BindDC(m_surfaceDC.get(), &surfaceRect)))
     {
-        m_renderTarget = nullptr;
+        ReleaseRenderTargets();
         return false;
     }
 
@@ -153,17 +200,9 @@ void FrameDrawer::SetBorderRect(RECT windowRect, COLORREF rgb, float alpha, int 
     const bool atTheDesiredSize = (rectHash == m_renderTargetSizeHash) && m_renderTarget;
     if (!atTheDesiredSize)
     {
-        const bool resizeOk = m_renderTarget && SUCCEEDED(m_renderTarget->Resize(renderTargetSize));
-        if (!resizeOk)
+        if (!CreateRenderTargets(clientRect))
         {
-            if (!CreateRenderTargets(clientRect))
-            {
-                Logger::error(L"Failed to create render targets");
-            }
-        }
-        else
-        {
-            m_renderTargetSizeHash = rectHash;
+            Logger::error(L"Failed to create render targets");
         }
     }
 
@@ -332,7 +371,7 @@ winrt::com_ptr<ID2D1Geometry> FrameDrawer::CreateBorderGeometry(const DrawableRe
 
 void FrameDrawer::Render()
 {
-    if (!m_renderTarget || !m_borderBrush)
+    if (!m_renderTarget || !m_borderBrush || !m_surfaceDC)
     {
         return;
     }
@@ -349,12 +388,30 @@ void FrameDrawer::Render()
     const HRESULT hr = m_renderTarget->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET)
     {
-        m_borderBrush = nullptr;
-        m_renderTarget = nullptr;
-        m_renderTargetSizeHash = {};
+        ReleaseRenderTargets();
     }
     else if (FAILED(hr))
     {
         Logger::error(L"Failed to render the border. HRESULT: 0x{:08X}", static_cast<unsigned long>(hr));
+    }
+    else
+    {
+        Present();
+    }
+}
+
+void FrameDrawer::Present()
+{
+    // The bitmap is premultiplied, so DWM blends it per pixel: everything outside of the frame stays see-through
+    POINT sourceOrigin{};
+    SIZE size = m_surfaceSize;
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+
+    if (!UpdateLayeredWindow(m_window, nullptr, nullptr, &size, m_surfaceDC.get(), &sourceOrigin, 0, &blend, ULW_ALPHA))
+    {
+        Logger::error(L"Failed to update the border window. Error code: {}", GetLastError());
     }
 }
