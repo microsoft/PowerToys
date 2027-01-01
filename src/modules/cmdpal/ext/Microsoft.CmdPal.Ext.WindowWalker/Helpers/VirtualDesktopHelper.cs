@@ -43,7 +43,7 @@ public class VirtualDesktopHelper
     /// List of all available Virtual Desktop in their real order
     /// The order and list in the registry is always up to date
     /// </summary>
-    private readonly List<Guid> _availableDesktops = [];
+    private volatile List<Guid> _availableDesktops = [];
 
     /// <summary>
     /// Id of the current visible Desktop.
@@ -97,17 +97,17 @@ public class VirtualDesktopHelper
         {
             var allDeskValue = (byte[]?)virtualDesktopKey.GetValue("VirtualDesktopIDs", null) ?? [];
 
-            // We clear only, if we can read from registry. Otherwise, we keep the existing values.
-            _availableDesktops.Clear();
-
-            // Each guid has a length of 16 elements
             var numberOfDesktops = allDeskValue.Length / 16;
+            var desktops = new List<Guid>(numberOfDesktops);
             for (var i = 0; i < numberOfDesktops; i++)
             {
                 var guidArray = new byte[16];
                 Array.ConstrainedCopy(allDeskValue, i * 16, guidArray, 0, 16);
-                _availableDesktops.Add(new Guid(guidArray));
+                desktops.Add(new Guid(guidArray));
             }
+
+            // Result formatting may still be reading the previous list.
+            _availableDesktops = desktops;
         }
 
         // Guid for current desktop
