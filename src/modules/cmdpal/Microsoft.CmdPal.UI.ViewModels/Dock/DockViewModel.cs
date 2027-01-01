@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Messaging;
 using ManagedCommon;
+using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.UI.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Services;
@@ -29,7 +30,8 @@ public sealed partial class DockViewModel : IDisposable
     // The dock is mounted once its window is shown and it can present bands.
     private bool _mounted;
 
-    private volatile bool _disposed;
+    private InterlockedBoolean _disposed;
+    private bool _publishingBands;
 
     /// <summary>
     /// Gets the monitor device identifier this dock is associated with, or <c>null</c>
@@ -232,18 +234,33 @@ public sealed partial class DockViewModel : IDisposable
 
     public void Dispose()
     {
-        if (!_disposed)
+        if (!_disposed.Set())
         {
-            _disposed = true;
-            _topLevelCommandManager.DockBands.CollectionChanged -= DockBands_CollectionChanged;
-            var bands = CurrentBands().Concat(_snapshotBandViewModels?.Values.AsEnumerable() ?? []);
-            foreach (var band in bands.Distinct())
-            {
-                ReleaseBand(band);
-            }
-
-            _snapshotBandViewModels = null;
+            return;
         }
+
+        _topLevelCommandManager.DockBands.CollectionChanged -= DockBands_CollectionChanged;
+
+        // A collection change can close the dock before publication finishes.
+        if (!_publishingBands)
+        {
+            DrainBands();
+        }
+    }
+
+    private void DrainBands()
+    {
+        var bands = CurrentBands().Concat(_snapshotBandViewModels?.Values.AsEnumerable() ?? []);
+        foreach (var band in bands.Distinct())
+        {
+            ReleaseBand(band);
+        }
+
+        _snapshotBandViewModels = null;
+        _snapshotDockSettings = null;
+        StartItems.Clear();
+        CenterItems.Clear();
+        EndItems.Clear();
     }
 
     private IEnumerable<DockBandViewModel> CurrentBands()
@@ -266,7 +283,7 @@ public sealed partial class DockViewModel : IDisposable
 
     private void RefreshPendingBands()
     {
-        if (!_bandRefreshPending || _isEditing || _disposed)
+        if (!_bandRefreshPending || _isEditing || _disposed.Value)
         {
             return;
         }
@@ -279,7 +296,7 @@ public sealed partial class DockViewModel : IDisposable
 
     private void SetupBands()
     {
-        if (_disposed)
+        if (_disposed.Value)
         {
             return;
         }
@@ -290,47 +307,93 @@ public sealed partial class DockViewModel : IDisposable
             return;
         }
 
-        var (start, center, end) = GetActiveBands();
-        SetupBands(start, StartItems);
-        SetupBands(center, CenterItems);
-        SetupBands(end, EndItems);
+        _publishingBands = true;
+        try
+        {
+            var (start, center, end) = GetActiveBands();
+            SetupBands(start, StartItems);
+            SetupBands(center, CenterItems);
+            SetupBands(end, EndItems);
+        }
+        finally
+        {
+            _publishingBands = false;
+            if (_disposed.Value)
+            {
+                DrainBands();
+            }
+        }
     }
 
     private void SetupBands(
         ImmutableList<DockBandSettings> bands,
         ObservableCollection<DockBandViewModel> target)
     {
-        List<DockBandViewModel> newBands = new();
+        List<DockBandViewModel> newBands = [];
         foreach (var band in bands)
         {
+            if (_disposed.Value)
+            {
+                return;
+            }
+
             var commandId = band.CommandId;
             var topLevelCommand = _topLevelCommandManager.LookupDockBand(commandId);
-
             if (topLevelCommand is null)
             {
                 Logger.LogWarning($"[DockDrop] DockViewModel.SetupBands: failed to find band command '{commandId}' (provider='{band.ProviderId}')");
+                continue;
             }
 
-            if (topLevelCommand is not null)
+            // Publish one band at a time so a notification can stop the rest of the batch.
+            var replacement = CreateBandItem(band, topLevelCommand.ItemViewModel);
+            if (_disposed.Value)
             {
-                // note: CreateBandItem doesn't actually initialize the band, it
-                // just creates the VM. Callers need to make sure to call
-                // InitializeProperties() on a BG thread elsewhere
-                var bandVm = CreateBandItem(band, topLevelCommand.ItemViewModel);
-                newBands.Add(bandVm);
+                ReleaseBand(replacement);
+                return;
             }
+
+            var index = newBands.Count;
+            if (index < target.Count)
+            {
+                var removed = target[index];
+                target[index] = replacement;
+                ReleaseBand(removed);
+            }
+            else
+            {
+                target.Add(replacement);
+            }
+
+            newBands.Add(replacement);
         }
 
-        ListHelpers.InPlaceUpdateList(target, newBands, out var removed);
-        foreach (var band in removed)
+        while (!_disposed.Value && target.Count > newBands.Count)
         {
-            ReleaseBand(band);
+            var removed = target[^1];
+            target.RemoveAt(target.Count - 1);
+            ReleaseBand(removed);
+        }
+
+        QueueBandInitialization(newBands);
+    }
+
+    private void QueueBandInitialization(List<DockBandViewModel> bands)
+    {
+        if (bands.Count == 0 || _disposed.Value)
+        {
+            return;
         }
 
         _ = Task.Run(() =>
         {
-            foreach (var band in newBands)
+            foreach (var band in bands)
             {
+                if (_disposed.Value)
+                {
+                    return;
+                }
+
                 band.SafeInitializePropertiesSynchronous();
             }
         });
@@ -803,6 +866,11 @@ public sealed partial class DockViewModel : IDisposable
     /// </summary>
     public void AddBandToSection(TopLevelViewModel topLevel, DockPinSide targetSide)
     {
+        if (_disposed.Value)
+        {
+            return;
+        }
+
         var bandId = topLevel.Id;
 
         // Check if already in the dock
@@ -839,10 +907,7 @@ public sealed partial class DockViewModel : IDisposable
         // Snapshot the new band so it can be removed on discard
         bandVm.SnapshotShowLabels();
 
-        Task.Run(() =>
-        {
-            bandVm.SafeInitializePropertiesSynchronous();
-        });
+        QueueBandInitialization([bandVm]);
 
         Logger.LogDebug($"Added band {bandId} to {targetSide} (not saved yet)");
     }
@@ -905,6 +970,11 @@ public sealed partial class DockViewModel : IDisposable
     /// </summary>
     public void AcceptBandFromMonitor(string bandId, DockPinSide targetSide, int targetIndex)
     {
+        if (_disposed.Value)
+        {
+            return;
+        }
+
         if (GetPinnedBandIds().Contains(bandId))
         {
             Logger.LogWarning($"AcceptBandFromMonitor: band {bandId} already in this dock");
@@ -958,10 +1028,7 @@ public sealed partial class DockViewModel : IDisposable
         _settings = WithActiveBands(activeStart, activeCenter, activeEnd);
 
         bandVm.SnapshotShowLabels();
-        Task.Run(() =>
-        {
-            bandVm.SafeInitializePropertiesSynchronous();
-        });
+        QueueBandInitialization([bandVm]);
 
         Logger.LogDebug($"Accepted band {bandId} at {targetSide}[{targetIndex}] on monitor {_monitorDeviceId}");
     }
@@ -981,6 +1048,11 @@ public sealed partial class DockViewModel : IDisposable
 
     private void DoOnUiThread(Action action)
     {
+        if (_disposed.Value)
+        {
+            return;
+        }
+
         Task.Factory.StartNew(
             action,
             CancellationToken.None,

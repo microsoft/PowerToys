@@ -318,13 +318,13 @@ public partial class DockItemViewModelTests
         }
     }
 
-    private static BandFixture CreateBandFixture(bool cleanupDuringInitialization = false)
+    private static BandFixture CreateBandFixture(bool cleanupDuringInitialization = false, string id = "test.dock.page")
     {
         var scheduler = new QueuedTaskScheduler();
         var context = new TestPageContext(scheduler);
         var page = new TestDockPage(CreateItem("Initial"))
         {
-            Id = "test.dock.page",
+            Id = id,
             Name = "Test Dock Page",
             Title = "Test Dock Page",
         };
