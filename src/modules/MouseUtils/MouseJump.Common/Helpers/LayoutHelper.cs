@@ -465,14 +465,14 @@ public static class LayoutHelper
             if (screenLayouts.Count == 0)
             {
                 // nothing to arrange or scale, and we'll get a divide by zero error
-                // in ScaleToFitRatio if we don't quit early
+                // in ScaleToFit if we don't quit early
                 continue;
             }
 
             // work out the scaling factor that will fit the screen layouts into the content bounds
             var fullSizeDisplayArea = deviceInfo.GetCombinedDisplayArea();
             var contentBounds = deviceLayout.DeviceBounds.ContentBounds;
-            var scalingFactor = fullSizeDisplayArea.Size.ScaleToFitRatio(contentBounds.Size);
+            _ = fullSizeDisplayArea.Size.ScaleToFit(contentBounds.Size, out var scalingFactor);
 
             foreach (var screenLayout in screenLayouts)
             {

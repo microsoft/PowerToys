@@ -26,9 +26,11 @@ public static class MouseHelper
     /// </remarks>
     public static PointInfo GetJumpLocation(PointInfo previewLocation, SizeInfo previewSize, RectangleInfo desktopBounds)
     {
-        return previewLocation
-            .Scale(previewSize.ScaleToFitRatio(desktopBounds.Size))
-            .Offset(desktopBounds.Location);
+        // scale the clicked location on the preview image to find the location on the full-sized desktop
+        var scaledSize = previewSize.ScaleToFit(desktopBounds.Size);
+        return previewLocation.Stretch(
+            source: new RectangleInfo(previewSize),
+            target: new RectangleInfo(desktopBounds.Location, scaledSize));
     }
 
     /// <summary>
