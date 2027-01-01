@@ -1048,7 +1048,7 @@ public partial class Win32Program : IProgram
             runCommandPaths.UnionWith(runCommandPathBag);
 
             var programsList = new ConcurrentBag<Win32Program>();
-            Parallel.ForEach(paths, source =>
+            Parallel.ForEach(paths, new ParallelOptions { MaxDegreeOfParallelism = 4 }, source =>
             {
                 var program = GetProgramFromPath(source);
                 if (program is not null)
