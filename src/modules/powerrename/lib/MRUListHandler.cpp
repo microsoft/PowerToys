@@ -13,10 +13,15 @@ namespace
 }
 
 MRUListHandler::MRUListHandler(unsigned int size, const std::wstring& filePath, const std::wstring& regPath) :
+    MRUListHandler(size, PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey), filePath, regPath)
+{
+}
+
+MRUListHandler::MRUListHandler(unsigned int size, const std::wstring& moduleFolderPath, const std::wstring& filePath, const std::wstring& regPath) :
     pushIdx(0),
     nextIdx(1),
     size(size),
-    jsonFilePath(PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + filePath),
+    jsonFilePath(moduleFolderPath + filePath),
     registryFilePath(regPath)
 {
     items.resize(size);
@@ -25,7 +30,7 @@ MRUListHandler::MRUListHandler(unsigned int size, const std::wstring& filePath, 
 
 void MRUListHandler::Push(const std::wstring& data)
 {
-    if (Exists(data))
+    if (data.empty() || size == 0 || Exists(data))
     {
         // TODO: Already existing item should be put on top of MRU list.
         return;
@@ -68,7 +73,10 @@ void MRUListHandler::Load()
 {
     if (!std::filesystem::exists(jsonFilePath))
     {
-        MigrateFromRegistry();
+        if (!registryFilePath.empty())
+        {
+            MigrateFromRegistry();
+        }
 
         Save();
     }

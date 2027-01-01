@@ -10,6 +10,7 @@ class MRUListHandler
 {
 public:
     MRUListHandler(unsigned int size, const std::wstring& filePath, const std::wstring& regPath);
+    MRUListHandler(unsigned int size, const std::wstring& moduleFolderPath, const std::wstring& filePath, const std::wstring& regPath);
 
     void Push(const std::wstring& data);
     bool Next(std::wstring& data);

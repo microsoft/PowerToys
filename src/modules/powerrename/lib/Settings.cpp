@@ -101,6 +101,7 @@ void CSettings::Load()
     {
         MigrateFromRegistry();
         flagsLoaded = true;
+        hasPersistedFlags = true;
 
         Save();
         WriteFlags();
@@ -108,6 +109,7 @@ void CSettings::Load()
     else
     {
         flagsLoaded = false;
+        hasPersistedFlags = false;
         ParseJson();
     }
 }
@@ -157,7 +159,7 @@ void CSettings::MigrateFromRegistry()
     settings.persistState = GetRegBoolean(c_persistState, true);
     settings.MRUEnabled = GetRegBoolean(c_mruEnabled, true);
     settings.maxMRUSize = GetRegNumber(c_maxMRUSize, 10);
-    settings.flags = GetRegNumber(c_flags, 0);
+    settings.flags = GetRegNumber(c_flags, EnumerateItems);
 
     LastRunSettingsInstance().SetSearchText(GetRegString(c_searchText, L""));
     LastRunSettingsInstance().SetReplaceText(GetRegString(c_replaceText, L""));
@@ -207,11 +209,26 @@ void CSettings::ParseJson()
 
 void CSettings::ReadFlags() const
 {
+    unsigned int parsedFlags = 0;
+    std::string token;
+    std::string trailing;
     std::ifstream file(UIFlagsFilePath, std::ios::binary);
-    if (file.is_open())
+    if (file.is_open() && (file >> token) && !(file >> trailing))
     {
-        file >> settings.flags;
+        const char* const begin = token.data();
+        const char* const end = begin + token.size();
+        const auto result = std::from_chars(begin, end, parsedFlags);
+        if (result.ec == std::errc{} && result.ptr == end)
+        {
+            settings.flags = parsedFlags;
+            hasPersistedFlags = true;
+            flagsLoaded = true;
+            return;
+        }
     }
+
+    settings.flags = 0;
+    hasPersistedFlags = false;
     flagsLoaded = true;
 }
 
@@ -220,7 +237,14 @@ void CSettings::WriteFlags()
     std::ofstream file(UIFlagsFilePath, std::ios::binary);
     if (file.is_open())
     {
-        file << settings.flags;
+        // Format with std::to_chars so process-wide std::locale::global changes
+        // (e.g., from Helpers.cpp date formatting) never insert thousands separators.
+        char buffer[16]{};
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), settings.flags);
+        if (result.ec == std::errc{})
+        {
+            file.write(buffer, result.ptr - buffer);
+        }
     }
 }
 
@@ -264,6 +288,115 @@ std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int
     const int heightDip = static_cast<int>(std::lround(static_cast<double>(heightPx) * static_cast<double>(defaultDpi) / static_cast<double>(effectiveDpi)));
 
     return { widthDip, heightDip };
+}
+
+#pragma warning(suppress : 26497)
+unsigned int ResolveInitialUIFlags(bool persistState, std::optional<unsigned int> persistedFlags) noexcept
+{
+    if (persistState && persistedFlags.has_value())
+    {
+        return *persistedFlags;
+    }
+
+    return static_cast<unsigned int>(EnumerateItems);
+}
+
+#pragma warning(suppress : 26497)
+PowerRenameUIFlagState FlagsToUIState(unsigned int flags) noexcept
+{
+    PowerRenameUIFlagState state{};
+    state.caseSensitive = (flags & CaseSensitive) != 0;
+    state.matchAllOccurrences = (flags & MatchAllOccurrences) != 0;
+    state.useRegularExpressions = (flags & UseRegularExpressions) != 0;
+    state.enumerateItems = (flags & EnumerateItems) != 0;
+    state.randomizeItems = (flags & RandomizeItems) != 0;
+    state.includeFiles = (flags & ExcludeFiles) == 0;
+    state.includeFolders = (flags & ExcludeFolders) == 0;
+    state.includeSubfolders = (flags & ExcludeSubfolders) == 0;
+
+    if (flags & NameOnly)
+    {
+        state.renamePartsIndex = 1;
+    }
+    else if (flags & ExtensionOnly)
+    {
+        state.renamePartsIndex = 2;
+    }
+    else
+    {
+        state.renamePartsIndex = 0;
+    }
+
+    if (flags & Uppercase)
+    {
+        state.uppercase = true;
+    }
+    else if (flags & Lowercase)
+    {
+        state.lowercase = true;
+    }
+    else if (flags & TitleCase)
+    {
+        state.titleCase = true;
+    }
+    else if (flags & Capitalized)
+    {
+        state.capitalized = true;
+    }
+    else if (flags & SentenceCase)
+    {
+        state.sentenceCase = true;
+    }
+
+    if (flags & ModificationTime)
+    {
+        state.fileTimePartsIndex = 1;
+    }
+    else if (flags & AccessTime)
+    {
+        state.fileTimePartsIndex = 2;
+    }
+    else
+    {
+        state.fileTimePartsIndex = 0;
+    }
+
+    state.metadataSourceIndex = (flags & MetadataSourceXMP) != 0 ? 1 : 0;
+
+    return state;
+}
+
+bool PersistPowerRenameSettings(
+    CSettings& settings,
+    LastRunSettings& lastRunSettings,
+    unsigned int flags,
+    const std::wstring& searchTerm,
+    const std::wstring& replaceTerm,
+    const std::function<void(const wchar_t*)>& addSearchMRU,
+    const std::function<void(const wchar_t*)>& addReplaceMRU)
+{
+    const bool persistState = settings.GetPersistState();
+    if (persistState)
+    {
+        settings.SetFlags(flags);
+        lastRunSettings.SetSearchText(searchTerm);
+        lastRunSettings.SetReplaceText(replaceTerm);
+    }
+
+    if (settings.GetMRUEnabled())
+    {
+        if (!searchTerm.empty() && addSearchMRU)
+        {
+            addSearchMRU(searchTerm.c_str());
+        }
+
+        if (!replaceTerm.empty() && addReplaceMRU)
+        {
+            addReplaceMRU(replaceTerm.c_str());
+        }
+    }
+
+    return persistState;
 }
 
 LastRunSettings::LastRunSettings() :

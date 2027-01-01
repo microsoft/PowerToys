@@ -72,6 +72,11 @@ IFACEMETHODIMP_(const std::vector<std::wstring>&) CPowerRenameMRU::GetMRUStrings
 
 IFACEMETHODIMP CPowerRenameMRU::AddMRUString(_In_ PCWSTR entry)
 {
+    if (entry == nullptr)
+    {
+        return E_INVALIDARG;
+    }
+
     mruList->Push(entry);
     return S_OK;
 }
