@@ -31,7 +31,7 @@ namespace PowerDisplay.Helpers
     /// <returns>The result of the message processing.</returns>
     internal delegate nint WndProcDelegate(nint hwnd, uint msg, nuint wParam, nint lParam);
 
-    internal sealed partial class TrayIconService
+    internal sealed partial class TrayIconService : ITrayIconHost
     {
         private const uint MyNotifyId = 1001;
         private const uint WmTrayIcon = PInvoke.WM_USER + 1;
@@ -51,6 +51,7 @@ namespace PowerDisplay.Helpers
         private readonly uint _wmTaskbarRestart;
         private readonly DispatcherQueue _dispatcherQueue;
         private readonly WheelDeltaAccumulator _wheelDeltaAccumulator = new();
+        private readonly TrayIconLifecycleController _lifecycle;
 
         private Window? _window;
         private nint _hwnd;
@@ -105,99 +106,176 @@ namespace PowerDisplay.Helpers
             // restarts. We need to know when that happens to be able to bring our
             // notification area icon back
             _wmTaskbarRestart = RegisterWindowMessageNative("TaskbarCreated");
+            _lifecycle = new TrayIconLifecycleController(this);
         }
 
         public void SetupTrayIcon(bool? showSystemTrayIcon = null)
         {
             var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
             bool shouldShow = showSystemTrayIcon ?? settings.Properties.ShowSystemTrayIcon;
-            UpdateMouseWheelMode(settings.Properties.MouseWheelControlMode.Normalize());
+            var mouseWheelMode = settings.Properties.MouseWheelControlMode.Normalize();
 
             if (shouldShow)
             {
-                if (_window is null)
-                {
-                    _window = new Window();
-                    _hwnd = WindowNative.GetWindowHandle(_window);
-
-                    // LOAD BEARING: If you don't stick the pointer to HotKeyPrc into a
-                    // member (and instead like, use a local), then the pointer we marshal
-                    // into the WindowLongPtr will be useless after we leave this function,
-                    // and our **WindProc will explode**.
-                    _trayWndProc = WindowProc;
-                    var hotKeyPrcPointer = Marshal.GetFunctionPointerForDelegate(_trayWndProc);
-                    _originalWndProc = SetWindowLongPtrNative(_hwnd, GwlWndproc, hotKeyPrcPointer);
-                }
-
-                if (_trayIconData is null)
-                {
-                    // We need to stash this handle, so it doesn't clean itself up. If
-                    // explorer restarts, we'll come back through here, and we don't
-                    // really need to re-load the icon in that case. We can just use
-                    // the handle from the first time.
-                    _largeIcon = GetAppIconHandle();
-                    unsafe
-                    {
-                        _trayIconData = new NOTIFYICONDATAW()
-                        {
-                            cbSize = (uint)sizeof(NOTIFYICONDATAW),
-                            hWnd = new HWND(_hwnd),
-                            uID = MyNotifyId,
-                            uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
-                            uCallbackMessage = WmTrayIcon,
-                            hIcon = new HICON(_largeIcon),
-                            szTip = GetString("AppName"),
-                        };
-                    }
-                }
-
-                var d = (NOTIFYICONDATAW)_trayIconData;
-
-                // Add the notification icon
-                unsafe
-                {
-                    bool success = Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_ADD, &d);
-                    if (!success)
-                    {
-                        // Shell_NotifyIcon can fail if explorer.exe isn't ready yet (e.g., during system startup)
-                        // Reset _trayIconData to allow retry via WM_WINDOWPOSCHANGING or WM_TASKBAR_RESTART
-                        Logger.LogWarning("[TrayIcon] Shell_NotifyIcon(NIM_ADD) failed, will retry later");
-                        _trayIconData = null;
-                        return;
-                    }
-                }
-
-                if (_popupMenu == 0)
-                {
-                    _popupMenu = CreatePopupMenu();
-                    InsertMenuNative(_popupMenu, 0, (uint)(MENU_ITEM_FLAGS.MF_BYPOSITION | MENU_ITEM_FLAGS.MF_STRING), PInvoke.WM_USER + 1, GetString("TrayMenu_Settings"));
-                    InsertMenuNative(_popupMenu, 1, (uint)(MENU_ITEM_FLAGS.MF_BYPOSITION | MENU_ITEM_FLAGS.MF_STRING), PInvoke.WM_USER + 2, GetString("TrayMenu_Exit"));
-                }
-
-                EnsureMouseWheelListener();
+                UpdateMouseWheelMode(mouseWheelMode);
+                _lifecycle.Apply(shouldShow: true);
             }
             else
             {
-                Destroy();
+                _lifecycle.Apply(shouldShow: false);
+                UpdateMouseWheelMode(mouseWheelMode);
             }
         }
 
         public void Destroy()
         {
-            DisposeMouseWheelListener();
-            InvalidateMouseWheelHover(disarm: false);
+            _lifecycle.Destroy();
+        }
 
-            if (_trayIconData is not null)
+        bool ITrayIconHost.EnsureWindow()
+        {
+            if (_window is null)
             {
-                var d = (NOTIFYICONDATAW)_trayIconData;
+                _window = new Window();
+                _hwnd = WindowNative.GetWindowHandle(_window);
+                if (_hwnd == 0)
+                {
+                    _window.Close();
+                    _window = null;
+                    return false;
+                }
+
+                // LOAD BEARING: If you don't stick the pointer to HotKeyPrc into a
+                // member (and instead like, use a local), then the pointer we marshal
+                // into the WindowLongPtr will be useless after we leave this function,
+                // and our **WindProc will explode**.
+                _trayWndProc = WindowProc;
+                var hotKeyPrcPointer = Marshal.GetFunctionPointerForDelegate(_trayWndProc);
+                _originalWndProc = SetWindowLongPtrNative(_hwnd, GwlWndproc, hotKeyPrcPointer);
+            }
+
+            return _hwnd != 0;
+        }
+
+        bool ITrayIconHost.EnsureIconData()
+        {
+            if (_hwnd == 0)
+            {
+                return false;
+            }
+
+            if (_trayIconData is null)
+            {
+                // We need to stash this handle, so it doesn't clean itself up. If
+                // explorer restarts or NIM_ADD retries, we'll reuse the handle from
+                // the first time instead of extracting and leaking a new one.
+                if (_largeIcon == 0)
+                {
+                    _largeIcon = GetAppIconHandle();
+                }
+
                 unsafe
                 {
-                    if (Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &d))
+                    _trayIconData = new NOTIFYICONDATAW()
                     {
-                        _trayIconData = null;
-                    }
+                        cbSize = (uint)sizeof(NOTIFYICONDATAW),
+                        hWnd = new HWND(_hwnd),
+                        uID = MyNotifyId,
+                        uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
+                        uCallbackMessage = WmTrayIcon,
+                        hIcon = new HICON(_largeIcon),
+                        szTip = GetString("AppName"),
+                    };
                 }
             }
+
+            return true;
+        }
+
+        bool ITrayIconHost.TryAddNotifyIcon()
+        {
+            if (_trayIconData is null)
+            {
+                return false;
+            }
+
+            var d = _trayIconData.Value;
+            unsafe
+            {
+                return Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_ADD, &d);
+            }
+        }
+
+        bool ITrayIconHost.TryModifyNotifyIcon()
+        {
+            if (_trayIconData is null)
+            {
+                return false;
+            }
+
+            var d = _trayIconData.Value;
+            unsafe
+            {
+                return Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_MODIFY, &d);
+            }
+        }
+
+        void ITrayIconHost.OnAddNotifyIconFailed()
+        {
+            Logger.LogWarning("[TrayIcon] Shell_NotifyIcon(NIM_ADD) failed, will retry later");
+        }
+
+        void ITrayIconHost.EnsurePopupMenu()
+        {
+            if (_popupMenu == 0)
+            {
+                _popupMenu = CreatePopupMenu();
+                if (_popupMenu != 0)
+                {
+                    InsertMenuNative(_popupMenu, 0, (uint)(MENU_ITEM_FLAGS.MF_BYPOSITION | MENU_ITEM_FLAGS.MF_STRING), PInvoke.WM_USER + 1, GetString("TrayMenu_Settings"));
+                    InsertMenuNative(_popupMenu, 1, (uint)(MENU_ITEM_FLAGS.MF_BYPOSITION | MENU_ITEM_FLAGS.MF_STRING), PInvoke.WM_USER + 2, GetString("TrayMenu_Exit"));
+                }
+            }
+        }
+
+        void ITrayIconHost.OnIconReady()
+        {
+            EnsureMouseWheelListener();
+        }
+
+        void ITrayIconHost.OnTaskbarRestart()
+        {
+            InvalidateMouseWheelHover(disarm: true);
+        }
+
+        void ITrayIconHost.OnBeforeDestroy()
+        {
+            DisposeMouseWheelListener();
+            InvalidateMouseWheelHover(disarm: false);
+        }
+
+        bool ITrayIconHost.TryDeleteNotifyIcon()
+        {
+            if (_trayIconData is null)
+            {
+                return false;
+            }
+
+            var d = _trayIconData.Value;
+            unsafe
+            {
+                return Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &d);
+            }
+        }
+
+        void ITrayIconHost.OnDeleteNotifyIconFailed()
+        {
+            Logger.LogWarning("[TrayIcon] Shell_NotifyIcon(NIM_DELETE) failed");
+        }
+
+        void ITrayIconHost.ReleaseResources()
+        {
+            _trayIconData = null;
 
             if (_popupMenu != 0)
             {
@@ -213,9 +291,17 @@ namespace PowerDisplay.Helpers
 
             if (_window is not null)
             {
-                _window.Close();
+                if (_hwnd != 0 && _originalWndProc != 0)
+                {
+                    SetWindowLongPtrNative(_hwnd, GwlWndproc, _originalWndProc);
+                    _originalWndProc = 0;
+                }
+
+                var window = _window;
                 _window = null;
                 _hwnd = 0;
+                window.Close();
+                _trayWndProc = null;
             }
         }
 
@@ -249,7 +335,7 @@ namespace PowerDisplay.Helpers
             {
                 DisposeMouseWheelListener();
             }
-            else if (_trayIconData is not null)
+            else if (_lifecycle.IsIconAdded)
             {
                 EnsureMouseWheelListener();
             }
@@ -319,7 +405,7 @@ namespace PowerDisplay.Helpers
         /// </summary>
         private void HandleTrayMouseMove()
         {
-            if (_mouseWheelControlMode == MouseWheelControlMode.Disabled)
+            if (_mouseWheelControlMode == MouseWheelControlMode.Disabled || !_lifecycle.IsIconAdded)
             {
                 return;
             }
@@ -386,7 +472,7 @@ namespace PowerDisplay.Helpers
         private unsafe bool TryQueryTrayIconBounds(out TrayIconBounds bounds)
         {
             bounds = default;
-            if (_hwnd == 0 || _trayIconData is null)
+            if (_hwnd == 0 || !_lifecycle.IsIconAdded)
             {
                 return false;
             }
@@ -505,7 +591,12 @@ namespace PowerDisplay.Helpers
         private nint GetAppIconHandle()
         {
             var exePath = Path.Combine(AppContext.BaseDirectory, "PowerToys.PowerDisplay.exe");
-            ExtractIconExNative(exePath, 0, out var largeIcon, out var smallIcon, 1);
+            uint extracted = ExtractIconExNative(exePath, 0, out var largeIcon, out var smallIcon, 1);
+            if (extracted == 0 || extracted == uint.MaxValue)
+            {
+                return 0;
+            }
+
             if (smallIcon != 0)
             {
                 DestroyIcon(smallIcon);
@@ -520,73 +611,85 @@ namespace PowerDisplay.Helpers
             nuint wParam,
             nint lParam)
         {
-            switch (uMsg)
+            var trayWndProc = _trayWndProc;
+            var originalWndProc = _originalWndProc;
+
+            try
             {
-                case PInvoke.WM_COMMAND:
-                    {
-                        if (wParam == PInvoke.WM_USER + 1)
+                switch (uMsg)
+                {
+                    case PInvoke.WM_COMMAND:
                         {
-                            // Settings menu item
-                            _openSettingsAction?.Invoke();
+                            if (wParam == PInvoke.WM_USER + 1)
+                            {
+                                // Settings menu item
+                                _openSettingsAction?.Invoke();
+                            }
+                            else if (wParam == PInvoke.WM_USER + 2)
+                            {
+                                // Exit menu item
+                                _exitAction?.Invoke();
+                            }
                         }
-                        else if (wParam == PInvoke.WM_USER + 2)
+
+                        break;
+
+                    // Shell_NotifyIcon can fail when we invoke it during the time explorer.exe isn't present/ready to handle it.
+                    // We'll also never receive _wmTaskbarRestart message if the first call to Shell_NotifyIcon failed, so we use
+                    // WM_WINDOWPOSCHANGING which is always received on explorer startup sequence.
+                    case PInvoke.WM_WINDOWPOSCHANGING:
                         {
-                            // Exit menu item
-                            _exitAction?.Invoke();
+                            _lifecycle.HandleWindowPosChanging();
                         }
-                    }
 
-                    break;
-
-                // Shell_NotifyIcon can fail when we invoke it during the time explorer.exe isn't present/ready to handle it.
-                // We'll also never receive _wmTaskbarRestart message if the first call to Shell_NotifyIcon failed, so we use
-                // WM_WINDOWPOSCHANGING which is always received on explorer startup sequence.
-                case PInvoke.WM_WINDOWPOSCHANGING:
-                    {
-                        if (_trayIconData is null)
+                        break;
+                    default:
+                        // _wmTaskbarRestart isn't a compile-time constant, so we can't
+                        // use it in a case label
+                        if (_wmTaskbarRestart != 0 && uMsg == _wmTaskbarRestart)
                         {
-                            SetupTrayIcon();
+                            // Handle the case where explorer.exe restarts.
+                            // Re-add the icon if it is currently enabled.
+                            _lifecycle.HandleTaskbarRestart();
                         }
-                    }
-
-                    break;
-                default:
-                    // _wmTaskbarRestart isn't a compile-time constant, so we can't
-                    // use it in a case label
-                    if (uMsg == _wmTaskbarRestart)
-                    {
-                        // Handle the case where explorer.exe restarts.
-                        // Even if we created it before, do it again
-                        SetupTrayIcon();
-                    }
-                    else if (uMsg == WmTrayIcon)
-                    {
-                        switch ((uint)lParam)
+                        else if (uMsg == WmTrayIcon)
                         {
-                            case PInvoke.WM_RBUTTONUP:
-                                {
-                                    if (_popupMenu != 0)
+                            switch ((uint)lParam)
+                            {
+                                case PInvoke.WM_RBUTTONUP:
                                     {
-                                        GetCursorPos(out var cursorPos);
-                                        SetForegroundWindow(_hwnd);
-                                        TrackPopupMenuExNative(_popupMenu, (uint)TRACK_POPUP_MENU_FLAGS.TPM_LEFTALIGN | (uint)TRACK_POPUP_MENU_FLAGS.TPM_BOTTOMALIGN, cursorPos.X, cursorPos.Y, _hwnd, 0);
+                                        if (_popupMenu != 0)
+                                        {
+                                            GetCursorPos(out var cursorPos);
+                                            SetForegroundWindow(_hwnd);
+                                            TrackPopupMenuExNative(_popupMenu, (uint)TRACK_POPUP_MENU_FLAGS.TPM_LEFTALIGN | (uint)TRACK_POPUP_MENU_FLAGS.TPM_BOTTOMALIGN, cursorPos.X, cursorPos.Y, _hwnd, 0);
+                                        }
                                     }
-                                }
 
-                                break;
-                            case PInvoke.WM_LBUTTONUP:
-                                _toggleWindowAction?.Invoke();
-                                break;
-                            case WmMouseMove:
-                                HandleTrayMouseMove();
-                                break;
+                                    break;
+                                case PInvoke.WM_LBUTTONUP:
+                                    _toggleWindowAction?.Invoke();
+                                    break;
+                                case WmMouseMove:
+                                    HandleTrayMouseMove();
+                                    break;
+                            }
                         }
-                    }
 
-                    break;
+                        break;
+                }
+
+                if (_hwnd != hwnd || originalWndProc == 0)
+                {
+                    return 0;
+                }
+
+                return CallWindowProcIntPtr(originalWndProc, hwnd, uMsg, wParam, lParam);
             }
-
-            return CallWindowProcIntPtr(_originalWndProc, hwnd, uMsg, wParam, lParam);
+            finally
+            {
+                GC.KeepAlive(trayWndProc);
+            }
         }
 
         [LibraryImport("user32.dll", EntryPoint = "CallWindowProcW")]
