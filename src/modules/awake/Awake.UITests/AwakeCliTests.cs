@@ -80,9 +80,22 @@ public sealed class AwakeCliTests : UITestBase
     }
 
     [TestMethod]
+    public void HelpCanBeWrittenToAFile()
+    {
+        var file = Path.Combine(TestContext.TestRunResultsDirectory!, "Awake help.txt");
+        using var commandPrompt = Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"\"{AwakeUi.ExecutablePath}\" --help > \"{file}\"\"") { CreateNoWindow = true })!;
+
+        Assert.IsTrue(commandPrompt.WaitForExit(30_000), "Awake did not exit after its help.");
+        Assert.AreEqual(0, commandPrompt.ExitCode);
+        var help = File.ReadAllText(file);
+        Assert.IsTrue(HelpOptions.All(help.Contains), $"The file does not have the whole help: {help}");
+    }
+
+    [TestMethod]
     [DataRow("--time-limit -1", "Interval in --time-limit could not be parsed correctly")]
     [DataRow("--pid not-a-pid", "PID value in --pid could not be parsed correctly")]
     [DataRow("--expire-at not-a-date", "Date and time value in --expire-at could not be parsed correctly")]
+    [DataRow("--expire-at 2000-01-01T00:00:00Z", "Date and time value in --expire-at must be in the future")]
     public void InvalidOptionsShowErrorsAndDoNotKeepAwake(string arguments, string diagnostic)
     {
         terminal!.Start(arguments, waitForCommandExit: true);

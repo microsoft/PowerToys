@@ -4,13 +4,13 @@
 
 using System;
 using System.CommandLine;
-using System.CommandLine.Parsing;
+using System.CommandLine.Invocation;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
+
 using Awake.Core;
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -18,95 +18,54 @@ using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Properties;
 using Awake.Telemetry;
-using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
 
+using static Awake.Core.Native.Constants;
+
 namespace Awake
 {
-    internal sealed class Program
+    internal static class Program
     {
         // PowerToys can end one Awake and start the next right after.
         private const int InstanceHandoverMilliseconds = 250;
 
-        private static readonly ETWTrace _etwTrace = new();
-
-        private static EventWaitHandle? _exitEventHandle;
-
-        private static SystemPowerCapabilities _powerCapabilities;
-
         private static int Main(string[] args)
         {
-            var rootCommand = BuildRootCommand();
-
-            Bridge.AttachConsole(Core.Native.Constants.ATTACH_PARENT_PROCESS);
-
-            var parseResult = rootCommand.Parse(args);
-
-            if (parseResult.Tokens.Any(t => t.Value.ToLowerInvariant() is "--help" or "-h" or "-?"))
+            try
             {
-                // Print help and exit.
-                return parseResult.Invoke();
-            }
+                using ETWTrace trace = new();
 
-            if (parseResult.Errors.Count > 0)
-            {
-                // Shows errors and returns non-zero.
-                LogCLITelemetry(successful: false);
-                return parseResult.Invoke();
-            }
+                LoadLanguage();
+                Logger.LogInfo($"Launching {Core.Constants.AppName} with these arguments: {string.Join(' ', args)}");
 
-            if (parseResult.Action != rootCommand.Action)
-            {
-                return parseResult.Invoke();
-            }
+                RootCommand command = CommandLine.BuildRootCommand(Run);
+                ParseResult result = command.Parse(args);
 
-            using Mutex? instance = AcquireInstance();
-
-            LoadLanguage();
-
-            AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
-
-            if (instance == null)
-            {
-                // Awake is already running - there is no need for us to process
-                // anything further
-                return Fail(Core.Constants.AppName + " is already running! Exiting the application.");
-            }
-            else
-            {
-                if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+                if (result.Action != command.Action)
                 {
-                    return Fail("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.");
+                    // Help, the version, or what is wrong with the arguments.
+                    AttachToTerminal();
                 }
-                else
+
+                if (result.Action is ParseErrorAction)
                 {
-                    Logger.LogInfo($"Launching {Core.Constants.AppName}...");
-                    Logger.LogInfo(Core.Constants.Version);
-                    Logger.LogInfo($"Build: {Core.Constants.BuildId}");
-                    Logger.LogInfo($"OS: {Environment.OSVersion}");
-                    Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
-
-                    // To make it easier to diagnose future issues, let's get the
-                    // system power capabilities and aggregate them in the log.
-                    Bridge.GetPwrCapabilities(out _powerCapabilities);
-                    Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
-
-                    MessageLoop.CreateWindow();
-                    int result = parseResult.Invoke();
-
-                    if (result == 0)
-                    {
-                        ShowInConsole();
-                        LogCLITelemetry(successful: true);
-                        Logger.DeleteOldLogs();
-                        MessageLoop.Run();
-                    }
-
-                    Manager.Stop();
-                    _etwTrace.Dispose();
-                    return result;
+                    Logger.LogError(string.Join(' ', result.Errors));
                 }
+
+                int exitCode = result.Invoke(new() { EnableDefaultExceptionHandler = false });
+
+                if (exitCode != 0)
+                {
+                    ReportCommand(isSuccessful: false);
+                }
+
+                return exitCode;
+            }
+            catch (Exception e)
+            {
+                Logger.LogError("Awake has to stop.", e);
+                return 1;
             }
         }
 
@@ -135,6 +94,67 @@ namespace Awake
             }
         }
 
+        private static int Run(ParseResult options)
+        {
+            using Mutex? instance = AcquireInstance();
+            if (instance == null)
+            {
+                return Fail(Core.Constants.AppName + " is already running! Exiting the application.");
+            }
+
+            if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+            {
+                return Fail("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.");
+            }
+
+            Logger.LogInfo(Core.Constants.Version);
+            Logger.LogInfo($"Build: {Core.Constants.BuildId}");
+            Logger.LogInfo($"OS: {Environment.OSVersion}");
+            Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
+
+            // To make it easier to diagnose future issues, let's get the
+            // system power capabilities and aggregate them in the log.
+            Bridge.GetPwrCapabilities(out SystemPowerCapabilities capabilities);
+            Logger.LogInfo(JsonSerializer.Serialize(capabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
+
+            using EventWaitHandle exitEvent = new(false, EventResetMode.ManualReset, Core.Constants.ExitEventName);
+            MessageLoop.WaitFor(exitEvent.SafeWaitHandle.DangerousGetHandle(), () => MessageLoop.Stop("the exit event was set"));
+
+            int processId = options.GetValue(CommandLine.Pid);
+            bool useParentPid = processId == 0 && options.GetValue(CommandLine.UseParentPid);
+
+            if (processId == Environment.ProcessId)
+            {
+                return Fail(Resources.AWAKE_EXIT_BIND_TO_SELF_FAILURE_MESSAGE);
+            }
+
+            if (useParentPid)
+            {
+                processId = GetParentProcessId();
+            }
+
+            if ((processId != 0 || useParentPid) && !TryBindTo(processId))
+            {
+                return Fail(useParentPid ? Resources.AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE : Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE);
+            }
+
+            try
+            {
+                MessageLoop.CreateWindow();
+                KeepAwake(options, processId);
+                ShowInConsole();
+                ReportCommand(isSuccessful: true);
+                Logger.DeleteOldLogs();
+
+                MessageLoop.Run();
+                return 0;
+            }
+            finally
+            {
+                Manager.Stop();
+            }
+        }
+
         // Returns null when Awake is running already.
         private static Mutex? AcquireInstance()
         {
@@ -157,131 +177,27 @@ namespace Awake
             }
         }
 
-        private static RootCommand BuildRootCommand()
+        // The settings file goes before all arguments, a process before a time, and an end before a duration.
+        private static void KeepAwake(ParseResult options, int processId)
         {
-            Logger.LogInfo("Parsing parameters...");
+            Manager.BoundProcessId = processId;
+            Manager.Settings.KeepDisplayOn = options.GetValue(CommandLine.DisplayOn);
 
-            Option<bool> configOption = new("--use-pt-config", "-c")
+            if (options.GetValue(CommandLine.UsePtConfig))
             {
-                Description = Resources.AWAKE_CMD_HELP_CONFIG_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<bool> displayOption = new("--display-on", "-d")
-            {
-                Description = Resources.AWAKE_CMD_HELP_DISPLAY_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<uint> timeOption = new("--time-limit", "-t")
-            {
-                Description = Resources.AWAKE_CMD_HELP_TIME_OPTION,
-                DefaultValueFactory = _ => 0,
-                Arity = ArgumentArity.ExactlyOne,
-                Required = false,
-            };
-
-            Option<int> pidOption = new("--pid", "-p")
-            {
-                Description = Resources.AWAKE_CMD_HELP_PID_OPTION,
-                DefaultValueFactory = _ => 0,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<string> expireAtOption = new("--expire-at", "-e")
-            {
-                Description = Resources.AWAKE_CMD_HELP_EXPIRE_AT_OPTION,
-                DefaultValueFactory = _ => string.Empty,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<bool> parentPidOption = new("--use-parent-pid", "-u")
-            {
-                Description = Resources.AWAKE_CMD_PARENT_PID_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            timeOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !uint.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"Interval in --time-limit could not be parsed correctly. Check that the value is valid and doesn't exceed 4,294,967,295. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            pidOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !int.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"PID value in --pid could not be parsed correctly. Check that the value is valid and falls within the boundaries of Windows PID process limits. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            expireAtOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !DateTimeOffset.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"Date and time value in --expire-at could not be parsed correctly. Check that the value is valid date and time. Refer to https://aka.ms/powertoys/awake for format examples. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            RootCommand? rootCommand =
-            [
-                configOption,
-                displayOption,
-                timeOption,
-                pidOption,
-                expireAtOption,
-                parentPidOption,
-            ];
-
-            rootCommand.Description = Core.Constants.AppName;
-            rootCommand.SetAction(parseResult => HandleCommandLineArguments(
-                parseResult.GetValue(configOption),
-                parseResult.GetValue(displayOption),
-                parseResult.GetValue(timeOption),
-                parseResult.GetValue(pidOption),
-                parseResult.GetValue(expireAtOption) ?? string.Empty,
-                parseResult.GetValue(parentPidOption)));
-
-            return rootCommand;
-        }
-
-        private static void LogCLITelemetry(bool successful)
-        {
-            try
-            {
-                PowerToysTelemetry.Log.WriteEvent(new AwakeCLICommandEvent
-                {
-                    CommandName = "awake",
-                    Successful = successful,
-                });
+                Manager.UsePowerToysConfig();
             }
-            catch (Exception ex)
+            else if (processId == 0 && options.GetValue(CommandLine.ExpireAt) is DateTimeOffset end)
             {
-                Logger.LogError($"Failed to log CLI telemetry: {ex.Message}");
+                Manager.SetExpirableKeepAwake(end);
             }
-        }
-
-        private static void AwakeUnhandledExceptionCatcher(object sender, UnhandledExceptionEventArgs e)
-        {
-            if (e.ExceptionObject is Exception exception)
+            else if (processId == 0 && (options.GetValue(CommandLine.Duration) ?? options.GetValue(CommandLine.TimeLimit)) is uint seconds and > 0)
             {
-                Logger.LogError(exception.ToString());
+                Manager.SetTimedKeepAwake(seconds);
+            }
+            else
+            {
+                Manager.SetIndefiniteKeepAwake();
             }
         }
 
@@ -289,29 +205,60 @@ namespace Awake
         {
             if (Manager.BoundProcessId == 0)
             {
-                Bridge.FreeConsole();
                 ConsoleView.Open();
             }
             else if (!Manager.IsOwnedByPowerToys)
             {
-                // Do not stay in the console: Ctrl+C there is meant for something else.
+                AttachToTerminal();
                 Console.WriteLine(TrayIcon.Text);
+
+                // Ctrl+C there is meant for something else.
                 Bridge.FreeConsole();
+            }
+        }
+
+        // The terminal does not wait for Awake, so its next prompt may be there already.
+        private static void AttachToTerminal()
+        {
+            nint output = Bridge.GetStdHandle(STD_OUTPUT_HANDLE);
+            nint error = Bridge.GetStdHandle(STD_ERROR_HANDLE);
+
+            // Attaching does not replace an invalid handle.
+            Bridge.SetStdHandle(STD_OUTPUT_HANDLE, 0);
+            Bridge.SetStdHandle(STD_ERROR_HANDLE, 0);
+            bool isAttached = Bridge.AttachConsole(ATTACH_PARENT_PROCESS);
+
+            // The valid ones may lead to a file or to another program.
+            if (output is not 0 and not INVALID_HANDLE_VALUE)
+            {
+                Bridge.SetStdHandle(STD_OUTPUT_HANDLE, output);
+            }
+
+            if (error is not 0 and not INVALID_HANDLE_VALUE)
+            {
+                Bridge.SetStdHandle(STD_ERROR_HANDLE, error);
+            }
+
+            if (isAttached && !Console.IsOutputRedirected && Console.CursorLeft > 0)
+            {
+                Console.WriteLine();
             }
         }
 
         private static int Fail(string reason)
         {
             Logger.LogError(reason);
-            LogCLITelemetry(successful: false);
+
+            AttachToTerminal();
+            Console.Error.WriteLine(reason);
             return 1;
         }
 
         // Makes Awake exit with the process.
         private static bool TryBindTo(int processId)
         {
-            nint process = Bridge.OpenProcess(Core.Native.Constants.SYNCHRONIZE, false, processId);
-            if (process == 0 || Bridge.WaitForSingleObject(process, 0) != Core.Native.Constants.WAIT_TIMEOUT)
+            nint process = Bridge.OpenProcess(SYNCHRONIZE, false, processId);
+            if (process == 0 || Bridge.WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
             {
                 return false;
             }
@@ -337,106 +284,7 @@ namespace Awake
             return (int)information.InheritedFromUniqueProcessId;
         }
 
-        private static int HandleCommandLineArguments(bool usePtConfig, bool displayOn, uint timeLimit, int pid, string expireAt, bool useParentPid)
-        {
-            Logger.LogInfo($"The value for --use-pt-config is: {usePtConfig}");
-            Logger.LogInfo($"The value for --display-on is: {displayOn}");
-            Logger.LogInfo($"The value for --time-limit is: {timeLimit}");
-            Logger.LogInfo($"The value for --pid is: {pid}");
-            Logger.LogInfo($"The value for --expire-at is: {expireAt}");
-            Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
-
-            _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, Core.Constants.ExitEventName);
-            MessageLoop.WaitFor(_exitEventHandle.SafeWaitHandle.DangerousGetHandle(), () => MessageLoop.Stop("the exit event was set"));
-
-            Manager.Settings.KeepDisplayOn = displayOn;
-
-            if (usePtConfig)
-            {
-                // Configuration file is used, therefore we disregard any other command-line parameter
-                // and instead watch for changes in the file. This is used as a priority against all other arguments,
-                // so if --use-pt-config is applied the rest of the arguments are irrelevant.
-                if (pid != 0)
-                {
-                    if (!TryBindTo(pid))
-                    {
-                        return Fail(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE);
-                    }
-
-                    Manager.BoundProcessId = pid;
-                    Logger.LogInfo($"Bound to target process while also using PowerToys settings: {pid}");
-                }
-
-                Manager.UsePowerToysConfig();
-            }
-            else if (pid != 0 || useParentPid)
-            {
-                return HandleProcessScopedKeepAwake(pid, useParentPid);
-            }
-            else
-            {
-                // Date-based binding takes precedence over timed configuration, so we want to
-                // check for that first.
-                if (!string.IsNullOrWhiteSpace(expireAt))
-                {
-                    try
-                    {
-                        DateTimeOffset expirationDateTime = DateTimeOffset.Parse(expireAt, CultureInfo.CurrentCulture);
-                        Manager.SetExpirableKeepAwake(expirationDateTime);
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError($"Could not parse date string {expireAt} into a DateTimeOffset object.");
-                        Logger.LogError(ex.Message);
-                    }
-                }
-                else
-                {
-                    AwakeMode mode = timeLimit <= 0 ? AwakeMode.INDEFINITE : AwakeMode.TIMED;
-
-                    if (mode == AwakeMode.INDEFINITE)
-                    {
-                        Manager.SetIndefiniteKeepAwake();
-                    }
-                    else
-                    {
-                        Manager.SetTimedKeepAwake(timeLimit);
-                    }
-                }
-            }
-
-            return 0;
-        }
-
-        /// <summary>
-        /// Start a process-scoped keep-awake session. The application will keep the system awake
-        /// indefinitely until the target process terminates.
-        /// </summary>
-        /// <param name="pid">The explicit process ID to monitor.</param>
-        /// <param name="useParentPid">A flag indicating whether the application should monitor its
-        /// parent process.</param>
-        private static int HandleProcessScopedKeepAwake(int pid, bool useParentPid)
-        {
-            // We prioritize a user-provided PID over the parent PID. If both are given on the
-            // command line, the --pid value will be used.
-            int targetPid = pid != 0 ? pid : GetParentProcessId();
-
-            if (targetPid == Environment.ProcessId)
-            {
-                return Fail(Resources.AWAKE_EXIT_BIND_TO_SELF_FAILURE_MESSAGE);
-            }
-
-            if (!TryBindTo(targetPid))
-            {
-                return Fail(pid != 0 ? Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE : Resources.AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE);
-            }
-
-            Logger.LogInfo($"Bound to target process: {targetPid}");
-
-            // Sets the keep-awake plan and updates the tray icon.
-            Manager.BoundProcessId = targetPid;
-            Manager.SetIndefiniteKeepAwake();
-            return 0;
-        }
+        private static void ReportCommand(bool isSuccessful) =>
+            PowerToysTelemetry.Log.WriteEvent(new AwakeCLICommandEvent { CommandName = "awake", Successful = isSuccessful });
     }
 }

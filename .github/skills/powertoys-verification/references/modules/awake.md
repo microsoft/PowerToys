@@ -173,7 +173,7 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 
 - [Awake checklist](../release-checklist/awake.md).
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
-- Source: `Awake.Program.BuildRootCommand`,
+- Source: `Awake.CommandLine.BuildRootCommand`,
   `Awake.Core.Manager.ProcessSettings` / `SetTimedKeepAwake` / `OnTimeIsUp`,
   `Awake.Core.TrayMenu`, `Awake.Core.ConsoleView`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
 - Disabled controls: `src\settings-ui\Settings.UI\SettingsXAML\Views\AwakePage.xaml`,

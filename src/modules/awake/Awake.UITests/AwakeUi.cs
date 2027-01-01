@@ -26,6 +26,16 @@ internal sealed class AwakeUi(TestContext context)
 
     private static readonly string[] ChevronNames = ["hidden icon", "Notification Chevron", "NotificationChevron"];
 
+    internal static string ExecutablePath
+    {
+        get
+        {
+            var path = Path.Combine(Path.GetDirectoryName(SessionHelper.GetExecutablePath(PowerToysModule.Runner))!, "PowerToys.Awake.exe");
+            Assert.IsTrue(File.Exists(path), $"The build under test is missing {path}.");
+            return path;
+        }
+    }
+
     internal static string SettingsPath => Path.Combine(SettingsConfigHelper.PowerToysSettingsRoot, "Awake", "settings.json");
 
     internal Session Settings => Session.FromProcess("PowerToys.Settings");

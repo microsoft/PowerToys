@@ -35,6 +35,9 @@ namespace Awake.Core.Native
         internal static partial bool FreeConsole();
 
         [LibraryImport("kernel32.dll")]
+        internal static partial nint GetStdHandle(int nStdHandle);
+
+        [LibraryImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetStdHandle(int nStdHandle, nint hHandle);
 
