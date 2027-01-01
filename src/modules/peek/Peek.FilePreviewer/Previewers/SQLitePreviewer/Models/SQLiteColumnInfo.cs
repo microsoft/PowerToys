@@ -16,6 +16,8 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer.Models
 
         public bool IsNotNull { get; set; }
 
+        public bool IsIncluded { get; set; } = true;
+
         /// <summary>
         /// Gets or sets sanitized key used for WinUI binding paths and row dictionary keys.
         /// Computed after all columns are loaded to handle potential collisions.
