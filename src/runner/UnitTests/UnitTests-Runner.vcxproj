@@ -52,6 +52,7 @@
     <ClCompile Include="SettingsCliTests.cpp" />
     <ClCompile Include="ModuleLoadingTests.cpp" />
     <ClCompile Include="PowertoyModuleConfigTests.cpp" />
+    <ClCompile Include="AutoStartTaskTests.cpp" />
     <ClCompile Include="..\hotkey_conflict_detector.cpp" />
     <ClCompile Include="..\powertoy_module.cpp" />
     <ClCompile Include="..\sparse_package_reconcile.cpp" />
@@ -66,6 +67,7 @@
     <ClInclude Include="..\module_registration.h" />
     <ClInclude Include="..\powertoy_module.h" />
     <ClInclude Include="..\sparse_package_reconcile.h" />
+    <ClInclude Include="..\auto_start_task.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\common\logger\logger.vcxproj">
