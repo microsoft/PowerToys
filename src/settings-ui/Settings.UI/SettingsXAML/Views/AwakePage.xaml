@@ -146,6 +146,47 @@
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>
 
+                    <tkcontrols:SettingsExpander
+                        Name="AwakeAppsSettingsExpander"
+                        x:Uid="Awake_AppsSettingsExpander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE71D;}"
+                        IsExpanded="True"
+                        ItemsSource="{x:Bind ViewModel.Apps, Mode=OneWay}">
+                        <tkcontrols:SettingsExpander.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <tkcontrols:SettingsCard Header="{x:Bind}">
+                                    <Button
+                                        x:Uid="Awake_RemoveAppButton"
+                                        AutomationProperties.HelpText="{x:Bind}"
+                                        Click="RemoveApp_Click"
+                                        Content="{ui:FontIcon Glyph=&#xE74D;,
+                                                              FontSize=14}"
+                                        Style="{StaticResource SubtleButtonStyle}"
+                                        Tag="{x:Bind}" />
+                                </tkcontrols:SettingsCard>
+                            </DataTemplate>
+                        </tkcontrols:SettingsExpander.ItemTemplate>
+
+                        <Button x:Name="AddAppButton" x:Uid="Awake_AddAppButton">
+                            <Button.Flyout>
+                                <Flyout x:Name="AddAppFlyout" Opening="AddAppFlyout_Opening">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ComboBox
+                                            x:Name="NewApp"
+                                            x:Uid="Awake_NewAppInput"
+                                            Width="280"
+                                            IsEditable="True" />
+                                        <Button
+                                            x:Name="AddAppConfirmButton"
+                                            x:Uid="Awake_AddAppConfirmButton"
+                                            Click="AddApp_Click"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </tkcontrols:SettingsExpander>
+
                     <tkcontrols:SettingsCard
                         Name="AwakeEndActionSettingsCard"
                         x:Uid="Awake_EndActionSettingsCard"

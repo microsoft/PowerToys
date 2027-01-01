@@ -34,6 +34,9 @@ namespace Awake.Core
         // The tooltip counts the seconds only while somebody looks at it, or until the warning before an end action is shown.
         private const double IdleRefreshMilliseconds = 60_000;
 
+        // The processes of chosen apps that do not count, because users have chosen something else while they ran.
+        private static readonly HashSet<int> SkippedApps = [];
+
         private static bool _isUsingPowerToysConfig;
         private static bool _isTrackingSession;
         private static bool _isScreenLocked;
@@ -245,14 +248,13 @@ namespace Awake.Core
         }
 
         /// <summary>
-        /// Keeps the computer awake until the app ends.
+        /// Keeps the computer awake until the app ends that was chosen in the flyout.
         /// </summary>
-        internal static void SetAppKeepAwake(RunningApp app)
+        internal static void ChooseApp(RunningApp app)
         {
             ReadSettings();
-            SkipSchedule();
-            SetMode(AwakeMode.APP, app);
-            PowerToysTelemetry.Log.WriteEvent(new AwakeIndefinitelyKeepAwakeEvent());
+            SkipAutomatic();
+            SetAppKeepAwake(app);
             SaveSettings();
         }
 
@@ -268,7 +270,7 @@ namespace Awake.Core
 
             if (command is TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_MODE_TIMED or >= TrayCommands.TC_TIME)
             {
-                SkipSchedule();
+                SkipAutomatic();
             }
 
             switch (command)
@@ -382,7 +384,7 @@ namespace Awake.Core
                 Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
                 Settings.Mode = AwakeMode.PASSIVE;
                 SetApp(null);
-                SkipSchedule();
+                SkipAutomatic();
             }
 
             if (!IsWorking)
@@ -417,24 +419,33 @@ namespace Awake.Core
                 return;
             }
 
-            if (!IsOn && TryTurnOnAutomatically())
+            // A chosen app that runs puts off what the computer does at the end, so there is nothing to announce yet.
+            if ((!IsOn && TryTurnOnAutomatically()) || (DueAction != AwakeEndAction.NONE && _announcedAction == AwakeEndAction.NONE && TryWaitForChosenApp()))
             {
                 return;
             }
 
+            double? wait = null;
+
             if (remaining is TimeSpan time)
             {
-                double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || Flyout.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
-                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(time.TotalMilliseconds % period) + 1, 0);
+                wait = time.TotalMilliseconds % (TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || Flyout.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds);
             }
             else if (Flyout.IsOpen)
             {
                 // What it says about the time that is being chosen depends on the clock.
-                Bridge.SetTimer(MessageLoop.Window, TimerId, 1000, 0);
+                wait = 1000;
             }
-            else if (NextStart is DateTimeOffset start)
+            else if (!IsOn)
             {
-                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(start - DateTimeOffset.Now).TotalMilliseconds + 1, 0);
+                // Nothing tells Awake when an app starts, so it looks for the chosen ones once a minute.
+                wait = (NextStart - DateTimeOffset.Now)?.TotalMilliseconds;
+                wait = Settings.Apps.Count > 0 ? Math.Min(wait ?? double.MaxValue, IdleRefreshMilliseconds) : wait;
+            }
+
+            if (wait is double milliseconds)
+            {
+                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)milliseconds + 1, 0);
             }
             else
             {
@@ -541,6 +552,12 @@ namespace Awake.Core
             SetMode(AwakeMode.PASSIVE);
         }
 
+        private static void SetAppKeepAwake(RunningApp app)
+        {
+            SetMode(AwakeMode.APP, app);
+            PowerToysTelemetry.Log.WriteEvent(new AwakeIndefinitelyKeepAwakeEvent());
+        }
+
         private static void SetMode(AwakeMode mode, RunningApp? app = null)
         {
             SetApp(app);
@@ -592,12 +609,12 @@ namespace Awake.Core
             }
         }
 
-        // Does what the schedule says. Returns false if it says nothing about now.
+        // Does what the schedule says, or else keeps the computer awake for a chosen app. Returns false if there is no reason to.
         private static bool TryTurnOnAutomatically()
         {
             if (Schedule.GetEnd(Settings, DateTimeOffset.Now) is not DateTimeOffset end)
             {
-                return false;
+                return TryWaitForChosenApp();
             }
 
             Logger.LogInfo("The schedule begins.");
@@ -606,9 +623,36 @@ namespace Awake.Core
             return true;
         }
 
-        // What users choose counts more than the schedule, until the scheduled time that has begun is over.
-        private static void SkipSchedule() =>
+        private static bool TryWaitForChosenApp()
+        {
+            int[][] apps = [.. Settings.Apps.Select(RunningApps.Find)];
+
+            // Windows gives their numbers to other processes later.
+            SkippedApps.IntersectWith(apps.SelectMany(processes => processes));
+
+            // An app may start more processes while it runs, as browsers do for each tab.
+            foreach (int[] processes in apps.Where(SkippedApps.Overlaps))
+            {
+                SkippedApps.UnionWith(processes);
+            }
+
+            if (apps.SelectMany(processes => processes).Except(SkippedApps).Select(process => RunningApps.Open(process)).FirstOrDefault(app => app != null) is not RunningApp app)
+            {
+                return false;
+            }
+
+            Logger.LogInfo($"{app.FileName} runs.");
+            SetAppKeepAwake(app);
+            SaveSettings();
+            return true;
+        }
+
+        // What users choose counts more, until the scheduled time that has begun is over and the chosen apps that run have ended.
+        private static void SkipAutomatic()
+        {
             Settings.ScheduleSkippedUntil = Schedule.GetEnd(Settings, DateTimeOffset.Now) ?? Settings.ScheduleSkippedUntil;
+            SkippedApps.UnionWith(Settings.Apps.SelectMany(RunningApps.Find));
+        }
 
         private static void ProcessSettings(AwakeProperties? previous = null)
         {
@@ -629,7 +673,12 @@ namespace Awake.Core
                 }
                 else if (IsNewChoice(Settings, previous))
                 {
-                    SkipSchedule();
+                    SkipAutomatic();
+                }
+
+                if (Settings.Mode == AwakeMode.APP && previous.Apps.Except(Settings.Apps).Contains(App?.FileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    Settings.Mode = AwakeMode.PASSIVE;
                 }
             }
 
@@ -700,7 +749,12 @@ namespace Awake.Core
                 Logger.LogInfo($"The time is up. Action: {action}");
                 SetPassiveKeepAwake();
                 SaveSettings();
-                Run(action);
+
+                // A chosen app may still run.
+                if (!IsOn)
+                {
+                    Run(action);
+                }
             }
         }
 

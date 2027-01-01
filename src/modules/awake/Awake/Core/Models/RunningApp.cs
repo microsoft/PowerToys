@@ -9,10 +9,10 @@ using Awake.Core.Native;
 namespace Awake.Core.Models;
 
 /// <summary>
-/// A program with a window. The process is a handle to wait for its end, the title is that of the window,
-/// and there may be no icons.
+/// A program that runs. The process is a handle to wait for its end, and the title is that of its window.
+/// There may be no window and no icons.
 /// </summary>
-internal sealed record RunningApp(nint Process, string Name, string Title, nint Icon, nint LargeIcon) : IDisposable
+internal sealed record RunningApp(nint Process, string Name, string Title, string FileName, nint Icon, nint LargeIcon) : IDisposable
 {
     public void Dispose()
     {

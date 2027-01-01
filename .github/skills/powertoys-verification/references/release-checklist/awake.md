@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (23 items)
+## Awake (24 items)
 
 ### Settings and power requests
 
@@ -88,6 +88,17 @@
   - **AWAKE-SCHEDULE.running**: A mode that was selected before goes on when a scheduled time begins. If it ends during that time, the schedule takes over, without the action for "When done".
   - **AWAKE-SCHEDULE.edit**: A change of the schedule counts at once, also for what it has begun. A change of another day leaves what was selected during the scheduled time.
   - **AWAKE-SCHEDULE.sleep**: The schedule does not wake the computer. A scheduled time that has begun meanwhile counts when the computer resumes.
+
+- [ ] **Chosen apps** [ID: AWAKE-APPS] [ADMIN: NO]
+  Use a disposable app with a window and a disposable console program. While Awake is passive, add
+  one that runs already and one that does not, then start and end both, also two instances of one.
+  Select another mode while one of them runs. On a recoverable fixture, repeat with an action for
+  "When done".
+  - **AWAKE-APPS.edit**: Settings offers the apps that run and takes any other name, with or without its path and extension. Each change counts at once, also for a program that runs already.
+  - **AWAKE-APPS.start**: Within a minute after a listed program has started, Awake keeps the computer awake, and the tray tooltip and the flyout name the program.
+  - **AWAKE-APPS.end**: When it ends, Awake is passive, unless another listed program or instance still runs.
+  - **AWAKE-APPS.choice**: A mode that is selected while a listed program runs, also passive, counts until that program has ended and is started again. Another process of it, such as a new tab of a browser, does not change that.
+  - **AWAKE-APPS.done**: The action for "When done" is neither announced nor carried out while a listed program runs, and follows a minute after the last one has ended.
 
 ### Notification-area controls
 

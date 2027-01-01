@@ -158,6 +158,25 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        [DataRow("Blender")]
+        [DataRow("blender.EXE")]
+        [DataRow(" \"C:\\Program Files\\Blender\\blender.exe\" ")]
+        public void AnAppIsKnownByItsFile(string name)
+        {
+            var settings = new AwakeSettings { Properties = { Apps = ["robocopy.exe"] } };
+            var viewModel = CreateViewModel(settings);
+
+            viewModel.AddApp(name);
+            viewModel.AddApp("blender");
+            viewModel.AddApp(" ");
+            Assert.HasCount(2, viewModel.Apps);
+            Assert.AreEqual("blender.exe", settings.Properties.Apps[0], ignoreCase: true);
+
+            viewModel.RemoveApp("robocopy.exe");
+            Assert.HasCount(1, ((AwakeSettings)settings.Clone()).Properties.Apps);
+        }
+
+        [TestMethod]
         public void TheShortcutCanBeChangedAndTakenAway()
         {
             var settings = new AwakeSettings();

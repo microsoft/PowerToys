@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 
@@ -313,6 +314,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         /// </summary>
         public IReadOnlyList<AwakeScheduleDay> ScheduleDays { get; }
 
+        /// <summary>
+        /// Gets the apps that turn Awake on, by the names of their files.
+        /// </summary>
+        public IReadOnlyList<string> Apps { get; private set; } = [];
+
         public HotkeySettings ActivationShortcut
         {
             get => ModuleSettings.Properties.ActivationShortcut;
@@ -379,6 +385,25 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             SetTrayTimes(TrayTimes.Where(time => time.Key != name));
         }
 
+        /// <summary>
+        /// Adds an app by its name, with or without the path and the extension.
+        /// </summary>
+        public void AddApp(string name)
+        {
+            name = Path.GetFileName(name.Trim(' ', '"'));
+
+            if (name.Length > 0)
+            {
+                name = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name : name + ".exe";
+                SetApps(Apps.Append(name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase));
+            }
+        }
+
+        public void RemoveApp(string name)
+        {
+            SetApps(Apps.Where(app => app != name));
+        }
+
         public void NotifyPropertyChanged([CallerMemberName] string propertyName = null)
         {
             Logger.LogInfo($"Changed the property {propertyName}");
@@ -411,6 +436,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(ShowTrayIcon));
             OnPropertyChanged(nameof(ToggleOnLeftClick));
             RefreshTrayTimes();
+            RefreshApps();
 
             foreach (AwakeScheduleDay day in ScheduleDays)
             {
@@ -454,6 +480,21 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 TrayTimeNames = names;
                 NotifyPropertyChanged(nameof(TrayTimeNames));
+            }
+        }
+
+        private void SetApps(IEnumerable<string> apps)
+        {
+            ModuleSettings.Properties.Apps = [.. apps];
+            RefreshApps();
+        }
+
+        private void RefreshApps()
+        {
+            if (!ModuleSettings.Properties.Apps.SequenceEqual(Apps))
+            {
+                Apps = ModuleSettings.Properties.Apps.ToArray();
+                NotifyPropertyChanged(nameof(Apps));
             }
         }
 

@@ -189,6 +189,46 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ChosenAppTurnsAwakeOnWhileItRuns()
+    {
+        using (var app = Process.Start("charmap.exe"))
+        {
+            try
+            {
+                app.WaitForInputIdle();
+                ui.Settings.Find<Button>(By.AccessibilityId("AddAppButton")).Invoke(msPostAction: 0);
+                ui.Settings.Find<Element>(By.AccessibilityId("NewApp")).Find<TextBox>(By.AccessibilityId("EditableText")).SetText("charmap");
+                ui.Settings.Find<Button>(By.AccessibilityId("AddAppConfirmButton")).Invoke(msPostAction: 0);
+                ui.WaitForSettings(properties => properties["apps"]!.AsArray().Count == 1 && properties["mode"]!.GetValue<int>() == 4, "on while charmap.exe runs");
+                AwakeUi.WaitForPowerState(true, false);
+
+                ui.SelectMode(AwakeUi.Passive, 0);
+                AwakeUi.WaitForPowerState(false, false);
+            }
+            finally
+            {
+                app.Kill();
+                app.WaitForExit();
+            }
+        }
+
+        using (var app = Process.Start("charmap.exe"))
+        {
+            try
+            {
+                ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 4, "on again within a minute", 80_000);
+            }
+            finally
+            {
+                app.Kill();
+            }
+        }
+
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off without charmap.exe");
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void AwakeCanBeOffAfterSigningIn()
     {
         ui.SelectMode(AwakeUi.Indefinite, 1);

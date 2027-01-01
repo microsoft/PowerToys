@@ -37,9 +37,11 @@ The request names the active mode, so `powercfg /requests` shows why the compute
 | **INDEFINITE** | Keep awake until manually stopped |
 | **TIMED** | Keep awake for a specified duration |
 | **EXPIRABLE** | Keep awake until a specific date/time |
-| **APP** | Keep awake until the app that was chosen in the flyout ends. Awake forgets the app when it exits, and is then off |
+| **APP** | Keep awake until an app ends: the one that was chosen in the flyout, which Awake forgets when it exits, or one from the list in its settings |
 
-With a schedule, such as for work hours, Awake switches from **PASSIVE** to **EXPIRABLE** at the start of each scheduled time. What users choose themselves counts more, until that scheduled time is over.
+Awake can also turn itself on. With a schedule, such as for work hours, it switches from **PASSIVE** to **EXPIRABLE** at the start of each scheduled time. For the apps in its settings, it switches to **APP** while the user runs one of them, no matter what that app does. What users choose themselves counts more, until that scheduled time is over, or until the app or Awake is started again.
+
+Windows tells only administrators about new processes. Awake looks for the apps once a minute instead, while it is off and there are apps in its settings.
 
 ## Command-Line Usage
 
@@ -148,7 +150,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/Flyout.cs` | The window that a click on the tray icon or the keyboard shortcut opens |
 | `Core/FlyoutPages.cs`, `Core/FlyoutPainter.cs` | What is on the pages of the flyout, and how it is drawn |
 | `Core/TimeWheel.cs` | The wheels for a duration or a time of day |
-| `Core/RunningApps.cs` | The open apps that Awake can wait for |
+| `Core/RunningApps.cs` | The apps that Awake can wait for |
 | `Core/Style.cs`, `Core/Canvas.cs`, `Core/FourPixels.cs` | The colors, fonts and icons of Windows, and how Awake draws with them |
 | `Core/ConsoleView.cs` | The state and the choices in a console |
 | `Core/Models/` | Awake's own types: the choices and their commands |

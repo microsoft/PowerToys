@@ -89,7 +89,7 @@ public class FlyoutPagesTests
 
     private static IEnumerable<FlyoutItem> GetDurationPage(int minutes) => FlyoutPages.GetDurationPage(TimeWheel.ForDuration, TimeSpan.FromMinutes(minutes), FlyoutPages.GetHeight());
 
-    private static RunningApp[] GetApps(int count) => [.. Enumerable.Range(0, count).Select(index => new RunningApp(0, $"App {index}", string.Empty, 0, 0))];
+    private static RunningApp[] GetApps(int count) => [.. Enumerable.Range(0, count).Select(index => new RunningApp(0, $"App {index}", string.Empty, string.Empty, 0, 0))];
 
     // The first page decides how large the flyout is.
     private static void AssertItemsLieSideBySide(FlyoutItem[] items)

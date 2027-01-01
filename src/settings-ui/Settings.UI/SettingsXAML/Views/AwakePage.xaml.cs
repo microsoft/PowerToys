@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -178,6 +180,25 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private void ScheduleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
             AwakeScheduleSettingsExpander.IsExpanded = ((ToggleSwitch)sender).IsOn;
+        }
+
+        private void AddAppFlyout_Opening(object sender, object e)
+        {
+            // These parts of Windows always run, and Awake would always be on.
+            string[] windows = ["ApplicationFrameHost", "explorer", "TextInputHost"];
+            NewApp.ItemsSource = Process.GetProcesses().Where(process => process.MainWindowHandle != 0).Select(process => process.ProcessName).Except(windows, StringComparer.OrdinalIgnoreCase).Order().Select(name => name + ".exe").ToArray();
+        }
+
+        private void AddApp_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.AddApp(NewApp.Text);
+            NewApp.Text = string.Empty;
+            AddAppFlyout.Hide();
+        }
+
+        private void RemoveApp_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.RemoveApp((string)((Button)sender).Tag);
         }
 
         private void AddTrayTime_Click(object sender, RoutedEventArgs e)
