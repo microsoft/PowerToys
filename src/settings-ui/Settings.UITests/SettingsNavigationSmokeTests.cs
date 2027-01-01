@@ -64,6 +64,7 @@ public sealed class SettingsNavigationSmokeTests : UITestBase
         // Windowing and layouts
         new NavigationCase("WindowingAndLayoutsNavItem", "AlwaysOnTopNavItem"),
         new NavigationCase("WindowingAndLayoutsNavItem", "CropAndLockNavItem"),
+        new NavigationCase("WindowingAndLayoutsNavItem", "DimmerNavItem"),
         new NavigationCase("WindowingAndLayoutsNavItem", "FancyZonesNavItem"),
         new NavigationCase("WindowingAndLayoutsNavItem", "GrabAndMoveNavItem"),
         new NavigationCase("WindowingAndLayoutsNavItem", "WorkspacesNavItem"),

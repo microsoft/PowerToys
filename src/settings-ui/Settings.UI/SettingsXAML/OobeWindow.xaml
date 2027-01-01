@@ -82,6 +82,11 @@
                     Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/CropAndLock.png}"
                     Tag="CropAndLock" />
                 <NavigationViewItem
+                    x:Uid="Shell_Dimmer"
+                    AutomationProperties.AutomationId="DimmerOobeNavItem"
+                    Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/Dimmer.png}"
+                    Tag="Dimmer" />
+                <NavigationViewItem
                     x:Uid="Shell_EnvironmentVariables"
                     Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/EnvironmentVariables.png}"
                     Tag="EnvironmentVariables" />

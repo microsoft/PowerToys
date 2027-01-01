@@ -629,6 +629,23 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
         }
 
+        private bool dimmer; // defaulting to off
+
+        [JsonPropertyName("Dimmer")]
+        public bool Dimmer
+        {
+            get => dimmer;
+            set
+            {
+                if (dimmer != value)
+                {
+                    LogTelemetryEvent(value);
+                    dimmer = value;
+                    NotifyChange();
+                }
+            }
+        }
+
         private void NotifyChange()
         {
             notifyEnabledChangedAction?.Invoke();

@@ -37,7 +37,7 @@ Sets the keyboard shortcut to activate Mouse Jump.
 - `code` (integer) - Virtual key code
 - `key` (string) - Key name
 
-**Default:** `Win+Shift+D`
+**Default:** `Win+Shift+J`
 
 ### ThumbnailSize
 
@@ -67,8 +67,8 @@ $config = @{
                 ctrl = $false
                 alt = $false
                 shift = $true
-                code = 68
-                key = "D"
+                code = 74
+                key = "J"
             }
         }
         name = "MouseJump"

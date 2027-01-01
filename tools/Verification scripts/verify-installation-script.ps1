@@ -339,6 +339,7 @@ function Test-CoreFiles {
         'PowerToys.ColorPicker.dll',
         'PowerToys.CropAndLockModuleInterface.dll',
         'PowerToys.CropAndLock.exe',
+        'PowerToys.Dimmer.dll',
         'PowerToys.PowerOCRModuleInterface.dll',
         'PowerToys.AdvancedPasteModuleInterface.dll',
         'PowerToys.AwakeModuleInterface.dll',

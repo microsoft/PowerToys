@@ -516,6 +516,10 @@
       <Platform Solution="*|x64" Project="x64" />
     </Project>
   </Folder>
+  <Folder Name="/modules/Dimmer/">
+    <Project Path="src/modules/Dimmer/Dimmer.vcxproj" Id="c28ace49-7cdf-4fc4-89e6-19d419fec9aa" />
+    <Project Path="src/modules/Dimmer/UnitTests/DimmerUnitTests.vcxproj" Id="3e0ca9ee-324e-4513-9a86-abcc381f76ef" />
+  </Folder>
   <Folder Name="/modules/EnvironmentVariables/">
     <Project Path="src/modules/EnvironmentVariables/EnvironmentVariables/EnvironmentVariables.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />

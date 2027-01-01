@@ -59,6 +59,7 @@ export const PRODUCT_PATH_LABEL_MAP = [
   ['src/modules/cmdpal/', 'Product-Command Palette'],
   ['src/modules/colorPicker/', 'Product-Color Picker'],
   ['src/modules/CropAndLock/', 'Product-CropAndLock'],
+  ['src/modules/Dimmer/', 'Product-Dimmer'],
   ['src/modules/EnvironmentVariables/', 'Product-Environment Variables'],
   ['src/modules/fancyzones/', 'Product-FancyZones'],
   ['src/modules/FileLocksmith/', 'Product-File Locksmith'],

@@ -16,7 +16,7 @@ Mouse Utilities hosts seven independently toggled sub-modules on one Settings pa
 |---|---|---|---|---|---|---|
 | `FindMyMouse` | Find My Mouse | `PowerToys.FindMyMouse.dll` inside `PowerToys.exe`; overlay window class `FindMyMouse` | `RunnerHosted` | Yes | Double-press Left Ctrl (custom shortcut default `Win+Shift+F`) | `FindMyMouse.Trigger` |
 | `MouseHighlighter` | Mouse Highlighter | `PowerToys.MouseHighlighter.dll` inside `PowerToys.exe`; overlay window class `MouseHighlighter` | `RunnerHosted` | Yes | `Win+Shift+H` | `MouseHighlighter.Trigger` |
-| `MouseJump` | Mouse Jump | `WinUI3Apps\PowerToys.MouseJump.dll` launches `WinUI3Apps\PowerToys.MouseJump.WinUI3.exe` (window title `MouseJump.WinUI3`) | `Resident` | No | `Win+Shift+D` | `MouseJump.Show`, `MouseJump.Terminate` |
+| `MouseJump` | Mouse Jump | `WinUI3Apps\PowerToys.MouseJump.dll` launches `WinUI3Apps\PowerToys.MouseJump.WinUI3.exe` (window title `MouseJump.WinUI3`) | `Resident` | No | `Win+Shift+J` | `MouseJump.Show`, `MouseJump.Terminate` |
 | `MousePointerCrosshairs` | Mouse Pointer Crosshairs | `PowerToys.MousePointerCrosshairs.dll` inside `PowerToys.exe`; overlay window class `MousePointerCrosshairs` (also hosts Gliding Cursor) | `RunnerHosted` | No | `Win+Alt+P` (Gliding Cursor: `Win+Alt+.`) | `MouseCrosshairs.Trigger` |
 | `CursorWrap` | CursorWrap | `PowerToys.CursorWrap.dll` inside `PowerToys.exe`; hidden display-change window `CursorWrapDisplayChangeWindow` | `RunnerHosted` | No | `Win+Alt+U` | `CursorWrap.Trigger` |
 | `AutoHideCursor` | CursorHide | `PowerToys.AutoHideCursor.dll` inside `PowerToys.exe` supervises `PowerToys.AutoHideCursor.exe` when enabled with at least one active trigger | `OnDemand` (conditional worker) | No | Hide on typing / Hide on idle (no shortcut) | None |
@@ -40,7 +40,7 @@ Choose the entry route that exercises the assertion under test; never substitute
 - Verify interactive desktop attachment (`pt-session-diagnose.ps1`) and matching integrity between the automation shell, `PowerToys.exe`, and any foreground fixture before injecting input.
 - Minimize or move Settings clear of the desktop sampling area (or surface an owned opaque dark backdrop fixture) before injecting clicks, drags, or pixel probes so synthetic clicks never land on Settings controls.
 - Use `Move-PtMouseUtilsPointer` (`SendInput` with `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`) before relative movements so RDP sessions keep relative deltas anchored to the moved coordinates.
-- Use `Send-PtMouseUtilsKeyAction` (delegating to `Send-PtChord`, which sets extended-key flags automatically by VK code: `-Key 0xA2 -DoubleTap` / `-Key 0xA3 -DoubleTap` for Left/Right Ctrl double-press, `-Modifiers <vks> -Key <vk>` for chords such as `Win+Shift+H` / `Win+Alt+P` / `Win+Shift+D` / `Win+Alt+U` / `Win+Alt+.`, and `-Key <vk>` alone for single taps like Escape) and `Invoke-PtMouseUtilsButton` for Left/Right/Middle press, hold, drag, and release.
+- Use `Send-PtMouseUtilsKeyAction` (delegating to `Send-PtChord`, which sets extended-key flags automatically by VK code: `-Key 0xA2 -DoubleTap` / `-Key 0xA3 -DoubleTap` for Left/Right Ctrl double-press, `-Modifiers <vks> -Key <vk>` for chords such as `Win+Shift+H` / `Win+Alt+P` / `Win+Shift+J` / `Win+Alt+U` / `Win+Alt+.`, and `-Key <vk>` alone for single taps like Escape) and `Invoke-PtMouseUtilsButton` for Left/Right/Middle press, hold, drag, and release.
 
 ### 3. Named Events (downstream behavior only)
 
@@ -63,7 +63,7 @@ States are tracked per sub-module; multiple sub-modules can be enabled concurren
 | `MousePointerCrosshairs` enabled, idle | Gliding Cursor shortcut (`Win+Alt+.`) | Gliding Cursor active | Window class `MousePointerCrosshairs` is visible and cursor glides automatically |
 | `MousePointerCrosshairs` overlay visible | Configured shortcut again or `MouseCrosshairs.Trigger` | `MousePointerCrosshairs` enabled, idle | Window class `MousePointerCrosshairs` is hidden |
 | Gliding Cursor active | Escape key | `MousePointerCrosshairs` enabled, idle | Window class `MousePointerCrosshairs` is hidden and cursor stops moving |
-| `MouseJump` enabled, idle | Configured shortcut (`Win+Shift+D`) or `MouseJump.Show` | `MouseJump` preview visible | `PowerToys.MouseJump.WinUI3.exe` top-level window titled `MouseJump.WinUI3` is visible and not cloaked |
+| `MouseJump` enabled, idle | Configured shortcut (`Win+Shift+J`) or `MouseJump.Show` | `MouseJump` preview visible | `PowerToys.MouseJump.WinUI3.exe` top-level window titled `MouseJump.WinUI3` is visible and not cloaked |
 | `MouseJump` preview visible | Left-click inside preview pane | `MouseJump` enabled, idle | `MouseJump.WinUI3` window hides; resident process remains running |
 | `MouseJump` preview visible | Escape key or foreground switch to another window | `MouseJump` enabled, idle | `MouseJump.WinUI3` window hides without moving the cursor |
 | `CursorWrap` enabled, idle | Configured shortcut (`Win+Alt+U`), `CursorWrap.Trigger`, or `auto_activate=true` on enable | `CursorWrap` wrapping active | Outer monitor edge crossings wrap according to wrap mode, activation mode, drag guard, and single-monitor guard |

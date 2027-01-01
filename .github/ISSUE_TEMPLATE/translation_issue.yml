@@ -30,6 +30,7 @@ body:
     - Command not found
     - Crop and Lock
     - CursorHide
+    - Dimmer
     - Environment Variables
     - FancyZones
     - FancyZones Editor

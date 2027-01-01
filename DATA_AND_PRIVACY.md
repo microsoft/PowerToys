@@ -180,6 +180,13 @@ Thank you for using PowerToys!
 | --- | --- |
 | Microsoft.PowerToys.CursorWrap_EnableCursorWrap | Triggered when Cursor Wrap is enabled or disabled. |
 
+### Dimmer
+
+| Event Name | Description |
+| --- | --- |
+| Microsoft.PowerToys.Dimmer_EnableDimmer | Triggered when Dimmer is enabled or disabled. |
+| Microsoft.PowerToys.Dimmer_ToggleDimming | Triggered when dimming is turned on or off. |
+
 ### Environment Variables
 
 | Event Name | Description |

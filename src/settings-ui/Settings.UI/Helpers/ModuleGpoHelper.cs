@@ -24,6 +24,7 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 case ModuleType.ColorPicker: return GPOWrapper.GetConfiguredColorPickerEnabledValue();
                 case ModuleType.CropAndLock: return GPOWrapper.GetConfiguredCropAndLockEnabledValue();
                 case ModuleType.CursorWrap: return GPOWrapper.GetConfiguredCursorWrapEnabledValue();
+                case ModuleType.Dimmer: return GPOWrapper.GetConfiguredDimmerEnabledValue();
                 case ModuleType.MouseButtonLock: return GPOWrapper.GetConfiguredMouseButtonLockEnabledValue();
                 case ModuleType.EnvironmentVariables: return GPOWrapper.GetConfiguredEnvironmentVariablesEnabledValue();
                 case ModuleType.FancyZones: return GPOWrapper.GetConfiguredFancyZonesEnabledValue();
@@ -67,6 +68,7 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 ModuleType.ColorPicker => typeof(ColorPickerPage),
                 ModuleType.CropAndLock => typeof(CropAndLockPage),
                 ModuleType.CursorWrap => typeof(MouseUtilsPage),
+                ModuleType.Dimmer => typeof(DimmerPage),
                 ModuleType.MouseButtonLock => typeof(MouseUtilsPage),
                 ModuleType.LightSwitch => typeof(LightSwitchPage),
                 ModuleType.EnvironmentVariables => typeof(EnvironmentVariablesPage),

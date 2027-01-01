@@ -21,6 +21,7 @@ public class SettingsConfigHelperTests
         "ColorPicker",
         "CropAndLock",
         "CursorWrap",
+        "Dimmer",
         "EnvironmentVariables",
         "FancyZones",
         "File Explorer Preview",

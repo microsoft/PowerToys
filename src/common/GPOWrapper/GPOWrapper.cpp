@@ -136,6 +136,10 @@ namespace winrt::PowerToys::GPOWrapper::implementation
     {
         return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredCursorWrapEnabledValue());
     }
+    GpoRuleConfigured GPOWrapper::GetConfiguredDimmerEnabledValue()
+    {
+        return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredDimmerEnabledValue());
+    }
     GpoRuleConfigured GPOWrapper::GetConfiguredMouseButtonLockEnabledValue()
     {
         return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredMouseButtonLockEnabledValue());
