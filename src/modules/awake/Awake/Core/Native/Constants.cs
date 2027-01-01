@@ -65,14 +65,11 @@ namespace Awake.Core.Native
         internal const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0;
 
         // Menu Flags
-        internal const uint MF_BYPOSITION = 1024;
-        internal const uint MF_STRING = 0;
         internal const uint MF_SEPARATOR = 0x00000800;
         internal const uint MF_POPUP = 0x00000010;
-        internal const uint MF_UNCHECKED = 0x00000000;
         internal const uint MF_CHECKED = 0x00000008;
-        internal const uint MF_ENABLED = 0x00000000;
-        internal const uint MF_DISABLED = 0x00000002;
+        internal const uint MF_GRAYED = 0x00000001;
+        internal const uint MFT_RADIOCHECK = 0x00000200;
 
         // Standard Handles
         internal const int STD_OUTPUT_HANDLE = -11;
@@ -100,12 +97,13 @@ namespace Awake.Core.Native
         internal const uint IMAGE_ICON = 1;
         internal const uint LR_LOADFROMFILE = 0x00000010;
         internal const uint MONITOR_DEFAULTTOPRIMARY = 1;
+        internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;
 
         // Track Popup Menu Flags
-        internal const uint TPM_LEFT_ALIGN = 0x0000;
-        internal const uint TPM_BOTTOMALIGN = 0x0020;
-        internal const uint TPM_LEFT_BUTTON = 0x0000;
+        internal const uint TPM_RIGHTBUTTON = 0x0002;
+        internal const uint TPM_RIGHTALIGN = 0x0008;
+        internal const uint TPM_WORKAREA = 0x10000;
 
         // Menu Item Info Flags
         internal const uint MNS_AUTO_DISMISS = 0x10000000;

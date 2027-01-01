@@ -1558,6 +1558,7 @@ quickaccent
 quicklinks
 quickmask
 QUNS
+RADIOCHECK
 RAII
 randi
 rasterization
@@ -2236,6 +2237,7 @@ WNDCLASSW
 wndproc
 wnode
 wom
+WORKAREA
 WORKSPACESEDITOR
 WORKSPACESLAUNCHER
 WORKSPACESSNAPSHOTTOOL

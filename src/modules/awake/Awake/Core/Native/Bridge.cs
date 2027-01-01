@@ -135,9 +135,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool InsertMenuW(nint hMenu, uint uPosition, uint uFlags, nuint uIDNewItem, string lpNewItem);
+        internal static partial bool AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
 
-        [LibraryImport("user32.dll", SetLastError = true)]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool DestroyMenu(nint hMenu);
 
@@ -159,6 +159,24 @@ namespace Awake.Core.Native
 
         [LibraryImport("user32.dll")]
         internal static partial short GetAsyncKeyState(int vKey);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetSystemMetrics(int nIndex);
+
+        // imm32
+        [LibraryImport("imm32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool ImmDisableIME(uint idThread);
+
+        // uxtheme: dark menus. These functions have a number instead of a name.
+        [LibraryImport("uxtheme.dll", EntryPoint = "#104")]
+        internal static partial void RefreshImmersiveColorPolicyState();
+
+        [LibraryImport("uxtheme.dll", EntryPoint = "#135")]
+        internal static partial void SetPreferredAppMode(int appMode);
+
+        [LibraryImport("uxtheme.dll", EntryPoint = "#136")]
+        internal static partial void FlushMenuThemes();
 
         // shell32
         [LibraryImport("shell32.dll", SetLastError = true)]

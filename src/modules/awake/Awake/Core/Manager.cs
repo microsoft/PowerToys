@@ -9,7 +9,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -55,9 +54,37 @@ namespace Awake.Core
         internal static bool IsOwnedByPowerToys => _isUsingPowerToysConfig && BoundProcessId != 0;
 
         /// <summary>
-        /// Gets the intervals the tray menu offers, in seconds by name.
+        /// Gets what users can choose at the moment, in groups.
         /// </summary>
-        internal static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
+        internal static Choice[][] Choices
+        {
+            get
+            {
+                bool isKeptAwake = Settings.Mode != AwakeMode.PASSIVE;
+                bool isTimed = Settings.Mode == AwakeMode.TIMED;
+                uint minutes = (Settings.IntervalHours * 60) + Settings.IntervalMinutes;
+                IEnumerable<Choice> intervals = TrayTimes.Select((time, index) => new Choice(TrayCommands.TC_TIME + (uint)index, time.Key, isTimed && ToMinutes(time.Value) == minutes));
+
+                Choice[] modes =
+                [
+                    new(TrayCommands.TC_MODE_TIMED, Resources.AWAKE_KEEP_ON_INTERVAL, isTimed, Choices: [.. intervals]),
+                    new(TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, Settings.Mode == AwakeMode.EXPIRABLE, IsEnabled: false),
+                    new(TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Settings.Mode == AwakeMode.INDEFINITE),
+                    new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !isKeptAwake),
+                ];
+
+                Choice[] screen =
+                [
+                    new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, Settings.KeepDisplayOn, isKeptAwake),
+                    new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, isKeptAwake && Settings.KeepDisplayOn),
+                ];
+
+                return IsOwnedByPowerToys ? [modes, screen] : [modes, screen, [new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT)]];
+            }
+        }
+
+        // In seconds by name.
+        private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
@@ -75,11 +102,6 @@ namespace Awake.Core
             AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
             _ => Resources.AWAKE_SCREEN_OFF,
         };
-
-        private static readonly CompositeFormat AwakeMinute = CompositeFormat.Parse(Resources.AWAKE_MINUTE);
-        private static readonly CompositeFormat AwakeMinutes = CompositeFormat.Parse(Resources.AWAKE_MINUTES);
-        private static readonly CompositeFormat AwakeHour = CompositeFormat.Parse(Resources.AWAKE_HOUR);
-        private static readonly CompositeFormat AwakeHours = CompositeFormat.Parse(Resources.AWAKE_HOURS);
 
         internal static void AllocateConsole()
         {
@@ -111,6 +133,7 @@ namespace Awake.Core
 
         internal static void SetTimedKeepAwake(uint seconds)
         {
+            (Settings.IntervalHours, Settings.IntervalMinutes) = Math.DivRem(ToMinutes(seconds), 60);
             _timedEnd = Stopwatch.GetTimestamp() + (seconds * Stopwatch.Frequency);
             SetMode(AwakeMode.TIMED);
             PowerToysTelemetry.Log.WriteEvent(new AwakeTimedKeepAwakeEvent());
@@ -153,11 +176,7 @@ namespace Awake.Core
                     break;
 
                 default:
-                    uint seconds = TrayTimes.Values.ElementAt((int)(command - TrayCommands.TC_TIME));
-
-                    // The settings have no seconds, so a started minute counts as a whole one.
-                    (Settings.IntervalHours, Settings.IntervalMinutes) = Math.DivRem((uint)Math.Ceiling(seconds / 60.0), 60);
-                    SetTimedKeepAwake(seconds);
+                    SetTimedKeepAwake(TrayTimes.Values.ElementAt((int)(command - TrayCommands.TC_TIME)));
                     break;
             }
 
@@ -247,6 +266,9 @@ namespace Awake.Core
 
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
+
+        // The settings have no seconds, so a started minute counts as a whole one.
+        private static uint ToMinutes(uint seconds) => (uint)Math.Ceiling(seconds / 60.0);
 
         private static void SetPassiveKeepAwake()
         {
@@ -397,19 +419,16 @@ namespace Awake.Core
             }
         }
 
-        /// <summary>
-        /// Generates the default system tray options in situations where no custom options are provided.
-        /// </summary>
-        /// <returns>Returns a dictionary of default Awake timed interval options.</returns>
-        internal static Dictionary<string, uint> GetDefaultTrayOptions()
+        private static Dictionary<string, uint> GetDefaultTrayOptions()
         {
-            Dictionary<string, uint> optionsList = new()
+            return new()
             {
-                { string.Format(CultureInfo.InvariantCulture, AwakeMinutes, 30), 1800 },
-                { string.Format(CultureInfo.InvariantCulture, AwakeHour, 1), 3600 },
-                { string.Format(CultureInfo.InvariantCulture, AwakeHours, 2), 7200 },
+                [Format(Resources.AWAKE_MINUTES, 30)] = 1800,
+                [Format(Resources.AWAKE_HOUR, 1)] = 3600,
+                [Format(Resources.AWAKE_HOURS, 2)] = 7200,
             };
-            return optionsList;
+
+            static string Format(string text, int number) => string.Format(CultureInfo.InvariantCulture, text, number);
         }
     }
 }

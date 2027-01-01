@@ -32,6 +32,9 @@ internal static unsafe class MessageLoop
     {
         nint instance = NativeLibrary.GetMainProgramHandle();
 
+        // Nobody types text here, and without input methods a menu opens faster.
+        Bridge.ImmDisableIME(0);
+
         fixed (char* className = Constants.TrayWindowId)
         {
             Bridge.RegisterClassExW(new WndClassEx

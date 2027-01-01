@@ -80,7 +80,7 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`).
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
 
 2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to and changes in the settings folder all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
@@ -101,9 +101,8 @@ PowerToys.Awake.exe --pid 1234
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
-| `Core/TrayIcon.cs` | Tray icon |
-| `Core/TrayHelper.cs` | Tray menu |
-| `Core/Models/` | Awake's own types: tray commands |
+| `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
 
