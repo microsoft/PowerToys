@@ -17,9 +17,9 @@ internal sealed partial class OnLoadPage : IListPage
 
     public IIconInfo Icon => new IconInfo("\uE8AB"); // switch
 
-    public string Title => "Load/Unload sample";
+    public string Title => "ItemsChanged subscriptions";
 
-    public string PlaceholderText => "This page changes each time you load it";
+    public string PlaceholderText => "Tracks when the host subscribes and unsubscribes";
 
     public ICommandItem EmptyContent => new CommandItem() { Icon = new IconInfo("\uE8AB"), Title = "This page starts empty", Subtitle = "but go back and open it again" };
 
@@ -55,7 +55,7 @@ internal sealed partial class OnLoadPage : IListPage
             var nowString = DateTime.Now.ToString("T", CultureInfo.CurrentCulture);
             var item = new ListItem(new NoOpCommand())
             {
-                Title = $"Loaded {nowString}",
+                Title = $"Subscribed {nowString}",
                 Icon = new IconInfo("\uECCB"), // Radio button on
             };
             _items.Add(item);
@@ -67,7 +67,7 @@ internal sealed partial class OnLoadPage : IListPage
             var nowString = DateTime.Now.ToString("T", CultureInfo.CurrentCulture);
             var item = new ListItem(new NoOpCommand())
             {
-                Title = $"Unloaded {nowString}",
+                Title = $"Unsubscribed {nowString}",
                 Icon = new IconInfo("\uECCA"), // Radio button off
             };
             _items.Add(item);
