@@ -32,6 +32,13 @@ namespace MouseWithoutBorders.Class
     {
         public static InputInjector Injector;
 
+        // How long mouse moves go through SendInput after the input injector refuses one. It refuses moves now and then
+        // (#43292), often more than one within milliseconds, and works again later, so it is not turned off for good.
+        internal const int InjectorPauseMs = 1000;
+
+        // The Environment.TickCount64 at which the injector may be tried again, or 0 if it took the last move.
+        private static long injectorPausedUntil;
+
         private InputSimulation()
         {
         }
@@ -49,12 +56,46 @@ namespace MouseWithoutBorders.Class
             return injectedInput;
         }
 
+        // Sends one input event: a mouse move through the injector while it works, anything else through SendInput.
+        // Returns what SendInput returns, or 0 for a move that the injector took.
+        internal static uint InjectOrSendInput(bool useInjector, long now, Action inject, Func<uint> sendInput)
+        {
+            if (useInjector && now >= injectorPausedUntil)
+            {
+                try
+                {
+                    inject();
+                    injectorPausedUntil = 0;
+                    return 0;
+                }
+                catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+                {
+                    // An injector that refuses every move would otherwise fill the log.
+                    if (injectorPausedUntil == 0)
+                    {
+                        Logger.Log(ex);
+                    }
+
+                    injectorPausedUntil = now + InjectorPauseMs;
+                }
+            }
+
+            uint sent = sendInput();
+            if (sent == 0)
+            {
+                // Nothing reaches the hook, so the next event that it sees is real input.
+                InputHook.RealData = true;
+            }
+
+            return sent;
+        }
+
         private static uint SendInputEx(NativeMethods.INPUT input)
         {
             Common.PaintCount = 0;
 
-            uint rv = 0;
-            bool useNativeSend = true;
+            bool useInjector = input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable;
+
             if (Common.Is64bitOS)
             {
                 NativeMethods.INPUT64 input64 = default;
@@ -81,58 +122,18 @@ namespace MouseWithoutBorders.Class
                     input64.mi.dwExtraInfo = input.mi.dwExtraInfo;
                 }
 
-                if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
-                {
-                    try
-                    {
-                        Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) });
-                        useNativeSend = false;
-                    }
-                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
-                    {
-                        NativeMethods.InjectMouseInputAvailable = false;
-                        Logger.Log(ex);
-                    }
-                }
-
-                if (useNativeSend)
-                {
-                    NativeMethods.INPUT64[] inputs = { input64 };
-                    rv = NativeMethods.SendInput64(1, inputs, Marshal.SizeOf(input64));
-                    if (rv == 0)
-                    {
-                        InputHook.RealData = true;
-                    }
-                }
-            }
-            else
-            {
-                if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
-                {
-                    try
-                    {
-                        Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) });
-                        useNativeSend = false;
-                    }
-                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
-                    {
-                        NativeMethods.InjectMouseInputAvailable = false;
-                        Logger.Log(ex);
-                    }
-                }
-
-                if (useNativeSend)
-                {
-                    NativeMethods.INPUT[] inputs = { input };
-                    rv = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(input));
-                    if (rv == 0)
-                    {
-                        InputHook.RealData = true;
-                    }
-                }
+                return InjectOrSendInput(
+                    useInjector,
+                    Environment.TickCount64,
+                    () => Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) }),
+                    () => NativeMethods.SendInput64(1, new[] { input64 }, Marshal.SizeOf(input64)));
             }
 
-            return rv;
+            return InjectOrSendInput(
+                useInjector,
+                Environment.TickCount64,
+                () => Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) }),
+                () => NativeMethods.SendInput(1, new[] { input }, Marshal.SizeOf(input)));
         }
 
         internal static void SendKey(KEYBDDATA kd)
