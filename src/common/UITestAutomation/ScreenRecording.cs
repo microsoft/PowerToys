@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using ScreenRecorderLib;
@@ -27,6 +28,9 @@ public sealed class ScreenRecording : IDisposable
 
     /// <summary>Upper bound on how long to wait for Media Foundation to flush the MP4 after <c>Stop()</c>.</summary>
     private static readonly TimeSpan FinalizeTimeout = TimeSpan.FromSeconds(30);
+
+    // Disposing or finalizing a recorder waits for its encoder without a limit, so those with a stuck encoder stay here.
+    private static readonly ConcurrentBag<Recorder> StuckRecorders = [];
 
     private readonly string outputDirectory;
     private readonly string outputFilePath;
@@ -259,6 +263,11 @@ public sealed class ScreenRecording : IDisposable
                 {
                     FailureReason = "Timed out waiting for the recording to finalize.";
                     Console.WriteLine("Timed out waiting for the recording to finalize.");
+                    lock (syncRoot)
+                    {
+                        StuckRecorders.Add(activeRecorder);
+                        recorder = null;
+                    }
                 }
                 else if (await finished.Task.ConfigureAwait(false) && File.Exists(outputFilePath) && new FileInfo(outputFilePath).Length > 0)
                 {
