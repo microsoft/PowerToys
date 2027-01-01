@@ -2553,7 +2553,7 @@ jobs:
       - name: Upload UI evidence even on failure
         id: evidence
         if: always() && steps.paths.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           if-no-files-found: warn
           name: ui-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2587,7 +2587,7 @@ jobs:
         continue-on-error: true
       - name: Upload success checkpoint only for validated PASS
         if: success() && steps.verifier.outcome == 'success' && steps.result.outcome == 'success' && steps.evidence.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           if-no-files-found: error
           name: ui-success-pr${{ inputs.pr }}
