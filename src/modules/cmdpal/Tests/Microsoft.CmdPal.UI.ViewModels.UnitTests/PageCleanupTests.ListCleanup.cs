@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CommandPalette.Extensions;
@@ -14,6 +15,31 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
 public sealed partial class PageCleanupTests
 {
+    [TestMethod]
+    public async Task FailedRowUnsubscribeStillReleasesDetailsCommands()
+    {
+        var context = new PageViewModel(Mock.Of<IPage>(), new QueuedTaskScheduler(), new TestHost(), CommandProviderContext.Empty);
+        var command = new Mock<ICommand>();
+        var item = new Mock<IListItem>();
+        item.SetupGet(i => i.Command).Returns(new NoOpCommand());
+        item.SetupGet(i => i.Details).Returns(new Details { Metadata = [CommandElement(command.Object)] });
+        item.SetupRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe the row."));
+        var row = new ListItemViewModel(item.Object, new(context), DefaultContextMenuFactory.Instance);
+        try
+        {
+            row.SlowInitializeProperties();
+        }
+        finally
+        {
+            await Task.Run(row.SafeCleanup).WaitAsync(TestTimeout);
+            GC.KeepAlive(context);
+        }
+
+        item.VerifyRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        VerifyCommandDetached(command);
+    }
+
     [TestMethod]
     public async Task BlockingRowUnsubscribeDoesNotBlockQueuedListPublication()
     {
