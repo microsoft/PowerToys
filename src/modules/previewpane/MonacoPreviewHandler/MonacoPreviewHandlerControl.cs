@@ -408,7 +408,9 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
                 }
 
                 fileReader.Close();
-                _base64FileCode = Convert.ToBase64String(encodingToUse.GetBytes(fileContent));
+
+                // index.html decodes the base64 code as UTF-8, whatever the encoding of the file.
+                _base64FileCode = Convert.ToBase64String(Encoding.UTF8.GetBytes(fileContent));
                 Logger.LogInfo("Reading requested file ended");
             }
 
