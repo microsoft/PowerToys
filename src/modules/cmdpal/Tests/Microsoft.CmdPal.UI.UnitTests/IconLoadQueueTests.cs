@@ -304,12 +304,13 @@ public class IconLoadQueueTests
         const int WorkerCount = 4;
         const int ProducerCount = 8;
         const int AttemptsPerProducer = 128;
+        const int CompleteAfter = 32;
 
         for (var round = 0; round < RoundCount; round++)
         {
             var queue = new IconLoadQueue(WorkerCount);
             var start = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var attempts = 0;
+            var enqueued = 0;
             var accepted = 0;
             var executed = 0;
 
@@ -327,38 +328,38 @@ public class IconLoadQueueTests
                     await start.Task;
                     for (var attempt = 0; attempt < AttemptsPerProducer; attempt++)
                     {
-                        if (queue.TryEnqueue(
-                            new TestOperation(() =>
+                        var operation = new TestOperation(
+                            execute: () =>
                             {
                                 Interlocked.Increment(ref executed);
                                 return Task.CompletedTask;
-                            }),
-                            IconLoadPriority.Low,
-                            IconLoadDemand.CreateDemanded(),
-                            out _))
+                            },
+                            enqueued: (_, _) =>
+                            {
+                                // Complete after acceptance but before publication, even when
+                                // only one thread pool worker is available to run the producers.
+                                if (Interlocked.Increment(ref enqueued) == CompleteAfter)
+                                {
+                                    queue.Complete();
+                                }
+                            });
+                        if (queue.TryEnqueue(operation, IconLoadPriority.Low, IconLoadDemand.CreateDemanded(), out _))
                         {
                             Interlocked.Increment(ref accepted);
                         }
 
-                        Interlocked.Increment(ref attempts);
                         Thread.Yield();
                     }
                 });
             }
 
-            var completion = Task.Run(async () =>
-            {
-                await start.Task;
-                SpinWait.SpinUntil(() => Volatile.Read(ref attempts) >= 32, TimeSpan.FromSeconds(1));
-                queue.Complete();
-            });
-
             start.TrySetResult(true);
             await Task.WhenAll(producers);
-            await completion;
             await Task.WhenAll(workers);
             await queue.Completion;
 
+            Assert.IsTrue(accepted >= CompleteAfter, $"Too few operations were accepted in round {round}.");
+            Assert.IsTrue(accepted < ProducerCount * AttemptsPerProducer, $"No operations were rejected in round {round}.");
             Assert.AreEqual(accepted, executed, $"Accepted work was lost in round {round}.");
         }
     }
