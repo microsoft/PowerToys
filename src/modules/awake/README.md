@@ -162,7 +162,7 @@ msbuild Awake\Awake.csproj /restore /t:Publish /p:Configuration=Release /p:Platf
 
 - **System.CommandLine** - Command-line parsing
 - **PowerToys.ManagedTelemetry** - Telemetry events
-- `AwakeProperties` and `AwakeMode` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
+- `AwakeProperties`, `AwakeMode` and `AwakeEndAction` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
 
 ## Configuration
 

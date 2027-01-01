@@ -38,6 +38,7 @@ namespace Awake.Core.Native
 
         // Message Parameters
         internal const uint SC_CLOSE = 0xF060;
+        internal const uint SC_MONITORPOWER = 0xF170;
         internal const uint SPI_SETWORKAREA = 0x002F;
         internal const nint ENDSESSION_CLOSEAPP = 0x00000001;
 
@@ -95,6 +96,7 @@ namespace Awake.Core.Native
         internal const int NIF_ICON = 0x00000002;
         internal const int NIF_MESSAGE = 0x00000001;
         internal const int NIF_TIP = 0x00000004;
+        internal const uint NIF_INFO = 0x00000010;
         internal const int NIF_SHOWTIP = 0x00000080;
         internal const int NIM_ADD = 0x00000000;
         internal const int NIM_DELETE = 0x00000002;
@@ -104,6 +106,7 @@ namespace Awake.Core.Native
         internal const int NOTIFYICON_VERSION_4 = 4;
         internal const uint NIN_SELECT = WM_USER + 0;
         internal const uint NIN_KEYSELECT = WM_USER + 1;
+        internal const uint NIN_BALLOONUSERCLICK = WM_USER + 5;
         internal const uint NIN_POPUPOPEN = WM_USER + 6;
         internal const uint NIN_POPUPCLOSE = WM_USER + 7;
 

@@ -14,6 +14,8 @@
     <!--Per documentation: https://learn.microsoft.com/dotnet/core/compatibility/windows-forms/5.0/automatically-infer-winexe-output-type#outputtype-set-to-winexe-for-wpf-and-winforms-apps -->
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <AssemblyName>PowerToys.Awake</AssemblyName>
+    <!-- Windows shows it as the sender of a notification. -->
+    <AssemblyTitle>PowerToys Awake</AssemblyTitle>
 
     <ApplicationIcon>Assets\Awake\Awake.ico</ApplicationIcon>
     <PackageProjectUrl>https://awake.den.dev</PackageProjectUrl>
@@ -74,6 +76,7 @@
   <!-- What Awake needs of the settings library, without the rest of it. -->
   <ItemGroup>
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\Attributes\CmdConfigureIgnoreAttribute.cs" Link="Shared\CmdConfigureIgnoreAttribute.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeEndAction.cs" Link="Shared\AwakeEndAction.cs" />
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeMode.cs" Link="Shared\AwakeMode.cs" />
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeProperties.cs" Link="Shared\AwakeProperties.cs" />
   </ItemGroup>

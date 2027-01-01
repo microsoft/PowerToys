@@ -37,6 +37,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     Mode = Properties.Mode,
                     KeepDisplayOn = Properties.KeepDisplayOn,
                     AllowDisplayOffWhileLocked = Properties.AllowDisplayOffWhileLocked,
+                    EndAction = Properties.EndAction,
                     AllowSleepOnBattery = Properties.AllowSleepOnBattery,
                     TurnOffAtRestart = Properties.TurnOffAtRestart,
                     ShowTrayIcon = Properties.ShowTrayIcon,

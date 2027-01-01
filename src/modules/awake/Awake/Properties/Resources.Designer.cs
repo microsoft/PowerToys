@@ -178,6 +178,51 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Use the selected power plan.
+        /// </summary>
+        internal static string AWAKE_END_ACTION_NONE {
+            get {
+                return ResourceManager.GetString("AWAKE_END_ACTION_NONE", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Restart.
+        /// </summary>
+        internal static string AWAKE_END_ACTION_RESTART {
+            get {
+                return ResourceManager.GetString("AWAKE_END_ACTION_RESTART", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Shut down.
+        /// </summary>
+        internal static string AWAKE_END_ACTION_SHUT_DOWN {
+            get {
+                return ResourceManager.GetString("AWAKE_END_ACTION_SHUT_DOWN", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Sign out.
+        /// </summary>
+        internal static string AWAKE_END_ACTION_SIGN_OUT {
+            get {
+                return ResourceManager.GetString("AWAKE_END_ACTION_SIGN_OUT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Sleep.
+        /// </summary>
+        internal static string AWAKE_END_ACTION_SLEEP {
+            get {
+                return ResourceManager.GetString("AWAKE_END_ACTION_SLEEP", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Exit.
         /// </summary>
         internal static string AWAKE_EXIT {
@@ -322,6 +367,15 @@ namespace Awake.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Select this notification to cancel..
+        /// </summary>
+        internal static string AWAKE_SELECT_TO_CANCEL {
+            get {
+                return ResourceManager.GetString("AWAKE_SELECT_TO_CANCEL", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Settings.
         /// </summary>
         internal static string AWAKE_SETTINGS {
@@ -336,6 +390,42 @@ namespace Awake.Properties {
         internal static string AWAKE_SLEEP_ALLOWED_ON_BATTERY {
             get {
                 return ResourceManager.GetString("AWAKE_SLEEP_ALLOWED_ON_BATTERY", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to then restart.
+        /// </summary>
+        internal static string AWAKE_THEN_RESTART {
+            get {
+                return ResourceManager.GetString("AWAKE_THEN_RESTART", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to then shut down.
+        /// </summary>
+        internal static string AWAKE_THEN_SHUT_DOWN {
+            get {
+                return ResourceManager.GetString("AWAKE_THEN_SHUT_DOWN", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to then sign out.
+        /// </summary>
+        internal static string AWAKE_THEN_SIGN_OUT {
+            get {
+                return ResourceManager.GetString("AWAKE_THEN_SIGN_OUT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to then sleep.
+        /// </summary>
+        internal static string AWAKE_THEN_SLEEP {
+            get {
+                return ResourceManager.GetString("AWAKE_THEN_SLEEP", resourceCulture);
             }
         }
         
@@ -374,5 +464,15 @@ namespace Awake.Properties {
                 return ResourceManager.GetString("AWAKE_TRAY_REMAINING", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to When done.
+        /// </summary>
+        internal static string AWAKE_WHEN_DONE {
+            get {
+                return ResourceManager.GetString("AWAKE_WHEN_DONE", resourceCulture);
+            }
+        }
+        
     }
 }

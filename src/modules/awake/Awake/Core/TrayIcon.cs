@@ -6,6 +6,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 
+using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Shell32;
 
@@ -118,11 +119,19 @@ internal static unsafe class TrayIcon
     internal static void Remove()
     {
         Bridge.KillTimer(MessageLoop.Window, TimerId);
+
+        // It would outlive the icon.
+        ShowNotification(string.Empty, string.Empty);
         Notify(NIM_DELETE, Text);
         _isAdded = false;
     }
 
     internal static void ReturnFocus() => Notify(NIM_SETFOCUS, Text);
+
+    /// <summary>
+    /// Shows a notification from the icon. Without a text, takes the last one back.
+    /// </summary>
+    internal static bool ShowNotification(string title, string text) => Notify(NIM_MODIFY, Text, title, text);
 
     /// <summary>
     /// Adds the icon again after Explorer has restarted.
@@ -151,6 +160,10 @@ internal static unsafe class TrayIcon
                 TrayMenu.Show((short)wParam, (short)(wParam >> 16));
                 break;
 
+            case NIN_BALLOONUSERCLICK:
+                Manager.OnTrayCommand(TrayCommands.TC_MODE_PASSIVE);
+                break;
+
             case WM_MOUSEMOVE:
                 Manager.Tick();
                 break;
@@ -166,22 +179,27 @@ internal static unsafe class TrayIcon
         }
     }
 
-    private static bool Notify(uint message, string text)
+    private static bool Notify(uint message, string tooltip, string? title = null, string? text = null)
     {
         NotifyIconData data = new()
         {
             CbSize = (uint)sizeof(NotifyIconData),
             HWnd = MessageLoop.Window,
             UId = IconId,
-            UFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+            UFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP | (text == null ? 0 : NIF_INFO),
             UCallbackMessage = CallbackMessage,
             HIcon = _icon,
             UVersion = NOTIFYICON_VERSION_4,
         };
 
-        // One character less than there is room for: the text ends with a null character.
-        text.AsSpan(0, Math.Min(text.Length, NotifyIconData.TipCapacity - 1)).CopyTo(new Span<char>(data.SzTip, NotifyIconData.TipCapacity));
+        Copy(tooltip, data.SzTip, NotifyIconData.TipCapacity);
+        Copy(title, data.SzInfoTitle, NotifyIconData.InfoTitleCapacity);
+        Copy(text, data.SzInfo, NotifyIconData.InfoCapacity);
 
         return Bridge.Shell_NotifyIconW(message, data);
+
+        // One character less than there is room for: the text ends with a null character.
+        static void Copy(string? text, char* field, int capacity) =>
+            text.AsSpan(0, Math.Min(text?.Length ?? 0, capacity - 1)).CopyTo(new Span<char>(field, capacity));
     }
 }

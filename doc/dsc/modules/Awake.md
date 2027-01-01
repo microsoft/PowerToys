@@ -50,6 +50,23 @@ Specifies the Awake operating mode.
 
 **Default:** `0`
 
+### endAction
+
+Specifies what the computer does when Awake stops at the end of an interval
+(`mode` is `2`) or at the end date and time (`mode` is `3`). A notification one
+minute before lets users cancel it.
+
+**Type:** integer  
+**Allowed values:**
+
+- `0` - Use the selected power plan.
+- `1` - Sign out.
+- `2` - Sleep.
+- `3` - Shut down.
+- `4` - Restart.
+
+**Default:** `0`
+
 ### allowSleepOnBattery
 
 Controls whether Awake lets the computer sleep while it runs on battery power.

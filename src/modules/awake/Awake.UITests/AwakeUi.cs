@@ -388,7 +388,9 @@ internal sealed class AwakeUi(TestContext context)
         Assert.IsNotNull(menu, "Awake did not open its real tray menu.");
         var (left, top, right, bottom) = WindowHelper.GetWindowBounds(new IntPtr(menu.WindowHandle));
         Assert.IsTrue(right > left && bottom > top, "Awake's native menu has no visible bounds.");
-        MouseHelper.MoveTo(left + ((right - left) / 2), top + ((bottom - top) / 2));
+
+        // The pointer rests on the last row, which has no submenu.
+        MouseHelper.MoveTo(left + ((right - left) / 2), bottom - ((bottom - top) / 20));
         return menu;
     }
 

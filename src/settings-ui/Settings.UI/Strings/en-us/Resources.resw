@@ -2658,6 +2658,28 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
     <value>End time</value>
   </data>
+  <data name="Awake_EndActionSettingsCard.Header" xml:space="preserve">
+    <value>When done</value>
+    <comment>What the PC does at the end of an interval or at the end time, with the choices "Sleep", "Shut down" and so on.</comment>
+  </data>
+  <data name="Awake_EndActionSettingsCard.Description" xml:space="preserve">
+    <value>What your PC does at the end of an interval or at the end date and time. A notification one minute before lets you cancel.</value>
+  </data>
+  <data name="Awake_EndAction_None.Content" xml:space="preserve">
+    <value>Use the selected power plan</value>
+  </data>
+  <data name="Awake_EndAction_SignOut.Content" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Awake_EndAction_Sleep.Content" xml:space="preserve">
+    <value>Sleep</value>
+  </data>
+  <data name="Awake_EndAction_ShutDown.Content" xml:space="preserve">
+    <value>Shut down</value>
+  </data>
+  <data name="Awake_EndAction_Restart.Content" xml:space="preserve">
+    <value>Restart</value>
+  </data>
   <data name="Awake_AllowSleepOnBatterySettingsCard.Header" xml:space="preserve">
     <value>Allow sleep on battery power</value>
   </data>
