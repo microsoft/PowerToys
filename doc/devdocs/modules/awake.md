@@ -14,6 +14,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 ## Key Features
 - Temporarily override system sleep settings
 - Keep monitor on (prevent display from turning off)
+- Turn the monitor off right away while the system stays awake
 - Set time intervals for keeping the system awake
 - Keep the system awake on a schedule, such as during work hours
 - Keep the system awake while chosen apps run
@@ -46,7 +47,8 @@ Users can access Awake through the PowerToys system tray icon or a keyboard shor
 2. Set a specific duration for keeping the system awake
 3. Keep the system awake for as long as an app runs
 4. Choose whether to keep the display on or allow it to turn off
-5. Access additional configuration options
+5. Turn the display off right away
+6. Access additional configuration options
 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features. `PowerToys.Awake.CLI --help` lists the options.

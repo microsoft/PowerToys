@@ -36,6 +36,7 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(80, sizeof(NmCustomDraw), "NMCUSTOMDRAW");
         Assert.AreEqual(72, sizeof(ToolInfo), "TOOLINFOW");
         Assert.AreEqual(16, sizeof(HighContrast), "HIGHCONTRASTW");
+        Assert.AreEqual(8, sizeof(LastInputInfo), "LASTINPUTINFO");
         Assert.AreEqual(16, sizeof(Margins), "MARGINS");
         Assert.AreEqual(72, sizeof(DttOpts), "DTTOPTS");
         Assert.AreEqual(24, sizeof(StartupInput), "GdiplusStartupInput");

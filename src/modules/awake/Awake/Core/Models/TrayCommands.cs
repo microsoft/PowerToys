@@ -6,6 +6,7 @@ namespace Awake.Core.Models
 {
     internal enum TrayCommands : uint
     {
+        TC_TURN_SCREEN_OFF = Native.Constants.WM_USER + 0x1,
         TC_DISPLAY_SETTING = Native.Constants.WM_USER + 0x2,
         TC_MODE_PASSIVE = Native.Constants.WM_USER + 0x3,
         TC_MODE_INDEFINITE = Native.Constants.WM_USER + 0x4,

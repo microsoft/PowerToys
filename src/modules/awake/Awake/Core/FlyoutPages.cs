@@ -123,18 +123,24 @@ internal static class FlyoutPages
 
         y += height + Edge;
 
-        foreach (Choice choice in groups[2])
+        Choice[] icons = [.. groups[2].Where(choice => choice.Command != TrayCommands.TC_EXIT)];
+        int left = Width - 4 - (40 * icons.Length);
+
+        foreach ((int index, Choice choice) in icons.Index())
         {
-            yield return choice.Command == TrayCommands.TC_EXIT
-                ? new(FlyoutLook.Button, Place(Edge, y + 8, 96, 32), choice.Text, (uint)choice.Command)
-                : new(FlyoutLook.Icon, Place(Width - 44, y + 4, 40, 40), choice.Text, (uint)choice.Command, Style.GetIcon(choice.Command));
+            yield return new(FlyoutLook.Icon, Place(left + (40 * index), y + 4, 40, 40), choice.Text, (uint)choice.Command, Style.GetIcon(choice.Command), IsEnabled: choice.IsEnabled);
+        }
+
+        foreach (Choice exit in groups[2].Except(icons))
+        {
+            yield return new(FlyoutLook.Button, Place(Edge, y + 8, 96, 32), exit.Text, (uint)exit.Command);
         }
 
         if (Lid.CanIgnore && Manager.IsOwnedByPowerToys)
         {
             // It is there all the time, because anything new on the page would take the focus from what was just pressed.
             // The arrow keys stop at a text, so it comes after the buttons.
-            yield return new(FlyoutLook.Warning, Place(Edge, y, InnerWidth - 36, RowHeight), HasWarning ? Resources.AWAKE_LID_RISK : string.Empty, Icon: Manager.IsOn ? '\uE814' : '\uE7BA');
+            yield return new(FlyoutLook.Warning, Place(Edge, y, left - Gap - Edge, RowHeight), HasWarning ? Resources.AWAKE_LID_RISK : string.Empty, Icon: Manager.IsOn ? '\uE814' : '\uE7BA');
         }
     }
 

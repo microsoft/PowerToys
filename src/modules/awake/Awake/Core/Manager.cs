@@ -120,7 +120,7 @@ namespace Awake.Core
                     new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, IsOn && KeepsScreenOn),
                 ];
 
-                List<Choice> application = [];
+                List<Choice> commands = [new(TrayCommands.TC_TURN_SCREEN_OFF, Resources.AWAKE_TURN_SCREEN_OFF, IsEnabled: IsWorking)];
 
                 if (_isUsingPowerToysConfig)
                 {
@@ -138,15 +138,15 @@ namespace Awake.Core
                     }
 
                     options.Add(new(TrayCommands.TC_OFF_AT_RESTART, Resources.AWAKE_OFF_AT_RESTART, Settings.TurnOffAtRestart));
-                    application.Add(new(TrayCommands.TC_SETTINGS, Resources.AWAKE_SETTINGS));
+                    commands.Add(new(TrayCommands.TC_SETTINGS, Resources.AWAKE_SETTINGS));
                 }
 
                 if (!IsOwnedByPowerToys)
                 {
-                    application.Add(new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT));
+                    commands.Add(new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT));
                 }
 
-                return [modes, [.. options], [.. application]];
+                return [modes, [.. options], [.. commands]];
             }
         }
 
@@ -304,6 +304,10 @@ namespace Awake.Core
 
                 case TrayCommands.TC_SHORTCUT:
                     TrayIcon.Select();
+                    return;
+
+                case TrayCommands.TC_TURN_SCREEN_OFF:
+                    Screen.TurnOff();
                     return;
 
                 case TrayCommands.TC_DISPLAY_SETTING:
@@ -827,7 +831,7 @@ namespace Awake.Core
                     if (power.AoAc)
                     {
                         // Computers with Modern Standby sleep when the screen is off.
-                        Bridge.DefWindowProcW(MessageLoop.Window, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+                        Screen.TurnOff();
                     }
                     else if (!Bridge.SetSuspendState(false, false, false))
                     {

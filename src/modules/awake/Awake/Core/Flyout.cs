@@ -542,6 +542,11 @@ internal static unsafe class Flyout
                 Close();
                 break;
 
+            case (uint)TrayCommands.TC_TURN_SCREEN_OFF:
+                Manager.OnTrayCommand(TrayCommands.TC_TURN_SCREEN_OFF);
+                Leave();
+                break;
+
             case (uint)TrayCommands.TC_MODE_TIMED:
                 _row = command;
                 _wheels = TimeWheel.ForDuration;

@@ -120,6 +120,10 @@
   <data name="AWAKE_EXIT" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="AWAKE_TURN_SCREEN_OFF" xml:space="preserve">
+    <value>Turn off screen now</value>
+    <comment>In the menu, and as the tooltip of a button. Turns the monitor off at once while the PC stays awake.</comment>
+  </data>
   <data name="AWAKE_SETTINGS" xml:space="preserve">
     <value>Settings</value>
     <comment>In the menu. Opens the settings of Awake in PowerToys.</comment>

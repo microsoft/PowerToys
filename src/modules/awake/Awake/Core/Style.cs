@@ -258,6 +258,7 @@ internal sealed unsafe class Style : IDisposable
         TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY => '\uEBA5',
         TrayCommands.TC_KEEP_AWAKE_LID_CLOSED => '\uE7F8',
         TrayCommands.TC_OFF_AT_RESTART => '\uE777',
+        TrayCommands.TC_TURN_SCREEN_OFF => '\uF71D',
         TrayCommands.TC_SETTINGS => '\uE713',
         TrayCommands.TC_EXIT => '\uE8BB',
         TrayCommands.TC_END_ACTION => '\uE7E8',

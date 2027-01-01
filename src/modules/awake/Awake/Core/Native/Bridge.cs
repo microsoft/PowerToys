@@ -230,6 +230,10 @@ namespace Awake.Core.Native
         internal static partial short GetAsyncKeyState(int vKey);
 
         [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetLastInputInfo(ref LastInputInfo plii);
+
+        [LibraryImport("user32.dll")]
         internal static partial int GetSystemMetrics(int nIndex);
 
         [LibraryImport("user32.dll")]
