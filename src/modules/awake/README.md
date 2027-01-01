@@ -105,6 +105,7 @@ PowerToys.Awake.exe --pid 1234
 |------|---------|
 | `Program.cs` | Entry point, startup and exit |
 | `CommandLine.cs` | The arguments and their validation |
+| `Core/GroupPolicy.cs` | The policies that can turn Awake off |
 | `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
