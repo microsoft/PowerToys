@@ -2658,6 +2658,43 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
     <value>End time</value>
   </data>
+  <data name="Awake_TraySettingsGroup.Header" xml:space="preserve">
+    <value>System tray</value>
+  </data>
+  <data name="Awake_TrayTimesSettingsExpander.Header" xml:space="preserve">
+    <value>Interval presets</value>
+  </data>
+  <data name="Awake_TrayTimesSettingsExpander.Description" xml:space="preserve">
+    <value>Offered in the tray menu</value>
+  </data>
+  <data name="Awake_AddTrayTimeButton.Content" xml:space="preserve">
+    <value>Add interval</value>
+  </data>
+  <data name="Awake_AddTrayTimeConfirmButton.Content" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Awake_RemoveTrayTimeButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Awake_RemoveTrayTimeButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete interval</value>
+  </data>
+  <data name="Awake_Hour" xml:space="preserve">
+    <value>{0} hour</value>
+    <comment>{0} is always 1</comment>
+  </data>
+  <data name="Awake_Hours" xml:space="preserve">
+    <value>{0} hours</value>
+    <comment>{0} is a number greater than 1</comment>
+  </data>
+  <data name="Awake_Minute" xml:space="preserve">
+    <value>{0} minute</value>
+    <comment>{0} is always 1</comment>
+  </data>
+  <data name="Awake_Minutes" xml:space="preserve">
+    <value>{0} minutes</value>
+    <comment>{0} is a number greater than 1</comment>
+  </data>
   <data name="Oobe_Awake.Title" xml:space="preserve">
     <value>Awake</value>
     <comment>Module name, do not loc</comment>

@@ -11,6 +11,8 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using PowerToys.GPOWrapper;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
@@ -39,7 +41,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             _settingsUtils = SettingsUtils.Default;
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
-            ViewModel = new AwakeViewModel();
+            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString);
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 
             _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);
@@ -177,6 +179,17 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 _moduleSettingsRepository.ReloadSettings();
                 LoadSettings(_generalSettingsRepository, _moduleSettingsRepository);
             });
+        }
+
+        private void AddTrayTime_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.AddTrayTime(NewTrayTimeHours.Value, NewTrayTimeMinutes.Value);
+            AddTrayTimeFlyout.Hide();
+        }
+
+        private void RemoveTrayTime_Click(object sender, RoutedEventArgs e)
+        {
+            ViewModel.RemoveTrayTime((string)((Button)sender).Tag);
         }
 
         public void RefreshEnabledState()

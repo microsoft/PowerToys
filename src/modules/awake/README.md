@@ -171,7 +171,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
 
-Awake follows changes to this file. Its log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
+Awake follows changes to this file. `customTrayTimes` has the intervals of the tray menu, in seconds by name; the Awake page in Settings edits them. Without any, the menu has 30 minutes, 1 hour and 2 hours. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 
