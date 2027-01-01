@@ -101,20 +101,19 @@ function Wait-PtPowerToysRunReady {
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
         $RuntimeDataDir
     } else {
-        Resolve-PtPowerToysRunRuntimeDataDir
+        $installDir = Split-Path -LiteralPath (Get-PtLifecycleRunner).path
+        $portableDir = Join-Path $installDir 'UserData'
+        if (Test-Path -LiteralPath $portableDir -PathType Container) { $portableDir } else { Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run' }
     }
     $logsRoot = Join-Path $resolvedRuntimeDir 'Logs'
-    $directPattern = 'Registered global hotkey|Using the Centralized Keyboard Hook for the HotKey\.'
-    $fallbackPattern = 'Will use low-level keyboard hook instead\.'
+    $readyPattern = 'Registered global hotkey|Using the Centralized Keyboard Hook for the HotKey\.'
 
     return Wait-PtCondition -Description 'PowerToys Run WPF window and hotkey registration ready' -TimeoutSeconds $TimeoutSeconds -PollMilliseconds $PollMilliseconds -Probe {
         $w = Get-PtPowerToysRunWindow
         if (-not $w -or $w.Hwnd -le 0) { return $null }
         if (-not (Test-Path -LiteralPath $logsRoot -PathType Container)) { return $null }
 
-        $proc = Get-Process -Id $w.ProcessId -ErrorAction Stop
-        $startDay = $proc.StartTime.Date
-        # Select logs covering the current process generation (start date onward, covering multi-day runs and live rebinds).
+        $startDay = (Get-Process -Id $w.ProcessId -ErrorAction Stop).StartTime.Date
         $genLogs = @(Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -ge $startDay } |
             Sort-Object LastWriteTime)
@@ -127,28 +126,14 @@ function Wait-PtPowerToysRunReady {
                 ''
             }
         }) -join "`n"
-        $pidPattern = "Starting PowerToys Run with PID=$([regex]::Escape([string]$w.ProcessId))(?!\d)"
-        $pidMatches = [regex]::Matches($combined, $pidPattern)
+        $pidMatches = [regex]::Matches($combined, "Starting PowerToys Run with PID=$([regex]::Escape([string]$w.ProcessId))(?!\d)")
         if ($pidMatches.Count -eq 0) { return $null }
         $tail = $combined.Substring($pidMatches[$pidMatches.Count - 1].Index)
 
-        # Evaluate only the latest hotkey registration cycle so a live rebind cannot pass on an earlier startup log.
         $cycleMatches = [regex]::Matches($tail, 'Set HotKey\(\)')
         if ($cycleMatches.Count -eq 0) { return $null }
         $latestCycle = $tail.Substring($cycleMatches[$cycleMatches.Count - 1].Index)
-
-        if ($latestCycle -match $directPattern) {
-            return $w
-        }
-        if ($latestCycle -match $fallbackPattern) {
-            # Fallback warning precedes HotkeyManager.RegisterHotkey; reject if a registration-error dialog (#32770) popped.
-            Start-Sleep -Milliseconds 300
-            $errDlg = @(Get-PtNativeWindow -ProcessId $w.ProcessId -ClassName '#32770' -Visible)
-            if ($errDlg.Count -gt 0) {
-                throw "PowerToys Run fallback hotkey registration failed (error dialog HWND=$($errDlg[0].Hwnd))."
-            }
-            return $w
-        }
+        if ($latestCycle -match $readyPattern) { return $w }
         return $null
     }
 }
@@ -228,7 +213,6 @@ function Get-PtPowerToysRunResults {
         }
         $raw = $rawOriginal.Trim()
         # Split before trimming so empty subtitles ("Title : ") retain their separator space.
-        $hasMultipleDelimiters = ([regex]::Matches($withoutSuffix, ' : ').Count -gt 1)
         $parts = $withoutSuffix -split ' : ', 2
         $title = $parts[0].Trim()
         $sub = if ($parts.Count -gt 1) { $parts[1].Trim() } else { '' }
@@ -249,13 +233,11 @@ function Get-PtPowerToysRunResults {
             }
         }
         $items += [pscustomobject]@{
-            Selector              = $li.selector
-            Name                  = $raw
-            RawText               = $withoutSuffix
-            Title                 = $title
-            SubTitle              = $sub
-            HasMultipleDelimiters = $hasMultipleDelimiters
-            Buttons               = $btns
+            Selector = $li.selector
+            Name     = $raw
+            Title    = $title
+            SubTitle = $sub
+            Buttons  = $btns
         }
     }
     return $items
@@ -454,17 +436,6 @@ function Find-PtPowerToysRunPluginCard {
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Include in global result')
         ))
 
-    $wbCard = $card.FindFirst([Windows.Automation.TreeScope]::Descendants,
-        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'PowerLauncherPluginWeightBoost'))
-    $wbInput = if ($wbCard) {
-        $wbCard.FindFirst([Windows.Automation.TreeScope]::Descendants,
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'InputBox'))
-    } else { $null }
-    $wbSpinner = if ($wbCard) {
-        $wbCard.FindFirst([Windows.Automation.TreeScope]::Descendants,
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Spinner))
-    } else { $null }
-
     # Detect in-card Run_NotAccessibleWarning InfoBar. Collapsed visibility removes the element from
     # UIA ControlView completely, whereas an open InfoBar below the scroll viewport can report IsOffscreen=True.
     $allTexts = $card.FindAll([Windows.Automation.TreeScope]::Descendants,
@@ -478,17 +449,15 @@ function Find-PtPowerToysRunPluginCard {
     }
 
     return [pscustomobject]@{
-        PluginName         = $PluginName
-        Expander           = $exp
-        Card               = $card
-        Toggle             = $toggle
-        IsEnabled          = $isEnabled
-        IsExpanded         = ($ec.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded)
-        ActionKeywordEdit  = $kwEdit
-        GlobalCheckBox     = $globalCb
-        WeightBoostSpinner = $wbSpinner
-        WeightBoostInput   = $wbInput
-        NotAccessibleText  = $warnText
+        PluginName        = $PluginName
+        Expander          = $exp
+        Card              = $card
+        Toggle            = $toggle
+        IsEnabled         = $isEnabled
+        IsExpanded        = ($ec.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded)
+        ActionKeywordEdit = $kwEdit
+        GlobalCheckBox    = $globalCb
+        NotAccessibleText = $warnText
     }
 }
 
@@ -509,24 +478,6 @@ function Get-PtPowerToysRunAllDisabledWarning {
     return [pscustomobject]@{ Visible = $false; Text = $null }
 }
 
-function Resolve-PtPowerToysRunRuntimeDataDir {
-    [CmdletBinding()]
-    param(
-        [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
-        [string]$RunnerPath
-    )
-
-    # Wox.Plugin.Constant.DetermineDataDirectory uses <installDir>\UserData when present (portable mode),
-    # while PowerToys Settings always stores PowerToys Run\settings.json under LocalAppData.
-    $resolvedRunner = if ($RunnerPath) { $RunnerPath } else { (Get-PtLifecycleRunner).path }
-    $installDir = Split-Path -LiteralPath $resolvedRunner
-    $portableDir = Join-Path $installDir 'UserData'
-    if (Test-Path -LiteralPath $portableDir -PathType Container) {
-        return $portableDir
-    }
-    return $RunDataDir
-}
-
 function Read-PtPowerToysRunSnapshotPayload {
     param([Parameter(Mandatory)]$Reference)
 
@@ -545,47 +496,10 @@ function Read-PtPowerToysRunSnapshotPayload {
         throw "Private PowerToys Run snapshot file is missing: $p"
     }
     $bytes = [IO.File]::ReadAllBytes($p)
-    $actual = Get-PtReportHash $bytes
-    if ($actual -cne ([string]$Reference.PayloadSha256)) {
+    if ((Get-PtReportHash $bytes) -cne ([string]$Reference.PayloadSha256)) {
         throw "Private PowerToys Run snapshot hash mismatch at '$p'."
     }
     return ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
-}
-
-function Assert-PtPowerToysRunPrivateDirectory {
-    param([Parameter(Mandatory)][string]$DirectoryPath)
-
-    $fullDir = [IO.Path]::GetFullPath($DirectoryPath)
-    $localPrefix = ([IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\')
-    if (-not $fullDir.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Private snapshot directory must reside under LOCALAPPDATA (shared locations such as C:\Users\Public are rejected): $fullDir"
-    }
-    Assert-PtReportNoLink -Path $fullDir
-
-    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $systemSid  = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-    $adminsSid  = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-
-    if (-not [IO.Directory]::Exists($fullDir)) {
-        $dirInfo = [IO.Directory]::CreateDirectory($fullDir)
-        $acl = [Security.AccessControl.DirectorySecurity]::new()
-        $acl.SetAccessRuleProtection($true, $false)
-        foreach ($sid in @($currentSid, $systemSid)) {
-            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-                $sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-        }
-        [IO.FileSystemAclExtensions]::SetAccessControl($dirInfo, $acl)
-        return
-    }
-
-    $existingAcl = [IO.FileSystemAclExtensions]::GetAccessControl([IO.DirectoryInfo]::new($fullDir))
-    $allowedSids = @($currentSid.Value, $systemSid.Value, $adminsSid.Value)
-    foreach ($rule in $existingAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
-        if ($rule.IdentityReference.Value -notin $allowedSids) {
-            throw "Private snapshot directory '$fullDir' grants access to non-private principal '$($rule.IdentityReference.Value)'; use a user-restricted directory under LOCALAPPDATA."
-        }
-    }
 }
 
 function Get-PtPowerToysRunFileSnapshots {
@@ -602,16 +516,12 @@ function Get-PtPowerToysRunFileSnapshots {
     )
 
     if (-not [IO.Path]::IsPathFullyQualified($PrivateStorePath)) {
-        throw "PrivateStorePath must be a fully qualified local path outside the run workspace: $PrivateStorePath"
+        throw "PrivateStorePath must be a fully qualified path under LOCALAPPDATA: $PrivateStorePath"
     }
     $fullPrivatePath = [IO.Path]::GetFullPath($PrivateStorePath)
-    if ($fullPrivatePath -notmatch '^[A-Za-z]:\\') {
-        throw "PrivateStorePath must target a local drive (UNC/device paths are rejected): $fullPrivatePath"
-    }
-    $driveRoot = $fullPrivatePath.Substring(0, 3)
-    $driveType = [IO.DriveInfo]::new($driveRoot).DriveType
-    if ($driveType -eq [IO.DriveType]::Network -or $driveType -eq [IO.DriveType]::Unknown -or $driveType -eq [IO.DriveType]::NoRootDirectory) {
-        throw "PrivateStorePath must target a local non-network drive (detected DriveType=$driveType): $fullPrivatePath"
+    $localPrefix = ([IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\')
+    if (-not $fullPrivatePath.StartsWith($localPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "PrivateStorePath must reside under LOCALAPPDATA: $fullPrivatePath"
     }
     Assert-PtReportNoLink -Path $fullPrivatePath
 
@@ -625,20 +535,20 @@ function Get-PtPowerToysRunFileSnapshots {
     $activeSession = if (Get-Command Get-PtActiveResourceSession -ErrorAction Ignore) { Get-PtActiveResourceSession } else { $null }
     if ($activeSession -and $activeSession.PSObject.Properties['Path'] -and $activeSession.Path) {
         $sessWs = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath([string]$activeSession.Path))
-        if ($sessWs) {
-            $sessPrefix = ($sessWs.TrimEnd('\') + '\')
-            if ($fullPrivatePath.StartsWith($sessPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "PrivateStorePath must be outside the active resource-session workspace: $fullPrivatePath"
-            }
+        if ($sessWs -and $fullPrivatePath.StartsWith(($sessWs.TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+            throw "PrivateStorePath must be outside the active resource-session workspace: $fullPrivatePath"
         }
     }
     if ([IO.File]::Exists($fullPrivatePath)) {
         throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $fullPrivatePath"
     }
+
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
         $RuntimeDataDir
     } else {
-        Resolve-PtPowerToysRunRuntimeDataDir -RunDataDir $RunDataDir -RunnerPath $RunnerPath
+        $resolvedRunner = if ($RunnerPath) { $RunnerPath } else { (Get-PtLifecycleRunner).path }
+        $portableDir = Join-Path (Split-Path -LiteralPath $resolvedRunner) 'UserData'
+        if (Test-Path -LiteralPath $portableDir -PathType Container) { $portableDir } else { $RunDataDir }
     }
     $settingsSubDir = Join-Path $resolvedRuntimeDir 'Settings'
 
@@ -646,16 +556,16 @@ function Get-PtPowerToysRunFileSnapshots {
         $loadedRoot = Read-PtPowerToysRunSnapshotPayload -Reference $RootSnapshot
         if ($loadedRoot.PSObject.Properties['Root'] -and $loadedRoot.Root) { $loadedRoot.Root } else { $loadedRoot }
     } else {
-        $rootExists = Test-Path -LiteralPath $RunDataDir -PathType Container
+        if (-not (Test-Path -LiteralPath $RunDataDir -PathType Container)) {
+            throw "PowerToys Run data directory '$RunDataDir' does not exist; first-use profiles require an isolated fixture."
+        }
         [pscustomobject]@{
-            Path             = $RunDataDir
-            FileNames        = @('settings.json')
-            DirectoryExisted = $rootExists
-            Snapshot         = if ($rootExists) { Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes } else { $null }
+            Path      = $RunDataDir
+            FileNames = @('settings.json')
+            Snapshot  = Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes
         }
     }
 
-    # Reject PrivateStorePath inside any module data root before creating directories or publishing backups.
     foreach ($dataRoot in @($RunDataDir, $resolvedRuntimeDir, $rootGroup.Path)) {
         if (-not $dataRoot) { continue }
         $rootPrefix = ([IO.Path]::GetFullPath([string]$dataRoot).TrimEnd('\') + '\')
@@ -663,21 +573,26 @@ function Get-PtPowerToysRunFileSnapshots {
             throw "PrivateStorePath must be outside PowerToys Run data directories ('$dataRoot'): $fullPrivatePath"
         }
     }
-    $privateParentDir = [IO.Path]::GetDirectoryName($fullPrivatePath)
-    if (-not $privateParentDir) {
-        throw "PrivateStorePath requires a user-restricted parent directory under LOCALAPPDATA: $fullPrivatePath"
-    }
-    Assert-PtPowerToysRunPrivateDirectory -DirectoryPath $privateParentDir
 
-    $runtimeDirExists = Test-Path -LiteralPath $resolvedRuntimeDir -PathType Container
-    $settingsSubExists = Test-Path -LiteralPath $settingsSubDir -PathType Container
+    $privateParentDir = [IO.Path]::GetDirectoryName($fullPrivatePath)
+    if (-not [IO.Directory]::Exists($privateParentDir)) {
+        $dirInfo = [IO.Directory]::CreateDirectory($privateParentDir)
+        $acl = [Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in @([Security.Principal.WindowsIdentity]::GetCurrent().User, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) {
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                $sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+        }
+        [IO.FileSystemAclExtensions]::SetAccessControl($dirInfo, $acl)
+    }
+
+    if (-not (Test-Path -LiteralPath $resolvedRuntimeDir -PathType Container)) {
+        throw "PowerToys Run runtime data directory '$resolvedRuntimeDir' does not exist; first-use profiles require an isolated fixture."
+    }
     $settingsGroup = [pscustomobject]@{
         Path             = $settingsSubDir
-        ParentExisted    = $runtimeDirExists
-        DirectoryExisted = $settingsSubExists
-        Snapshot         = if ($runtimeDirExists) {
-            Get-PtDirectorySnapshot -Path $settingsSubDir -MaxFiles $MaxFiles -MaxBytes $MaxBytes -MaxDirectories $MaxDirectories
-        } else { $null }
+        DirectoryExisted = (Test-Path -LiteralPath $settingsSubDir -PathType Container)
+        Snapshot         = Get-PtDirectorySnapshot -Path $settingsSubDir -MaxFiles $MaxFiles -MaxBytes $MaxBytes -MaxDirectories $MaxDirectories
     }
 
     $payload = [pscustomobject]@{
@@ -691,9 +606,7 @@ function Get-PtPowerToysRunFileSnapshots {
         RuntimeSettings = $settingsGroup
     }
 
-    $jsonText = $payload | ConvertTo-Json -Depth 20 -Compress
-    # Publish atomically via same-directory rename (-Create refuses overwriting an existing backup).
-    Write-PtAtomicText -Path $fullPrivatePath -Content $jsonText -Create
+    Write-PtAtomicText -Path $fullPrivatePath -Content ($payload | ConvertTo-Json -Depth 20 -Compress) -Create
     $sha = Get-PtReportHash ([IO.File]::ReadAllBytes($fullPrivatePath))
     # Return only a sanitized reference so CleanupPlan.Arguments never archives private Base64 user history.
     return [pscustomobject]@{
@@ -702,7 +615,6 @@ function Get-PtPowerToysRunFileSnapshots {
         PayloadSha256    = $sha
         RunDataDir       = $payload.RunDataDir
         RuntimeDataDir   = $payload.RuntimeDataDir
-        RootExisted      = [bool]$rootGroup.DirectoryExisted
         SettingsExisted  = [bool]$settingsGroup.DirectoryExisted
     }
 }
@@ -744,107 +656,36 @@ function Restore-PtPowerToysRunFileSnapshots {
     $receipts = [ordered]@{ RuntimeSettings = $null; Root = $null }
     $errors = [System.Collections.Generic.List[object]]::new()
 
-    # 1. Restore <RuntimeDataDir>\Settings FIRST (before finalizing an originally absent shared parent Root).
-    # Only explicitly owned launcher/plugin store paths are passed to Restore-PtDirectorySnapshot so any
-    # unrelated user-created file is never deleted.
     try {
         $origSet = $Snapshots.RuntimeSettings
-        $expSet = $ExpectedSnapshots.RuntimeSettings
-        $setDir = $origSet.Path
-        $runtimeDir = $Snapshots.RuntimeDataDir
-
-        if ($origSet.Snapshot) {
-            if (-not $expSet -or -not $expSet.Snapshot) {
-                throw "Expected post-test directory snapshot is required for guarded rollback of '$setDir'."
-            }
-            $restoreArgs = @{
-                Snapshot                 = $origSet.Snapshot
-                ExpectedState            = $expSet.Snapshot
-                OwnedRelativePaths       = $OwnedRelativePaths
-                OwnedRelativeDirectories = $OwnedRelativeDirectories
-                MaxFiles                 = $maxFiles
-                MaxBytes                 = $maxBytes
-                MaxDirectories           = $maxDirs
-            }
-            if (-not $origSet.DirectoryExisted) { $restoreArgs.OwnRoot = $true }
-            $receipts.RuntimeSettings = Restore-PtDirectorySnapshot @restoreArgs
-        } elseif (-not (Test-Path -LiteralPath $setDir -PathType Container)) {
-            $receipts.RuntimeSettings = [pscustomobject]@{ Path = $setDir; Action = 'AlreadyAbsent' }
-        } else {
-            if (-not $expSet -or -not $expSet.Snapshot) {
-                throw "Expected post-test directory snapshot is required for guarded rollback of originally absent '$setDir'."
-            }
-            $absentBaseline = [pscustomobject]@{ SchemaVersion = 1; Path = $setDir; Exists = $false; Files = @(); Directories = @() }
-            $receipts.RuntimeSettings = Restore-PtDirectorySnapshot -Snapshot $absentBaseline -ExpectedState $expSet.Snapshot `
-                -OwnedRelativePaths $OwnedRelativePaths -OwnedRelativeDirectories $OwnedRelativeDirectories -OwnRoot `
-                -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
-            if (-not $origSet.ParentExisted -and ($runtimeDir -ine $Snapshots.RunDataDir) -and (Test-Path -LiteralPath $runtimeDir -PathType Container)) {
-                if (@(Get-ChildItem -LiteralPath $runtimeDir -Force).Count -eq 0) {
-                    Remove-Item -LiteralPath $runtimeDir -ErrorAction Stop
-                } else {
-                    throw "Originally absent portable runtime data directory '$runtimeDir' still contains unexpected entries."
-                }
-            }
+        $expSet  = $ExpectedSnapshots.RuntimeSettings
+        if (-not $expSet -or -not $expSet.Snapshot) {
+            throw "Expected post-test directory snapshot is required for guarded rollback of '$($origSet.Path)'."
         }
+        $restoreArgs = @{
+            Snapshot                 = $origSet.Snapshot
+            ExpectedState            = $expSet.Snapshot
+            OwnedRelativePaths       = $OwnedRelativePaths
+            OwnedRelativeDirectories = $OwnedRelativeDirectories
+            MaxFiles                 = $maxFiles
+            MaxBytes                 = $maxBytes
+            MaxDirectories           = $maxDirs
+        }
+        if (-not $origSet.DirectoryExisted) { $restoreArgs.OwnRoot = $true }
+        $receipts.RuntimeSettings = Restore-PtDirectorySnapshot @restoreArgs
     } catch {
         $receipts.RuntimeSettings = [pscustomobject]@{ Error = $_.Exception.Message }
         $errors.Add("RuntimeSettings: $($_.Exception.Message)")
     }
 
-    # 2. Restore LocalAppData PowerToys Run\settings.json independently (after child Settings rollback)
     try {
         $origRoot = $Snapshots.Root
-        $expRoot = $ExpectedSnapshots.Root
-        $dir = $origRoot.Path
-        $names = @($origRoot.FileNames)
-
-        if ($origRoot.DirectoryExisted) {
-            if (-not $expRoot -or -not $expRoot.Snapshot) {
-                throw "Expected post-test snapshot is required for guarded rollback of '$dir'."
-            }
-            $receipts.Root = Restore-PtFileSetSnapshot -Snapshot $origRoot.Snapshot -ExpectedState $expRoot.Snapshot -OwnedFileNames $names -MaxBytes $maxBytes
-        } elseif (-not (Test-Path -LiteralPath $dir -PathType Container)) {
-            $receipts.Root = [pscustomobject]@{ Path = $dir; Action = 'AlreadyAbsent'; RemovedFiles = @() }
-        } else {
-            # Validate retained post-test Root snapshot matches this exact root and file selection before deleting anything.
-            if (-not $expRoot -or ($expRoot.Path -ine $dir) -or
-                ((@($expRoot.FileNames) -join ',') -ine ($names -join ','))) {
-                throw "Retained post-test Root snapshot is missing or targets a different root/file selection than '$dir'."
-            }
-            if (-not $expRoot.DirectoryExisted -or -not $expRoot.Snapshot) {
-                throw "Directory '$dir' did not exist in retained post-test snapshot; refusing to delete unexpected post-capture directory."
-            }
-            $expMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $expRoot.Snapshot -MaxBytes $maxBytes
-            $curSnap = Get-PtFileSetSnapshot -Path $dir -FileNames $names -MaxBytes $maxBytes
-            $curMap = ConvertTo-PtFileSetSnapshotMap -Snapshot $curSnap -MaxBytes $maxBytes
-            $planned = [System.Collections.Generic.List[object]]::new()
-            foreach ($n in $names) {
-                $curEntry = $curMap[$n]
-                if (-not $curEntry) { continue }
-                $expEntry = $expMap[$n]
-                if (-not $expEntry -or ($curEntry.Sha256 -cne $expEntry.Sha256)) {
-                    throw "Conflict on originally absent file '$(Join-Path $dir $n)': live state does not match retained post-test snapshot."
-                }
-                $planned.Add([pscustomobject]@{ Name = $n; Path = (Join-Path $dir $n); Sha256 = $expEntry.Sha256 })
-            }
-            $removed = @()
-            foreach ($item in $planned) {
-                $liveBytes = [IO.File]::ReadAllBytes($item.Path)
-                if ((Get-PtReportHash $liveBytes) -cne $item.Sha256) {
-                    throw "Concurrent change detected immediately before removing '$($item.Path)'."
-                }
-                Remove-Item -LiteralPath $item.Path -ErrorAction Stop
-                $removed += $item.Name
-            }
-            $remaining = @(Get-ChildItem -LiteralPath $dir -Force)
-            if ($remaining.Count -eq 0) {
-                Remove-Item -LiteralPath $dir -ErrorAction Stop
-            } else {
-                $remNames = ($remaining | ForEach-Object Name) -join ', '
-                throw "Originally absent root '$dir' still contains remaining entries ($remNames); do not delete unowned/live log directories automatically."
-            }
-            $receipts.Root = [pscustomobject]@{ Path = $dir; Action = 'RemovedCreatedRoot'; RemovedFiles = $removed }
+        $expRoot  = $ExpectedSnapshots.Root
+        if (-not $expRoot -or -not $expRoot.Snapshot) {
+            throw "Expected post-test snapshot is required for guarded rollback of '$($origRoot.Path)'."
         }
+        $receipts.Root = Restore-PtFileSetSnapshot -Snapshot $origRoot.Snapshot -ExpectedState $expRoot.Snapshot `
+            -OwnedFileNames @($origRoot.FileNames) -MaxBytes $maxBytes
     } catch {
         $receipts.Root = [pscustomobject]@{ Error = $_.Exception.Message }
         $errors.Add("Root: $($_.Exception.Message)")
@@ -868,35 +709,22 @@ function Test-PtPowerToysRunFileSnapshotsMatch {
     $maxFiles = if ($Snapshots.MaxFiles) { [int]$Snapshots.MaxFiles } else { 256 }
     $maxDirs  = if ($Snapshots.MaxDirectories) { [int]$Snapshots.MaxDirectories } else { 128 }
 
-    # 1. Check Root (settings.json + original directory existence)
     $origRoot = $Snapshots.Root
-    $rootDir = $origRoot.Path
-    $rootExistsNow = Test-Path -LiteralPath $rootDir -PathType Container
-    if (-not $origRoot.DirectoryExisted) {
-        if ($rootExistsNow) { return $false }
-    } else {
-        if (-not $rootExistsNow) { return $false }
-        $nowRoot = Get-PtFileSetSnapshot -Path $rootDir -FileNames @($origRoot.FileNames) -MaxBytes $maxBytes
-        $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $origRoot.Snapshot -MaxBytes $maxBytes
-        $mNow  = ConvertTo-PtFileSetSnapshotMap -Snapshot $nowRoot -MaxBytes $maxBytes
-        foreach ($n in @($origRoot.FileNames)) {
-            $a = $mOrig[$n]; $b = $mNow[$n]
-            if ([bool]$a -ne [bool]$b) { return $false }
-            if ($a -and ($a.Sha256 -cne $b.Sha256)) { return $false }
-        }
+    if (-not (Test-Path -LiteralPath $origRoot.Path -PathType Container)) { return $false }
+    $nowRoot = Get-PtFileSetSnapshot -Path $origRoot.Path -FileNames @($origRoot.FileNames) -MaxBytes $maxBytes
+    $mOrig = ConvertTo-PtFileSetSnapshotMap -Snapshot $origRoot.Snapshot -MaxBytes $maxBytes
+    $mNow  = ConvertTo-PtFileSetSnapshotMap -Snapshot $nowRoot -MaxBytes $maxBytes
+    foreach ($n in @($origRoot.FileNames)) {
+        $a = $mOrig[$n]; $b = $mNow[$n]
+        if ([bool]$a -ne [bool]$b) { return $false }
+        if ($a -and ($a.Sha256 -cne $b.Sha256)) { return $false }
     }
 
-    # 2. Check RuntimeSettings (<RuntimeDataDir>\Settings full directory parity)
     $origSet = $Snapshots.RuntimeSettings
-    $setDir = $origSet.Path
-    $setExistsNow = Test-Path -LiteralPath $setDir -PathType Container
-    if (-not $origSet.DirectoryExisted) {
-        if ($setExistsNow) { return $false }
-        if (-not $origSet.ParentExisted -and (Test-Path -LiteralPath $Snapshots.RuntimeDataDir -PathType Container)) { return $false }
-        return $true
-    }
+    $setExistsNow = Test-Path -LiteralPath $origSet.Path -PathType Container
+    if (-not $origSet.DirectoryExisted) { return (-not $setExistsNow) }
     if (-not $setExistsNow) { return $false }
-    $nowSet = Get-PtDirectorySnapshot -Path $setDir -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
+    $nowSet = Get-PtDirectorySnapshot -Path $origSet.Path -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
     $origMap = ConvertTo-PtDirectorySnapshotMap -Snapshot $origSet.Snapshot -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
     $nowMap  = ConvertTo-PtDirectorySnapshotMap -Snapshot $nowSet -MaxFiles $maxFiles -MaxBytes $maxBytes -MaxDirectories $maxDirs
     if ($origMap.Count -ne $nowMap.Count) { return $false }

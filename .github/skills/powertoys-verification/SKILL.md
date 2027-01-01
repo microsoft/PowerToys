@@ -330,7 +330,7 @@ If your module has NO profile yet:
 Quick one-liners for modules without dedicated profiles (will be moved to per-module files as they're authored):
 
 - **Advanced Paste**: `Invoke-PtSharedEvent -Name 'AdvancedPaste.ShowUI'` + `Set-PtClipboardRich` + `Compare-PtClipboardFormatDiff` (see `scripts/pt-clipboard.ps1` and `references/modules/advanced-paste.md`).
-- **PowerToys Run**: see `references/modules/powertoys-run.md` and `scripts/pt-powertoys-run.ps1` (`PowerLauncher.Invoke`, physical `Alt+Space`, `SuggestionsList` `ListItem.Name` parsing, Plugin Manager container-safe lookup, and `-MaxBytes 1048576` file-set restoration).
+- **PowerToys Run**: see `references/modules/powertoys-run.md` and `scripts/pt-powertoys-run.ps1` (`PowerLauncher.Invoke`, physical `Alt+Space`, `SuggestionsList` `ListItem.Name` parsing, Plugin Manager container-safe lookup, and `-MaxBytes 4MB` private file-set restoration).
 - **FancyZones**: `Invoke-PtSharedEvent -Name 'FancyZones.ToggleEditor'` for downstream editor entry. Use the profile's guarded drag flow and actual MoveBegin/MoveEnd plus geometry observations for snapping; do not pre-classify drags as blocked. Settings claims use their actual UI/commit path.
 - **Light Switch**: see `references/modules/light-switch.md` for Settings/CLI/Quick Access/physical-chord entry paths and paired theme-registry restoration (`LightSwitch.Toggle` signals a toggle; `LightSwitch.Light`/`LightSwitch.Dark` are outbound PowerDisplay notifications, not theme-change commands).
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.

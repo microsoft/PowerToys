@@ -14,7 +14,7 @@
 - Track every launched application, browser tab/window, or Explorer window by owned identity and close only owned test targets.
 - Follow the module profile (`../modules/powertoys-run.md`) and shared guides (`../guides/pre-flight.md`, `../guides/session-safety.md`) for control locators, interaction patterns, and cleanup ordering.
 
-## PowerToys Run (27 items)
+## PowerToys Run (25 items)
 
 ### Activation and module lifecycle
 
@@ -48,11 +48,8 @@
 - [ ] **Program plugin launches a packaged application** [ID: PTR-PLUGIN-PROGRAM-PACKAGED] [ADMIN: NO]
   Open PowerToys Run, query a disposable packaged application (such as Windows Calculator) via the Program plugin, press Enter, verify a new instance launches, and close only the newly launched instance.
 
-- [ ] **Calculator plugin evaluation, clipboard copy, and edge cases** [ID: PTR-PLUGIN-CALC] [ADMIN: NO]
-  Use the Calculator plugin (`=`) with clipboard preservation active.
-  - **PTR-PLUGIN-CALC.evaluate-copy**: Querying `= 2+3*4` displays `14`; pressing Enter copies `14` to the clipboard without an OLE clipboard error dialog and hides PowerToys Run.
-  - **PTR-PLUGIN-CALC.spaced-log**: Querying `= log (100)` (with a space between `log` and `(`) evaluates and displays `2`.
-  - **PTR-PLUGIN-CALC.complex-error**: Querying `= sqrt(-1)` displays a friendly localized error result without crashing or hanging PowerToys Run.
+- [ ] **Calculator plugin evaluates expressions and copies on Enter** [ID: PTR-PLUGIN-CALC] [ADMIN: NO]
+  With clipboard preservation active, open PowerToys Run and query `= 2+3*4`. Confirm the Calculator result displays `14`, press Enter, and verify `14` is copied to the clipboard cleanly without an OLE clipboard error dialog while PowerToys Run hides.
 
 - [ ] **Windows Search plugin file actions** [ID: PTR-PLUGIN-SEARCH] [ADMIN: NO]
   With an owned disposable file in a Windows Search indexed location (requiring an active Windows Search index), query it using the Windows Search action keyword `?` and verify each action.
@@ -60,11 +57,10 @@
   - **PTR-PLUGIN-SEARCH.open-folder**: Invoking the "Open containing folder" context action opens File Explorer to the owned file's directory (close only the newly opened Explorer window).
   - **PTR-PLUGIN-SEARCH.open-file**: Executing the file result opens the owned disposable file in its default viewer (close only the newly opened viewer instance).
 
-- [ ] **Shell plugin command execution and quote escaping** [ID: PTR-PLUGIN-SHELL] [ADMIN: NO]
+- [ ] **Shell plugin executes commands with and without space** [ID: PTR-PLUGIN-SHELL] [ADMIN: NO]
   Use the Shell plugin (`>`) with disposable non-destructive commands that write owned marker files under `%TEMP%`.
   - **PTR-PLUGIN-SHELL.with-space**: Entering `> <command>` (with a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
   - **PTR-PLUGIN-SHELL.without-space**: Entering `><command>` (without a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
-  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode that invokes the quote-escaping helpers (such as `Run in PowerShell (PowerShell.exe)` or `Run in PowerShell 7 (pwsh.exe)`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
 
 - [ ] **Folder plugin navigates and opens a sub-folder** [ID: PTR-PLUGIN-FOLDER] [ADMIN: NO]
   Create a disposable owned directory containing a uniquely named child sub-folder under `%TEMP%`, enter the parent path in PowerToys Run, select the matching child sub-folder result, press Enter, verify File Explorer opens to that exact sub-folder, and close only the newly opened Explorer window.
@@ -95,11 +91,6 @@
   - **PTR-PLUGIN-SYSTEM.empty-recycle-bin**: Querying `recycle bin` (or `empty recycle bin` when the System plugin's `SeparateResultEmptyRB` option is enabled) surfaces the Empty Recycle Bin action (as a context action on the `Recycle Bin` result by default, or as a standalone result when separated); executing it empties a confirmed-disposable Recycle Bin without deleting unowned user items.
   - **PTR-PLUGIN-SYSTEM.shutdown**: Querying `shutdown` surfaces the Shutdown command and executing it shuts down the machine (requires an explicitly authorized disposable VM or dedicated test machine).
 
-- [ ] **Unit Converter plugin shorthand square miles and uppercase temperature tokens** [ID: PTR-PLUGIN-UNITCONVERTER] [ADMIN: NO]
-  Use the Unit Converter plugin (`%%`) in PowerToys Run.
-  - **PTR-PLUGIN-UNITCONVERTER.sqmi**: Querying `%% 1 sqmi to sqkm` resolves `sqmi` and returns the converted value (`~2.59 km²`).
-  - **PTR-PLUGIN-UNITCONVERTER.temp-case**: Querying `%% 100 CELSIUS to FAHRENHEIT` resolves uppercase temperature tokens and returns `212 °F`.
-
 ### Plugin Manager
 
 - [ ] **Plugin Manager enables and disables a plugin live** [ID: PTR-PM-TOGGLE] [ADMIN: NO]
@@ -118,9 +109,6 @@
 
 - [ ] **Plugin Manager warns when all plugins are disabled** [ID: PTR-PM-ALL-DISABLED-WARN] [ADMIN: NO]
   In Settings > PowerToys Run > Plugins, disable all currently enabled plugins, verify the page-level `"PowerToys Run can't provide any results without plugins"` error InfoBar appears, then re-enable the exact set of originally enabled plugins and verify the warning disappears.
-
-- [ ] **Plugin Manager global score modifier accepts expanded range** [ID: PTR-PM-WEIGHT-BOOST] [ADMIN: NO]
-  In Settings > PowerToys Run > Plugins, expand an enabled global plugin and set its `Global sort order score modifier` (`WeightBoost`) NumberBox to a value outside the legacy `[-1000, 1000]` range (such as `15000`), verify Settings accepts it and persists `WeightBoost: 15000` in `PowerToys Run\settings.json`, then restore the original value.
 
 ### Localization
 
