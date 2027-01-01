@@ -321,6 +321,12 @@ private:
         }
     }
 
+    bool is_cabinet_window(HWND windowHandle)
+    {
+        wchar_t className[MAX_PATH];
+        return GetClassName(windowHandle, className, MAX_PATH) != 0 && wcsncmp(className, L"CabinetWClass", MAX_PATH) == 0;
+    }
+
     bool is_desktop_window(HWND windowHandle)
     {
         // Similar to the logic in IsDesktopWindow in Peek UI. Keep logic synced.
@@ -630,6 +636,12 @@ public:
             if (spaceMode && g_foregroundHookActive.load(std::memory_order_relaxed))
             {
                 eligible = g_foregroundEligible.load(std::memory_order_relaxed);
+                if (!eligible && is_cabinet_window(GetForegroundWindow()))
+                {
+                    // A new Explorer window can register in IShellWindows after the cached check already ran.
+                    eligible = is_peek_or_explorer_or_desktop_window_focused();
+                    g_foregroundEligible.store(eligible, std::memory_order_relaxed);
+                }
             }
             else
             {
