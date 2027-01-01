@@ -151,6 +151,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise..
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_STATUS {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_STATUS", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The same as &lt;duration&gt;..
         /// </summary>
         internal static string AWAKE_CMD_HELP_TIME_OPTION {

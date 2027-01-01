@@ -288,12 +288,12 @@ internal sealed class AwakeUi(TestContext context)
     /// <summary>
     /// Runs Awake while another one is there, and returns what it says.
     /// </summary>
-    internal static string RunCommand(string arguments)
+    internal static string RunCommand(string arguments, int exitCode = 0)
     {
         using var process = Process.Start(new ProcessStartInfo(ExecutablePath, arguments) { UseShellExecute = false, RedirectStandardOutput = true })!;
         var output = process.StandardOutput.ReadToEndAsync();
         Assert.IsTrue(process.WaitForExit(20_000), $"PowerToys.Awake.exe {arguments} did not return.");
-        Assert.AreEqual(0, process.ExitCode, $"PowerToys.Awake.exe {arguments} failed.");
+        Assert.AreEqual(exitCode, process.ExitCode, $"Unexpected exit code of PowerToys.Awake.exe {arguments}.");
         return output.GetAwaiter().GetResult();
     }
 

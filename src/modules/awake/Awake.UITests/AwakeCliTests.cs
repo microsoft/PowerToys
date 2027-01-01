@@ -202,6 +202,21 @@ public sealed class AwakeCliTests : UITestBase
     }
 
     [TestMethod]
+    public void StatusSaysWhetherTheComputerIsKeptAwake()
+    {
+        StringAssert.Contains(AwakeUi.RunCommand("status", exitCode: 1), "Off", StringComparison.Ordinal);
+
+        terminal!.Start("1h --no-console");
+        ui.WaitForProcess(true);
+        StringAssert.Contains(AwakeUi.RunCommand("status"), "remaining", StringComparison.Ordinal);
+
+        AwakeUi.RunCommand("off");
+        StringAssert.Contains(AwakeUi.RunCommand("status", exitCode: 1), "Off", StringComparison.Ordinal);
+        Assert.IsTrue(NamedEventHelper.WaitAndSignal(AwakeUi.ExitEvent), "Awake did not accept its normal exit event.");
+        Assert.AreEqual(0, terminal.WaitForExit());
+    }
+
+    [TestMethod]
     [DataRow("-t 20 -d")]
     [DataRow("-t 20 -d --use-parent-pid")]
     public void StandaloneTimeLimitExpiresAndReleasesDisplayRequest(string arguments)

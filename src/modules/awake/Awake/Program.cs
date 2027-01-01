@@ -60,16 +60,10 @@ namespace Awake
                 if (result.Action is ParseErrorAction)
                 {
                     Logger.LogError(string.Join(' ', result.Errors));
-                }
-
-                int exitCode = result.Invoke(new() { EnableDefaultExceptionHandler = false });
-
-                if (exitCode != 0)
-                {
                     ReportCommand(isSuccessful: false);
                 }
 
-                return exitCode;
+                return result.Invoke(new() { EnableDefaultExceptionHandler = false });
             }
             catch (Exception e)
             {
@@ -105,6 +99,12 @@ namespace Awake
 
         private static int Run(ParseResult options)
         {
+            if (options.CommandResult.Command == CommandLine.Status)
+            {
+                // Scripts look at the exit code.
+                return ShowState() == 0 && RunningAwake.IsKeepingComputerAwake ? 0 : 1;
+            }
+
             (TrayCommands mode, long value) = CommandLine.GetMode(options);
             bool isUsingConfig = options.GetValue(CommandLine.UsePtConfig);
             int processId = options.GetValue(CommandLine.Pid);
@@ -273,6 +273,7 @@ namespace Awake
 
             AttachToTerminal();
             Console.Error.WriteLine(reason);
+            ReportCommand(isSuccessful: false);
             return 1;
         }
 

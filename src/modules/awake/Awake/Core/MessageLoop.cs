@@ -158,8 +158,7 @@ internal static unsafe class MessageLoop
                 return 0;
 
             case RunningAwake.Message:
-                RunningAwake.OnMessage((TrayCommands)(uint)wParam, lParam);
-                return 0;
+                return RunningAwake.OnMessage((TrayCommands)(uint)wParam, lParam);
 
             case WM_COMMAND:
                 Manager.OnTrayCommand((TrayCommands)((uint)wParam & 0xFFFF));
