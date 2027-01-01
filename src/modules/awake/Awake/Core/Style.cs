@@ -42,9 +42,12 @@ internal sealed unsafe class Style : IDisposable
         HighContrast contrast = new() { CbSize = (uint)sizeof(HighContrast) };
         Bridge.SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.CbSize, ref contrast, 0);
 
+        Bridge.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, out int hasAnimations, 0);
+
         Scale = scale;
         IsDark = Registry.GetValue(Colors, "AppsUseLightTheme", null) is 0;
         IsHighContrast = (contrast.DwFlags & HCF_HIGHCONTRASTON) != 0;
+        HasAnimations = hasAnimations != 0;
         Radius = 4 * scale;
         Line = Math.Max(1, (int)scale);
 
@@ -65,6 +68,8 @@ internal sealed unsafe class Style : IDisposable
             Layer = 0x09FFFFFF;
             Divider = 0x15FFFFFF;
             Accent = GetAccent(1);
+            Sky = GetAccent(4);
+            Horizon = GetAccent(0);
             AccentText = 0xFF000000;
             DisabledAccent = 0x28FFFFFF;
             Text = 0xFFFFFFFF;
@@ -82,6 +87,8 @@ internal sealed unsafe class Style : IDisposable
             Layer = 0x40FFFFFF;
             Divider = 0x0F000000;
             Accent = GetAccent(4);
+            Sky = GetAccent(1);
+            Horizon = GetAccent(5);
             AccentText = 0xFFFFFFFF;
             DisabledAccent = 0x37000000;
             Text = 0xFF1B1B1B;
@@ -129,6 +136,11 @@ internal sealed unsafe class Style : IDisposable
     internal bool IsTransparent { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the user wants to see things move.
+    /// </summary>
+    internal bool HasAnimations { get; }
+
+    /// <summary>
     /// Gets how thick a line is.
     /// </summary>
     internal int Line { get; }
@@ -148,11 +160,26 @@ internal sealed unsafe class Style : IDisposable
 
     internal uint AccentText { get; }
 
+    /// <summary>
+    /// Gets the accent color of the other theme. Text has a contrast to it.
+    /// </summary>
+    internal uint Sky { get; }
+
+    /// <summary>
+    /// Gets the color where the sky ends.
+    /// </summary>
+    internal uint Horizon { get; }
+
     internal uint DisabledAccent { get; }
 
     internal uint Text { get; }
 
     internal uint SecondaryText { get; }
+
+    /// <summary>
+    /// Gets the color of less important text in the sky.
+    /// </summary>
+    internal uint TintedText => IsHighContrast ? Text : Canvas.Mix(Text, Sky, 0.3f);
 
     internal uint DisabledText { get; }
 

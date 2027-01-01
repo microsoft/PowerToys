@@ -313,6 +313,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Custom duration.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Off if locked.
         /// </summary>
         internal static string AWAKE_FLYOUT_LOCKED {
@@ -394,6 +403,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Until a time of day.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_TIME_OF_DAY {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_TIME_OF_DAY", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to What your PC does at the end. A notification one minute before lets you cancel..
         /// </summary>
         internal static string AWAKE_FLYOUT_WHEN_DONE_HINT {
@@ -462,6 +480,15 @@ namespace Awake.Properties {
         internal static string AWAKE_KEEP_UNTIL_EXPIRATION {
             get {
                 return ResourceManager.GetString("AWAKE_KEEP_UNTIL_EXPIRATION", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} minute.
+        /// </summary>
+        internal static string AWAKE_MINUTE {
+            get {
+                return ResourceManager.GetString("AWAKE_MINUTE", resourceCulture);
             }
         }
         

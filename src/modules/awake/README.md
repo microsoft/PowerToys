@@ -143,7 +143,8 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
 | `Core/Flyout.cs` | The window that a click on the tray icon opens |
 | `Core/FlyoutPages.cs`, `Core/FlyoutPainter.cs` | What is on the pages of the flyout, and how it is drawn |
-| `Core/Style.cs`, `Core/Canvas.cs` | The colors, fonts and icons of Windows, and how Awake draws with them |
+| `Core/TimeWheel.cs` | The wheels for a duration or a time of day |
+| `Core/Style.cs`, `Core/Canvas.cs`, `Core/FourPixels.cs` | The colors, fonts and icons of Windows, and how Awake draws with them |
 | `Core/ConsoleView.cs` | The state and the choices in a console |
 | `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |

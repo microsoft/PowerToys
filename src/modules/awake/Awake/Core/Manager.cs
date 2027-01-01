@@ -362,6 +362,11 @@ namespace Awake.Core
                 double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || Flyout.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
                 Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(time.TotalMilliseconds % period) + 1, 0);
             }
+            else if (Flyout.IsOpen)
+            {
+                // What it says about the time that is being chosen depends on the clock.
+                Bridge.SetTimer(MessageLoop.Window, TimerId, 1000, 0);
+            }
             else
             {
                 Bridge.KillTimer(MessageLoop.Window, TimerId);
@@ -405,6 +410,8 @@ namespace Awake.Core
 
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
+
+        internal static string Format(string text, object value) => string.Format(CultureInfo.InvariantCulture, text, value);
 
         private static string AddEndAction(string end) => Settings.EndAction switch
         {
@@ -627,8 +634,6 @@ namespace Awake.Core
                 [Format(Resources.AWAKE_HOUR, 1)] = 3600,
                 [Format(Resources.AWAKE_HOURS, 2)] = 7200,
             };
-
-            static string Format(string text, int number) => string.Format(CultureInfo.InvariantCulture, text, number);
         }
     }
 }
