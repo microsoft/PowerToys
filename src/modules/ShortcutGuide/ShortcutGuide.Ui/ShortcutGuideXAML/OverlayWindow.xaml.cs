@@ -204,28 +204,16 @@ namespace ShortcutGuide
 
         private void ApplyThemeFromSettings()
         {
-            switch (App.ShortcutGuideProperties.Theme.Value)
+            string theme = App.ShortcutGuideProperties.Theme.Value;
+            if (ThemePolicy.GetRequestedTheme(theme) is not ElementTheme requestedTheme)
             {
-                case "dark":
-                    if (this.Content is FrameworkElement darkRoot)
-                    {
-                        darkRoot.RequestedTheme = ElementTheme.Dark;
-                    }
+                Logger.LogError("Invalid theme value in settings: " + theme);
+                return;
+            }
 
-                    break;
-                case "light":
-                    if (this.Content is FrameworkElement lightRoot)
-                    {
-                        lightRoot.RequestedTheme = ElementTheme.Light;
-                    }
-
-                    break;
-                case "system":
-                    // Default — follow the system theme.
-                    break;
-                default:
-                    Logger.LogError("Invalid theme value in settings: " + App.ShortcutGuideProperties.Theme.Value);
-                    break;
+            if (this.Content is FrameworkElement root)
+            {
+                root.RequestedTheme = requestedTheme;
             }
         }
 
@@ -412,6 +400,8 @@ namespace ShortcutGuide
             _closeTimer?.Stop();
             _isClosing = false;
 
+            // The window is reused between openings, so pick up theme changes made since the last one.
+            ApplyThemeFromSettings();
             RepositionToCursorMonitor();
 
             this.AppWindow.Show();
