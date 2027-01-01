@@ -681,6 +681,7 @@ gridlines
 GSM
 gtm
 guiddata
+GUILTYSPARK
 GUITHREADINFO
 gwl
 GWLP
@@ -1072,6 +1073,7 @@ MBR
 Mbuttondown
 mccs
 mcp
+Mddyyyy
 MDICHILD
 MDL
 mdtext

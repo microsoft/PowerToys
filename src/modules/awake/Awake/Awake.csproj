@@ -19,6 +19,8 @@
     <PackageProjectUrl>https://awake.den.dev</PackageProjectUrl>
     <RepositoryUrl>https://github.com/microsoft/powertoys</RepositoryUrl>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <!-- The version of PowerToys and the build of Awake: a name from Halo for every large update, a new one each time, and the day of the build. -->
+    <InformationalVersion>$(Version)+GUILTYSPARK_$([System.DateTime]::UtcNow.ToString('MMddyyyy'))</InformationalVersion>
   </PropertyGroup>
 
   <PropertyGroup>

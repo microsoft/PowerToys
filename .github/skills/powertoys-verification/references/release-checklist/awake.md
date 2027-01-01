@@ -104,7 +104,7 @@
   invalid argument, returns nonzero and leaves no new resident process or power request.
   Redirected output alone does not establish text visibility in a parent console. In Command
   Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder.
-  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version and the documented options in an owned parent terminal, returns zero and creates no resident instance.
+  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version, the build of Awake and the documented options in an owned parent terminal, returns zero and creates no resident instance.
   - **AWAKE-CLI-TEXT.time-error**: --time-limit -1 visibly reports an invalid interval, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.pid-error**: --pid not-a-pid visibly reports an invalid PID, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.date-error**: --expire-at not-a-date visibly reports an invalid deadline, exits nonzero and leaves no new process/power request.
