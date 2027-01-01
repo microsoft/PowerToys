@@ -490,6 +490,637 @@ TEST_METHOD (VerifyEnumerationFlagChangesRefreshExistingReplacement)
     }
 }
 
+TEST_METHOD (VerifyTokensAreRecognizedBeforeCounterExpansion)
+{
+    const struct
+    {
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { L"$Y${}YYY", L"60YYY" },
+        { L"$CAMERA_${}MAKE", L"$CAMERA_0MAKE" },
+        { L"$YYYY${}$MM", L"2026012" },
+    };
+    for (const DWORD flags : { DWORD{ EnumerateItems }, DWORD{ EnumerateItems | UseRegularExpressions } })
+    {
+        for (const auto& test : cases)
+        {
+            CComPtr<IPowerRenameRegEx> engine;
+            Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+            Assert::AreEqual(S_OK, engine->PutFlags(flags));
+            Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+            Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+            Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+            Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"Camera" } }));
+            unsigned long index = 0;
+            CComHeapPtr<wchar_t> result;
+            Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+            Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+            Assert::AreEqual(1UL, index, test.replacement);
+        }
+    }
+}
+
+TEST_METHOD (VerifyNestedCounterExpressionRemainsLiteral)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { EnumerateItems, L"${start=1${padding=3}}_${}", L"${start=1${padding=3}}_0" },
+        { EnumerateItems | UseRegularExpressions, L"${start=1${padding=3}}_${}", L"${start=1${padding=3}}_0" },
+        { EnumerateItems, L"{${start=1${padding=3}}}", L"{${start=1${padding=3}}}" },
+        { EnumerateItems | UseRegularExpressions, L"{${start=1${padding=3}}}", L"{${start=1${padding=3}}}" },
+        // Unclosed outer "${" stays literal without poisoning inner or trailing tokens.
+        { EnumerateItems, L"${start=1${padding=3}", L"${start=1000" },
+        { EnumerateItems, L"${open_${}", L"${open_0" },
+        { EnumerateItems, L"${open_${}_$YYYY", L"${open_0_2026" },
+        { EnumerateItems, L"${a{b}_${}", L"${a{b}_0" },
+        { EnumerateItems, L"$${open_${}}", L"${open_0}" },
+        { EnumerateItems | UseRegularExpressions, L"$${start=1${padding=3}}", L"${start=1000}" },
+        { EnumerateItems | UseRegularExpressions, L"$$${start=1${padding=3}}", L"$${start=1${padding=3}}" },
+        { EnumerateItems, L"${incomplete_$YYYY", L"${incomplete_2026" },
+        { EnumerateItems, L"{${padding=3}}", L"{000}" },
+        { EnumerateItems, L"{${}}", L"{0}" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+
+    // Repeated unclosed "${" sequences (with and without trailing "}") stay linear and literal/well-defined.
+    std::wstring repeatedUnclosed;
+    repeatedUnclosed.reserve(4002);
+    for (size_t i = 0; i < 2000; ++i)
+    {
+        repeatedUnclosed.append(L"${");
+    }
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(repeatedUnclosed.c_str()));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(repeatedUnclosed.c_str(), static_cast<PCWSTR>(result));
+    }
+    {
+        std::wstring repeatedWithClose = repeatedUnclosed + L"}";
+        const std::wstring expectedWithClose = repeatedUnclosed.substr(0, repeatedUnclosed.size() - 2) + L"0";
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(repeatedWithClose.c_str()));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(expectedWithClose.c_str(), static_cast<PCWSTR>(result));
+    }
+}
+
+TEST_METHOD (VerifyLiteralBracesAroundRandomizerUuid)
+{
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(RandomizeItems | UseRegularExpressions));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"{${ruuidv4}}"));
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+    const std::wstring output(static_cast<PCWSTR>(result));
+    Assert::AreEqual(size_t{ 38 }, output.size());
+    Assert::AreEqual(L'{', output.front());
+    Assert::AreEqual(L'}', output.back());
+    Assert::IsTrue(output.find(L"ruuidv4") == std::wstring::npos);
+}
+
+TEST_METHOD (VerifyEscapedDollarsWithCountersDatesMetadataAndCaptures)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR search;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { EnumerateItems, L"file", L"$${}", L"${}" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${}", L"${}" },
+        { EnumerateItems, L"file", L"$$${}", L"$0" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$$${}", L"$0" },
+        { EnumerateItems, L"file", L"$$$${}", L"$${}" },
+        { EnumerateItems, L"file", L"$${padding=3}", L"${padding=3}" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$${padding=3}", L"${padding=3}" },
+        { EnumerateItems, L"file", L"$$${padding=3}", L"$000" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$$${padding=3}", L"$000" },
+        { RandomizeItems, L"file", L"$${rstringdigit=3}", L"${rstringdigit=3}" },
+        { EnumerateItems | UseRegularExpressions, L"(file)", L"$1${}", L"file0" },
+        { 0, L"file", L"$$YYYY_$$$YYYY", L"$YYYY_$2026" },
+        { 0, L"file", L"$$CAMERA_MAKE_$$$CAMERA_MAKE", L"$CAMERA_MAKE_$Canon" },
+        { UseRegularExpressions, L"(file)", L"$$YYYY_$$$YYYY_$$CAMERA_MAKE_$$$CAMERA_MAKE", L"$YYYY_$2026_$CAMERA_MAKE_$Canon" },
+        { EnumerateItems, L"file", L"$DATE_TAKEN_YYYY_$HEIGHT_$DESCRIPTION_$DOCUMENT_ID", L"$DATE_TAKEN_YYYY_$HEIGHT_$DESCRIPTION_$DOCUMENT_ID" },
+        { UseRegularExpressions, L"(file)", L"$${}", L"${}" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(test.search));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        if (std::wstring_view(test.replacement).find(L"CAMERA_MAKE") != std::wstring_view::npos)
+        {
+            Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"Canon" } }));
+        }
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyGeneratedTextIsNotReplacementSyntax)
+{
+    for (const DWORD flags : { DWORD{ EnumerateItems }, DWORD{ EnumerateItems | UseRegularExpressions } })
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm((flags & UseRegularExpressions) ? L"(file)" : L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$CAMERA_MAKE_$$${}"));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"$YYYY-${}-$1" } }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(L"$YYYY-${}-$1_$0", static_cast<PCWSTR>(result));
+        Assert::AreEqual(1UL, index);
+    }
+
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems | UseRegularExpressions));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"(file)"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$CAMERA_MAKE_$1"));
+    Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"a\\b(c)$&$0$1${}" } }));
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+    Assert::AreEqual(L"a\\b(c)$&$0$1${}_file", static_cast<PCWSTR>(result));
+    Assert::AreEqual(1UL, index);
+}
+
+TEST_METHOD (VerifyRegexFlagToggleRefreshesTokenParsingAndGetReplaceTermPreservesRaw)
+{
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(0));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$1_${padding=3}"));
+
+    CComHeapPtr<wchar_t> rawReplace;
+    Assert::AreEqual(S_OK, engine->GetReplaceTerm(&rawReplace));
+    Assert::AreEqual(L"$1_${padding=3}", static_cast<PCWSTR>(rawReplace));
+
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> plainResult;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &plainResult, index));
+    Assert::AreEqual(L"$1_${padding=3}", static_cast<PCWSTR>(plainResult));
+
+    Assert::AreEqual(S_OK, engine->PutFlags(UseRegularExpressions | EnumerateItems));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"(file)"));
+    rawReplace.Free();
+    Assert::AreEqual(S_OK, engine->GetReplaceTerm(&rawReplace));
+    Assert::AreEqual(L"$1_${padding=3}", static_cast<PCWSTR>(rawReplace));
+
+    index = 0;
+    CComHeapPtr<wchar_t> regexResult;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &regexResult, index));
+    Assert::AreEqual(L"file_000", static_cast<PCWSTR>(regexResult));
+}
+
+TEST_METHOD (VerifyUnicodeAndCombiningMarksWithTokens)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR search;
+        PCWSTR source;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        // macOS-style NFD "résumé" (e + U+0301 -> NFC U+00E9) with date and counter.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"resume", L"re\u0301sume\u0301_$YYYY_${}", L"r\u00E9sum\u00E9_2026_0" },
+
+        // Devanagari "फोटो" ("photo"), which uses non-precomposable combining vowel signs, with date and counter.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"IMG_0001", L"\u092B\u094B\u091F\u094B_$YYYY_${}", L"\u092B\u094B\u091F\u094B_2026_0" },
+
+        // Camera emoji (supplementary-plane surrogate pair U+1F4F8) in a photo rename pattern.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"IMG_0001", L"trip_\U0001F4F8_$YYYY_${}", L"trip_\U0001F4F8_2026_0" },
+
+        // NFD "café" with a split metadata token that must not re-join into $CAMERA_MAKE.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"cafe\u0301", L"cafe\u0301_$CAMERA_${}MAKE", L"caf\u00E9_$CAMERA_0MAKE" },
+
+        // NFD "café" with a nested counter expression that stays literal.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"cafe\u0301", L"cafe\u0301_${start=1${padding=3}}_${}", L"caf\u00E9_${start=1${padding=3}}_0" },
+
+        // Realistic metadata value containing combining mark, emoji, and token-like text stays verbatim.
+        { EnumerateItems | UseRegularExpressions, L"^(.*)$", L"IMG_0001", L"$CAMERA_MAKE_$1", L"\u092B\u094B\u091F\u094B_\U0001F4F8_$1$YYYY${}_IMG_0001" },
+        { EnumerateItems, L"IMG_0001", L"IMG_0001", L"$CAMERA_MAKE_${}", L"\u092B\u094B\u091F\u094B_\U0001F4F8_$1$YYYY${}_0" },
+
+        // Arabic-Indic digit (U+0663, '٣') in padding is ignored safely by ASCII option parsing.
+        { EnumerateItems, L"IMG_0001", L"IMG_0001", L"cafe\u0301_${padding=\u0663}", L"caf\u00E9_0" },
+    };
+
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(test.search));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"\u092B\u094B\u091F\u094B_\U0001F4F8_$1$YYYY${}" } }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(test.source, &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyTenPlusCaptureGroups)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        // Boost resolves $010/$012 as groups 10/12; std preserves PR #5116's 1-digit ($1-$9) contract.
+        { UseRegularExpressions, L"$10", UseBoostLib ? L"j" : L"a0" },
+        { UseRegularExpressions, L"$12", UseBoostLib ? L"l" : L"a2" },
+        { UseRegularExpressions | EnumerateItems, L"$12${}", UseBoostLib ? L"l0" : L"a20" },
+        { UseRegularExpressions, L"$1$YYYY", L"a2026" },
+        { UseRegularExpressions | EnumerateItems, L"$1${}", L"a0" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"abcdefghijkl", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyRandomizeOnlyBraceInteractionsAndToggle)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR search;
+        PCWSTR source;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { RandomizeItems, L"file", L"file", L"$${foo}", L"${foo}" },
+        { RandomizeItems, L"file", L"file", L"${foo}", L"${foo}" },
+        { RandomizeItems, L"file", L"file", L"${$YYYY}", L"${2026}" },
+        { RandomizeItems | UseRegularExpressions, L"(file)", L"file", L"$${foo}", L"${foo}" },
+        { RandomizeItems | UseRegularExpressions, L"(file)", L"file", L"${$YYYY}", L"${2026}" },
+        { RandomizeItems | UseRegularExpressions, L"(file)", L"file", L"$${1}", L"${1}" },
+        { RandomizeItems | UseRegularExpressions, L"(file)", L"file", L"${1}", UseBoostLib ? L"file" : L"${1}" },
+        { UseRegularExpressions, L"(file)", L"file", L"${0}", L"${0}" },
+        { UseRegularExpressions, L"(file)", L"file", L"${01}", UseBoostLib ? L"file" : L"${01}" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(test.search));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(test.source, &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+
+    Assert::IsTrue(isFileTimeUsed(L"${$YYYY}", RandomizeItems));
+    Assert::IsFalse(isFileTimeUsed(L"${$YYYY}", EnumerateItems));
+
+    // Verify toggling RandomizeItems refreshes parsed tokens.
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(0));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"id_${rstringdigit=3}"));
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> offResult;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &offResult, index));
+    Assert::AreEqual(L"id_${rstringdigit=3}", static_cast<PCWSTR>(offResult));
+    Assert::AreEqual(S_OK, engine->PutFlags(RandomizeItems));
+    CComHeapPtr<wchar_t> onResult;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &onResult, index));
+    Assert::AreEqual(size_t{ 6 }, wcslen(static_cast<PCWSTR>(onResult)));
+    Assert::IsTrue(std::wstring_view(static_cast<PCWSTR>(onResult)).starts_with(L"id_"));
+}
+
+TEST_METHOD (VerifyOversizedAndMalformedNumericOptionsDoNotThrow)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        // Overflowing integers and non-numeric values are ignored safely without throwing.
+        { RandomizeItems, L"id_${rstringalnum=999999999999999}", L"id_${rstringalnum=999999999999999}" },
+        { RandomizeItems, L"id_${rstringdigit=abc}", L"id_${rstringdigit=abc}" },
+        { EnumerateItems, L"id_${padding=999999999999999}", L"id_0" },
+        { EnumerateItems | RandomizeItems, L"id_${rstringalnum=999999999999999}", L"id_0" },
+    };
+
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyCapturedSpecialCharsAndMatchAllWithCounters)
+{
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(UseRegularExpressions | EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"pre(a\\$1b\\\\c)post"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$1_${}_$&_$`_$'_$YYYY"));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"Xprea$1b\\cpostY", &result, index));
+        Assert::AreEqual(L"Xa$1b\\c_0_prea$1b\\cpost_X_Y_2026Y", static_cast<PCWSTR>(result));
+        Assert::AreEqual(1UL, index);
+    }
+
+    for (const DWORD flags : { DWORD{ MatchAllOccurrences | EnumerateItems }, DWORD{ MatchAllOccurrences | EnumerateItems | UseRegularExpressions } })
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"a"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"$YYYY_${}"));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"aba", &result, index));
+        Assert::AreEqual(L"2026_0b2026_0", static_cast<PCWSTR>(result));
+        Assert::AreEqual(1UL, index);
+    }
+}
+
+TEST_METHOD (VerifyDateMetadataAndCountersTogether)
+{
+    const SYSTEMTIME time{ 2026, 12, 0, 15, 11, 54, 54, 0 };
+    const PowerRenameLib::MetadataPatternMap patterns{ { L"CAMERA_MAKE", L"X" } };
+    const struct
+    {
+        PCWSTR replacement;
+        PCWSTR first;
+        PCWSTR second;
+    } cases[] = {
+        { L"$YYYY-$MM-$DD_${}", L"2026-12-15_0", L"2026-12-15_1" },
+        { L"$YYYY-$MM-$DD_${padding=3}", L"2026-12-15_000", L"2026-12-15_001" },
+        { L"${padding=3}_$YYYY-$MM-$DD", L"000_2026-12-15", L"001_2026-12-15" },
+        { L"${}_$YYYY_${start=10,increment=2}_$MM", L"0_2026_10_12", L"1_2026_12_12" },
+        { L"$CAMERA_MAKE_${}_$YYYY_${padding=3}", L"X_0_2026_000", L"X_1_2026_001" },
+        { L"${}${}_$YYYY", L"00_2026", L"11_2026" },
+        { L"$CAMERA_MAKE${}", L"X0", L"X1" },
+        { L"$YYYY$1_${}", L"2026file_0", L"2026file_1" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(UseRegularExpressions | EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"^(file)$"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(time));
+        Assert::AreEqual(S_OK, engine->PutMetadataPatterns(patterns));
+        unsigned long index = 0;
+        for (const auto expected : { test.first, test.second })
+        {
+            CComHeapPtr<wchar_t> result;
+            Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+            Assert::AreEqual(expected, static_cast<PCWSTR>(result), test.replacement);
+        }
+        CComHeapPtr<wchar_t> unchanged;
+        Assert::AreEqual(S_OK, engine->Replace(L"other", &unchanged, index), test.replacement);
+        Assert::AreEqual(L"other", static_cast<PCWSTR>(unchanged), test.replacement);
+        Assert::AreEqual(2UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyCountersWithDateWithoutMetadata)
+{
+    for (const DWORD flags : { DWORD{ EnumerateItems }, DWORD{ EnumerateItems | UseRegularExpressions } })
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"${}_$YYYY-${padding=3}"));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+        Assert::AreEqual(L"0_2026-000", static_cast<PCWSTR>(result));
+        Assert::AreEqual(1UL, index);
+    }
+}
+
+TEST_METHOD (VerifyPrivateUseAndTokenLikeMetadataArePreserved)
+{
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"\uE000_$CAMERA_MAKE_${}_$YYYY"));
+    Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+    Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"\uE001${padding=3}" } }));
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+    Assert::AreEqual(L"\uE000_\uE001${padding=3}_0_2026", static_cast<PCWSTR>(result));
+    Assert::AreEqual(1UL, index);
+}
+
+TEST_METHOD (VerifyCounterBoundariesInMetadataExpressions)
+{
+    const struct
+    {
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { L"${}$CAMERA_MAKE${}", L"0Camera0" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"Camera" } }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyCountersSurroundExpandingMetadata)
+{
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(UseRegularExpressions | EnumerateItems));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(L"${}_$CAMERA_MAKE_${padding=3}"));
+    Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"LongCameraManufacturer" } }));
+    unsigned long index = 0;
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+    Assert::AreEqual(L"0_LongCameraManufacturer_000", static_cast<PCWSTR>(result));
+    Assert::AreEqual(1UL, index);
+}
+
+TEST_METHOD (VerifyDateExpansionBufferBoundary)
+{
+    CComPtr<IPowerRenameRegEx> engine;
+    Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+    Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+    Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+    Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+    unsigned long index = 0;
+    std::wstring replacement(255, L'a');
+    replacement += L"$YYYY${}";
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(replacement.c_str()));
+    CComHeapPtr<wchar_t> result;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index));
+    const std::wstring expected = std::wstring(255, L'a') + L"20260";
+    Assert::AreEqual(expected.c_str(), static_cast<PCWSTR>(result));
+    Assert::AreEqual(1UL, index);
+
+    replacement.insert(0, 1, L'a');
+    Assert::AreEqual(S_OK, engine->PutReplaceTerm(replacement.c_str()));
+    CComHeapPtr<wchar_t> longer;
+    Assert::AreEqual(S_OK, engine->Replace(L"file", &longer, index));
+    const std::wstring expectedLonger = std::wstring(256, L'a') + L"20261";
+    Assert::AreEqual(expectedLonger.c_str(), static_cast<PCWSTR>(longer));
+    Assert::AreEqual(2UL, index);
+}
+
+TEST_METHOD (VerifyDateExpansionPreservesDollarAndCounterParsing)
+{
+    const struct
+    {
+        PCWSTR replacement;
+        PCWSTR expected;
+    } cases[] = {
+        { L"literal_$unknown_${}_$YYYY", L"literal_$unknown_0_2026" },
+        { L"${}_${}_$YYYY", L"0_0_2026" },
+        { L"$YYYY_${incomplete", L"2026_${incomplete" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(EnumerateItems));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
+TEST_METHOD (VerifyDateMetadataAndRandomizersTogether)
+{
+    const struct
+    {
+        DWORD flags;
+        PCWSTR replacement;
+        PCWSTR prefix;
+        PCWSTR suffix;
+    } cases[] = {
+        { RandomizeItems, L"$YYYY_${rstringdigit=2}_$CAMERA_MAKE", L"2026_", L"_X" },
+        { EnumerateItems | RandomizeItems, L"${rstringdigit=2}_$YYYY_${padding=3}_$CAMERA_MAKE_${start=10}", L"", L"_2026_000_X_10" },
+        { EnumerateItems | RandomizeItems, L"${padding=3}_$CAMERA_MAKE_${rstringdigit=2}_$YYYY", L"000_X_", L"_2026" },
+        { EnumerateItems | RandomizeItems, L"$YYYY_${rstringdigit=0}${}_${rstringdigit=2}", L"2026_0_", L"" },
+    };
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(L"file"));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replacement));
+        Assert::AreEqual(S_OK, engine->PutFileTime(SYSTEMTIME{ 2026, 12, 0, 15, 11, 0, 0, 0 }));
+        Assert::AreEqual(S_OK, engine->PutMetadataPatterns({ { L"CAMERA_MAKE", L"X" } }));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(L"file", &result, index), test.replacement);
+        const std::wstring output(static_cast<PCWSTR>(result));
+        const std::wstring prefix(test.prefix);
+        const std::wstring suffix(test.suffix);
+        Assert::AreEqual(prefix.size() + 2 + suffix.size(), output.size(), test.replacement);
+        Assert::IsTrue(output.starts_with(prefix), test.replacement);
+        Assert::IsTrue(output.ends_with(suffix), test.replacement);
+        Assert::IsTrue(output[prefix.size()] >= L'0' && output[prefix.size()] <= L'9', test.replacement);
+        Assert::IsTrue(output[prefix.size() + 1] >= L'0' && output[prefix.size() + 1] <= L'9', test.replacement);
+        Assert::AreEqual(1UL, index, test.replacement);
+    }
+}
+
 TEST_METHOD (VerifyCombinedEnumerationAndRandomization)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;

@@ -6,12 +6,6 @@
 
 #include <common\utils\string_utils.h>
 
-struct ReplaceStrSpan
-{
-    size_t offset = 0;
-    size_t length = 0;
-};
-
 struct RandomizerOptions
 {
     std::optional<int> length;
@@ -19,7 +13,6 @@ struct RandomizerOptions
     std::optional<boolean> alpha;
     std::optional<boolean> digit;
     std::optional<boolean> uuid;
-    ReplaceStrSpan replaceStrSpan;
 
     bool isValid() const
     {
@@ -27,7 +20,8 @@ struct RandomizerOptions
     }
 };
 
-std::vector<RandomizerOptions> parseRandomizerOptions(const std::wstring& replaceWith);
+// Parses randomizer options from the content inside a single ${...} token.
+RandomizerOptions ParseRandomizerContent(std::wstring_view content);
 
 struct Randomizer
 {

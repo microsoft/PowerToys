@@ -65,6 +65,8 @@ TEST_METHOD(VerifyHandleCapturingGroups)
         { L"(foo)(bar)", L"$01", L"foobar", L"$01" },
         { L"(foo)(bar)", L"$$$11", L"foobar", L"$foo1" },
         { L"(foo)(bar)", L"$$$$113a", L"foobar", L"$$113a" },
+        // Boost named-capture and $+ syntaxes stay literal under std::wregex.
+        { L"(foo)(bar)", L"$+{prefix}_$+_$$+_$1", L"foobar", L"$+{prefix}_$+_$+_foo" },
     };
 
     for (int i = 0; i < ARRAYSIZE(sreTable); i++)

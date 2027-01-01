@@ -125,13 +125,13 @@ IFACEMETHODIMP CPowerRenameRegEx::UnAdvise(_In_ DWORD cookie)
 IFACEMETHODIMP CPowerRenameRegEx::GetSearchTerm(_Outptr_ PWSTR* searchTerm)
 {
     *searchTerm = nullptr;
-    HRESULT hr = S_OK;
+    CSRWSharedAutoLock lock(&m_lock);
     if (m_searchTerm)
     {
-        CSRWSharedAutoLock lock(&m_lock);
-        hr = SHStrDup(m_searchTerm, searchTerm);
+        return SHStrDup(m_searchTerm, searchTerm);
     }
-    return hr;
+
+    return S_OK;
 }
 
 IFACEMETHODIMP CPowerRenameRegEx::PutSearchTerm(_In_ PCWSTR searchTerm, bool forceRenaming)
@@ -219,115 +219,54 @@ void CPowerRenameRegEx::_ValidateSearchTerm()
 IFACEMETHODIMP CPowerRenameRegEx::GetReplaceTerm(_Outptr_ PWSTR* replaceTerm)
 {
     *replaceTerm = nullptr;
-    HRESULT hr = S_OK;
+    CSRWSharedAutoLock lock(&m_lock);
     if (m_replaceTerm)
     {
-        CSRWSharedAutoLock lock(&m_lock);
-        hr = SHStrDup(m_replaceTerm, replaceTerm);
+        return SHStrDup(m_replaceTerm, replaceTerm);
     }
-    return hr;
+
+    return S_OK;
 }
 
-HRESULT CPowerRenameRegEx::_OnEnumerateOrRandomizeItemsChanged()
+// Called with m_lock held exclusively. Resolves each BraceToken once without regex so
+// Replace() does not re-parse replacement syntax for every file.
+void CPowerRenameRegEx::_UpdateParsedReplaceTokens()
 {
-    m_enumerators.clear();
-    m_randomizer.clear();
-
-    if (m_flags & RandomizeItems)
+    m_parsedTokens.clear();
+    const bool enumerate = (m_flags & EnumerateItems) != 0;
+    const bool randomize = (m_flags & RandomizeItems) != 0;
+    const auto tokens = PowerRenameLib::ParseReplacementTokens(m_replaceTerm ? std::wstring(m_replaceTerm) : std::wstring{}, m_flags);
+    m_parsedTokens.reserve(tokens.size());
+    for (const auto& token : tokens)
     {
-        const auto options = parseRandomizerOptions(m_RawReplaceTerm);
-
-        for (const auto& option : options)
+        ParsedReplacementToken parsed;
+        parsed.token = token;
+        if (token.kind == PowerRenameLib::ReplacementTokenKind::BraceToken)
         {
-            m_randomizer.emplace_back(option);
-        }
-    }
-
-    if (m_flags & EnumerateItems)
-    {
-        const auto options = parseEnumOptions(m_RawReplaceTerm);
-        for (const auto& option : options)
-        {
-            if (m_randomizer.end() ==
-                std::find_if(
-                    m_randomizer.begin(),
-                    m_randomizer.end(),
-                    [option](const Randomizer& r) -> bool { return r.options.replaceStrSpan.offset == option.replaceStrSpan.offset; }))
+            // When both flags are enabled, a valid randomizer wins over the default enumerator.
+            if (randomize)
             {
-                // Only add as enumerator if we didn't find a randomizer already at this offset.
-                // Every randomizer will also be a valid enumerator according to the definition of enumerators, which allows any string to mean the default enumerator, so it should be interpreted that the user wanted a randomizer if both were found at the same offset of the replace string.
-                m_enumerators.emplace_back(option);
+                const auto options = ParseRandomizerContent(token.value);
+                if (options.isValid())
+                {
+                    parsed.randomizer.emplace(options);
+                }
+            }
+
+            if (!parsed.randomizer.has_value() && enumerate)
+            {
+                parsed.enumerator.emplace(ParseEnumContent(token.value));
+            }
+
+            if (!parsed.randomizer.has_value() && !parsed.enumerator.has_value())
+            {
+                parsed.token.kind = PowerRenameLib::ReplacementTokenKind::Literal;
+                parsed.token.value = token.raw;
             }
         }
+
+        m_parsedTokens.push_back(std::move(parsed));
     }
-
-    m_replaceWithRandomizerOffsets.clear();
-    m_replaceWithEnumeratorOffsets.clear();
-
-    int32_t offset = 0;
-    int ei = 0; // Enumerators index
-    int ri = 0; // Randomizer index
-
-    std::wstring replaceWith{ m_RawReplaceTerm };
-    // Remove counter expressions and calculate their offsets in replaceWith string.
-
-    if ((m_flags & EnumerateItems) && (m_flags & RandomizeItems))
-    {
-        // Both flags are on, we need to merge which ones should be applied.
-        while ((ei < m_enumerators.size()) && (ri < m_randomizer.size()))
-        {
-            const auto& e = m_enumerators[ei];
-            const auto& r = m_randomizer[ri];
-            if (e.replaceStrSpan.offset < r.options.replaceStrSpan.offset)
-            {
-                // if the enumerator is next in line, remove counter expression and calculate offset with it.
-                replaceWith.erase(e.replaceStrSpan.offset + offset, e.replaceStrSpan.length);
-                m_replaceWithEnumeratorOffsets.push_back(offset);
-                offset -= static_cast<int32_t>(e.replaceStrSpan.length);
-
-                ei++;
-            }
-            else
-            {
-                // if the randomizer is next in line, remove randomizer expression and calculate offset with it.
-                replaceWith.erase(r.options.replaceStrSpan.offset + offset, r.options.replaceStrSpan.length);
-                m_replaceWithRandomizerOffsets.push_back(offset);
-                offset -= static_cast<int32_t>(r.options.replaceStrSpan.length);
-
-                ri++;
-            }
-        }
-    }
-
-    if (m_flags & EnumerateItems)
-    {
-        // Continue with all remaining enumerators
-        while (ei < m_enumerators.size())
-        {
-            const auto& e = m_enumerators[ei];
-            replaceWith.erase(e.replaceStrSpan.offset + offset, e.replaceStrSpan.length);
-            m_replaceWithEnumeratorOffsets.push_back(offset);
-            offset -= static_cast<int32_t>(e.replaceStrSpan.length);
-
-            ei++;
-        }
-    }
-
-    if (m_flags & RandomizeItems)
-    {
-        // Continue with all remaining randomizer instances
-        while (ri < m_randomizer.size())
-        {
-            const auto& r = m_randomizer[ri];
-            replaceWith.erase(r.options.replaceStrSpan.offset + offset, r.options.replaceStrSpan.length);
-            m_replaceWithRandomizerOffsets.push_back(offset);
-            offset -= static_cast<int32_t>(r.options.replaceStrSpan.length);
-
-            ri++;
-        }
-    }
-
-    return SHStrDup(replaceWith.data(), &m_replaceTerm);
 }
 
 IFACEMETHODIMP CPowerRenameRegEx::PutReplaceTerm(_In_ PCWSTR replaceTerm, bool forceRenaming)
@@ -339,16 +278,17 @@ IFACEMETHODIMP CPowerRenameRegEx::PutReplaceTerm(_In_ PCWSTR replaceTerm, bool f
         std::wstring normalizedReplaceTerm = SanitizeAndNormalize(replaceTerm);
 
         CSRWExclusiveAutoLock lock(&m_lock);
-        if (m_replaceTerm == nullptr || wcscmp(normalizedReplaceTerm.c_str(), m_RawReplaceTerm.c_str()) != 0)
+        if (m_replaceTerm == nullptr || wcscmp(normalizedReplaceTerm.c_str(), m_replaceTerm) != 0)
         {
-            changed = true;
-            CoTaskMemFree(m_replaceTerm);
-            m_RawReplaceTerm = normalizedReplaceTerm;
-
-            if ((m_flags & RandomizeItems) || (m_flags & EnumerateItems))
-                hr = _OnEnumerateOrRandomizeItemsChanged();
-            else
-                hr = SHStrDup(normalizedReplaceTerm.c_str(), &m_replaceTerm);
+            PWSTR newReplaceTerm = nullptr;
+            hr = SHStrDup(normalizedReplaceTerm.c_str(), &newReplaceTerm);
+            if (SUCCEEDED(hr))
+            {
+                changed = true;
+                CoTaskMemFree(m_replaceTerm);
+                m_replaceTerm = newReplaceTerm;
+                _UpdateParsedReplaceTokens();
+            }
         }
     }
 
@@ -362,6 +302,7 @@ IFACEMETHODIMP CPowerRenameRegEx::PutReplaceTerm(_In_ PCWSTR replaceTerm, bool f
 
 IFACEMETHODIMP CPowerRenameRegEx::GetFlags(_Out_ DWORD* flags)
 {
+    CSRWSharedAutoLock lock(&m_lock);
     *flags = m_flags;
     return S_OK;
 }
@@ -374,26 +315,15 @@ IFACEMETHODIMP CPowerRenameRegEx::PutFlags(_In_ DWORD flags)
         if (m_flags != flags)
         {
             changed = true;
-            const bool newEnumerate = flags & EnumerateItems;
-            const bool newRandomizer = flags & RandomizeItems;
-            const bool refreshReplaceTerm =
-                (!!(m_flags & EnumerateItems) != newEnumerate) ||
-                (!!(m_flags & RandomizeItems) != newRandomizer);
+            constexpr DWORD tokenAffectingFlags = EnumerateItems | RandomizeItems | UseRegularExpressions;
+            const bool refreshTokens = ((m_flags & tokenAffectingFlags) != (flags & tokenAffectingFlags));
 
             m_flags = flags;
             _ValidateSearchTerm();
 
-            if (refreshReplaceTerm)
+            if (refreshTokens)
             {
-                if (newEnumerate || newRandomizer)
-                {
-                    _OnEnumerateOrRandomizeItemsChanged();
-                }
-                else
-                {
-                    CoTaskMemFree(m_replaceTerm);
-                    SHStrDup(m_RawReplaceTerm.c_str(), &m_replaceTerm);
-                }
+                _UpdateParsedReplaceTokens();
             }
         }
     }
@@ -406,16 +336,24 @@ IFACEMETHODIMP CPowerRenameRegEx::PutFlags(_In_ DWORD flags)
 
 IFACEMETHODIMP CPowerRenameRegEx::PutFileTime(_In_ SYSTEMTIME fileTime)
 {
-    FILETIME ft1;
-    FILETIME ft2;
-
-    SystemTimeToFileTime(&m_fileTime, &ft1);
-    SystemTimeToFileTime(&fileTime, &ft2);
-
-    if (ft2.dwLowDateTime != ft1.dwLowDateTime || ft2.dwHighDateTime != ft1.dwHighDateTime)
+    bool changed = false;
     {
-        m_fileTime = fileTime;
-        m_useFileTime = true;
+        CSRWExclusiveAutoLock lock(&m_lock);
+        FILETIME ft1;
+        FILETIME ft2;
+
+        SystemTimeToFileTime(&m_fileTime, &ft1);
+        SystemTimeToFileTime(&fileTime, &ft2);
+
+        if (ft2.dwLowDateTime != ft1.dwLowDateTime || ft2.dwHighDateTime != ft1.dwHighDateTime)
+        {
+            m_fileTime = fileTime;
+            m_useFileTime = true;
+            changed = true;
+        }
+    }
+    if (changed)
+    {
         _OnFileTimeChanged();
     }
     return S_OK;
@@ -423,25 +361,34 @@ IFACEMETHODIMP CPowerRenameRegEx::PutFileTime(_In_ SYSTEMTIME fileTime)
 
 IFACEMETHODIMP CPowerRenameRegEx::ResetFileTime()
 {
-    SYSTEMTIME ZERO = { 0 };
-    m_fileTime = ZERO;
-    m_useFileTime = false;
+    {
+        CSRWExclusiveAutoLock lock(&m_lock);
+        SYSTEMTIME ZERO = { 0 };
+        m_fileTime = ZERO;
+        m_useFileTime = false;
+    }
     _OnFileTimeChanged();
     return S_OK;
 }
 
 IFACEMETHODIMP CPowerRenameRegEx::PutMetadataPatterns(_In_ const PowerRenameLib::MetadataPatternMap& patterns)
 {
-    m_metadataPatterns = patterns;
-    m_useMetadata = true;
+    {
+        CSRWExclusiveAutoLock lock(&m_lock);
+        m_metadataPatterns = patterns;
+        m_useMetadata = true;
+    }
     _OnMetadataChanged();
     return S_OK;
 }
 
 IFACEMETHODIMP CPowerRenameRegEx::ResetMetadata()
 {
-    m_metadataPatterns.clear();
-    m_useMetadata = false;
+    {
+        CSRWExclusiveAutoLock lock(&m_lock);
+        m_metadataPatterns.clear();
+        m_useMetadata = false;
+    }
     _OnMetadataChanged();
     return S_OK;
 }
@@ -501,17 +448,91 @@ CPowerRenameRegEx::~CPowerRenameRegEx()
 }
 
 template<bool Std, class Regex = conditional_t<Std, std::wregex, boost::wregex>, class Options = decltype(Regex::icase)>
-static std::wstring RegexReplaceEx(const std::wstring& source, const std::wstring& searchTerm, const std::wstring& replaceTerm, const bool matchAll, const bool caseInsensitive)
+static std::pair<std::wstring, bool> RegexReplaceTokens(
+    const std::wstring& source,
+    const std::wstring& searchTerm,
+    const std::vector<PowerRenameLib::ReplacementToken>& tokens,
+    const std::vector<std::wstring>& expandedValues,
+    const bool matchAll,
+    const bool caseInsensitive)
 {
     Regex pattern(searchTerm, Options::ECMAScript | (caseInsensitive ? Options::icase : Options{}));
 
-    using Flags = conditional_t<Std, std::regex_constants::match_flag_type, boost::regex_constants::match_flags>;
-    const auto flags = matchAll ? Flags::match_default : Flags::format_first_only;
+    if constexpr (Std)
+    {
+        // Use std::regex_replace so zero-length match iteration (e.g. ".*" with MatchAllOccurrences)
+        // matches MSVC's exact <regex> contract. In ECMAScript format_default, only '$' is special
+        // and "$01" reads strictly two digits, so escaping '$' -> "$$" on non-capture tokens
+        // prevents any reinterpretation of generated or literal text.
+        std::wstring format;
+        for (size_t i = 0; i < tokens.size(); ++i)
+        {
+            const bool isStdCapture =
+                tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture &&
+                !tokens[i].value.starts_with(L"$+{");
+            if (isStdCapture)
+            {
+                format.append(tokens[i].value);
+            }
+            else
+            {
+                // For RegexCapture tokens routed here (e.g. Boost "$+{name}"), expandedValues[i]
+                // is empty, so escape tokens[i].value instead to emit it literally.
+                const std::wstring& literal =
+                    (tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture) ? tokens[i].value : expandedValues[i];
+                for (const wchar_t ch : literal)
+                {
+                    if (ch == L'$')
+                    {
+                        format.push_back(L'$');
+                    }
+                    format.push_back(ch);
+                }
+            }
+        }
+        const auto flags = matchAll ? std::regex_constants::match_default : std::regex_constants::format_first_only;
+        return { std::regex_replace(source, pattern, format, flags), std::regex_search(source, pattern) };
+    }
+    else
+    {
+        // Boost format_default interprets backslashes, parentheses, colons, and question marks in
+        // addition to '$', so only RegexCapture tokens are passed to match.format().
+        boost::wsregex_iterator it(source.cbegin(), source.cend(), pattern);
+        boost::wsregex_iterator end;
+        if (it == end)
+        {
+            return { source, false };
+        }
 
-    return regex_replace(source, pattern, replaceTerm, flags);
+        std::wstring output;
+        auto lastPos = source.cbegin();
+        for (; it != end; ++it)
+        {
+            const auto& match = *it;
+            output.append(match.prefix().first, match.prefix().second);
+            for (size_t i = 0; i < tokens.size(); ++i)
+            {
+                if (tokens[i].kind == PowerRenameLib::ReplacementTokenKind::RegexCapture)
+                {
+                    output.append(match.format(tokens[i].value, boost::regex_constants::format_default));
+                }
+                else
+                {
+                    output.append(expandedValues[i]);
+                }
+            }
+            lastPos = match.suffix().first;
+            if (!matchAll)
+            {
+                break;
+            }
+        }
+        output.append(lastPos, source.cend());
+        return { output, true };
+    }
 }
 
-static constexpr std::array RegexReplaceDispatch = { RegexReplaceEx<true>, RegexReplaceEx<false> };
+static constexpr std::array RegexReplaceDispatch = { RegexReplaceTokens<true>, RegexReplaceTokens<false> };
 
 HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, unsigned long& enumIndex)
 {
@@ -535,168 +556,95 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
     try
     {
         // TODO: creating the regex could be costly.  May want to cache this.
-        wchar_t newReplaceTerm[MAX_PATH] = { 0 };
-        bool fileTimeErrorOccurred = false;
-        bool metadataErrorOccurred = false;
-        bool appliedTemplateTransform = false;
+        // Expand every pre-parsed token independently into expandedValues before applying
+        // the search/replace. Generated text is never fed back into token parsing, and
+        // counter/randomizer values are evaluated once per file (even with MatchAllOccurrences).
+        std::vector<PowerRenameLib::ReplacementToken> rawTokens;
+        std::vector<std::wstring> expandedValues;
+        rawTokens.reserve(m_parsedTokens.size());
+        expandedValues.reserve(m_parsedTokens.size());
 
-        std::wstring replaceTemplate;
-        if (m_replaceTerm)
-        {
-            replaceTemplate = m_replaceTerm;
-        }
+        std::array<wchar_t, MAX_PATH> buffer{};
 
-        if (m_useFileTime)
+        for (const auto& parsed : m_parsedTokens)
         {
-            if (FAILED(GetDatedFileName(newReplaceTerm, ARRAYSIZE(newReplaceTerm), replaceTemplate.c_str(), m_fileTime)))
+            rawTokens.push_back(parsed.token);
+            std::wstring value;
+            switch (parsed.token.kind)
             {
-                fileTimeErrorOccurred = true;
+            case PowerRenameLib::ReplacementTokenKind::Literal:
+                value = parsed.token.value;
+                break;
+            case PowerRenameLib::ReplacementTokenKind::Date:
+                value = m_useFileTime
+                    ? PowerRenameLib::FormatDateToken(parsed.token.value, m_fileTime, LOCALE_NAME_USER_DEFAULT)
+                    : parsed.token.raw;
+                break;
+            case PowerRenameLib::ReplacementTokenKind::Metadata:
+                if (m_useMetadata)
+                {
+                    const auto it = m_metadataPatterns.find(parsed.token.value);
+                    value = (it != m_metadataPatterns.end() && !it->second.empty()) ? it->second : parsed.token.raw;
+                }
+                else
+                {
+                    value = parsed.token.raw;
+                }
+                break;
+            case PowerRenameLib::ReplacementTokenKind::BraceToken:
+                if (parsed.randomizer.has_value())
+                {
+                    const std::string randomValue = parsed.randomizer->randomize();
+                    value.assign(randomValue.begin(), randomValue.end());
+                }
+                else if (parsed.enumerator.has_value())
+                {
+                    const size_t written = parsed.enumerator->printTo(buffer.data(), buffer.size(), enumIndex);
+                    if (written > 0 && written < buffer.size())
+                    {
+                        value.assign(buffer.data(), written);
+                    }
+                }
+                break;
+            case PowerRenameLib::ReplacementTokenKind::RegexCapture:
+                break;
             }
-            else
-            {
-                replaceTemplate.assign(newReplaceTerm);
-                appliedTemplateTransform = true;
-            }
-        }
-
-        if (m_useMetadata)
-        {
-            if (FAILED(GetMetadataFileName(newReplaceTerm, ARRAYSIZE(newReplaceTerm), replaceTemplate.c_str(), m_metadataPatterns)))
-            {
-                metadataErrorOccurred = true;
-            }
-            else
-            {
-                replaceTemplate.assign(newReplaceTerm);
-                appliedTemplateTransform = true;
-            }
+            expandedValues.push_back(std::move(value));
         }
 
         std::wstring sourceToUse = normalizedSource;
         sourceToUse.reserve(MAX_PATH);
-
         std::wstring searchTerm(m_searchTerm);
-        std::wstring replaceTerm;
-        if (appliedTemplateTransform)
-        {
-            replaceTerm = replaceTemplate;
-        }
-        else if (m_replaceTerm)
-        {
-            replaceTerm = m_replaceTerm;
-        }
-
-        static const std::wregex zeroGroupRegex(L"(([^\\$]|^)(\\$\\$)*)\\$[0]");
-        static const std::wregex otherGroupsRegex(L"(([^\\$]|^)(\\$\\$)*)\\$([1-9])");
-
-        if ((m_flags & EnumerateItems) || (m_flags & RandomizeItems))
-        {
-            int ei = 0; // Enumerators index
-            int ri = 0; // Randomizer index
-            std::array<wchar_t, MAX_PATH> buffer;
-            int32_t offset = 0;
-
-            if ((m_flags & EnumerateItems) && (m_flags & RandomizeItems))
-            {
-                // Both flags are on, we need to merge which ones should be applied.
-                while ((ei < m_enumerators.size()) && (ri < m_randomizer.size()))
-                {
-                    const auto& e = m_enumerators[ei];
-                    const auto& r = m_randomizer[ri];
-                    if (e.replaceStrSpan.offset < r.options.replaceStrSpan.offset)
-                    {
-                        // if the enumerator is next in line, apply it.
-                        const auto replacementLength = static_cast<int32_t>(e.printTo(buffer.data(), buffer.size(), enumIndex));
-                        replaceTerm.insert(e.replaceStrSpan.offset + offset + m_replaceWithEnumeratorOffsets[ei], buffer.data());
-                        offset += replacementLength;
-
-                        ei++;
-                    }
-                    else
-                    {
-                        // if the randomizer is next in line, apply it.
-                        std::string randomValue = r.randomize();
-                        std::wstring wRandomValue(randomValue.begin(), randomValue.end());
-                        replaceTerm.insert(r.options.replaceStrSpan.offset + offset + m_replaceWithRandomizerOffsets[ri], wRandomValue);
-                        offset += static_cast<int32_t>(wRandomValue.length());
-
-                        if (e.replaceStrSpan.offset == r.options.replaceStrSpan.offset)
-                        {
-                            // In theory, this shouldn't happen here as we were guarding against it when filling the randomizer and enumerator structures, but it's still here as a fail safe.
-                            // Every randomizer will also be a valid enumerator according to the definition of enumerators, which allow any string to mean the default enumerator, so it should be interpreted that the user wanted a randomizer if both were found at the same offset of the replace string.
-                            ei++;
-                        }
-
-                        ri++;
-                    }
-                }
-            }
-
-            if (m_flags & EnumerateItems)
-            {
-                // Replace all remaining enumerators
-                while (ei < m_enumerators.size())
-                {
-                    const auto& e = m_enumerators[ei];
-                    const auto replacementLength = static_cast<int32_t>(e.printTo(buffer.data(), buffer.size(), enumIndex));
-                    replaceTerm.insert(e.replaceStrSpan.offset + offset + m_replaceWithEnumeratorOffsets[ei], buffer.data());
-                    offset += replacementLength;
-
-                    ei++;
-                }
-            }
-            if (m_flags & RandomizeItems)
-            {
-                // Replace all remaining randomizer instances
-                while (ri < m_randomizer.size())
-                {
-                    const auto& r = m_randomizer[ri];
-                    std::string randomValue = r.randomize();
-                    std::wstring wRandomValue(randomValue.begin(), randomValue.end());
-                    replaceTerm.insert(r.options.replaceStrSpan.offset + offset + m_replaceWithRandomizerOffsets[ri], wRandomValue);
-                    offset += static_cast<int32_t>(wRandomValue.length());
-
-                    ri++;
-                }
-            }
-        }
 
         bool shouldIncrementCounter = false;
         const bool isCaseInsensitive = !(m_flags & CaseSensitive);
 
         if (m_flags & UseRegularExpressions)
         {
-            replaceTerm = regex_replace(replaceTerm, zeroGroupRegex, L"$1$$$0");
-            replaceTerm = regex_replace(replaceTerm, otherGroupsRegex, L"$1$0$4");
-
-            res = RegexReplaceDispatch[_useBoostLib](sourceToUse, m_searchTerm, replaceTerm, m_flags & MatchAllOccurrences, isCaseInsensitive);
-
-            // Use regex search to determine if a match exists. This is the basis for incrementing
-            // the counter.
-            if (_useBoostLib)
-            {
-                boost::wregex pattern(m_searchTerm, boost::wregex::ECMAScript | (isCaseInsensitive ? boost::wregex::icase : boost::wregex::normal));
-                shouldIncrementCounter = boost::regex_search(sourceToUse, pattern);
-            }
-            else
-            {
-                auto regexFlags = std::wregex::ECMAScript;
-                if (isCaseInsensitive)
-                {
-                    regexFlags |= std::wregex::icase;
-                }
-                std::wregex pattern(m_searchTerm, regexFlags);
-                shouldIncrementCounter = std::regex_search(sourceToUse, pattern);
-            }
+            auto regexResult = RegexReplaceDispatch[_useBoostLib](
+                sourceToUse,
+                searchTerm,
+                rawTokens,
+                expandedValues,
+                (m_flags & MatchAllOccurrences) != 0,
+                isCaseInsensitive);
+            res = std::move(regexResult.first);
+            shouldIncrementCounter = regexResult.second;
         }
         else
         {
+            std::wstring replaceTerm;
+            for (const auto& value : expandedValues)
+            {
+                replaceTerm.append(value);
+            }
+
             // Simple search and replace.
             size_t pos = 0;
             do
             {
                 pos = _Find(sourceToUse, searchTerm, isCaseInsensitive, pos);
-                if (pos != std::string::npos)
+                if (pos != std::wstring::npos)
                 {
                     res = sourceToUse.replace(pos, searchTerm.length(), replaceTerm);
                     pos += replaceTerm.length();
@@ -706,7 +654,7 @@ HRESULT CPowerRenameRegEx::Replace(_In_ PCWSTR source, _Outptr_ PWSTR* result, u
                 {
                     break;
                 }
-            } while (pos != std::string::npos);
+            } while (pos != std::wstring::npos);
         }
         hr = SHStrDup(res.c_str(), result);
 
@@ -817,6 +765,7 @@ IFACEMETHODIMP CPowerRenameRegEx::GetMetadataType(_Out_ PowerRenameLib::Metadata
     if (metadataType == nullptr)
         return E_POINTER;
 
+    CSRWSharedAutoLock lock(&m_lock);
     *metadataType = _GetMetadataTypeFromFlags();
     return S_OK;
 }
@@ -824,5 +773,6 @@ IFACEMETHODIMP CPowerRenameRegEx::GetMetadataType(_Out_ PowerRenameLib::Metadata
 // Convenience method for internal use
 PowerRenameLib::MetadataType CPowerRenameRegEx::GetMetadataType() const
 {
+    CSRWSharedAutoLock lock(&m_lock);
     return _GetMetadataTypeFromFlags();
 }

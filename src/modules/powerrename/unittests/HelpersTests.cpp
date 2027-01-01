@@ -520,6 +520,104 @@ namespace HelpersTests
         }
     };
 
+    TEST_CLASS (ParseReplacementTokensTests)
+    {
+    public:
+        TEST_METHOD (TokenizesLiteralsEscapesAndUnclosedBraces)
+        {
+            using PowerRenameLib::ReplacementTokenKind;
+
+            // Plain literal text coalesces into one token.
+            const auto plain = PowerRenameLib::ParseReplacementTokens(L"abc_def", 0);
+            Assert::AreEqual<size_t>(1, plain.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(plain[0].kind));
+            Assert::AreEqual(L"abc_def", plain[0].value.c_str());
+
+            // Trailing odd and even dollar runs.
+            const auto evenDollars = PowerRenameLib::ParseReplacementTokens(L"end$$$$", 0);
+            Assert::AreEqual<size_t>(1, evenDollars.size());
+            Assert::AreEqual(L"end$$", evenDollars[0].value.c_str());
+
+            const auto oddDollars = PowerRenameLib::ParseReplacementTokens(L"end$$$", 0);
+            Assert::AreEqual<size_t>(1, oddDollars.size());
+            Assert::AreEqual(L"end$$", oddDollars[0].value.c_str());
+
+            // Unclosed non-nested ${ leaves following date token intact.
+            const auto unclosed = PowerRenameLib::ParseReplacementTokens(L"${open_$YYYY", EnumerateItems);
+            Assert::AreEqual<size_t>(2, unclosed.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(unclosed[0].kind));
+            Assert::AreEqual(L"${open_", unclosed[0].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Date), static_cast<int>(unclosed[1].kind));
+            Assert::AreEqual(L"YYYY", unclosed[1].value.c_str());
+
+            // Captures are zero-padded ($n -> $0n) to preserve PR #5116's std/Boost contract; ${0} stays literal.
+            const auto captures = PowerRenameLib::ParseReplacementTokens(L"$1_$12_${0}_${01}", UseRegularExpressions);
+            Assert::AreEqual<size_t>(5, captures.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::RegexCapture), static_cast<int>(captures[0].kind));
+            Assert::AreEqual(L"$01", captures[0].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::RegexCapture), static_cast<int>(captures[2].kind));
+            Assert::AreEqual(L"$012", captures[2].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(captures[3].kind));
+            Assert::AreEqual(L"_${0}_", captures[3].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::RegexCapture), static_cast<int>(captures[4].kind));
+            Assert::AreEqual(L"${01}", captures[4].value.c_str());
+
+            // RandomizeItems-only leaves invalid ${...} unconsumed so escaping and nested tokens stay normal.
+            const auto randOnly = PowerRenameLib::ParseReplacementTokens(L"$${foo}_${$YYYY}", RandomizeItems);
+            Assert::AreEqual<size_t>(3, randOnly.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(randOnly[0].kind));
+            Assert::AreEqual(L"${foo}_${", randOnly[0].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Date), static_cast<int>(randOnly[1].kind));
+            Assert::AreEqual(L"YYYY", randOnly[1].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(randOnly[2].kind));
+            Assert::AreEqual(L"}", randOnly[2].value.c_str());
+
+            // Boost named capture ($+{groupname}) is parsed as RegexCapture without colliding with enumeration.
+            const auto namedCapture = PowerRenameLib::ParseReplacementTokens(
+                L"$+{prefix}_$$+{lit}_$+{}_${padding=3}_$+{open_$YYYY",
+                UseRegularExpressions | EnumerateItems);
+            Assert::AreEqual<size_t>(5, namedCapture.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::RegexCapture), static_cast<int>(namedCapture[0].kind));
+            Assert::AreEqual(L"$+{prefix}", namedCapture[0].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedCapture[1].kind));
+            Assert::AreEqual(L"_$+{lit}_$+{}_", namedCapture[1].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::BraceToken), static_cast<int>(namedCapture[2].kind));
+            Assert::AreEqual(L"padding=3", namedCapture[2].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedCapture[3].kind));
+            Assert::AreEqual(L"_$+{open_", namedCapture[3].value.c_str());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Date), static_cast<int>(namedCapture[4].kind));
+            Assert::AreEqual(L"YYYY", namedCapture[4].value.c_str());
+
+            // Plain-text mode leaves $+{prefix} and $+ literal.
+            const auto namedPlain = PowerRenameLib::ParseReplacementTokens(L"$+{prefix}_$+", 0);
+            Assert::AreEqual<size_t>(1, namedPlain.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(namedPlain[0].kind));
+            Assert::AreEqual(L"$+{prefix}_$+", namedPlain[0].value.c_str());
+
+            // Bare $+ stays literal in regex mode (only $+{groupname} is recognized).
+            const auto barePlus = PowerRenameLib::ParseReplacementTokens(L"$+_$$+", UseRegularExpressions);
+            Assert::AreEqual<size_t>(1, barePlus.size());
+            Assert::AreEqual(static_cast<int>(ReplacementTokenKind::Literal), static_cast<int>(barePlus[0].kind));
+            Assert::AreEqual(L"$+_$+", barePlus[0].value.c_str());
+        }
+
+        TEST_METHOD (FormatDateTokenCapitalizesLocalizedNames)
+        {
+            // January 7, 2026 is a Wednesday.
+            const SYSTEMTIME wedJan{ 2026, 1, 3, 7, 12, 0, 0, 0 };
+
+            // French month name is returned lowercase ("janvier") and should capitalize via LCMapStringEx.
+            Assert::AreEqual(L"Janvier", PowerRenameLib::FormatDateToken(L"MMMM", wedJan, L"fr-FR").c_str());
+
+            // Polish weekday name starts with lowercase non-ASCII '\u015B' ("\u015Broda") and should become "\u015Aroda".
+            Assert::AreEqual(L"\u015Aroda", PowerRenameLib::FormatDateToken(L"DDDD", wedJan, L"pl-PL").c_str());
+
+            // Turkish locale formatting should not crash or lose capitalization.
+            const std::wstring trMonth = PowerRenameLib::FormatDateToken(L"MMMM", wedJan, L"tr-TR");
+            Assert::AreEqual(L"Ocak", trMonth.c_str());
+        }
+    };
+
     TEST_CLASS(GetDatedFileNameTests)
     {
     public:

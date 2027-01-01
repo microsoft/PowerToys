@@ -92,6 +92,56 @@ TEST_METHOD(VerifyHandleCapturingGroups)
     }
 }
 
+TEST_METHOD (VerifyNamedCapturingGroups)
+{
+    const SYSTEMTIME fileTime{ 2026, 12, 0, 15, 11, 0, 0, 0 };
+    const struct
+    {
+        DWORD flags;
+        PCWSTR search;
+        PCWSTR replace;
+        PCWSTR source;
+        PCWSTR expected;
+    } cases[] = {
+        { UseRegularExpressions, L"(?<prefix>\\w+)_(?<name>\\w+)", L"$+{name}_$+{prefix}", L"img_vacation", L"vacation_img" },
+        { UseRegularExpressions, L"(?'prefix'\\w+)_(\\w+)", L"$+{prefix}_$2", L"img_vacation", L"img_vacation" },
+        // Named groups do not collide with enumeration tokens (#52559).
+        { UseRegularExpressions | EnumerateItems, L"(?<prefix>\\w+)_(\\w+)", L"$+{prefix}_$YYYY_${padding=3}", L"img_vacation", L"img_2026_000" },
+        { UseRegularExpressions | EnumerateItems, L"(?<prefix>\\w+)", L"$+{prefix}23_${}", L"img", L"img23_0" },
+        // Dollar escaping before $+{...}.
+        { UseRegularExpressions, L"(?<prefix>\\w+)", L"$$+{prefix}_$$$+{prefix}", L"img", L"$+{prefix}_$img" },
+        // Unknown and empty names.
+        { UseRegularExpressions, L"(?<prefix>\\w+)", L"$+{missing}_$+{}_$+{prefix}", L"img", L"_$+{}_img" },
+        // Unclosed $+{ stays literal so following tokens/counters still expand.
+        { UseRegularExpressions | EnumerateItems, L"(?<prefix>\\w+)", L"$+{prefix_$YYYY_${padding=3}", L"img", L"$+{prefix_2026_000" },
+        { UseRegularExpressions | EnumerateItems, L"(?<prefix>\\w+)", L"$+{prefix_${padding=3}", L"img", L"$+{prefix_000" },
+        // Captured text containing token-like syntax is not reinterpreted.
+        { UseRegularExpressions | EnumerateItems, L"(?<prefix>.*)", L"$+{prefix}_$1_${}", L"a$1\\${}$YYYY", L"a$1\\${}$YYYY_a$1\\${}$YYYY_0" },
+        // Unicode group name.
+        { UseRegularExpressions, L"(?<caf\u00E9>\\w+)", L"$+{caf\u00E9}", L"latte", L"latte" },
+        // Bare $+ stays literal (intentional parity with std::wregex; avoids foot-guns like "item_$+tax").
+        { UseRegularExpressions, L"(foo)(bar)", L"$+", L"foobar", L"$+" },
+        { UseRegularExpressions | EnumerateItems, L"(foo)(bar)", L"$+_$YYYY_${padding=3}", L"foobar", L"$+_2026_000" },
+        { UseRegularExpressions, L"(foo)(bar)", L"$$+_$$$+", L"foobar", L"$+_$$+" },
+        // Plain-text mode leaves $+{...} and $+ literal.
+        { 0, L"img", L"$+{prefix}_$+", L"img", L"$+{prefix}_$+" },
+    };
+
+    for (const auto& test : cases)
+    {
+        CComPtr<IPowerRenameRegEx> engine;
+        Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &engine));
+        Assert::AreEqual(S_OK, engine->PutFlags(test.flags));
+        Assert::AreEqual(S_OK, engine->PutSearchTerm(test.search));
+        Assert::AreEqual(S_OK, engine->PutReplaceTerm(test.replace));
+        Assert::AreEqual(S_OK, engine->PutFileTime(fileTime));
+        unsigned long index = 0;
+        CComHeapPtr<wchar_t> result;
+        Assert::AreEqual(S_OK, engine->Replace(test.source, &result, index), test.replace);
+        Assert::AreEqual(test.expected, static_cast<PCWSTR>(result), test.replace);
+    }
+}
+
 TEST_METHOD(VerifyLookbehind)
 {
     SearchReplaceExpected sreTable[] = {

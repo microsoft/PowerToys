@@ -2,45 +2,91 @@
 
 #include "Enumerating.h"
 
-#include <common\utils\string_utils.h>
-
-std::vector<EnumOptions> parseEnumOptions(const std::wstring& replaceWith)
+namespace
 {
-    static const std::wregex enumStartRegex(LR"(start=(-?\d+))");
-    static const std::wregex enumIncrementRegex(LR"(increment=(-?\d+))");
-    static const std::wregex enumPaddingRegex(LR"(padding=(\d+))");
-
-    std::string buf;
-    std::vector<EnumOptions> options;
-    std::wregex enumGroupRegex(LR"(\$\{.*?\})");
-    for (std::wsregex_iterator i{ begin(replaceWith), end(replaceWith), enumGroupRegex }, end; i != end; ++i)
+    // Parses strictly ASCII decimal digits (and optional leading '-') into a bounded
+    // stack buffer via non-throwing std::from_chars. Non-ASCII digits are rejected.
+    template<typename T>
+    bool TryParseInt(std::wstring_view text, size_t& pos, T& out, bool allowNegative)
     {
-        std::wsmatch match = *i;
-        std::wstring matchString = match.str();
-
-        EnumOptions option;
-        option.replaceStrSpan.offset = match.position();
-        option.replaceStrSpan.length = match.length();
-
-        std::wsmatch subMatch;
-        if (std::regex_search(matchString, subMatch, enumStartRegex))
+        size_t i = pos;
+        if (allowNegative && i < text.size() && text[i] == L'-')
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.start.emplace());
+            ++i;
         }
-        if (std::regex_search(matchString, subMatch, enumIncrementRegex))
+        const size_t digitsStart = i;
+        while (i < text.size() && text[i] >= L'0' && text[i] <= L'9')
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.increment.emplace());
+            ++i;
         }
-        if (std::regex_search(matchString, subMatch, enumPaddingRegex))
+        if (i == digitsStart || (i - pos) > 31)
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.padding.emplace());
+            return false;
         }
 
-        options.emplace_back(std::move(option));
+        char buffer[32]{};
+        for (size_t k = pos; k < i; ++k)
+        {
+            buffer[k - pos] = static_cast<char>(text[k]);
+        }
+
+        T value{};
+        const auto [ptr, ec] = std::from_chars(buffer, buffer + (i - pos), value);
+        if (ec != std::errc{})
+        {
+            return false;
+        }
+
+        out = value;
+        pos = i;
+        return true;
+    }
+}
+
+// Scans inside a single ${...} token for pure-ASCII option keys. Advancing by one
+// UTF-16 code unit on non-matches cannot falsely match inside surrogate pairs or combining marks.
+EnumOptions ParseEnumContent(std::wstring_view content)
+{
+    EnumOptions option;
+    size_t i = 0;
+    while (i < content.size())
+    {
+        if (content.substr(i).starts_with(L"start="))
+        {
+            size_t valuePos = i + 6;
+            int value = 0;
+            if (TryParseInt(content, valuePos, value, true))
+            {
+                option.start = value;
+                i = valuePos;
+                continue;
+            }
+        }
+        else if (content.substr(i).starts_with(L"increment="))
+        {
+            size_t valuePos = i + 10;
+            int value = 0;
+            if (TryParseInt(content, valuePos, value, true))
+            {
+                option.increment = value;
+                i = valuePos;
+                continue;
+            }
+        }
+        else if (content.substr(i).starts_with(L"padding="))
+        {
+            size_t valuePos = i + 8;
+            uint32_t value = 0;
+            if (TryParseInt(content, valuePos, value, false))
+            {
+                option.padding = value;
+                i = valuePos;
+                continue;
+            }
+        }
+
+        ++i;
     }
 
-    return options;
+    return option;
 }

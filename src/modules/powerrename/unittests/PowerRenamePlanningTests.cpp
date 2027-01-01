@@ -774,6 +774,81 @@ namespace PowerRenamePlanningTests
         }
 #endif
 
+        TEST_METHOD (FilenameOnlyDateAndEnumerationPreview)
+        {
+            const DWORD flags = UseRegularExpressions | EnumerateItems | NameOnly;
+            const struct
+            {
+                PCWSTR original;
+                SYSTEMTIME time;
+                PCWSTR expected;
+            } cases[] = {
+                { L"first.JPG", { 2026, 12, 0, 15, 11, 0, 0, 0 }, L"2026-12-15_000.JPG" },
+                { L"second.jpg", { 2025, 1, 0, 2, 11, 0, 0, 0 }, L"2025-01-02_001.jpg" },
+            };
+            for (const bool useBoost : { false, true })
+            {
+                auto engine = MakeEngine(useBoost, flags, L"^.*$", L"$YYYY-$MM-$DD_${padding=3}");
+                unsigned long index = 0;
+                for (const auto& test : cases)
+                {
+                    CComPtr<IPowerRenameItem> item;
+                    Assert::AreEqual(S_OK, CMockPowerRenameItem::CreateInstance(L"C:\\fixtures\\image.jpg", test.original, 0, false, test.time, &item));
+                    Assert::IsTrue(DoRename(engine, index, item), test.original);
+                    AssertItem(item, flags, test.expected, Status::ShouldRename, true, test.original);
+                }
+                Assert::AreEqual(2UL, index);
+            }
+        }
+
+        TEST_METHOD (TokenDetectionUsesOriginalReplacementExpression)
+        {
+            using PowerRenameLib::MetadataType;
+            Assert::IsFalse(isFileTimeUsed(L"$DATE_TAKEN_YYYY", EnumerateItems));
+            Assert::IsFalse(isFileTimeUsed(L"$HEIGHT", EnumerateItems));
+            Assert::IsFalse(isFileTimeUsed(L"${foo$YYYY}", EnumerateItems));
+            Assert::IsFalse(isFileTimeUsed(L"${start=1${$YYYY}}", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"${start=1${$YYYY", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"${open_${}_$YYYY", EnumerateItems));
+            Assert::IsFalse(isFileTimeUsed(L"$$YYYY", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"$$$YYYY", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"$Y${}YYY", EnumerateItems));
+            Assert::IsTrue(isFileTimeUsed(L"$YYYY-$MM-$DD_${padding=3}", EnumerateItems));
+
+            Assert::IsFalse(isMetadataUsed(L"$CAMERA_${}MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsFalse(isMetadataUsed(L"${$CAMERA_MAKE}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsFalse(isMetadataUsed(L"${start=1${$CAMERA_MAKE}}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsTrue(isMetadataUsed(L"${open_${}_$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsFalse(isMetadataUsed(L"$$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsTrue(isMetadataUsed(L"$$$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsTrue(isMetadataUsed(L"$CAMERA_MAKE_${}", MetadataType::EXIF, L"photo.jpg", false, EnumerateItems));
+            Assert::IsTrue(isMetadataUsed(L"${$CAMERA_MAKE}", MetadataType::EXIF, L"photo.jpg", false, 0));
+        }
+
+        TEST_METHOD (MixedExifAndXmpTokensExpandOnlyActiveSource)
+        {
+            using PowerRenameLib::MetadataType;
+            const PowerRenameLib::MetadataPatternMap exifPatterns{ { L"CAMERA_MAKE", L"Canon" } };
+            const PowerRenameLib::MetadataPatternMap xmpPatterns{ { L"TITLE", L"Sunset" } };
+
+            auto xmpEngine = MakeEngine(false, MetadataSourceXMP, L"photo", L"$TITLE_$CAMERA_MAKE");
+            Assert::AreEqual(S_OK, xmpEngine->PutMetadataPatterns(xmpPatterns));
+            Assert::IsTrue(isMetadataUsed(L"$TITLE_$CAMERA_MAKE", MetadataType::XMP, L"photo.jpg", false, MetadataSourceXMP));
+            Assert::IsFalse(isMetadataUsed(L"$CAMERA_MAKE", MetadataType::XMP, L"photo.jpg", false, MetadataSourceXMP));
+            unsigned long index = 0;
+            CComHeapPtr<wchar_t> xmpResult;
+            Assert::AreEqual(S_OK, xmpEngine->Replace(L"photo.jpg", &xmpResult, index));
+            Assert::AreEqual(L"Sunset_$CAMERA_MAKE.jpg", static_cast<PCWSTR>(xmpResult));
+
+            auto exifEngine = MakeEngine(false, MetadataSourceEXIF, L"photo", L"$TITLE_$CAMERA_MAKE");
+            Assert::AreEqual(S_OK, exifEngine->PutMetadataPatterns(exifPatterns));
+            Assert::IsTrue(isMetadataUsed(L"$TITLE_$CAMERA_MAKE", MetadataType::EXIF, L"photo.jpg", false, MetadataSourceEXIF));
+            Assert::IsFalse(isMetadataUsed(L"$TITLE", MetadataType::EXIF, L"photo.jpg", false, MetadataSourceEXIF));
+            CComHeapPtr<wchar_t> exifResult;
+            Assert::AreEqual(S_OK, exifEngine->Replace(L"photo.jpg", &exifResult, index));
+            Assert::AreEqual(L"$TITLE_Canon.jpg", static_cast<PCWSTR>(exifResult));
+        }
+
         TEST_METHOD (AdvancedEnumerationPreviewRetainsIndexAcrossNoMatch)
         {
             struct EnumerationPreviewCase
