@@ -170,6 +170,21 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool HasBattery { get; init; }
+
+        public bool AllowSleepOnBattery
+        {
+            get => ModuleSettings.Properties.AllowSleepOnBattery;
+            set
+            {
+                if (ModuleSettings.Properties.AllowSleepOnBattery != value)
+                {
+                    ModuleSettings.Properties.AllowSleepOnBattery = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
         public bool TurnOffAtRestart
         {
             get => ModuleSettings.Properties.TurnOffAtRestart;
@@ -306,6 +321,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(Mode));
             OnPropertyChanged(nameof(KeepDisplayOn));
             OnPropertyChanged(nameof(AllowDisplayOffWhileLocked));
+            OnPropertyChanged(nameof(AllowSleepOnBattery));
             OnPropertyChanged(nameof(TurnOffAtRestart));
             OnPropertyChanged(nameof(IntervalHours));
             OnPropertyChanged(nameof(IntervalMinutes));

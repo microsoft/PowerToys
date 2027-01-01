@@ -22,6 +22,7 @@ public class SettingsTests
             KeepDisplayOn = true,
             AllowDisplayOffWhileLocked = false,
             Mode = AwakeMode.TIMED,
+            AllowSleepOnBattery = true,
             TurnOffAtRestart = true,
             ShowTrayIcon = false,
             ToggleOnLeftClick = true,
@@ -38,6 +39,7 @@ public class SettingsTests
         Assert.AreEqual(saved.KeepDisplayOn, read.KeepDisplayOn);
         Assert.AreEqual(saved.AllowDisplayOffWhileLocked, read.AllowDisplayOffWhileLocked);
         Assert.AreEqual(saved.Mode, read.Mode);
+        Assert.AreEqual(saved.AllowSleepOnBattery, read.AllowSleepOnBattery);
         Assert.AreEqual(saved.TurnOffAtRestart, read.TurnOffAtRestart);
         Assert.AreEqual(saved.ShowTrayIcon, read.ShowTrayIcon);
         Assert.AreEqual(saved.ToggleOnLeftClick, read.ToggleOnLeftClick);
@@ -55,6 +57,7 @@ public class SettingsTests
 
         Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
         Assert.IsTrue(read.AllowDisplayOffWhileLocked);
+        Assert.IsFalse(read.AllowSleepOnBattery);
         Assert.IsFalse(read.TurnOffAtRestart);
         Assert.IsTrue(read.ShowTrayIcon);
         Assert.IsFalse(read.ToggleOnLeftClick);

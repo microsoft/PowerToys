@@ -14,6 +14,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PowerToys.GPOWrapper;
+using Windows.System.Power;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
 {
@@ -43,7 +44,10 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             _settingsUtils = SettingsUtils.Default;
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
-            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString);
+            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString)
+            {
+                HasBattery = PowerManager.BatteryStatus != BatteryStatus.NotPresent,
+            };
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 
             _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);

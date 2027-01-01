@@ -14,6 +14,7 @@ namespace Awake.Core.Models
         TC_MODE_TIMED = Native.Constants.WM_USER + 0x7,
         TC_SETTINGS = Native.Constants.WM_USER + 0x8,
         TC_OFF_AT_RESTART = Native.Constants.WM_USER + 0x9,
+        TC_ALLOW_SLEEP_ON_BATTERY = Native.Constants.WM_USER + 0xA,
         TC_EXIT = Native.Constants.WM_USER + 0x64,
 
         // Plus the place of the interval in the menu.

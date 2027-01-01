@@ -12,11 +12,14 @@ using System.Runtime.InteropServices;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Native.Kernel32;
 using Awake.Properties;
 using Awake.Telemetry;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.Win32;
+
+using static Awake.Core.Native.Constants;
 
 namespace Awake.Core
 {
@@ -33,6 +36,7 @@ namespace Awake.Core
         private static bool _isUsingPowerToysConfig;
         private static bool _isTrackingSession;
         private static bool _isScreenLocked;
+        private static bool _isPaused;
 
         // On the clock of Stopwatch: nobody can set it, and it goes on while the computer sleeps.
         private static long _timedEnd;
@@ -91,6 +95,11 @@ namespace Awake.Core
 
                 if (_isUsingPowerToysConfig)
                 {
+                    if (HasBattery())
+                    {
+                        options.Add(new(TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY, Resources.AWAKE_ALLOW_SLEEP_ON_BATTERY, Settings.AllowSleepOnBattery));
+                    }
+
                     options.Add(new(TrayCommands.TC_OFF_AT_RESTART, Resources.AWAKE_OFF_AT_RESTART, Settings.TurnOffAtRestart));
                     application.Add(new(TrayCommands.TC_SETTINGS, Resources.AWAKE_SETTINGS));
                 }
@@ -107,13 +116,21 @@ namespace Awake.Core
         /// <summary>
         /// Gets how things stand, such as the time that is left.
         /// </summary>
-        internal static string State => Settings.Mode switch
+        internal static string State
         {
-            AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
-            AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
-            AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
-            _ => Resources.AWAKE_SCREEN_OFF,
-        };
+            get
+            {
+                string state = Settings.Mode switch
+                {
+                    AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
+                    AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
+                    AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
+                    _ => Resources.AWAKE_SCREEN_OFF,
+                };
+
+                return _isPaused ? $"{state} ({Resources.AWAKE_SLEEP_ALLOWED_ON_BATTERY})" : state;
+            }
+        }
 
         /// <summary>
         /// Gets the time that is left, or null when Awake does not stop by itself.
@@ -134,6 +151,8 @@ namespace Awake.Core
         private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
+
+        private static bool IsWorking => Settings.Mode != AwakeMode.PASSIVE && !_isPaused;
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
@@ -211,6 +230,11 @@ namespace Awake.Core
                     ReapplyAwakeState();
                     break;
 
+                case TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY:
+                    Settings.AllowSleepOnBattery = !Settings.AllowSleepOnBattery;
+                    ReapplyAwakeState();
+                    break;
+
                 case TrayCommands.TC_OFF_AT_RESTART:
                     Settings.TurnOffAtRestart = !Settings.TurnOffAtRestart;
                     ReapplyAwakeState();
@@ -248,13 +272,15 @@ namespace Awake.Core
         /// </summary>
         internal static void ReapplyAwakeState()
         {
-            if (Settings.Mode != AwakeMode.PASSIVE && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(Settings.KeepDisplayOn, Settings.AllowDisplayOffWhileLocked, _isScreenLocked)))
+            _isPaused = Settings is { AllowSleepOnBattery: true, Mode: not AwakeMode.PASSIVE } && IsOnBattery();
+
+            if (IsWorking && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(Settings.KeepDisplayOn, Settings.AllowDisplayOffWhileLocked, _isScreenLocked)))
             {
                 Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
                 Settings.Mode = AwakeMode.PASSIVE;
             }
 
-            if (Settings.Mode == AwakeMode.PASSIVE)
+            if (!IsWorking)
             {
                 PowerRequest.Clear();
             }
@@ -328,6 +354,10 @@ namespace Awake.Core
 
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
+
+        private static bool IsOnBattery() => Bridge.GetSystemPowerStatus(out SystemPowerStatus power) && power.AcLineStatus == AC_LINE_OFFLINE;
+
+        private static bool HasBattery() => Bridge.GetSystemPowerStatus(out SystemPowerStatus power) && (power.BatteryFlag & BATTERY_FLAG_NO_BATTERY) == 0;
 
         // Only the first call in a session returns true: Windows deletes a volatile key when the user signs out.
         private static bool IsFirstStartInSession()
@@ -445,6 +475,7 @@ namespace Awake.Core
         {
             string image = Settings.Mode switch
             {
+                _ when _isPaused => "disabled",
                 AwakeMode.INDEFINITE => "indefinite",
                 AwakeMode.TIMED => "timed",
                 AwakeMode.EXPIRABLE => "expirable",
@@ -453,7 +484,7 @@ namespace Awake.Core
 
             string tooltip = $"{Constants.FullAppName}\n{State}";
 
-            if (Settings.Mode != AwakeMode.PASSIVE)
+            if (IsWorking)
             {
                 tooltip += $"\n{Resources.AWAKE_TRAY_DISPLAY}: {(Settings.KeepDisplayOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF)}";
             }

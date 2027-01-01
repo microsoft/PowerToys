@@ -9,7 +9,7 @@ One file per module; a verification run loads only its module's file.
 |---|---:|---|
 | Advanced Paste | 29 / 32 | `advanced-paste.md` |
 | Always On Top | 16 / 56 | `always-on-top.md` |
-| Awake | 17 / 63 | `awake.md` |
+| Awake | 17 / 64 | `awake.md` |
 | Color Picker | 13 / 20 | `color-picker.md` |
 | Command Palette | 30 / 52 | `command-palette.md` |
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |

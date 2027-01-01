@@ -77,6 +77,10 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetSystemPowerStatus(out SystemPowerStatus lpSystemPowerStatus);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool CloseHandle(nint hObject);
 
         // user32: window and message loop

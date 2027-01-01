@@ -34,6 +34,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("mode")]
         public AwakeMode Mode { get; set; }
 
+        [JsonPropertyName("allowSleepOnBattery")]
+        public bool AllowSleepOnBattery { get; set; }
+
         [JsonPropertyName("turnOffAtRestart")]
         public bool TurnOffAtRestart { get; set; }
 
