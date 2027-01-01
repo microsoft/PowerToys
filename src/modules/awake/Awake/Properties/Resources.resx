@@ -173,15 +173,6 @@
   <data name="AWAKE_CMD_HELP_TIME_OPTION" xml:space="preserve">
     <value>Determines the interval (in seconds) during which the computer is kept awake.</value>
   </data>
-  <data name="AWAKE_EXIT_BINDING_HOOK_MESSAGE" xml:space="preserve">
-    <value>Terminating from process binding hook.</value>
-  </data>
-  <data name="AWAKE_EXIT_MESSAGE" xml:space="preserve">
-    <value>Exiting from the internal termination handler.</value>
-  </data>
-  <data name="AWAKE_EXIT_SIGNAL_MESSAGE" xml:space="preserve">
-    <value>Received a signal to end the process. Making sure we quit...</value>
-  </data>
   <data name="AWAKE_TRAY_TEXT_EXPIRATION" xml:space="preserve">
     <value>Expiring</value>
   </data>

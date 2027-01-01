@@ -82,15 +82,13 @@ PowerToys.Awake.exe --pid 1234
 
 1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses direct `Shell_NotifyIcon` API for tray icon management.
 
-2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()` and `Observable.Timer()`. File system watching uses 25ms throttle to debounce rapid config changes.
+2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to and changes in the settings folder all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
-3. **Custom SynchronizationContext** - Queue-based message dispatch ensures tray operations run on a dedicated thread for thread-safe UI updates.
-
-4. **Dual-Mode Operation**
+3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-5. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
 ## Key Files
 
@@ -99,11 +97,11 @@ PowerToys.Awake.exe --pid 1234
 | `Program.cs` | Entry point & CLI parsing |
 | `Core/Manager.cs` | State orchestration & power management |
 | `Core/PowerRequest.cs` | The power request |
+| `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/TrayHelper.cs` | System tray UI management |
-| `Core/Models/` | Awake's own types: tray commands and icon actions |
+| `Core/Models/` | Awake's own types: tray commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
-| `Core/Threading/SingleThreadSynchronizationContext.cs` | Threading utilities |
 
 ## Building
 
@@ -133,7 +131,6 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 ## Dependencies
 
 - **System.CommandLine** - Command-line parsing
-- **System.Reactive** - Rx.NET for timer management
 - **PowerToys.ManagedCommon** - Shared PowerToys utilities
 - **PowerToys.Settings.UI.Lib** - Settings integration
 - **PowerToys.Interop** - Native interop layer

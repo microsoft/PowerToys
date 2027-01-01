@@ -5,7 +5,7 @@
 | Fact | Value |
 |---|---|
 | Module / source | `Awake`; `src\modules\awake` |
-| Runtime | `PowerToys.Awake.exe` beside installed Runner; native tray menu, managed power-request thread |
+| Runtime | `PowerToys.Awake.exe` beside installed Runner; native tray menu, one thread with a message loop |
 | Settings UI | WinUI `PowerToys.Settings.exe`; `AwakeNavItem` under `SystemToolsNavItem` |
 | Preferences | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json`; parent `settings.json`: `enabled.Awake` |
 | Lifecycle | Enabled: resident even when passive. Disabled: exits. Integrated and standalone share a singleton mutex |
