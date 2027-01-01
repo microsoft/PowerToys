@@ -53,7 +53,7 @@ await encoder.FlushAsync();
 | WPF | WinRT | Notes |
 |-----|-------|-------|
 | `new JpegBitmapEncoder()` | `BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, stream)` | Async factory |
-| `new PngBitmapEncoder()` | `BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream)` | No interlace control |
+| `new PngBitmapEncoder()` | `BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream, props)` | Interlace via `"InterlaceOption"` (`PropertyType.Boolean`) in `props` |
 | `encoder.Frames.Add(frame)` | `encoder.SetSoftwareBitmap(bitmap)` | Different API |
 | `encoder.Save(stream)` | `await encoder.FlushAsync()` | Async |
 
@@ -72,6 +72,13 @@ await encoder.BitmapProperties.SetPropertiesAsync(new BitmapPropertySet
 {
     { "ImageQuality", new BitmapTypedValue(0.85f, PropertyType.Single) }
 });
+
+// WinRT — PNG interlace (via BitmapPropertySet at creation time; requires fresh encoder)
+var pngProps = new BitmapPropertySet
+{
+    { "InterlaceOption", new BitmapTypedValue(true, PropertyType.Boolean) }
+};
+var pngEncoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream, pngProps);
 
 // WinRT — TIFF compression (via BitmapPropertySet at creation time)
 var props = new BitmapPropertySet
@@ -280,7 +287,7 @@ myImage.Source = source;
 
 | Feature | WPF | WinRT | Impact |
 |---------|-----|-------|--------|
-| PNG interlace | `PngBitmapEncoder.Interlace` | Not available | Always non-interlaced |
+| PNG interlace | `PngBitmapEncoder.Interlace` | `"InterlaceOption"` (`PropertyType.Boolean`) in `BitmapPropertySet` | Supported via `CreateAsync` only (not `CreateForTranscodingAsync`); see `ImageResizer`'s `ResizeOperation.GetEncoderPropertySet` |
 | Metadata stripping | Selective via `BitmapMetadata.Clone()` | All-or-nothing | Orientation EXIF also removed |
 | Pixel formats | Many (`Pbgra32`, `Bgr24`, `Indexed8`, ...) | Primarily `Bgra8`, `Rgba8`, `Gray8/16` | Convert to `Bgra8` |
 | WMP/HDP format | `WmpBitmapDecoder` | Not available | Not supported |
