@@ -635,12 +635,6 @@ function Get-PtPowerToysRunFileSnapshots {
     if ([IO.File]::Exists($fullPrivatePath)) {
         throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $fullPrivatePath"
     }
-    $privateParentDir = [IO.Path]::GetDirectoryName($fullPrivatePath)
-    if (-not $privateParentDir) {
-        throw "PrivateStorePath requires a user-restricted parent directory under LOCALAPPDATA: $fullPrivatePath"
-    }
-    Assert-PtPowerToysRunPrivateDirectory -DirectoryPath $privateParentDir
-
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
         $RuntimeDataDir
     } else {
@@ -660,6 +654,20 @@ function Get-PtPowerToysRunFileSnapshots {
             Snapshot         = if ($rootExists) { Get-PtFileSetSnapshot -Path $RunDataDir -FileNames @('settings.json') -MaxBytes $MaxBytes } else { $null }
         }
     }
+
+    # Reject PrivateStorePath inside any module data root before creating directories or publishing backups.
+    foreach ($dataRoot in @($RunDataDir, $resolvedRuntimeDir, $rootGroup.Path)) {
+        if (-not $dataRoot) { continue }
+        $rootPrefix = ([IO.Path]::GetFullPath([string]$dataRoot).TrimEnd('\') + '\')
+        if ($fullPrivatePath.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "PrivateStorePath must be outside PowerToys Run data directories ('$dataRoot'): $fullPrivatePath"
+        }
+    }
+    $privateParentDir = [IO.Path]::GetDirectoryName($fullPrivatePath)
+    if (-not $privateParentDir) {
+        throw "PrivateStorePath requires a user-restricted parent directory under LOCALAPPDATA: $fullPrivatePath"
+    }
+    Assert-PtPowerToysRunPrivateDirectory -DirectoryPath $privateParentDir
 
     $runtimeDirExists = Test-Path -LiteralPath $resolvedRuntimeDir -PathType Container
     $settingsSubExists = Test-Path -LiteralPath $settingsSubDir -PathType Container
