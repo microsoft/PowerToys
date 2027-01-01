@@ -237,6 +237,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool ShowTrayIcon
+        {
+            get => ModuleSettings.Properties.ShowTrayIcon;
+            set
+            {
+                if (ModuleSettings.Properties.ShowTrayIcon != value)
+                {
+                    ModuleSettings.Properties.ShowTrayIcon = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
         /// <summary>
         /// Gets the names of the intervals in the tray menu.
         /// </summary>
@@ -285,6 +298,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IntervalMinutes));
             OnPropertyChanged(nameof(ExpirationDateTime));
             OnPropertyChanged(nameof(ExpirationTime));
+            OnPropertyChanged(nameof(ShowTrayIcon));
             RefreshTrayTimes();
         }
 
