@@ -15,7 +15,7 @@ namespace Microsoft.PowerToys.Awake.UITests;
 [TestCategory("AwakeCLI")]
 public sealed class AwakeCliTests : UITestBase
 {
-    private static readonly string[] HelpOptions = ["--use-pt-config", "--display-on", "--time-limit", "--pid", "--expire-at", "--use-parent-pid"];
+    private static readonly string[] HelpOptions = ["--use-pt-config", "--display-on", "--time-limit", "--pid", "--expire-at", "--use-parent-pid", "--no-console"];
     private static IDisposable? snapshot;
     private AwakeTerminal? terminal;
     private AwakeUi ui = null!;
@@ -168,6 +168,18 @@ public sealed class AwakeCliTests : UITestBase
         AwakeUi.WaitForPowerState(false, false);
         Assert.AreEqual(powerPlan, AwakeUi.ReadPowerPlan(), "Standalone Awake must leave the power plan unchanged.");
         Assert.AreEqual(0, AwakeUi.ReadProperties()["mode"]!.GetValue<int>(), "Standalone arguments must not change PowerToys configuration.");
+    }
+
+    [TestMethod]
+    public void NoConsoleShowsTheStateInTheTerminal()
+    {
+        terminal!.Start("--no-console");
+        ui.WaitForProcess(true);
+        AwakeUi.WaitForPowerState(true, false);
+        terminal.WaitForVisibleText("Indefinite");
+        Assert.IsTrue(NamedEventHelper.WaitAndSignal(AwakeUi.ExitEvent), "Awake did not accept its normal exit event.");
+        Assert.AreEqual(0, terminal.WaitForExit());
+        AwakeUi.WaitForPowerState(false, false);
     }
 
     [TestMethod]
