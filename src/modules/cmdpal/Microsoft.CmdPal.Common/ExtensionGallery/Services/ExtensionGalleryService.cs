@@ -109,7 +109,11 @@ public sealed partial class ExtensionGalleryService : IExtensionGalleryService
                 UsedFallbackCache = fetchResult.UsedFallbackCache,
             };
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException or InvalidOperationException or UriFormatException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException or UriFormatException)
         {
             LogGalleryFetchFailed(_logger, ex);
             var isRateLimited = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests };
