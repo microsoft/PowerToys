@@ -485,14 +485,16 @@ namespace PowerLauncher.ViewModel
 
         public void SetPluginsOverviewVisibility()
         {
-            if (_settings.ShowPluginsOverview != PowerToysRunSettings.ShowPluginsOverviewMode.None && (string.IsNullOrEmpty(_queryText) || string.IsNullOrWhiteSpace(_queryText)))
-            {
-                PluginsOverviewVisibility = Visibility.Visible;
-            }
-            else
-            {
-                PluginsOverviewVisibility = Visibility.Collapsed;
-            }
+            PluginsOverviewVisibility = ShouldShowPluginsOverview(_settings.ShowPluginsOverview, _queryText, Plugins.Count)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        internal static bool ShouldShowPluginsOverview(PowerToysRunSettings.ShowPluginsOverviewMode mode, string queryText, int pluginCount)
+        {
+            return mode != PowerToysRunSettings.ShowPluginsOverviewMode.None
+                && pluginCount > 0
+                && string.IsNullOrWhiteSpace(queryText);
         }
 
         public void SetFontSize()
@@ -1465,6 +1467,8 @@ namespace PowerLauncher.ViewModel
                         Plugins.Add(p);
                     }
                 }
+
+                SetPluginsOverviewVisibility();
             });
         }
 
