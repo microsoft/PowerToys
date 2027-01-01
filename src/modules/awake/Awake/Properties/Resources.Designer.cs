@@ -304,6 +304,15 @@ namespace Awake.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Settings.
+        /// </summary>
+        internal static string AWAKE_SETTINGS {
+            get {
+                return ResourceManager.GetString("AWAKE_SETTINGS", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Screen.
         /// </summary>
         internal static string AWAKE_TRAY_DISPLAY {

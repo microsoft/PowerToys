@@ -84,6 +84,7 @@
   - **AWAKE-TRAY.keyboard**: The keyboard opens and controls the same menu, also after a click elsewhere has closed it, and after Escape the icon has the focus again.
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
   - **AWAKE-TRAY.until**: The expiration entry offers the next twelve full hours in the time format of Windows; selecting one persists that hour with its date, activates expiration mode and shows both in Settings.
+  - **AWAKE-TRAY.settings**: Settings in the integrated menu opens the Awake page of PowerToys Settings.
   - **AWAKE-TRAY.remaining**: While an interval runs, the first line of the menu shows the time that is left; without an end there is no such line.
 
 - [ ] **Custom intervals** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
