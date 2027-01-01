@@ -61,6 +61,24 @@ void WorkAreaConfiguration::AddWorkArea(HMONITOR monitor, std::unique_ptr<WorkAr
     m_workAreaMap.insert({ monitor, std::move(workArea) });
 }
 
+bool WorkAreaConfiguration::IsOnVirtualDesktop(const GUID& virtualDesktop) const noexcept
+{
+    if (m_workAreaMap.empty())
+    {
+        return false;
+    }
+
+    for (const auto& [_, workArea] : m_workAreaMap)
+    {
+        if (!workArea || workArea->UniqueId().virtualDesktopId != virtualDesktop)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void WorkAreaConfiguration::Clear() noexcept
 {
     m_workAreaMap.clear();

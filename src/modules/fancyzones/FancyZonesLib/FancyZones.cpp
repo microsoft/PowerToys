@@ -350,7 +350,8 @@ private:
     bool IsMonitorRotationActivatorKey(DWORD vkCode) const noexcept;
     bool IsMonitorRotationChordDown() const noexcept;
 
-    void SyncVirtualDesktops() noexcept;
+    GUID SyncVirtualDesktops() noexcept;
+    void EnsureCurrentVirtualDesktop() noexcept;
 
     void UpdateHotkey(int hotkeyId, const PowerToysSettings::HotkeyObject& hotkeyObject, bool enable) noexcept;
     
@@ -385,6 +386,7 @@ private:
     OnThreadExecutor m_dpiUnawareThread;
 
     EventWaiter m_toggleEditorEventWaiter;
+    VirtualDesktopWatcher m_virtualDesktopWatcher;
 
     std::unique_ptr<notifications::NotificationUtil> m_notificationUtil;
 
@@ -471,6 +473,7 @@ FancyZones::Run() noexcept
 
     m_notificationUtil = std::make_unique<notifications::NotificationUtil>();
 
+    m_virtualDesktopWatcher.Start(m_window);
     SyncVirtualDesktops();
 
     // id format of applied-layouts and app-zone-history was changed in 0.60
@@ -485,6 +488,7 @@ FancyZones::Run() noexcept
 IFACEMETHODIMP_(void)
 FancyZones::Destroy() noexcept
 {
+    m_virtualDesktopWatcher.Stop();
     m_workAreaConfiguration.Clear();
     BufferedPaintUnInit();
     if (m_window)
@@ -509,6 +513,7 @@ FancyZones::VirtualDesktopChanged() noexcept
 
 void FancyZones::MoveSizeStart(HWND window, HMONITOR monitor)
 {
+    EnsureCurrentVirtualDesktop();
     m_windowMouseSnapper = WindowMouseSnap::Create(window, m_workAreaConfiguration.GetAllWorkAreas(), m_notificationUtil.get());
     if (m_windowMouseSnapper)
     {
@@ -840,6 +845,8 @@ void FancyZones::ToggleEditor() noexcept
         return;
     }
 
+    EnsureCurrentVirtualDesktop();
+
     m_terminateEditorEvent.reset(CreateEvent(nullptr, true, false, nullptr));
 
     if (!EditorParameters::Save(m_workAreaConfiguration, m_dpiUnawareThread))
@@ -942,6 +949,8 @@ LRESULT FancyZones::WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
 
         if (message == WM_PRIV_SNAP_HOTKEY)
         {
+            EnsureCurrentVirtualDesktop();
+
             // We already checked in ShouldProcessSnapHotkey whether the foreground window is a candidate for zoning
             auto foregroundWindow = GetForegroundWindow();
 
@@ -1099,6 +1108,7 @@ LRESULT FancyZones::WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         }
         else if (message == WM_PRIV_SAVE_EDITOR_PARAMETERS)
         {
+            EnsureCurrentVirtualDesktop();
             if (!EditorParameters::Save(m_workAreaConfiguration, m_dpiUnawareThread))
             {
                 Logger::warn(L"Failed to save editor-parameters.json");
@@ -1136,6 +1146,15 @@ void FancyZones::OnKeyboardInput(WPARAM /*flags*/, HRAWINPUT hInput) noexcept
 
 void FancyZones::OnDisplayChange(DisplayChangeType changeType) noexcept
 {
+    if (changeType == DisplayChangeType::VirtualDesktop)
+    {
+        const auto currentVirtualDesktop = SyncVirtualDesktops();
+        if (m_workAreaConfiguration.IsOnVirtualDesktop(currentVirtualDesktop))
+        {
+            return;
+        }
+    }
+
     Logger::info(L"Display changed, type: {}", DisplayChangeTypeName(changeType));
 
     bool updateWindowsPositions = false;
@@ -1147,7 +1166,6 @@ void FancyZones::OnDisplayChange(DisplayChangeType changeType) noexcept
         updateWindowsPositions = FancyZonesSettings::settings().displayOrWorkAreaChange_moveWindows;
         break;
     case DisplayChangeType::VirtualDesktop: // Switched virtual desktop
-        SyncVirtualDesktops();
         break;
     case DisplayChangeType::Initialization: // Initialization
         updateWindowsPositions = FancyZonesSettings::settings().zoneSetChange_moveWindows;
@@ -1538,7 +1556,7 @@ void FancyZones::RotateWindowsAcrossMonitors(bool reverse) noexcept
     Logger::info(L"Rotated {} windows across {} monitors", movedWindows, monitors.size());
 }
 
-void FancyZones::SyncVirtualDesktops() noexcept
+GUID FancyZones::SyncVirtualDesktops() noexcept
 {
     // Explorer persists current virtual desktop identifier to registry on a per session basis,
     // but only after first virtual desktop switch happens. If the user hasn't switched virtual
@@ -1557,6 +1575,17 @@ void FancyZones::SyncVirtualDesktops() noexcept
 
     AppliedLayouts::instance().SyncVirtualDesktops(current, lastUsed, guids);
     AppZoneHistory::instance().SyncVirtualDesktops(current, lastUsed, guids);
+
+    return current;
+}
+
+void FancyZones::EnsureCurrentVirtualDesktop() noexcept
+{
+    const auto currentVirtualDesktop = VirtualDesktop::instance().GetCurrentVirtualDesktopIdFromRegistry();
+    if (!m_workAreaConfiguration.IsOnVirtualDesktop(currentVirtualDesktop))
+    {
+        OnDisplayChange(DisplayChangeType::VirtualDesktop);
+    }
 }
 
 void FancyZones::UpdateHotkey(int hotkeyId, const PowerToysSettings::HotkeyObject& hotkeyObject, bool enable) noexcept
@@ -1707,6 +1736,11 @@ void FancyZones::ApplyQuickLayout(int key) noexcept
     if (!layout)
     {
         return;
+    }
+
+    if (!m_windowMouseSnapper)
+    {
+        EnsureCurrentVirtualDesktop();
     }
 
     auto workArea = m_workAreaConfiguration.GetWorkAreaFromCursor();

@@ -49,6 +49,12 @@ public:
     void AddWorkArea(HMONITOR monitor, std::unique_ptr<WorkArea> workArea);
 
     /**
+     * @returns    True when at least one work area is registered and every work area
+     *             belongs to the specified virtual desktop.
+     */
+    bool IsOnVirtualDesktop(const GUID& virtualDesktop) const noexcept;
+
+    /**
      * Clear all persisted work area related data.
      */
     void Clear() noexcept;
