@@ -249,36 +249,88 @@ public class GridItemsViewModelTests
     });
 
     [TestMethod]
-    public async Task GalleryLayoutFlags_NotifyOnThePresentationScheduler()
+    [DataRow(nameof(ListItem.Title))]
+    [DataRow(nameof(ListItem.Subtitle))]
+    [DataRow(nameof(NoOpCommand.Name))]
+    public async Task ItemText_RefreshesWhenTheItemOrCommandChanges(string property)
     {
-        TestItem item = null!;
-        var titleChanged = new TaskCompletionSource<TaskScheduler>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var subtitleChanged = new TaskCompletionSource<TaskScheduler>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await OnPresentationThread(() =>
+        var command = new NoOpCommand { Name = "Before" };
+        var model = new ListItem(command);
+        var item = new TestItem(model);
+        var text = new string('a', 2000);
+        var changed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
         {
-            item = Tile();
+            item.InitializeProperties();
             item.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(ListItemViewModel.LayoutShowsTitle))
+                if (e.PropertyName == nameof(ListItemViewModel.Title) && item.Title == text)
                 {
-                    titleChanged.TrySetResult(TaskScheduler.Current);
+                    changed.TrySetResult(item.Title);
                 }
-                else if (e.PropertyName == nameof(ListItemViewModel.LayoutShowsSubtitle))
+                else if (e.PropertyName == nameof(ListItemViewModel.Subtitle) && item.Subtitle == text)
                 {
-                    subtitleChanged.TrySetResult(TaskScheduler.Current);
+                    changed.TrySetResult(item.Subtitle);
+                }
+            };
+
+            switch (property)
+            {
+                case nameof(ListItem.Title):
+                    model.Title = text;
+                    break;
+                case nameof(ListItem.Subtitle):
+                    model.Subtitle = text;
+                    break;
+                case nameof(NoOpCommand.Name):
+                    command.Name = text;
+                    break;
+            }
+
+            var display = (ListItemText)await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(text[..512], display.Label);
+            Assert.AreEqual(text[..1023] + "…", display.ToolTip);
+        }
+        finally
+        {
+            item.SafeCleanup();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task GalleryTextLayout_NotifiesOnceOnThePresentationScheduler(bool title, bool subtitle)
+    {
+        TestItem item = null!;
+        var layoutChanged = new TaskCompletionSource<TaskScheduler>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var notifications = 0;
+        await OnPresentationThread(() =>
+        {
+            item = new TestItem(new ListItem(new NoOpCommand()), initializeMetadata: false);
+            Assert.IsFalse(item.TextLayout.ShowText);
+            item.PropertyChanged += (_, e) =>
+            {
+                notifications++;
+                if (e.PropertyName == nameof(ListItemViewModel.TextLayout))
+                {
+                    layoutChanged.TrySetResult(TaskScheduler.Current);
                 }
             };
         });
 
         await Task.Run(() =>
         {
-            item.LayoutShowsTitle = true;
-            item.LayoutShowsSubtitle = true;
+            item.TextLayout = new(title, subtitle);
+            item.TextLayout = new(title, subtitle);
             item.ApplyPendingUpdates();
         });
 
-        Assert.AreSame(_schedulers.ExclusiveScheduler, await titleChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.AreSame(_schedulers.ExclusiveScheduler, await subtitleChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreSame(_schedulers.ExclusiveScheduler, await layoutChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        await OnPresentationThread(() => Assert.AreEqual(1, notifications));
+        Assert.IsTrue(item.TextLayout.ShowText);
+        Assert.IsFalse(item.ShowSubtitle);
     }
 
     [TestMethod]

@@ -45,11 +45,9 @@ public partial class ListItemViewModel : CommandItemViewModel
 
     public string AccessibleName { get; private set; } = string.Empty;
 
-    public bool ShowTitle { get; private set; }
-
     public bool ShowSubtitle { get; private set; }
 
-    public bool LayoutShowsTitle
+    public ListItemTextLayout TextLayout
     {
         get;
         set
@@ -57,21 +55,7 @@ public partial class ListItemViewModel : CommandItemViewModel
             if (field != value)
             {
                 field = value;
-                UpdateProperty(nameof(LayoutShowsTitle));
-                UpdateShowsTitle();
-            }
-        }
-    }
-
-    public bool LayoutShowsSubtitle
-    {
-        get;
-        set
-        {
-            if (field != value)
-            {
-                field = value;
-                UpdateProperty(nameof(LayoutShowsSubtitle));
+                UpdateProperty(nameof(TextLayout));
                 UpdateShowsSubtitle();
             }
         }
@@ -215,12 +199,9 @@ public partial class ListItemViewModel : CommandItemViewModel
                 AddShowDetailsCommands();
                 break;
             case nameof(model.Title):
-                UpdateProperty(nameof(Title));
-                UpdateShowsTitle();
                 UpdateAccessibleName();
                 break;
             case nameof(model.Subtitle):
-                UpdateProperty(nameof(Subtitle));
                 UpdateShowsSubtitle();
                 UpdateAccessibleName();
                 break;
@@ -369,20 +350,10 @@ public partial class ListItemViewModel : CommandItemViewModel
         }
     }
 
-    private void UpdateShowsTitle()
-    {
-        var oldShowTitle = ShowTitle;
-        ShowTitle = LayoutShowsTitle;
-        if (oldShowTitle != ShowTitle)
-        {
-            UpdateProperty(nameof(ShowTitle));
-        }
-    }
-
     private void UpdateShowsSubtitle()
     {
         var oldShowSubtitle = ShowSubtitle;
-        ShowSubtitle = LayoutShowsSubtitle && !string.IsNullOrWhiteSpace(Subtitle);
+        ShowSubtitle = TextLayout.ShowSubtitle && !string.IsNullOrWhiteSpace(Subtitle);
         if (oldShowSubtitle != ShowSubtitle)
         {
             UpdateProperty(nameof(ShowSubtitle));
