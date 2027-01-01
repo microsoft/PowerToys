@@ -900,14 +900,18 @@ namespace PowerLauncher.ViewModel
             }
         }
 
-        private async Task<List<Result>> QueryPluginAsync(
+        internal static async Task<List<Result>> ExecutePluginQueryAsync(
+            PluginQueryExecutionGate pluginQueryExecutionGate,
             PluginPair plugin,
-            Query query,
             bool delayedExecution,
             SemaphoreSlim queryConcurrencyGate,
+            Func<List<Result>> executePluginQuery,
             CancellationToken cancellationToken)
         {
-            using var pluginLease = await _pluginQueryExecutionGate.EnterAsync(plugin, cancellationToken).ConfigureAwait(false);
+            ArgumentNullException.ThrowIfNull(pluginQueryExecutionGate);
+            ArgumentNullException.ThrowIfNull(executePluginQuery);
+
+            using var pluginLease = await pluginQueryExecutionGate.EnterAsync(plugin, delayedExecution, cancellationToken).ConfigureAwait(false);
             var enteredQueryGate = false;
             try
             {
@@ -918,7 +922,7 @@ namespace PowerLauncher.ViewModel
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                return PluginManager.QueryForPlugin(plugin, query, delayedExecution);
+                return executePluginQuery();
             }
             finally
             {
@@ -927,6 +931,22 @@ namespace PowerLauncher.ViewModel
                     queryConcurrencyGate.Release();
                 }
             }
+        }
+
+        private Task<List<Result>> QueryPluginAsync(
+            PluginPair plugin,
+            Query query,
+            bool delayedExecution,
+            SemaphoreSlim queryConcurrencyGate,
+            CancellationToken cancellationToken)
+        {
+            return ExecutePluginQueryAsync(
+                _pluginQueryExecutionGate,
+                plugin,
+                delayedExecution,
+                queryConcurrencyGate,
+                () => PluginManager.QueryForPlugin(plugin, query, delayedExecution),
+                cancellationToken);
         }
 
         private void UpdateResultsListViewAfterQuery(string queryText, long queryGeneration, bool noInitialResults = false, bool isDelayedInvoke = false)

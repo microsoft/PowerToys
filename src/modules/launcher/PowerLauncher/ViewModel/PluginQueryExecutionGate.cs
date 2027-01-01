@@ -13,13 +13,18 @@ namespace PowerLauncher.ViewModel
 {
     internal sealed class PluginQueryExecutionGate
     {
-        private readonly ConcurrentDictionary<PluginPair, SemaphoreSlim> _gates = new();
+        private readonly ConcurrentDictionary<PluginGateKey, SemaphoreSlim> _gates = new();
 
         public bool TryEnter(PluginPair plugin, out IDisposable lease)
         {
+            return TryEnter(plugin, delayedExecution: false, out lease);
+        }
+
+        public bool TryEnter(PluginPair plugin, bool delayedExecution, out IDisposable lease)
+        {
             ArgumentNullException.ThrowIfNull(plugin);
 
-            var gate = _gates.GetOrAdd(plugin, static _ => new SemaphoreSlim(1, 1));
+            var gate = _gates.GetOrAdd(new PluginGateKey(plugin, delayedExecution), static _ => new SemaphoreSlim(1, 1));
             if (!gate.Wait(0))
             {
                 lease = null;
@@ -30,14 +35,21 @@ namespace PowerLauncher.ViewModel
             return true;
         }
 
-        public async Task<IDisposable> EnterAsync(PluginPair plugin, CancellationToken cancellationToken)
+        public Task<IDisposable> EnterAsync(PluginPair plugin, CancellationToken cancellationToken)
+        {
+            return EnterAsync(plugin, delayedExecution: false, cancellationToken);
+        }
+
+        public async Task<IDisposable> EnterAsync(PluginPair plugin, bool delayedExecution, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(plugin);
 
-            var gate = _gates.GetOrAdd(plugin, static _ => new SemaphoreSlim(1, 1));
+            var gate = _gates.GetOrAdd(new PluginGateKey(plugin, delayedExecution), static _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             return new GateLease(gate);
         }
+
+        private readonly record struct PluginGateKey(PluginPair Plugin, bool DelayedExecution);
 
         private sealed class GateLease : IDisposable
         {
