@@ -9,6 +9,7 @@ using System.Linq;
 using Awake.Core;
 using Awake.Core.Models;
 using Awake.Core.Native.User32;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
@@ -72,9 +73,9 @@ public class FlyoutPagesTests
     {
         DateTime end = DateTime.Today.AddHours(18);
 
-        Assert.AreEqual($"Until {end:t}", FlyoutPages.DescribeEnd(end));
-        Assert.AreEqual($"Until {end.AddDays(6):ddd} {end:t}", FlyoutPages.DescribeEnd(end.AddDays(6)));
-        Assert.AreEqual($"Until {end.AddDays(7):M}, {end:t}", FlyoutPages.DescribeEnd(end.AddDays(7)));
+        Assert.AreEqual($"Until {end:t}", FlyoutPages.DescribeEnd(end, AwakeEndAction.NONE));
+        Assert.AreEqual($"Until {end.AddDays(6):ddd} {end:t}", FlyoutPages.DescribeEnd(end.AddDays(6), AwakeEndAction.NONE));
+        Assert.AreEqual($"Until {end.AddDays(7):M}, {end:t}", FlyoutPages.DescribeEnd(end.AddDays(7), AwakeEndAction.NONE));
     }
 
     [TestMethod]

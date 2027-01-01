@@ -103,6 +103,49 @@
                         </StackPanel>
                     </tkcontrols:SettingsCard>
 
+                    <tkcontrols:SettingsExpander
+                        x:Name="AwakeScheduleSettingsExpander"
+                        x:Uid="Awake_ScheduleSettingsExpander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.UseSchedule, Mode=TwoWay}" Toggled="ScheduleSwitch_Toggled" />
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard
+                                Name="AwakeScheduleStartSettingsCard"
+                                x:Uid="Awake_ScheduleStartSettingsCard"
+                                IsEnabled="{x:Bind ViewModel.UseSchedule, Mode=OneWay}">
+                                <TimePicker Time="{x:Bind ViewModel.ScheduleStart, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard
+                                Name="AwakeScheduleEndSettingsCard"
+                                x:Uid="Awake_ScheduleEndSettingsCard"
+                                IsEnabled="{x:Bind ViewModel.UseSchedule, Mode=OneWay}">
+                                <TimePicker Time="{x:Bind ViewModel.ScheduleEnd, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard
+                                Name="AwakeScheduleDaysSettingsCard"
+                                x:Uid="Awake_ScheduleDaysSettingsCard"
+                                IsEnabled="{x:Bind ViewModel.UseSchedule, Mode=OneWay}">
+                                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.ScheduleDays}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="4" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="viewModels:AwakeScheduleDay">
+                                            <ToggleButton
+                                                MinWidth="48"
+                                                Padding="4,5,4,6"
+                                                AutomationProperties.Name="{x:Bind Name}"
+                                                Content="{x:Bind ShortName}"
+                                                IsChecked="{x:Bind IsOn, Mode=TwoWay}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
+
                     <tkcontrols:SettingsCard
                         Name="AwakeEndActionSettingsCard"
                         x:Uid="Awake_EndActionSettingsCard"

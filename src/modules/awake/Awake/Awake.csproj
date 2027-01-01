@@ -76,6 +76,7 @@
   <!-- What Awake needs of the settings library, without the rest of it. -->
   <ItemGroup>
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\Attributes\CmdConfigureIgnoreAttribute.cs" Link="Shared\CmdConfigureIgnoreAttribute.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeDays.cs" Link="Shared\AwakeDays.cs" />
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeEndAction.cs" Link="Shared\AwakeEndAction.cs" />
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeMode.cs" Link="Shared\AwakeMode.cs" />
     <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeProperties.cs" Link="Shared\AwakeProperties.cs" />

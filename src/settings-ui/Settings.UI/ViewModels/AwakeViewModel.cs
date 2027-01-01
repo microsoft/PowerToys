@@ -21,9 +21,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private readonly Func<string, string> _getText;
 
-        public AwakeViewModel(Func<string, string> getText)
+        public AwakeViewModel(Func<string, string> getText, CultureInfo language)
         {
             _getText = getText;
+
+            // The days are in the order of the region, but in the language of the page.
+            ScheduleDays = Enumerable.Range((int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek, 7).Select(day => new AwakeScheduleDay(this, (DayOfWeek)(day % 7), language.DateTimeFormat)).ToArray();
         }
 
         protected override string ModuleName => AwakeSettings.ModuleName;
@@ -266,6 +269,50 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool UseSchedule
+        {
+            get => ModuleSettings.Properties.UseSchedule;
+            set
+            {
+                if (ModuleSettings.Properties.UseSchedule != value)
+                {
+                    ModuleSettings.Properties.UseSchedule = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
+        public TimeSpan ScheduleStart
+        {
+            get => TimeSpan.FromMinutes(ModuleSettings.Properties.ScheduleStart);
+            set
+            {
+                if (ScheduleStart != value)
+                {
+                    ModuleSettings.Properties.ScheduleStart = (uint)value.TotalMinutes;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
+        public TimeSpan ScheduleEnd
+        {
+            get => TimeSpan.FromMinutes(ModuleSettings.Properties.ScheduleEnd);
+            set
+            {
+                if (ScheduleEnd != value)
+                {
+                    ModuleSettings.Properties.ScheduleEnd = (uint)value.TotalMinutes;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the days of the week in the order of the region.
+        /// </summary>
+        public IReadOnlyList<AwakeScheduleDay> ScheduleDays { get; }
+
         public HotkeySettings ActivationShortcut
         {
             get => ModuleSettings.Properties.ActivationShortcut;
@@ -358,9 +405,17 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IntervalMinutes));
             OnPropertyChanged(nameof(ExpirationDateTime));
             OnPropertyChanged(nameof(ExpirationTime));
+            OnPropertyChanged(nameof(UseSchedule));
+            OnPropertyChanged(nameof(ScheduleStart));
+            OnPropertyChanged(nameof(ScheduleEnd));
             OnPropertyChanged(nameof(ShowTrayIcon));
             OnPropertyChanged(nameof(ToggleOnLeftClick));
             RefreshTrayTimes();
+
+            foreach (AwakeScheduleDay day in ScheduleDays)
+            {
+                day.Refresh();
+            }
 
             // New settings do not know whether their shortcut has a conflict.
             ApplyConflictUpdates(GetAllHotkeySettings());

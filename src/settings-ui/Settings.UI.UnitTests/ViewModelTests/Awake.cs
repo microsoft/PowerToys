@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.SerializationContext;
@@ -103,6 +104,60 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void TheScheduleIsSaved()
+        {
+            var settings = new AwakeSettings();
+            var viewModel = CreateViewModel(settings);
+            string[] weekend = ["Saturday", "Sunday"];
+            CollectionAssert.AreEquivalent(weekend, viewModel.ScheduleDays.Where(day => !day.IsOn).Select(day => day.Name).ToArray());
+
+            viewModel.UseSchedule = true;
+            viewModel.ScheduleStart = new TimeSpan(22, 30, 0);
+            viewModel.ScheduleEnd = new TimeSpan(6, 0, 0);
+            foreach (AwakeScheduleDay day in viewModel.ScheduleDays)
+            {
+                day.IsOn = day.Name == "Sunday";
+            }
+
+            AwakeProperties saved = ((AwakeSettings)settings.Clone()).Properties;
+            Assert.AreEqual((true, 1350u, 360u, AwakeDays.SUNDAY), (saved.UseSchedule, saved.ScheduleStart, saved.ScheduleEnd, saved.ScheduleDays));
+        }
+
+        [TestMethod]
+        public void TheDaysAreInTheOrderOfTheRegion_AndInTheLanguageOfThePage()
+        {
+            CultureInfo region = CultureInfo.CurrentCulture;
+
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+                AwakeScheduleDay first = CreateViewModel(new AwakeSettings()).ScheduleDays[0];
+                Assert.AreEqual(("Monday", "Mon"), (first.Name, first.ShortName));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = region;
+            }
+        }
+
+        [TestMethod]
+        public void NewSettingsRefreshTheDays()
+        {
+            var viewModel = CreateViewModel(new AwakeSettings());
+            var refreshed = new List<string>();
+            foreach (AwakeScheduleDay day in viewModel.ScheduleDays)
+            {
+                day.PropertyChanged += (sender, e) => refreshed.Add(day.Name);
+            }
+
+            viewModel.ModuleSettings = new AwakeSettings { Properties = { ScheduleDays = AwakeDays.SATURDAY } };
+
+            Assert.HasCount(7, refreshed);
+            Assert.AreEqual("Saturday", viewModel.ScheduleDays.Single(day => day.IsOn).Name);
+        }
+
+        [TestMethod]
         public void TheShortcutCanBeChangedAndTakenAway()
         {
             var settings = new AwakeSettings();
@@ -172,10 +227,10 @@ namespace ViewModelTests
 
         // "Awake_Hours" is "{0} hours" here.
         private static AwakeViewModel CreateViewModel(AwakeSettings settings) =>
-            new(name => name.Replace("Awake_", "{0} ").ToLowerInvariant()) { ModuleSettings = settings };
+            new(name => name.Replace("Awake_", "{0} ").ToLowerInvariant(), CultureInfo.GetCultureInfo("en-US")) { ModuleSettings = settings };
 
         // The runner numbers the shortcuts of a module.
-        private sealed class ViewModelWithConflict() : AwakeViewModel(name => name)
+        private sealed class ViewModelWithConflict() : AwakeViewModel(name => name, CultureInfo.InvariantCulture)
         {
             protected override bool GetHotkeyConflictStatus(string key) => key == "awake_0";
         }

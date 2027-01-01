@@ -144,6 +144,7 @@ namespace Awake.Core
                     AwakeMode.TIMED => AddEndAction($"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}"),
                     AwakeMode.EXPIRABLE => AddEndAction(FormatEnd(Settings.ExpirationDateTime)),
                     AwakeMode.APP => AddEndAction(Format(Resources.AWAKE_WHILE_APP_RUNS, App!.Name)),
+                    _ when NextStart is DateTimeOffset start => $"{Resources.AWAKE_SCREEN_OFF} ({FormatEnd(start)})",
                     _ => Resources.AWAKE_SCREEN_OFF,
                 };
 
@@ -162,9 +163,19 @@ namespace Awake.Core
         };
 
         /// <summary>
+        /// Gets when the schedule turns Awake on, or null when it does not or Awake is on already.
+        /// </summary>
+        internal static DateTimeOffset? NextStart => IsOn ? null : Schedule.GetNext(Settings, DateTimeOffset.Now)?.Start;
+
+        /// <summary>
         /// Gets how much of the time is left, from 1 to 0.
         /// </summary>
         internal static double? RemainingShare => Remaining / _total;
+
+        /// <summary>
+        /// Gets what the computer does at the end. That is nothing if the schedule goes on then.
+        /// </summary>
+        internal static AwakeEndAction EndAction => GetEndAction(Settings.Mode == AwakeMode.EXPIRABLE ? Settings.ExpirationDateTime : DateTimeOffset.Now + Remaining);
 
         // In the order of AwakeEndAction.
         private static string[] EndActions =>
@@ -180,7 +191,7 @@ namespace Awake.Core
         private static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
         // What happens within a minute.
-        private static AwakeEndAction DueAction => IsEndNear(Remaining) ? Settings.EndAction : AwakeEndAction.NONE;
+        private static AwakeEndAction DueAction => IsEndNear(Remaining) ? EndAction : AwakeEndAction.NONE;
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
@@ -239,6 +250,7 @@ namespace Awake.Core
         internal static void SetAppKeepAwake(RunningApp app)
         {
             ReadSettings();
+            SkipSchedule();
             SetMode(AwakeMode.APP, app);
             PowerToysTelemetry.Log.WriteEvent(new AwakeIndefinitelyKeepAwakeEvent());
             SaveSettings();
@@ -253,6 +265,11 @@ namespace Awake.Core
         {
             // Another program may have changed the settings just before.
             ReadSettings();
+
+            if (command is TrayCommands.TC_MODE_PASSIVE or TrayCommands.TC_MODE_INDEFINITE or TrayCommands.TC_MODE_EXPIRABLE or TrayCommands.TC_MODE_TIMED or >= TrayCommands.TC_TIME)
+            {
+                SkipSchedule();
+            }
 
             switch (command)
             {
@@ -333,6 +350,26 @@ namespace Awake.Core
         }
 
         /// <summary>
+        /// Follows the clock. The computer may also be in another time zone now.
+        /// </summary>
+        internal static void OnTimeChanged()
+        {
+            DateTimeOffset? end = Schedule.GetEnd(Settings, DateTimeOffset.Now);
+            TimeZoneInfo.ClearCachedData();
+
+            if (Settings.Mode == AwakeMode.EXPIRABLE && Settings.ExpirationDateTime == end && end != Schedule.GetEnd(Settings, DateTimeOffset.Now))
+            {
+                // The schedule goes by the new time zone.
+                SetPassiveKeepAwake();
+                SaveSettings();
+            }
+            else
+            {
+                Tick();
+            }
+        }
+
+        /// <summary>
         /// Asks Windows for what the settings say. Windows drops the request when somebody puts the
         /// computer to sleep, and may do so on battery power.
         /// </summary>
@@ -345,6 +382,7 @@ namespace Awake.Core
                 Logger.LogError($"Windows refused to keep the computer awake. Error code: {Marshal.GetLastPInvokeError()}");
                 Settings.Mode = AwakeMode.PASSIVE;
                 SetApp(null);
+                SkipSchedule();
             }
 
             if (!IsWorking)
@@ -379,6 +417,11 @@ namespace Awake.Core
                 return;
             }
 
+            if (!IsOn && TryTurnOnAutomatically())
+            {
+                return;
+            }
+
             if (remaining is TimeSpan time)
             {
                 double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || Flyout.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
@@ -388,6 +431,10 @@ namespace Awake.Core
             {
                 // What it says about the time that is being chosen depends on the clock.
                 Bridge.SetTimer(MessageLoop.Window, TimerId, 1000, 0);
+            }
+            else if (NextStart is DateTimeOffset start)
+            {
+                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(start - DateTimeOffset.Now).TotalMilliseconds + 1, 0);
             }
             else
             {
@@ -425,6 +472,21 @@ namespace Awake.Core
         }
 
         /// <summary>
+        /// Gets what the computer does at this end. Users who choose it now skip the scheduled time that has begun.
+        /// </summary>
+        internal static AwakeEndAction GetEndAction(DateTimeOffset? end, DateTimeOffset? skipped = null) =>
+            end != null && Schedule.GetEnd(Settings, end.Value) is DateTimeOffset scheduled && scheduled != skipped ? AwakeEndAction.NONE : Settings.EndAction;
+
+        /// <summary>
+        /// Gets whether users have chosen something else in the settings. They cannot choose the mode for an app there,
+        /// but the file still has it in the minute after the app has ended.
+        /// </summary>
+        internal static bool IsNewChoice(AwakeProperties settings, AwakeProperties previous) =>
+            (settings.Mode != previous.Mode && settings.Mode != AwakeMode.APP)
+            || (settings.Mode == AwakeMode.EXPIRABLE && settings.ExpirationDateTime != previous.ExpirationDateTime)
+            || (settings.Mode == AwakeMode.TIMED && (settings.IntervalHours, settings.IntervalMinutes) != (previous.IntervalHours, previous.IntervalMinutes));
+
+        /// <summary>
         /// Gets whether the end comes within a minute or came just now, and not while the computer slept.
         /// </summary>
         internal static bool IsEndNear(TimeSpan? remaining) =>
@@ -435,7 +497,7 @@ namespace Awake.Core
 
         internal static string Format(string text, object value) => string.Format(CultureInfo.InvariantCulture, text, value);
 
-        internal static string AddEndAction(string end) => Settings.EndAction switch
+        internal static string AddEndAction(string end) => EndAction switch
         {
             AwakeEndAction.SIGN_OUT => $"{end}, {Resources.AWAKE_THEN_SIGN_OUT}",
             AwakeEndAction.SLEEP => $"{end}, {Resources.AWAKE_THEN_SLEEP}",
@@ -469,8 +531,14 @@ namespace Awake.Core
 
         private static void SetPassiveKeepAwake()
         {
-            SetMode(AwakeMode.PASSIVE);
+            // Checked first, because the computer could fall asleep in between.
+            if (TryTurnOnAutomatically())
+            {
+                return;
+            }
+
             PowerToysTelemetry.Log.WriteEvent(new AwakeNoKeepAwakeEvent());
+            SetMode(AwakeMode.PASSIVE);
         }
 
         private static void SetMode(AwakeMode mode, RunningApp? app = null)
@@ -498,7 +566,7 @@ namespace Awake.Core
                     SetPassiveKeepAwake();
                     SaveSettings();
                 }
-                else
+                else if (!TryTurnOnAutomatically())
                 {
                     // Leaves a minute to cancel, as at any other end. The file does not say so, because Windows may
                     // have closed the app to restart, and then nothing is left to do.
@@ -524,21 +592,58 @@ namespace Awake.Core
             }
         }
 
-        private static void ProcessSettings(DateTimeOffset? currentEnd = null)
+        // Does what the schedule says. Returns false if it says nothing about now.
+        private static bool TryTurnOnAutomatically()
         {
-            (AwakeMode mode, DateTimeOffset? start) = (Settings.Mode, Settings.IntervalStartDateTime);
+            if (Schedule.GetEnd(Settings, DateTimeOffset.Now) is not DateTimeOffset end)
+            {
+                return false;
+            }
 
-            switch (mode)
+            Logger.LogInfo("The schedule begins.");
+            SetExpirableKeepAwake(end);
+            SaveSettings();
+            return true;
+        }
+
+        // What users choose counts more than the schedule, until the scheduled time that has begun is over.
+        private static void SkipSchedule() =>
+            Settings.ScheduleSkippedUntil = Schedule.GetEnd(Settings, DateTimeOffset.Now) ?? Settings.ScheduleSkippedUntil;
+
+        private static void ProcessSettings(AwakeProperties? previous = null)
+        {
+            (AwakeMode, DateTimeOffset?, DateTimeOffset?) saved = (Settings.Mode, Settings.IntervalStartDateTime, Settings.ScheduleSkippedUntil);
+
+            if (previous != null)
+            {
+                // Only Awake changes this. What others write may be older.
+                Settings.ScheduleSkippedUntil = previous.ScheduleSkippedUntil;
+
+                DateTimeOffset now = DateTimeOffset.Now;
+
+                if (Schedule.GetEnd(Settings, now, withSkipped: true) != Schedule.GetEnd(previous, now, withSkipped: true))
+                {
+                    // The new schedule decides, also about what the old one has begun.
+                    Settings.ScheduleSkippedUntil = null;
+                    Settings.Mode = Settings.Mode == AwakeMode.EXPIRABLE && Settings.ExpirationDateTime == Schedule.GetEnd(previous, now) ? AwakeMode.PASSIVE : Settings.Mode;
+                }
+                else if (IsNewChoice(Settings, previous))
+                {
+                    SkipSchedule();
+                }
+            }
+
+            switch (Settings.Mode)
             {
                 case AwakeMode.INDEFINITE:
                     SetIndefiniteKeepAwake();
                     break;
 
                 case AwakeMode.TIMED:
-                    SetTimedKeepAwake((Settings.IntervalHours * 3600) + (Settings.IntervalMinutes * 60), start);
+                    SetTimedKeepAwake((Settings.IntervalHours * 3600) + (Settings.IntervalMinutes * 60), Settings.IntervalStartDateTime);
                     break;
 
-                case AwakeMode.EXPIRABLE when Settings.ExpirationDateTime == currentEnd:
+                case AwakeMode.EXPIRABLE when previous?.Mode == AwakeMode.EXPIRABLE && Settings.ExpirationDateTime == previous.ExpirationDateTime:
                 case AwakeMode.APP when App != null:
                     // Something else has changed.
                     ReapplyAwakeState();
@@ -554,7 +659,7 @@ namespace Awake.Core
             }
 
             // Not everybody who changes the file knows about the start, and nobody else knows the app.
-            if ((Settings.Mode, Settings.IntervalStartDateTime) != (mode, start))
+            if ((Settings.Mode, Settings.IntervalStartDateTime, Settings.ScheduleSkippedUntil) != saved)
             {
                 SaveSettings();
             }
@@ -569,9 +674,9 @@ namespace Awake.Core
             }
 
             Logger.LogInfo("Detected a settings file change. Updating configuration...");
-            DateTimeOffset? currentEnd = Settings.Mode == AwakeMode.EXPIRABLE ? Settings.ExpirationDateTime : null;
+            AwakeProperties previous = Settings;
             Settings = settings;
-            ProcessSettings(currentEnd);
+            ProcessSettings(previous);
             return true;
         }
 

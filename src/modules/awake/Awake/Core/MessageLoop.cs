@@ -214,9 +214,7 @@ internal static unsafe class MessageLoop
                 return 0;
 
             case WM_TIMECHANGE:
-                // The computer may be in another time zone now.
-                TimeZoneInfo.ClearCachedData();
-                Manager.Tick();
+                Manager.OnTimeChanged();
                 break;
 
             case WM_POWERBROADCAST when (uint)wParam is PBT_APMRESUMEAUTOMATIC or PBT_APMRESUMESUSPEND or PBT_APMPOWERSTATUSCHANGE:

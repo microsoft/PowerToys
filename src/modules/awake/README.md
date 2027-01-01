@@ -39,6 +39,8 @@ The request names the active mode, so `powercfg /requests` shows why the compute
 | **EXPIRABLE** | Keep awake until a specific date/time |
 | **APP** | Keep awake until the app that was chosen in the flyout ends. Awake forgets the app when it exits, and is then off |
 
+With a schedule, such as for work hours, Awake switches from **PASSIVE** to **EXPIRABLE** at the start of each scheduled time. What users choose themselves counts more, until that scheduled time is over.
+
 ## Command-Line Usage
 
 Awake can also run without PowerToys. The installer puts its command on the `PATH`:
@@ -136,6 +138,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `CommandLine.cs` | The arguments and their validation |
 | `Core/GroupPolicy.cs` | The policies that can turn Awake off |
 | `Core/Manager.cs` | Keep-awake modes, timer and state |
+| `Core/Schedule.cs` | The times of the week when Awake turns itself on |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
@@ -189,7 +192,7 @@ msbuild Awake\Awake.csproj /restore /t:Publish /p:Configuration=Release /p:Platf
 
 - **System.CommandLine** - Command-line parsing
 - **PowerToys.ManagedTelemetry** - Telemetry events
-- `AwakeProperties`, `AwakeMode` and `AwakeEndAction` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
+- `AwakeProperties` and its enumerations from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
 
 ## Configuration
 
@@ -198,7 +201,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
 
-Awake follows changes to this file. `customTrayTimes` has the intervals of the flyout, the tray menu and Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. `activationShortcut` is for the runner, which reads it when it starts and when Settings changes it, and tells Awake when somebody presses it. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
+Awake follows changes to this file. `customTrayTimes` has the intervals of the flyout, the tray menu and Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. `scheduleStart` and `scheduleEnd` are in minutes after midnight, and `scheduleSkippedUntil` is Awake's note that somebody has chosen something else until then. `activationShortcut` is for the runner, which reads it when it starts and when Settings changes it, and tells Awake when somebody presses it. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 

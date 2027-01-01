@@ -60,6 +60,36 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("expirationDateTime")]
         public DateTimeOffset ExpirationDateTime { get; set; }
 
+        [JsonPropertyName("useSchedule")]
+        public bool UseSchedule { get; set; }
+
+        /// <summary>
+        /// Gets or sets when the schedule turns Awake on, in minutes after midnight.
+        /// </summary>
+        [JsonPropertyName("scheduleStart")]
+        public uint ScheduleStart { get; set; } = 9 * 60;
+
+        /// <summary>
+        /// Gets or sets when the schedule turns Awake off, in minutes after midnight. That is on the next day unless it is later than the start.
+        /// </summary>
+        [JsonPropertyName("scheduleEnd")]
+        public uint ScheduleEnd { get; set; } = 17 * 60;
+
+        /// <summary>
+        /// Gets or sets the days on which the schedule turns Awake on.
+        /// </summary>
+        [JsonPropertyName("scheduleDays")]
+        [CmdConfigureIgnore] // The older DSC module takes only one value of an enumeration.
+        public AwakeDays ScheduleDays { get; set; } = AwakeDays.MONDAY | AwakeDays.TUESDAY | AwakeDays.WEDNESDAY | AwakeDays.THURSDAY | AwakeDays.FRIDAY;
+
+        /// <summary>
+        /// Gets or sets the end of the scheduled time in which users have chosen something else.
+        /// </summary>
+        [JsonPropertyName("scheduleSkippedUntil")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [CmdConfigureIgnore]
+        public DateTimeOffset? ScheduleSkippedUntil { get; set; }
+
         [JsonPropertyName("showTrayIcon")]
         public bool ShowTrayIcon { get; set; }
 

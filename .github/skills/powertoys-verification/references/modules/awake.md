@@ -40,6 +40,7 @@ Settings and tray/console surfaces can coexist. Landmarks do not prove effective
 | Settings / enabled | Select indefinite | Indefinite integrated | Usable mode/screen controls |
 | Settings / enabled | Select interval | Timed integrated | Hours/Minutes card |
 | Settings / enabled | Select expiration | Expiration integrated | Date/time picker cards |
+| Passive integrated | Scheduled time begins | Expiration integrated | Date/time picker cards with the scheduled end |
 | Timed integrated | Countdown completes | Passive integrated | Passive selector; process stays resident |
 | Expiration integrated | Deadline completes | Passive integrated | Passive selector; process stays resident |
 | Settings / enabled | Left-click Awake icon | Flyout | Awake-owned `Awake.Flyout` window in the foreground |
@@ -77,6 +78,9 @@ enabled; keep tray menus closed before changing enablement.
 | Show system tray icon | Enabled Awake page > `AwakeShowTrayIconSettingsCard` > `ClassName=ToggleSwitch`. | Use scoped `--action toggle-on` / `toggle-off`; open the tray overflow before concluding that there is no icon. |
 | Turn on or off with a left-click | Enabled Awake page > `AwakeToggleOnLeftClickSettingsCard` > `ClassName=ToggleSwitch`. | Needs a visible tray icon. Use scoped `--action toggle-on` / `toggle-off`; afterwards only a right-click opens the tray menu. |
 | Interval presets | Enabled Awake page > `AwakeTrayTimesSettingsExpander` > `AddTrayTimeButton`; its flyout has Hours / Minutes edits and `AddTrayTimeConfirmButton`. | Commit each edit by focusing the other one, then Invoke. The delete buttons share a name; their HelpText is the interval. |
+| Schedule | Enabled Awake page > `AwakeScheduleSettingsExpander` > `ClassName=ToggleSwitch`, `Name=Schedule`. | Use scoped `--action toggle-on` / `toggle-off`; turning it on also opens the expander. During a scheduled time, that starts Awake at once. |
+| Schedule start / end picker button | Expanded schedule, turned on > `AwakeScheduleStartSettingsCard` / `AwakeScheduleEndSettingsCard` > unique `AutomationId=FlyoutButton`. | As for the expiration time. |
+| Schedule day | Expanded schedule, turned on > `AwakeScheduleDaysSettingsCard` > `ClassName=ToggleButton` with the full name of the day. | Toggle; the state is in `ToggleState`. |
 | Expiration date / time picker button | Expiration mode (rollback proven) > `AwakeExpirationSettingsExpanderDate` / `AwakeExpirationSettingsExpanderTime` > unique `AutomationId=FlyoutButton`. | Invoke and rediscover the owned date/time popup. |
 | Expiration date / time popup | Owned date/time popup > `YearLoopingSelector` / `HourLoopingSelector` (`Class=LoopingSelectorItem`) and `AcceptButton`. | Discover day/month/minute parts, select, verify `IsSelected`, and Accept (source-derived; confirm live). |
 
@@ -107,7 +111,9 @@ disabled and absent before resident standalone CLI launches.
 ## How to observe the results
 
 - `Read-PtSharedFileText` preserves writer sharing. Plain fields under `properties` are `mode`,
-  `keepDisplayOn`, `intervalHours`, `intervalMinutes`, `expirationDateTime`, `customTrayTimes`;
+  `keepDisplayOn`, `intervalHours`, `intervalMinutes`, `expirationDateTime`, `customTrayTimes`,
+  `useSchedule`, `scheduleStart`, `scheduleEnd` (minutes after midnight), `scheduleDays` (Sunday 1,
+  Monday 2, Tuesday 4 and so on) and `scheduleSkippedUntil` (after a choice during a scheduled time);
   there are no `.value` wrappers. Modes: passive 0, indefinite 1, timed 2, expiration 3.
 - Tray text advertises state; flags are **system-wide**. Controlled inactive/active differences,
   not unrelated requests, support attribution. Neither proves physical sleep/display prevention.

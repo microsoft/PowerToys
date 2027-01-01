@@ -5,6 +5,7 @@
 using System;
 
 using Awake.Core;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
@@ -31,6 +32,20 @@ public class ManagerTests
     public void End_IsNearForAMinute(int seconds, bool expected)
     {
         Assert.AreEqual(expected, Manager.IsEndNear(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [TestMethod]
+    [DataRow(AwakeMode.EXPIRABLE, 0, false)]
+    [DataRow(AwakeMode.EXPIRABLE, 1, true)]
+    [DataRow(AwakeMode.INDEFINITE, 0, true)]
+    [DataRow(AwakeMode.PASSIVE, 0, true)]
+    [DataRow(AwakeMode.APP, 0, false)]
+    public void Choice_IsNewUnlessItIsTheAppThatHasJustEnded(AwakeMode mode, int minutesLater, bool expected)
+    {
+        AwakeProperties previous = new() { Mode = AwakeMode.EXPIRABLE };
+        AwakeProperties settings = new() { Mode = mode, ExpirationDateTime = previous.ExpirationDateTime.AddMinutes(minutesLater) };
+
+        Assert.AreEqual(expected, Manager.IsNewChoice(settings, previous));
     }
 
     [TestMethod]

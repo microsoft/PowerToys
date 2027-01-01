@@ -31,6 +31,11 @@ public class SettingsTests
             IntervalMinutes = 15,
             IntervalStartDateTime = new DateTimeOffset(2027, 1, 30, 9, 0, 0, TimeSpan.FromHours(1)),
             ExpirationDateTime = new DateTimeOffset(2027, 1, 31, 18, 0, 0, TimeSpan.FromHours(1)),
+            UseSchedule = true,
+            ScheduleStart = 480,
+            ScheduleEnd = 960,
+            ScheduleDays = AwakeDays.SATURDAY | AwakeDays.SUNDAY,
+            ScheduleSkippedUntil = new DateTimeOffset(2027, 1, 30, 16, 0, 0, TimeSpan.FromHours(1)),
             CustomTrayTimes = { ["Lunch"] = 2700 },
         };
 
@@ -49,6 +54,11 @@ public class SettingsTests
         Assert.AreEqual(saved.IntervalMinutes, read.IntervalMinutes);
         Assert.AreEqual(saved.IntervalStartDateTime, read.IntervalStartDateTime);
         Assert.AreEqual(saved.ExpirationDateTime, read.ExpirationDateTime);
+        Assert.AreEqual(saved.UseSchedule, read.UseSchedule);
+        Assert.AreEqual(saved.ScheduleStart, read.ScheduleStart);
+        Assert.AreEqual(saved.ScheduleEnd, read.ScheduleEnd);
+        Assert.AreEqual(saved.ScheduleDays, read.ScheduleDays);
+        Assert.AreEqual(saved.ScheduleSkippedUntil, read.ScheduleSkippedUntil);
         Assert.AreEqual(2700u, read.CustomTrayTimes["Lunch"]);
     }
 
@@ -65,6 +75,8 @@ public class SettingsTests
         Assert.IsTrue(read.ShowTrayIcon);
         Assert.IsFalse(read.ToggleOnLeftClick);
         Assert.IsNull(read.IntervalStartDateTime);
+        Assert.IsFalse(read.UseSchedule);
+        Assert.IsNull(read.ScheduleSkippedUntil);
         Assert.IsEmpty(read.CustomTrayTimes);
     }
 
