@@ -23,7 +23,7 @@ One file per module; a verification run loads only its module's file.
 | Light Switch | 12 / 32 | `light-switch.md` |
 | Mouse Utilities | 25 / 56 | `mouse-utils.md` |
 | New+ | 9 / 9 | `new-plus.md` |
-| Peek | 18 / 18 | `peek.md` |
+| Peek | 2 / 2 routine manual; 16 automated assertions (18 IDs total; 5 desktop cases; optional diagnostics in profile) | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
 | PowerRename | 2 / 4 (2 desktop checks; engine/settings in CI unit tests) | `power-rename.md` |
 | PowerToys Settings | 25 / 50 | `settings.md` |

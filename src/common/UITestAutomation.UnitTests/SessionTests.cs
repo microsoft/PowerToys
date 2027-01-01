@@ -11,6 +11,33 @@ namespace Microsoft.PowerToys.UITestAutomation.UnitTests;
 [TestClass]
 public sealed class SessionTests
 {
+    private static readonly string[] ScopedArchiveSizeSearchArguments =
+        ["ui", "search", "(42 bytes)", "-w", "123", "--json", "--root", "treeitem-file-b415"];
+
+    private static readonly string[] ScopedSlugSearchArguments =
+        ["ui", "search", "txt-bytes-a1b2", "-w", "123", "--json", "--root", "treeitem-file-b415"];
+
+    private static readonly string[] UnscopedSlugInspectionArguments =
+        ["ui", "inspect", "txt-bytes-a1b2", "-w", "123", "--json", "-d", "1"];
+
+    [TestMethod]
+    public void ArchiveSizeSearchTargetsTheExactRowSubtree()
+    {
+        var session = new Session(PowerToysModule.Runner, 123, string.Empty, 0, string.Empty);
+        var selector = By.Name("(42 bytes)");
+        CollectionAssert.AreEqual(ScopedArchiveSizeSearchArguments, session.BuildSearchArguments(selector, "treeitem-file-b415"));
+        CollectionAssert.DoesNotContain(session.BuildSearchArguments(selector), "--root");
+    }
+
+    [TestMethod]
+    public void SlugLookupUsesSearchOnlyWhenScopedToASubtree()
+    {
+        var session = new Session(PowerToysModule.Runner, 123, string.Empty, 0, string.Empty);
+        var slug = By.Slug("txt-bytes-a1b2");
+        CollectionAssert.AreEqual(ScopedSlugSearchArguments, session.BuildSearchArguments(slug, "treeitem-file-b415"));
+        CollectionAssert.AreEqual(UnscopedSlugInspectionArguments, session.BuildSearchArguments(slug));
+    }
+
     [TestMethod]
     public void SlugInspectionReturnsOnlySelectedRootIncludingUnnamedElements()
     {

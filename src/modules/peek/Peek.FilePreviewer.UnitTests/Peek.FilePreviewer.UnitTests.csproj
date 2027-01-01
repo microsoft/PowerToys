@@ -13,6 +13,9 @@
     <RootNamespace>Peek.FilePreviewer.UnitTests</RootNamespace>
     <AssemblyName>PowerToys.Peek.FilePreviewer.UnitTests</AssemblyName>
     <OutputType>Exe</OutputType>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
   <ItemGroup>

@@ -48,6 +48,26 @@ public static class VisualAssert
         return similarity >= similarityThreshold;
     }
 
+    /// <summary>
+    /// Compares explicitly selected, equally sized content regions without resizing either image.
+    /// Callers must justify the regions; pixels outside them are deliberately not asserted.
+    /// </summary>
+    public static double CalculateRegionSimilarity(Bitmap baselineImage, Rectangle baselineRegion, Bitmap testImage, Rectangle testRegion)
+    {
+        ArgumentNullException.ThrowIfNull(baselineImage);
+        ArgumentNullException.ThrowIfNull(testImage);
+        if (baselineRegion.Size != testRegion.Size || baselineRegion.Width <= 0 || baselineRegion.Height <= 0 ||
+            !new Rectangle(Point.Empty, baselineImage.Size).Contains(baselineRegion) ||
+            !new Rectangle(Point.Empty, testImage.Size).Contains(testRegion))
+        {
+            throw new ArgumentException("Content regions must have equal, positive dimensions and lie inside their images.");
+        }
+
+        using var baseline = baselineImage.Clone(baselineRegion, PixelFormat.Format32bppArgb);
+        using var actual = testImage.Clone(testRegion, PixelFormat.Format32bppArgb);
+        return CalculateSimilarity(baseline, actual);
+    }
+
     private static void ValidateSimilarityThreshold(int similarityThreshold)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(similarityThreshold, 1);

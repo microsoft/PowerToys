@@ -37,6 +37,7 @@ namespace Peek.UI
 
         private readonly ThemeListener? themeListener;
         private readonly IUserSettings userSettings;
+        private readonly PreviewPlacementState _placementState = new();
 
         /// <summary>
         /// Whether the delete confirmation dialog is currently open. Used to ensure only one
@@ -44,7 +45,6 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
-        private bool _isPositioned;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
@@ -241,7 +241,7 @@ namespace Peek.UI
 
         private void Uninitialize()
         {
-            _isPositioned = false;
+            _placementState.Reset();
 
             try
             {
@@ -302,12 +302,9 @@ namespace Peek.UI
             var desiredWindowWidth = Math.Max(adjustedContentSize.Width, MinWidth);
             var desiredWindowHeight = Math.Max(adjustedContentSize.Height + titleBarHeight, MinHeight);
 
-            if (!TitleBarControl.Pinned)
-            {
-                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight, keepCenter: _isPositioned);
-            }
-
-            _isPositioned = true;
+            _placementState.ApplyPreviewSize(
+                TitleBarControl.Pinned,
+                keepCenter => this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight, keepCenter: keepCenter));
 
             // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
             bool wasHidden = !AppWindow.IsVisible;
