@@ -64,6 +64,14 @@ AREA_PRODUCT_ALIASES = {
     "systemtrayinteraction": "Product-General",
     "welcomepowertoystourwindow": "Product-General",
 }
+PRODUCT_CANDIDATE_ALIASES = {
+    "Product-Command Palette": (
+        "cmdpal",
+        "command pallete",
+        "command pallette",
+        "command palate",
+    ),
+}
 DIAGNOSTIC_REPORT_REQUIRED_PATTERN = re.compile(
     r"\b(?:"
     r"crash(?:es|ed|ing)?|hang(?:s|ing)?|hung|freez(?:e|es|ing)|"
@@ -446,22 +454,39 @@ def allowed_product_labels(title, body, labels, deterministic_label):
     if deterministic_label != "None":
         return [deterministic_label]
 
+    # Keep "+" so "New+" does not reduce to the common word "new".
     normalized_text = " " + re.sub(
-        r"[^a-z0-9]+",
+        r"[^a-z0-9+]+",
         " ",
         f"{title or ''}\n{body or ''}".lower(),
     ).strip() + " "
     candidates = []
     for label in available_product_labels(labels):
-        product_name = label[len("Product-"):]
-        normalized_name = re.sub(r"[^a-z0-9]+", " ", product_name.lower()).strip()
-        if (
-            normalized_name
-            and normalized_name != "general"
-            and f" {normalized_name} " in normalized_text
+        if any(
+            f" {phrase} " in normalized_text
+            for phrase in product_label_phrases(label)
         ):
             candidates.append(label)
     return candidates[:5]
+
+
+def product_label_phrases(label):
+    product_name = label[len("Product-"):]
+    if re.sub(r"[^a-z0-9]+", "", product_name.lower()) == "general":
+        return []
+    # "PowerDisplay" is also written "Power Display" and "powerdisplay".
+    variants = (
+        product_name,
+        re.sub(r"(?<=[a-z])(?=[A-Z])", " ", product_name),
+        *PRODUCT_CANDIDATE_ALIASES.get(label, ()),
+    )
+    phrases = set()
+    for variant in variants:
+        spaced = re.sub(r"[^a-z0-9+]+", " ", variant.lower()).strip()
+        if spaced:
+            phrases.add(spaced)
+            phrases.add(spaced.replace(" ", ""))
+    return sorted(phrases)
 
 
 def build_queries(repository, title, body, label):

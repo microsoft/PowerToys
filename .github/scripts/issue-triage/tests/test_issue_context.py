@@ -355,6 +355,50 @@ class IssueContextTests(unittest.TestCase):
             ["Product-Screen Ruler"],
         )
 
+    def test_allowed_product_labels_match_spacing_variants_and_aliases(self):
+        labels = [
+            {"name": "Product-PowerDisplay"},
+            {"name": "Product-Command Palette"},
+            {"name": "Product-New+"},
+            {"name": "Product-General"},
+        ]
+        self.assertEqual(
+            CONTEXT.allowed_product_labels(
+                "Brightness slider missing",
+                "Power Display does not list my second monitor.",
+                labels,
+                "None",
+            ),
+            ["Product-PowerDisplay"],
+        )
+        self.assertEqual(
+            CONTEXT.allowed_product_labels(
+                "Command pallete freezes",
+                "Typing in the commandpalette search box hangs.",
+                labels,
+                "None",
+            ),
+            ["Product-Command Palette"],
+        )
+        self.assertEqual(
+            CONTEXT.allowed_product_labels(
+                "Add a new utility",
+                "A new tool for general use.",
+                labels,
+                "None",
+            ),
+            [],
+        )
+        self.assertEqual(
+            CONTEXT.allowed_product_labels(
+                "Template missing",
+                "New+ does not show my template.",
+                labels,
+                "None",
+            ),
+            ["Product-New+"],
+        )
+
     def test_prepare_labels_bracketed_title_without_area_section(self):
         issue = {
             "number": 42,

@@ -47,10 +47,36 @@ class VerifyAgentOutputTests(unittest.TestCase):
         self.assertEqual(verified["product_label"], "Product-Screen Ruler")
         self.assertEqual(verified["requested_duplicate_numbers"], [10])
 
-    def test_rejects_product_label_outside_candidate_set(self):
+    def test_drops_product_label_outside_candidate_set(self):
         self.item["product_label"] = "Product-FancyZones"
-        with self.assertRaisesRegex(ValueError, "candidate set"):
-            VERIFY.verify(self.item, self.evidence, "Status: NOT_FOUND\n")
+        verified = VERIFY.verify(self.item, self.evidence, "Status: NOT_FOUND\n")
+        self.assertEqual(verified["product_label"], "None")
+
+    def test_deterministic_label_overrides_agent_choice(self):
+        self.evidence["candidate_product_label"] = "Product-Screen Ruler"
+        self.item["product_label"] = "None"
+        verified = VERIFY.verify(self.item, self.evidence, "Status: NOT_FOUND\n")
+        self.assertEqual(verified["product_label"], "Product-Screen Ruler")
+
+    def test_uses_evidence_over_agent_echo_of_deterministic_fields(self):
+        self.item.update(
+            {
+                "suggested_area": "Screen Ruler settings",
+                "powertoys_version": "0.99.0",
+                "issue_kind": "OTHER",
+                "reproduction_quality": "INSUFFICIENT",
+                "bug_report_requirement": "REQUIRED",
+                "bug_report_status": "ANALYZED",
+            }
+        )
+        verified = VERIFY.verify(self.item, self.evidence, "Status: NOT_FOUND\n")
+        self.assertEqual(verified["suggested_area"], "Screen Ruler")
+        self.assertEqual(verified["powertoys_version"], "0.100.0")
+        self.assertEqual(verified["issue_kind"], "BUG")
+        self.assertEqual(verified["reproduction_quality"], "SUFFICIENT")
+        self.assertEqual(verified["bug_report_requirement"], "OPTIONAL")
+        self.assertEqual(verified["bug_report_status"], "NOT_FOUND")
+        self.assertEqual(verified["product_label"], "Product-Screen Ruler")
 
     def test_rejects_duplicate_outside_retrieval_results(self):
         self.item["duplicate_candidates_json"] = (

@@ -19,11 +19,13 @@ def load_triage_item(agent_output):
     return matches[0]
 
 
-def exact_string(item, name, expected):
-    actual = item.get(name)
-    if actual != expected:
-        raise ValueError(f"{name} does not match deterministic evidence")
-    return actual
+def deterministic_string(evidence, name):
+    # The agent echoes these fields, but only the fresh evidence is trusted.
+    # A wrong echo must not block publishing the summary and product label.
+    value = evidence.get(name)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Evidence is missing {name}")
+    return value
 
 
 def verify(item, evidence, bug_report_context):
@@ -31,36 +33,22 @@ def verify(item, evidence, bug_report_context):
     if input_sha256 != evidence.get("input_sha256"):
         raise ValueError("input_sha256 does not match current issue content")
 
-    suggested_area = exact_string(
-        item,
-        "suggested_area",
-        evidence.get("suggested_area"),
-    )
-    powertoys_version = exact_string(
-        item,
-        "powertoys_version",
-        evidence.get("powertoys_version"),
-    )
-    issue_kind = exact_string(item, "issue_kind", evidence.get("issue_kind"))
-    reproduction_quality = exact_string(
-        item,
-        "reproduction_quality",
-        evidence.get("reproduction_quality"),
-    )
-    bug_report_requirement = exact_string(
-        item,
+    suggested_area = deterministic_string(evidence, "suggested_area")
+    powertoys_version = deterministic_string(evidence, "powertoys_version")
+    issue_kind = deterministic_string(evidence, "issue_kind")
+    reproduction_quality = deterministic_string(evidence, "reproduction_quality")
+    bug_report_requirement = deterministic_string(
+        evidence,
         "bug_report_requirement",
-        evidence.get("bug_report_requirement"),
     )
 
     product_label = item.get("product_label")
     allowed_labels = set(evidence.get("allowed_product_labels") or [])
     deterministic_label = evidence.get("candidate_product_label")
     if deterministic_label != "None":
-        if product_label != deterministic_label:
-            raise ValueError("product_label does not match deterministic evidence")
-    elif product_label != "None" and product_label not in allowed_labels:
-        raise ValueError("product_label is outside the deterministic candidate set")
+        product_label = deterministic_label
+    elif product_label not in allowed_labels:
+        product_label = "None"
 
     try:
         duplicate_candidates = json.loads(item.get("duplicate_candidates_json"))
@@ -88,8 +76,6 @@ def verify(item, evidence, bug_report_context):
         if issue_kind == "BUG" and status_match
         else "NOT_APPLICABLE"
     )
-    if item.get("bug_report_status") != bug_report_status:
-        raise ValueError("bug_report_status does not match sanitized diagnostics")
 
     return {
         "input_sha256": input_sha256,
