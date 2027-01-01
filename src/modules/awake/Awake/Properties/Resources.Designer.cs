@@ -196,6 +196,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Or type a time:.
+        /// </summary>
+        internal static string AWAKE_CONSOLE_TYPE {
+            get {
+                return ResourceManager.GetString("AWAKE_CONSOLE_TYPE", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Use the selected power plan.
         /// </summary>
         internal static string AWAKE_END_ACTION_NONE {

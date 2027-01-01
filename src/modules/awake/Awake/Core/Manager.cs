@@ -131,7 +131,7 @@ namespace Awake.Core
                 {
                     AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
                     AwakeMode.TIMED => AddEndAction($"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}"),
-                    AwakeMode.EXPIRABLE => AddEndAction($"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}"),
+                    AwakeMode.EXPIRABLE => AddEndAction(FormatEnd(Settings.ExpirationDateTime)),
                     _ => Resources.AWAKE_SCREEN_OFF,
                 };
 
@@ -193,6 +193,8 @@ namespace Awake.Core
                 ProcessSettings();
             }
         }
+
+        internal static string FormatEnd(DateTimeOffset end) => $"{Resources.AWAKE_TRAY_UNTIL} {end.LocalDateTime:M}, {end.LocalDateTime:t}";
 
         internal static void SetIndefiniteKeepAwake()
         {
