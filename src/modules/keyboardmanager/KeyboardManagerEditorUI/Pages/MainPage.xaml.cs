@@ -1083,6 +1083,16 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
+            // The check above is not enough when the list is rebuilt with other rows or in another order,
+            // for example after the sort order changed. A reused container gets the new row's IsOn through
+            // x:Bind before its content, and so its DataContext, is the new row. Toggled is then raised with
+            // the previous row in DataContext, and the two values differ like after a user toggle. The list
+            // already knows which row the container is for, so an event for another row is not the user's.
+            if (RowOfContainer(toggleSwitch) is object row && !ReferenceEquals(row, shortcut))
+            {
+                return;
+            }
+
             RefreshServiceStatus();
             if (!IsServiceRunning)
             {
@@ -1109,6 +1119,22 @@ namespace KeyboardManagerEditorUI.Pages
                 KeyboardManagerTelemetryHelper.TryWriteEvent(
                     new KeyboardManagerErrorEvent("MainPage.ToggleSwitch_Toggled", ex));
             }
+        }
+
+        // The row the list shows in the container that holds this element. Null when the element is
+        // not inside a list item, or the list has no row for the container; the caller then handles
+        // the event as before.
+        private static object? RowOfContainer(DependencyObject element)
+        {
+            for (DependencyObject? current = element; current is not null; current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+            {
+                if (current is ListViewItem container)
+                {
+                    return ItemsControl.ItemsControlFromItemContainer(container)?.ItemFromContainer(container);
+                }
+            }
+
+            return null;
         }
 
         private void RestoreToggleState(ToggleSwitch toggleSwitch, bool isActive)
