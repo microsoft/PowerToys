@@ -512,35 +512,39 @@ function Resolve-PtPowerToysRunRuntimeDataDir {
 function Read-PtPowerToysRunSnapshotPayload {
     param([Parameter(Mandatory)]$Reference)
 
-    if ($Reference.PSObject.Properties['PrivateStorePath'] -and $Reference.PrivateStorePath) {
-        $p = [string]$Reference.PrivateStorePath
-        if (-not [IO.File]::Exists($p)) {
-            throw "Private PowerToys Run snapshot file is missing: $p"
-        }
-        $bytes = [IO.File]::ReadAllBytes($p)
-        if ($Reference.PSObject.Properties['PayloadSha256'] -and $Reference.PayloadSha256) {
-            $actual = Get-PtReportHash $bytes
-            if ($actual -cne $Reference.PayloadSha256) {
-                throw "Private PowerToys Run snapshot hash mismatch at '$p'."
-            }
-        }
-        return ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
+    if (-not $Reference.PSObject.Properties['PrivateStorePath'] -or -not $Reference.PrivateStorePath) {
+        throw 'PowerToys Run snapshot operations require a sanitized PtPowerToysRunSnapshotRef.v1 reference backed by PrivateStorePath.'
     }
-    return $Reference
+    $p = [string]$Reference.PrivateStorePath
+    if (-not [IO.File]::Exists($p)) {
+        throw "Private PowerToys Run snapshot file is missing: $p"
+    }
+    $bytes = [IO.File]::ReadAllBytes($p)
+    if ($Reference.PSObject.Properties['PayloadSha256'] -and $Reference.PayloadSha256) {
+        $actual = Get-PtReportHash $bytes
+        if ($actual -cne $Reference.PayloadSha256) {
+            throw "Private PowerToys Run snapshot hash mismatch at '$p'."
+        }
+    }
+    return ([Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json)
 }
 
 function Get-PtPowerToysRunFileSnapshots {
     [CmdletBinding()]
     param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$PrivateStorePath,
         [string]$RunDataDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerToys\PowerToys Run'),
         [string]$RuntimeDataDir,
         [string]$RunnerPath,
         $RootSnapshot,
-        [string]$PrivateStorePath,
         [long]$MaxBytes = 4MB,
         [int]$MaxFiles = 256,
         [int]$MaxDirectories = 128
     )
+
+    if ([IO.File]::Exists($PrivateStorePath)) {
+        throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $PrivateStorePath"
+    }
 
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
         $RuntimeDataDir
@@ -584,26 +588,30 @@ function Get-PtPowerToysRunFileSnapshots {
         RuntimeSettings = $settingsGroup
     }
 
-    if ($PrivateStorePath) {
-        $parentDir = Split-Path -LiteralPath $PrivateStorePath
-        if ($parentDir -and -not (Test-Path -LiteralPath $parentDir -PathType Container)) {
-            New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
-        }
-        $json = $payload | ConvertTo-Json -Depth 20 -Compress
-        Write-PtAtomicText -Path $PrivateStorePath -Content $json
-        $sha = Get-PtReportHash ([IO.File]::ReadAllBytes($PrivateStorePath))
-        # Return only a sanitized reference so CleanupPlan.Arguments never archives private Base64 user history.
-        return [pscustomobject]@{
-            Schema           = 'PtPowerToysRunSnapshotRef.v1'
-            PrivateStorePath = $PrivateStorePath
-            PayloadSha256    = $sha
-            RunDataDir       = $payload.RunDataDir
-            RuntimeDataDir   = $payload.RuntimeDataDir
-            RootExisted      = [bool]$rootGroup.DirectoryExisted
-            SettingsExisted  = [bool]$settingsGroup.DirectoryExisted
-        }
+    $parentDir = Split-Path -LiteralPath $PrivateStorePath
+    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir -PathType Container)) {
+        New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
     }
-    return $payload
+    $jsonBytes = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 20 -Compress))
+    # CreateNew prevents overwriting any previously captured private backup.
+    $fs = [IO.FileStream]::new($PrivateStorePath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $fs.Write($jsonBytes, 0, $jsonBytes.Length)
+        $fs.Flush()
+    } finally {
+        $fs.Dispose()
+    }
+    $sha = Get-PtReportHash $jsonBytes
+    # Return only a sanitized reference so CleanupPlan.Arguments never archives private Base64 user history.
+    return [pscustomobject]@{
+        Schema           = 'PtPowerToysRunSnapshotRef.v1'
+        PrivateStorePath = $PrivateStorePath
+        PayloadSha256    = $sha
+        RunDataDir       = $payload.RunDataDir
+        RuntimeDataDir   = $payload.RuntimeDataDir
+        RootExisted      = [bool]$rootGroup.DirectoryExisted
+        SettingsExisted  = [bool]$settingsGroup.DirectoryExisted
+    }
 }
 
 function Restore-PtPowerToysRunFileSnapshots {
