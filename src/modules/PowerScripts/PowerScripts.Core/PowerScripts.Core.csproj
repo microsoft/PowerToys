@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UsePowerToysWindowsTargeting>false</UsePowerToysWindowsTargeting>
+    <RootNamespace>PowerScripts.Core</RootNamespace>
+    <AssemblyName>PowerScripts.Core</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <ItemGroup>
+    <ProjectReference Include="..\PowerScripts.Client\PowerScripts.Client.csproj" />
+    <EmbeddedResource Include="Templates\**\*.ps1;Templates\**\*.json;Templates\**\*.md;Templates\Icons\*.ico" />
+    <EmbeddedResource Include="Cli\catalog.json" LogicalName="PowerScripts.Core.Cli.catalog.json" />
+  </ItemGroup>
+</Project>

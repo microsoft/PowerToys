@@ -4,6 +4,6 @@
 
 using System.Collections.Generic;
 
-namespace AdvancedPaste.Cli;
+namespace PowerScripts.UI.ViewModels;
 
-internal sealed record ClipboardSnapshot(string? Text, string? Html, IReadOnlyList<string> FilePaths, byte[]? BitmapBytes);
+public sealed record PowerScriptMetadataSection(string Key, string Title, IReadOnlyList<PowerScriptMetadataRow> Rows);

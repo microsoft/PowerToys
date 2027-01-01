@@ -5,9 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Threading.Tasks;
 
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -21,7 +19,7 @@ internal sealed class SystemClipboardAdapter : IClipboardAdapter
         => CreateDataPackageView(NativeClipboard.Read());
 
     public void Write(DataPackage content)
-        => NativeClipboard.Write(CreateClipboardSnapshotAsync(content.GetView()).GetAwaiter().GetResult());
+        => NativeClipboard.Write(ClipboardSnapshot.FromViewAsync(content.GetView()).GetAwaiter().GetResult());
 
     internal static DataPackageView CreateDataPackageView(ClipboardSnapshot snapshot)
     {
@@ -51,32 +49,6 @@ internal sealed class SystemClipboardAdapter : IClipboardAdapter
         }
 
         return package.GetView();
-    }
-
-    internal static async Task<ClipboardSnapshot> CreateClipboardSnapshotAsync(DataPackageView content)
-    {
-        var text = content.Contains(StandardDataFormats.Text)
-            ? await content.GetTextAsync().AsTask().ConfigureAwait(false)
-            : null;
-        var html = content.Contains(StandardDataFormats.Html)
-            ? await content.GetHtmlFormatAsync().AsTask().ConfigureAwait(false)
-            : null;
-        string[] paths = content.Contains(StandardDataFormats.StorageItems)
-            ? (await content.GetStorageItemsAsync().AsTask().ConfigureAwait(false)).Select(item => item.Path).ToArray()
-            : [];
-
-        byte[]? bitmapBytes = null;
-        if (content.Contains(StandardDataFormats.Bitmap))
-        {
-            var reference = await content.GetBitmapAsync().AsTask().ConfigureAwait(false);
-            using var randomAccessStream = await reference.OpenReadAsync().AsTask().ConfigureAwait(false);
-            using var stream = randomAccessStream.AsStreamForRead();
-            using var bitmap = new MemoryStream();
-            await stream.CopyToAsync(bitmap).ConfigureAwait(false);
-            bitmapBytes = bitmap.ToArray();
-        }
-
-        return new ClipboardSnapshot(text, html, paths, bitmapBytes);
     }
 
     private static IReadOnlyList<IStorageItem> GetStorageItems(IEnumerable<string> paths)

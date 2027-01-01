@@ -3,6 +3,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <wil/resource.h>
 #include <Shlobj.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -271,28 +272,6 @@ void ReportDotNetInstallationInfo(const filesystem::path& tmpDir)
     }
 }
 
-void ReportInstallerLogs(const filesystem::path& tmpDir, const filesystem::path& reportDir)
-{
-    const char* bootstrapperLogFilePrefix = "powertoys-bootstrapper-msi-";
-    const char* PTLogFilePrefix = "PowerToysMSIInstaller_";
-
-    for (auto& entry : directory_iterator{ tmpDir })
-    {
-        std::error_code ec;
-        if (entry.is_directory(ec) || !entry.path().has_filename())
-        {
-            continue;
-        }
-
-        const auto fileName = entry.path().filename().string();
-        if (!fileName.starts_with(bootstrapperLogFilePrefix) && !fileName.starts_with(PTLogFilePrefix))
-        {
-            continue;
-        }
-        copy(entry.path(), reportDir / fileName, ec);
-    }
-}
-
 int wmain(int argc, wchar_t* argv[], wchar_t*)
 {
     // Get path to save zip
@@ -322,26 +301,59 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     localLowPath += L"\\logs\\";
 
     const auto tempDir = temp_directory_path();
-    auto reportDir = temp_directory_path() / "PowerToys\\";
-    if (!DeleteFolder(reportDir))
-    {
-        printf("Failed to delete temp folder\n");
-    }
+    path reportDir;
+    auto cleanup = wil::scope_exit([&] {
+        if (!reportDir.empty())
+        {
+            DeleteFolder(reportDir);
+        }
+    });
 
+    vector<path> scriptsRoots;
     try
     {
-        create_directory(reportDir, settingsRootPath);
-        for (const auto& entry : directory_iterator(settingsRootPath))
+        const auto config = path(settingsRootPath) / L"PowerScripts" / L"config.json";
+        if (exists(config))
         {
-            const auto filename = entry.path().filename();
-            // Runner holds this synchronization file exclusively for its entire lifetime.
-            if (_wcsicmp(filename.c_str(), L"settings.json.cli-lock") == 0)
+            const auto settings = json::from_file(config.wstring());
+            if (!settings)
             {
-                continue;
+                throw runtime_error("Cannot determine the private scripts directory");
             }
-
-            copy(entry.path(), reportDir / filename, copy_options::recursive);
+            if (settings->HasKey(L"scriptsRoot") && settings->GetNamedValue(L"scriptsRoot").ValueType() != JsonValueType::Null)
+            {
+                const auto root = settings->GetNamedString(L"scriptsRoot");
+                if (!root.empty())
+                {
+                    scriptsRoots.emplace_back(absolute(path(root.c_str())));
+                }
+            }
         }
+        std::array<wchar_t, 32768> root{};
+        const auto length = GetEnvironmentVariableW(L"POWERSCRIPTS_ROOT", root.data(), static_cast<DWORD>(root.size()));
+        if (length >= root.size())
+        {
+            throw runtime_error("Invalid scripts directory override");
+        }
+        if (length)
+        {
+            scriptsRoots.emplace_back(absolute(path(root.data())));
+        }
+
+        vector<path> candidates{ tempDir };
+        for (const auto& folder : { FOLDERID_LocalAppData, FOLDERID_Profile })
+        {
+            wil::unique_cotaskmem_string fallback;
+            if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, nullptr, fallback.put())))
+            {
+                candidates.emplace_back(fallback.get());
+            }
+        }
+        auto excludedRoots = scriptsRoots;
+        excludedRoots.emplace_back(settingsRootPath);
+        excludedRoots.emplace_back(localLowPath);
+        reportDir = ReportSanitizer::CreateStagingDirectory(candidates, excludedRoots);
+        ReportSanitizer::CopyReportableSettings(settingsRootPath, reportDir, scriptsRoots);
 
         // Remove updates folder contents
         DeleteFolder(reportDir / "Updates");
@@ -355,7 +367,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
 
     try
     {
-        copy(localLowPath, reportDir, copy_options::recursive);
+        ReportSanitizer::CopyReportableLogs(localLowPath, reportDir, scriptsRoots);
     }
 
     catch (...)
@@ -397,7 +409,14 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     // Write AppXDeployment-Server event logs to the temporary folder
     EventViewer::ReportAppXDeploymentLogs(reportDir);
 
-    ReportInstallerLogs(tempDir, reportDir);
+    try
+    {
+        ReportSanitizer::CopyInstallerLogs(tempDir, reportDir, scriptsRoots);
+    }
+    catch (const filesystem_error&)
+    {
+        printf("Failed to copy installer logs\n");
+    }
 
     ReportInstalledContextMenuPackages(reportDir);
 
@@ -409,7 +428,6 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     catch (const std::exception& error)
     {
         printf("Failed to redact report data: %s\n", error.what());
-        DeleteFolder(reportDir);
         return 1;
     }
 
@@ -431,6 +449,5 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
         return 1;
     }
 
-    DeleteFolder(reportDir);
     return 0;
 }

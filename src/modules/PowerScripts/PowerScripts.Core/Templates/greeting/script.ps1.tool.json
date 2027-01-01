@@ -1,0 +1,26 @@
+{
+  "name": "greeting-template",
+  "title": "Return a greeting",
+  "description": "Return a greeting without reading files, accessing the network or displaying UI.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "x-powerscript": {
+    "capabilities": []
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}

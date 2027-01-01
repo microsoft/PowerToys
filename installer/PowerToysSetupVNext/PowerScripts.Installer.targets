@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <PowerScriptsRuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</PowerScriptsRuntimeIdentifier>
+    <PowerScriptsRuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</PowerScriptsRuntimeIdentifier>
+    <PowerScriptsPublishDirectory>$(MSBuildThisFileDirectory)..\..\$(Platform)\$(Configuration)\PowerScripts\</PowerScriptsPublishDirectory>
+  </PropertyGroup>
+  <Target Name="PublishPowerScriptsForInstaller">
+    <Error Condition="'$(PowerScriptsRuntimeIdentifier)' == ''" Text="PowerScripts packaging requires x64 or ARM64." />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\modules\PowerScripts\PowerScripts.Host\PowerScripts.Host.csproj"
+             Targets="Restore;Publish"
+             Properties="Platform=$(Platform);PlatformTarget=AnyCPU;Configuration=$(Configuration);RuntimeIdentifier=$(PowerScriptsRuntimeIdentifier);PublishProfile=InstallationPublishProfile;MSBuildProjectExtensionsPath=obj\installer\$(Platform)\;IntermediateOutputPath=obj\installer\$(Platform)\$(Configuration)\;OutputPath=bin\installer\$(Platform)\$(Configuration)\" />
+  </Target>
+  <Target Name="VerifyPowerScriptsPayload" AfterTargets="PublishPowerScriptsForInstaller">
+    <ItemGroup>
+      <_RequiredHostFile Include="PowerScripts.Host.exe;PowerScripts.Host.dll;PowerScripts.Host.runtimeconfig.json;PowerScripts.Host.deps.json;PowerScripts.Core.dll;PowerScripts.Client.dll;coreclr.dll" />
+      <_RequiredHostFile Include="wxc-exec.exe;plm.exe;wxc-wslc-daemon.exe;wslcsdk.dll;Mxc.LICENSE.txt;Mxc.spdx.json;Wslc.NOTICE.txt" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(PowerScriptsPublishDirectory)%(_RequiredHostFile.Identity)')"
+           Text="Missing staged PowerScripts file: %(_RequiredHostFile.Identity). Run PublishForPackaging.proj before building the MSI." />
+  </Target>
+</Project>

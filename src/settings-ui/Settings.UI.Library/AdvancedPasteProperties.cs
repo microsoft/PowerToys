@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -34,6 +33,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             AutoCopySelectionForCustomActionHotkey = false;
             PasteAsJpgQuality = new IntProperty(DefaultPasteAsJpgQuality);
             PasteAIConfiguration = new();
+            PowerScriptsEnabled = false;
         }
 
         [JsonConverter(typeof(BoolPropertyJsonConverter))]
@@ -116,6 +116,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("paste-ai-configuration")]
         [CmdConfigureIgnoreAttribute]
         public PasteAIConfiguration PasteAIConfiguration { get; set; }
+
+        /// <summary>
+        /// Legacy preference, retained for migration to PowerScripts' central consumer settings.
+        /// </summary>
+        [JsonConverter(typeof(BoolPropertyJsonConverter))]
+        [JsonPropertyName("powerscripts-enabled")]
+        [CmdConfigureIgnoreAttribute]
+        public bool PowerScriptsEnabled { get; set; }
 
         public override string ToString()
             => JsonSerializer.Serialize(this, SettingsSerializationContext.Default.AdvancedPasteProperties);

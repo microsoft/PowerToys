@@ -17,6 +17,80 @@ namespace BugReportToolUnitTests
     TEST_CLASS (ReportSanitizerTests)
     {
     public:
+        TEST_METHOD (StagesEachReportSeparatelyAndPreservesExistingScripts)
+        {
+            TemporaryDirectory temporary;
+            const auto scripts = temporary.path / L"PowerToys" / L"scripts";
+            const auto entry = scripts / L"example.ps1";
+            Write(entry, "user script");
+
+            const auto first = ReportSanitizer::CreateStagingDirectory({ temporary.path }, { scripts });
+            const auto second = ReportSanitizer::CreateStagingDirectory({ temporary.path }, { scripts });
+            Assert::IsTrue(first != second && std::filesystem::equivalent(first.parent_path(), temporary.path) && std::filesystem::equivalent(second.parent_path(), temporary.path));
+            Assert::IsTrue(std::filesystem::is_empty(first) && std::filesystem::is_empty(second));
+            Assert::IsTrue(std::filesystem::remove(first));
+            Assert::IsTrue(std::filesystem::is_directory(second));
+            AssertTextEquals("user script", Read(entry));
+            Assert::ExpectException<std::runtime_error>([&] {
+                ReportSanitizer::CreateStagingDirectory({ scripts }, { scripts });
+            });
+        }
+
+        TEST_METHOD (UsesResolvedSystemTempAsStagingParent)
+        {
+            const auto temp = std::filesystem::temp_directory_path();
+            const auto report = ReportSanitizer::CreateStagingDirectory({ temp }, {});
+            const bool correctParent = std::filesystem::equivalent(report.parent_path(), temp);
+            Assert::IsTrue(std::filesystem::remove(report));
+            Assert::IsTrue(correctParent);
+        }
+
+        TEST_METHOD (StagesOutsidePrivateTempAndSkipsItsInstallerLogs)
+        {
+            TemporaryDirectory temporary;
+            const auto scripts = temporary.path / L"scripts";
+            const auto temp = scripts / L"temp";
+            const auto log = L"PowerToysMSIInstaller_sample.log";
+            Write(temp / log, "private");
+            const auto report = ReportSanitizer::CreateStagingDirectory({ temp, temporary.path }, { scripts });
+            Assert::IsTrue(std::filesystem::equivalent(report.parent_path(), temporary.path));
+            ReportSanitizer::CopyInstallerLogs(temp, report, { scripts });
+            Assert::IsTrue(std::filesystem::is_empty(report));
+            ReportSanitizer::CopyInstallerLogs(temp, report, {});
+            AssertTextEquals("private", Read(report / log));
+        }
+
+        TEST_METHOD (CopiesOtherDiagnosticsWithoutOpeningPowerScriptsData)
+        {
+            TemporaryDirectory temporary;
+            const auto settings = temporary.path / L"settings";
+            const auto report = temporary.path / L"report";
+            const auto lock = settings / L"PowerScripts/linux-session/session.lock";
+            Write(lock, "");
+            Write(settings / L"PowerScripts/scripts/test.ps1", "private script");
+            Write(settings / L"Other/logs/test.log", "diagnostic");
+            const auto custom = settings / L"Other/userscripts";
+            Write(custom / L"private.py", "private script");
+            const auto editorLog = L"PowerScripts/Editor/Logs/1.0/Log_2026-01-01.log";
+            Write(settings / editorLog, "editor diagnostic");
+            const auto handle = CreateFileW(lock.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+            try
+            {
+                ReportSanitizer::CopyReportableSettings(settings, report, { custom });
+            }
+            catch (...)
+            {
+                CloseHandle(handle);
+                throw;
+            }
+            CloseHandle(handle);
+            Assert::IsFalse(std::filesystem::exists(report / L"PowerScripts/scripts"));
+            Assert::IsFalse(std::filesystem::exists(report / L"Other/userscripts"));
+            AssertTextEquals("editor diagnostic", Read(report / editorLog));
+            AssertTextEquals("diagnostic", Read(report / L"Other/logs/test.log"));
+        }
+
         TEST_METHOD (SanitizesCurrentAndLegacySettings)
         {
             AssertTextEquals(

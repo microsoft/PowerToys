@@ -34,7 +34,9 @@ Function Generate-FileList() {
         # launcher plugins are being loaded into launcher process,
         # so there are some additional dependencies to skip
         [Parameter(Mandatory = $False, Position = 5)]
-        [bool]$isLauncherPlugin
+        [bool]$isLauncherPlugin,
+        [string[]]$includePatterns,
+        [switch]$recurse
     )
 
     $fileWxs = Get-Content $wxsFilePath;
@@ -106,7 +108,8 @@ Function Generate-FileList() {
         $fileExclusionList += @("Ijwhost.dll", "PowerToys.Common.UI.dll", "PowerToys.GPOWrapper.dll", "PowerToys.GPOWrapperProjection.dll", "PowerToys.PowerLauncher.Telemetry.dll", "PowerToys.ManagedCommon.dll", "PowerToys.Settings.UI.Lib.dll", "Wox.Infrastructure.dll", "Wox.Plugin.dll")
     }
 
-    $fileList = Get-ChildItem $fileDepsRoot -Include $fileInclusionList -Exclude $fileExclusionList -File -Name
+    if ($includePatterns) { $fileInclusionList = $includePatterns }
+    $fileList = Get-ChildItem $fileDepsRoot -Include $fileInclusionList -Exclude $fileExclusionList -Recurse:$recurse -File -Name
     $fileListRoots[$fileListName] = $fileDepsRoot
 
     $fileWxs = $fileWxs -replace "<\?define $([regex]::Escape($fileListName))=.*?\?>", "<?define $fileListName=$($fileList -join ';')?>"
@@ -120,7 +123,8 @@ Function Generate-FileComponents() {
         [Parameter(Mandatory = $True, Position = 1)]
         [string]$fileListName,
         [Parameter(Mandatory = $True, Position = 2)]
-        [string]$wxsFilePath
+        [string]$wxsFilePath,
+        [switch]$removeFolders
     )
 
     $wxsFile = Get-Content $wxsFilePath;
@@ -140,48 +144,53 @@ Function Generate-FileComponents() {
         return
     }
 
-    $componentId = "$($fileListName)_Component"
-
-    $componentDefs = "`r`n"
-    $componentDefs +=
-    @"
-            <Component Id="$($componentId)" Guid="$((New-Guid).ToString().ToUpper())">
+    $componentRefs = [Collections.Generic.List[string]]::new()
+    $componentDefs = foreach ($directory in ($fileList | Group-Object { [IO.Path]::GetDirectoryName($_) })) {
+        $prefix = $fileListName
+        $subdirectory = ''
+        if ($directory.Name) {
+            $prefix += '_' + ($directory.Name -replace '[^A-Za-z0-9_.]', '_')
+            $subdirectory = ' Subdirectory="{0}"' -f [Security.SecurityElement]::Escape($directory.Name)
+        }
+        $componentId = "${prefix}_Component"
+        $componentRefs.Add(('            <ComponentRef Id="{0}" />' -f $componentId))
+        @"
+            <Component Id="$componentId" Guid="$((New-Guid).ToString().ToUpper())"$subdirectory>
               <RegistryKey Root="`$(var.RegistryScope)" Key="Software\Classes\powertoys\components">
                 <RegistryValue Type="string" Name="$($componentId)" Value="" KeyPath="yes"/>
-              </RegistryKey>`r`n
+              </RegistryKey>
 "@
-
-    foreach ($file in $fileList) {
-        $fileTmp = $file -replace "-", "_"
-        $fileTmp = $fileTmp -replace "[^A-Za-z0-9_.]", "_"
-        if ($fileTmp -match "^[^A-Za-z_]") { $fileTmp = "_$fileTmp" }
-        $installerFiles.Add([pscustomobject]@{
-            Id = "$($fileListName)_File_$($fileTmp)"
-            Component = $componentId
-            SourcePath = Join-Path $fileListRoots[$fileListName] $file
-            WxsPath = $wxsFilePath
-        })
-        $componentDefs +=
-    @"
-              <File Id="$($fileListName)_File_$($fileTmp)" Source="`$(var.$($fileListName)Path)\$($file)" />`r`n
-"@
+        if ($removeFolders) {
+            '              <RemoveFolder Id="{0}_Folder" On="uninstall" />' -f $prefix
+        }
+        foreach ($file in $directory.Group) {
+            $fileTmp = $file -replace "[^A-Za-z0-9_.]", "_"
+            if ($fileTmp -match "^[^A-Za-z_]") { $fileTmp = "_$fileTmp" }
+            $fileId = "${fileListName}_File_$fileTmp"
+            $installerFiles.Add([pscustomobject]@{
+                Id = $fileId
+                Component = $componentId
+                SourcePath = Join-Path $fileListRoots[$fileListName] $file
+                WxsPath = $wxsFilePath
+            })
+            '              <File Id="{0}" Source="$(var.{1}Path)\{2}" />' -f $fileId, $fileListName, [Security.SecurityElement]::Escape($file)
+        }
+        '            </Component>'
     }
 
-    $componentDefs +=
-    @"
-            </Component>`r`n
-"@
-
-    $wxsFile = $wxsFile -replace "\s+(<!--$($fileListName)_Component_Def-->)", $componentDefs
-
-    $componentRef =
-    @"
-            <ComponentRef Id="$($componentId)" />
-"@
-
-    $wxsFile = $wxsFile -replace "\s+(</ComponentGroup>)", "$componentRef`r`n    </ComponentGroup>"
+    $wxsFile = $wxsFile -replace "\s+(<!--$($fileListName)_Component_Def-->)", ("`r`n" + ($componentDefs -join "`r`n"))
+    $wxsFile = $wxsFile -replace "\s+(</ComponentGroup>)", (($componentRefs -join "`r`n") + "`r`n    </ComponentGroup>")
 
     Set-Content -Path $wxsFilePath -Value $wxsFile
+}
+
+function Generate-PowerScriptsFiles($wxsFilePath, $releaseDirectory) {
+    # This is a standalone, self-contained publish. Filtering by deps.json would
+    # drop its runtime pack; filtering by extension would lose notices and skill assets.
+    Generate-FileList -fileDepsJson '' -fileListName PowerScripts -wxsFilePath $wxsFilePath -depsPath "$releaseDirectory\PowerScripts" -includePatterns '*' -recurse
+    Generate-FileComponents -fileListName PowerScripts -wxsFilePath $wxsFilePath -removeFolders
+    Generate-FileList -fileDepsJson '' -fileListName PowerScriptsIcons -wxsFilePath $wxsFilePath -depsPath "$releaseDirectory\WinUI3Apps\Assets\PowerScripts\Icons" -includePatterns '*.ico'
+    Generate-FileComponents -fileListName PowerScriptsIcons -wxsFilePath $wxsFilePath -removeFolders
 }
 
 # A failed harvest never reaches the MSI post-build template restore.
@@ -297,6 +306,8 @@ Generate-FileComponents -fileListName "PeekAssetsFiles" -wxsFilePath $PSScriptRo
 #PowerRename
 Generate-FileList -fileDepsJson "" -fileListName PowerRenameAssetsFiles -wxsFilePath $PSScriptRoot\PowerRename.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release\WinUI3Apps\Assets\PowerRename\"
 Generate-FileComponents -fileListName "PowerRenameAssetsFiles" -wxsFilePath $PSScriptRoot\PowerRename.wxs
+
+Generate-PowerScriptsFiles -wxsFilePath "$PSScriptRoot\PowerScripts.wxs" -releaseDirectory $releaseDirectory
 
 #PowerDisplay
 Generate-FileList -fileDepsJson "" -fileListName PowerDisplayAssetsFiles -wxsFilePath $PSScriptRoot\PowerDisplay.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release\WinUI3Apps\Assets\PowerDisplay\"

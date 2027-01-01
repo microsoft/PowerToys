@@ -14,7 +14,9 @@
     <ProjectToPublish Include="$(PowerToysRoot)\src\modules\FileLocksmith\FileLocksmithUI\FileLocksmithUI.csproj" />
   </ItemGroup>
 
-  <Target Name="Publish">
+  <Import Project="PowerScripts.Installer.targets" />
+  <Target Name="Publish" DependsOnTargets="PublishApplications;PublishPowerScriptsForInstaller" />
+  <Target Name="PublishApplications">
     <Error Condition="!Exists('%(ProjectToPublish.Identity)')" Text="Project to publish not found: %(ProjectToPublish.Identity)" />
     <MSBuild Projects="@(ProjectToPublish)" Targets="Publish" Properties="$(PublishForPackagingProperties)" BuildInParallel="true" />
   </Target>

@@ -148,6 +148,7 @@ Describe 'versionAndSignCheck existing binary version policy' {
     It 'rejects missing FileVersion for <Name> and still validates its signature' -TestCases @(
         @{ Name = 'PowerToys.exe' }
         @{ Name = 'PowerToys.Interop.dll' }
+        @{ Name = 'OtherAssets_File_wslcsdk.dll' }
     ) {
         param($Name)
         $fixture.Files = @(New-VersionedPayload -Name $Name -FileVersion $null)
@@ -181,6 +182,8 @@ Describe 'versionAndSignCheck existing binary version policy' {
         @{ Name = 'AdaptiveCards.Templating.dll'; Version = '1.0.0.0' }
         @{ Name = 'BaseApplicationsFiles_File_SkiaSharp.Views.WinUI.Native.dll'; Version = $null }
         @{ Name = 'codicon.ttf'; Version = $null }
+        @{ Name = 'wslcsdk.dll'; Version = $null }
+        @{ Name = 'PowerScripts_File_wslcsdk.dll'; Version = $null }
     ) {
         param($Name, $Version)
         $fixture.Files = @(New-VersionedPayload -Name $Name -FileVersion $Version)
@@ -209,6 +212,7 @@ Describe 'versionAndSignCheck existing binary version policy' {
     It 'does not let a version exception bypass the signature requirement for <Name>' -TestCases @(
         @{ Name = 'libSkiaSharp.dll' }
         @{ Name = 'OtherAssets_File_codicon.ttf' }
+        @{ Name = 'PowerScripts_File_wslcsdk.dll' }
     ) {
         param($Name)
         $fixture.Files = @(New-VersionedPayload -Name $Name -FileVersion $null)

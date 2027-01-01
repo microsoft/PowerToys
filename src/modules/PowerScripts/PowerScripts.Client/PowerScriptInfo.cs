@@ -1,0 +1,274 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System.Text.Json;
+
+namespace PowerScripts.Client;
+
+/// <summary>
+/// A single script as reported by <c>PowerScripts.Host.exe list --json</c>. This is the read model
+/// every consuming module works from — filter it by I/O (see <see cref="Input"/>/<see cref="Output"/>
+/// and the filter methods on <see cref="PowerScriptsClient"/>) to find the scripts relevant to you.
+/// </summary>
+public sealed class PowerScriptInfo
+{
+    /// <summary>Gets stable identity used to run the script (<c>run &lt;id&gt;</c>).</summary>
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>Gets human-readable display name.</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Gets one-line description.</summary>
+    public string Description { get; init; } = string.Empty;
+
+    /// <summary><c>Gets powerShell</c> or <c>Python</c>.</summary>
+    public string Runtime { get; init; } = string.Empty;
+
+    /// <summary>Gets optional author/publisher.</summary>
+    public string? Publisher { get; init; }
+
+    /// <summary>Gets optional version string.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>Gets optional provenance (e.g. where the script was adopted from).</summary>
+    public string? Source { get; init; }
+
+    /// <summary>Gets validated package-local .ico path, or null. Consumers may display it with a default-icon fallback.</summary>
+    public string? IconPath { get; init; }
+
+    /// <summary>Gets optional diagnostic when an author-provided icon could not be used.</summary>
+    public string? IconWarning { get; init; }
+
+    /// <summary>Gets the data shape this script consumes. Filter on it to discover usable scripts (e.g. <see cref="PowerScriptIO.Text"/>).</summary>
+    public PowerScriptIO Input { get; init; } = PowerScriptIO.None;
+
+    /// <summary>Gets the data shape this script produces.</summary>
+    public PowerScriptIO Output { get; init; } = PowerScriptIO.None;
+
+    /// <summary>Gets authoritative input schema, including accepted media MIME types and scalar/array shape.</summary>
+    public JsonElement? InputSchema { get; init; }
+
+    /// <summary>Gets authoritative output schema.</summary>
+    public JsonElement? OutputSchema { get; init; }
+
+    /// <summary>Gets the capabilities the script declares (e.g. <c>fileRead</c>, <c>network</c>).</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>Gets for <c>file</c> scripts, the file extensions it accepts (e.g. <c>.md</c>); empty otherwise.</summary>
+    public IReadOnlyList<string> InputExtensions { get; init; } = [];
+
+    /// <summary>Gets minimum selected-file count, derived from minItems.</summary>
+    public int InputMinFiles { get; init; }
+
+    /// <summary>Gets maximum selected-file count; null means unbounded.</summary>
+    public int? InputMaxFiles { get; init; }
+
+    /// <summary>Gets absolute path to the script's folder (diagnostics only; do not execute directly).</summary>
+    public string? FolderPath { get; init; }
+
+    /// <summary>Gets absolute path to the entry file (diagnostics only; do not execute directly).</summary>
+    public string? EntryFullPath { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether informational snapshot of approval for the current content. Do not gate consumer selection
+    /// or activation on it; the Host checks current integrity and requests consent at execution.
+    /// </summary>
+    public bool Trusted { get; init; }
+
+    /// <summary>Gets typed parameters that the consumer may collect and pass to <c>Run</c>.</summary>
+    public IReadOnlyList<PowerScriptParameter> Parameters { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether true when this script consumes no input (a system action) — e.g. a hotkey or palette command.</summary>
+    public bool IsAction => Input == PowerScriptIO.None;
+
+    /// <summary>True when this script consumes <paramref name="input"/>.</summary>
+    public bool Accepts(PowerScriptIO input) => Input == input;
+
+    /// <summary>True when this script produces <paramref name="output"/>.</summary>
+    public bool Produces(PowerScriptIO output) => Output == output;
+
+    /// <summary>Whether the file contract accepts an extension; this does not check selection count.</summary>
+    public bool AcceptsFileExtension(string extension) =>
+        Input == PowerScriptIO.Files &&
+        (InputExtensions.Count == 0 ||
+            InputExtensions.Any(declared => declared == "*" ||
+                string.Equals(NormalizeExtension(declared), NormalizeExtension(extension), StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether every file and the selection count match, regardless of the consumer.</summary>
+    public bool AcceptsFiles(IReadOnlyCollection<string> paths) =>
+        paths.Count > 0 &&
+        paths.Count >= InputMinFiles &&
+        (InputMaxFiles is null || paths.Count <= InputMaxFiles) &&
+        paths.All(path => AcceptsFileExtension(Path.GetExtension(path)));
+
+    private static string NormalizeExtension(string extension)
+    {
+        var normalized = extension.Trim();
+        return normalized.Length == 0 || normalized == "*" || normalized.StartsWith('.') ? normalized : "." + normalized;
+    }
+
+    /// <summary>
+    /// Parses the JSON array emitted by <c>list --json</c> into typed records. Uses
+    /// <see cref="JsonDocument"/> (no reflection) so it is safe under trimming/AOT. Malformed entries
+    /// are skipped rather than throwing, matching the host's tolerant surfaces.
+    /// </summary>
+    public static IReadOnlyList<PowerScriptInfo> ParseList(string json)
+    {
+        var results = new List<PowerScriptInfo>();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return results;
+        }
+
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            return results;
+        }
+
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            var id = GetString(element, "id");
+            if (string.IsNullOrEmpty(id))
+            {
+                continue;
+            }
+
+            results.Add(new PowerScriptInfo
+            {
+                Id = id,
+                Name = GetString(element, "name", id),
+                Description = GetString(element, "description"),
+                Runtime = GetString(element, "runtime"),
+                Publisher = GetNullableString(element, "publisher"),
+                Version = GetNullableString(element, "version"),
+                Source = GetNullableString(element, "source"),
+                IconPath = GetNullableString(element, "iconPath"),
+                IconWarning = GetNullableString(element, "iconWarning"),
+                Input = GetIO(element, "input"),
+                Output = GetIO(element, "output"),
+                InputSchema = element.TryGetProperty("inputSchema", out var inputSchema) ? inputSchema.Clone() : null,
+                OutputSchema = element.TryGetProperty("outputSchema", out var outputSchema) ? outputSchema.Clone() : null,
+                Capabilities = GetStringArray(element, "capabilities"),
+                InputExtensions = GetInputExtensions(element),
+                InputMinFiles = GetInputBound(element, "minFiles") ?? 0,
+                InputMaxFiles = GetInputBound(element, "maxFiles"),
+                FolderPath = GetNullableString(element, "folderPath"),
+                EntryFullPath = GetNullableString(element, "entryFullPath"),
+                Trusted = GetBool(element, "trusted"),
+                Parameters = GetParameters(element),
+            });
+        }
+
+        return results;
+    }
+
+    private static string GetString(JsonElement element, string name, string fallback = "") =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? fallback
+            : fallback;
+
+    private static string? GetNullableString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static bool GetBool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static IReadOnlyList<string> GetStringArray(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var items = new List<string>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                var text = item.GetString();
+                if (!string.IsNullOrEmpty(text))
+                {
+                    items.Add(text);
+                }
+            }
+        }
+
+        return items;
+    }
+
+    private static PowerScriptIO GetIO(JsonElement element, string name)
+    {
+        if (element.TryGetProperty("io", out var io) &&
+            io.ValueKind == JsonValueKind.Object &&
+            io.TryGetProperty(name, out var value) &&
+            value.ValueKind == JsonValueKind.String)
+        {
+            return PowerScriptsProtocol.ParseIO(value.GetString());
+        }
+
+        return PowerScriptIO.None;
+    }
+
+    private static IReadOnlyList<string> GetInputExtensions(JsonElement element)
+    {
+        if (element.TryGetProperty("input", out var input) &&
+            input.ValueKind == JsonValueKind.Object)
+        {
+            return GetStringArray(input, "extensions");
+        }
+
+        return [];
+    }
+
+    private static int? GetInputBound(JsonElement element, string name) =>
+        element.TryGetProperty("input", out var input) &&
+        input.ValueKind == JsonValueKind.Object &&
+        input.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var limit)
+            ? limit
+            : null;
+
+    private static IReadOnlyList<PowerScriptParameter> GetParameters(JsonElement element)
+    {
+        if (!element.TryGetProperty("parameters", out var parameters) ||
+            parameters.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var results = new List<PowerScriptParameter>();
+        foreach (var parameter in parameters.EnumerateArray())
+        {
+            var name = GetString(parameter, "name");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            results.Add(new PowerScriptParameter(
+                name,
+                GetString(parameter, "type", "string"),
+                GetBool(parameter, "isRequired"),
+                GetNullableString(parameter, "label"),
+                GetNullableString(parameter, "description"),
+                GetNullableString(parameter, "default"),
+                GetStringArray(parameter, "options"),
+                GetNullableInt(parameter, "min"),
+                GetNullableInt(parameter, "max")));
+        }
+
+        return results;
+    }
+
+    private static int? GetNullableInt(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var number)
+            ? number
+            : null;
+}

@@ -15,6 +15,19 @@ namespace AdvancedPaste.Helpers;
 
 internal static class ClipboardHelper
 {
+    internal static void CopyResult(DataPackage result)
+    {
+        Clipboard.SetContent(result);
+        Flush();
+    }
+
+    internal static async Task<uint> TryCopyPowerScriptResultAsync(DataPackage result, uint expectedSequence, CancellationToken token)
+    {
+        var snapshot = await ClipboardSnapshot.FromViewAsync(result.GetView(), encodeBitmapAsPng: true);
+        token.ThrowIfCancellationRequested();
+        return NativeClipboard.Write(snapshot, expectedSequence);
+    }
+
     internal static async Task TryCopyPasteAsync(DataPackage dataPackage, Action onCopied)
     {
         Logger.LogTrace();

@@ -10,6 +10,7 @@
       <string id="InstallerUpdates">Installer and Updates</string>
       <string id="PowerToysRun">PowerToys Run</string>
       <string id="AdvancedPaste">Advanced Paste</string>
+      <string id="PowerScripts">PowerScripts</string>
       <string id="MouseWithoutBorders">Mouse Without Borders</string>
       <string id="GeneralSettings">General settings</string>
       <string id="NewPlus">New+</string>
@@ -40,6 +41,7 @@
       <string id="SUPPORTED_POWERTOYS_0_100_0">PowerToys version 0.100.0 or later</string>
       <string id="SUPPORTED_POWERTOYS_0_101_0">PowerToys version 0.101.0 or later</string>
       <string id="SUPPORTED_POWERTOYS_0_102_0">PowerToys version 0.102.0 or later</string>
+      <string id="SUPPORTED_POWERTOYS_POWERSCRIPTS">PowerToys builds that include PowerScripts (preview)</string>
 
       <string id="ConfigureAllUtilityGlobalEnabledStateDescription">This policy configures the enabled state for all PowerToys utilities.
 
@@ -298,6 +300,7 @@ Note: Online/remote images (http/https URLs) are always blocked regardless of th
       <string id="ConfigureEnabledUtilityNewPlus">New+: Configure enabled state</string>
       <string id="ConfigureEnabledUtilityPeek">Peek: Configure enabled state</string>
       <string id="ConfigureEnabledUtilityPowerRename">Power Rename: Configure enabled state</string>
+      <string id="ConfigureEnabledUtilityPowerScripts">PowerScripts: Configure enabled state</string>
       <string id="ConfigureEnabledUtilityPowerLauncher">PowerToys Run: Configure enabled state</string>
       <string id="ConfigureEnabledUtilityWorkspaces">PowerToys Workspaces: Configure enabled state</string>
       <string id="ConfigureEnabledUtilityQuickAccent">Quick Accent: Configure enabled state</string>
@@ -366,6 +369,22 @@ If you disable this policy, users will not be able to select or use Ollama endpo
 If you enable or don't configure this policy, users can configure and use Foundry Local as their AI provider.
 
 If you disable this policy, users will not be able to select or use Foundry Local endpoint in Advanced Paste settings.</string>
+      <string id="ConfigurePowerScriptsAdvancedPaste">Advanced Paste: Allow PowerScripts integration</string>
+      <string id="ConfigurePowerScriptsAdvancedPasteDescription">If you enable this policy, Advanced Paste can discover and run scripts when both utilities are enabled. If you disable it, scripts are unavailable in Advanced Paste.
+
+If you don't configure this policy, the user's integration setting applies. To block scripts in all utilities, disable PowerScripts.</string>
+      <string id="ConfigurePowerScriptsCommandPalette">Command Palette: Allow PowerScripts integration</string>
+      <string id="ConfigurePowerScriptsCommandPaletteDescription">If you enable this policy, Command Palette can discover and run scripts when both utilities are enabled. If you disable it, scripts are unavailable in Command Palette.
+
+If you don't configure this policy, the user's integration setting applies (enabled by default). To block scripts in all utilities, disable PowerScripts.</string>
+      <string id="ConfigurePowerScriptsFileExplorer">File Explorer: Allow PowerScripts integration</string>
+      <string id="ConfigurePowerScriptsFileExplorerDescription">If you enable this policy, File Explorer can discover and run scripts when PowerScripts is enabled. This does not register the context menu. If you disable it, scripts are unavailable in File Explorer.
+
+If you don't configure this policy, the user's integration setting applies (disabled by default). To block scripts in all utilities, disable PowerScripts.</string>
+      <string id="ConfigurePowerScriptsKeyboardManager">Keyboard Manager: Allow PowerScripts integration</string>
+      <string id="ConfigurePowerScriptsKeyboardManagerDescription">If you enable this policy, Keyboard Manager can run script bindings when both utilities are enabled. If you disable it, those bindings stop working but aren't deleted.
+
+If you don't configure this policy, the user's integration setting applies. To block scripts in all utilities, disable PowerScripts.</string>
       <string id="MwbClipboardSharingEnabled">Clipboard sharing enabled</string>
       <string id="MwbFileTransferEnabled">File transfer enabled</string>
       <string id="MwbUseOriginalUserInterface">Original user interface is available</string>

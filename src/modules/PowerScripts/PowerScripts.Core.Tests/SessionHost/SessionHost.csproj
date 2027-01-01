@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UsePowerToysWindowsTargeting>false</UsePowerToysWindowsTargeting>
+  </PropertyGroup>
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <PropertyGroup>
+    <TargetFramework>$(CoreTargetFramework)</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\PowerScripts.Client\PowerScripts.Client.csproj" />
+    <ProjectReference Include="..\..\PowerScripts.Core\PowerScripts.Core.csproj" />
+  </ItemGroup>
+</Project>

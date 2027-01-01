@@ -137,6 +137,7 @@ Describe 'runUiTestAsUser' {
             POWERTOYS_INSTALL_DIR = 'C:\PowerToys'
             POWERTOYS_MWB_RUN_ROOT = 'C:\Results\mwb-run'
             POWERTOYS_POWERDISPLAY_IDD_PROBE = 'C:\Fixtures\driver\IddProbe.exe'
+            POWERSCRIPTS_TEST_PYTHON = 'C:\Fixtures\python\tools\python.exe'
         }
         $request | ConvertTo-Json | Set-Content -LiteralPath $requestPath
 

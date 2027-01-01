@@ -57,7 +57,7 @@ if ($Help) {
     Write-Host "  -Force          Continue even if the git working tree is not clean (skips the interactive prompt)."
     Write-Host "  -EnableCmdPalAOT Enable AOT compilation for CmdPal (slower build)"
     Write-Host "  -Clean          Clean output directories before building"
-    Write-Host "  -SkipBuild      Skip building the main solution and tools (assumes they are already built)"
+    Write-Host "  -SkipBuild      Reuse the prebuilt solution, tools, and staged PowerScripts installer payload"
     Write-Host "  -Help           Show this help message"
     exit 0
 }
@@ -258,6 +258,7 @@ try {
     # No local projects found (or continuing) - build full solution and tools
     if (-not $SkipBuild) {
         RestoreThenBuild 'PowerToys.slnx' $commonArgs $Platform $Configuration
+        RunMSBuild 'installer\PowerToysSetupVNext\PublishForPackaging.proj' '/t:PublishPowerScriptsForInstaller' $Platform $Configuration
     }
 
     $msixSearchRoot = Join-Path $repoRoot "$Platform\$Configuration"

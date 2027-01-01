@@ -4,6 +4,11 @@
 
 #include "ReportSanitizer.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <objbase.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -276,6 +281,161 @@ namespace
             catch (const std::exception& error)
             {
                 RemoveFailedReportPath(entry.path(), reportDirectory, error, removedPaths);
+            }
+        }
+    }
+
+    namespace fs = std::filesystem;
+
+    bool OutsideRoots(const fs::path& path, const std::vector<fs::path>& roots)
+    {
+        for (const auto& root : roots)
+        {
+            // equivalent() also recognises case and short-name aliases.
+            for (auto ancestor = path; !ancestor.empty(); ancestor = ancestor.parent_path())
+            {
+                if (fs::exists(root) && fs::equivalent(ancestor, root))
+                {
+                    return false;
+                }
+                if (ancestor == ancestor.root_path())
+                {
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    fs::path ResolveAllowedDirectory(const fs::path& candidate, const std::vector<fs::path>& roots)
+    {
+        std::error_code error;
+        const auto resolved = fs::canonical(candidate, error);
+        if (error || !fs::is_directory(resolved) || !OutsideRoots(candidate, roots) || !OutsideRoots(resolved, roots))
+        {
+            return {};
+        }
+        return resolved;
+    }
+
+    bool MayCollect(const fs::path& path, const std::vector<fs::path>& scriptsRoots)
+    {
+        const auto attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) && OutsideRoots(path, scriptsRoots);
+    }
+
+    void CopyTree(const fs::path& source, const fs::path& destination, const std::vector<fs::path>& roots)
+    {
+        if (!MayCollect(source, roots))
+        {
+            return;
+        }
+        if (fs::is_directory(source))
+        {
+            fs::create_directories(destination);
+            for (const auto& child : fs::directory_iterator(source))
+            {
+                CopyTree(child.path(), destination / child.path().filename(), roots);
+            }
+        }
+        else if (fs::is_regular_file(source))
+        {
+            fs::copy_file(source, destination);
+        }
+    }
+}
+
+fs::path ReportSanitizer::CreateStagingDirectory(const std::vector<fs::path>& candidates, const std::vector<fs::path>& excludedRoots)
+{
+    GUID id{};
+    wchar_t name[39]{};
+    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, name, static_cast<int>(std::size(name))))
+    {
+        throw std::runtime_error("Cannot generate a bug report directory name");
+    }
+
+    for (const auto& candidate : candidates)
+    {
+        const auto parent = ResolveAllowedDirectory(candidate, excludedRoots);
+        if (!parent.empty())
+        {
+            const auto path = parent / (std::wstring(L"PowerToysReport-") + name);
+            std::error_code error;
+            if (fs::create_directory(path, error))
+            {
+                return path;
+            }
+        }
+    }
+    throw std::runtime_error("No writable bug report staging directory outside excluded roots");
+}
+
+void ReportSanitizer::CopyInstallerLogs(const fs::path& tempDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    const auto source = ResolveAllowedDirectory(tempDirectory, scriptsRoots);
+    if (source.empty())
+    {
+        return;
+    }
+    for (const auto& entry : fs::directory_iterator(source))
+    {
+        const auto name = entry.path().filename().wstring();
+        if ((name.starts_with(L"powertoys-bootstrapper-msi-") || name.starts_with(L"PowerToysMSIInstaller_")) &&
+            MayCollect(entry.path(), scriptsRoots) && entry.is_regular_file())
+        {
+            std::error_code error;
+            fs::copy_file(entry.path(), reportDirectory / name, error);
+        }
+    }
+}
+
+void ReportSanitizer::CopyReportableLogs(const fs::path& logsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    CopyTree(logsDirectory, reportDirectory, scriptsRoots);
+}
+
+void ReportSanitizer::CopyReportableSettings(const fs::path& settingsDirectory, const fs::path& reportDirectory, const std::vector<fs::path>& scriptsRoots)
+{
+    fs::create_directories(reportDirectory);
+    if (!MayCollect(settingsDirectory, scriptsRoots))
+    {
+        return;
+    }
+
+    for (const auto& entry : fs::directory_iterator(settingsDirectory))
+    {
+        const auto name = entry.path().filename();
+        if (_wcsicmp(name.c_str(), L"settings.json.cli-lock") == 0 || !MayCollect(entry.path(), scriptsRoots))
+        {
+            continue;
+        }
+        if (_wcsicmp(name.c_str(), L"PowerScripts") != 0)
+        {
+            CopyTree(entry.path(), reportDirectory / name, scriptsRoots);
+            continue;
+        }
+
+        const auto editor = entry.path() / L"Editor";
+        const auto logs = editor / L"Logs";
+        if (!MayCollect(editor, scriptsRoots) || !MayCollect(logs, scriptsRoots))
+        {
+            continue;
+        }
+        static const std::wregex logName(LR"(Log_\d{4}-\d{2}-\d{2}\.log)", std::regex_constants::icase);
+        for (const auto& version : fs::directory_iterator(logs))
+        {
+            if (!MayCollect(version.path(), scriptsRoots) || !version.is_directory())
+            {
+                continue;
+            }
+            for (const auto& file : fs::directory_iterator(version))
+            {
+                if (std::regex_match(file.path().filename().wstring(), logName) && MayCollect(file.path(), scriptsRoots) && file.is_regular_file())
+                {
+                    const auto target = reportDirectory / file.path().lexically_relative(settingsDirectory);
+                    fs::create_directories(target.parent_path());
+                    fs::copy_file(file.path(), target);
+                }
             }
         }
     }

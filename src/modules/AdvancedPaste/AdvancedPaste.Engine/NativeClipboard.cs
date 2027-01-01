@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+#nullable enable
+
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -13,7 +15,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace AdvancedPaste.Cli;
+namespace AdvancedPaste;
 
 internal static partial class NativeClipboard
 {
@@ -67,7 +69,7 @@ internal static partial class NativeClipboard
         }
     }
 
-    internal static void Write(ClipboardSnapshot content)
+    internal static uint Write(ClipboardSnapshot content, uint? expectedSequence = null)
     {
         var handles = new List<ClipboardHandle>(4);
 
@@ -99,10 +101,25 @@ internal static partial class NativeClipboard
             if (content.BitmapBytes is not null)
             {
                 handles.Add(CreateDibBlock(content.BitmapBytes));
+                if (expectedSequence.HasValue && content.BitmapBytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]))
+                {
+                    // DIB is the compatibility format; PNG also preserves transparency for supporting apps.
+                    handles.Add(CreateMemoryBlock(GetRegisteredFormat("PNG"), content.BitmapBytes));
+                }
             }
 
-            OpenWithRetry(window, retries: 5);
-            try
+            bool Open()
+            {
+                if (expectedSequence.HasValue)
+                {
+                    return handles.Count != 0 && expectedSequence != 0 && OpenClipboard(window);
+                }
+
+                OpenWithRetry(window, retries: 5);
+                return true;
+            }
+
+            void Publish()
             {
                 if (!EmptyClipboard())
                 {
@@ -121,10 +138,15 @@ internal static partial class NativeClipboard
                     handles[index] = data with { Handle = IntPtr.Zero };
                 }
             }
-            finally
+
+            if (!TryPublish(expectedSequence, Open, GetClipboardSequenceNumber, Publish, () => CloseClipboard()))
             {
-                CloseClipboard();
+                return 0;
             }
+
+            // Close commits the update. Only trust the sequence if our unique window still owns it.
+            var sequence = GetClipboardSequenceNumber();
+            return GetClipboardOwner() == window ? sequence : 0;
         }
         finally
         {
@@ -140,9 +162,34 @@ internal static partial class NativeClipboard
         }
     }
 
-    private static uint GetHtmlFormat()
+    internal static bool TryPublish(uint? expectedSequence, Func<bool> open, Func<uint> sequence, Action publish, Action close)
     {
-        var format = RegisterClipboardFormat("HTML Format");
+        if (!open())
+        {
+            return false;
+        }
+
+        try
+        {
+            if (expectedSequence.HasValue && sequence() != expectedSequence.Value)
+            {
+                return false;
+            }
+
+            publish();
+            return true;
+        }
+        finally
+        {
+            close();
+        }
+    }
+
+    private static uint GetHtmlFormat() => GetRegisteredFormat("HTML Format");
+
+    private static uint GetRegisteredFormat(string name)
+    {
+        var format = RegisterClipboardFormat(name);
         return format != 0 ? format : throw new Win32Exception(Marshal.GetLastPInvokeError());
     }
 
@@ -319,6 +366,12 @@ internal static partial class NativeClipboard
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseClipboard();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetClipboardSequenceNumber();
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetClipboardOwner();
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

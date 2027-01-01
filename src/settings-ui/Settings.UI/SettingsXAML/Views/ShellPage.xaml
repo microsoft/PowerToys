@@ -220,6 +220,12 @@
                             AutomationProperties.AutomationId="LightSwitchNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/LightSwitch.png}" />
                         <NavigationViewItem
+                            x:Name="PowerScriptsNavigationItem"
+                            x:Uid="Shell_PowerScripts"
+                            helpers:NavHelper.NavigateTo="views:PowerScriptsPage"
+                            AutomationProperties.AutomationId="PowerScriptsNavItem"
+                            Icon="{ui:FontIcon Glyph=&#xE756;}" />
+                        <NavigationViewItem
                             x:Name="PowerLauncherNavigationItem"
                             x:Uid="Shell_PowerLauncher"
                             helpers:NavHelper.NavigateTo="views:PowerLauncherPage"

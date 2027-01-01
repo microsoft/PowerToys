@@ -103,6 +103,7 @@ internal static class SettingsCliHelper
             "newplus" => GpoApi.GetConfiguredNewPlusEnabledValue(),
             "peek" => GpoApi.GetConfiguredPeekEnabledValue(),
             "powerrename" => GpoApi.GetConfiguredPowerRenameEnabledValue(),
+            "powerscripts" => GpoApi.GetConfiguredPowerScriptsEnabledValue(),
             "powerlauncher" => GpoApi.GetConfiguredPowerLauncherEnabledValue(),
             "poweraccent" => GpoApi.GetConfiguredQuickAccentEnabledValue(),
             "workspaces" => GpoApi.GetConfiguredWorkspacesEnabledValue(),
