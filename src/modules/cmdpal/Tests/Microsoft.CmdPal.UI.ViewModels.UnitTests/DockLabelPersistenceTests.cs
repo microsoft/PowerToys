@@ -336,6 +336,7 @@ public sealed partial class DockLabelPersistenceTests
                 if (timing == PinTiming.PinDuringEdit)
                 {
                     dock.SnapshotBandOrder();
+                    dock.StartItems.Single().ShowTitles = false;
                 }
 
                 // Pinning saves settings before the provider reloads its bands.
@@ -370,6 +371,11 @@ public sealed partial class DockLabelPersistenceTests
             await ui.StartNew(() =>
             {
                 Assert.AreSame(editing, dock.StartItems[0]);
+                if (timing == PinTiming.PinDuringEdit)
+                {
+                    Assert.IsFalse(editing.ShowTitles);
+                }
+
                 Assert.IsEmpty(dock.GetAvailableBandsToAdd());
                 if (timing == PinTiming.PinAndReplaceBeforeEdit)
                 {
@@ -394,6 +400,7 @@ public sealed partial class DockLabelPersistenceTests
             Assert.AreEqual(pinnedPage.Id, saved[1].CommandId);
             Assert.HasCount(2, dock.StartItems);
             Assert.AreEqual(newPage.Id, dock.StartItems[0].Id);
+            Assert.AreEqual(!save || timing != PinTiming.PinDuringEdit, dock.StartItems[0].ShowTitles);
             Assert.AreEqual(pinnedPage.Id, dock.StartItems[1].Id);
         }
         finally
