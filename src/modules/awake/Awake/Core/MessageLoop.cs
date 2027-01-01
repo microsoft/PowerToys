@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
+using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.User32;
 using ManagedCommon;
@@ -148,7 +149,7 @@ internal static unsafe class MessageLoop
                 return true;
 
             case WM_COMMAND:
-                TrayHelper.OnCommand((uint)wParam & 0xFFFF);
+                Manager.OnTrayCommand((TrayCommands)((uint)wParam & 0xFFFF));
                 return true;
 
             case WM_TIMER when wParam == Manager.TimerId:
@@ -157,10 +158,6 @@ internal static unsafe class MessageLoop
 
             case WM_TIMER when wParam == TrayHelper.TimerId:
                 Manager.SetModeShellIcon();
-                return true;
-
-            case WM_TIMER when wParam == Program.SettingsTimerId:
-                Program.HandleAwakeConfigChange();
                 return true;
 
             case WM_ENTERIDLE:

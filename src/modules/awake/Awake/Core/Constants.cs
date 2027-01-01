@@ -2,6 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.IO;
+
 namespace Awake.Core
 {
     internal static class Constants
@@ -18,5 +21,7 @@ namespace Awake.Core
         // is representative of the date when the last change was made before
         // the pull request is issued.
         internal const string BuildId = "DIDACT_01182026";
+
+        internal static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "PowerToys", AppName);
     }
 }

@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -57,11 +56,10 @@ namespace Awake.Core
 
         internal static void ShowContextMenu()
         {
-            if (TrayMenu == IntPtr.Zero)
-            {
-                Logger.LogError("Tried to create a context menu while the TrayMenu object is a null pointer. Normal when used in standalone mode.");
-                return;
-            }
+            ClearExistingTrayMenu();
+            CreateNewTrayMenu(Manager.IsOwnedByPowerToys, Manager.Settings.KeepDisplayOn, Manager.Settings.AllowDisplayOffWhileLocked, Manager.Settings.Mode);
+            InsertAwakeModeMenuItems(Manager.Settings.Mode);
+            CreateAwakeTimeSubMenu(Manager.TrayTimes, Manager.Settings.Mode == AwakeMode.TIMED);
 
             Bridge.SetForegroundWindow(MessageLoop.Window);
 
@@ -157,92 +155,6 @@ namespace Awake.Core
             }
         }
 
-        internal static void OnCommand(uint targetCommandValue)
-        {
-            switch (targetCommandValue)
-            {
-                case (uint)TrayCommands.TC_EXIT:
-                    {
-                        MessageLoop.Stop("chosen in the menu");
-                        break;
-                    }
-
-                case (uint)TrayCommands.TC_DISPLAY_SETTING:
-                    {
-                        Manager.SetDisplay();
-                        break;
-                    }
-
-                case (uint)TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
-                    {
-                        Manager.ToggleAllowDisplayOffWhileLocked();
-                        break;
-                    }
-
-                case (uint)TrayCommands.TC_MODE_INDEFINITE:
-                    {
-                        AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                        Manager.SetIndefiniteKeepAwake(keepDisplayOn: settings.Properties.KeepDisplayOn);
-                        break;
-                    }
-
-                case (uint)TrayCommands.TC_MODE_PASSIVE:
-                    {
-                        Manager.SetPassiveKeepAwake();
-                        break;
-                    }
-
-                default:
-                    {
-                        // Custom tray time commands start at TC_TIME and increment by 1 for each entry.
-                        // Check if this command falls within the custom time range.
-                        if (targetCommandValue >= (uint)TrayCommands.TC_TIME)
-                        {
-                            AwakeSettings settings = Manager.ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                            if (settings.Properties.CustomTrayTimes.Count == 0)
-                            {
-                                settings.Properties.CustomTrayTimes.AddRange(Manager.GetDefaultTrayOptions());
-                            }
-
-                            int index = (int)targetCommandValue - (int)TrayCommands.TC_TIME;
-
-                            if (index >= 0 && index < settings.Properties.CustomTrayTimes.Count)
-                            {
-                                uint targetTime = settings.Properties.CustomTrayTimes.Values.Skip(index).First();
-                                Manager.SetTimedKeepAwake(targetTime, keepDisplayOn: settings.Properties.KeepDisplayOn);
-                            }
-                            else
-                            {
-                                Logger.LogError($"Custom tray time index {index} is out of range. Available entries: {settings.Properties.CustomTrayTimes.Count}");
-                            }
-                        }
-
-                        break;
-                    }
-            }
-        }
-
-        internal static void SetTray(AwakeSettings settings, bool startedFromPowerToys)
-        {
-            SetTray(
-                settings.Properties.KeepDisplayOn,
-                settings.Properties.AllowDisplayOffWhileLocked,
-                settings.Properties.Mode,
-                settings.Properties.CustomTrayTimes,
-                startedFromPowerToys);
-        }
-
-        public static void SetTray(bool keepDisplayOn, bool allowDisplayOffWhileLocked, AwakeMode mode, Dictionary<string, uint> trayTimeShortcuts, bool startedFromPowerToys)
-        {
-            ClearExistingTrayMenu();
-            CreateNewTrayMenu(startedFromPowerToys, keepDisplayOn, allowDisplayOffWhileLocked, mode);
-
-            InsertAwakeModeMenuItems(mode);
-
-            EnsureDefaultTrayTimeShortcuts(trayTimeShortcuts);
-            CreateAwakeTimeSubMenu(trayTimeShortcuts, mode == AwakeMode.TIMED);
-        }
-
         private static void ClearExistingTrayMenu()
         {
             if (TrayMenu != IntPtr.Zero && !Bridge.DestroyMenu(TrayMenu))
@@ -287,14 +199,6 @@ namespace Awake.Core
         private static void InsertSeparator(int position)
         {
             Bridge.InsertMenuW(TrayMenu, (uint)position, Native.Constants.MF_BYPOSITION | Native.Constants.MF_SEPARATOR, 0, string.Empty);
-        }
-
-        private static void EnsureDefaultTrayTimeShortcuts(Dictionary<string, uint> trayTimeShortcuts)
-        {
-            if (trayTimeShortcuts.Count == 0)
-            {
-                trayTimeShortcuts.AddRange(Manager.GetDefaultTrayOptions());
-            }
         }
 
         private static void CreateAwakeTimeSubMenu(Dictionary<string, uint> trayTimeShortcuts, bool isChecked = false)

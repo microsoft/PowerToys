@@ -97,9 +97,10 @@ PowerToys.Awake.exe --pid 1234
 | File | Purpose |
 |------|---------|
 | `Program.cs` | Entry point & CLI parsing |
-| `Core/Manager.cs` | State orchestration & power management |
+| `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
+| `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
 | `Core/TrayHelper.cs` | System tray UI management |
 | `Core/Models/` | Awake's own types: tray commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
