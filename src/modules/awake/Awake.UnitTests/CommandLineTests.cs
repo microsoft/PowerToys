@@ -119,12 +119,12 @@ public class CommandLineTests
     }
 
     [TestMethod]
-    public void Help_StartsWithTheVersionAndEndsWithExamples()
+    public void Help_StartsWithTheVersionAndTheBuildAndEndsWithExamples()
     {
         using StringWriter output = new();
 
         Assert.AreEqual(0, Parse("--help").Invoke(new() { Output = output }));
-        Assert.StartsWith("PowerToys Awake v", output.ToString());
+        Assert.MatchesRegex(@"^PowerToys Awake v\d+\.\d+\.\d+ \([A-Z]+_\d{8}\)\r\n", output.ToString());
         Assert.Contains("--pid 1234", output.ToString());
     }
 
