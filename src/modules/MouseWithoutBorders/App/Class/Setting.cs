@@ -93,7 +93,18 @@ namespace MouseWithoutBorders.Class
                         () => CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue),
                         () => MachineStuff.MachineMatrix = null,
                         MachineStuff.SendMachineMatrix,
-                        SaveSettings);
+                        SaveSettings,
+                        () =>
+                        {
+                            Common.DoSomethingInUIThread(() =>
+                            {
+                                if (Common.MainForm != null)
+                                {
+                                    Common.MainForm.ConfigureTrayThemeListener();
+                                    Common.MainForm.RefreshTrayIcon();
+                                }
+                            });
+                        });
                 }
             }
             catch (IOException ex)
@@ -111,7 +122,8 @@ namespace MouseWithoutBorders.Class
             Action hideFakeMouseCursor,
             Action invalidateMachineMatrix,
             Action sendMachineMatrix,
-            Action saveSettings)
+            Action saveSettings,
+            Action? refreshTrayIcon = null)
         {
             var last_properties = _properties;
 
@@ -165,6 +177,11 @@ namespace MouseWithoutBorders.Class
                 if (shouldSaveNewSettingsValues)
                 {
                     saveSettings();
+                }
+
+                if (last_properties.ShowThemeAdaptiveTrayIcon != _settings.Properties.ShowThemeAdaptiveTrayIcon)
+                {
+                    refreshTrayIcon?.Invoke();
                 }
             }
         }
@@ -1292,6 +1309,25 @@ namespace MouseWithoutBorders.Class
                 lock (_loadingSettingsLock)
                 {
                     return _properties.AllowNonConsoleSessions.Value;
+                }
+            }
+        }
+
+        internal bool ShowThemeAdaptiveTrayIcon
+        {
+            get
+            {
+                lock (_loadingSettingsLock)
+                {
+                    return _properties.ShowThemeAdaptiveTrayIcon;
+                }
+            }
+
+            set
+            {
+                lock (_loadingSettingsLock)
+                {
+                    _properties.ShowThemeAdaptiveTrayIcon = value;
                 }
             }
         }
