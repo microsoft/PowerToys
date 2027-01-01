@@ -5,7 +5,7 @@
 namespace Awake.Core.Models;
 
 /// <summary>
-/// Something users can choose. It may open further choices.
+/// Something users can choose, in the tray menu as well as in the console window. It may open further choices.
 /// </summary>
 internal readonly record struct Choice(TrayCommands Command, string Text, bool? IsChecked = null, bool IsEnabled = true, params Choice[] Choices)
 {

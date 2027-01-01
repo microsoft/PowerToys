@@ -115,6 +115,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to ↑ ↓ to move, ← → to change, Enter to choose, Ctrl+C to exit.
+        /// </summary>
+        internal static string AWAKE_CONSOLE_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_CONSOLE_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Exit.
         /// </summary>
         internal static string AWAKE_EXIT {

@@ -54,6 +54,8 @@ Options:
   -u, --use-parent-pid   Bind to parent process
 ```
 
+Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background.
+
 ### Examples
 
 Keep system awake indefinitely:
@@ -82,7 +84,7 @@ PowerToys.Awake.exe --pid 1234
 
 1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
 
-2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to and changes in the settings folder all arrive in the message loop of the one thread. Awake sleeps until one of them does.
+2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console window all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
 3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
@@ -91,6 +93,8 @@ PowerToys.Awake.exe --pid 1234
 4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
 5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one.
+
+6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
 
 ## Key Files
 
@@ -102,6 +106,7 @@ PowerToys.Awake.exe --pid 1234
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/ConsoleView.cs` | The console window |
 | `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |

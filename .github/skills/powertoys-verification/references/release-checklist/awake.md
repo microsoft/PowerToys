@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (15 items)
+## Awake (16 items)
 
 ### Settings and power requests
 
@@ -120,6 +120,14 @@
   - **AWAKE-CLI-MODES.timed**: -t 20 -d holds system/display requests for the requested interval, then actually exits and releases them.
   - **AWAKE-CLI-MODES.expire**: An approximately 30-second --expire-at deadline takes precedence over --time-limit 300 and actually exits/releases requests at that deadline.
   - **AWAKE-CLI-MODES.isolation**: Standalone arguments leave integrated preferences and active Windows power-plan settings unchanged.
+
+- [ ] **Console window** [ID: AWAKE-CLI-WINDOW] [ADMIN: NO]
+  With integrated Awake disabled, run `--time-limit 5400` from an owned terminal. The console window
+  shows the mode, the time and the choices of the tray menu. Choose another interval and another
+  mode with the arrow keys and Enter, then press Ctrl+C.
+  - **AWAKE-CLI-WINDOW.state**: The time counts down from 1:30:00.
+  - **AWAKE-CLI-WINDOW.keys**: The arrow keys and Enter change the mode in the window, the tray icon and the power request alike.
+  - **AWAKE-CLI-WINDOW.close**: Ctrl+C ends Awake, removes its tray icon and releases its requests.
 
 - [ ] **Process-bound lifetime** [ID: AWAKE-PID] [ADMIN: NO]
   Bind Awake with `--pid` to an owned finite-lived process and separately use `--use-parent-pid`

@@ -40,7 +40,11 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool SetConsoleCtrlHandler(delegate* unmanaged<ControlType, int> handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
+        internal static partial bool SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetConsoleMode(nint hConsoleHandle, uint dwMode);
 
         // kernel32: files
         [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]

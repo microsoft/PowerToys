@@ -72,7 +72,15 @@ namespace Awake.Core.Native
         internal const uint MFT_RADIOCHECK = 0x00000200;
 
         // Standard Handles
+        internal const int STD_INPUT_HANDLE = -10;
         internal const int STD_OUTPUT_HANDLE = -11;
+
+        // Console Modes
+        internal const uint ENABLE_PROCESSED_INPUT = 0x0001;
+        internal const uint ENABLE_WINDOW_INPUT = 0x0008;
+        internal const uint ENABLE_EXTENDED_FLAGS = 0x0080;
+        internal const uint ENABLE_PROCESSED_OUTPUT = 0x0001;
+        internal const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
 
         // Generic Access Rights
         internal const uint GENERIC_WRITE = 0x40000000;
