@@ -9,7 +9,8 @@ using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.Windows.AppLifecycle;
-using MouseJump.Common.Helpers;
+using MouseJump.Telemetry;
+using MouseJump.Windows.Helpers;
 using PowerToys.GPOWrapper;
 
 namespace MouseJump.WinUI3;
@@ -25,6 +26,9 @@ public static class Program
         Logger.LogInfo("MouseJump process started");
 
         using var etwTrace = new ETWTrace();
+
+        // telemetry is automatically stopped and flushed on dispose
+        using var telemetry = new TelemetryContext(nameof(MouseJump));
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
@@ -77,7 +81,7 @@ public static class Program
             {
                 var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
                 SynchronizationContext.SetSynchronizationContext(context);
-                _app = new App();
+                _app = new App(telemetry);
             });
             Logger.LogWarning("application exited");
         }

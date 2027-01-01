@@ -7,6 +7,7 @@ using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
+using MouseJump.Telemetry;
 using MouseJump.WinUI3.Helpers;
 using MouseJump.WinUI3.UI;
 
@@ -37,10 +38,17 @@ public partial class App : Application, IDisposable
     /// Initializes the singleton application object.  This is the first line of authored code
     /// executed, and as such is the logical equivalent of main() or WinMain().
     /// </summary>
-    public App()
+    public App(TelemetryContext telemetry)
     {
+        this.Telemetry = telemetry ?? throw new ArgumentNullException(nameof(telemetry));
+
         this.InitializeComponent();
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+    }
+
+    private TelemetryContext Telemetry
+    {
+        get;
     }
 
     /// <summary>
@@ -56,7 +64,7 @@ public partial class App : Application, IDisposable
             var etwTrace = new ETWTrace();
 
             _settingsHelper = new SettingsHelper(_dispatcherQueue);
-            var previewWindow = new PreviewWindow(_settingsHelper);
+            var previewWindow = new PreviewWindow(telemetry: this.Telemetry, settingsHelper: _settingsHelper);
 
             // start the handler that listens for the "show preview" event
             Logger.LogInfo("starting 'show preview' event handler");

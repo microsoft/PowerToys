@@ -406,7 +406,7 @@ function Test-CoreFiles {
         'PowerToys.MouseButtonLock.dll',
         'PowerToys.MouseHighlighter.dll',
         'PowerToys.MouseJump.dll',
-        'PowerToys.MouseJump.Common.dll',
+        'PowerToys.MouseJump.Settings.dll',
         'PowerToys.MousePointerCrosshairs.dll',
         'PowerToys.MouseJumpUI.dll',
         'PowerToys.MouseJumpUI.exe',

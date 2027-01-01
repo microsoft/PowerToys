@@ -11,8 +11,9 @@ using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 
-using MouseJump.Common.Helpers;
 using MouseJump.Models.Settings;
+using MouseJump.Settings.Helpers;
+using MouseJump.Settings.Styles;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {

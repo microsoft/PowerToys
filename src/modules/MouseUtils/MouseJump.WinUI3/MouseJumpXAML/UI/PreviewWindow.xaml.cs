@@ -4,6 +4,7 @@
 
 using Microsoft.UI.Xaml;
 
+using MouseJump.Telemetry;
 using MouseJump.WinUI3.Helpers;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -19,11 +20,25 @@ namespace MouseJump.WinUI3.UI;
 /// </remarks>
 internal sealed partial class PreviewWindow : Window
 {
-    internal PreviewWindow(SettingsHelper settingsHelper)
+    internal PreviewWindow(TelemetryContext telemetry, SettingsHelper settingsHelper)
     {
+        this.Telemetry = telemetry ?? throw new ArgumentNullException(nameof(telemetry));
         this.SettingsHelper = settingsHelper ?? throw new ArgumentNullException(nameof(settingsHelper));
         this.InitializeComponent();
+        this.InitializePreviewPane();
         this.InitializeWindow();
+    }
+
+    private void InitializePreviewPane()
+    {
+        // PreviewPane is created by XAML, so it can't take this in its constructor - it has to
+        // be set here, before the pane is first used (see PreviewPane.Telemetry)
+        this.PreviewPane.Telemetry = this.Telemetry;
+    }
+
+    private TelemetryContext Telemetry
+    {
+        get;
     }
 
     private SettingsHelper SettingsHelper

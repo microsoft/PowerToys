@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Look at Directory.Build.props in root for common stuff as well -->
+    <Import Project="$(RepoRoot)src\Common.Dotnet.CsWinRT.props" />
+
+    <PropertyGroup>
+        <ProjectGuid>{44F27D57-C4D2-475D-9A06-A4F5430CB512}</ProjectGuid>
+        <AssemblyName>PowerToys.MouseJump.Telemetry.UnitTests</AssemblyName>
+        <AssemblyTitle>PowerToys.MouseJump.Telemetry.UnitTests</AssemblyTitle>
+        <AssemblyDescription>PowerToys MouseJump.Telemetry.UnitTests</AssemblyDescription>
+        <OutputType>Library</OutputType>
+        <OutputPath>..\..\..\..\$(Platform)\$(Configuration)\tests\MouseJump.Telemetry.UnitTests\</OutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\MouseJump.Telemetry\MouseJump.Telemetry.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="MSTest" />
+    </ItemGroup>
+</Project>

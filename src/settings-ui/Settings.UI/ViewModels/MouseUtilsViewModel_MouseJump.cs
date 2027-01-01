@@ -19,12 +19,14 @@ using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 
-using MouseJump.Common.Capture;
-using MouseJump.Common.Helpers;
+using MouseJump.Drawing.Capture;
+using MouseJump.Drawing.Helpers;
 using MouseJump.Models.Display;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Settings;
 using MouseJump.Models.Styles;
+using MouseJump.Settings.Helpers;
+using MouseJump.Settings.Styles;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {

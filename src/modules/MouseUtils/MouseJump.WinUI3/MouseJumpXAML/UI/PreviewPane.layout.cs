@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
-using MouseJump.Common.Helpers;
+using MouseJump.Drawing.Helpers;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Layout;
 using MouseJump.Models.Styles;
@@ -46,10 +46,10 @@ internal sealed partial class PreviewPane
             .SelectMany(deviceLayout => deviceLayout.ScreenLayouts)
             .ToList();
 
-        // a new activation - tell blurPipeline which physical screens currently exist, before
+        // a new activation - tell BlurPipeline which physical screens currently exist, before
         // consulting it for placeholders below, so it only ever hands back blurred images for
         // screens that are still connected
-        this.blurPipeline.SetActiveScreens(
+        this.BlurPipeline.SetActiveScreens(
             newScreenLayouts.Select(screenLayout => screenLayout.ScreenInfo).ToList());
 
         // check screen slots from the previous activation and reuse any that are
@@ -290,6 +290,6 @@ internal sealed partial class PreviewPane
         Canvas.SetTop(element, (double)bounds.Y / scale);
     }
 
-    private static Windows.UI.Color ToWindowsColor(Color color)
-        => Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
+    private static global::Windows.UI.Color ToWindowsColor(Color color)
+        => global::Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
 }

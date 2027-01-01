@@ -13,10 +13,11 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.UI.Dispatching;
 
-using MouseJump.Common.Helpers;
 using MouseJump.Models.Drawing;
 using MouseJump.Models.Settings;
 using MouseJump.Models.Styles;
+using MouseJump.Settings.Helpers;
+using MouseJump.Settings.Styles;
 
 namespace MouseJump.WinUI3.Helpers;
 

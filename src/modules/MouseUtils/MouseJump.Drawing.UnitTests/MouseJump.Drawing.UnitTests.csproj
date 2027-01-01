@@ -1,0 +1,43 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Look at Directory.Build.props in root for common stuff as well -->
+    <Import Project="$(RepoRoot)src\Common.Dotnet.CsWinRT.props" />
+
+    <PropertyGroup>
+        <ProjectGuid>{FA32C841-3BDE-4A14-83C2-02689674CB5F}</ProjectGuid>
+        <AssemblyName>PowerToys.MouseJump.Drawing.UnitTests</AssemblyName>
+        <AssemblyTitle>PowerToys.MouseJump.Drawing.UnitTests</AssemblyTitle>
+        <AssemblyDescription>PowerToys MouseJump.Drawing.UnitTests</AssemblyDescription>
+        <OutputType>Library</OutputType>
+        <OutputPath>..\..\..\..\$(Platform)\$(Configuration)\tests\MouseJump.Drawing.UnitTests\</OutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Remove="Helpers\_test-4grid-desktop.png" />
+        <None Remove="Helpers\_test-4grid-expected.png" />
+        <None Remove="Helpers\_test-win11-desktop.png" />
+        <None Remove="Helpers\_test-win11-expected.png" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="Helpers\_test-4grid-desktop.png" />
+        <EmbeddedResource Include="Helpers\_test-4grid-expected.png" />
+        <EmbeddedResource Include="Helpers\_test-win11-desktop.png" />
+        <EmbeddedResource Include="Helpers\_test-win11-expected.png" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\MouseJump.Drawing\MouseJump.Drawing.csproj" />
+        <ProjectReference Include="..\MouseJump.Models\MouseJump.Models.csproj" />
+        <ProjectReference Include="..\MouseJump.Settings\MouseJump.Settings.csproj" />
+        <ProjectReference Include="..\MouseJump.Telemetry\MouseJump.Telemetry.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="MSTest" />
+    </ItemGroup>
+</Project>

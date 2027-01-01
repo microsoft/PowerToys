@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Look at Directory.Build.props in root for common stuff as well -->
+    <Import Project="$(RepoRoot)src\Common.Dotnet.CsWinRT.props" />
+
+    <PropertyGroup>
+        <ProjectGuid>{AAEFA1E4-9C7C-42A8-B544-23FC2259CCB0}</ProjectGuid>
+        <AssemblyName>PowerToys.MouseJump.Telemetry</AssemblyName>
+        <AssemblyTitle>PowerToys.MouseJump.Telemetry</AssemblyTitle>
+        <AssemblyDescription>PowerToys MouseJump.Telemetry</AssemblyDescription>
+        <OutputType>Library</OutputType>
+        <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps</OutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+</Project>
