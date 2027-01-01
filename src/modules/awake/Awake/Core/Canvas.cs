@@ -18,6 +18,8 @@ namespace Awake.Core;
 /// </summary>
 internal readonly unsafe struct Canvas : IDisposable
 {
+    private readonly uint* _pixels;
+    private readonly int _rowWidth;
     private readonly nint _theme;
     private readonly nint _buffer;
     private readonly nint _device;
@@ -26,16 +28,20 @@ internal readonly unsafe struct Canvas : IDisposable
 
     internal Canvas(nint device, Rect area, Style style)
     {
+        Area = area;
         _theme = style.Theme;
         _buffer = Bridge.BeginBufferedPaint(device, area, BPBF_TOPDOWNDIB, 0, out _device);
-        Bridge.GetBufferedPaintBits(_buffer, out nint pixels, out int rowWidth);
-        Bridge.GdipCreateBitmapFromScan0(area.Width, area.Height, rowWidth * 4, PixelFormat32bppPARGB, pixels, out _image);
+        Bridge.GetBufferedPaintBits(_buffer, out nint pixels, out _rowWidth);
+        _pixels = (uint*)pixels;
+        Bridge.GdipCreateBitmapFromScan0(area.Width, area.Height, _rowWidth * 4, PixelFormat32bppPARGB, pixels, out _image);
         Bridge.GdipGetImageGraphicsContext(_image, out _graphics);
         Bridge.GdipTranslateWorldTransform(_graphics, -area.Left, -area.Top, 0);
         Bridge.GdipSetSmoothingMode(_graphics, SmoothingModeAntiAlias);
         Bridge.GdipSetPixelOffsetMode(_graphics, PixelOffsetModeHalf);
         Bridge.GdipGraphicsClear(_graphics, style.Background);
     }
+
+    internal Rect Area { get; }
 
     // Decides on which side of its unit a number is.
     private static uint ReadingOrder => Style.IsRightToLeft ? DT_RTLREADING : 0;
@@ -73,6 +79,11 @@ internal readonly unsafe struct Canvas : IDisposable
         Bridge.GdipDeleteBrush(brush);
         Bridge.GdipDeletePath(path);
     }
+
+    /// <summary>
+    /// Gets the pixels of a row, to calculate their colors.
+    /// </summary>
+    internal Span<uint> GetRow(int y) => new(_pixels + ((y - Area.Top) * _rowWidth), Area.Width);
 
     /// <summary>
     /// Draws a line inside the edge of the area.

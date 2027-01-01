@@ -4,7 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 using Awake.Core.Models;
@@ -35,6 +37,12 @@ internal static unsafe class Flyout
 
     // The tooltip of all controls.
     private static nint _tooltip;
+
+    // The light in the header: how far it goes to both sides, and how strong it is. Now, and before and after it moves.
+    private static Vector2 _light;
+    private static Vector2 _lightBefore;
+    private static Vector2 _lightAfter;
+    private static long _moved;
 
     // The row of the first page that led to another one. It gets the focus back.
     private static uint _row;
@@ -128,6 +136,10 @@ internal static unsafe class Flyout
                 DrawControl(button->Hdr.HwndFrom, button->Hdc, button->Rc, button->UItemState);
                 return CDRF_SKIPDEFAULT;
 
+            case WM_TIMER:
+                MoveLight();
+                return 0;
+
             case WM_COMMAND when lParam != 0:
                 // The button is still busy with the click, and may be gone after it.
                 Bridge.PostMessageW(_window, WM_COMMAND, _items[Controls.IndexOf(lParam)].Command, 0);
@@ -157,6 +169,7 @@ internal static unsafe class Flyout
     {
         FlyoutItem[] previous = _items;
         _items = [.. GetItems()];
+        MoveLight();
 
         if (!_items.Select(item => item.Command).SequenceEqual(previous.Select(item => item.Command)))
         {
@@ -221,6 +234,7 @@ internal static unsafe class Flyout
         _page = Page.Main;
         _row = 0;
         _items = [];
+        _light = _lightBefore = _lightAfter = GetLight();
 
         // The second half of a double-click on the icon may end up in the flyout.
         _click = new() { X = x, Y = y };
@@ -250,6 +264,36 @@ internal static unsafe class Flyout
 
         // The time that is left now changes every second.
         Manager.Tick();
+    }
+
+    // There is none while the computer may sleep. Then it goes back to the button.
+    private static Vector2 GetLight() => Manager.IsWorking ? new(FlyoutPages.GetLight(Manager.RemainingShare ?? 1), 1) : new(100, 0);
+
+    // The light comes and goes like a breath: it starts softly, and takes its time at the end.
+    private static void MoveLight()
+    {
+        Vector2 light = GetLight();
+
+        // While the time runs, it sinks in steps that nobody sees.
+        if (light.Y != _lightAfter.Y || Math.Abs(light.X - _lightAfter.X) > 32)
+        {
+            _lightBefore = _light;
+            _moved = _style.HasAnimations ? Stopwatch.GetTimestamp() : 0;
+        }
+
+        _lightAfter = light;
+
+        if (_light == light)
+        {
+            Bridge.KillTimer(_window, 1);
+            return;
+        }
+
+        float rest = Math.Max(1 - ((float)Stopwatch.GetElapsedTime(_moved).TotalSeconds / 1.5f), 0);
+        _light = Vector2.Lerp(light, _lightBefore, rest * rest * rest * (4 - (3 * rest)));
+        Rect header = _style.ToPixels(new Rect(0, 0, FlyoutPages.Width, FlyoutPages.HeaderHeight));
+        Bridge.RedrawWindow(_window, (nint)(&header), 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        Bridge.SetTimer(_window, 1, 10, 0);
     }
 
     private static void Close()
@@ -392,7 +436,7 @@ internal static unsafe class Flyout
     {
         Bridge.GetClientRect(_window, out Rect page);
         Rect area = new(-control.Left, -control.Top, page.Width - control.Left, page.Height - control.Top);
-        new FlyoutPainter(_style, canvas).DrawBackground(area, _page == Page.Main);
+        new FlyoutPainter(_style, canvas).DrawBackground(area, _page == Page.Main, _light);
     }
 
     private static void DrawControl(nint control, nint device, Rect area, uint state)
