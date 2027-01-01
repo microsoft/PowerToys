@@ -24,6 +24,7 @@ public class SettingsTests
             Mode = AwakeMode.TIMED,
             IntervalHours = 2,
             IntervalMinutes = 15,
+            IntervalStartDateTime = new DateTimeOffset(2027, 1, 30, 9, 0, 0, TimeSpan.FromHours(1)),
             ExpirationDateTime = new DateTimeOffset(2027, 1, 31, 18, 0, 0, TimeSpan.FromHours(1)),
             CustomTrayTimes = { ["Lunch"] = 2700 },
         };
@@ -36,6 +37,7 @@ public class SettingsTests
         Assert.AreEqual(saved.Mode, read.Mode);
         Assert.AreEqual(saved.IntervalHours, read.IntervalHours);
         Assert.AreEqual(saved.IntervalMinutes, read.IntervalMinutes);
+        Assert.AreEqual(saved.IntervalStartDateTime, read.IntervalStartDateTime);
         Assert.AreEqual(saved.ExpirationDateTime, read.ExpirationDateTime);
         Assert.AreEqual(2700u, read.CustomTrayTimes["Lunch"]);
     }
@@ -47,6 +49,7 @@ public class SettingsTests
 
         Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
         Assert.IsTrue(read.AllowDisplayOffWhileLocked);
+        Assert.IsNull(read.IntervalStartDateTime);
         Assert.IsEmpty(read.CustomTrayTimes);
     }
 

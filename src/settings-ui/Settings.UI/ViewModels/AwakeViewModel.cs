@@ -104,6 +104,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (ModuleSettings.Properties.Mode != value)
                 {
                     ModuleSettings.Properties.Mode = value;
+                    ModuleSettings.Properties.IntervalStartDateTime = value == AwakeMode.TIMED ? DateTimeOffset.Now : null;
 
                     if (value == AwakeMode.TIMED && IntervalMinutes == 0 && IntervalHours == 0)
                     {
@@ -168,6 +169,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (ModuleSettings.Properties.IntervalHours != value)
                 {
                     ModuleSettings.Properties.IntervalHours = value;
+                    ModuleSettings.Properties.IntervalStartDateTime = DateTimeOffset.Now;
                     NotifyPropertyChanged();
                 }
             }
@@ -181,6 +183,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (ModuleSettings.Properties.IntervalMinutes != value)
                 {
                     ModuleSettings.Properties.IntervalMinutes = value;
+                    ModuleSettings.Properties.IntervalStartDateTime = DateTimeOffset.Now;
                     NotifyPropertyChanged();
                 }
             }

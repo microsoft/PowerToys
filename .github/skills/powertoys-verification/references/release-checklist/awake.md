@@ -51,10 +51,12 @@
   toggling "Keep screen on" during the countdown. The display request changes without restarting
   the deadline. Completion returns Settings and runtime to passive while Awake remains resident.
   Start another interval and cancel by selecting passive; requests release without waiting for expiry.
+  Start a 1-hour interval, disable Awake for a minute and enable it again.
   - **AWAKE-TIMED.fields**: Committed 1-hour/2-minute fields persist, activate timed state and hide expiration controls.
   - **AWAKE-TIMED.completion**: A full 0-hour/1-minute interval expires to passive in Settings and runtime without terminating integrated Awake.
   - **AWAKE-TIMED.display-deadline**: Toggling display during the one-minute countdown changes its request without restarting the original deadline.
   - **AWAKE-TIMED.cancel**: Selecting passive cancels a running interval and releases requests before its deadline.
+  - **AWAKE-TIMED.restart**: An interval that was running when Awake was disabled goes on with the rest of its time when Awake is enabled, or is passive when that time has passed.
 
 - [ ] **Expiration date and time** [ID: AWAKE-EXPIRATION] [ADMIN: NO]
   Select expiration mode and use its date/time pickers to commit a future deadline. Check both edited

@@ -66,6 +66,13 @@ Number of minutes to keep the system awake (used when mode is `2`).
 **Range:** `0` to `59`  
 **Default:** `1`
 
+### intervalStartDateTime
+
+The date and time when the interval began (used when mode is `2`). Awake adds it
+when it is missing, so leave it out to begin now.
+
+**Type:** string (ISO 8601 datetime format)
+
 ### expirationDateTime
 
 The date and time when Awake should automatically disable (used when mode is `3`).

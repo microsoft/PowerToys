@@ -101,7 +101,7 @@ PowerToys.Awake.exe 2h --pid 1234
 
 4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one.
+5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one. An interval goes on where it was, because the settings say when it began.
 
 6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
 

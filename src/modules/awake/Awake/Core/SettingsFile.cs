@@ -26,7 +26,6 @@ internal static class SettingsFile
     private static readonly string FilePath = Path.Combine(Constants.DataFolder, "settings.json");
 
     private static string? _content;
-    private static DateTime _writeTime;
 
     /// <summary>
     /// Calls back when the file may have changed. When there is no file, creates one with the default settings.
@@ -56,7 +55,7 @@ internal static class SettingsFile
     }
 
     /// <summary>
-    /// Returns the settings in the file, or null when nobody saved it since Awake last read or wrote it.
+    /// Returns the settings in the file, or null when nobody changed it since Awake last read or wrote it.
     /// </summary>
     internal static AwakeProperties? Read()
     {
@@ -64,16 +63,13 @@ internal static class SettingsFile
 
         Retry(() =>
         {
-            DateTime writeTime = File.GetLastWriteTimeUtc(FilePath);
             using StreamReader reader = new(FilePath, new FileStreamOptions { Share = FileShare.ReadWrite | FileShare.Delete });
             string content = reader.ReadToEnd().TrimEnd('\0');
 
-            // Windows reports a single save several times. When the same settings are saved again later, somebody
-            // wants them applied again: another 30 minutes, for instance.
-            if (content != _content || (writeTime - _writeTime).Duration() > TimeSpan.FromSeconds(2))
+            if (content != _content)
             {
                 settings = JsonSerializer.Deserialize(content, AwakeJsonContext.Default.AwakeSettings)?.Properties;
-                (_content, _writeTime) = (content, writeTime);
+                _content = content;
             }
         });
 
@@ -87,7 +83,7 @@ internal static class SettingsFile
         Retry(() =>
         {
             File.WriteAllText(FilePath, content);
-            (_content, _writeTime) = (content, File.GetLastWriteTimeUtc(FilePath));
+            _content = content;
         });
     }
 
