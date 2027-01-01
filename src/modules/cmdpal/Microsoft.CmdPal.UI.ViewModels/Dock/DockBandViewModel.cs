@@ -23,6 +23,7 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
     private readonly ISettingsService _settingsService;
     private readonly IContextMenuFactory _contextMenuFactory;
     private readonly Lock _subscriptionLock = new();
+    private readonly Lock _presentationLock = new();
 
     private DockBandSettings _bandSettings;
     private Dictionary<IListItem, DockItemViewModel> _viewModelCache = new(ReferenceEqualityComparer.Instance);
@@ -30,6 +31,10 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
     private InterlockedBoolean _refreshRequested;
     private InterlockedBoolean _cleanupStarted;
     private IListPage? _subscribedList;
+    private PagePresentation? _presentation;
+
+    // Mounted bands belong to the current dock layout. An edit snapshot can retain a removed band.
+    private bool _mounted = true;
 
     public ObservableCollection<DockItemViewModel> Items { get; } = new();
 
@@ -413,6 +418,15 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         }
     }
 
+    internal void SetMounted(bool mounted)
+    {
+        lock (_presentationLock)
+        {
+            _mounted = mounted && !_cleanupStarted.Value;
+            _presentation?.SetPresented(_mounted);
+        }
+    }
+
     public override void InitializeProperties()
     {
         if (_cleanupStarted.Value)
@@ -424,6 +438,7 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         var list = command.Model.Unsafe as IListPage;
         if (list is not null)
         {
+            var presentation = PagePresentation.TryCreate(list);
             lock (_subscriptionLock)
             {
                 if (_cleanupStarted.Value || _subscribedList is not null)
@@ -440,7 +455,22 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
                 return;
             }
 
-            InitializeFromList(list);
+            try
+            {
+                InitializeFromList(list);
+            }
+            finally
+            {
+                // The subscription survives a failed first fetch, so the band can still recover.
+                lock (_presentationLock)
+                {
+                    if (!_cleanupStarted.Value)
+                    {
+                        _presentation = presentation;
+                        _presentation?.SetPresented(_mounted);
+                    }
+                }
+            }
         }
         else
         {
@@ -484,6 +514,12 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         }
 
         base.UnsafeCleanup();
+
+        lock (_presentationLock)
+        {
+            _presentation?.SetPresented(false);
+            _presentation = null;
+        }
 
         IListPage? subscribedList;
         lock (_subscriptionLock)
