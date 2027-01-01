@@ -41,6 +41,15 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public BoolProperty ShowFilePreviewTooltip { get; set; }
 
+        /// <summary>
+        /// Gets the shortcut that opens Peek. When EnableSpaceToActivate is on, Peek opens with the Space key alone,
+        /// whatever ActivationShortcut holds (the default settings still hold Ctrl+Space there).
+        /// </summary>
+        public HotkeySettings GetEffectiveActivationShortcut()
+        {
+            return EnableSpaceToActivate.Value ? new HotkeySettings(false, false, false, false, 0x20) : ActivationShortcut;
+        }
+
         public override string ToString() => JsonSerializer.Serialize(this, SettingsSerializationContext.Default.PeekProperties);
     }
 }
