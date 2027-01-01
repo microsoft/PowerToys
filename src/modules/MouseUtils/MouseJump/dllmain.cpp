@@ -122,7 +122,7 @@ private:
             m_hotkey.alt = false;
             m_hotkey.shift = true;
             m_hotkey.ctrl = false;
-            m_hotkey.key = 'D';
+            m_hotkey.key = 'J';
         }
     }
 

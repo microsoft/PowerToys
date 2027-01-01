@@ -497,6 +497,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 case "Hosts": return typeof(HostsPage);
                 case "RegistryPreview": return typeof(RegistryPreviewPage);
                 case "CropAndLock": return typeof(CropAndLockPage);
+                case "Dimmer": return typeof(DimmerPage);
                 case "EnvironmentVariables": return typeof(EnvironmentVariablesPage);
                 case "NewPlus": return typeof(NewPlusPage);
                 case "Workspaces": return typeof(WorkspacesPage);

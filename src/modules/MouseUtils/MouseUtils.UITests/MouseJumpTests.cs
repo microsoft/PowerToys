@@ -93,8 +93,8 @@ public class MouseJumpTests : UITestBase
         var previewWindow = WaitForPreviewWindow();
 
         using var shortcutWatcher = new WindowShowWatcher(previewWindow.ClassName, previewWindow.Hwnd.ToInt64());
-        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.D);
-        Assert.IsTrue(shortcutWatcher.Wait(10_000), "The default Win+Shift+D shortcut did not show Mouse Jump.");
+        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.J);
+        Assert.IsTrue(shortcutWatcher.Wait(10_000), "The default Win+Shift+J shortcut did not show Mouse Jump.");
     }
 
     [TestMethod]
@@ -133,7 +133,7 @@ public class MouseJumpTests : UITestBase
         MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, false);
         Assert.IsTrue(WaitForProcess(expected: false), "Mouse Jump process did not exit after disabling the module.");
         using var disabledActivation = new WindowShowWatcher(previewClassName);
-        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.D);
+        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.J);
         Assert.IsFalse(disabledActivation.Wait(2_000), "Mouse Jump preview appeared while the module was disabled.");
         Assert.IsFalse(WaitForProcess(expected: true, timeoutMs: 1_000), "Mouse Jump process restarted while the module was disabled.");
     }
@@ -146,7 +146,7 @@ public class MouseJumpTests : UITestBase
         var previewWindow = WaitForPreviewReady();
         using (var defaultShortcut = new WindowShowWatcher(previewWindow.ClassName, previewWindow.Hwnd.ToInt64()))
         {
-            KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.D);
+            KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.J);
             Assert.IsFalse(defaultShortcut.Wait(1_500), "The old Mouse Jump shortcut still showed the preview.");
         }
 
@@ -370,7 +370,7 @@ public class MouseJumpTests : UITestBase
     }
 
     private sealed record MouseJumpConfiguration(
-        int ShortcutCode = (int)Key.D,
+        int ShortcutCode = (int)Key.J,
         int Width = 800,
         int Height = 600,
         string PreviewType = "Bezelled",

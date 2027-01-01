@@ -44,6 +44,7 @@ $AREA_TO_LABEL = @{
     'Command not found'                = 'Product-CommandNotFound'
     'Command Palette'                  = 'Product-Command Palette'
     'Crop and Lock'                    = 'Product-CropAndLock'
+    'Dimmer'                           = 'Product-Dimmer'
     'Environment Variables'            = 'Product-Environment Variables'
     'FancyZones'                       = 'Product-FancyZones'
     'FancyZones Editor'                = 'Product-FancyZones'

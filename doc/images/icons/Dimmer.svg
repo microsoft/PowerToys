@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="dimmer-back" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#666D75"/>
+      <stop offset="1" stop-color="#474D54"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="18" width="96" height="82" rx="9" fill="url(#dimmer-back)"/>
+  <path d="M4 27a9 9 0 0 1 9-9h78a9 9 0 0 1 9 9v15H4V27Z" fill="#1D5F8F"/>
+  <rect x="92" y="92" width="96" height="82" rx="9" fill="url(#dimmer-back)"/>
+  <path d="M92 101a9 9 0 0 1 9-9h78a9 9 0 0 1 9 9v15H92v-15Z" fill="#1D5F8F"/>
+  <rect x="40" y="48" width="112" height="96" rx="11" fill="#FFFFFF"/>
+  <path d="M40 59a11 11 0 0 1 11-11h90a11 11 0 0 1 11 11v17H40V59Z" fill="#2B9CEB"/>
+</svg>

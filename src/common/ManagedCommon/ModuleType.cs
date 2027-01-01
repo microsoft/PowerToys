@@ -15,6 +15,7 @@ namespace ManagedCommon
         CmdPal,
         CropAndLock,
         CursorWrap,
+        Dimmer,
         EnvironmentVariables,
         FancyZones,
         FileLocksmith,

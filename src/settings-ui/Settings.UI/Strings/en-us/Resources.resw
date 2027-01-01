@@ -7099,4 +7099,98 @@ Text uses the current drawing color.</value>
   <data name="MouseWithoutBorders_PairingUpdateFailed.Message" xml:space="preserve">
     <value>Pairing could not be loaded or updated. Try again.</value>
   </data>
+  <data name="Dimmer.SecondaryLinksHeader" xml:space="preserve">
+    <value>Attribution</value>
+    <comment>giving credit to the projects this utility was based on</comment>
+  </data>
+  <data name="Dimmer.ModuleTitle" xml:space="preserve">
+    <value>Dimmer</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Dimmer.ModuleDescription" xml:space="preserve">
+    <value>Dimmer darkens everything except the window you are using.</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Shell_Dimmer.Content" xml:space="preserve">
+    <value>Dimmer</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Dimmer_EnableToggleControl_HeaderText.Header" xml:space="preserve">
+    <value>Dimmer</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="LearnMore_Dimmer.Text" xml:space="preserve">
+    <value>Learn more about Dimmer</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Dimmer_Activation_GroupSettings.Header" xml:space="preserve">
+    <value>Activation</value>
+  </data>
+  <data name="Dimmer_ActivationShortcut.Header" xml:space="preserve">
+    <value>Activation shortcut</value>
+  </data>
+  <data name="Dimmer_ActivationShortcut.Description" xml:space="preserve">
+    <value>Customize the shortcut to turn dimming on or off</value>
+  </data>
+  <data name="Dimmer_ShortDescription" xml:space="preserve">
+    <value>Turn dimming on or off</value>
+  </data>
+  <data name="Dimmer_DoNotActivateOnGameMode.Header" xml:space="preserve">
+    <value>Do not activate when Game Mode is on</value>
+    <comment>Game Mode is a Windows feature</comment>
+  </data>
+  <data name="Dimmer_Appearance_GroupSettings.Header" xml:space="preserve">
+    <value>Appearance &amp; behavior</value>
+  </data>
+  <data name="Dimmer_Strength.Header" xml:space="preserve">
+    <value>Dimming strength</value>
+  </data>
+  <data name="Dimmer_Strength.Description" xml:space="preserve">
+    <value>How dark the windows you are not using become</value>
+  </data>
+  <data name="Dimmer_DimTaskbar.Header" xml:space="preserve">
+    <value>Dim taskbar</value>
+  </data>
+  <data name="Dimmer_DimTaskbar_Always.Content" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="Dimmer_DimTaskbar_WhenInactive.Content" xml:space="preserve">
+    <value>When inactive</value>
+    <comment>The taskbar is dimmed only while it is not being used</comment>
+  </data>
+  <data name="Dimmer_DimTaskbar_Never.Content" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="Dimmer_ExtraTaskbarDimming.Header" xml:space="preserve">
+    <value>Extra taskbar dimming</value>
+  </data>
+  <data name="Dimmer_ExtraTaskbarDimming.Description" xml:space="preserve">
+    <value>Darken the taskbar even more</value>
+  </data>
+  <data name="Dimmer_AlwaysDimDesktop.Header" xml:space="preserve">
+    <value>Always dim desktop</value>
+  </data>
+  <data name="Dimmer_AlwaysDimDesktop.Description" xml:space="preserve">
+    <value>Keep the desktop dimmed even while you are using it</value>
+  </data>
+  <data name="Dimmer_ExtraDesktopDimming.Header" xml:space="preserve">
+    <value>Extra desktop dimming</value>
+  </data>
+  <data name="Dimmer_ExtraDesktopDimming.Description" xml:space="preserve">
+    <value>Darken the desktop even more</value>
+  </data>
+  <data name="Oobe_Dimmer.Title" xml:space="preserve">
+    <value>Dimmer</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Oobe_Dimmer.Description" xml:space="preserve">
+    <value>Dimmer darkens everything except the window you are using. The highlight follows you as you switch windows.</value>
+    <comment>"Dimmer" is the name of the utility</comment>
+  </data>
+  <data name="Oobe_Dimmer_HowToUse.Text" xml:space="preserve">
+    <value>to turn dimming on or off.</value>
+  </data>
+  <data name="Oobe_Dimmer_TipsAndTricks.Text" xml:space="preserve">
+    <value>Clicks pass through the dimmed areas, so you can switch windows as usual. You can change how strongly windows, the taskbar and the desktop are dimmed in the settings.</value>
+  </data>
 </root>

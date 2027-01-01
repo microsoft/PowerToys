@@ -123,6 +123,7 @@ utilities:
 | Awake                  | Keep computer awake.                         | [Awake module][07]                    |
 | ColorPicker            | System-wide color picker utility.            | [ColorPicker module][08]              |
 | CropAndLock            | Crop and lock portions of windows.           | [CropAndLock module][09]              |
+| Dimmer                 | Darken all but the active window.            | [Dimmer module][35]                   |
 | EnvironmentVariables   | Manage environment variables.                | [EnvironmentVariables module][10]     |
 | FancyZones             | Window layout manager.                       | [FancyZones module][11]               |
 | FileLocksmith          | Identify what's locking files.               | [FileLocksmith module][12]            |
@@ -246,3 +247,4 @@ For complete examples, see:
 [32]: https://learn.microsoft.com/powershell/dsc/overview
 [33]: https://learn.microsoft.com/windows/package-manager/configuration/
 [34]: ./profile-resource.md
+[35]: ./modules/Dimmer.md

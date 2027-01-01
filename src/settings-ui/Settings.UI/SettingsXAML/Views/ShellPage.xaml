@@ -273,6 +273,12 @@
                             AutomationProperties.AutomationId="CropAndLockNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/CropAndLock.png}" />
                         <NavigationViewItem
+                            x:Name="DimmerNavigationItem"
+                            x:Uid="Shell_Dimmer"
+                            helpers:NavHelper.NavigateTo="views:DimmerPage"
+                            AutomationProperties.AutomationId="DimmerNavItem"
+                            Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/Dimmer.png}" />
+                        <NavigationViewItem
                             x:Name="FancyZonesNavigationItem"
                             x:Uid="Shell_FancyZones"
                             helpers:NavHelper.NavigateTo="views:FancyZonesPage"

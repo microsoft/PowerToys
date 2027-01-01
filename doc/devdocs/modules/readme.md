@@ -13,6 +13,7 @@ This section contains documentation for individual PowerToys modules, including 
 | [Command Not Found](commandnotfound.md) | Tool suggesting package installations for missing commands |
 | [Command Palette](commandpalette.md) | Extensible launcher, including UI-test setup and checklist coverage |
 | [Crop and Lock](cropandlock.md) | Tool for cropping application windows into smaller windows or thumbnails |
+| [Dimmer](dimmer.md) | Tool for darkening everything except the window being used |
 | [Environment Variables](environmentvariables.md) | Tool for managing user and system environment variables |
 | [FancyZones](fancyzones.md) ([debugging tools](fancyzones-tools.md)) | Window manager utility for custom window layouts |
 | [File Explorer add-ons](fileexploreraddons.md) | Extensions for enhancing Windows File Explorer functionality |

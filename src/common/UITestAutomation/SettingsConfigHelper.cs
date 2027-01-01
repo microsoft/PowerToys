@@ -32,6 +32,7 @@ public static class SettingsConfigHelper
         "ColorPicker",
         "CropAndLock",
         "CursorWrap",
+        "Dimmer",
         "EnvironmentVariables",
         "FancyZones",
         "File Explorer Preview",

@@ -86,6 +86,7 @@ internal static class SettingsCliHelper
             "colorpicker" => GpoApi.GetConfiguredColorPickerEnabledValue(),
             "cropandlock" => GpoApi.GetConfiguredCropAndLockEnabledValue(),
             "cursorwrap" => GpoApi.GetConfiguredCursorWrapEnabledValue(),
+            "dimmer" => GpoApi.GetConfiguredDimmerEnabledValue(),
             "environmentvariables" => GpoApi.GetConfiguredEnvironmentVariablesEnabledValue(),
             "fancyzones" => GpoApi.GetConfiguredFancyZonesEnabledValue(),
             "filelocksmith" => GpoApi.GetConfiguredFileLocksmithEnabledValue(),

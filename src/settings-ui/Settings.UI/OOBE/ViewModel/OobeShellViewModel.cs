@@ -26,6 +26,7 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.ViewModel
             (PowerToysModules.CmdPal, false),
             (PowerToysModules.ColorPicker, false),
             (PowerToysModules.CropAndLock, false),
+            (PowerToysModules.Dimmer, true),
             (PowerToysModules.EnvironmentVariables, false),
             (PowerToysModules.FancyZones, false),
             (PowerToysModules.FileLocksmith, false),
