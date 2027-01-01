@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
@@ -55,10 +55,15 @@ public class PlaceholderParser : IPlaceholderParser
                 {
                     firstPlaceholderStart = openBrace;
                 }
-            }
 
-            // Continue searching after this brace pair
-            searchStart = closeBrace + 1;
+                // Continue searching after this valid placeholder
+                searchStart = closeBrace + 1;
+            }
+            else
+            {
+                // Advance past the opening brace so a valid placeholder after an unmatched '{' is not skipped
+                searchStart = openBrace + 1;
+            }
         }
 
         // Convert to Placeholder objects
