@@ -933,6 +933,7 @@ KEYIMAGE
 keynum
 keyremaps
 keyring
+KEYSELECT
 keyvault
 kfull
 KILLFOCUS
@@ -1225,6 +1226,7 @@ newrow
 nicksnettravels
 NIF
 nightlight
+NIN
 NLSTEXT
 NMAKE
 NNN
@@ -1441,6 +1443,8 @@ POINTERID
 POINTERUPDATE
 Pokedex
 Pomodoro
+POPUPCLOSE
+POPUPOPEN
 popups
 POPUPWINDOW
 portfile

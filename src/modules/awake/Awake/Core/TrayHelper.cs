@@ -4,12 +4,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.IO;
 using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
-using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 using Awake.Properties;
 using ManagedCommon;
@@ -26,45 +23,24 @@ namespace Awake.Core
     /// </remarks>
     internal static unsafe class TrayHelper
     {
-        internal const uint TimerId = 2;
-
-        private const uint TrayIconId = 1000;
-        private const int MaximumAttempts = 10;
-
-        private static bool _isIconAdded;
-        private static int _attempts;
+        private static bool _isMenuOpen;
 
         private static IntPtr TrayMenu { get; set; }
 
-        internal static readonly Icon DefaultAwakeIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/awake.ico"));
-        internal static readonly Icon TimedIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/timed.ico"));
-        internal static readonly Icon ExpirableIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/expirable.ico"));
-        internal static readonly Icon IndefiniteIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/indefinite.ico"));
-        internal static readonly Icon DisabledIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/disabled.ico"));
-
-        /// <summary>
-        /// Disposes of all icon resources to prevent GDI handle leaks.
-        /// </summary>
-        internal static void DisposeIcons()
+        internal static void ShowContextMenu(int x, int y)
         {
-            DefaultAwakeIcon?.Dispose();
-            TimedIcon?.Dispose();
-            ExpirableIcon?.Dispose();
-            IndefiniteIcon?.Dispose();
-            DisabledIcon?.Dispose();
-        }
+            // The click that opened the menu goes on to report WM_CONTEXTMENU.
+            if (_isMenuOpen)
+            {
+                return;
+            }
 
-        internal static void ShowContextMenu()
-        {
             ClearExistingTrayMenu();
             CreateNewTrayMenu(Manager.IsOwnedByPowerToys, Manager.Settings.KeepDisplayOn, Manager.Settings.AllowDisplayOffWhileLocked, Manager.Settings.Mode);
             InsertAwakeModeMenuItems(Manager.Settings.Mode);
             CreateAwakeTimeSubMenu(Manager.TrayTimes, Manager.Settings.Mode == AwakeMode.TIMED);
 
             Bridge.SetForegroundWindow(MessageLoop.Window);
-
-            // Get cursor position in screen coordinates
-            Bridge.GetCursorPos(out Native.User32.Point cursorPos);
 
             // Set menu information
             MenuInfo menuInfo = new()
@@ -75,83 +51,21 @@ namespace Awake.Core
             };
             Bridge.SetMenuInfo(TrayMenu, menuInfo);
 
-            // Display the context menu at the cursor position
+            _isMenuOpen = true;
             Bridge.TrackPopupMenuEx(
                   TrayMenu,
                   Native.Constants.TPM_LEFT_ALIGN | Native.Constants.TPM_BOTTOMALIGN | Native.Constants.TPM_LEFT_BUTTON,
-                  cursorPos.X,
-                  cursorPos.Y,
+                  x,
+                  y,
                   MessageLoop.Window,
                   IntPtr.Zero);
-        }
+            _isMenuOpen = false;
 
-        /// <summary>
-        /// Shows the icon, or changes it when it is there already.
-        /// </summary>
-        internal static void SetShellIcon(string text, Icon icon)
-        {
-            NotifyIconData data = CreateIconData();
-            data.UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE;
-            data.UCallbackMessage = Native.Constants.WM_USER;
-            data.HIcon = icon.Handle;
-
-            // One character less than there is room for: the text ends with a null character.
-            text.AsSpan(0, Math.Min(text.Length, NotifyIconData.TipCapacity - 1)).CopyTo(new Span<char>(data.SzTip, NotifyIconData.TipCapacity));
-
-            if (_isIconAdded)
+            // Who closed the menu with a key goes on with the keyboard, at the icon. With GetKeyState, the next menu
+            // would ignore the keyboard after a click elsewhere has closed this one.
+            if (Bridge.GetAsyncKeyState(Native.Constants.VK_ESCAPE) < 0 || Bridge.GetAsyncKeyState(Native.Constants.VK_RETURN) < 0)
             {
-                Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, data);
-                return;
-            }
-
-            Bridge.KillTimer(MessageLoop.Window, TimerId);
-
-            // An icon that cannot be added may be there already, when Explorer took too long to answer.
-            _isIconAdded = Bridge.Shell_NotifyIconW(Native.Constants.NIM_ADD, data) || Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, data);
-            if (!_isIconAdded)
-            {
-                OnAddFailed();
-            }
-        }
-
-        internal static void RemoveShellIcon()
-        {
-            Bridge.Shell_NotifyIconW(Native.Constants.NIM_DELETE, CreateIconData());
-            DisposeIcons();
-        }
-
-        /// <summary>
-        /// Adds the icon again after Explorer has restarted.
-        /// </summary>
-        internal static void OnTaskbarCreated()
-        {
-            Logger.LogInfo("Taskbar re-created");
-            _isIconAdded = false;
-            _attempts = 0;
-            Manager.SetModeShellIcon();
-        }
-
-        private static NotifyIconData CreateIconData() => new()
-        {
-            CbSize = (uint)sizeof(NotifyIconData),
-            HWnd = MessageLoop.Window,
-            UId = TrayIconId,
-        };
-
-        // Explorer may still be starting: try again after 500 ms, 1 s, and then every 2 s.
-        private static void OnAddFailed()
-        {
-            if (_attempts == MaximumAttempts)
-            {
-                return;
-            }
-
-            _attempts++;
-            Logger.LogError($"Could not add the tray icon. Error code: {Marshal.GetLastPInvokeError()}, attempt: {_attempts}/{MaximumAttempts}");
-
-            if (_attempts < MaximumAttempts)
-            {
-                Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)Math.Min(250 << _attempts, 2000), 0);
+                TrayIcon.ReturnFocus();
             }
         }
 

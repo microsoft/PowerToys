@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -30,8 +29,8 @@ namespace Awake.Core
     {
         internal const uint TimerId = 1;
 
-        // A timer cannot wait for longer than some weeks.
-        private const double MaximumWaitMilliseconds = 60_000;
+        // The tooltip counts the seconds only while somebody looks at it.
+        private const double IdleRefreshMilliseconds = 60_000;
 
         private static bool _isUsingPowerToysConfig;
         private static bool _isTrackingSession;
@@ -60,8 +59,6 @@ namespace Awake.Core
         /// </summary>
         internal static Dictionary<string, uint> TrayTimes => Settings.CustomTrayTimes.Count > 0 ? Settings.CustomTrayTimes : GetDefaultTrayOptions();
 
-        private static string ScreenStateString => Settings.KeepDisplayOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF;
-
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
 
         private static TimeSpan? Remaining => Settings.Mode switch
@@ -69,6 +66,14 @@ namespace Awake.Core
             AwakeMode.TIMED => Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _timedEnd),
             AwakeMode.EXPIRABLE => Settings.ExpirationDateTime - DateTimeOffset.Now,
             _ => null,
+        };
+
+        private static string State => Settings.Mode switch
+        {
+            AwakeMode.INDEFINITE => Resources.AWAKE_TRAY_TEXT_INDEFINITE,
+            AwakeMode.TIMED => $"{FormatTime(Remaining!.Value)} {Resources.AWAKE_TRAY_REMAINING}",
+            AwakeMode.EXPIRABLE => $"{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime.LocalDateTime:M}, {Settings.ExpirationDateTime.LocalDateTime:t}",
+            _ => Resources.AWAKE_SCREEN_OFF,
         };
 
         private static readonly CompositeFormat AwakeMinute = CompositeFormat.Parse(Resources.AWAKE_MINUTE);
@@ -211,7 +216,7 @@ namespace Awake.Core
 
             if (remaining is TimeSpan time)
             {
-                double wait = Settings.Mode == AwakeMode.TIMED ? time.Milliseconds : Math.Min(time.TotalMilliseconds, MaximumWaitMilliseconds);
+                double wait = TrayIcon.IsTooltipOpen ? time.Milliseconds : Math.Min(time.TotalMilliseconds, IdleRefreshMilliseconds);
                 Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)wait + 1, 0);
             }
             else
@@ -219,7 +224,7 @@ namespace Awake.Core
                 Bridge.KillTimer(MessageLoop.Window, TimerId);
             }
 
-            SetModeShellIcon();
+            ShowState();
         }
 
         /// <summary>
@@ -228,7 +233,7 @@ namespace Awake.Core
         internal static void Stop()
         {
             PowerRequest.Clear();
-            TrayHelper.RemoveShellIcon();
+            TrayIcon.Remove();
             PowerToysTelemetry.Log.WriteEvent(new AwakeNoKeepAwakeEvent());
 
             if (_isTrackingSession)
@@ -239,6 +244,9 @@ namespace Awake.Core
 
         internal static bool IsDisplayRequired(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked) =>
             keepDisplayOn && !(isScreenLocked && allowDisplayOffWhileLocked);
+
+        internal static string FormatTime(TimeSpan time) =>
+            time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
 
         private static void SetPassiveKeepAwake()
         {
@@ -329,36 +337,29 @@ namespace Awake.Core
             }
         }
 
-        internal static void SetModeShellIcon()
+        private static void ShowState()
         {
-            string iconText;
-            Icon icon;
-
-            switch (Settings.Mode)
+            string image = Settings.Mode switch
             {
-                case AwakeMode.INDEFINITE:
-                    string pidLine = IsBoundByUser ? $"\nPID: {BoundProcessId}" : string.Empty;
-                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_TRAY_TEXT_INDEFINITE}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}{pidLine}";
-                    icon = TrayHelper.IndefiniteIcon;
-                    break;
+                AwakeMode.INDEFINITE => "indefinite",
+                AwakeMode.TIMED => "timed",
+                AwakeMode.EXPIRABLE => "expirable",
+                _ => "disabled",
+            };
 
-                case AwakeMode.EXPIRABLE:
-                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_TRAY_UNTIL} {Settings.ExpirationDateTime:M}, {Settings.ExpirationDateTime:t}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}";
-                    icon = TrayHelper.ExpirableIcon;
-                    break;
+            string tooltip = $"{Constants.FullAppName}\n{State}";
 
-                case AwakeMode.TIMED:
-                    iconText = $"{Constants.FullAppName}\n{Remaining!.Value.ToHumanReadableString()} {Resources.AWAKE_TRAY_REMAINING}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}";
-                    icon = TrayHelper.TimedIcon;
-                    break;
-
-                default:
-                    iconText = $"{Constants.FullAppName}\n{Resources.AWAKE_SCREEN_OFF}";
-                    icon = TrayHelper.DisabledIcon;
-                    break;
+            if (Settings.Mode != AwakeMode.PASSIVE)
+            {
+                tooltip += $"\n{Resources.AWAKE_TRAY_DISPLAY}: {(Settings.KeepDisplayOn ? Resources.AWAKE_SCREEN_ON : Resources.AWAKE_SCREEN_OFF)}";
             }
 
-            TrayHelper.SetShellIcon(iconText, icon);
+            if (IsBoundByUser)
+            {
+                tooltip += $"\nPID: {BoundProcessId}";
+            }
+
+            TrayIcon.Update(image, tooltip);
         }
 
         private static string GetReason() => Settings.Mode switch

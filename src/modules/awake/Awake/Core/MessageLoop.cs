@@ -144,8 +144,8 @@ internal static unsafe class MessageLoop
     {
         switch (message)
         {
-            case WM_USER when lParam is WM_LBUTTONDOWN or WM_RBUTTONDOWN:
-                TrayHelper.ShowContextMenu();
+            case TrayIcon.CallbackMessage:
+                TrayIcon.OnNotification(wParam, lParam);
                 return true;
 
             case WM_COMMAND:
@@ -156,8 +156,8 @@ internal static unsafe class MessageLoop
                 Manager.Tick();
                 return true;
 
-            case WM_TIMER when wParam == TrayHelper.TimerId:
-                Manager.SetModeShellIcon();
+            case WM_TIMER when wParam == TrayIcon.TimerId:
+                TrayIcon.Show();
                 return true;
 
             case WM_ENTERIDLE:
@@ -167,6 +167,8 @@ internal static unsafe class MessageLoop
                 return true;
 
             case WM_TIMECHANGE:
+                // The computer may be in another time zone now.
+                TimeZoneInfo.ClearCachedData();
                 Manager.Tick();
                 break;
 
@@ -176,6 +178,11 @@ internal static unsafe class MessageLoop
 
             case WM_WTSSESSION_CHANGE when (uint)wParam is WTS_SESSION_LOCK or WTS_SESSION_UNLOCK:
                 Manager.OnScreenLocked((uint)wParam == WTS_SESSION_LOCK);
+                break;
+
+            case WM_DISPLAYCHANGE:
+            case WM_SETTINGCHANGE when wParam == SPI_SETWORKAREA:
+                TrayIcon.Load();
                 break;
 
             case WM_SYSCOMMAND when ((uint)wParam & 0xFFF0) == SC_CLOSE:
@@ -190,7 +197,7 @@ internal static unsafe class MessageLoop
             default:
                 if (message == _taskbarCreatedMessage)
                 {
-                    TrayHelper.OnTaskbarCreated();
+                    TrayIcon.OnTaskbarCreated();
                 }
 
                 break;

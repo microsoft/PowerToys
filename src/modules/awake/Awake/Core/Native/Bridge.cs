@@ -112,6 +112,23 @@ namespace Awake.Core.Native
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool KillTimer(nint hWnd, nuint uIDEvent);
 
+        // user32: tray icon
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint FindWindowW(string lpClassName, string? lpWindowName);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint MonitorFromWindow(nint hWnd, uint dwFlags);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+        [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DestroyIcon(nint hIcon);
+
         // user32: tray menu
         [LibraryImport("user32.dll")]
         internal static partial nint CreatePopupMenu();
@@ -141,13 +158,16 @@ namespace Awake.Core.Native
         internal static partial bool SetForegroundWindow(nint hWnd);
 
         [LibraryImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool GetCursorPos(out Point lpPoint);
+        internal static partial short GetAsyncKeyState(int vKey);
 
         // shell32
         [LibraryImport("shell32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool Shell_NotifyIconW(uint dwMessage, in NotifyIconData lpData);
+
+        // shcore
+        [LibraryImport("shcore.dll")]
+        internal static partial int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
         // wtsapi32
         [LibraryImport("wtsapi32.dll")]
