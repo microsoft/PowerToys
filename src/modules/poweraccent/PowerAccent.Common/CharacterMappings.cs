@@ -443,6 +443,14 @@ public static class CharacterMappings
             [LetterKey.VK_COMMA] = ["«", "»", "“", "”"],
         }),
 
+        // On the standard Russian layout, E, J and Y correspond to у, о and н.
+        new(Language.KY_CYRL, "Kyrgyz_Cyrillic", LanguageGroup.Language, new Dictionary<LetterKey, string[]>
+        {
+            [LetterKey.VK_E] = ["ү"],
+            [LetterKey.VK_J] = ["ө"],
+            [LetterKey.VK_Y] = ["ң"],
+        }),
+
         new(Language.LT, "Lithuanian", LanguageGroup.Language, new Dictionary<LetterKey, string[]>
         {
             [LetterKey.VK_A] = ["ą"],
@@ -762,6 +770,7 @@ public static class CharacterMappings
         Language.IS,
         Language.IT,
         Language.KU,
+        Language.KY_CYRL,
         Language.LT,
         Language.MI,
         Language.MK,
