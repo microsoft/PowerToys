@@ -26,6 +26,13 @@ public class FlyoutPagesTests
     }
 
     [TestMethod]
+    [DataRow(1, 400)]
+    [DataRow(0.5, 288)]
+    [DataRow(0, 70)]
+    [DataRow(-0.1, 70)]
+    public void GetLight_GoesWithTheTime(double share, float expected) => Assert.AreEqual(expected, FlyoutPages.GetLight(share));
+
+    [TestMethod]
     public void DescribeEnd_NamesTheDayUnlessItIsToday()
     {
         DateTime end = DateTime.Today.AddHours(18);

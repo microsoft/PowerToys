@@ -116,6 +116,12 @@ internal static class FlyoutPages
     }
 
     /// <summary>
+    /// Gets how far the light in the header goes to both sides, for the share of the time that is left. Like at
+    /// sunset, it stays large for long and then goes fast.
+    /// </summary>
+    internal static float GetLight(double share) => 2 * (float)Math.Round(200 * Math.Sqrt(0.03 + (0.97 * Math.Clamp(share, 0, 1))));
+
+    /// <summary>
     /// Says in a few words what happens at a time. The day is only there when it is not today.
     /// </summary>
     internal static string DescribeEnd(DateTimeOffset end)

@@ -183,6 +183,7 @@ namespace Awake.Core.Native
 
         // Colors
         internal const uint SPI_GETHIGHCONTRAST = 0x0042;
+        internal const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
         internal const uint HCF_HIGHCONTRASTON = 0x00000001;
         internal const int COLOR_WINDOW = 5;
         internal const int COLOR_WINDOWTEXT = 8;
