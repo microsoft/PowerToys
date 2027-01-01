@@ -390,12 +390,17 @@ namespace Awake.Core
             }
         }
 
-        private static string GetReason() => Settings.Mode switch
+        private static string GetReason()
         {
-            AwakeMode.TIMED => Resources.AWAKE_KEEP_ON_INTERVAL,
-            AwakeMode.EXPIRABLE => Resources.AWAKE_KEEP_UNTIL_EXPIRATION,
-            _ => Resources.AWAKE_KEEP_INDEFINITELY + (IsBoundByUser ? $" (PID: {BoundProcessId})" : null),
-        };
+            string reason = Settings.Mode switch
+            {
+                AwakeMode.TIMED => Resources.AWAKE_KEEP_ON_INTERVAL,
+                AwakeMode.EXPIRABLE => Resources.AWAKE_KEEP_UNTIL_EXPIRATION,
+                _ => Resources.AWAKE_KEEP_INDEFINITELY,
+            };
+
+            return IsBoundByUser ? $"{reason} (PID: {BoundProcessId})" : reason;
+        }
 
         private static Dictionary<string, uint> GetDefaultTrayOptions()
         {

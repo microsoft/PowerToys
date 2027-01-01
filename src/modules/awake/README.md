@@ -52,8 +52,8 @@ Options:
   -t, --time-limit <duration>      The same as <duration>
   -e, --expire-at, --until <time>  Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00"
   -d, --display-on                 Keep the screen on as well
-  -p, --pid <id>                   Keep the computer awake until the process with this ID ends
-  -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends
+  -p, --pid <id>                   Keep the computer awake until the process with this ID ends or the time is up
+  -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends or the time is up
   -c, --use-pt-config              Use the settings of PowerToys
 ```
 
@@ -76,9 +76,9 @@ Keep awake until a specific time:
 PowerToys.Awake.exe --until 18:00
 ```
 
-Keep awake while another process is running:
+Keep awake while another process is running, for two hours at most:
 ```powershell
-PowerToys.Awake.exe --pid 1234
+PowerToys.Awake.exe 2h --pid 1234
 ```
 
 ## Architecture
