@@ -13,11 +13,11 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using Common.UI;
 using FancyZoneEditor.Telemetry;
 using FancyZonesEditor.Models;
 using FancyZonesEditor.Utils;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using Microsoft.PowerToys.Telemetry;
 using ModernWpf.Controls;
 

@@ -6,6 +6,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Windowing;
@@ -351,10 +352,7 @@ namespace PowerDisplay
 
         private void OnSettingsClick(object sender, RoutedEventArgs e)
         {
-            // Open PowerDisplay settings in PowerToys Settings UI
-            // mainExecutableIsOnTheParentFolder = true because PowerDisplay is a WinUI 3 app
-            // deployed in a subfolder (PowerDisplay\) while PowerToys.exe is in the parent folder
-            SettingsDeepLink.OpenSettings(true);
+            SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.PowerDisplay);
         }
 
         private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

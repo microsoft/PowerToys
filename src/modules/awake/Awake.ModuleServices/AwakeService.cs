@@ -4,8 +4,8 @@
 
 using System.Diagnostics;
 using System.Text.Json;
-using Common.UI;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using Microsoft.PowerToys.Settings.UI.Library;
 using PowerToys.ModuleContracts;
 
