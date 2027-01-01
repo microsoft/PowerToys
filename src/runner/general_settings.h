@@ -42,5 +42,7 @@ struct GeneralSettings
 json::JsonObject load_general_settings();
 GeneralSettings get_general_settings();
 void apply_general_settings(const json::JsonObject& general_configs, bool save = true);
+// True when new-update notifications (toast and tray icon badge) are allowed by the user setting and GPO.
+bool are_update_notifications_enabled();
 void apply_module_status_update(const json::JsonObject& module_config, bool save = true, bool strict = false);
 void start_enabled_powertoys();
