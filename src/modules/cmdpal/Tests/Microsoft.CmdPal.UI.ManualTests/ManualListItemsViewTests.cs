@@ -16,6 +16,8 @@ using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -246,6 +248,92 @@ public sealed partial class ManualListItemsViewTests
             var vm = new ContentImageViewModel(source, page);
             vm.InitializeProperties();
             return vm;
+        }
+    });
+
+    [DataTestMethod]
+    [DataRow(false, DisplayName = "Dismisses zoom when a loaded preview is reused")]
+    [DataRow(true, DisplayName = "Dismisses zoom when a loaded Details pane is hidden")]
+    public Task ZoomDismissesWhenLoadedPreviewIsReplacedOrHidden(bool hideDetails) => OnUiThread(async () =>
+    {
+        var context = new Mock<IPageContext>();
+        context.SetupGet(c => c.Scheduler).Returns(TaskScheduler.FromCurrentSynchronizationContext());
+        var page = new WeakReference<IPageContext>(context.Object);
+        var first = CreateImage("\uE8B9");
+        var second = CreateImage("\uE91B");
+        var viewer = new ImageContentViewer { ViewModel = first };
+        var viewport = new ScrollViewer { Content = new DetailsPane { Content = viewer } };
+        var scheduler = new QueuedTaskScheduler();
+
+        try
+        {
+            _window.Content = viewport;
+            await WaitUntilAsync(() => viewer.IsLoaded, scheduler);
+            var root = viewer.XamlRoot;
+            var peer = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(viewer);
+            peer.Invoke();
+            await WaitUntilAsync(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count > 0, scheduler);
+            var zoom = VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Single();
+
+            if (hideDetails)
+            {
+                viewport.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                viewer.ViewModel = second;
+            }
+
+            Assert.IsTrue(viewer.IsLoaded);
+            Assert.IsFalse(zoom.IsOpen);
+
+            viewport.Visibility = Visibility.Visible;
+            peer.Invoke();
+            await WaitUntilAsync(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.IsOpen), scheduler);
+        }
+        finally
+        {
+            _window.Content = null;
+            first.SafeCleanup();
+            second.SafeCleanup();
+        }
+
+        ContentImageViewModel CreateImage(string glyph)
+        {
+            var source = new ImageContent(new IconInfo(glyph));
+            var vm = new ContentImageViewModel(source, page);
+            vm.InitializeProperties();
+            return vm;
+        }
+    });
+
+    [TestMethod]
+    public Task DetailsImageViewerTracksItsScrollViewport() => OnUiThread(async () =>
+    {
+        var viewer = new ImageContentViewer();
+        var imageBorder = (Border)viewer.FindName("ImageBorder");
+        var pane = new DetailsPane { Content = viewer };
+        var viewport = new ScrollViewer { Width = 300, Height = 220, Content = pane };
+        var scheduler = new QueuedTaskScheduler();
+
+        try
+        {
+            _window.Content = viewport;
+            await WaitUntilAsync(() => viewport.ViewportHeight > 0 && imageBorder.MaxHeight == viewport.ViewportHeight, scheduler);
+            var originalHeight = viewport.ViewportHeight;
+
+            viewport.Height = 140;
+            await WaitUntilAsync(
+                () => viewport.ViewportHeight > 0 && viewport.ViewportHeight < originalHeight && imageBorder.MaxHeight == viewport.ViewportHeight,
+                scheduler);
+
+            // A content-sized viewport can grow up to its independent height limit.
+            viewport.MaxHeight = 400;
+            await WaitUntilAsync(() => imageBorder.MaxHeight == 400 && viewport.ViewportHeight < 400, scheduler);
+        }
+        finally
+        {
+            _window.Content = null;
         }
     });
 

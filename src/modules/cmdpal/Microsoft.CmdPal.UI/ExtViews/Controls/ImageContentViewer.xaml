@@ -10,10 +10,13 @@
     UseSystemFocusVisuals="True"
     mc:Ignorable="d">
     <UserControl.ContextFlyout>
-        <MenuFlyout>
+        <MenuFlyout
+            x:Name="PreviewMenu"
+            Closed="PreviewMenu_Closed"
+            ShouldConstrainToRootBounds="False">
             <MenuFlyoutItem
                 x:Uid="ImageContentViewer_OpenZoomViewer"
-                Click="OpenZoomOverlay_Click"
+                Click="OpenZoomOverlayFromMenu_Click"
                 Icon="Zoom"
                 Text="Open image viewer" />
             <MenuFlyoutSeparator />
