@@ -24,7 +24,7 @@ public partial class CommandItemViewModelLifecycleTests
     [DataRow(false, true)]
     [DataRow(true, false)]
     [DataRow(true, true)]
-    public void TopLevelRows_ReuseLoadedCommandWithoutRemoteMetadataReads(bool fallback, bool recent)
+    public async Task TopLevelRows_ReuseLoadedCommandWithoutRemoteMetadataReads(bool fallback, bool recent)
     {
         var context = new TestPageContext();
         var command = new TestCommand { Name = "Loaded command" };
@@ -64,13 +64,18 @@ public partial class CommandItemViewModelLifecycleTests
                 Assert.AreEqual(1, command.CountSubscribers<CommandViewModel>(), "Removing a row must not clean up the owner's command.");
                 Assert.AreEqual(0, CountCommandHandlers(source.Command, row));
             }
+
+            command.ReadName = null;
+            AssertCommandStillUpdates(command, source.Command);
         }
         finally
         {
             topLevel.Cleanup();
-            Assert.AreEqual(0, command.CountSubscribers<CommandViewModel>());
             GC.KeepAlive(context);
         }
+
+        await command.WaitForRemovalAsync();
+        Assert.AreEqual(0, command.CountSubscribers<CommandViewModel>());
     }
 
     [TestMethod]
@@ -104,6 +109,7 @@ public partial class CommandItemViewModelLifecycleTests
 
             Assert.AreSame(source.Command, row.Command);
             Assert.AreNotSame(oldViewModel, row.Command);
+            await oldCommand.WaitForRemovalAsync();
             Assert.AreEqual(0, oldCommand.CountSubscribers<CommandViewModel>());
             Assert.AreEqual(0, CountCommandHandlers(oldViewModel, row));
             Assert.AreEqual(1, newCommand.CountSubscribers<CommandViewModel>());
@@ -128,14 +134,17 @@ public partial class CommandItemViewModelLifecycleTests
             row.SafeCleanup();
             Assert.AreEqual(1, newCommand.CountSubscribers<CommandViewModel>());
             Assert.AreEqual(0, CountCommandHandlers(source.Command, row));
+            AssertCommandStillUpdates(newCommand, source.Command);
         }
         finally
         {
             row.SafeCleanup();
             topLevel.Cleanup();
-            Assert.AreEqual(0, newCommand.CountSubscribers<CommandViewModel>());
             GC.KeepAlive(context);
         }
+
+        await newCommand.WaitForRemovalAsync();
+        Assert.AreEqual(0, newCommand.CountSubscribers<CommandViewModel>());
     }
 
     private static TopLevelViewModel CreateTopLevelSource(CommandItemViewModel source, IServiceProvider services, bool fallback) =>

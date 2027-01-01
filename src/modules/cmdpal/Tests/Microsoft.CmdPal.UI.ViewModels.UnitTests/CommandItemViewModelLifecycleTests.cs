@@ -34,6 +34,8 @@ public partial class CommandItemViewModelLifecycleTests
 
     private partial class TestObservable : INotifyPropChanged
     {
+        private TaskCompletionSource _removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         private event TypedEventHandler<object, IPropChangedEventArgs>? PropChangedHandlers;
 
         private volatile bool _addingSubscription;
@@ -59,6 +61,7 @@ public partial class CommandItemViewModelLifecycleTests
             {
                 RemovedDuringSubscribe |= _addingSubscription;
                 PropChangedHandlers -= value;
+                _removed.TrySetResult();
                 AfterUnsubscribe?.Invoke();
             }
         }
@@ -74,6 +77,12 @@ public partial class CommandItemViewModelLifecycleTests
         public int SubscriberCount => PropChangedHandlers?.GetInvocationList().Length ?? 0;
 
         public int CountSubscribers<T>() => PropChangedHandlers?.GetInvocationList().Count(handler => handler.Target is T) ?? 0;
+
+        public async Task WaitForRemovalAsync()
+        {
+            await _removed.Task.WaitAsync(TestTimeout);
+            _removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         public void RaisePropertyChanged(string name) => PropChangedHandlers?.Invoke(this, new PropChangedEventArgs(name));
 
@@ -156,7 +165,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void CachedCommandAdapter_BorrowsWithoutOwningCommandLifetime()
+    public async Task CachedCommandAdapter_BorrowsWithoutOwningCommandLifetime()
     {
         var context = new TestPageContext();
         var command = new TestCommand();
@@ -176,6 +185,8 @@ public partial class CommandItemViewModelLifecycleTests
 
             viewModel.SafeCleanup();
             Assert.AreEqual(1, command.SubscriberCount);
+            AssertCommandStillUpdates(command, cachedCommand);
+            await source.WaitForRemovalAsync();
             AssertNoSubscriptions(source, viewModel);
         }
         finally
@@ -220,7 +231,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void CommandOwnershipTransitions_ReleaseOwnedCommandsAndPreserveBorrowedCommand()
+    public async Task CommandOwnershipTransitions_ReleaseOwnedCommandsAndPreserveBorrowedCommand()
     {
         var context = new TestPageContext();
         var borrowed = new TestCommand();
@@ -241,6 +252,7 @@ public partial class CommandItemViewModelLifecycleTests
             adapter.CachedCommand = cachedCommand;
             source.RaisePropertyChanged(nameof(ICommandItem.Command));
             Assert.AreSame(cachedCommand, viewModel.Command);
+            await owned.WaitForRemovalAsync();
             Assert.AreEqual(0, owned.SubscriberCount);
             Assert.AreEqual(1, rawReads);
 
@@ -248,17 +260,21 @@ public partial class CommandItemViewModelLifecycleTests
             source.RaisePropertyChanged(nameof(ICommandItem.Command));
             Assert.AreSame(owned, viewModel.Command.Model.Unsafe);
             Assert.AreEqual(1, borrowed.SubscriberCount);
+            AssertCommandStillUpdates(borrowed, cachedCommand);
             Assert.AreEqual(1, owned.SubscriberCount);
             Assert.AreEqual(2, rawReads);
 
             source.CommandValue = null;
             source.RaisePropertyChanged(nameof(ICommandItem.Command));
             Assert.IsFalse(viewModel.Command.IsSet);
+            await owned.WaitForRemovalAsync();
             Assert.AreEqual(0, owned.SubscriberCount);
             Assert.AreEqual(3, rawReads);
 
             viewModel.SafeCleanup();
             Assert.AreEqual(1, borrowed.SubscriberCount);
+            AssertCommandStillUpdates(borrowed, cachedCommand);
+            await source.WaitForRemovalAsync();
             AssertNoSubscriptions(source, viewModel);
         }
         finally
@@ -311,7 +327,7 @@ public partial class CommandItemViewModelLifecycleTests
         VerifyCleanupDuringInitialization((item, block) => item.AfterSubscribe = block);
 
     [TestMethod]
-    public void CleanupReenteredFromEventAdd_DoesNotLeaveSubscriptions()
+    public async Task CleanupReenteredFromEventAdd_DoesNotLeaveSubscriptions()
     {
         var context = new TestPageContext();
         var item = new TestCommandItem();
@@ -322,6 +338,7 @@ public partial class CommandItemViewModelLifecycleTests
         {
             viewModel.InitializeProperties();
 
+            await item.WaitForRemovalAsync();
             AssertNoSubscriptions(item, viewModel);
         }
         finally
@@ -336,7 +353,7 @@ public partial class CommandItemViewModelLifecycleTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public void FailedSubscription_RetainsCleanupObligation(bool throwAfterAdd, bool cleanupDuringAdd)
+    public async Task FailedSubscription_RetainsCleanupObligation(bool throwAfterAdd, bool cleanupDuringAdd)
     {
         var context = new TestPageContext();
         var item = new TestCommandItem();
@@ -368,6 +385,7 @@ public partial class CommandItemViewModelLifecycleTests
                 viewModel.SafeCleanup();
             }
 
+            await item.WaitForRemovalAsync();
             AssertNoSubscriptions(item, viewModel);
         }
         finally
@@ -380,7 +398,7 @@ public partial class CommandItemViewModelLifecycleTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void FailedSubscription_PreservesAddExceptionWhenRemovalThrows(bool throwAfterAdd)
+    public async Task FailedSubscription_PreservesAddExceptionWhenRemovalThrows(bool throwAfterAdd)
     {
         var context = new TestPageContext();
         var item = new TestCommandItem();
@@ -403,7 +421,9 @@ public partial class CommandItemViewModelLifecycleTests
 
         try
         {
-            Assert.AreSame(addFailure, Assert.ThrowsExactly<InvalidOperationException>(viewModel.InitializeProperties));
+            // Only a default pool worker runs the throwing removal inline.
+            var failure = await Task.Run(() => Assert.ThrowsExactly<InvalidOperationException>(viewModel.InitializeProperties)).WaitAsync(TestTimeout);
+            Assert.AreSame(addFailure, failure);
             AssertNoSubscriptions(item, viewModel);
         }
         finally
@@ -414,7 +434,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void SuccessfulSubscription_PropagatesRemovalFailureWhenCleanupWins()
+    public async Task SuccessfulSubscription_PropagatesRemovalFailureWhenCleanupWins()
     {
         var context = new TestPageContext();
         var item = new TestCommandItem();
@@ -425,7 +445,9 @@ public partial class CommandItemViewModelLifecycleTests
 
         try
         {
-            Assert.AreSame(removeFailure, Assert.ThrowsExactly<InvalidOperationException>(viewModel.InitializeProperties));
+            // Only a default pool worker runs the throwing removal inline.
+            var failure = await Task.Run(() => Assert.ThrowsExactly<InvalidOperationException>(viewModel.InitializeProperties)).WaitAsync(TestTimeout);
+            Assert.AreSame(removeFailure, failure);
             AssertNoSubscriptions(item, viewModel);
         }
         finally
@@ -454,7 +476,7 @@ public partial class CommandItemViewModelLifecycleTests
     }
 
     [TestMethod]
-    public void Initialization_SubscribesOnceAndCleanupStopsUpdates()
+    public async Task Initialization_SubscribesOnceAndCleanupStopsUpdates()
     {
         var context = new TestPageContext();
         var item = new TestCommandItem();
@@ -472,11 +494,13 @@ public partial class CommandItemViewModelLifecycleTests
 
             var queuedNotification = item.CaptureTitleChanged();
             viewModel.SafeCleanup();
-            AssertNoSubscriptions(item, viewModel);
             item.Title = "After cleanup";
             item.RaiseTitleChanged();
             queuedNotification();
             Assert.AreEqual("Updated", viewModel.Title);
+
+            await item.WaitForRemovalAsync();
+            AssertNoSubscriptions(item, viewModel);
         }
         finally
         {
@@ -509,6 +533,7 @@ public partial class CommandItemViewModelLifecycleTests
 
             Assert.AreEqual(1, item.SubscriberCount);
             viewModel.SafeCleanup();
+            await item.WaitForRemovalAsync();
             AssertNoSubscriptions(item, viewModel);
         }
         finally
@@ -554,6 +579,15 @@ public partial class CommandItemViewModelLifecycleTests
             viewModel.SafeCleanup();
             GC.KeepAlive(context);
         }
+    }
+
+    private static void AssertCommandStillUpdates(TestCommand command, CommandViewModel owner)
+    {
+        // A closed command can still be subscribed while removal is queued.
+        var updatedName = owner.Name + " (updated)";
+        command.Name = updatedName;
+        command.RaisePropertyChanged(nameof(ICommand.Name));
+        Assert.AreEqual(updatedName, owner.Name);
     }
 
     private static void AssertNoSubscriptions(TestCommandItem item, CommandItemViewModel viewModel)

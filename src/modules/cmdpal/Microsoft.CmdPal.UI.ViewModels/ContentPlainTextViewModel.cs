@@ -9,6 +9,8 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 
 public partial class ContentPlainTextViewModel : ContentViewModel
 {
+    private ExtensionPropertySubscription _modelSubscription;
+
     private ExtensionObject<IPlainTextContent> Model { get; }
 
     public string? Text { get; protected set; }
@@ -26,7 +28,7 @@ public partial class ContentPlainTextViewModel : ContentViewModel
     public override void InitializeProperties()
     {
         var model = Model.Unsafe;
-        if (model is null)
+        if (model is null || _modelSubscription.IsClosed)
         {
             return;
         }
@@ -35,11 +37,16 @@ public partial class ContentPlainTextViewModel : ContentViewModel
         WordWrapEnabled = model.WrapWords;
         UseMonospace = model.FontFamily == CommandPalette.Extensions.FontFamily.Monospace;
         UpdateProperty(nameof(Text), nameof(WordWrapEnabled), nameof(UseMonospace));
-        model.PropChanged += Model_PropChanged;
+        _modelSubscription.TrySubscribe(model, Model_PropChanged);
     }
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             var propName = args.PropertyName;
@@ -105,10 +112,9 @@ public partial class ContentPlainTextViewModel : ContentViewModel
     protected override void UnsafeCleanup()
     {
         base.UnsafeCleanup();
-        var model = Model.Unsafe;
-        if (model is not null)
+        if (_modelSubscription.Close() && Model.Unsafe is { } model)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.Detach(model, Model_PropChanged);
         }
     }
 }

@@ -169,7 +169,7 @@ public partial class CommandViewModel : ExtensionObjectViewModel
         var model = Model.Unsafe;
         if (wasSubscribed && model is not null)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.Detach(model, Model_PropChanged);
         }
     }
 

@@ -11,6 +11,8 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 public partial class ContentMarkdownViewModel(IMarkdownContent _markdown, WeakReference<IPageContext> context) :
     ContentViewModel(context)
 {
+    private ExtensionPropertySubscription _modelSubscription;
+
     public ExtensionObject<IMarkdownContent> Model { get; } = new(_markdown);
 
     // Remember - "observable" properties from the model (via PropChanged)
@@ -20,7 +22,7 @@ public partial class ContentMarkdownViewModel(IMarkdownContent _markdown, WeakRe
     public override void InitializeProperties()
     {
         var model = Model.Unsafe;
-        if (model is null)
+        if (model is null || _modelSubscription.IsClosed)
         {
             return;
         }
@@ -28,11 +30,16 @@ public partial class ContentMarkdownViewModel(IMarkdownContent _markdown, WeakRe
         Body = model.Body;
         UpdateProperty(nameof(Body));
 
-        model.PropChanged += Model_PropChanged;
+        _modelSubscription.TrySubscribe(model, Model_PropChanged);
     }
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             var propName = args.PropertyName;
@@ -65,10 +72,9 @@ public partial class ContentMarkdownViewModel(IMarkdownContent _markdown, WeakRe
     protected override void UnsafeCleanup()
     {
         base.UnsafeCleanup();
-        var model = Model.Unsafe;
-        if (model is not null)
+        if (_modelSubscription.Close() && Model.Unsafe is { } model)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.Detach(model, Model_PropChanged);
         }
     }
 }

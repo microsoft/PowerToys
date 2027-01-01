@@ -9,6 +9,8 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 
 public partial class ContentImageViewModel : ContentViewModel
 {
+    private ExtensionPropertySubscription _modelSubscription;
+
     public ExtensionObject<IImageContent> Model { get; }
 
     public IconInfoViewModel Image { get; protected set; } = new(null);
@@ -26,7 +28,7 @@ public partial class ContentImageViewModel : ContentViewModel
     public override void InitializeProperties()
     {
         var model = Model.Unsafe;
-        if (model is null)
+        if (model is null || _modelSubscription.IsClosed)
         {
             return;
         }
@@ -38,11 +40,16 @@ public partial class ContentImageViewModel : ContentViewModel
         MaxHeight = model.MaxHeight <= 0 ? double.PositiveInfinity : model.MaxHeight;
 
         UpdateProperty(nameof(Image), nameof(MaxWidth), nameof(MaxHeight));
-        model.PropChanged += Model_PropChanged;
+        _modelSubscription.TrySubscribe(model, Model_PropChanged);
     }
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             var propName = args.PropertyName;
@@ -85,10 +92,9 @@ public partial class ContentImageViewModel : ContentViewModel
     protected override void UnsafeCleanup()
     {
         base.UnsafeCleanup();
-        var model = Model.Unsafe;
-        if (model is not null)
+        if (_modelSubscription.Close() && Model.Unsafe is { } model)
         {
-            model.PropChanged -= Model_PropChanged;
+            ExtensionPropertySubscription.Detach(model, Model_PropChanged);
         }
     }
 }
