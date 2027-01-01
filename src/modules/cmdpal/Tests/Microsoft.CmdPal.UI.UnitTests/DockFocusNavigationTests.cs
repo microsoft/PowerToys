@@ -15,6 +15,17 @@ namespace Microsoft.CmdPal.UI.UnitTests;
 public class DockFocusNavigationTests
 {
     [TestMethod]
+    [DataRow(false, 42, 42, true, DisplayName = "Escape restores focus to the active Dock")]
+    [DataRow(false, 42, 99, false, DisplayName = "Pin dialog or main palette has taken foreground")]
+    [DataRow(false, 42, 0, false, DisplayName = "Foreground is changing")]
+    [DataRow(false, 0, 0, false, DisplayName = "Dock has no owner")]
+    [DataRow(true, 42, 42, false, DisplayName = "Edit mode keeps focus")]
+    public void ShouldRestoreFocusAfterFlyout_OnlyWhileDockOwnsForeground(bool isEditMode, int owner, int foreground, bool expected)
+    {
+        Assert.AreEqual(expected, DockFocusNavigation.ShouldRestoreFocusAfterFlyout(isEditMode, owner, foreground));
+    }
+
+    [TestMethod]
     [DataRow(3, true, false, "start", 1)]
     [DataRow(3, true, true, "start", 1)]
     [DataRow(3, false, false, "next", 0)]

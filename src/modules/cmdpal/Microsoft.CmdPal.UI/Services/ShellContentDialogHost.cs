@@ -114,7 +114,7 @@ internal sealed partial class ShellContentDialogHost : IDisposable
             }
             catch (TimeoutException)
             {
-                Logger.LogError("Could not display external command link consent because the shell was not loaded.");
+                Logger.LogError("Could not display the dialog because the shell was not loaded.");
                 return false;
             }
             catch (OperationCanceledException) when (_isDisposed)
