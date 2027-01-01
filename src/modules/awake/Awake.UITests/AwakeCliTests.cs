@@ -183,6 +183,25 @@ public sealed class AwakeCliTests : UITestBase
     }
 
     [TestMethod]
+    public void LaterStartChangesTheAwakeThatIsRunning()
+    {
+        terminal!.Start("--no-console");
+        ui.WaitForProcess(true);
+        AwakeUi.WaitForPowerState(true, false);
+
+        StringAssert.Contains(AwakeUi.RunCommand("2h --display-on"), "remaining", StringComparison.Ordinal);
+        AwakeUi.WaitForPowerState(true, true);
+        StringAssert.Contains(AwakeUi.RunCommand("--display-on false"), "Indefinite", StringComparison.Ordinal);
+        AwakeUi.WaitForPowerState(true, false);
+        StringAssert.Contains(AwakeUi.RunCommand("off"), "Off", StringComparison.Ordinal);
+        AwakeUi.WaitForPowerState(false, false);
+
+        Assert.IsFalse(terminal.AwakeProcess.HasExited, "The first Awake must go on.");
+        Assert.IsTrue(NamedEventHelper.WaitAndSignal(AwakeUi.ExitEvent), "Awake did not accept its normal exit event.");
+        Assert.AreEqual(0, terminal.WaitForExit());
+    }
+
+    [TestMethod]
     [DataRow("-t 20 -d")]
     [DataRow("-t 20 -d --use-parent-pid")]
     public void StandaloneTimeLimitExpiresAndReleasesDisplayRequest(string arguments)

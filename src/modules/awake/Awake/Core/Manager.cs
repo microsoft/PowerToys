@@ -225,7 +225,10 @@ namespace Awake.Core
 
         internal static void Toggle() => OnTrayCommand(Settings.Mode == AwakeMode.PASSIVE ? TrayCommands.TC_MODE_INDEFINITE : TrayCommands.TC_MODE_PASSIVE);
 
-        internal static void OnTrayCommand(TrayCommands command)
+        /// <summary>
+        /// Does what was chosen in the menu, or what the command line says. That has a value: the seconds, or the end in Unix time.
+        /// </summary>
+        internal static void OnTrayCommand(TrayCommands command, long value = 0)
         {
             // Another program may have changed the settings just before.
             ReadSettings();
@@ -242,6 +245,11 @@ namespace Awake.Core
 
                 case TrayCommands.TC_DISPLAY_SETTING:
                     Settings.KeepDisplayOn = !Settings.KeepDisplayOn;
+                    ReapplyAwakeState();
+                    break;
+
+                case TrayCommands.TC_DISPLAY_ON or TrayCommands.TC_DISPLAY_OFF:
+                    Settings.KeepDisplayOn = command == TrayCommands.TC_DISPLAY_ON;
                     ReapplyAwakeState();
                     break;
 
@@ -271,6 +279,14 @@ namespace Awake.Core
 
                 case TrayCommands.TC_MODE_PASSIVE:
                     SetPassiveKeepAwake();
+                    break;
+
+                case TrayCommands.TC_MODE_TIMED:
+                    SetTimedKeepAwake((uint)value);
+                    break;
+
+                case TrayCommands.TC_MODE_EXPIRABLE:
+                    SetExpirableKeepAwake(DateTimeOffset.FromUnixTimeSeconds(value).ToLocalTime());
                     break;
 
                 case >= TrayCommands.TC_UNTIL:

@@ -13,6 +13,7 @@ using System.Linq;
 using System.Xml;
 
 using Awake.Core;
+using Awake.Core.Models;
 using Awake.Properties;
 
 namespace Awake;
@@ -62,7 +63,7 @@ internal static class CommandLine
         CustomParser = ParseEnd,
     };
 
-    internal static readonly Option<bool> DisplayOn = new("--display-on", "-d") { Description = Resources.AWAKE_CMD_HELP_DISPLAY_OPTION };
+    internal static readonly Option<bool?> DisplayOn = new("--display-on", "-d") { Description = Resources.AWAKE_CMD_HELP_DISPLAY_OPTION };
 
     internal static readonly Option<int> Pid = new("--pid", "-p") { Description = Resources.AWAKE_CMD_HELP_PID_OPTION, HelpName = "id", CustomParser = ParsePid };
 
@@ -72,15 +73,38 @@ internal static class CommandLine
 
     internal static readonly Option<bool> UsePtConfig = new("--use-pt-config", "-c") { Description = Resources.AWAKE_CMD_HELP_CONFIG_OPTION };
 
+    internal static readonly Command Off = new("off", Resources.AWAKE_CMD_HELP_OFF);
+
     internal static RootCommand BuildRootCommand(Func<ParseResult, int> run)
     {
-        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig };
+        RootCommand command = new(Resources.AWAKE_CMD_HELP_DESCRIPTION) { Duration, TimeLimit, ExpireAt, DisplayOn, Pid, UseParentPid, NoConsole, UsePtConfig, Off };
         command.SetAction(run);
+        Off.SetAction(run);
 
         HelpOption help = command.Options.OfType<HelpOption>().Single();
         help.Action = new HelpWithExamples((HelpAction)help.Action!);
 
         return command;
+    }
+
+    /// <summary>
+    /// Gets what <see cref="Manager.OnTrayCommand"/> is to do. An end goes before a duration.
+    /// </summary>
+    internal static (TrayCommands Mode, long Value) GetMode(ParseResult options)
+    {
+        if (options.CommandResult.Command == Off)
+        {
+            return (TrayCommands.TC_MODE_PASSIVE, 0);
+        }
+
+        if (options.GetValue(ExpireAt) is DateTimeOffset end)
+        {
+            return (TrayCommands.TC_MODE_EXPIRABLE, end.ToUnixTimeSeconds());
+        }
+
+        return (options.GetValue(Duration) ?? options.GetValue(TimeLimit)) is uint seconds and > 0
+            ? (TrayCommands.TC_MODE_TIMED, seconds)
+            : (TrayCommands.TC_MODE_INDEFINITE, 0);
     }
 
     /// <summary>
@@ -189,6 +213,7 @@ internal static class CommandLine
                 {Resources.AWAKE_CMD_HELP_EXAMPLES}
                   {name} 1h30m
                   {name} --until 18:00 --display-on
+                  {name} off
                   {name} --pid 1234
                 """);
 

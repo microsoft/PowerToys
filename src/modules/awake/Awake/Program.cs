@@ -31,6 +31,9 @@ namespace Awake
         // PowerToys can end one Awake and start the next right after.
         private const int InstanceHandoverMilliseconds = 250;
 
+        // For telemetry.
+        private static string _commandName = "awake";
+
         private static int Main(string[] args)
         {
             try
@@ -42,6 +45,11 @@ namespace Awake
 
                 RootCommand command = CommandLine.BuildRootCommand(Run);
                 ParseResult result = command.Parse(args);
+
+                if (result.CommandResult.Command != command)
+                {
+                    _commandName = result.CommandResult.Command.Name;
+                }
 
                 if (result.Action != command.Action)
                 {
@@ -97,10 +105,28 @@ namespace Awake
 
         private static int Run(ParseResult options)
         {
+            (TrayCommands mode, long value) = CommandLine.GetMode(options);
+            bool isUsingConfig = options.GetValue(CommandLine.UsePtConfig);
+            int processId = options.GetValue(CommandLine.Pid);
+            bool useParentPid = processId == 0 && options.GetValue(CommandLine.UseParentPid);
+            bool canChangeRunning = !isUsingConfig && processId == 0 && !useParentPid;
+
+            if (canChangeRunning && RunningAwake.Exists)
+            {
+                return ChangeRunning();
+            }
+
+            if (mode == TrayCommands.TC_MODE_PASSIVE)
+            {
+                // There is nothing to turn off.
+                return ShowState();
+            }
+
             using Mutex? instance = AcquireInstance();
             if (instance == null)
             {
-                return Fail(Core.Constants.AppName + " is already running! Exiting the application.");
+                // It may have started a moment ago.
+                return canChangeRunning && RunningAwake.Exists ? ChangeRunning() : Fail(Core.Constants.AppName + " is already running! Exiting the application.");
             }
 
             if (GroupPolicy.IsAwakeDisabled())
@@ -110,9 +136,6 @@ namespace Awake
 
             using EventWaitHandle exitEvent = new(false, EventResetMode.ManualReset, Core.Constants.ExitEventName);
             MessageLoop.WaitFor(exitEvent.SafeWaitHandle.DangerousGetHandle(), () => MessageLoop.Stop("the exit event was set"));
-
-            int processId = options.GetValue(CommandLine.Pid);
-            bool useParentPid = processId == 0 && options.GetValue(CommandLine.UseParentPid);
 
             if (processId == Environment.ProcessId)
             {
@@ -132,7 +155,19 @@ namespace Awake
             try
             {
                 MessageLoop.CreateWindow();
-                KeepAwake(options, processId);
+                Manager.BoundProcessId = processId;
+
+                if (isUsingConfig)
+                {
+                    // It goes before all other arguments.
+                    Manager.UsePowerToysConfig();
+                }
+                else
+                {
+                    Manager.Settings.KeepDisplayOn = options.GetValue(CommandLine.DisplayOn) == true;
+                    Manager.OnTrayCommand(mode, value);
+                }
+
                 ShowInConsole(openWindow: processId == 0 && !options.GetValue(CommandLine.NoConsole));
                 ReportCommand(isSuccessful: true);
                 LogSystemInformation();
@@ -144,6 +179,12 @@ namespace Awake
             finally
             {
                 Manager.Stop();
+            }
+
+            int ChangeRunning()
+            {
+                RunningAwake.Change(mode, value, options.GetValue(CommandLine.DisplayOn));
+                return ShowState();
             }
         }
 
@@ -166,30 +207,6 @@ namespace Awake
             {
                 // The other Awake runs as administrator.
                 return null;
-            }
-        }
-
-        // The settings file goes before all arguments, and an end before a duration.
-        private static void KeepAwake(ParseResult options, int processId)
-        {
-            Manager.BoundProcessId = processId;
-            Manager.Settings.KeepDisplayOn = options.GetValue(CommandLine.DisplayOn);
-
-            if (options.GetValue(CommandLine.UsePtConfig))
-            {
-                Manager.UsePowerToysConfig();
-            }
-            else if (options.GetValue(CommandLine.ExpireAt) is DateTimeOffset end)
-            {
-                Manager.SetExpirableKeepAwake(end);
-            }
-            else if ((options.GetValue(CommandLine.Duration) ?? options.GetValue(CommandLine.TimeLimit)) is uint seconds and > 0)
-            {
-                Manager.SetTimedKeepAwake(seconds);
-            }
-            else
-            {
-                Manager.SetIndefiniteKeepAwake();
             }
         }
 
@@ -237,6 +254,19 @@ namespace Awake
             }
         }
 
+        private static int ShowState()
+        {
+            if (RunningAwake.GetState() is not string state)
+            {
+                return Fail("The Awake that is running did not answer.");
+            }
+
+            AttachToTerminal();
+            Console.WriteLine(state);
+            ReportCommand(isSuccessful: true);
+            return 0;
+        }
+
         private static int Fail(string reason)
         {
             Logger.LogError(reason);
@@ -277,7 +307,7 @@ namespace Awake
         }
 
         private static void ReportCommand(bool isSuccessful) =>
-            PowerToysTelemetry.Log.WriteEvent(new AwakeCLICommandEvent { CommandName = "awake", Successful = isSuccessful });
+            PowerToysTelemetry.Log.WriteEvent(new AwakeCLICommandEvent { CommandName = _commandName, Successful = isSuccessful });
 
         // To make it easier to diagnose issues.
         private static void LogSystemInformation()

@@ -222,6 +222,18 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void CommandLineChangesTheMode()
+    {
+        AwakeUi.RunCommand("2h");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 2, "two hours from the command line");
+        AwakeUi.WaitForPowerState(true, false);
+
+        AwakeUi.RunCommand("off");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off from the command line");
+        AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
     public void TrayIconCanBeHidden()
     {
         ui.SelectMode(AwakeUi.Indefinite, 1);

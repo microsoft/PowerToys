@@ -204,6 +204,9 @@
   <data name="AWAKE_CMD_HELP_EXAMPLES" xml:space="preserve">
     <value>Examples:</value>
   </data>
+  <data name="AWAKE_CMD_HELP_OFF" xml:space="preserve">
+    <value>Turn off the Awake that is running, so that the computer can sleep again.</value>
+  </data>
   <data name="AWAKE_CMD_SEE_HELP" xml:space="preserve">
     <value>Use --help to see all options.</value>
     <comment>Shown below what is wrong with the arguments. {Locked="--help"}</comment>

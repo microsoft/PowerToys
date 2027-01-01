@@ -133,6 +133,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Turn off the Awake that is running, so that the computer can sleep again..
+        /// </summary>
+        internal static string AWAKE_CMD_HELP_OFF {
+            get {
+                return ResourceManager.GetString("AWAKE_CMD_HELP_OFF", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Keep the computer awake until the process with this ID ends or the time is up..
         /// </summary>
         internal static string AWAKE_CMD_HELP_PID_OPTION {

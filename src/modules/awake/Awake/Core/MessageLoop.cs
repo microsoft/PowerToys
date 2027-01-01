@@ -51,6 +51,12 @@ internal static unsafe class MessageLoop
             throw new Win32Exception();
         }
 
+        if (Environment.IsPrivilegedProcess)
+        {
+            // Terminals without administrator rights may control this Awake, as they may change the settings file.
+            Bridge.ChangeWindowMessageFilterEx(Window, RunningAwake.Message, MSGFLT_ALLOW, 0);
+        }
+
         // Computers with Modern Standby tell only those who ask that they are awake again.
         Bridge.RegisterSuspendResumeNotification(Window, DEVICE_NOTIFY_WINDOW_HANDLE);
 
@@ -129,9 +135,9 @@ internal static unsafe class MessageLoop
     {
         try
         {
-            if (HandleMessage(message, wParam, lParam))
+            if (HandleMessage(message, wParam, lParam) is nint result)
             {
-                return 0;
+                return result;
             }
         }
         catch (Exception e)
@@ -142,31 +148,44 @@ internal static unsafe class MessageLoop
         return Bridge.DefWindowProcW(window, message, wParam, lParam);
     }
 
-    private static bool HandleMessage(uint message, nuint wParam, nint lParam)
+    // Returns null for what Windows is to handle.
+    private static nint? HandleMessage(uint message, nuint wParam, nint lParam)
     {
         switch (message)
         {
             case TrayIcon.CallbackMessage:
                 TrayIcon.OnNotification(wParam, lParam);
-                return true;
+                return 0;
+
+            case RunningAwake.Message:
+                RunningAwake.OnMessage((TrayCommands)(uint)wParam, lParam);
+                return 0;
 
             case WM_COMMAND:
                 Manager.OnTrayCommand((TrayCommands)((uint)wParam & 0xFFFF));
-                return true;
+                return 0;
+
+            case WM_GETTEXT when wParam > 0:
+                // Another Awake asks how things stand.
+                Manager.Tick();
+                ReadOnlySpan<char> text = TrayIcon.Text.AsSpan(0, Math.Min(TrayIcon.Text.Length, (int)wParam - 1));
+                text.CopyTo(new Span<char>((char*)lParam, text.Length));
+                ((char*)lParam)[text.Length] = '\0';
+                return text.Length;
 
             case WM_TIMER when wParam == Manager.TimerId:
                 Manager.Tick();
-                return true;
+                return 0;
 
             case WM_TIMER when wParam == TrayIcon.TimerId:
                 TrayIcon.Show();
-                return true;
+                return 0;
 
             case WM_ENTERIDLE:
                 // The open tray menu would now wait for messages only. Wait for everything else as well, then wake it.
                 Sleep();
                 Bridge.PostMessageW(Window, WM_NULL, 0, 0);
-                return true;
+                return 0;
 
             case WM_TIMECHANGE:
                 // The computer may be in another time zone now.
@@ -189,12 +208,12 @@ internal static unsafe class MessageLoop
 
             case WM_SYSCOMMAND when ((uint)wParam & 0xFFF0) == SC_CLOSE:
                 // Alt+F4 while the window still has the focus the tray menu needed.
-                return true;
+                return 0;
 
             case WM_CLOSE:
             case WM_ENDSESSION when wParam != 0 && (lParam & ENDSESSION_CLOSEAPP) != 0:
                 Stop("the window was closed");
-                return true;
+                return 0;
 
             default:
                 if (message == _taskbarCreatedMessage)
@@ -205,6 +224,6 @@ internal static unsafe class MessageLoop
                 break;
         }
 
-        return false;
+        return null;
     }
 }

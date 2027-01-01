@@ -111,6 +111,13 @@ namespace Awake.Core.Native
         internal static partial bool PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
         [LibraryImport("user32.dll")]
+        internal static partial nint SendMessageTimeoutW(nint hWnd, uint msg, nuint wParam, nint lParam, uint fuFlags, uint uTimeout, out nint lpdwResult);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool ChangeWindowMessageFilterEx(nint hWnd, uint message, uint action, nint pChangeFilterStruct);
+
+        [LibraryImport("user32.dll")]
         internal static partial void PostQuitMessage(int nExitCode);
 
         [LibraryImport("user32.dll", SetLastError = true)]
