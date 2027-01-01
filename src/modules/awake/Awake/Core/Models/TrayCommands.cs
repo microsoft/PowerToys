@@ -13,6 +13,11 @@ namespace Awake.Core.Models
         TC_ALLOW_DISPLAY_OFF_LOCKED = Native.Constants.WM_USER + 0x6,
         TC_MODE_TIMED = Native.Constants.WM_USER + 0x7,
         TC_EXIT = Native.Constants.WM_USER + 0x64,
+
+        // Plus the place of the interval in the menu.
         TC_TIME = Native.Constants.WM_USER + 0x65,
+
+        // Plus the hour of the day.
+        TC_UNTIL = Native.Constants.WM_USER + 0x1000,
     }
 }

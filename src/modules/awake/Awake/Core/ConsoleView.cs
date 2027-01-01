@@ -14,6 +14,8 @@ using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Properties;
 
+using Microsoft.PowerToys.Settings.UI.Library;
+
 using static Awake.Core.Native.Constants;
 
 namespace Awake.Core;
@@ -179,6 +181,7 @@ internal static unsafe class ConsoleView
 
     private static string FormatCurrentValue() => Manager.Settings switch
     {
+        { Mode: AwakeMode.EXPIRABLE } settings => $"{settings.ExpirationDateTime.LocalDateTime:t}",
         { IntervalHours: 0 } settings => $"{settings.IntervalMinutes}m",
         { IntervalMinutes: 0 } settings => $"{settings.IntervalHours}h",
         var settings => $"{settings.IntervalHours}h{settings.IntervalMinutes}m",

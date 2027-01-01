@@ -389,14 +389,24 @@ internal sealed class AwakeUi(TestContext context)
     internal void TrayCommand(string caption)
     {
         Step($"Invoking Awake tray command '{caption}'.");
-        var menu = OpenTrayMenu();
-        var item = ShellMenu.FindVisibleMenuItem(menu, caption);
-        Assert.IsNotNull(item, $"Awake tray menu is missing '{caption}'.");
-        ClickMenuItem(menu, item);
+        ClickMenuItem(OpenTrayMenu(), caption);
     }
 
-    internal static void ClickMenuItem(Session menu, Element item)
+    internal Session OpenTraySubmenu(string caption, string expectedItem)
     {
+        Step($"Opening Awake tray submenu '{caption}'.");
+        var menu = OpenTrayMenu();
+        ClickMenuItem(menu, caption);
+        var submenu = ShellMenu.WaitForSubmenu(menu, expectedItem, 10_000);
+        Assert.IsNotNull(submenu, $"'{caption}' did not open a submenu with '{expectedItem}'.");
+        return submenu;
+    }
+
+    internal static void ClickMenuItem(Session menu, string caption)
+    {
+        var item = ShellMenu.FindVisibleMenuItem(menu, caption);
+        Assert.IsNotNull(item, $"Awake tray menu is missing '{caption}'.");
+
         // Focusing the popup HWND dismisses Awake's MNS_AUTO_DISMISS menu. Keep its owner active.
         // The retained Shell tooltip can cover either side or the middle of the menu row.
         var padding = Math.Min(8, item.Width / 2);

@@ -197,9 +197,26 @@ public sealed class AwakeSettingsTests : UITestBase
         }
 
         CollectionAssert.DoesNotContain(names.ToArray(), "Exit", "Runner-owned Awake must not offer standalone Exit.");
-        var expiration = ShellMenu.FindVisibleMenuItem(menu, AwakeUi.TrayExpiration);
-        Assert.IsNotNull(expiration);
-        Assert.IsFalse(expiration.IsEnabled, "Expiration must be configured in Settings, not through a disabled tray action.");
+    }
+
+    [TestMethod]
+    public void TrayOffersTheNextHoursAsExpiration()
+    {
+        var end = DateTime.Today.AddHours(DateTime.Now.Hour + 3);
+        var caption = end.ToString("t", CultureInfo.CurrentCulture);
+        var submenu = ui.OpenTraySubmenu(AwakeUi.TrayExpiration, caption);
+        Assert.HasCount(12, ShellMenu.ReadMenuNames(submenu));
+        AwakeUi.ClickMenuItem(submenu, caption);
+        ui.WaitForSettings(
+            properties => properties["mode"]!.GetValue<int>() == 3 &&
+                DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture).LocalDateTime == end,
+            $"tray expiration={caption}");
+        AwakeUi.WaitForPowerState(true, false);
+        ui.TrayIcon(name => name.Contains("Until", StringComparison.Ordinal));
+        ShellMenu.Dismiss();
+        ui.TrayCommand(AwakeUi.TrayPassive);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "tray passive mode");
+        AwakeUi.WaitForPowerState(false, false);
     }
 
     [TestMethod]
@@ -211,23 +228,15 @@ public sealed class AwakeSettingsTests : UITestBase
         ui.TrayCommand("Keep screen on");
         ui.WaitForSettings(properties => properties["keepDisplayOn"]!.GetValue<bool>(), "tray display on");
         AwakeUi.WaitForPowerState(true, true);
-        var menu = ui.OpenTrayMenu();
-        var timed = ShellMenu.FindVisibleMenuItem(menu, AwakeUi.TrayTimed);
-        Assert.IsNotNull(timed);
-        AwakeUi.ClickMenuItem(menu, timed);
-        var submenu = ShellMenu.WaitForSubmenu(menu, "30 minutes", 10_000);
-        Assert.IsNotNull(submenu, "Awake did not open the default interval submenu.");
+        var submenu = ui.OpenTraySubmenu(AwakeUi.TrayTimed, "30 minutes");
         CollectionAssert.AreEquivalent(DefaultTrayIntervals, ShellMenu.ReadMenuNames(submenu).ToArray());
-        var interval = ShellMenu.FindVisibleMenuItem(submenu, "30 minutes");
-        Assert.IsNotNull(interval, "The default interval submenu is missing 30 minutes.");
-        AwakeUi.ClickMenuItem(submenu, interval);
+        AwakeUi.ClickMenuItem(submenu, "30 minutes");
         ui.WaitForSettings(
             properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 0 &&
                 properties["intervalMinutes"]!.GetValue<int>() == 30,
             "tray interval=30 minutes");
         AwakeUi.WaitForPowerState(true, true);
-        menu = ui.OpenTrayMenu();
-        Assert.IsTrue(ShellMenu.ReadMenuNames(menu).Any(name => name.EndsWith("remaining", StringComparison.Ordinal)), "Awake's tray menu does not show the time that is left.");
+        Assert.IsTrue(ShellMenu.ReadMenuNames(ui.OpenTrayMenu()).Any(name => name.EndsWith("remaining", StringComparison.Ordinal)), "Awake's tray menu does not show the time that is left.");
         ShellMenu.Dismiss();
         ui.TrayCommand(AwakeUi.TrayPassive);
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "tray passive mode");

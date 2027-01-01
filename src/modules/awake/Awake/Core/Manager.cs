@@ -65,10 +65,16 @@ namespace Awake.Core
                 uint minutes = (Settings.IntervalHours * 60) + Settings.IntervalMinutes;
                 IEnumerable<Choice> intervals = TrayTimes.Select((time, index) => new Choice(TrayCommands.TC_TIME + (uint)index, time.Key, isTimed && ToMinutes(time.Value) == minutes));
 
+                // The next full hours. One that is only minutes away is of no use.
+                bool isExpirable = Settings.Mode == AwakeMode.EXPIRABLE;
+                DateTime now = DateTime.Now.AddMinutes(5);
+                IEnumerable<DateTime> hours = Enumerable.Range(now.Hour + 1, 12).Select(hour => now.Date.AddHours(hour));
+                IEnumerable<Choice> ends = hours.Select(end => new Choice(TrayCommands.TC_UNTIL + (uint)end.Hour, $"{end:t}", isExpirable && end == Settings.ExpirationDateTime.LocalDateTime));
+
                 Choice[] modes =
                 [
                     new(TrayCommands.TC_MODE_TIMED, Resources.AWAKE_KEEP_ON_INTERVAL, isTimed, Choices: [.. intervals]),
-                    new(TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, Settings.Mode == AwakeMode.EXPIRABLE, IsEnabled: false),
+                    new(TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, isExpirable, Choices: [.. ends]),
                     new(TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Settings.Mode == AwakeMode.INDEFINITE),
                     new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !isKeptAwake),
                 ];
@@ -183,6 +189,10 @@ namespace Awake.Core
                     SetPassiveKeepAwake();
                     break;
 
+                case >= TrayCommands.TC_UNTIL:
+                    SetExpirableKeepAwake(GetNext(TimeSpan.FromHours(command - TrayCommands.TC_UNTIL), DateTimeOffset.Now));
+                    break;
+
                 default:
                     SetTimedKeepAwake(TrayTimes.Values.ElementAt((int)(command - TrayCommands.TC_TIME)));
                     break;
@@ -271,6 +281,15 @@ namespace Awake.Core
 
         internal static bool IsDisplayRequired(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked) =>
             keepDisplayOn && !(isScreenLocked && allowDisplayOffWhileLocked);
+
+        /// <summary>
+        /// Gets when it is this time of the day, today or tomorrow.
+        /// </summary>
+        internal static DateTimeOffset GetNext(TimeSpan timeOfDay, DateTimeOffset now)
+        {
+            DateTime local = now.LocalDateTime, today = local.Date + timeOfDay;
+            return new DateTimeOffset(today > local ? today : today.AddDays(1));
+        }
 
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
