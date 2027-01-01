@@ -15,6 +15,8 @@ public partial class ListItemViewModel : CommandItemViewModel
 {
     private const int MaxVisibleTags = 3;
     private readonly IDisposable? _fallbackSnapshotLease;
+    private long _detailsVersion;
+    private long _publishedDetailsVersion;
 
     private Stretch _layoutImageStretch = Stretch.UniformToFill;
 
@@ -160,15 +162,11 @@ public partial class ListItemViewModel : CommandItemViewModel
             return;
         }
 
-        var extensionDetails = model.Details;
-        if (extensionDetails is not null)
+        RefreshDetails(model);
+        if (IsCleanedUp)
         {
-            Details = ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext));
-            Details.InitializeProperties();
-            UpdateProperty(nameof(Details), nameof(HasDetails));
+            return;
         }
-
-        AddShowDetailsCommands();
 
         TextToSuggest = model.TextToSuggest;
         UpdateProperty(nameof(TextToSuggest));
@@ -176,7 +174,11 @@ public partial class ListItemViewModel : CommandItemViewModel
 
     protected override void FetchProperty(string propertyName)
     {
-        base.FetchProperty(propertyName);
+        // The base method would notify listeners before we accept the new details.
+        if (propertyName != nameof(Details))
+        {
+            base.FetchProperty(propertyName);
+        }
 
         var model = this.Model.Unsafe;
         if (model is null || IsCleanedUp)
@@ -203,16 +205,10 @@ public partial class ListItemViewModel : CommandItemViewModel
                 UpdateProperty(nameof(Type), nameof(IsInteractive));
                 break;
             case nameof(Details):
-                var existingReference = Details;
-                var extensionDetails = model.Details;
-                Details = extensionDetails is not null ? ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext)) : null;
-                Details?.InitializeProperties();
-                UpdateProperty(nameof(Details), nameof(HasDetails));
-                UpdateShowDetailsCommand();
-                existingReference?.SafeCleanup();
+                RefreshDetails(model);
                 break;
             case nameof(model.MoreCommands):
-                AddShowDetailsCommands();
+                AddShowDetailsCommand();
                 break;
             case nameof(model.Title):
                 UpdateProperty(nameof(Title));
@@ -238,80 +234,99 @@ public partial class ListItemViewModel : CommandItemViewModel
 
     public override int GetHashCode() => Model.GetHashCode();
 
-    private void AddShowDetailsCommands()
+    private void RefreshDetails(IListItem model)
     {
-        // If the parent page has ShowDetails = false and we have details,
-        // then we should add a show details action in the context menu.
-        if (HasDetails &&
-            PageContext.TryGetTarget(out var pageContext) &&
-            pageContext is ListViewModel listViewModel &&
-            !listViewModel.ShowDetails)
+        var version = Interlocked.Increment(ref _detailsVersion);
+        var details = model.Details;
+        if (IsCleanedUp)
         {
-            var addedCommand = false;
+            return;
+        }
+
+        var replacement = DetailsViewModel.CreateInitialized(details, this);
+        var toRelease = replacement;
+        CommandContextItemViewModel? oldCommand = null;
+        bool menuChanged;
+        try
+        {
             lock (ContextItemsLock)
             {
-                // Check if "Show Details" action already exists to prevent duplicates
-                if (!UnsafeContextItems.Any(cmd => cmd is CommandContextItemViewModel contextItemViewModel &&
-                                                  contextItemViewModel.Command.Id == ShowDetailsCommand.ShowDetailsCommandId))
+                if (IsCleanedUp || version < _publishedDetailsVersion)
                 {
-                    var showDetailsCommand = new ShowDetailsCommand(Details, listViewModel.SetDetails);
-                    var showDetailsContextItem = new CommandContextItem(showDetailsCommand)
+                    return;
+                }
+
+                _publishedDetailsVersion = version;
+                toRelease = Details;
+                Details = replacement;
+
+                // The host command holds the previous details even after the extension clears them.
+                if (toRelease is not null)
+                {
+                    oldCommand = UnsafeContextItems.OfType<CommandContextItemViewModel>()
+                        .FirstOrDefault(item => item.Command.Model.Unsafe is ShowDetailsCommand);
+                    if (oldCommand is not null)
                     {
-                        Icon = showDetailsCommand.Icon,
-                    };
-                    var showDetailsContextItemViewModel = new CommandContextItemViewModel(showDetailsContextItem, PageContext);
-                    showDetailsContextItemViewModel.SlowInitializeProperties();
-                    UnsafeContextItems.Add(showDetailsContextItemViewModel);
+                        UnsafeContextItems.Remove(oldCommand);
+                    }
+                }
+
+                menuChanged = TryAddShowDetailsCommandUnsafe() || oldCommand is not null;
+                if (menuChanged)
+                {
                     RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
-                    addedCommand = true;
                 }
             }
 
-            if (addedCommand)
+            if (replacement is not null || toRelease is not null)
+            {
+                UpdateProperty(nameof(Details), nameof(HasDetails));
+            }
+
+            if (menuChanged)
             {
                 NotifyContextMenuChanged();
             }
         }
+        finally
+        {
+            oldCommand?.SafeCleanup();
+            toRelease?.SafeCleanup();
+        }
     }
 
-    // This method is called when the details change to make sure we
-    // have the latest details in the show details command.
-    private void UpdateShowDetailsCommand()
+    private void AddShowDetailsCommand()
     {
-        // If the parent page has ShowDetails = false and we have details,
-        // then we should add a show details action in the context menu.
-        if (HasDetails &&
-            PageContext.TryGetTarget(out var pageContext) &&
-            pageContext is ListViewModel listViewModel &&
-            !listViewModel.ShowDetails)
+        lock (ContextItemsLock)
         {
-            CommandContextItemViewModel? oldCommand = null;
-            lock (ContextItemsLock)
+            if (!TryAddShowDetailsCommandUnsafe())
             {
-                oldCommand = UnsafeContextItems
-                    .OfType<CommandContextItemViewModel>()
-                    .FirstOrDefault(contextItemViewModel => contextItemViewModel.Command.Id == ShowDetailsCommand.ShowDetailsCommandId);
-
-                if (oldCommand is not null)
-                {
-                    UnsafeContextItems.Remove(oldCommand);
-                }
-
-                var showDetailsCommand = new ShowDetailsCommand(Details, listViewModel.SetDetails);
-                var showDetailsContextItem = new CommandContextItem(showDetailsCommand)
-                {
-                    Icon = showDetailsCommand.Icon,
-                };
-                var showDetailsContextItemViewModel = new CommandContextItemViewModel(showDetailsContextItem, PageContext);
-                showDetailsContextItemViewModel.SlowInitializeProperties();
-                UnsafeContextItems.Add(showDetailsContextItemViewModel);
-                RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
+                return;
             }
 
-            oldCommand?.SafeCleanup();
-
-            NotifyContextMenuChanged();
+            RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
         }
+
+        NotifyContextMenuChanged();
+    }
+
+    private bool TryAddShowDetailsCommandUnsafe()
+    {
+        if (IsCleanedUp || !HasDetails ||
+            !PageContext.TryGetTarget(out var pageContext) ||
+            pageContext is not ListViewModel listViewModel ||
+            listViewModel.ShowDetails ||
+            UnsafeContextItems.OfType<CommandContextItemViewModel>().Any(item => item.Command.Id == ShowDetailsCommand.ShowDetailsCommandId))
+        {
+            return false;
+        }
+
+        var command = new ShowDetailsCommand(Details, listViewModel.SetDetails);
+        var contextItem = new CommandContextItem(command) { Icon = command.Icon };
+        var viewModel = new CommandContextItemViewModel(contextItem, PageContext);
+        viewModel.SlowInitializeProperties();
+        UnsafeContextItems.Add(viewModel);
+        return true;
     }
 
     private void UpdateTags(ITag[]? newTagsFromModel)

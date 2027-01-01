@@ -16,6 +16,37 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 public sealed partial class PageCleanupTests
 {
     [TestMethod]
+    public async Task ContentCleanupReleasesFormsBeforeItemsUnsubscribeBlocks()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scheduler = new QueuedTaskScheduler();
+        var form = new Mock<IFormContent>();
+        form.SetupGet(f => f.TemplateJson).Returns(FormTemplate);
+        form.SetupGet(f => f.DataJson).Returns("{}");
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([form.Object]);
+        page.SetupRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+            .Callback(() => Block(entered, release));
+        var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        viewModel.InitializeProperties();
+        scheduler.Drain();
+
+        var cleanup = viewModel.CleanupAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            Assert.IsFalse(cleanup.IsCompleted);
+            form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        }
+        finally
+        {
+            release.Set();
+            await cleanup.WaitAsync(TestTimeout);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]
@@ -61,6 +92,50 @@ public sealed partial class PageCleanupTests
         {
             await viewModel.CleanupAsync().WaitAsync(TestTimeout);
         }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ContentCleanupDetachesPageAndFormEvenWhenOneCleanupStepThrows(bool failItemsUnsubscribe)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var form = new Mock<IFormContent>();
+        form.SetupGet(f => f.TemplateJson).Returns(FormTemplate);
+        form.SetupGet(f => f.DataJson).Returns("{}");
+        var page = new Mock<IContentPage>();
+        page.Setup(p => p.GetContent()).Returns([form.Object]);
+        var viewModel = new CommandPaletteContentPageViewModel(page.Object, scheduler, new TestHost(), CommandProviderContext.Empty);
+        viewModel.InitializeProperties();
+        scheduler.Drain();
+        Assert.HasCount(1, viewModel.Content);
+        var notifications = 0;
+        viewModel.Content.CollectionChanged += (_, _) => Interlocked.Increment(ref notifications);
+        viewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(viewModel.Content))
+            {
+                Interlocked.Increment(ref notifications);
+            }
+        };
+        if (failItemsUnsubscribe)
+        {
+            page.SetupRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+                .Throws(new InvalidOperationException("Failed to unsubscribe from the page."));
+        }
+        else
+        {
+            page.SetupRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+                .Throws(new InvalidOperationException("Failed to unsubscribe from the page properties."));
+        }
+
+        await viewModel.CleanupAsync().WaitAsync(TestTimeout);
+
+        page.VerifyRemove(p => p.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        page.VerifyRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>(), Times.Once);
+        form.VerifyRemove(f => f.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        Assert.IsEmpty(viewModel.Content);
+        Assert.AreEqual(0, notifications);
     }
 
     [TestMethod]

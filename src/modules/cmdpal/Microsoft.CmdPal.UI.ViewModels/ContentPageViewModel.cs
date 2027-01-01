@@ -4,7 +4,6 @@
 
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
@@ -19,9 +18,17 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     private readonly ExtensionObject<IContentPage> _model;
     private readonly Lock _commandsLock = new();
     private volatile CommandContextSnapshot _snapshot = CommandContextSnapshot.Empty;
+    private ObservableCollection<ContentViewModel> _content = [];
+    private long _contentVersion;
+    private long _publishedContentVersion;
+    private long _detailsVersion;
+    private long _publishedDetailsVersion;
 
-    [ObservableProperty]
-    public partial ObservableCollection<ContentViewModel> Content { get; set; } = [];
+    public ObservableCollection<ContentViewModel> Content
+    {
+        get => _content;
+        set => SetProperty(ref _content, value);
+    }
 
     private List<IContextItemViewModel> Commands { get; } = [];
 
@@ -65,7 +72,9 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
             return;
         }
 
+        var version = Interlocked.Increment(ref _contentVersion);
         List<ContentViewModel> newContent = [];
+        var queued = false;
         try
         {
             var newItems = _model.Unsafe!.GetContent();
@@ -79,32 +88,41 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
                     viewModel.InitializeProperties();
                 }
             }
+
+            var oneContent = newContent.Count == 1;
+            newContent.ForEach(c => c.OnlyControlOnPage = oneContent);
+            queued = TryDoOnUiThread(() => PublishContent(newContent, version));
         }
         catch (Exception ex)
         {
-            CleanupContent(newContent);
-            ShowException(ex, _model?.Unsafe?.Name);
+            ShowException(ex, Name);
             throw;
         }
-
-        var oneContent = newContent.Count == 1;
-        newContent.ForEach(c => c.OnlyControlOnPage = oneContent);
-
-        // Now, back to a UI thread to update the observable collection
-        if (!TryDoOnUiThread(
-        () =>
+        finally
         {
-            using var publication = TryBeginPageOperation();
-            if (publication is null)
+            if (!queued)
             {
-                _ = Task.Run(() => CleanupContent(newContent));
-                return;
+                CleanupContent(newContent);
             }
+        }
+    }
 
-            ListHelpers.InPlaceUpdateList(Content, newContent);
-        }))
+    private void PublishContent(List<ContentViewModel> newContent, long version)
+    {
+        using var publication = TryBeginPageOperation();
+
+        // A newer fetch only supersedes this one once its content reaches the UI.
+        if (publication is null || version < _publishedContentVersion)
         {
-            CleanupContent(newContent);
+            _ = Task.Run(() => CleanupContent(newContent));
+            return;
+        }
+
+        _publishedContentVersion = version;
+        ListHelpers.InPlaceUpdateList(Content, newContent, out var removed);
+        if (removed.Count != 0)
+        {
+            _ = Task.Run(() => CleanupContent(removed));
         }
     }
 
@@ -149,14 +167,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
             RefreshCommandSnapshotsUnsafe(contextItemsChanged: true);
         }
 
-        var extensionDetails = model.Details;
-        if (extensionDetails is not null)
-        {
-            Details = ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext));
-            Details.InitializeProperties();
-        }
-
-        UpdateDetails();
+        RefreshDetails(model);
 
         FetchContent();
         model.ItemsChanged += Model_ItemsChanged;
@@ -219,16 +230,38 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
                 break;
             case nameof(Details):
-                var existingReference = Details;
-                var extensionDetails = model.Details;
-                Details = extensionDetails is not null ? ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext)) : null;
-                Details?.InitializeProperties();
-                UpdateDetails();
-                existingReference?.SafeCleanup();
-                break;
+                RefreshDetails(model);
+                return;
         }
 
         UpdateProperty(propertyName);
+    }
+
+    private void RefreshDetails(IContentPage model)
+    {
+        var version = Interlocked.Increment(ref _detailsVersion);
+        var replacement = DetailsViewModel.CreateInitialized(model.Details, this);
+        var toRelease = replacement;
+        try
+        {
+            lock (_commandsLock)
+            {
+                if (IsDiscarded || version < _publishedDetailsVersion)
+                {
+                    return;
+                }
+
+                _publishedDetailsVersion = version;
+                toRelease = Details;
+                Details = replacement;
+            }
+
+            UpdateDetails();
+        }
+        finally
+        {
+            toRelease?.SafeCleanup();
+        }
     }
 
     private void UpdateDetails()
@@ -409,8 +442,29 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
     protected override void UnsafeCleanup()
     {
-        base.UnsafeCleanup();
+        try
+        {
+            base.UnsafeCleanup();
+        }
+        finally
+        {
+            // A blocked ItemsChanged removal must not keep discarded forms subscribed.
+            try
+            {
+                CleanupPageResources();
+            }
+            finally
+            {
+                if (_model.Unsafe is { } model)
+                {
+                    model.ItemsChanged -= Model_ItemsChanged;
+                }
+            }
+        }
+    }
 
+    private void CleanupPageResources()
+    {
         Details?.SafeCleanup();
 
         List<IContextItemViewModel> removedItems;
@@ -423,17 +477,9 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
 
         CleanupCommandViewModels(removedItems);
 
-        foreach (var item in Content)
-        {
-            item.SafeCleanup();
-        }
-
-        Content.Clear();
-
-        var model = _model.Unsafe;
-        if (model is not null)
-        {
-            model.ItemsChanged -= Model_ItemsChanged;
-        }
+        // Discard runs off the UI thread. Leave the outgoing repeater's collection untouched.
+        var content = _content;
+        _content = [];
+        CleanupContent(content);
     }
 }

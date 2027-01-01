@@ -12,8 +12,12 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 public partial class DetailsViewModel : ExtensionObjectViewModel
 {
     private readonly ExtensionObject<IDetails> _detailsModel;
+    private readonly Lock _contentLock = new();
+    private ExtensionPropertySubscription _modelSubscription;
     private INotifyPropChanged? _observableDetails;
-    private bool _isSubscribed;
+    private long _contentVersion;
+    private long _publishedContentVersion;
+    private IReadOnlyList<ContentViewModel>? _publishingContent;
 
     // Remember - "observable" properties from the model (via PropChanged)
     // cannot be marked [ObservableProperty]
@@ -39,6 +43,11 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (_modelSubscription.IsClosed)
+        {
+            return;
+        }
+
         try
         {
             FetchProperty(args.PropertyName);
@@ -117,17 +126,20 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
     public override void InitializeProperties()
     {
         var model = _detailsModel.Unsafe;
-        if (model is null)
+        if (model is null || _modelSubscription.IsClosed)
         {
             return;
         }
 
-        // Subscribe to PropChanged if the model supports it (only subscribe once)
-        if (!_isSubscribed && model is INotifyPropChanged observable)
+        if (model is INotifyPropChanged observable)
         {
-            observable.PropChanged += Model_PropChanged;
+            // Avoid querying the extension for this optional interface again during cleanup.
             _observableDetails = observable;
-            _isSubscribed = true;
+            _modelSubscription.TrySubscribe(observable, Model_PropChanged);
+            if (_modelSubscription.IsClosed)
+            {
+                return;
+            }
         }
 
         Title = model.Title ?? string.Empty;
@@ -160,8 +172,25 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
 
     private void RebuildContent(IDetails model)
     {
+        if (model is not IDetails2 details2)
+        {
+            return;
+        }
+
+        long version;
+        lock (_contentLock)
+        {
+            if (_modelSubscription.IsClosed)
+            {
+                return;
+            }
+
+            version = ++_contentVersion;
+        }
+
         List<ContentViewModel> content = [];
-        if (model is IDetails2 details2)
+        var queued = false;
+        try
         {
             foreach (var item in details2.GetContent())
             {
@@ -169,30 +198,111 @@ public partial class DetailsViewModel : ExtensionObjectViewModel
                 if (viewModel is not null)
                 {
                     ShareFallbackContext(viewModel);
-                    viewModel.InitializeProperties();
                     content.Add(viewModel);
+                    viewModel.InitializeProperties();
+                }
+            }
+
+            queued = TryDoOnUiThread(() => PublishContent(content, version));
+        }
+        finally
+        {
+            if (!queued)
+            {
+                CleanupChildren(content);
+            }
+        }
+    }
+
+    private void PublishContent(List<ContentViewModel> content, long version)
+    {
+        List<ContentViewModel> removed;
+        lock (_contentLock)
+        {
+            // A failed refresh must not invalidate content already queued for the UI.
+            if (_modelSubscription.IsClosed || version < _publishedContentVersion)
+            {
+                removed = content;
+            }
+            else
+            {
+                _publishedContentVersion = version;
+
+                // CollectionChanged can trigger cleanup before the last item is inserted.
+                _publishingContent = content;
+                try
+                {
+                    ListHelpers.InPlaceUpdateList(Content, content, out removed);
+                }
+                finally
+                {
+                    _publishingContent = null;
+                }
+
+                if (!_modelSubscription.IsClosed)
+                {
+                    UpdateProperty(nameof(Content));
                 }
             }
         }
 
-        // Now, back to a UI thread to update the observable collection
-        DoOnUiThread(
-            () =>
-            {
-                ListHelpers.InPlaceUpdateList(Content, content);
-                UpdateProperty(nameof(Content));
-            });
+        if (removed.Count != 0)
+        {
+            _ = Task.Run(() => CleanupChildren(removed));
+        }
+    }
+
+    private static void CleanupChildren(IEnumerable<ExtensionObjectViewModel> children)
+    {
+        foreach (var child in children)
+        {
+            child.SafeCleanup();
+        }
     }
 
     protected override void UnsafeCleanup()
     {
         base.UnsafeCleanup();
 
-        if (_isSubscribed && _observableDetails is not null)
+        IReadOnlyList<ContentViewModel> content;
+        bool wasSubscribed;
+        lock (_contentLock)
         {
-            _observableDetails.PropChanged -= Model_PropChanged;
-            _observableDetails = null;
-            _isSubscribed = false;
+            if (_modelSubscription.IsClosed)
+            {
+                return;
+            }
+
+            wasSubscribed = _modelSubscription.Close();
+            content = _publishingContent ?? Content;
+        }
+
+        // The details pane can still be bound to this collection during worker cleanup.
+        CleanupChildren(content);
+        if (wasSubscribed && _observableDetails is { } observable)
+        {
+            ExtensionPropertySubscription.Detach(observable, Model_PropChanged);
+        }
+    }
+
+    internal static DetailsViewModel? CreateInitialized(IDetails? details, ExtensionObjectViewModel owner)
+    {
+        if (details is null)
+        {
+            return null;
+        }
+
+        var candidate = new DetailsViewModel(details, owner.PageContext);
+        candidate.InheritFallbackContext(owner.FallbackContext);
+        try
+        {
+            candidate.InitializeProperties();
+            return candidate;
+        }
+        catch
+        {
+            candidate.SafeCleanup();
+            throw;
         }
     }
 }

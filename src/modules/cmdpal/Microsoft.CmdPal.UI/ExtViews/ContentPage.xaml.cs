@@ -53,9 +53,13 @@ public sealed partial class ContentPage : Page, IPageInteractionTarget
         var viewModel = ViewModel;
         Bindings.StopTracking();
         ViewModel = null;
-        CleanupHelper.ClearItemsSources(this);
 
-        if (e.NavigationMode != NavigationMode.New)
+        if (e.NavigationMode == NavigationMode.New)
+        {
+            // Only a retained page can update this repeater again. Resetting it recycles its forms.
+            CleanupHelper.ClearItemsSources(this);
+        }
+        else
         {
             _ = viewModel?.CleanupAsync();
         }
