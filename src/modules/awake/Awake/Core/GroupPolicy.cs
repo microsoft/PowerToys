@@ -7,21 +7,27 @@ using Microsoft.Win32;
 namespace Awake.Core;
 
 /// <summary>
-/// The group policies that can turn Awake off, read by the rules of src/common/utils/gpo.h.
+/// The group policies for Awake, read by the rules of src/common/utils/gpo.h.
 /// </summary>
 internal static class GroupPolicy
 {
-    private const string PoliciesPath = @"SOFTWARE\Policies\PowerToys";
+    private const string MachineKey = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\PowerToys";
+    private const string UserKey = @"HKEY_CURRENT_USER\SOFTWARE\Policies\PowerToys";
+
+    /// <summary>
+    /// Gets a value indicating whether Awake may go on until somebody stops it or an app ends.
+    /// </summary>
+    internal static bool IsIndefiniteModeAllowed { get; } = GetState("AllowAwakeIndefiniteMode") != 0;
+
+    internal static bool IsKeepScreenOnAllowed { get; } = GetState("AllowAwakeKeepScreenOn") != 0;
 
     /// <summary>
     /// Returns whether Awake may not run. Its own policy decides, and without one the policy for all utilities does.
     /// </summary>
-    internal static bool IsAwakeDisabled(string machineKey = @"HKEY_LOCAL_MACHINE\" + PoliciesPath, string userKey = @"HKEY_CURRENT_USER\" + PoliciesPath)
-    {
-        return (GetState("ConfigureEnabledUtilityAwake") ?? GetState("ConfigureGlobalUtilityEnabledState")) == 0;
+    internal static bool IsAwakeDisabled(string machineKey = MachineKey, string userKey = UserKey) =>
+        (GetState("ConfigureEnabledUtilityAwake", machineKey, userKey) ?? GetState("ConfigureGlobalUtilityEnabledState", machineKey, userKey)) == 0;
 
-        // A policy for the computer takes precedence over one for the user.
-        int? GetState(string policy) =>
-            (Registry.GetValue(machineKey, policy, null) ?? Registry.GetValue(userKey, policy, null)) is int state and (0 or 1) ? state : null;
-    }
+    // A policy for the computer takes precedence over one for the user.
+    private static int? GetState(string policy, string machineKey = MachineKey, string userKey = UserKey) =>
+        (Registry.GetValue(machineKey, policy, null) ?? Registry.GetValue(userKey, policy, null)) is int state and (0 or 1) ? state : null;
 }

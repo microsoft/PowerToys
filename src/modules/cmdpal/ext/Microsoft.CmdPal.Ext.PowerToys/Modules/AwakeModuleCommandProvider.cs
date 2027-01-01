@@ -62,12 +62,15 @@ internal sealed class AwakeModuleCommandProvider : ModuleCommandProvider
         };
         items.Add(statusItem);
 
-        items.Add(new ListItem(new StartAwakeCommand(Resources.Awake_KeepIndefinite_Title, () => AwakeService.Instance.SetIndefiniteAsync(), Resources.Awake_SetIndefinite_Toast, refreshStatus) { Id = "com.microsoft.powertoys.awake.keepIndefinite" })
+        if (GpoEnablementService.GetConfiguredValue("AllowAwakeIndefiniteMode") != GpoRuleConfiguredValue.Disabled)
         {
-            Title = Resources.Awake_KeepIndefinite_Title,
-            Subtitle = Resources.Awake_KeepIndefinite_Subtitle,
-            Icon = icon,
-        });
+            items.Add(new ListItem(new StartAwakeCommand(Resources.Awake_KeepIndefinite_Title, () => AwakeService.Instance.SetIndefiniteAsync(), Resources.Awake_SetIndefinite_Toast, refreshStatus) { Id = "com.microsoft.powertoys.awake.keepIndefinite" })
+            {
+                Title = Resources.Awake_KeepIndefinite_Title,
+                Subtitle = Resources.Awake_KeepIndefinite_Subtitle,
+                Icon = icon,
+            });
+        }
 
         var intervals = AwakeService.Instance.GetCustomIntervals();
         if (intervals.Count == 0)

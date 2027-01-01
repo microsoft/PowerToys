@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (24 items)
+## Awake (25 items)
 
 ### Settings and power requests
 
@@ -293,3 +293,12 @@
   With authorized policy control, force Awake disabled: Settings cannot enable it and standalone
   activation is rejected, but `--help` remains visible and succeeds. Restore the exact policy.
   - **AWAKE-DIAGNOSTICS.policy**: With authorized disabled-policy fixture, Settings and standalone activation are blocked while visible --help succeeds; restore the original policy.
+
+- [ ] **Policies for single features** [ID: AWAKE-POLICY-FEATURES] [ADMIN: YES]
+  With authorized policy control, set `AllowAwakeIndefiniteMode` and then `AllowAwakeKeepScreenOn`
+  to 0 while Awake keeps the computer and the screen awake indefinitely. Restart PowerToys after
+  each change, also after restoring the exact policies.
+  - **AWAKE-POLICY-FEATURES.indefinite**: Awake is passive; indefinite, app mode and the list of apps are unavailable in Settings, the tray menu, the flyout and Command Palette, and `Start` begins the first interval.
+  - **AWAKE-POLICY-FEATURES.screen**: "Keep screen on" is off and unavailable in Settings, the tray menu and the flyout, and Awake makes no display request.
+  - **AWAKE-POLICY-FEATURES.cli**: Without a duration or an end time, the standalone command explains that one is needed, and exits with 1.
+  - **AWAKE-POLICY-FEATURES.notice**: Settings says above the mode that the organization manages some settings, and nothing after the restoration.

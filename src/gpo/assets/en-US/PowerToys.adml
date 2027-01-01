@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) Microsoft Corporation.
      Licensed under the MIT License. -->
-<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.21" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.22" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <displayName>PowerToys</displayName>
   <description>PowerToys</description>
   <resources>
@@ -14,6 +14,7 @@
       <string id="GeneralSettings">General settings</string>
       <string id="NewPlus">New+</string>
       <string id="FileExplorerPreview">File Explorer Preview</string>
+      <string id="Awake">Awake</string>
 
       <string id="SUPPORTED_POWERTOYS_0_64_0">PowerToys version 0.64.0 or later</string>
       <string id="SUPPORTED_POWERTOYS_0_68_0">PowerToys version 0.68.0 or later</string>
@@ -40,6 +41,7 @@
       <string id="SUPPORTED_POWERTOYS_0_100_0">PowerToys version 0.100.0 or later</string>
       <string id="SUPPORTED_POWERTOYS_0_101_0">PowerToys version 0.101.0 or later</string>
       <string id="SUPPORTED_POWERTOYS_0_102_0">PowerToys version 0.102.0 or later</string>
+      <string id="SUPPORTED_POWERTOYS_0_104_0">PowerToys version 0.104.0 or later</string>
 
       <string id="ConfigureAllUtilityGlobalEnabledStateDescription">This policy configures the enabled state for all PowerToys utilities.
 
@@ -388,6 +390,20 @@ If you disable this policy, then the build-in New context menu will be displayed
 
 If you don't configure this policy, the user will be able to control the setting and can enable or disable it.
 </string>        
+      <string id="AllowAwakeIndefiniteMode">Allow keeping the computer awake indefinitely</string>
+      <string id="AllowAwakeIndefiniteModeDescription">This policy configures whether users can keep the computer awake without an end.
+
+If you enable or don't configure this setting, users can keep the computer awake indefinitely or while an app runs.
+
+If you disable this setting, users can only keep the computer awake for an interval, until a set time or on a schedule.
+</string>
+      <string id="AllowAwakeKeepScreenOn">Allow keeping the screen on</string>
+      <string id="AllowAwakeKeepScreenOnDescription">This policy configures whether users can keep the screen on with Awake.
+
+If you enable or don't configure this setting, users can choose whether the screen stays on while Awake keeps the computer awake.
+
+If you disable this setting, the screen turns off as set in the power options of Windows, also while Awake keeps the computer awake.
+</string>
     </stringTable>
 
     <presentationTable>

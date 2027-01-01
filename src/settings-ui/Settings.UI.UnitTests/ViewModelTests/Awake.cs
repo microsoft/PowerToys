@@ -177,6 +177,21 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        [DataRow(true, true)]
+        [DataRow(true, false)]
+        [DataRow(false, true)]
+        public void APolicyCanForbidToKeepTheScreenOn(bool isIndefiniteModeAllowed, bool isKeepScreenOnAllowed)
+        {
+            var settings = new AwakeSettings { Properties = { Mode = AwakeMode.TIMED, KeepDisplayOn = true } };
+            var viewModel = new AwakeViewModel(name => name, CultureInfo.InvariantCulture) { IsEnabled = true, IsIndefiniteModeAllowed = isIndefiniteModeAllowed, IsKeepScreenOnAllowed = isKeepScreenOnAllowed, ModuleSettings = settings };
+
+            Assert.AreEqual(isKeepScreenOnAllowed, viewModel.KeepDisplayOn);
+            Assert.AreEqual(isKeepScreenOnAllowed, viewModel.IsScreenConfigurationPossibleEnabled);
+            Assert.AreEqual(!isIndefiniteModeAllowed || !isKeepScreenOnAllowed, viewModel.AreSomeSettingsManaged);
+            Assert.IsTrue(settings.Properties.KeepDisplayOn);
+        }
+
+        [TestMethod]
         public void TheShortcutCanBeChangedAndTakenAway()
         {
             var settings = new AwakeSettings();

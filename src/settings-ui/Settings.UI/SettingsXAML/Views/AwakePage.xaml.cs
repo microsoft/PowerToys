@@ -43,6 +43,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString, string.IsNullOrEmpty(language) ? CultureInfo.CurrentUICulture : CultureInfo.GetCultureInfo(language))
             {
                 HasBattery = PowerManager.BatteryStatus != BatteryStatus.NotPresent,
+                IsIndefiniteModeAllowed = GPOWrapper.GetAllowedAwakeIndefiniteModeValue() != GpoRuleConfigured.Disabled,
+                IsKeepScreenOnAllowed = GPOWrapper.GetAllowedAwakeKeepScreenOnValue() != GpoRuleConfigured.Disabled,
             };
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 

@@ -110,6 +110,8 @@ namespace powertoys_gpo
     const std::wstring POLICY_NEW_PLUS_REPLACE_VARIABLES = L"NewPlusReplaceVariablesInTemplateFilenames";
     const std::wstring POLICY_NEW_PLUS_HIDE_BUILT_IN_NEW_CONTEXT_MENU = L"NewPlusHideBuiltInNewContextMenu";
     const std::wstring POLICY_MARKDOWN_ALLOW_LOCAL_IMAGES = L"MarkdownAllowLocalImages";
+    const std::wstring POLICY_ALLOW_AWAKE_INDEFINITE_MODE = L"AllowAwakeIndefiniteMode";
+    const std::wstring POLICY_ALLOW_AWAKE_KEEP_SCREEN_ON = L"AllowAwakeKeepScreenOn";
 
     // Methods used for reading the registry
 #pragma region ReadRegistryMethods
@@ -740,6 +742,16 @@ namespace powertoys_gpo
     inline gpo_rule_configured_t getConfiguredMarkdownLocalImagesEnabledValue()
     {
         return getConfiguredValue(POLICY_MARKDOWN_ALLOW_LOCAL_IMAGES);
+    }
+
+    inline gpo_rule_configured_t getAllowedAwakeIndefiniteModeValue()
+    {
+        return getConfiguredValue(POLICY_ALLOW_AWAKE_INDEFINITE_MODE);
+    }
+
+    inline gpo_rule_configured_t getAllowedAwakeKeepScreenOnValue()
+    {
+        return getConfiguredValue(POLICY_ALLOW_AWAKE_KEEP_SCREEN_ON);
     }
 
 #pragma endregion IndividualModuleSettingPolicies

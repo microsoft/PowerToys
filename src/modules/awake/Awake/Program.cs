@@ -121,6 +121,11 @@ namespace Awake
             bool useParentPid = processId == 0 && options.GetValue(CommandLine.UseParentPid);
             bool canChangeRunning = !isUsingConfig && processId == 0 && !useParentPid;
 
+            if (mode == TrayCommands.TC_MODE_INDEFINITE && !isUsingConfig && !GroupPolicy.IsIndefiniteModeAllowed)
+            {
+                return Fail(Resources.AWAKE_END_REQUIRED);
+            }
+
             if (canChangeRunning && RunningAwake.Exists)
             {
                 return ChangeRunning();

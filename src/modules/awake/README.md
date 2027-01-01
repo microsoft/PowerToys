@@ -43,6 +43,8 @@ Awake can also turn itself on. With a schedule, such as for work hours, it switc
 
 Windows tells only administrators about new processes. Awake looks for the apps once a minute instead, while it is off and there are apps in its settings.
 
+Administrators can forbid the modes without an end, **INDEFINITE** and **APP**, with the group policy `AllowAwakeIndefiniteMode`, and "Keep screen on" with `AllowAwakeKeepScreenOn`. Awake reads its policies when it starts.
+
 ## Command-Line Usage
 
 Awake can also run without PowerToys. The installer puts its command on the `PATH`:
@@ -138,7 +140,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 |------|---------|
 | `Program.cs` | Entry point, startup and exit |
 | `CommandLine.cs` | The arguments and their validation |
-| `Core/GroupPolicy.cs` | The policies that can turn Awake off |
+| `Core/GroupPolicy.cs` | The group policies for Awake |
 | `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/Schedule.cs` | The times of the week when Awake turns itself on |
 | `Core/PowerRequest.cs` | The power request |

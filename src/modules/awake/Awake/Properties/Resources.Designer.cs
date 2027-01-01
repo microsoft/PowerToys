@@ -250,6 +250,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Your organization does not allow Awake to go on without an end. Add a duration, such as 2h..
+        /// </summary>
+        internal static string AWAKE_END_REQUIRED {
+            get {
+                return ResourceManager.GetString("AWAKE_END_REQUIRED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Exit.
         /// </summary>
         internal static string AWAKE_EXIT {
