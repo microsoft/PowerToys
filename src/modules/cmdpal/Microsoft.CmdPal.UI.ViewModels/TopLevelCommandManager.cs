@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,7 +24,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     IRecipient<PinCommandItemMessage>,
     IRecipient<UnpinCommandItemMessage>,
     IRecipient<PinToDockMessage>,
-    IDisposable
+    IDisposable,
+    IAsyncDisposable
 {
     private static readonly TimeSpan CommandLoadTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan BackgroundCommandLoadTimeout = TimeSpan.FromSeconds(60);
@@ -33,6 +33,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     private readonly IServiceProvider _serviceProvider;
     private readonly IEnumerable<IExtensionService> _extensionServices;
     private readonly TaskScheduler _taskScheduler;
+    private readonly TimeProvider _timeProvider;
 
     private readonly List<CommandProviderWrapper> _commandProviders = [];
     private readonly Lock _commandProvidersLock = new();
@@ -42,7 +43,16 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     // lock CommandProviders before locking DockBands, or you will cause a
     // deadlock.
     private readonly Lock _dockBandsLock = new();
-    private readonly SupersedingAsyncGate _reloadCommandsGate;
+    private readonly CoalescingAsyncRunner _reloadCommandsRunner;
+    private readonly Lock _stateLock = new();
+    private TaskCompletionSource? _loadCompletion;
+    private TaskCompletionSource? _disposeCompletion;
+    private TaskCompletionSource? _providerActivitiesDrained;
+    private bool _disposing;
+    private int _providerActivities;
+    private int _providerActivitiesEnding;
+    private bool _startupPending = true;
+    private bool _isLoading = true;
     private CancellationTokenSource _extensionLoadCts = new();
     private CancellationToken _currentExtensionLoadCancellationToken;
     private IReadOnlyList<PinnedCommandSettings> _pinnedCommands = [];
@@ -50,9 +60,15 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     internal event EventHandler? PinnedCommandsChanged;
 
     public TopLevelCommandManager(IServiceProvider serviceProvider, IEnumerable<IExtensionService> extensionServices)
+        : this(serviceProvider, extensionServices, TimeProvider.System)
+    {
+    }
+
+    internal TopLevelCommandManager(IServiceProvider serviceProvider, IEnumerable<IExtensionService> extensionServices, TimeProvider timeProvider)
     {
         _serviceProvider = serviceProvider;
         _extensionServices = extensionServices;
+        _timeProvider = timeProvider;
         _currentExtensionLoadCancellationToken = _extensionLoadCts.Token;
         _taskScheduler = _serviceProvider.GetService<TaskScheduler>()!;
         WeakReferenceMessenger.Default.Register<ReloadCommandsMessage>(this);
@@ -60,7 +76,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         WeakReferenceMessenger.Default.Register<PinCommandItemMessage>(this);
         WeakReferenceMessenger.Default.Register<UnpinCommandItemMessage>(this);
         WeakReferenceMessenger.Default.Register<PinToDockMessage>(this);
-        _reloadCommandsGate = new(ReloadAllCommandsAsyncCore);
+        _reloadCommandsRunner = new(ReloadAllCommandsAsyncCore);
+        _reloadCommandsRunner.BusyChanged += ReloadBusyChanged;
         RebuildPinnedCache();
 
         foreach (var service in _extensionServices)
@@ -79,8 +96,19 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     // here avoids dozens of redundant rebuilds for one provider reload.
     public DockBandsCollection DockBands { get; } = new();
 
-    [ObservableProperty]
-    public partial bool IsLoading { get; private set; } = true;
+    /// <summary>
+    /// Gets a value indicating whether startup, a reload, or a provider activity is in progress.
+    /// </summary>
+    public bool IsLoading
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _isLoading;
+            }
+        }
+    }
 
     public IEnumerable<CommandProviderWrapper> CommandProviders
     {
@@ -93,7 +121,10 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         }
     }
 
-    internal IReadOnlyList<PinnedCommandSettings> GetPinnedCommandsSnapshot() => Volatile.Read(ref _pinnedCommands);
+    internal IReadOnlyList<PinnedCommandSettings> GetPinnedCommandsSnapshot()
+    {
+        return Volatile.Read(ref _pinnedCommands);
+    }
 
     internal void RebuildPinnedCache()
     {
@@ -116,35 +147,14 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     // May be called from a background thread
     private async Task<TopLevelObjectSets> LoadTopLevelCommandsFromProvider(CommandProviderWrapper commandProvider)
     {
-        await commandProvider.LoadTopLevelCommands(_serviceProvider);
+        var load = await commandProvider.TryLoadTopLevelCommandsAsync(_serviceProvider);
 
         var commands = await Task.Factory.StartNew(
             () =>
             {
-                List<TopLevelViewModel> commands = [];
-                List<TopLevelViewModel> bands = [];
-                foreach (var item in commandProvider.TopLevelItems)
-                {
-                    commands.Add(item);
-                }
-
-                foreach (var item in commandProvider.FallbackItems)
-                {
-                    if (item.IsEnabled)
-                    {
-                        commands.Add(item);
-                    }
-                }
-
-                foreach (var item in commandProvider.DockBandItems)
-                {
-                    bands.Add(item);
-                }
-
-                var commandsCount = commands.Count;
-                var bandsCount = bands.Count;
-                Logger.LogDebug($"{commandProvider.ProviderId}: Loaded {commandsCount} commands, {bandsCount} bands");
-                return new TopLevelObjectSets(commands, bands);
+                var items = new TopLevelObjectSets(commandProvider, load);
+                Logger.LogDebug($"{commandProvider.ProviderId}: Loaded {items.Commands.Count} commands, {items.DockBands.Count} bands");
+                return items;
             },
             CancellationToken.None,
             TaskCreationOptions.None,
@@ -174,55 +184,51 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     /// <returns>an awaitable task</returns>
     private async Task UpdateCommandsForProvider(CommandProviderWrapper sender, IItemsChangedEventArgs args)
     {
-        await sender.LoadTopLevelCommands(_serviceProvider);
-
-        List<TopLevelViewModel> newItems = [.. sender.TopLevelItems];
-        foreach (var i in sender.FallbackItems)
+        var load = await sender.TryLoadTopLevelCommandsAsync(_serviceProvider);
+        if (load is null)
         {
-            if (i.IsEnabled)
+            return;
+        }
+
+        var items = new TopLevelObjectSets(sender, load);
+        List<TopLevelViewModel>? removedTopLevel = null;
+        lock (TopLevelCommands)
+        {
+            if (items.IsCurrent)
             {
-                newItems.Add(i);
+                List<TopLevelViewModel> clone = [.. TopLevelCommands];
+                var startIndex = FindIndexForFirstProviderItem(clone, sender.ProviderId);
+                clone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
+                clone.InsertRange(startIndex, items.Commands);
+                ListHelpers.InPlaceUpdateList(TopLevelCommands, clone, out removedTopLevel);
             }
         }
 
-        List<TopLevelViewModel> newBands = [.. sender.DockBandItems];
-
-        // modify the TopLevelCommands under shared lock; event if we clone it, we don't want
-        // TopLevelCommands to get modified while we're working on it. Otherwise, we might
-        // out clone would be stale at the end of this method.
-        List<TopLevelViewModel> removedTopLevel;
-        lock (TopLevelCommands)
+        if (removedTopLevel is null)
         {
-            // Work on a clone of the list, so that we can just do one atomic
-            // update to the actual observable list at the end
-            // TODO: just added a lock around all of this anyway, but keeping the clone
-            // while looking on some other ways to improve this; can be removed later.
-            List<TopLevelViewModel> clone = [.. TopLevelCommands];
-
-            var startIndex = FindIndexForFirstProviderItem(clone, sender.ProviderId);
-            clone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
-            clone.InsertRange(startIndex, newItems);
-
-            ListHelpers.InPlaceUpdateList(TopLevelCommands, clone, out removedTopLevel);
+            load.Cleanup();
+            return;
         }
 
-        List<TopLevelViewModel> removedDockBands;
+        IReadOnlyList<TopLevelViewModel> removedDockBands;
         lock (_dockBandsLock)
         {
-            // Same idea as TopLevelCommands above, but we deliberately use
-            // ReplaceWith so the dock only sees one CollectionChanged event
-            // for the whole rewrite instead of one per item.
-            List<TopLevelViewModel> dockClone = [.. DockBands];
-            var dockStartIndex = FindIndexForFirstProviderItem(dockClone, sender.ProviderId);
-            dockClone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
-            dockClone.InsertRange(dockStartIndex, newBands);
+            if (items.IsCurrent)
+            {
+                // ReplaceWith sends a single notification for the whole rewrite
+                List<TopLevelViewModel> dockClone = [.. DockBands];
+                var dockStartIndex = FindIndexForFirstProviderItem(dockClone, sender.ProviderId);
+                dockClone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
+                dockClone.InsertRange(dockStartIndex, items.DockBands);
 
-            // ReplaceWith doesn't report what it dropped, so diff the current
-            // contents against the new ones before we overwrite them. Bands
-            // that get re-inserted from newBands are correctly not reported.
-            removedDockBands = [.. DockBands.Except(dockClone)];
-
-            DockBands.ReplaceWith(dockClone);
+                removedDockBands = DockBands.Except(dockClone).ToList();
+                DockBands.ReplaceWith(dockClone);
+            }
+            else
+            {
+                // The commands were published, but these bands never reached the Dock
+                removedDockBands = items.DockBands;
+            }
         }
 
         foreach (var item in removedTopLevel)
@@ -262,11 +268,155 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         }
     }
 
-    public async Task ReloadAllCommandsAsync()
+    /// <summary>
+    /// Requests a command reload, coalescing requests that arrive before the next run starts.
+    /// </summary>
+    /// <returns>A task with the assigned reload's outcome, or a canceled task if disposal has started.</returns>
+    public Task ReloadAllCommandsAsync()
     {
-        // gate ensures that the reload is serialized and if multiple calls
-        // request a reload, only the first and the last one will be executed.
-        await _reloadCommandsGate.ExecuteAsync(CancellationToken.None);
+        Task request;
+        bool loadingChanged;
+        lock (_stateLock)
+        {
+            request = _reloadCommandsRunner.RequestAsync();
+            loadingChanged = UpdateLoadingState();
+        }
+
+        NotifyLoadingChanged(loadingChanged);
+        return request;
+    }
+
+    private void ReloadBusyChanged(bool isBusy)
+    {
+        bool loadingChanged;
+        lock (_stateLock)
+        {
+            loadingChanged = UpdateLoadingState();
+        }
+
+        NotifyLoadingChanged(loadingChanged);
+
+        bool reloadFinished;
+        lock (_stateLock)
+        {
+            // A loading observer may have requested another reload
+            reloadFinished = !isBusy && !_reloadCommandsRunner.IsBusy && !_disposing;
+        }
+
+        if (reloadFinished)
+        {
+            WeakReferenceMessenger.Default.Send<ReloadFinishedMessage>();
+        }
+    }
+
+    private bool BeginProviderActivity(out CancellationToken cancellationToken, out bool loadingChanged)
+    {
+        cancellationToken = default;
+        loadingChanged = false;
+        lock (_stateLock)
+        {
+            if (_disposing)
+            {
+                return false;
+            }
+
+            if (_providerActivities == 0 && _providerActivitiesEnding == 0)
+            {
+                _providerActivitiesDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            _providerActivities++;
+            cancellationToken = _currentExtensionLoadCancellationToken;
+            loadingChanged = UpdateLoadingState();
+            return true;
+        }
+    }
+
+    private void EndProviderActivity(bool completesStartup = false)
+    {
+        bool loadingChanged;
+        lock (_stateLock)
+        {
+            _providerActivities--;
+            _providerActivitiesEnding++;
+            if (completesStartup)
+            {
+                _startupPending = false;
+            }
+
+            loadingChanged = UpdateLoadingState();
+        }
+
+        try
+        {
+            NotifyLoadingChanged(loadingChanged);
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                // Disposal also waits for the final loading notifications
+                _providerActivitiesEnding--;
+                if (_providerActivities == 0 && _providerActivitiesEnding == 0)
+                {
+                    _providerActivitiesDrained!.TrySetResult();
+                }
+            }
+        }
+    }
+
+    private void CompleteStartup()
+    {
+        bool loadingChanged;
+        lock (_stateLock)
+        {
+            _startupPending = false;
+            loadingChanged = UpdateLoadingState();
+        }
+
+        NotifyLoadingChanged(loadingChanged);
+    }
+
+    private bool UpdateLoadingState()
+    {
+        // The caller holds _stateLock while updating the loading inputs
+        var isLoading = _startupPending || _providerActivities != 0 || _reloadCommandsRunner.IsBusy;
+        if (_isLoading == isLoading)
+        {
+            return false;
+        }
+
+        _isLoading = isLoading;
+        if (!isLoading)
+        {
+            // Finish this phase even if a property observer throws or starts another reload
+            _loadCompletion?.TrySetResult();
+            _loadCompletion = null;
+        }
+
+        return true;
+    }
+
+    private void NotifyLoadingChanged(bool loadingChanged)
+    {
+        if (loadingChanged)
+        {
+            try
+            {
+                OnPropertyChanged(nameof(IsLoading));
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Logger.LogError("Failed to notify the command loading state", ex);
+                }
+                catch (Exception)
+                {
+                    // Notification and logging failures must not change accepted work's outcome
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -288,43 +438,92 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     /// the root page is displayed so the UI is not blocked by extension startup.
     /// Commands appear progressively via <see cref="IExtensionService.OnProviderAdded"/>.
     /// </summary>
-    [RelayCommand]
+    // Startup calls Execute on a worker; keep cancellation and failures on ExecutionTask to avoid a fatal rethrow
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     public async Task LoadExternalProvidersAsync()
     {
-        IsLoading = true;
+        if (!BeginProviderActivity(out var ct, out var loadingChanged))
+        {
+            return;
+        }
+
         try
         {
-            var ct = _currentExtensionLoadCancellationToken;
+            NotifyLoadingChanged(loadingChanged);
             foreach (var service in _extensionServices.Where(s => s is not BuiltInExtensionService))
             {
+                ct.ThrowIfCancellationRequested();
+
+                // Keep the activity alive until the service stops using its dependencies
                 var wrappers = await service.LoadProvidersAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 await RegisterAndLoadCommandsAsync(wrappers, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
             }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError("Failed to load external command providers", ex);
+            throw;
         }
         finally
         {
-            IsLoading = false;
+            EndProviderActivity(completesStartup: true);
         }
     }
 
-    private async Task ReloadAllCommandsAsyncCore(CancellationToken cancellationToken)
+    private async Task ReloadAllCommandsAsyncCore()
     {
-        IsLoading = true;
-
         try
         {
-            // Invalidate any background continuations from the previous load cycle
-            await _extensionLoadCts.CancelAsync().ConfigureAwait(false);
-            _extensionLoadCts.Dispose();
-            _extensionLoadCts = new();
-            _currentExtensionLoadCancellationToken = _extensionLoadCts.Token;
+            CancellationTokenSource previousLoad;
+            Task cancellation;
+            lock (_stateLock)
+            {
+                if (_disposing)
+                {
+                    throw new OperationCanceledException(_currentExtensionLoadCancellationToken);
+                }
+
+                previousLoad = _extensionLoadCts;
+                cancellation = previousLoad.CancelAsync();
+            }
+
+            CancellationToken ct;
+            try
+            {
+                await cancellation.ConfigureAwait(false);
+            }
+            finally
+            {
+                // A throwing callback must not leave later activities on the canceled generation
+                bool replaceGeneration;
+                lock (_stateLock)
+                {
+                    replaceGeneration = !_disposing;
+                    if (replaceGeneration)
+                    {
+                        _extensionLoadCts = new();
+                        _currentExtensionLoadCancellationToken = _extensionLoadCts.Token;
+                    }
+
+                    ct = _currentExtensionLoadCancellationToken;
+                }
+
+                if (replaceGeneration)
+                {
+                    previousLoad.Dispose();
+                }
+            }
 
             // Signal all services to stop their running providers
             foreach (var service in _extensionServices)
             {
+                ct.ThrowIfCancellationRequested();
                 await service.SignalStopAsync().ConfigureAwait(false);
             }
 
+            ct.ThrowIfCancellationRequested();
             List<TopLevelViewModel> removedTopLevel;
             lock (TopLevelCommands)
             {
@@ -354,31 +553,45 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
                 item.Cleanup();
             }
 
-            var ct = _currentExtensionLoadCancellationToken;
-
             // Load providers from each service sequentially (order matters: built-ins first)
             foreach (var service in _extensionServices)
             {
+                ct.ThrowIfCancellationRequested();
                 var wrappers = await service.LoadProvidersAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 await RegisterAndLoadCommandsAsync(wrappers, ct).ConfigureAwait(false);
             }
+
+            ct.ThrowIfCancellationRequested();
         }
         finally
         {
-            IsLoading = false;
-            WeakReferenceMessenger.Default.Send<ReloadFinishedMessage>();
+            CompleteStartup();
         }
     }
 
     private async Task UpdateProviderEnabledStateAsyncCore(string providerId, bool isEnabled)
     {
-        IsLoading = true;
+        if (!BeginProviderActivity(out var ct, out var loadingChanged))
+        {
+            return;
+        }
 
         try
         {
+            NotifyLoadingChanged(loadingChanged);
+            ct.ThrowIfCancellationRequested();
+
+            CommandProviderWrapper? provider;
+            lock (_commandProvidersLock)
+            {
+                provider = _commandProviders.FirstOrDefault(p => p.ProviderId == providerId);
+            }
+
             // If disabled, we'll remove that providers commands from top level commands, dock bands, and pinned commands.
             if (!isEnabled)
             {
+                provider?.InvalidatePendingCommands();
                 List<TopLevelViewModel> commandsToRemove;
                 lock (TopLevelCommands)
                 {
@@ -411,40 +624,23 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
             }
             else
             {
-                CommandProviderWrapper? provider;
-                lock (_commandProvidersLock)
-                {
-                    provider = _commandProviders.FirstOrDefault(p => p.ProviderId == providerId);
-                }
-
                 if (provider != null)
                 {
-                    await provider.LoadTopLevelCommands(_serviceProvider);
-
-                    lock (TopLevelCommands)
+                    var loadTask = provider.PrepareTopLevelCommandsAsync(_serviceProvider);
+                    CommandProviderWrapper.PreparedCommands prepared;
+                    try
                     {
-                        foreach (var command in provider.TopLevelItems)
-                        {
-                            if (!TopLevelCommands.Any(a => a.Id == command.Id))
-                            {
-                                TopLevelCommands.Add(command);
-                            }
-                        }
-
-                        foreach (var item in provider.FallbackItems)
-                        {
-                            if (!TopLevelCommands.Any(a => a.Id == item.Id) && item.IsEnabled)
-                            {
-                                TopLevelCommands.Add(item);
-                            }
-                        }
+                        // Drain canceled enables too, but never let a hung extension hold loading forever
+                        prepared = await loadTask.WaitAsync(CommandLoadTimeout, _timeProvider).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        _ = CompleteTimedOutEnableAsync(provider, loadTask, ct);
+                        Logger.LogWarning($"Timed out loading commands while enabling provider '{providerId}'.");
+                        return;
                     }
 
-                    lock (_dockBandsLock)
-                    {
-                        var existingIds = DockBands.Select(b => b.Id).ToHashSet();
-                        DockBands.AddRange(provider.DockBandItems.Where(band => existingIds.Add(band.Id)));
-                    }
+                    PublishEnabledCommands(provider, prepared, ct);
                 }
                 else
                 {
@@ -455,7 +651,92 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         }
         finally
         {
-            IsLoading = false;
+            EndProviderActivity();
+        }
+    }
+
+    private async Task CompleteTimedOutEnableAsync(
+        CommandProviderWrapper provider,
+        Task<CommandProviderWrapper.PreparedCommands> loadTask,
+        CancellationToken ct)
+    {
+        try
+        {
+            var prepared = await loadTask.ConfigureAwait(false);
+
+            if (ct.IsCancellationRequested || !provider.IsCurrentLoad(prepared))
+            {
+                prepared.Cleanup();
+                return;
+            }
+
+            // Only publication participates in loading and disposal after the foreground wait expires
+            if (!BeginProviderActivity(out _, out var loadingChanged))
+            {
+                prepared.Cleanup();
+                return;
+            }
+
+            try
+            {
+                NotifyLoadingChanged(loadingChanged);
+                PublishEnabledCommands(provider, prepared, ct);
+            }
+            finally
+            {
+                EndProviderActivity();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Failed to complete a timed-out enable for provider '{provider.ProviderId}'.", ex);
+        }
+    }
+
+    private void PublishEnabledCommands(CommandProviderWrapper provider, CommandProviderWrapper.PreparedCommands prepared, CancellationToken ct)
+    {
+        bool isRegistered;
+        lock (_commandProvidersLock)
+        {
+            isRegistered = _commandProviders.Contains(provider);
+        }
+
+        if (ct.IsCancellationRequested || !isRegistered || !provider.TryPublishTopLevelCommands(prepared, _serviceProvider))
+        {
+            prepared.Cleanup();
+            ct.ThrowIfCancellationRequested();
+            return;
+        }
+
+        lock (TopLevelCommands)
+        {
+            foreach (var command in prepared.TopLevelItems ?? [])
+            {
+                if (!ct.IsCancellationRequested && provider.IsCurrentLoad(prepared) && !TopLevelCommands.Any(a => a.Id == command.Id))
+                {
+                    TopLevelCommands.Add(command);
+                }
+            }
+
+            foreach (var item in prepared.FallbackItems ?? [])
+            {
+                if (!ct.IsCancellationRequested && provider.IsCurrentLoad(prepared) && !TopLevelCommands.Any(a => a.Id == item.Id) && item.IsEnabled)
+                {
+                    TopLevelCommands.Add(item);
+                }
+            }
+        }
+
+        lock (_dockBandsLock)
+        {
+            if (!ct.IsCancellationRequested && provider.IsCurrentLoad(prepared))
+            {
+                var existingIds = DockBands.Select(b => b.Id).ToHashSet();
+                DockBands.AddRange((prepared.DockBandItems ?? []).Where(band => existingIds.Add(band.Id)));
+            }
         }
     }
 
@@ -470,67 +751,79 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         // Load the commands from the providers in parallel
         var loadResults = await Task.WhenAll(wrapperList.Select(w => TryLoadCommandsAsync(w, ct))).ConfigureAwait(false);
 
-        var totalCommands = 0;
-        var totalDockBands = 0;
-        var timedOut = new List<CommandLoadResult>();
-        List<TopLevelViewModel> commandsToAdd = [];
-        List<TopLevelViewModel> dockBandsToAdd = [];
-
-        foreach (var r in loadResults)
+        List<TopLevelObjectSets> loaded = [];
+        foreach (var result in loadResults)
         {
-            if (r.IsLoaded)
+            if (result.IsLoaded)
             {
-                var commands = r.TopLevelObjectSets.Commands;
-                if (commands is not null)
-                {
-                    foreach (var c in commands)
-                    {
-                        commandsToAdd.Add(c);
-                        totalCommands++;
-                    }
-                }
-
-                var bands = r.TopLevelObjectSets.DockBands;
-                if (bands is not null)
-                {
-                    foreach (var b in bands)
-                    {
-                        dockBandsToAdd.Add(b);
-                        totalDockBands++;
-                    }
-                }
-            }
-            else if (r.IsTimedOut)
-            {
-                timedOut.Add(r);
+                loaded.Add(result.TopLevelObjectSets);
             }
         }
 
+        var summary = AppendLoadedCommands(loaded);
+        foreach (var result in loadResults)
+        {
+            if (result.IsTimedOut)
+            {
+                _ = AppendCommandsWhenReadyAsync(result.Wrapper, result.PendingLoadTask, result.Stopwatch, ct);
+            }
+        }
+
+        return summary;
+    }
+
+    private RegisterAndLoadSummary AppendLoadedCommands(List<TopLevelObjectSets> results)
+    {
+        // A provider can refresh while the rest of the batch is loading. Check ownership
+        // inside each collection lock so a newer refresh cannot be overwritten.
+        var totalCommands = 0;
+        List<TopLevelViewModel> discarded = [];
+        List<TopLevelObjectSets> published = [];
         lock (TopLevelCommands)
         {
-            foreach (var c in commandsToAdd)
+            foreach (var result in results)
             {
-                TopLevelCommands.Add(c);
+                if (!result.IsCurrent)
+                {
+                    discarded.AddRange(result.CreatedCommands);
+                    continue;
+                }
+
+                foreach (var command in result.Commands)
+                {
+                    TopLevelCommands.Add(command);
+                }
+
+                totalCommands += result.Commands.Count;
+                published.Add(result);
             }
         }
 
-        // One notification for the whole batch; the dock rebuilds once per
-        // DockBands change, so per-item adds would rebuild it once per band.
+        List<TopLevelViewModel> bands = [];
         lock (_dockBandsLock)
         {
-            DockBands.AddRange(dockBandsToAdd);
-        }
-
-        // Fire background continuations for timed-out loads outside the lock
-        foreach (var r in timedOut)
-        {
-            if (r.IsTimedOut)
+            foreach (var result in published)
             {
-                _ = AppendCommandsWhenReadyAsync(r.Wrapper, r.PendingLoadTask, r.Stopwatch, ct);
+                if (result.IsCurrent)
+                {
+                    bands.AddRange(result.DockBands);
+                }
+                else
+                {
+                    discarded.AddRange(result.DockBands);
+                }
             }
+
+            // The Dock rebuilds once for the whole batch
+            DockBands.AddRange(bands);
         }
 
-        return new RegisterAndLoadSummary(totalCommands, totalDockBands);
+        foreach (var item in discarded)
+        {
+            item.Cleanup();
+        }
+
+        return new RegisterAndLoadSummary(totalCommands, bands.Count);
     }
 
     private async Task<CommandLoadResult> TryLoadCommandsAsync(CommandProviderWrapper wrapper, CancellationToken ct)
@@ -540,8 +833,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         try
         {
             var result = await loadTask.WaitAsync(CommandLoadTimeout, ct).ConfigureAwait(false);
-            var commandCount = result.Commands?.Count ?? 0;
-            var dockBandCount = result.DockBands?.Count ?? 0;
+            var commandCount = result.Commands.Count;
+            var dockBandCount = result.DockBands.Count;
             Logger.LogInfo($"Loaded {commandCount} command(s) and {dockBandCount} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
             return CommandLoadResult.Loaded(wrapper, result);
         }
@@ -572,28 +865,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         {
             var topLevelObjectSets = await loadTask.WaitAsync(BackgroundCommandLoadTimeout, ct).ConfigureAwait(false);
 
-            var commands = topLevelObjectSets.Commands;
-            if (commands is not null)
-            {
-                lock (TopLevelCommands)
-                {
-                    foreach (var c in commands)
-                    {
-                        TopLevelCommands.Add(c);
-                    }
-                }
-            }
-
-            var dockBands = topLevelObjectSets.DockBands;
-            if (dockBands is not null)
-            {
-                lock (_dockBandsLock)
-                {
-                    DockBands.AddRange(dockBands);
-                }
-            }
-
-            Logger.LogInfo($"Late-loaded {commands?.Count ?? 0} command(s) and {dockBands?.Count ?? 0} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
+            var summary = AppendLoadedCommands([topLevelObjectSets]);
+            Logger.LogInfo($"Late-loaded {summary.CommandCount} command(s) and {summary.DockBandCount} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException)
         {
@@ -829,38 +1102,21 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     }
 
     /// <summary>Waits for the command load active at call time, excluding late provider continuations.</summary>
-    public async Task WaitForCurrentLoadAsync(CancellationToken cancellationToken = default)
+    public Task WaitForCurrentLoadAsync(CancellationToken cancellationToken = default)
     {
-        if (!IsLoading)
+        Task load;
+        lock (_stateLock)
         {
-            return;
-        }
-
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        PropertyChangedEventHandler? handler = null;
-        handler = (_, args) =>
-        {
-            if (args.PropertyName == nameof(IsLoading) && !IsLoading)
+            if (!_isLoading)
             {
-                completion.TrySetResult();
-            }
-        };
-
-        PropertyChanged += handler;
-        try
-        {
-            // IsLoading may have changed between the first check and subscribing.
-            if (!IsLoading)
-            {
-                return;
+                return Task.CompletedTask;
             }
 
-            await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            _loadCompletion ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            load = _loadCompletion.Task;
         }
-        finally
-        {
-            PropertyChanged -= handler;
-        }
+
+        return load.WaitAsync(cancellationToken);
     }
 
     public TopLevelViewModel? LookupDockBand(string id)
@@ -887,11 +1143,15 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         }
     }
 
-    public void Receive(ReloadCommandsMessage message) =>
+    public void Receive(ReloadCommandsMessage message)
+    {
         _ = ReloadAllCommandsAsync();
+    }
 
-    public void Receive(ProviderEnabledStateChangedMessage message) =>
+    public void Receive(ProviderEnabledStateChangedMessage message)
+    {
         _ = UpdateProviderEnabledStateAsyncCore(message.ProviderId, message.IsEnabled);
+    }
 
     public void Receive(PinCommandItemMessage message)
     {
@@ -991,16 +1251,83 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
 
     public void Dispose()
     {
-        foreach (var service in _extensionServices)
+        _ = ObserveDisposalAsync();
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Stops accepting work, cancels the current load generation, and drains reloads and provider activities.
+    /// Command loads that have timed out may continue in the background.
+    /// </remarks>
+    public ValueTask DisposeAsync()
+    {
+        TaskCompletionSource completion;
+        Task cancellation;
+        Task providerActivities;
+        lock (_stateLock)
         {
-            service.OnProviderAdded -= ExtensionService_OnProviderAdded;
-            service.OnProviderRemoved -= ExtensionService_OnProviderRemoved;
+            if (_disposeCompletion is not null)
+            {
+                return new ValueTask(_disposeCompletion.Task);
+            }
+
+            _disposing = true;
+            _disposeCompletion = completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _reloadCommandsRunner.Dispose();
+            cancellation = _extensionLoadCts.CancelAsync();
+            providerActivities = _providerActivitiesDrained?.Task ?? Task.CompletedTask;
         }
 
-        _extensionLoadCts.Cancel();
-        _extensionLoadCts.Dispose();
-        _reloadCommandsGate.Dispose();
         GC.SuppressFinalize(this);
+        _ = DisposeCoreAsync(cancellation, providerActivities, completion);
+        return new ValueTask(completion.Task);
+    }
+
+    private async Task ObserveDisposalAsync()
+    {
+        try
+        {
+            await DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to dispose the top-level command manager", ex);
+        }
+    }
+
+    private async Task DisposeCoreAsync(Task cancellation, Task providerActivities, TaskCompletionSource completion)
+    {
+        try
+        {
+            try
+            {
+                _reloadCommandsRunner.BusyChanged -= ReloadBusyChanged;
+                WeakReferenceMessenger.Default.UnregisterAll(this);
+                foreach (var service in _extensionServices)
+                {
+                    service.OnProviderAdded -= ExtensionService_OnProviderAdded;
+                    service.OnProviderRemoved -= ExtensionService_OnProviderRemoved;
+                }
+            }
+            finally
+            {
+                try
+                {
+                    await Task.WhenAll(_reloadCommandsRunner.DisposeAsync().AsTask(), providerActivities, cancellation).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _extensionLoadCts.Dispose();
+                    CompleteStartup();
+                }
+            }
+
+            completion.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
     }
 
     private sealed class CommandLoadResult
@@ -1042,5 +1369,28 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
 
     private readonly record struct RegisterAndLoadSummary(int CommandCount, int DockBandCount);
 
-    private record TopLevelObjectSets(ICollection<TopLevelViewModel>? Commands, ICollection<TopLevelViewModel>? DockBands);
+    private sealed class TopLevelObjectSets
+    {
+        private readonly CommandProviderWrapper _provider;
+        private readonly CommandProviderWrapper.PreparedCommands? _load;
+
+        public bool IsCurrent => _load is not null && _provider.IsPublishedLoad(_load);
+
+        public IReadOnlyList<TopLevelViewModel> CreatedCommands => _load?.CreatedCommands ?? [];
+
+        public List<TopLevelViewModel> Commands { get; }
+
+        public IReadOnlyList<TopLevelViewModel> DockBands { get; }
+
+        public TopLevelObjectSets(CommandProviderWrapper provider, CommandProviderWrapper.PreparedCommands? load)
+        {
+            _provider = provider;
+            _load = load;
+            Commands = [
+                .. load?.TopLevelItems ?? [],
+                .. (load?.FallbackItems ?? []).Where(item => item.IsEnabled),
+            ];
+            DockBands = load?.DockBandItems ?? [];
+        }
+    }
 }

@@ -26,6 +26,14 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
 
     private readonly ICommandProviderCache? _commandProviderCache;
 
+    private readonly Lock _commandLoadLock = new();
+
+    // Serialize accepted writes to the cache and settings without blocking load invalidation
+    private readonly Lock _publicationLock = new();
+
+    private long _commandLoadGeneration;
+    private long _publishedGeneration;
+
     public TopLevelViewModel[] TopLevelItems { get; private set; } = [];
 
     public TopLevelViewModel[] FallbackItems { get; private set; } = [];
@@ -135,48 +143,53 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         return ps.WithConnection(this);
     }
 
-    public async Task LoadTopLevelCommands(IServiceProvider serviceProvider)
+    /// <summary>
+    /// Loads commands and returns the view models accepted from this invocation.
+    /// </summary>
+    /// <param name="serviceProvider">The services used to initialize and publish the commands.</param>
+    /// <returns>The created view models, or an empty list if a newer load superseded this one.</returns>
+    public async Task<IReadOnlyList<TopLevelViewModel>> LoadTopLevelCommands(IServiceProvider serviceProvider)
     {
+        var commands = await TryLoadTopLevelCommandsAsync(serviceProvider).ConfigureAwait(false);
+        return commands?.CreatedCommands ?? [];
+    }
+
+    internal async Task<PreparedCommands?> TryLoadTopLevelCommandsAsync(IServiceProvider serviceProvider)
+    {
+        var prepared = await PrepareTopLevelCommandsAsync(serviceProvider).ConfigureAwait(false);
+        if (TryPublishTopLevelCommands(prepared, serviceProvider))
+        {
+            return prepared;
+        }
+
+        prepared.Cleanup();
+        return null;
+    }
+
+    // A newer refresh or enable can finish firs, stage metadata with the items until publication
+    internal async Task<PreparedCommands> PrepareTopLevelCommandsAsync(IServiceProvider serviceProvider)
+    {
+        PreparedCommands prepared;
+        lock (_commandLoadLock)
+        {
+            prepared = new PreparedCommands(++_commandLoadGeneration);
+        }
+
         if (!isValid)
         {
-            IsActive = false;
-            RecallFromCache();
-            return;
+            return prepared;
         }
 
         var settingsService = serviceProvider.GetRequiredService<ISettingsService>();
-        var providerSettings = GetProviderSettings(settingsService.Settings);
-
-        // Persist the connected provider settings. The fallbacks aren't loaded yet, so their
-        // defaults are persisted separately once they are (see PersistFallbackDefaults).
-        settingsService.UpdateSettings(
-            s =>
-            {
-                if (!s.ProviderSettings.TryGetValue(ProviderId, out var ps))
-                {
-                    ps = new ProviderSettings();
-                }
-
-                var newPs = ps.WithConnection(this);
-
-                return s with
-                {
-                    ProviderSettings = s.ProviderSettings.SetItem(ProviderId, newPs),
-                };
-            },
-            hotReload: false);
-
-        IsActive = providerSettings.IsEnabled;
-        if (!IsActive)
+        prepared.IsActive = GetProviderSettings(settingsService.Settings).IsEnabled;
+        if (!prepared.IsActive)
         {
-            RecallFromCache();
-            return;
+            return prepared;
         }
 
         ICommandItem[]? commands = null;
         IFallbackCommandItem[]? fallbacks = null;
         ICommandItem[] dockBands = []; // do not initialize me to null
-        var displayInfoInitialized = false;
 
         try
         {
@@ -212,93 +225,159 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             if (model is ICommandProvider4 definitelyFour)
             {
                 four = definitelyFour; // stash this away so we don't need to QI again
-                SupportsPinning = true;
 
                 // Load pinned commands from saved settings
                 pinnedCommands = LoadPinnedCommands(four, settingsService.Settings);
             }
 
-            Id = model.Id;
-            DisplayName = model.DisplayName;
-            Icon = new(model.Icon);
-            Icon.InitializeProperties();
-            displayInfoInitialized = true;
+            var icon = new IconInfoViewModel(model.Icon);
+            icon.InitializeProperties();
 
-            // Update cached display name
-            if (_commandProviderCache is not null && Extension?.ExtensionUniqueId is not null)
-            {
-                _commandProviderCache.Memorize(Extension.ExtensionUniqueId, new CommandProviderCacheItem(model.DisplayName));
-            }
-
-            // Note: explicitly not InitializeProperties()ing the settings here. If
-            // we do that, then we'd regress GH #38321
-            Settings = new(model.Settings, this, _taskScheduler);
+            // Keep settings initialization lazy to avoid regressing #38321
+            prepared.Metadata = new(model.Id, model.DisplayName, icon, new(model.Settings, this, _taskScheduler), four is not null);
 
             // We do need to explicitly initialize commands though
             var objects = new TopLevelObjects(commands, fallbacks, pinnedCommands, dockBands);
-            InitializeCommands(objects, serviceProvider, four);
-            PersistFallbackDefaults(settingsService);
+            InitializeCommands(objects, serviceProvider, four, prepared);
+            prepared.IsInitialized = true;
 
-            Logger.LogDebug($"Loaded commands from {DisplayName} ({ProviderId})");
+            Logger.LogDebug($"Loaded commands from {prepared.Metadata.DisplayName} ({ProviderId})");
         }
         catch (Exception e)
         {
-            Logger.LogError($"Failed to load commands from extension {Extension!.PackageFamilyName}", e);
+            Logger.LogError($"Failed to load commands from provider {Extension?.PackageFamilyName ?? ProviderId}", e);
+        }
 
-            if (!displayInfoInitialized)
+        return prepared;
+    }
+
+    internal void InvalidatePendingCommands()
+    {
+        lock (_commandLoadLock)
+        {
+            _commandLoadGeneration++;
+            _publishedGeneration = 0;
+        }
+    }
+
+    // A newer load can still be preparing while the manager publishes the last accepted batch.
+    internal bool IsPublishedLoad(PreparedCommands prepared)
+    {
+        lock (_commandLoadLock)
+        {
+            return prepared.Generation == _publishedGeneration;
+        }
+    }
+
+    internal bool IsCurrentLoad(PreparedCommands prepared)
+    {
+        lock (_commandLoadLock)
+        {
+            return prepared.Generation == _commandLoadGeneration;
+        }
+    }
+
+    internal bool TryPublishTopLevelCommands(PreparedCommands prepared, IServiceProvider serviceProvider)
+    {
+        lock (_publicationLock)
+        {
+            return PublishTopLevelCommands(prepared, serviceProvider);
+        }
+    }
+
+    private bool PublishTopLevelCommands(PreparedCommands prepared, IServiceProvider serviceProvider)
+    {
+        var metadata = prepared.Metadata;
+        var displayName = metadata?.DisplayName ?? GetCachedDisplayName();
+        lock (_commandLoadLock)
+        {
+            if (prepared.Generation != _commandLoadGeneration)
             {
-                RecallFromCache();
+                return false;
+            }
+
+            IsActive = prepared.IsActive;
+            DisplayName = displayName;
+            if (metadata is not null)
+            {
+                Id = metadata.Id;
+                Icon = metadata.Icon;
+                Settings = metadata.Settings;
+                SupportsPinning = metadata.SupportsPinning;
+            }
+
+            // An enumeration failure can connect the provider without replacing its last command set
+            if (prepared.TopLevelItems is not null)
+            {
+                _publishedGeneration = prepared.Generation;
+                TopLevelItems = prepared.TopLevelItems;
+            }
+
+            if (prepared.FallbackItems is not null)
+            {
+                FallbackItems = prepared.FallbackItems;
+            }
+
+            if (prepared.DockBandItems is not null)
+            {
+                DockBandItems = prepared.DockBandItems;
             }
         }
+
+        if (metadata is not null && _commandProviderCache is not null && Extension?.ExtensionUniqueId is { } extensionId)
+        {
+            try
+            {
+                _commandProviderCache.Memorize(extensionId, new CommandProviderCacheItem(metadata.DisplayName));
+            }
+            catch (Exception e)
+            {
+                Logger.LogError($"Failed to cache the display name for provider '{ProviderId}'.", e);
+            }
+        }
+
+        if (isValid)
+        {
+            try
+            {
+                // A failed load still connects the provider, but its wrapper may retain old fallbacks
+                var fallbacks = prepared.IsInitialized ? prepared.FallbackItems : null;
+                var settingsService = serviceProvider.GetRequiredService<ISettingsService>();
+                settingsService.UpdateSettings(s => s.GetProviderSettings(this, fallbacks ?? []).Model, hotReload: false);
+            }
+            catch (Exception e)
+            {
+                Logger.LogError($"Failed to persist settings for provider '{ProviderId}'.", e);
+            }
+        }
+
+        return true;
     }
 
-    /// <summary>
-    /// Records default settings for fallbacks that don't have any yet. The main page reads which
-    /// fallbacks are included in global results from the persisted settings, so without this a new
-    /// built-in fallback stays out of global results until the settings page is opened.
-    /// </summary>
-    private void PersistFallbackDefaults(ISettingsService settingsService)
+    private string GetCachedDisplayName()
     {
-        if (FallbackItems.Length == 0)
-        {
-            return;
-        }
-
-        // Skip the update when every fallback and the provider connection are already known.
-        var current = settingsService.Settings;
-        if (ReferenceEquals(current.GetProviderSettings(this).Model, current))
-        {
-            return;
-        }
-
-        settingsService.UpdateSettings(s => s.GetProviderSettings(this).Model, hotReload: false);
-    }
-
-    private void RecallFromCache()
-    {
-        var cached = _commandProviderCache?.Recall(ProviderId);
-        if (cached is not null)
-        {
-            DisplayName = cached.DisplayName;
-        }
-
-        if (string.IsNullOrWhiteSpace(DisplayName))
-        {
-            DisplayName = Extension?.PackageDisplayName ?? Extension?.PackageFamilyName ?? ProviderId;
-        }
+        var displayName = _commandProviderCache?.Recall(ProviderId)?.DisplayName ?? DisplayName;
+        return string.IsNullOrWhiteSpace(displayName)
+            ? Extension?.PackageDisplayName ?? Extension?.PackageFamilyName ?? ProviderId
+            : displayName;
     }
 
     private void InitializeCommands(
         TopLevelObjects objects,
         IServiceProvider serviceProvider,
-        ICommandProvider4? four)
+        ICommandProvider4? four,
+        PreparedCommands prepared)
     {
         var settings = serviceProvider.GetRequiredService<ISettingsService>().Settings;
         var contextMenuFactory = serviceProvider.GetService<IContextMenuFactory>()!;
         var providerSettings = GetProviderSettings(settings);
         var ourContext = GetProviderContext();
         var make = (ICommandItem? i, TopLevelType t) =>
-            CreateTopLevelViewModel(i, t, serviceProvider, providerSettings, contextMenuFactory, ourContext);
+        {
+            var command = CreateTopLevelViewModel(i, t, serviceProvider, providerSettings, contextMenuFactory, ourContext);
+            prepared.CreatedCommands.Add(command);
+            return command;
+        };
 
         var topLevelList = new List<TopLevelViewModel>();
 
@@ -329,11 +408,11 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             }
         }
 
-        TopLevelItems = topLevelList.ToArray();
+        prepared.TopLevelItems = topLevelList.ToArray();
 
         if (objects.Fallbacks is not null)
         {
-            FallbackItems = objects.Fallbacks
+            prepared.FallbackItems = objects.Fallbacks
                 .Select(c => make(c, TopLevelType.Fallback))
                 .ToArray();
         }
@@ -372,7 +451,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             // First, try to lookup the command as one of this provider's
             // top-level commands. If it's there, then we can skip a lot of
             // work and just clone it as a band.
-            if (LookupTopLevelCommand(commandId) is TopLevelViewModel topLevelCommand)
+            if (topLevelList.FirstOrDefault(c => c.Id == commandId) is TopLevelViewModel topLevelCommand)
             {
                 Logger.LogDebug($"Found pinned dock band command {commandId} for provider {providerId} as a top-level command");
                 var bandModel = topLevelCommand.ToPinnedDockBandItem();
@@ -413,7 +492,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             }
         }
 
-        DockBandItems = bands.ToArray();
+        prepared.DockBandItems = bands.ToArray();
     }
 
     internal TopLevelViewModel? ResolveCommandItem(string commandId, IServiceProvider serviceProvider)
@@ -477,19 +556,6 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
 
             throw;
         }
-    }
-
-    private TopLevelViewModel? LookupTopLevelCommand(string commandId)
-    {
-        foreach (var c in TopLevelItems)
-        {
-            if (c.Id == commandId)
-            {
-                return c;
-            }
-        }
-
-        return null;
     }
 
     private ICommandItem[] LoadPinnedCommands(ICommandProvider4 model, SettingsModel settings)
@@ -740,10 +806,6 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
 
     public ICommandProviderContext GetProviderContext() => this;
 
-    public override bool Equals(object? obj) => obj is CommandProviderWrapper wrapper && isValid == wrapper.isValid;
-
-    public override int GetHashCode() => _commandProvider.GetHashCode();
-
     private void CommandProvider_ItemsChanged(object sender, IItemsChangedEventArgs args)
     {
         // We don't want to handle this ourselves - we want the
@@ -765,9 +827,82 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         this.CommandsChanged?.Invoke(this, new ItemsChangedEventArgs());
     }
 
+    /// <summary>
+    /// Holds a command load's view models until they are published or cleaned up.
+    /// </summary>
+    internal sealed class PreparedCommands
+    {
+        /// <summary>
+        /// Gets the load generation used to reject superseded results.
+        /// </summary>
+        public long Generation { get; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether this load found the provider enabled.
+        /// </summary>
+        public bool IsActive { get; set; }
+
+        /// <summary>
+        /// Gets or sets the provider details retrieved by this load.
+        /// </summary>
+        public ProviderMetadata? Metadata { get; set; }
+
+        /// <summary>
+        /// Gets all view models created by this load, including any partially initialized results.
+        /// </summary>
+        public List<TopLevelViewModel> CreatedCommands { get; } = [];
+
+        /// <summary>
+        /// Gets or sets the top-level commands prepared for publication.
+        /// </summary>
+        public TopLevelViewModel[]? TopLevelItems { get; set; }
+
+        /// <summary>
+        /// Gets or sets the fallback commands prepared for publication.
+        /// </summary>
+        public TopLevelViewModel[]? FallbackItems { get; set; }
+
+        /// <summary>
+        /// Gets or sets the dock bands prepared for publication.
+        /// </summary>
+        public TopLevelViewModel[]? DockBandItems { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether command initialization completed successfully.
+        /// </summary>
+        public bool IsInitialized { get; set; }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="PreparedCommands"/> class.
+        /// </summary>
+        /// <param name="generation">The load generation used to reject superseded results.</param>
+        public PreparedCommands(long generation)
+        {
+            Generation = generation;
+        }
+
+        /// <summary>
+        /// Releases the extension subscriptions of all view models created by this load.
+        /// </summary>
+        public void Cleanup()
+        {
+            foreach (var command in CreatedCommands)
+            {
+                command.Cleanup();
+            }
+        }
+    }
+
     private record TopLevelObjects(
         ICommandItem[]? Commands,
         IFallbackCommandItem[]? Fallbacks,
         ICommandItem[]? PinnedCommands,
         ICommandItem[]? DockBands);
+
+    internal sealed record ProviderMetadata(
+        string Id,
+        string DisplayName,
+        IconInfoViewModel Icon,
+        CommandSettingsViewModel Settings,
+        bool SupportsPinning);
 }

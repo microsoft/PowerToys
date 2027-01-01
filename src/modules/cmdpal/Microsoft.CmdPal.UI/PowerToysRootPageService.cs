@@ -51,12 +51,22 @@ internal sealed class PowerToysRootPageService : IRootPageService
         // After loading built-ins, and starting navigation, kick off a thread to load external extensions.
         _tlcManager.LoadExternalProvidersCommand.Execute(null);
 
-        await _tlcManager.LoadExternalProvidersCommand.ExecutionTask!;
-        _heartbeatTelemetry.ExternalExtensionsLoaded();
-        if (_tlcManager.LoadExternalProvidersCommand.ExecutionTask.Status != TaskStatus.RanToCompletion)
+        try
         {
-            // TODO: Handle failure case
+            await _tlcManager.LoadExternalProvidersCommand.ExecutionTask!;
         }
+        catch (OperationCanceledException)
+        {
+            // Reload or disposal can cancel startup.
+            return;
+        }
+        catch (Exception)
+        {
+            // LoadExternalProvidersAsync already logged this failure.
+            return;
+        }
+
+        _heartbeatTelemetry.ExternalExtensionsLoaded();
     }
 
     private void OnPerformTopLevelCommand(object? context)
