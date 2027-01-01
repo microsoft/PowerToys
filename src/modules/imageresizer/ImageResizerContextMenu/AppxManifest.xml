@@ -95,6 +95,9 @@
             <desktop5:ItemType Type=".rle">
               <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
             </desktop5:ItemType>
+            <desktop5:ItemType Type=".tga">
+              <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
+            </desktop5:ItemType>
             <desktop5:ItemType Type=".tif">
               <desktop5:Verb Id="ImageResizerCommand" Clsid="8F491918-259F-451A-950F-8C3EBF4864AF" />
             </desktop5:ItemType>

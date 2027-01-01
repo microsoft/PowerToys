@@ -141,7 +141,8 @@ public:
         }
 
         // Defense-in-depth alongside explicit image extension registration in AppxManifest.xml
-        const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
+        const bool isImage = (SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE) ||
+                             _wcsicmp(pszExt, L".tga") == 0;
 
         CoTaskMemFree(pszPath);
         // If selected file is an image...

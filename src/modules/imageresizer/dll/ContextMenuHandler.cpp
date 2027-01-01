@@ -160,7 +160,8 @@ HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, 
     }
 
     // TODO: Instead, detect whether there's a WIC codec installed that can handle this file
-    const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
+    const bool isImage = (SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE) ||
+                         _wcsicmp(pszExt, L".tga") == 0;
 
     free(pszPath);
     bool dragDropFlag = false;
@@ -504,7 +505,8 @@ HRESULT __stdcall CContextMenuHandler::GetState(IShellItemArray* psiItemArray, B
     }
 
     // TODO: Instead, detect whether there's a WIC codec installed that can handle this file
-    const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
+    const bool isImage = (SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE) ||
+                         _wcsicmp(pszExt, L".tga") == 0;
 
     CoTaskMemFree(pszPath);
     // If selected file is an image...

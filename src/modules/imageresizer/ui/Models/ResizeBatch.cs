@@ -49,7 +49,7 @@ namespace ImageResizer.Models
         private static readonly HashSet<string> ValidImageExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
             ".bmp", ".dib", ".gif", ".jfif", ".jpe", ".jpeg", ".jpg",
-            ".jxr", ".png", ".rle", ".tif", ".tiff", ".wdp",
+            ".jxr", ".png", ".rle", ".tga", ".tif", ".tiff", ".wdp",
         };
 
         /// <summary>
