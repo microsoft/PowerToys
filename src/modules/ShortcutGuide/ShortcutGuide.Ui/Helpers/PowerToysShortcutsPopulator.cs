@@ -118,6 +118,15 @@ namespace ShortcutGuide.Helpers
                 content.Append(HotkeySettingsToYaml(SettingsRepository<FancyZonesSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.FancyzonesEditorHotkey, SettingsResourceLoader.GetString("FancyZones/ModuleTitle"), SettingsResourceLoader.GetString("FancyZones_OpenEditor")));
             }
 
+            if (enabledModules.Hosts)
+            {
+                HotkeySettings hostsActivationShortcut = SettingsRepository<HostsSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.ActivationShortcut;
+                if (hostsActivationShortcut is not null && !hostsActivationShortcut.IsEmpty())
+                {
+                    content.Append(HotkeySettingsToYaml(hostsActivationShortcut, SettingsResourceLoader.GetString("Hosts/ModuleTitle"), SettingsResourceLoader.GetString("Hosts_LaunchButtonControl/Header")));
+                }
+            }
+
             if (enabledModules.LightSwitch)
             {
                 content.Append(HotkeySettingsToYaml(SettingsRepository<LightSwitchSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.ToggleThemeHotkey, SettingsResourceLoader.GetString("LightSwitch/ModuleTitle"), SettingsResourceLoader.GetString("LightSwitch_ForceDarkMode")));

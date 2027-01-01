@@ -645,6 +645,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 new DashboardModuleButtonItem() { ButtonTitle = resourceLoader.GetString("Hosts_LaunchButtonControl/Header"), IsButtonDescriptionVisible = true, ButtonDescription = resourceLoader.GetString("Hosts_LaunchButtonControl/Description"), ButtonGlyph = "ms-appx:///Assets/Settings/Icons/Hosts.png", ButtonClickHandler = HostLaunchClicked },
             };
+
+            var activationShortcut = SettingsRepository<HostsSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut;
+            if (activationShortcut is not null && !activationShortcut.IsEmpty())
+            {
+                list.Insert(0, new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("Hosts_LaunchButtonControl/Header"), Shortcut = activationShortcut.GetKeysList() });
+            }
+
             return new ObservableCollection<DashboardModuleItem>(list);
         }
 
@@ -854,7 +861,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private void HostLaunchClicked(object sender, RoutedEventArgs e)
         {
             var settingsUtils = SettingsUtils.Default;
-            var hostsViewModel = new HostsViewModel(settingsUtils, SettingsRepository<GeneralSettings>.GetInstance(settingsUtils), SettingsRepository<HostsSettings>.GetInstance(settingsUtils), ShellPage.SendDefaultIPCMessage, App.IsElevated);
+            using var hostsViewModel = new HostsViewModel(settingsUtils, SettingsRepository<GeneralSettings>.GetInstance(settingsUtils), SettingsRepository<HostsSettings>.GetInstance(settingsUtils), ShellPage.SendDefaultIPCMessage, App.IsElevated);
             hostsViewModel.Launch();
         }
 

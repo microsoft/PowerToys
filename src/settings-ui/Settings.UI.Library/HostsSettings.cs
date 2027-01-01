@@ -5,12 +5,13 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-
+using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
-    public class HostsSettings : BasePTModuleSettings, ISettingsConfig
+    public class HostsSettings : BasePTModuleSettings, ISettingsConfig, IHotkeyConfig
     {
         public const string ModuleName = "Hosts";
 
@@ -40,6 +41,19 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         }
 
         public string GetModuleName() => Name;
+
+        public ModuleType GetModuleType() => ModuleType.Hosts;
+
+        public HotkeyAccessor[] GetAllHotkeyAccessors()
+        {
+            return
+            [
+                new HotkeyAccessor(
+                    () => Properties.ActivationShortcut,
+                    value => Properties.ActivationShortcut = value ?? HostsProperties.DefaultActivationShortcut,
+                    "Hosts_ActivationShortcut"),
+            ];
+        }
 
         public bool UpgradeSettingsConfiguration() => false;
     }

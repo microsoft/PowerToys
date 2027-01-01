@@ -111,6 +111,7 @@ The module is loaded by the PowerToys runner from:
 
 | Setting | Implementation |
 |---------|---------------|
+| Activation shortcut (empty by default) | `HostsModuleInterface` registers it with the runner and signals the same show events as the Settings launch button |
 | Open as administrator | `UserSettings()` |
 | Additional lines position | `UserSettings()->AdditionalLinesPosition` |
 | Consider loopback addresses as duplicates | `UserSettings()->LoopbackDuplicates` |
@@ -122,7 +123,7 @@ The module is loaded by the PowerToys runner from:
 - Manifest: `src\modules\Hosts\Hosts\AppxManifest.xml`. The build outputs `SparsePackages\Hosts.msix`, and the installer ships it there.
 - The runner registers the package while the module is enabled and removes it when the module is disabled or turned off by GPO, so the **PowerToys Hosts File Editor** Start entry exists only while the module is on.
 - Turning the module off removes the package, so Windows drops a taskbar pin. A Start pin comes back when the module is turned on again.
-- Runner launches are unchanged: the runner starts the exe directly, with `runas` when **Open as administrator** is on. Elevated instances keep the identity.
+- Runner launches are unchanged: the runner starts the exe directly, with `runas` when **Open as administrator** is on. Elevated instances keep the identity. The optional activation shortcut is a runner launch too.
 - Start launches go through `ModuleDirectLaunch.TryHandOff` in `Program.cs`: with **Open as administrator** on, one UAC prompt, then the editor runs elevated; if UAC is declined it opens read-only. If the module is off, Settings opens at the Hosts page instead.
 - A second launch requests foreground activation of the registered instance's main window, restoring it if minimized, without another elevation prompt. Window discovery waits up to five seconds for an instance still starting; activation failures are logged without starting a duplicate.
 - The running window restores and activates itself in response to a registered, payload-free message. Only that message is allowed through its UIPI filter, so an unelevated Start launch can reactivate an elevated instance. The sender grants foreground permission only to the registered process; Windows can still deny foreground activation, which is logged by the receiver.

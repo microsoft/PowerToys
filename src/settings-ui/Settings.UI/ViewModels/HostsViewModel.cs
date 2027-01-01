@@ -3,7 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading;
 using global::PowerToys.GPOWrapper;
 using Microsoft.PowerToys.Settings.UI.Helpers;
@@ -11,17 +14,20 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.Library.ViewModels.Commands;
+using Microsoft.PowerToys.Settings.UI.SerializationContext;
 using PowerToys.Interop;
 using Settings.UI.Library.Enumerations;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {
-    public partial class HostsViewModel : Observable
+    public partial class HostsViewModel : PageViewModelBase
     {
         private bool _isElevated;
         private GpoRuleConfigured _enabledGpoRuleConfiguration;
         private bool _enabledStateIsGPOConfigured;
         private bool _isEnabled;
+
+        protected override string ModuleName => HostsSettings.ModuleName;
 
         private SettingsUtils SettingsUtils { get; set; }
 
@@ -68,6 +74,20 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public bool LaunchAdministratorEnabled => IsEnabled && !_isElevated;
 
+        public HotkeySettings ActivationShortcut
+        {
+            get => Settings.Properties.ActivationShortcut;
+            set
+            {
+                if (value != Settings.Properties.ActivationShortcut)
+                {
+                    Settings.Properties.ActivationShortcut = value ?? HostsProperties.DefaultActivationShortcut;
+                    NotifyPropertyChanged();
+                    SendSettingsToRunner();
+                }
+            }
+        }
+
         public bool ShowStartupWarning
         {
             get => Settings.Properties.ShowStartupWarning;
@@ -103,6 +123,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     Settings.Properties.LaunchAdministrator = value;
                     NotifyPropertyChanged();
+
+                    // The activation shortcut is handled by the runner, which needs to know whether to elevate.
+                    SendSettingsToRunner();
                 }
             }
         }
@@ -239,6 +262,14 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public override Dictionary<string, HotkeySettings[]> GetAllHotkeySettings()
+        {
+            return new Dictionary<string, HotkeySettings[]>
+            {
+                [ModuleName] = [ActivationShortcut],
+            };
+        }
+
         public void Launch()
         {
             string eventName = !_isElevated && LaunchAdministrator
@@ -255,6 +286,17 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             OnPropertyChanged(propertyName);
             SettingsUtils.SaveSettings(Settings.ToJsonString(), HostsSettings.ModuleName);
+        }
+
+        private void SendSettingsToRunner()
+        {
+            // Using InvariantCulture as this is an IPC message
+            SendConfigMSG(
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{{ \"powertoys\": {{ \"{0}\": {1} }} }}",
+                    HostsSettings.ModuleName,
+                    JsonSerializer.Serialize(Settings, SourceGenerationContextContext.Default.HostsSettings)));
         }
 
         public void RefreshEnabledState()
