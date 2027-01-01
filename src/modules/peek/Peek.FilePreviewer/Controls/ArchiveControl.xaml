@@ -12,28 +12,12 @@
     xmlns:models="using:Peek.FilePreviewer.Previewers.Archives.Models"
     mc:Ignorable="d">
     <UserControl.Resources>
-        <DataTemplate x:Key="DirectoryTemplate" x:DataType="models:ArchiveItem">
+        <!--  TreeView recycles rows across item types and checks for a Binding on IsExpanded when restoring a row.  -->
+        <DataTemplate x:Key="ArchiveItemTemplate" x:DataType="models:ArchiveItem">
             <TreeViewItem
                 AutomationProperties.Name="{x:Bind Name}"
-                IsExpanded="{x:Bind IsExpanded}"
+                IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
                 ItemsSource="{x:Bind Children}">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="auto" />
-                        <ColumnDefinition Width="auto" />
-                    </Grid.ColumnDefinitions>
-                    <Image
-                        Grid.Column="0"
-                        Width="16"
-                        Height="16"
-                        Source="{x:Bind Icon}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" />
-                </Grid>
-            </TreeViewItem>
-        </DataTemplate>
-
-        <DataTemplate x:Key="FileTemplate" x:DataType="models:ArchiveItem">
-            <TreeViewItem AutomationProperties.Name="{x:Bind Name}">
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="auto" />
@@ -49,15 +33,11 @@
                     <TextBlock
                         Grid.Column="2"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{Binding Size, Converter={StaticResource BytesToStringConverter}}" />
+                        Text="{Binding Size, Converter={StaticResource BytesToStringConverter}}"
+                        Visibility="{x:Bind IsFile, Mode=OneWay}" />
                 </Grid>
             </TreeViewItem>
         </DataTemplate>
-
-        <models:ArchiveItemTemplateSelector
-            x:Key="ArchiveItemTemplateSelector"
-            DirectoryTemplate="{StaticResource DirectoryTemplate}"
-            FileTemplate="{StaticResource FileTemplate}" />
 
         <converters:BytesToStringConverter x:Key="BytesToStringConverter" />
     </UserControl.Resources>
@@ -66,15 +46,22 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="auto" />
         </Grid.RowDefinitions>
-        <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto">
-            <TreeView
-                x:Name="ArchivePreview"
-                CanDragItems="False"
-                CanReorderItems="False"
-                ItemTemplateSelector="{StaticResource ArchiveItemTemplateSelector}"
-                ItemsSource="{x:Bind Source, Mode=OneWay}"
-                SelectionMode="None" />
-        </ScrollViewer>
+        <!--  Use one viewport for both axes so long names cannot push the vertical scrollbar off-screen.  -->
+        <TreeView
+            x:Name="ArchivePreview"
+            Grid.Row="0"
+            CanDragItems="False"
+            CanReorderItems="False"
+            ItemTemplate="{StaticResource ArchiveItemTemplate}"
+            ItemsSource="{x:Bind Source, Mode=OneWay}"
+            SelectionMode="None">
+            <TreeView.Resources>
+                <Style TargetType="TreeViewList">
+                    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+                    <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Enabled" />
+                </Style>
+            </TreeView.Resources>
+        </TreeView>
         <Border
             Grid.Row="1"
             Margin="16"

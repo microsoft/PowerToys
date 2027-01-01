@@ -15,6 +15,7 @@ namespace Peek.FilePreviewer.Previewers.Archives.Models
         private string _name;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsFile))]
         private ArchiveItemType _type;
 
         [ObservableProperty]
@@ -25,6 +26,8 @@ namespace Peek.FilePreviewer.Previewers.Archives.Models
 
         [ObservableProperty]
         private bool _isExpanded;
+
+        public bool IsFile => Type == ArchiveItemType.File;
 
         public ObservableCollection<ArchiveItem> Children { get; }
 
