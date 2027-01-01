@@ -13,6 +13,7 @@ using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Controls;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.PowerToys.Settings.UI.Services;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -97,7 +98,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         public Controls.TitleBar TitleBar => AppTitleBar;
 
-        private Dictionary<Type, NavigationViewItem> _navViewParentLookup = new Dictionary<Type, NavigationViewItem>();
+        // The items that have to be expanded to show the item for a page, ordered from the top level down.
+        private Dictionary<Type, IReadOnlyList<NavigationViewItem>> _navViewAncestorLookup = new Dictionary<Type, IReadOnlyList<NavigationViewItem>>();
         private List<string> _searchSuggestions = [];
 
         private CancellationTokenSource _searchDebounceCts;
@@ -128,20 +130,34 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             IPCResponseHandleList.Add(ReceiveMessage);
             IPCResponseService.Instance.RegisterForIPC();
 
-            if (_navViewParentLookup.Count > 0)
+            foreach (var (item, ancestors) in NavigationTree.Walk(NavHelper.GetTopLevelItems(navigationView), NavHelper.GetChildItems))
             {
-                _navViewParentLookup.Clear();
+                if (ancestors.Count > 0)
+                {
+                    _navViewAncestorLookup.TryAdd(NavHelper.GetNavigateTo(item), ancestors);
+                    _searchSuggestions.Add(item.Content?.ToString());
+                }
             }
 
-            var topLevelItems = navigationView.MenuItems.OfType<NavigationViewItem>().ToArray();
+            ShowNewBadges();
+        }
 
-            foreach (var parent in topLevelItems)
+        // Shows the "NEW" badge on the item for each new module, and on the items it's nested under so it can be found while they're collapsed.
+        private void ShowNewBadges()
+        {
+            var newPages = Enum.GetValues<ModuleType>()
+                .Where(ModuleHelper.IsNewModule)
+                .Select(ModuleGpoHelper.GetModulePageType)
+                .ToHashSet();
+
+            var newItems = NavigationTree.FindWithAncestors(
+                NavHelper.GetTopLevelItems(navigationView),
+                NavHelper.GetChildItems,
+                item => newPages.Contains(NavHelper.GetNavigateTo(item)));
+
+            foreach (var item in newItems)
             {
-                foreach (var child in parent.MenuItems.OfType<NavigationViewItem>())
-                {
-                    _navViewParentLookup.TryAdd(child.GetValue(NavHelper.NavigateToProperty) as Type, parent);
-                    _searchSuggestions.Add(child.Content?.ToString());
-                }
+                item.InfoBadge = new InfoBadge { Style = (Style)Application.Current.Resources["NewInfoBadge"] };
             }
         }
 
@@ -339,10 +355,14 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             {
                 Type pageType = selectedItem.GetValue(NavHelper.NavigateToProperty) as Type;
 
-                if (pageType != null && _navViewParentLookup.TryGetValue(pageType, out var parentItem) && !parentItem.IsExpanded)
+                if (pageType != null && _navViewAncestorLookup.TryGetValue(pageType, out var ancestors) && ancestors.Any(ancestor => !ancestor.IsExpanded))
                 {
-                    parentItem.IsExpanded = true;
-                    ViewModel.Expanding = parentItem;
+                    foreach (var ancestor in ancestors)
+                    {
+                        ancestor.IsExpanded = true;
+                    }
+
+                    ViewModel.Expanding = ancestors[^1];
                     NavigationService.Navigate(pageType);
                 }
             }

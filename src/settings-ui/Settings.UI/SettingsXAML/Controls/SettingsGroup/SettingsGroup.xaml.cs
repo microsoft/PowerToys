@@ -15,10 +15,13 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
     /// </summary>
     [TemplateVisualState(Name = "Normal", GroupName = "CommonStates")]
     [TemplateVisualState(Name = "Disabled", GroupName = "CommonStates")]
+    [TemplatePart(Name = PartHeaderPresenter, Type = typeof(TextBlock))]
     [TemplatePart(Name = PartDescriptionPresenter, Type = typeof(ContentPresenter))]
     public partial class SettingsGroup : ItemsControl
     {
+        private const string PartHeaderPresenter = "HeaderPresenter";
         private const string PartDescriptionPresenter = "DescriptionPresenter";
+        private TextBlock _headerPresenter;
         private ContentPresenter _descriptionPresenter;
         private SettingsGroup _settingsGroup;
 
@@ -53,17 +56,40 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
             typeof(SettingsGroup),
             new PropertyMetadata(null, OnDescriptionChanged));
 
+        /// <summary>
+        /// Gets or sets a value indicating whether the header and description are shown above the items.
+        /// The header is still used as the group's accessible name when they're hidden.
+        /// </summary>
+        public bool IsHeadingVisible
+        {
+            get => (bool)GetValue(IsHeadingVisibleProperty);
+            set => SetValue(IsHeadingVisibleProperty, value);
+        }
+
+        public static readonly DependencyProperty IsHeadingVisibleProperty = DependencyProperty.Register(
+            nameof(IsHeadingVisible),
+            typeof(bool),
+            typeof(SettingsGroup),
+            new PropertyMetadata(true, OnIsHeadingVisibleChanged));
+
         protected override void OnApplyTemplate()
         {
             IsEnabledChanged -= SettingsGroup_IsEnabledChanged;
             _settingsGroup = (SettingsGroup)this;
+            _headerPresenter = (TextBlock)_settingsGroup.GetTemplateChild(PartHeaderPresenter);
             _descriptionPresenter = (ContentPresenter)_settingsGroup.GetTemplateChild(PartDescriptionPresenter);
+            Update();
             SetEnabledState();
             IsEnabledChanged += SettingsGroup_IsEnabledChanged;
             base.OnApplyTemplate();
         }
 
         private static void OnDescriptionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((SettingsGroup)d).Update();
+        }
+
+        private static void OnIsHeadingVisibleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             ((SettingsGroup)d).Update();
         }
@@ -85,14 +111,8 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
                 return;
             }
 
-            if (_settingsGroup.Description == null)
-            {
-                _settingsGroup._descriptionPresenter.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                _settingsGroup._descriptionPresenter.Visibility = Visibility.Visible;
-            }
+            _headerPresenter.Visibility = IsHeadingVisible ? Visibility.Visible : Visibility.Collapsed;
+            _descriptionPresenter.Visibility = IsHeadingVisible && Description != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         protected override AutomationPeer OnCreateAutomationPeer()

@@ -636,6 +636,34 @@ opera.exe</value>
     <value>Mouse Utilities</value>
     <comment>Product name: Navigation view item name for Mouse utilities</comment>
   </data>
+  <data name="Shell_AutoHideCursor.Content" xml:space="preserve">
+    <value>CursorHide</value>
+    <comment>Product name: Navigation view item name for CursorHide. Do not localize.</comment>
+  </data>
+  <data name="Shell_CursorWrap.Content" xml:space="preserve">
+    <value>CursorWrap</value>
+    <comment>Product name: Navigation view item name for CursorWrap. Do not localize.</comment>
+  </data>
+  <data name="Shell_FindMyMouse.Content" xml:space="preserve">
+    <value>Find My Mouse</value>
+    <comment>Product name: Navigation view item name for Find My Mouse</comment>
+  </data>
+  <data name="Shell_MouseButtonLock.Content" xml:space="preserve">
+    <value>Mouse Button Lock</value>
+    <comment>Product name: Navigation view item name for Mouse Button Lock</comment>
+  </data>
+  <data name="Shell_MouseHighlighter.Content" xml:space="preserve">
+    <value>Mouse Highlighter</value>
+    <comment>Product name: Navigation view item name for Mouse Highlighter</comment>
+  </data>
+  <data name="Shell_MouseJump.Content" xml:space="preserve">
+    <value>Mouse Jump</value>
+    <comment>Product name: Navigation view item name for Mouse Jump</comment>
+  </data>
+  <data name="Shell_MousePointerCrosshairs.Content" xml:space="preserve">
+    <value>Mouse Pointer Crosshairs</value>
+    <comment>Product name: Navigation view item name for Mouse Pointer Crosshairs</comment>
+  </data>
   <data name="Shell_NavigationMenu_Announce_Collapse" xml:space="preserve">
     <value>Navigation closed</value>
     <comment>Accessibility announcement when the navigation pane collapses</comment>
@@ -3160,6 +3188,63 @@ Right-click to remove the key combination, thereby deactivating the shortcut.</v
   </data>
   <data name="MouseUtils.ModuleDescription" xml:space="preserve">
     <value>A collection of mouse utilities.</value>
+  </data>
+  <data name="AutoHideCursor.ModuleTitle" xml:space="preserve">
+    <value>CursorHide</value>
+    <comment>Product name. Do not localize.</comment>
+  </data>
+  <data name="AutoHideCursor.ModuleDescription" xml:space="preserve">
+    <value>Hide the mouse cursor after keyboard input, inactivity, or both</value>
+  </data>
+  <data name="CursorWrap.ModuleTitle" xml:space="preserve">
+    <value>CursorWrap</value>
+    <comment>Product name. Do not localize.</comment>
+  </data>
+  <data name="CursorWrap.ModuleDescription" xml:space="preserve">
+    <value>Wrap the mouse cursor between monitor edges</value>
+  </data>
+  <data name="FindMyMouse.ModuleTitle" xml:space="preserve">
+    <value>Find My Mouse</value>
+    <comment>Refers to the utility name</comment>
+  </data>
+  <data name="FindMyMouse.ModuleDescription" xml:space="preserve">
+    <value>Highlight the position of the cursor when pressing the Ctrl key twice, using a custom shortcut or when shaking the mouse.</value>
+  </data>
+  <data name="FindMyMouse.SecondaryLinksHeader" xml:space="preserve">
+    <value>Attribution</value>
+    <comment>giving credit to the projects this utility was based on</comment>
+  </data>
+  <data name="MouseButtonLock.ModuleTitle" xml:space="preserve">
+    <value>Mouse Button Lock</value>
+    <comment>Mouse as in the hardware peripheral.</comment>
+  </data>
+  <data name="MouseButtonLock.ModuleDescription" xml:space="preserve">
+    <value>Hold a mouse button to lock it, then press any button to release</value>
+  </data>
+  <data name="MouseHighlighter.ModuleTitle" xml:space="preserve">
+    <value>Mouse Highlighter</value>
+    <comment>Refers to the utility name</comment>
+  </data>
+  <data name="MouseHighlighter.ModuleDescription" xml:space="preserve">
+    <value>Highlight mouse clicks.</value>
+  </data>
+  <data name="MouseJump.ModuleTitle" xml:space="preserve">
+    <value>Mouse Jump</value>
+    <comment>Refers to the utility name</comment>
+  </data>
+  <data name="MouseJump.ModuleDescription" xml:space="preserve">
+    <value>Quickly move the mouse pointer long distances.</value>
+  </data>
+  <data name="MouseJump.SecondaryLinksHeader" xml:space="preserve">
+    <value>Attribution</value>
+    <comment>giving credit to the projects this utility was based on</comment>
+  </data>
+  <data name="MousePointerCrosshairs.ModuleTitle" xml:space="preserve">
+    <value>Mouse Pointer Crosshairs</value>
+    <comment>Refers to the utility name</comment>
+  </data>
+  <data name="MousePointerCrosshairs.ModuleDescription" xml:space="preserve">
+    <value>Draw crosshairs centered on the mouse pointer.</value>
   </data>
   <data name="MouseUtils_FindMyMouse.Header" xml:space="preserve">
     <value>Find My Mouse</value>

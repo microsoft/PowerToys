@@ -1,0 +1,20 @@
+﻿<views:MouseUtilsPageBase
+    x:Class="Microsoft.PowerToys.Settings.UI.Views.MouseHighlighterPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:panels="using:Microsoft.PowerToys.Settings.UI.Panels"
+    xmlns:views="using:Microsoft.PowerToys.Settings.UI.Views"
+    AutomationProperties.LandmarkType="Main"
+    mc:Ignorable="d">
+    <controls:SettingsPageControl x:Uid="MouseHighlighter" ModuleImageSource="ms-appx:///Assets/Settings/Modules/MouseUtils.png">
+        <controls:SettingsPageControl.ModuleContent>
+            <panels:MouseHighlighterPanel x:Name="MouseUtils_MouseHighlighter_Panel" />
+        </controls:SettingsPageControl.ModuleContent>
+        <controls:SettingsPageControl.PrimaryLinks>
+            <controls:PageLink x:Uid="LearnMore_MouseUtils" Link="https://aka.ms/PowerToysOverview_MouseUtilities" />
+        </controls:SettingsPageControl.PrimaryLinks>
+    </controls:SettingsPageControl>
+</views:MouseUtilsPageBase>

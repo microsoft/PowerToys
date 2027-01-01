@@ -27,11 +27,32 @@ Most of the sub-modules (Find My Mouse, Mouse Highlighter, Mouse Pointer Crossha
 ### Code Structure
 
 #### Settings UI
+Each sub-module's settings live in their own panel. The panel is shown on the combined **Mouse Utilities** page and on the sub-module's own page, which is a child of **Mouse Utilities** in the navigation menu. Both pages get their view model from `MouseUtilsPageBase`.
+
+- [MouseUtilsPageBase.cs](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPageBase.cs)
+- [AutoHideCursorPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/AutoHideCursorPage.xaml)
+- [CursorWrapPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/CursorWrapPage.xaml)
+- [FindMyMousePage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/FindMyMousePage.xaml)
+- [MouseButtonLockPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseButtonLockPage.xaml)
+- [MouseHighlighterPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseHighlighterPage.xaml)
+- [MouseJumpPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseJumpPage.xaml)
+- [MousePointerCrosshairsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MousePointerCrosshairsPage.xaml)
 - [MouseUtilsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPage.xaml)
-- [MouseJumpPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml)
-- [MouseJumpPanel.xaml.cs](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml.cs)
+  - [AutoHideCursorPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/AutoHideCursorPanel.xaml)
+  - [CursorWrapPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/CursorWrapPanel.xaml)
+  - [FindMyMousePanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/FindMyMousePanel.xaml)
+  - [MouseButtonLockPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseButtonLockPanel.xaml)
+  - [MouseHighlighterPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseHighlighterPanel.xaml)
+  - [MouseJumpPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml)
+  - [MousePointerCrosshairsPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MousePointerCrosshairsPanel.xaml)
 - [MouseUtilsViewModel.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel.cs)
-- [MouseUtilsViewModel_MouseJump.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseJump.cs)
+  - [MouseUtilsViewModel_AutoHideCursor.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_AutoHideCursor.cs)
+  - [MouseUtilsViewModel_CursorWrap.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_CursorWrap.cs)
+  - [MouseUtilsViewModel_FindMyMouse.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_FindMyMouse.cs)
+  - [MouseUtilsViewModel_MouseButtonLock.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseButtonLock.cs)
+  - [MouseUtilsViewModel_MouseHighlighter.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseHighlighter.cs)
+  - [MouseUtilsViewModel_MouseJump.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MouseJump.cs)
+  - [MouseUtilsViewModel_MousePointerCrosshairs.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel_MousePointerCrosshairs.cs)
 
 #### Runner and Module Implementation
 - [FindMyMouse](/src/modules/MouseUtils/FindMyMouse)
