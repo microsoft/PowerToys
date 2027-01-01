@@ -11,6 +11,8 @@ namespace AdvancedPaste.Services.CustomActions
 {
     public class PasteAIConfig
     {
+        public string ProviderId { get; set; }
+
         public AIServiceType ProviderType { get; set; }
 
         public string Model { get; set; }
