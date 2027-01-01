@@ -2625,6 +2625,10 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Awake_ExpirableKeepAwakeSelector.Content" xml:space="preserve">
     <value>Keep awake until expiration</value>
   </data>
+  <data name="Awake_AppKeepAwakeSelector.Content" xml:space="preserve">
+    <value>Keep awake while an app runs</value>
+    <comment>Users choose the app in the window at the tray icon. Here they only see that this mode is active.</comment>
+  </data>
   <data name="Awake_DisplaySettingsCard.Header" xml:space="preserve">
     <value>Keep screen on</value>
   </data>
@@ -2663,7 +2667,7 @@ From there, simply click on one of the supported files in the File Explorer and 
     <comment>What the PC does at the end of an interval or at the end time, with the choices "Sleep", "Shut down" and so on.</comment>
   </data>
   <data name="Awake_EndActionSettingsCard.Description" xml:space="preserve">
-    <value>What your PC does at the end of an interval or at the end date and time. A notification one minute before lets you cancel.</value>
+    <value>What your PC does at the end of an interval, at the end date and time, or after the app closes. A notification one minute before lets you cancel.</value>
   </data>
   <data name="Awake_EndAction_None.Content" xml:space="preserve">
     <value>Use the selected power plan</value>

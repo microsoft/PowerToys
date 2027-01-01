@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -69,7 +70,14 @@ namespace Awake.Core.Native
 
         // kernel32: processes
         [LibraryImport("kernel32.dll")]
+        internal static partial int GetApplicationUserModelId(nint hProcess, ref int applicationUserModelIdLength, Span<char> applicationUserModelId);
+
+        [LibraryImport("kernel32.dll")]
         internal static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, Span<char> lpExeName, ref int lpdwSize);
 
         [LibraryImport("kernel32.dll")]
         internal static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
@@ -144,6 +152,25 @@ namespace Awake.Core.Native
         internal static partial bool KillTimer(nint hWnd, nuint uIDEvent);
 
         // user32: windows of other programs
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool EnumWindows(delegate* unmanaged<nint, nint, int> lpEnumFunc, nint lParam);
+
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint FindWindowExW(nint hWndParent, nint hWndChildAfter, string lpszClass, string? lpszWindow);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetShellWindow();
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetWindow(nint hWnd, uint uCmd);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetWindowTextW(nint hWnd, Span<char> lpString, int nMaxCount);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetClassNameW(nint hWnd, Span<char> lpClassName, int nMaxCount);
+
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool IsWindowVisible(nint hWnd);
@@ -293,6 +320,9 @@ namespace Awake.Core.Native
         internal static partial int DwmSetWindowAttribute(nint hwnd, uint dwAttribute, in int pvAttribute, int cbAttribute);
 
         [LibraryImport("dwmapi.dll")]
+        internal static partial int DwmGetWindowAttribute(nint hwnd, uint dwAttribute, out int pvAttribute, int cbAttribute);
+
+        [LibraryImport("dwmapi.dll")]
         internal static partial int DwmExtendFrameIntoClientArea(nint hWnd, in Margins pMarInset);
 
         // gdi32
@@ -423,6 +453,12 @@ namespace Awake.Core.Native
         [LibraryImport("shell32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool Shell_NotifyIconW(uint dwMessage, in NotifyIconData lpData);
+
+        [LibraryImport("shell32.dll")]
+        internal static partial nint SHGetFileInfoW(nint pszPath, uint dwFileAttributes, out ShFileInfo psfi, int cbFileInfo, uint uFlags);
+
+        [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial int SHParseDisplayName(string pszName, nint pbc, out nint ppidl, uint sfgaoIn, out uint psfgaoOut);
 
         // shcore
         [LibraryImport("shcore.dll")]

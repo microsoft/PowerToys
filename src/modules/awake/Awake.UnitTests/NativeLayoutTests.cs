@@ -29,6 +29,7 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(12, sizeof(SystemPowerStatus), "SYSTEM_POWER_STATUS");
         Assert.AreEqual(48, sizeof(ProcessBasicInformation), "PROCESS_BASIC_INFORMATION");
         Assert.AreEqual(76, sizeof(SystemPowerCapabilities), "SYSTEM_POWER_CAPABILITIES");
+        Assert.AreEqual(696, sizeof(ShFileInfo), "SHFILEINFOW");
         Assert.AreEqual(80, sizeof(MenuItemInfo), "MENUITEMINFOW");
         Assert.AreEqual(32, sizeof(MeasureItem), "MEASUREITEMSTRUCT");
         Assert.AreEqual(64, sizeof(DrawItem), "DRAWITEMSTRUCT");

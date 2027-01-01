@@ -47,14 +47,17 @@ Specifies the Awake operating mode.
 - `1` - Keep awake indefinitely.
 - `2` - Keep awake for a timed interval.
 - `3` - Keep awake until a specific date/time.
+- `4` - Keep awake while an app runs. Awake sets this itself when users choose an
+  app at its tray icon, and is off when it starts with it.
 
 **Default:** `0`
 
 ### endAction
 
 Specifies what the computer does when Awake stops at the end of an interval
-(`mode` is `2`) or at the end date and time (`mode` is `3`). A notification one
-minute before lets users cancel it.
+(`mode` is `2`), at the end date and time (`mode` is `3`), or after the app that
+users have chosen has closed. A notification one minute before lets users cancel
+it.
 
 **Type:** integer  
 **Allowed values:**

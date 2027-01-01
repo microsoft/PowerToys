@@ -113,8 +113,12 @@ namespace Awake.Core.Native
         internal const uint WS_TABSTOP = 0x00010000;
         internal const uint WS_EX_TOPMOST = 0x00000008;
         internal const uint WS_EX_TOOLWINDOW = 0x00000080;
+        internal const uint WS_EX_APPWINDOW = 0x00040000;
         internal const uint WS_EX_COMPOSITED = 0x02000000;
+        internal const uint WS_EX_NOACTIVATE = 0x08000000;
         internal const int GWL_STYLE = -16;
+        internal const int GWL_EXSTYLE = -20;
+        internal const uint GW_OWNER = 4;
         internal const int SW_SHOWNA = 8;
         internal const uint RDW_INVALIDATE = 0x0001;
         internal const uint RDW_ERASE = 0x0004;
@@ -128,6 +132,7 @@ namespace Awake.Core.Native
         internal const uint WAIT_FAILED = 0xFFFFFFFF;
         internal const uint INFINITE = 0xFFFFFFFF;
         internal const uint SYNCHRONIZE = 0x00100000;
+        internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         internal const nint INVALID_HANDLE_VALUE = -1;
         internal const uint FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
         internal const uint FILE_NOTIFY_CHANGE_LAST_WRITE = 0x00000010;
@@ -185,6 +190,10 @@ namespace Awake.Core.Native
         internal const int SM_CYFULLSCREEN = 17;
         internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;
+        internal const uint SHGFI_SMALLICON = 0x00000001;
+        internal const uint SHGFI_PIDL = 0x00000008;
+        internal const uint SHGFI_ICON = 0x00000100;
+        internal const uint SHGFI_DISPLAYNAME = 0x00000200;
 
         // Colors
         internal const uint SPI_GETHIGHCONTRAST = 0x0042;
@@ -198,6 +207,8 @@ namespace Awake.Core.Native
 
         // Drawing
         internal const uint DWMWA_CLOAK = 13;
+        internal const uint DWMWA_CLOAKED = 14;
+        internal const int DWM_CLOAKED_SHELL = 2;
         internal const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         internal const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         internal const uint DWMWA_BORDER_COLOR = 34;

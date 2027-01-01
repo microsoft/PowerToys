@@ -112,6 +112,7 @@
   - **AWAKE-FLYOUT.light**: The header is lit while Awake keeps the computer awake, and dark while Awake is off or paused. The light comes and goes softly within 1.5 seconds, or at once if animations are off in Windows. It shrinks with the time that is left; in a contrast theme, a thick line does.
   - **AWAKE-FLYOUT.duration**: The wheels of Custom duration turn by click, mouse wheel, arrow keys and typing, the page shows when it would end, and Start begins exactly that interval.
   - **AWAKE-FLYOUT.time-of-day**: Until a time of day has the wheels of the clock that Windows uses, with AM and PM where it does; Start activates expiration mode with that time, tomorrow when it has passed today.
+  - **AWAKE-FLYOUT.app**: While an app runs lists the open apps with their icons; the computer stays awake until the selected one ends, and then Awake is off. Settings shows the mode meanwhile and can turn it off.
   - **AWAKE-FLYOUT.keyboard**: The keyboard reaches every control in the order of the page with a visible focus, and after Escape the icon has the focus again.
   - **AWAKE-FLYOUT.settings**: The gear opens the Awake page of PowerToys Settings, and integrated mode has no standalone Exit.
 
@@ -230,6 +231,7 @@
   - **AWAKE-END.announced**: While an interval runs, the tooltip and the first line of the tray menu name the chosen action after the time that is left.
   - **AWAKE-END.notification**: One minute before the end, a notification names the chosen action, also with the tray icon hidden. Selecting it turns Awake off, and no action runs.
   - **AWAKE-END.menu**: "When done" in the tray menu marks the chosen action, and changes it.
+  - **AWAKE-END.app**: When the app that was chosen in the flyout closes, the notification appears at once, and the action runs a minute later. After a restart of Windows in that minute, Awake is off and no action runs.
   - **AWAKE-END.missed**: An end that passes while the computer sleeps or Awake is disabled leaves Awake passive and runs no action.
 
 - [ ] **Resume, power source and API failure** [ID: AWAKE-POWER] [ADMIN: NO]

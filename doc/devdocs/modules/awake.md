@@ -42,8 +42,9 @@ The installer ships Awake as a Native AOT executable. A plain build makes a mana
 Users can access Awake through the PowerToys system tray icon. From there, they can:
 1. Toggle Awake on/off
 2. Set a specific duration for keeping the system awake
-3. Choose whether to keep the display on or allow it to turn off
-4. Access additional configuration options
+3. Keep the system awake for as long as an app runs
+4. Choose whether to keep the display on or allow it to turn off
+5. Access additional configuration options
 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features. `PowerToys.Awake.CLI --help` lists the options.

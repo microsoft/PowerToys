@@ -5,7 +5,7 @@
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
     /// <summary>
-    /// What the computer does when Awake stops because the time is up.
+    /// What the computer does when Awake stops because the time is up or the app has closed.
     /// </summary>
     public enum AwakeEndAction
     {

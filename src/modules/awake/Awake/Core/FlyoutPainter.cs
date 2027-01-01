@@ -72,6 +72,10 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
                 DrawTime(item.Text, area);
                 break;
 
+            case FlyoutLook.App:
+                DrawApp(item, area);
+                break;
+
             case FlyoutLook.Sign when item.Icon == '\u221E':
                 DrawLarge(item.Icon, area, style.SignFont, style.Text, 19);
                 break;
@@ -260,6 +264,18 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         }
     }
 
+    private void DrawApp(FlyoutItem item, Rect area)
+    {
+        int size = style.ToPixels(item.Image != 0 ? 32 : 40), gap = style.ToPixels(12);
+        int width = size + gap + Canvas.Measure(item.Text, style.NameFont);
+        int left = area.Left + Math.Max((area.Width - width) / 2, 0);
+
+        DrawIcon(item, area with { Left = left, Right = left + size }, 32, style.LargeIconFont, style.Text);
+
+        // The middle of the icon is that of the capital letters.
+        canvas.Write(item.Text, area with { Left = left + size + gap, Bottom = area.Bottom - style.ToPixels(4) }, style.NameFont, style.Text);
+    }
+
     // The lines of these fonts are higher than the area. The offset lifts the character by half of it, to the middle.
     private void DrawLarge(char character, Rect area, nint font, uint color, int offset) =>
         canvas.Write(character.ToString(), new(area.Left - area.Height, area.Top - area.Height, area.Right + area.Height, area.Bottom + area.Height - style.ToPixels(offset)), font, color, DT_CENTER);
@@ -291,7 +307,7 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         bool isLink = item.Look == FlyoutLook.Link;
         Rect textArea = area with { Left = area.Left + style.ToPixels(44), Right = area.Right - style.ToPixels(isLink ? 40 : 16) };
 
-        canvas.Write(item.Icon.ToString(), area with { Right = area.Left + style.ToPixels(48) }, style.IconFont, color, DT_CENTER);
+        DrawIcon(item, area with { Right = area.Left + style.ToPixels(48) }, 16, style.IconFont, color);
 
         if (isLink)
         {
@@ -307,6 +323,20 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         else
         {
             canvas.WriteLines(item.Text, textArea, style.TextFont, color, DT_VCENTER);
+        }
+    }
+
+    // The icon of an app, or a character of the icon font.
+    private void DrawIcon(FlyoutItem item, Rect box, int size, nint font, uint color)
+    {
+        if (item.Image != 0)
+        {
+            size = style.ToPixels(size);
+            canvas.DrawIcon(item.Image, box.Left + ((box.Width - size) / 2), box.Top + ((box.Height - size) / 2), size);
+        }
+        else
+        {
+            canvas.Write(item.Icon.ToString(), box, font, color, DT_CENTER);
         }
     }
 
