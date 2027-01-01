@@ -130,6 +130,13 @@ public class CommandPaletteTestBase : UITestBase
 
     protected Element SelectResult(string resultName, int timeoutMS = 10_000)
     {
+        var result = TrySelectResult(resultName, timeoutMS);
+        Assert.IsNotNull(result, $"Result '{resultName}' did not settle with stable selection and bounds.");
+        return result;
+    }
+
+    protected Element? TrySelectResult(string resultName, int timeoutMS)
+    {
         EnsureCommandPaletteForeground();
         Step($"Waiting for stable layout and selection of '{resultName}'");
         (int X, int Y, int Width, int Height)? previousBounds = null;
@@ -162,9 +169,7 @@ public class CommandPaletteTestBase : UITestBase
             },
             shouldRetryException: exception => exception is AssertFailedException &&
                 exception.Message.Contains("stale_element", StringComparison.OrdinalIgnoreCase));
-        Assert.IsTrue(selection.Succeeded, $"Result '{resultName}' did not settle with stable selection and bounds.");
-        Assert.IsNotNull(selection.LastObservation);
-        return selection.LastObservation;
+        return selection.Succeeded ? selection.LastObservation : null;
     }
 
     /// <summary>
