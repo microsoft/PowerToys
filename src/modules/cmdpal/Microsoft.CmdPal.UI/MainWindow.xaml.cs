@@ -74,6 +74,7 @@ public sealed partial class MainWindow : WindowEx,
     private readonly GlobalKeyboardListener _keyboardListener;
     private readonly LocalKeyboardListener _localKeyboardListener = new();
     private readonly HiddenOwnerWindowBehavior _hiddenOwnerBehavior = new();
+    private readonly EnvironmentVariableMonitor _environmentMonitor = new();
     private readonly CopilotKeyRegistration? _copilotKeyRegistration;
     private readonly ICmdPalProtocolActivation _protocolActivation;
     private readonly ViewModels.Models.IMonitorService _monitorService;
@@ -1984,6 +1985,10 @@ public sealed partial class MainWindow : WindowEx,
 
             case PInvoke.WM_SETTINGCHANGE when wParam == (uint)SYSTEM_PARAMETERS_INFO_ACTION.SPI_SETNONCLIENTMETRICS:
                 _shellIconCacheInvalidator?.OnNonClientMetricsChanged();
+                break;
+
+            case PInvoke.WM_SETTINGCHANGE:
+                _ = _environmentMonitor.OnSettingChangeAsync(lParam.Value);
                 break;
 
             default:
