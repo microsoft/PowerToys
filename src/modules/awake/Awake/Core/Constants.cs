@@ -12,7 +12,6 @@ namespace Awake.Core
         internal const string AppName = "Awake";
         internal const string FullAppName = "PowerToys " + AppName;
         internal const string TrayWindowId = "Awake.MessageWindow";
-        internal const string BuildRegistryLocation = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
         // PowerToys Awake build code name. Used for exact logging
         // that does not map to PowerToys broad version schema to pinpoint

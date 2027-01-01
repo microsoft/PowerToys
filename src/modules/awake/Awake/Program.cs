@@ -20,6 +20,7 @@ using Awake.Properties;
 using Awake.Telemetry;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
+using Microsoft.Win32;
 
 using static Awake.Core.Native.Constants;
 
@@ -34,7 +35,7 @@ namespace Awake
         {
             try
             {
-                using ETWTrace trace = new();
+                using ETWTrace? trace = DataDiagnosticsSettings.GetEnabledValue() ? new() : null;
 
                 LoadLanguage();
                 Logger.LogInfo($"Launching {Core.Constants.AppName} with these arguments: {string.Join(' ', args)}");
@@ -107,16 +108,6 @@ namespace Awake
                 return Fail("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.");
             }
 
-            Logger.LogInfo(Core.Constants.Version);
-            Logger.LogInfo($"Build: {Core.Constants.BuildId}");
-            Logger.LogInfo($"OS: {Environment.OSVersion}");
-            Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
-
-            // To make it easier to diagnose future issues, let's get the
-            // system power capabilities and aggregate them in the log.
-            Bridge.GetPwrCapabilities(out SystemPowerCapabilities capabilities);
-            Logger.LogInfo(JsonSerializer.Serialize(capabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
-
             using EventWaitHandle exitEvent = new(false, EventResetMode.ManualReset, Core.Constants.ExitEventName);
             MessageLoop.WaitFor(exitEvent.SafeWaitHandle.DangerousGetHandle(), () => MessageLoop.Stop("the exit event was set"));
 
@@ -144,6 +135,7 @@ namespace Awake
                 KeepAwake(options, processId);
                 ShowInConsole();
                 ReportCommand(isSuccessful: true);
+                LogSystemInformation();
                 Logger.DeleteOldLogs();
 
                 MessageLoop.Run();
@@ -286,5 +278,17 @@ namespace Awake
 
         private static void ReportCommand(bool isSuccessful) =>
             PowerToysTelemetry.Log.WriteEvent(new AwakeCLICommandEvent { CommandName = "awake", Successful = isSuccessful });
+
+        // To make it easier to diagnose issues.
+        private static void LogSystemInformation()
+        {
+            Logger.LogInfo($"Version: {Core.Constants.Version}, build: {Core.Constants.BuildId}");
+            Logger.LogInfo($"OS: {Environment.OSVersion}, {GetBuildValue("ProductName")} {GetBuildValue("DisplayVersion")} {GetBuildValue("BuildLabEx")}");
+
+            Bridge.GetPwrCapabilities(out SystemPowerCapabilities capabilities);
+            Logger.LogInfo(JsonSerializer.Serialize(capabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
+
+            static object? GetBuildValue(string name) => Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", name, null);
+        }
     }
 }
