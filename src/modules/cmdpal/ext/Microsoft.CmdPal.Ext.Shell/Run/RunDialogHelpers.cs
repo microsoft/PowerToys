@@ -76,7 +76,7 @@ internal static class RunDialogHelpers
                 // Turn it into something we can use. We'll make a web command,
                 // or a file item, depending on if the commandline is a URI or
                 // not.
-                li = CreateListItemForCommandResult(res);
+                li = CreateListItemForCommandResult(res, telemetryService);
             }
         }
         else
@@ -86,7 +86,7 @@ internal static class RunDialogHelpers
             // original query.
             var exe = query;
             var args = string.Empty;
-            li = new RunExeItem(exe, args, exe, null, null);
+            li = new RunExeItem(exe, args, exe, null, telemetryService) { Source = RunCommandSource.History };
         }
 
         if (li is not null)
@@ -98,20 +98,18 @@ internal static class RunDialogHelpers
 
         telemetryService?.LogEvent("LoadHistoryItem", new PropertySet()
         {
-                { "type", li?.GetType().Name ?? "null" },
+                { "hasItem", li is not null },
                 { "timedOut", timedOut },
                 { "totalMs", itemTimer.ElapsedMilliseconds },
                 { "parseMs", parseTime },
                 { "isUri", parseResult?.IsUri },
-                { "target", parseResult?.FilePath ?? query },
-                { "args", parseResult?.Arguments },
                 { "parseResult", parseResult?.Result ?? E_WAITTIMEOUT },
         });
 
         return li;
     }
 
-    internal static ListItem? CreateListItemForCommandResult(ParseCommandlineResult res)
+    internal static ListItem? CreateListItemForCommandResult(ParseCommandlineResult res, ITelemetryService? telemetryService = null)
     {
         if (res.Result != 0)
         {
@@ -122,14 +120,14 @@ internal static class RunDialogHelpers
         if (res.IsUri)
         {
             li = new ListItem();
-            li.Command = new OpenUrlWithHistoryCommand(res.FilePath, null, null);
+            li.Command = new OpenUrlWithHistoryCommand(res.FilePath, telemetryService: telemetryService);
             li.Title = res.FilePath;
         }
         else
         {
             var exe = res.FilePath;
             var args = res.Arguments;
-            li = new RunExeItem(exe, args, exe, null, null);
+            li = new RunExeItem(exe, args, exe, null, telemetryService) { Source = RunCommandSource.History };
         }
 
         return li;

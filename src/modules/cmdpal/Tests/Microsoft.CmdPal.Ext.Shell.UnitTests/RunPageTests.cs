@@ -381,7 +381,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\test\\",
             directoryPath: "C:\\test",
-            currentSubdir: "C:\\test",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -404,7 +403,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\test\\file",
             directoryPath: "C:\\test",
-            currentSubdir: "C:\\test",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -428,7 +426,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\docs\\doc",
             directoryPath: "C:\\docs",
-            currentSubdir: "C:\\docs",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -450,7 +447,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\test\\xyz",
             directoryPath: "C:\\test",
-            currentSubdir: "C:\\test",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -471,7 +467,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\test\\doc",
             directoryPath: "C:\\test",
-            currentSubdir: "C:\\test",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -493,7 +488,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\parent\\",
             directoryPath: "C:\\parent\\",
-            currentSubdir: "C:\\parent",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -509,7 +503,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\test\\file",
             directoryPath: "C:\\test",
-            currentSubdir: "C:\\test",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 
@@ -531,7 +524,6 @@ public class RunPageTests : CommandPaletteUnitTestBase
         var result = RunListPage.FilterCurrentDirectoryFiles(
             fullFilePath: "C:\\apps\\app",
             directoryPath: "C:\\apps",
-            currentSubdir: "C:\\apps",
             currentPathItems: new ReadOnlyDictionary<string, RunExeItem>(items),
             telemetryService: null);
 

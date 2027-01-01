@@ -182,9 +182,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
         var pathResolutionTime = timer.ElapsedMilliseconds;
         _telemetryService?.LogEvent("BuildListItems_PathResolution", new PropertySet()
         {
-            { "newSearch", newSearch },
-            { "correctedSearchText", correctedSearchText },
-            { "expanded", expanded },
             { "withLeadingTilde", withLeadingTilde },
             { "couldResolvePath", couldResolvePath },
             { "isFile", isFile },
@@ -197,99 +194,20 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             return;
         }
 
-        // If we successfully parsed without a timeout,
-        // and we did get a result,
-        // and that result succeeded...
-        if (couldResolvePath &&
-            parseResult is ParseCommandlineResult res
-            && res.Result == 0)
+        if (parseResult is ParseCommandlineResult result)
         {
-            // we'll build some results.
-
-            // If it's not a file, and there are no arguments, then we'll try to
-            // add the items in this path. CreatePathItemsAsync will find the
-            // child items in the last fully specified path, and add them to
-            // the page's _pathItems.
-            var filePath = res.FilePath;
-            var args = res.Arguments;
-
-            // wacky edge case:
-            //
-            // if the current subdir has a space in it, but we're filtering that
-            // dir, then we still need to update the path items. We'll want to
-            // start the args after the first space _after_ the current subdir.
-            var resolvedSearchString = filePath + " " + args; // what the OS thinks the filepath & args were
-            var currentSubdirLength = _currentSubdir.Length;
-            var isFilteringCurrentSubdir = resolvedSearchString.Length > currentSubdirLength;
-            var currentSubdirHasSpace = _currentSubdir.Contains(' ');
-
-            // don't apply this logic
-            // * if we're backspacing out of a subdir with a space
-            // * if our subdir didn't already have a space
-            if (isFilteringCurrentSubdir &&
-                currentSubdirHasSpace)
+            if (couldResolvePath && result.Success && !isFile)
             {
-                var inputAfterSubdir = resolvedSearchString.Substring(currentSubdirLength);
-                var firstSpaceAfterSubdir = inputAfterSubdir.IndexOf(' ');
-                if (firstSpaceAfterSubdir != -1)
-                {
-                    filePath = resolvedSearchString.Substring(0, _currentSubdir.Length + firstSpaceAfterSubdir);
-                    args = inputAfterSubdir.Substring(firstSpaceAfterSubdir);
-                }
-                else
-                {
-                    filePath = resolvedSearchString;
-                    args = string.Empty;
-                }
+                await CreatePathItemsAsync(correctedSearchText, withLeadingTilde, cancellationToken);
             }
 
-            if (!isFile)
-            {
-                await CreatePathItemsAsync(filePath, correctedSearchText, withLeadingTilde, cancellationToken);
-            }
-            else
-            {
-                // We straight up got a path to a file, or there are arguments
-                // (which implies there's a file to run), then _don't_ add a
-                // single item for that result.
-                //
-                // This is a major difference from CmdPal's shell page. PT
-                // CmdPal _needs_ a command to be able to run something.
-                //
-                // The run dialog, however, will run whatever the user typed
-                // when the button is pressed. It totally ignores the actual
-                // results from the page.
-                //
-                // If for some reason you wanted a command here, you could
-                // uncomment the following lines to create an exe item for it.
-                // _exeItem = RunDialogHelpers.CreateListItemForCommandResult(res);
-            }
-        }
-        else
-        {
-            // If we didn't resolve the path, or we timed out, we'll just create
-            // nothing.
-            //
-            // This is again different than CmdPal's shell page - we don't care
-            // if we can't parse the thing. Ultimately, the button will try to
-            // run the command even if there's no selected item.
-        }
-
-        // This code is specific to CmdPal, not needed for run:
-        // Run doesn't actually invoke the item. It just runs the text in the box, always.
-        //
-        // We however need to always have a command that will run the thing.
-        if (parseResult is ParseCommandlineResult res2)
-        {
-            var item = new RunCommandLineItem(res2.FilePath, newSearch, (s) => _historyService.AddRunHistoryItem(s), _telemetryService);
-            _exeItem = item;
+            _exeItem = new RunCommandLineItem(result.FilePath, newSearch, (s) => _historyService.AddRunHistoryItem(s), _telemetryService);
         }
 
         FilterHistoryItems(newSearch, searchText);
     }
 
     private async Task CreatePathItemsAsync(
-        string fullFilePath,
         string searchText,
         bool withLeadingTilde,
         CancellationToken cancellationToken)
@@ -321,19 +239,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             directoryPath += Path.DirectorySeparatorChar;
         }
 
-        // Check for cancellation before directory operations
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-
-        _telemetryService?.LogEvent("CreatePathItems_ResolvedPath", new PropertySet()
-        {
-            { "fullFilePath", fullFilePath },
-            { "searchText", searchText },
-            { "directoryPath", directoryPath },
-        });
-
         // Check for cancellation before file system enumeration
         if (cancellationToken.IsCancellationRequested)
         {
@@ -351,15 +256,10 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             }
         }
 
-        // Use searchText (the user's corrected input) rather than
-        // fullFilePath (from ParseCommandline) for filtering. ParseCommandline
-        // can resolve special path components like "." and "..", which
-        // would lose the user's filter text — e.g. "c:\Windows\." resolves
-        // to "c:\Windows", losing the "." prefix filter.
+        // Filter using the original input so a trailing dot remains part of the filter.
         var newMatchedPathItems = FilterCurrentDirectoryFiles(
             searchText,
             directoryPath,
-            _currentSubdir,
             _currentPathItems.AsReadOnly(),
             _telemetryService);
 
@@ -369,7 +269,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     internal static List<ListItem> FilterCurrentDirectoryFiles(
         string fullFilePath,
         string directoryPath,
-        string currentSubdir,
         IReadOnlyDictionary<string, RunExeItem> currentPathItems,
         ITelemetryService? telemetryService)
     {
@@ -408,9 +307,7 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         telemetryService?.LogEvent("CreatePathItems_Filtered", new PropertySet()
         {
-                { "dir", currentSubdir },
-                { "fuzzyString", fuzzyString },
-                { "filteredCount", newMatchedPathItems.Count },
+            { "filteredCount", newMatchedPathItems.Count },
         });
 
         return newMatchedPathItems;
@@ -450,12 +347,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
     /// </summary>
     private async Task<bool> ChangeDirectory(string directoryPath, bool withLeadingTilde, CancellationToken cancellationToken)
     {
-        _telemetryService?.LogEvent("CreatePathItems_ChangedDirectory", new PropertySet()
-        {
-                    { "old", _currentSubdir },
-                    { "new", directoryPath },
-        });
-
         var newPathItems = await BuildItemsForDirectory(
             directoryPath,
             withLeadingTilde,
@@ -510,7 +401,6 @@ public sealed partial class RunListPage : AsyncDynamicListPage
 
         telemetryService?.LogEvent("BuildItemsForDirectory", new PropertySet()
         {
-            { "dir", directoryPath },
             { "fileCount", files.Length },
         });
 
@@ -534,8 +424,9 @@ public sealed partial class RunListPage : AsyncDynamicListPage
                 }
             }
 
-            var item = new RunExeItem(f, string.Empty, f, null, null)
+            var item = new RunExeItem(f, string.Empty, f, null, telemetryService)
             {
+                Source = RunCommandSource.PathSuggestion,
                 Title = Path.GetFileName(f),
                 TextToSuggest = textToSuggest,
             };
