@@ -4,6 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
@@ -629,6 +632,89 @@ namespace ViewModelTests
             Assert.IsNotNull(viewModel.QuickAccessShortcut);
             Assert.IsTrue(viewModel.QuickAccessShortcut.IsEmpty());
             CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()["GeneralSettings"]);
+        }
+
+        [TestMethod]
+        public void GeneralPageInfoBarsBindIsTabStopToIsOpen()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PowerToys.slnx")))
+            {
+                dir = dir.Parent;
+            }
+
+            Assert.IsNotNull(dir, "Could not locate PowerToys repository root.");
+
+            var xamlPath = Path.Combine(dir.FullName, @"src\settings-ui\Settings.UI\SettingsXAML\Views\GeneralPage.xaml");
+            Assert.IsTrue(File.Exists(xamlPath), $"Could not find XAML file at {xamlPath}");
+
+            var doc = XDocument.Load(xamlPath);
+            XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+            var infoBars = doc.Descendants().Where(e => e.Name.LocalName == "InfoBar").ToList();
+
+            var languageRestartInfo = infoBars.SingleOrDefault(e => (string)e.Attribute(xamlNamespace + "Uid") == "LanguageRestartInfo");
+            Assert.IsNotNull(languageRestartInfo, "LanguageRestartInfo InfoBar was not found in GeneralPage.xaml.");
+            Assert.AreEqual(
+                "{x:Bind Mode=OneWay, Path=ViewModel.LanguageChanged}",
+                ((string)languageRestartInfo.Attribute("IsOpen"))?.Trim(),
+                "LanguageRestartInfo IsOpen must bind OneWay to ViewModel.LanguageChanged.");
+
+            foreach (var infoBar in infoBars)
+            {
+                var uid = (string)infoBar.Attribute(xamlNamespace + "Uid") ?? "<unnamed>";
+                var isOpen = ((string)infoBar.Attribute("IsOpen"))?.Trim();
+                var isTabStop = ((string)infoBar.Attribute("IsTabStop"))?.Trim();
+
+                Assert.IsFalse(string.IsNullOrEmpty(isOpen), $"InfoBar '{uid}' must declare IsOpen.");
+                Assert.AreEqual(isOpen, isTabStop, $"InfoBar '{uid}' must bind IsTabStop to match IsOpen.");
+            }
+        }
+
+        [TestMethod]
+        public void LanguagesIndexChangeTogglesLanguageChangedAndNotifies()
+        {
+            var settings = new GeneralSettings();
+            var repository = new Mock<ISettingsRepository<GeneralSettings>>();
+            repository.SetupGet(x => x.SettingsConfig).Returns(settings);
+            var sentMessages = new List<string>();
+
+            using var viewModel = new TestGeneralViewModel(
+                repository.Object,
+                string.Empty,
+                string.Empty,
+                false,
+                false,
+                msg =>
+                {
+                    sentMessages.Add(msg);
+                    return 0;
+                },
+                _ => 0,
+                () => { });
+
+            Assert.IsTrue(viewModel.Languages.Count > 1, "Expected multiple languages to test LanguageChanged transitions.");
+            Assert.IsFalse(viewModel.LanguageChanged);
+
+            var initialIndex = viewModel.LanguagesIndex;
+            var alternateIndex = (initialIndex + 1) % viewModel.Languages.Count;
+            var notifications = new List<string>();
+            viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+            sentMessages.Clear();
+
+            viewModel.LanguagesIndex = alternateIndex;
+
+            Assert.IsTrue(viewModel.LanguageChanged);
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.LanguageChanged));
+            Assert.AreEqual(1, sentMessages.Count);
+
+            notifications.Clear();
+            sentMessages.Clear();
+
+            viewModel.LanguagesIndex = initialIndex;
+
+            Assert.IsFalse(viewModel.LanguageChanged);
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.LanguageChanged));
+            Assert.AreEqual(1, sentMessages.Count);
         }
     }
 }
