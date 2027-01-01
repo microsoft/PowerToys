@@ -123,7 +123,10 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     private bool _isDynamic;
 
-    private bool _initializationStarted;
+    private InterlockedBoolean _initializationStarted;
+    private volatile bool _initializationPending;
+    private TaskCompletionSource<bool>? _itemsChangedSubscription;
+    private (int Offset, int Length) _initialFetchError;
 
     private ListPageLaunchOptions? _launchOptions;
 
@@ -184,7 +187,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         ArgumentNullException.ThrowIfNull(launchOptions);
 
-        if (_initializationStarted || _launchOptions is not null)
+        if (_initializationStarted.Value || _launchOptions is not null)
         {
             throw new InvalidOperationException("List page launch options must be set before initialization.");
         }
@@ -303,19 +306,19 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     private void RequestFetch(bool keepSelection, bool ensureSelectionVisible)
     {
-        if (DeferFetchWhileInactive(keepSelection, ensureSelectionVisible))
+        var subscription = Volatile.Read(ref _itemsChangedSubscription)?.Task;
+        if (subscription is null || DeferFetchWhileInactive(keepSelection, ensureSelectionVisible))
         {
             return;
         }
 
-        // Keep RPC GetItems work off the UI thread. If the provider raises
-        // ItemsChanged while we're already on a background thread, stay on that
-        // thread so same-thread reentrancy detection still works.
-        if (IsCurrentThreadUiThread())
+        // An event raised inside the add accessor must wait for the registration to succeed.
+        if (!IsSubscriptionActive(subscription) || IsCurrentThreadUiThread())
         {
             QueueObservedBackgroundFetch(
                 () => RequestFetch(keepSelection, ensureSelectionVisible),
-                "Failed to request background fetch");
+                "Failed to request background fetch",
+                subscription);
             return;
         }
 
@@ -357,14 +360,17 @@ public partial class ListViewModel : PageViewModel, IDisposable
         }
     }
 
-    private static Task QueueObservedBackgroundFetch(Action action, string logMessage)
+    private static Task QueueObservedBackgroundFetch(Action action, string logMessage, Task<bool>? subscription = null)
     {
         return Task.Run(
-            () =>
+            async () =>
             {
                 try
                 {
-                    action();
+                    if (subscription is null || await subscription.ConfigureAwait(false))
+                    {
+                        action();
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -377,16 +383,12 @@ public partial class ListViewModel : PageViewModel, IDisposable
     }
 
     //// Run on background thread, from InitializeAsync or Model_ItemsChanged
-    private void FetchItems(
-        bool keepSelection,
-        bool ensureSelectionVisible,
-        int? recoveryGeneration = null,
-        bool cacheInitialAvailability = false)
+    private bool FetchItems(bool keepSelection, bool ensureSelectionVisible, int? recoveryGeneration = null)
     {
         using var operation = TryBeginPageOperation();
         if (operation is null)
         {
-            return;
+            return false;
         }
 
         System.Diagnostics.Debug.Assert(!IsCurrentThreadUiThread(), "FetchItems should not run on the UI thread.");
@@ -397,7 +399,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
         {
             if (!TryBeginFetch(keepSelection, ensureSelectionVisible, recoveryGeneration, out var work))
             {
-                return;
+                return false;
             }
 
             fetchGeneration = work.Generation;
@@ -423,7 +425,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     fetchCancellation.Dispose();
                 }
 
-                return;
+                return false;
             }
 
             Volatile.Write(ref _activeFetchGeneration, fetchGeneration);
@@ -452,7 +454,8 @@ public partial class ListViewModel : PageViewModel, IDisposable
             ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
 
             // Probe only the initial snapshot; later snapshots make cached exhaustion unknown.
-            var hasMoreItems = !cacheInitialAvailability || ReadHasMoreItems(_model.Unsafe!);
+            var initialFetch = !IsSubscriptionActive(Volatile.Read(ref _itemsChangedSubscription)?.Task);
+            var hasMoreItems = !initialFetch || ReadHasMoreItems(_model.Unsafe!);
             ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
 
             // Collect all the items into new viewmodels
@@ -535,6 +538,11 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
             ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
 
+            if (initialFetch && _initializationPending)
+            {
+                SubscribeToItemsChanged(cancellationToken);
+            }
+
             List<ListItemViewModel> removedItems;
             lock (_listLock)
             {
@@ -566,27 +574,8 @@ public partial class ListViewModel : PageViewModel, IDisposable
                 removedItem.SafeCleanup();
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Cancellation is expected, don't treat as error
-
-            // However, if we were cancelled, we didn't actually add these items to
-            // our Items list. Before we release them to the GC, make sure we clean
-            // them up
-            if (!itemsTransferredToList)
-            {
-                foreach (var vm in createdViewModels)
-                {
-                    vm.SafeCleanup();
-                }
-            }
-
-            return;
-        }
         catch (Exception ex)
         {
-            // TODO: Move this within the for loop, so we can catch issues with individual items
-            // Create a special ListItemViewModel for errors and use an ItemTemplateSelector in the ListPage to display error items differently.
             if (!itemsTransferredToList)
             {
                 foreach (var vm in createdViewModels)
@@ -595,8 +584,27 @@ public partial class ListViewModel : PageViewModel, IDisposable
                 }
             }
 
-            ShowException(ex, _model?.Unsafe?.Name);
-            throw;
+            if (ex is OperationCanceledException || !IsCurrentFetch(fetchGeneration) || IsDiscarded)
+            {
+                return false;
+            }
+
+            if (!_initializationPending)
+            {
+                ShowException(ex, _model?.Unsafe?.Name);
+                throw;
+            }
+
+            var message = DiagnosticsHelper.BuildExceptionMessage(ex, Name);
+            DoOnUiThread(() =>
+            {
+                if (IsCurrentFetch(fetchGeneration) && !IsDiscarded)
+                {
+                    SetInitialFetchError(message);
+                }
+            });
+
+            return false;
         }
         finally
         {
@@ -617,6 +625,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
         StartItemInitialization(fetchGeneration, cancellationToken);
         QueueItemsPublication(fetchGeneration);
+        return IsCurrentFetch(fetchGeneration);
     }
 
     private void QueueItemsPublication(int fetchGeneration)
@@ -663,7 +672,26 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     private void CompleteItemsPublication(int fetchGeneration)
     {
-        UpdateEmptyContent();
+        if (_initializationPending)
+        {
+            if (_initialFetchError.Length != 0)
+            {
+                SetInitialFetchError(string.Empty);
+            }
+
+            if (!IsCurrentFetch(fetchGeneration) || IsDiscarded)
+            {
+                return;
+            }
+
+            _initializationPending = false;
+            CompleteInitialization();
+        }
+        else
+        {
+            UpdateEmptyContent();
+        }
+
         ListPageWorkState work;
         bool forceFirst;
         lock (_fetchStateLock)
@@ -1183,21 +1211,28 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     public override void InitializeProperties()
     {
+        InitializeList(initializePage: false);
+    }
+
+    private protected override bool InitializePage()
+    {
+        return InitializeList(initializePage: true);
+    }
+
+    private bool InitializeList(bool initializePage)
+    {
         using var operation = TryBeginPageOperation();
-        if (operation is null)
+        if (operation is null || _model.Unsafe is not { } model)
         {
-            return;
+            return false;
         }
 
-        var cacheInitialAvailability = !_initializationStarted;
-        _initializationStarted = true;
+        if (!_initializationStarted.Set())
+        {
+            return IsInitialized;
+        }
+
         base.InitializeProperties();
-
-        var model = _model.Unsafe;
-        if (model is null)
-        {
-            return; // throw?
-        }
 
         _isDynamic = model is IDynamicListPage;
 
@@ -1217,7 +1252,13 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
         if (!TryApplyLaunchOptions(model, out var initialSearchText))
         {
-            return;
+            // Invalid launch options show a page error without fetching items.
+            if (initializePage)
+            {
+                DoOnUiThread(CompleteInitialization);
+            }
+
+            return true;
         }
 
         InitialSearchText = SearchText = initialSearchText;
@@ -1239,8 +1280,79 @@ public partial class ListViewModel : PageViewModel, IDisposable
             LoadExtendedAttributes(haveProperties.GetProperties().AsReadOnly());
         }
 
-        FetchItems(keepSelection: true, ensureSelectionVisible: true, cacheInitialAvailability: cacheInitialAvailability);
-        model.ItemsChanged += Model_ItemsChanged;
+        _initializationPending = initializePage;
+        var fetched = FetchItems(keepSelection: true, ensureSelectionVisible: true);
+        if (!initializePage)
+        {
+            // Embedded lists initialize their properties outside the page command.
+            SubscribeToItemsChanged();
+        }
+
+        return fetched;
+    }
+
+    private static bool IsSubscriptionActive(Task<bool>? subscription)
+    {
+        return subscription is { IsCompleted: true } && subscription.Result;
+    }
+
+    private void SubscribeToItemsChanged(CancellationToken cancellationToken = default)
+    {
+        // A previous visit may still be inside the extension's event accessor.
+        var subscription = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (Interlocked.CompareExchange(ref _itemsChangedSubscription, subscription, null) is { } previous)
+        {
+            previous.Task.Wait(cancellationToken);
+            if (previous.Task.Result)
+            {
+                return;
+            }
+        }
+
+        IListPage? model = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            model = _model.Unsafe!;
+            model.ItemsChanged += Model_ItemsChanged;
+        }
+        catch
+        {
+            // Some extensions attach the handler before running code that can throw.
+            if (model is not null)
+            {
+                UnsubscribeFromItemsChanged(model);
+            }
+
+            Interlocked.CompareExchange(ref _itemsChangedSubscription, null, subscription);
+            subscription.TrySetResult(false);
+            throw;
+        }
+
+        if (!subscription.TrySetResult(true))
+        {
+            UnsubscribeFromItemsChanged(model);
+        }
+    }
+
+    private void UnsubscribeFromItemsChanged(IListPage model)
+    {
+        try
+        {
+            model.ItemsChanged -= Model_ItemsChanged;
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogError("Failed to unsubscribe from list changes", ex);
+        }
+    }
+
+    private void SetInitialFetchError(string message)
+    {
+        // Page errors are appended. Remove only the part owned by the failed fetch.
+        var otherErrors = ErrorMessage.Remove(_initialFetchError.Offset, _initialFetchError.Length);
+        _initialFetchError = (otherErrors.Length, message.Length);
+        ErrorMessage = otherErrors + message;
     }
 
     private bool TryApplyLaunchOptions(IListPage model, out string initialSearchText)
@@ -1737,10 +1849,11 @@ public partial class ListViewModel : PageViewModel, IDisposable
         Filters?.PropertyChanged -= FiltersPropertyChanged;
         Filters?.SafeCleanup();
 
-        var model = _model.Unsafe;
-        if (model is not null)
+        // If registration is still running, its owner must detach after the add returns.
+        var subscription = Interlocked.Exchange(ref _itemsChangedSubscription, null);
+        if (subscription is not null && !subscription.TrySetResult(false) && _model.Unsafe is { } model)
         {
-            model.ItemsChanged -= Model_ItemsChanged;
+            UnsubscribeFromItemsChanged(model);
         }
     }
 

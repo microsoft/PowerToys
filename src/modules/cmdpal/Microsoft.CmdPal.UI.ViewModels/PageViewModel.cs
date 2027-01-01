@@ -179,28 +179,28 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
         //       Though we have to think about threading here and circling back to the UI thread with a TaskScheduler.
         try
         {
-            InitializeProperties();
+            return Task.FromResult(InitializePage());
         }
         catch (Exception ex)
         {
             ShowException(ex, _pageModel?.Unsafe?.Name);
             return Task.FromResult(false);
         }
+    }
 
-        // Notify we're done back on the UI Thread.
-        DoOnUiThread(
-            () =>
-            {
-                if (IsDiscarded)
-                {
-                    return;
-                }
+    private protected virtual bool InitializePage()
+    {
+        InitializeProperties();
+        DoOnUiThread(CompleteInitialization);
+        return true;
+    }
 
-                IsInitialized = true;
-
-                // TODO: Do we want an event/signal here that the Page Views can listen to? (i.e. ListPage setting the selected index to 0, however, in async world the user may have already started navigating around page...)
-            });
-        return Task.FromResult(true);
+    private protected void CompleteInitialization()
+    {
+        if (!IsDiscarded)
+        {
+            IsInitialized = true;
+        }
     }
 
     public override void InitializeProperties()
