@@ -71,6 +71,10 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
             // Expand conversions between trig units
             input = CalculateHelper.ExpandTrigConversions(input, trigMode);
 
+            // Mages reads "--" and "++" as decrement and increment, which would change the value of e.
+            // Separate the signs so that they are read as plain plus and minus.
+            input = RepeatedSignRegex().Replace(input, "$1 ");
+
             var result = _magesEngine.Interpret(input);
 
             // This could happen for some incorrect queries, like pi(2)
@@ -168,5 +172,9 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 
         [GeneratedRegex("ln\\s*\\(", RegexOptions.IgnoreCase)]
         private static partial Regex LnRegex();
+
+        // Match a plus or minus that is directly followed by the same sign.
+        [GeneratedRegex("([+-])(?=\\1)")]
+        private static partial Regex RepeatedSignRegex();
     }
 }

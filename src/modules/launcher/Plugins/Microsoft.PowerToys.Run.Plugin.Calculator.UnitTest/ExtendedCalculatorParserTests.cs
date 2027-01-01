@@ -432,5 +432,44 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator.UnitTests
             Assert.IsNotNull(result);
             Assert.AreEqual(expectedResult, result);
         }
+
+        [TestMethod]
+        [DataRow("--e", 2.71828182845905)]
+        [DataRow("++e", 2.71828182845905)]
+        [DataRow("---e", -2.71828182845905)]
+        [DataRow("1--e", 3.71828182845905)]
+        [DataRow("e---1", 1.71828182845905)]
+        [DataRow("e - -1", 3.71828182845905)]
+        [DataRow("--5", 5.0)]
+        [DataRow("sqrt(16)--1", 5.0)]
+        [DataRow("abs(-5)--2", 7.0)]
+        public void Interpret_TreatsRepeatedSignsAsUnary_WhenCalled(string input, double expectedResult)
+        {
+            // Arrange
+            var engine = new CalculateEngine();
+
+            // Act
+            var result = engine.Interpret(input, CultureInfo.InvariantCulture, out _);
+
+            // Assert
+            Assert.AreEqual(CalculateEngine.Round((decimal)expectedResult), result.RoundedResult);
+        }
+
+        [TestMethod]
+        [DataRow("--e")]
+        [DataRow("++e")]
+        [DataRow("(-(--334e-12) / (900e---1))")]
+        public void Interpret_DoesNotChangeE_WhenCalledRepeatedly(string input)
+        {
+            // Arrange
+            var engine = new CalculateEngine();
+
+            // Act
+            engine.Interpret(input, CultureInfo.InvariantCulture, out _);
+            var result = engine.Interpret("e", CultureInfo.InvariantCulture, out _);
+
+            // Assert
+            Assert.AreEqual(CalculateEngine.Round((decimal)Math.E), result.RoundedResult);
+        }
     }
 }
