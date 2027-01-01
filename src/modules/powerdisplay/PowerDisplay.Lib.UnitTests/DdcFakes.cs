@@ -61,6 +61,26 @@ internal static class DdcFakes
     }
 
     /// <summary>
+    /// Serves a scripted sequence of write results and records every written (code, value) pair,
+    /// so a test can pin retry counts and ensure stale writes do not overwrite newer targets.
+    /// </summary>
+    internal sealed class RecordingVcpWriter(params VcpWriteAttempt[] results) : IVcpFeatureWriter
+    {
+        private readonly Queue<VcpWriteAttempt> _results = new(results);
+
+        public int CallCount { get; private set; }
+
+        public List<(byte Code, uint Value)> Writes { get; } = new();
+
+        public VcpWriteAttempt Write(IntPtr handle, byte code, uint value)
+        {
+            CallCount++;
+            Writes.Add((code, value));
+            return _results.Dequeue();
+        }
+    }
+
+    /// <summary>
     /// An in-memory known-good store that records every call and lets an upsert be read back.
     /// </summary>
     /// <remarks>
