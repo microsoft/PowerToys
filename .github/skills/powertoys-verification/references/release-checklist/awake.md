@@ -42,7 +42,7 @@
   - **AWAKE-MODES.passive**: Passive mode remains resident, disables screen configuration and releases Awake system/display requests.
   - **AWAKE-MODES.system**: Indefinite mode with screen off requests system wakefulness without a display request.
   - **AWAKE-MODES.display**: Keep screen on adds the display request; switching it off removes only that request.
-  - **AWAKE-MODES.plan**: Mode/display transitions do not modify the active Windows power plan or its settings.
+  - **AWAKE-MODES.plan**: Without "Keep awake when the lid is closed", mode/display transitions do not modify the active Windows power plan or its settings.
   - **AWAKE-MODES.idle**: With an independent idle/display observer and controlled timeouts, the active mode prevents actual idle sleep and keep-screen-on prevents display timeout.
 
 - [ ] **Duration editing and completion** [ID: AWAKE-TIMED] [ADMIN: NO]
@@ -276,6 +276,9 @@
   - **AWAKE-POWER.resume**: On a dedicated recoverable fixture, real sleep/resume reapplies active requests and Settings remains functional.
   - **AWAKE-POWER.source**: On suitable hardware, both actual AC-to-battery and battery-to-AC transitions reapply active requests.
   - **AWAKE-POWER.battery**: On suitable hardware with "Allow sleep on battery power" on, in Settings or in the tray menu, unplugging releases the requests and shows the disabled icon with "sleep allowed on battery power" in its tooltip; plugging in brings the requests, the icon and the rest of a running interval back.
+  - **AWAKE-POWER.lid**: On a laptop with "Keep awake when the lid is closed" on, in Settings, in the tray menu or in the flyout, closing the lid while Awake is on leaves the computer running, also after another power plan was chosen. The original lid actions are back in the power plan when Awake is off, pauses or has exited, and after its process was ended and started again.
+  - **AWAKE-POWER.lid-battery**: With "Allow sleep on battery power" on as well, a computer that is unplugged with its lid closed does at once what its power plan says for that.
+  - **AWAKE-POWER.lid-warning**: With that option on and "Allow sleep on battery power" off, Settings warns below the option, and the flyout does in its footer, in yellow while Awake is on. Turning the option on in the tray menu shows a notification that opens the Settings page when it is selected. Without the option, or with sleep allowed, none of the warnings is there.
   - **AWAKE-POWER.failure**: With authorized failure instrumentation, PowerSetRequest failure logs an error and returns to passive/tray fallback.
 
 ### Integrations and diagnostics

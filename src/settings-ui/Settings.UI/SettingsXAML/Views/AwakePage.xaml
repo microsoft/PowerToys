@@ -234,6 +234,25 @@
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard
+                        Name="AwakeKeepAwakeWithLidClosedSettingsCard"
+                        x:Uid="Awake_KeepAwakeWithLidClosedSettingsCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE7F8;}"
+                        Visibility="{x:Bind ViewModel.CanChangeLidAction}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.KeepAwakeWithLidClosed, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+                    <InfoBar
+                        x:Uid="Awake_LidWarning"
+                        IsClosable="False"
+                        IsOpen="{x:Bind ViewModel.CanOverheat, Mode=OneWay}"
+                        IsTabStop="{x:Bind ViewModel.CanOverheat, Mode=OneWay}"
+                        Severity="Warning"
+                        Visibility="{x:Bind ViewModel.CanChangeLidAction}">
+                        <InfoBar.ActionButton>
+                            <Button x:Uid="Awake_LidWarningButton" Click="{x:Bind ViewModel.LetSleepOnBattery}" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <tkcontrols:SettingsCard
                         Name="AwakeTurnOffAtRestartSettingsCard"
                         x:Uid="Awake_TurnOffAtRestartSettingsCard"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE777;}">

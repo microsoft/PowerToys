@@ -36,7 +36,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 - **Command Line Interface**: Supports various commands for controlling Awake functionality programmatically
 
 ## Technical Implementation
-Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that holds a power request (`PowerCreateRequest` / `PowerSetRequest`) according to user preferences; `powercfg /requests` shows it with the active mode. The power plan is never changed.
+Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that holds a power request (`PowerCreateRequest` / `PowerSetRequest`) according to user preferences; `powercfg /requests` shows it with the active mode. The power plan stays as it is, except for what closing the lid does while Awake is on, if users ask for that.
 
 The installer ships Awake as a Native AOT executable. A plain build makes a managed one, which is easier to debug. [README.md](../../../src/modules/awake/README.md) describes the code.
 
@@ -63,7 +63,8 @@ Awake and the part of PowerToys that starts and stops it write to the same file,
 The suite covers Settings lifecycle and modes, display requests, duration and expiration edits,
 native tray actions, and standalone CLI help, errors, timers, process binding, and configuration
 hot reload. Timer checks include minimum durations, and power-state checks read the Windows kernel's
-execution-state requests without changing the active power plan.
+execution-state requests without changing the active power plan. The lid test does change that plan:
+until it ends, closing the lid does nothing.
 
 Build the project with the repository script:
 

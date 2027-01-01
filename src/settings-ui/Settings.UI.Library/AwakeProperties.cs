@@ -41,6 +41,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("allowSleepOnBattery")]
         public bool AllowSleepOnBattery { get; set; }
 
+        [JsonPropertyName("keepAwakeWithLidClosed")]
+        public bool KeepAwakeWithLidClosed { get; set; }
+
         [JsonPropertyName("turnOffAtRestart")]
         public bool TurnOffAtRestart { get; set; }
 

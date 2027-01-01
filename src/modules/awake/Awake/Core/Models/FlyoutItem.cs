@@ -34,6 +34,9 @@ internal enum FlyoutLook
     // It is on or off, with the text below.
     Toggle,
     Wheel,
+
+    // It colors the footer while Awake is on. Without a text, there is nothing to see.
+    Warning,
 }
 
 /// <summary>

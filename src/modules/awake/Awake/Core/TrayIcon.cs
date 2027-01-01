@@ -140,9 +140,10 @@ internal static unsafe class TrayIcon
     internal static void ReturnFocus() => Notify(NIM_SETFOCUS, Text);
 
     /// <summary>
-    /// Shows a notification from the icon. Without a text, takes the last one back.
+    /// Shows a notification from the icon. Windows has signs for it, such as NIIF_WARNING. Without a text, takes
+    /// the last one back.
     /// </summary>
-    internal static bool ShowNotification(string title, string text) => Notify(NIM_MODIFY, Text, title, text);
+    internal static bool ShowNotification(string title, string text, uint sign = 0) => Notify(NIM_MODIFY, Text, title, text, sign);
 
     /// <summary>
     /// Adds the icon again after Explorer has restarted.
@@ -197,7 +198,7 @@ internal static unsafe class TrayIcon
                 break;
 
             case NIN_BALLOONUSERCLICK:
-                Manager.OnTrayCommand(TrayCommands.TC_MODE_PASSIVE);
+                Manager.OnNotificationSelected();
                 break;
 
             case WM_MOUSEMOVE when Manager.IsOn:
@@ -216,7 +217,7 @@ internal static unsafe class TrayIcon
         }
     }
 
-    private static bool Notify(uint message, string tooltip, string? title = null, string? text = null)
+    private static bool Notify(uint message, string tooltip, string? title = null, string? text = null, uint sign = 0)
     {
         NotifyIconData data = new()
         {
@@ -227,6 +228,7 @@ internal static unsafe class TrayIcon
             UCallbackMessage = CallbackMessage,
             HIcon = _icon,
             UVersion = NOTIFYICON_VERSION_4,
+            DwInfoFlags = sign,
         };
 
         Copy(tooltip, data.SzTip, NotifyIconData.TipCapacity);

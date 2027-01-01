@@ -27,7 +27,13 @@ The module holds a Windows [power request](https://learn.microsoft.com/windows/w
 - `PowerRequestSystemRequired` - Prevents system sleep
 - `PowerRequestDisplayRequired` - Prevents display sleep
 
-The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
+The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request. Awake renews the request when the computer resumes from sleep or its power source changes.
+
+A request does not keep a laptop awake when somebody closes its lid, because the power plan says what happens then. With "Keep awake when the lid is closed", Awake changes that to "Do nothing" while it is on. It keeps the original actions in the registry value `AwakeLidActions` below `HKCU\Software\Microsoft\PowerToys` and puts them back when it is off, pauses or exits, when another plan is chosen, or after a crash at its next start. Awake changes nothing else in the power plan.
+
+Windows acts on a closed lid as soon as the computer is unplugged. With "Allow sleep on battery power", Awake leaves alone what the plan says for battery power, so that a closed laptop sleeps then. Where a policy says what closing the lid does, Awake does not offer the option.
+
+A laptop that goes on with its lid closed can overheat in a bag, where it is on battery power. Unless "Allow sleep on battery power" is on, the Settings page warns about that, and so does the flyout, in yellow while Awake is on. The tray menu has no room for it, so Awake shows a notification when the option is turned on there.
 
 ## Operating Modes
 
@@ -143,6 +149,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/GroupPolicy.cs` | The group policies for Awake |
 | `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/Schedule.cs` | The times of the week when Awake turns itself on |
+| `Core/Lid.cs` | What closing the lid of a laptop does |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/MessageLoop.cs` | The hidden window and the message loop |
 | `Core/SettingsFile.cs` | Reads, watches and writes the settings file |

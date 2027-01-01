@@ -150,6 +150,18 @@
     <value>Allow sleep on battery power</value>
     <comment>Choice that is on or off. The PC may sleep while it is not plugged in.</comment>
   </data>
+  <data name="AWAKE_KEEP_AWAKE_LID_CLOSED" xml:space="preserve">
+    <value>Keep awake when the lid is closed</value>
+    <comment>Choice that is on or off. The lid is the one of a laptop.</comment>
+  </data>
+  <data name="AWAKE_LID_RISK" xml:space="preserve">
+    <value>Your PC can get hot with the lid closed</value>
+    <comment>A warning, for a laptop that stays on with its lid closed. If possible in one line of about 40 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_LID_ADVICE" xml:space="preserve">
+    <value>Turn Awake off before you put your PC in a bag.</value>
+    <comment>Below "Your PC can get hot with the lid closed". Awake is a product name, do not localize.</comment>
+  </data>
   <data name="AWAKE_OFF_AT_RESTART" xml:space="preserve">
     <value>Turn off when Windows restarts</value>
     <comment>Choice that is on or off. Awake is then off after a restart of Windows.</comment>
@@ -203,7 +215,7 @@
     <value>Keep the computer awake until the process that started Awake ends or the time is up.</value>
   </data>
   <data name="AWAKE_CMD_HELP_DESCRIPTION" xml:space="preserve">
-    <value>Keeps your computer awake without changing its power plan.</value>
+    <value>Keeps your computer awake, so you don't have to change its power settings.</value>
   </data>
   <data name="AWAKE_CMD_HELP_DURATION" xml:space="preserve">
     <value>How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds. Without it, Awake keeps going until you exit it.</value>
@@ -340,6 +352,14 @@
   <data name="AWAKE_FLYOUT_BATTERY_HINT" xml:space="preserve">
     <value>Awake lets your PC sleep while it isn't plugged in. An interval still ends on time.</value>
     <comment>Explains "If plugged in". Awake is a product name, do not localize.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_LID" xml:space="preserve">
+    <value>Lid closed</value>
+    <comment>The PC stays awake with its lid closed. Short for "Keep awake when the lid is closed". If possible in one line of about 12 characters, otherwise in two.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_LID_HINT" xml:space="preserve">
+    <value>While Awake is on, closing the lid doesn't put your PC to sleep or lock it.</value>
+    <comment>Explains "Lid closed". Awake is a product name, do not localize.</comment>
   </data>
   <data name="AWAKE_FLYOUT_RESTART" xml:space="preserve">
     <value>Until restart</value>

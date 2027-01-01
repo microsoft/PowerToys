@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32;
@@ -226,6 +227,38 @@ public sealed class AwakeSettingsTests : UITestBase
 
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off without charmap.exe");
         AwakeUi.WaitForPowerState(false, false);
+    }
+
+    [TestMethod]
+    public void ClosingTheLidDoesNothingWhileAwakeIsOn()
+    {
+        const string Nothing = "0x00000000";
+        var original = ReadLidActions();
+
+        // Settings has switches for these only on a PC with a lid and a battery.
+        AwakeUi.UpdateProperties(properties => properties["keepAwakeWithLidClosed"] = true);
+        ui.SelectMode(AwakeUi.Indefinite, 1);
+        WaitForLidActions((Nothing, Nothing));
+
+        // Windows acts on a closed lid as soon as the PC is unplugged.
+        AwakeUi.UpdateProperties(properties => properties["allowSleepOnBattery"] = true);
+        WaitForLidActions((Nothing, original.OnBattery));
+
+        ui.SelectMode(AwakeUi.Passive, 0);
+        WaitForLidActions(original);
+
+        static (string PluggedIn, string OnBattery) ReadLidActions()
+        {
+            // The last two numbers, in all languages.
+            var numbers = Regex.Matches(AwakeUi.ReadPowerPlan("/qh SCHEME_CURRENT SUB_BUTTONS LIDACTION"), "0x[0-9a-f]{8}");
+            return (numbers[^2].Value, numbers[^1].Value);
+        }
+
+        static void WaitForLidActions((string PluggedIn, string OnBattery) expected)
+        {
+            var result = WaitHelper.WaitForStable(ReadLidActions, actions => actions == expected, 10_000, 2);
+            Assert.IsTrue(result.Succeeded, $"Closing the lid should do {expected}, but does {result.LastObservation}.");
+        }
     }
 
     [TestMethod]

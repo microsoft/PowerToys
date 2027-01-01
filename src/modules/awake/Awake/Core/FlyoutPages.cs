@@ -56,6 +56,11 @@ internal static class FlyoutPages
     private const int Top = RowHeight + Edge;
 
     /// <summary>
+    /// Gets a value indicating whether the footer has a warning about the lid. Without PowerToys, "Exit" is in its place.
+    /// </summary>
+    internal static bool HasWarning => Manager.IsOwnedByPowerToys && Manager.CanOverheat;
+
+    /// <summary>
     /// Gets the height of the first page, which the others share. Its footer comes after the toggles.
     /// </summary>
     internal static int GetHeight(Style? style = null) => GetMainPage(style).Last(item => item.Look == FlyoutLook.Toggle).Area.Bottom + Edge + RowHeight;
@@ -102,7 +107,10 @@ internal static class FlyoutPages
         }
 
         y += Gap;
-        FlyoutItem[] toggles = [.. groups[1].Where(choice => choice.IsSwitch).Select(GetToggle)];
+
+        // There is room for four. With a fifth, the one that is changed least is only in the menu.
+        Choice[] switches = [.. groups[1].Where(choice => choice.IsSwitch)];
+        FlyoutItem[] toggles = [.. switches.Where(choice => switches.Length < 5 || choice.Command != TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED).Select(GetToggle)];
 
         // Some languages need a second line.
         bool isOneLine = style != null && toggles.All(toggle => Canvas.Measure(toggle.Text, style.SmallFont) < style.ToPixels(PlaceInGrid(0, toggles.Length, y, 0)).Width);
@@ -120,6 +128,13 @@ internal static class FlyoutPages
             yield return choice.Command == TrayCommands.TC_EXIT
                 ? new(FlyoutLook.Button, Place(Edge, y + 8, 96, 32), choice.Text, (uint)choice.Command)
                 : new(FlyoutLook.Icon, Place(Width - 44, y + 4, 40, 40), choice.Text, (uint)choice.Command, Style.GetIcon(choice.Command));
+        }
+
+        if (Lid.CanIgnore && Manager.IsOwnedByPowerToys)
+        {
+            // It is there all the time, because anything new on the page would take the focus from what was just pressed.
+            // The arrow keys stop at a text, so it comes after the buttons.
+            yield return new(FlyoutLook.Warning, Place(Edge, y, InnerWidth - 36, RowHeight), HasWarning ? Resources.AWAKE_LID_RISK : string.Empty, Icon: Manager.IsOn ? '\uE814' : '\uE7BA');
         }
     }
 
@@ -228,6 +243,7 @@ internal static class FlyoutPages
         {
             TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED => (Resources.AWAKE_FLYOUT_LOCKED, choice.Text),
             TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY => (Resources.AWAKE_FLYOUT_BATTERY, Resources.AWAKE_FLYOUT_BATTERY_HINT),
+            TrayCommands.TC_KEEP_AWAKE_LID_CLOSED => (Resources.AWAKE_FLYOUT_LID, $"{Resources.AWAKE_FLYOUT_LID_HINT} {Resources.AWAKE_LID_ADVICE}"),
             TrayCommands.TC_OFF_AT_RESTART => (Resources.AWAKE_FLYOUT_RESTART, Resources.AWAKE_FLYOUT_RESTART_HINT),
             _ => (Resources.AWAKE_FLYOUT_SCREEN, choice.Text),
         };
