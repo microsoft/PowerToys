@@ -373,37 +373,41 @@ internal sealed class AwakeUi(TestContext context)
         return result.Succeeded ? result.LastObservation : null;
     }
 
-    internal Session OpenTrayMenu(bool rightClick = true)
+    internal Session OpenTrayMenu()
     {
-        Step($"Opening Awake tray menu with {(rightClick ? "right" : "left")} click.");
+        Step("Opening Awake tray menu with a right click.");
+        return ClickTrayIcon(MouseHelper.RightClick, ShellMenu.ClassicWindowClassName);
+    }
+
+    internal Session OpenFlyout()
+    {
+        Step("Opening Awake's flyout with a left click.");
+        return ClickTrayIcon(MouseHelper.LeftClick, "Awake.Flyout");
+    }
+
+    private Session ClickTrayIcon(Action click, string windowClass)
+    {
         ShellMenu.Dismiss();
-        Session? menu = null;
-        for (var attempt = 1; attempt <= 3 && menu is null; attempt++)
+        Session? window = null;
+        for (var attempt = 1; attempt <= 3 && window is null; attempt++)
         {
             var icon = TrayIcon();
             Step($"Clicking tray icon '{icon.Name}' at ({icon.X}, {icon.Y}), attempt {attempt}.");
             MouseHelper.MoveTo(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
-            if (rightClick)
-            {
-                MouseHelper.RightClick();
-            }
-            else
-            {
-                MouseHelper.LeftClick();
-            }
+            click();
 
             // A crashed previous process can leave a ghost icon that Shell removes on hover.
-            // Re-resolve only when no menu opened; never toggle an already-open menu.
-            menu = ShellMenu.WaitForWindow(ShellMenu.ClassicWindowClassName, 5_000, ProcessName);
+            // Re-resolve only when nothing opened; never click again when it is already open.
+            window = ShellMenu.WaitForWindow(windowClass, 5_000, ProcessName);
         }
 
-        Assert.IsNotNull(menu, "Awake did not open its real tray menu.");
-        var (left, top, right, bottom) = WindowHelper.GetWindowBounds(new IntPtr(menu.WindowHandle));
-        Assert.IsTrue(right > left && bottom > top, "Awake's native menu has no visible bounds.");
+        Assert.IsNotNull(window, $"Awake did not open its {windowClass} window.");
+        var (left, top, right, bottom) = WindowHelper.GetWindowBounds(new IntPtr(window.WindowHandle));
+        Assert.IsTrue(right > left && bottom > top, $"Awake's {windowClass} window has no visible bounds.");
 
-        // The pointer rests on the last row, which has no submenu.
+        // The pointer rests on the last row of the menu, which has no submenu.
         MouseHelper.MoveTo(left + ((right - left) / 2), bottom - ((bottom - top) / 20));
-        return menu;
+        return window;
     }
 
     internal void TrayCommand(string caption)

@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Awake.Core.Native.Comctl32;
 using Awake.Core.Native.Dwmapi;
 using Awake.Core.Native.Gdiplus;
 using Awake.Core.Native.Kernel32;
@@ -31,6 +32,8 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(80, sizeof(MenuItemInfo), "MENUITEMINFOW");
         Assert.AreEqual(32, sizeof(MeasureItem), "MEASUREITEMSTRUCT");
         Assert.AreEqual(64, sizeof(DrawItem), "DRAWITEMSTRUCT");
+        Assert.AreEqual(80, sizeof(NmCustomDraw), "NMCUSTOMDRAW");
+        Assert.AreEqual(72, sizeof(ToolInfo), "TOOLINFOW");
         Assert.AreEqual(16, sizeof(HighContrast), "HIGHCONTRASTW");
         Assert.AreEqual(16, sizeof(Margins), "MARGINS");
         Assert.AreEqual(72, sizeof(DttOpts), "DTTOPTS");

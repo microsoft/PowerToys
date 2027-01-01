@@ -111,7 +111,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu, which Awake draws like those of File Explorer in the light, dark or contrast theme of Windows.
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`), a native popup menu, and a flyout made of Windows' own buttons. Awake only draws them, in the light, dark or contrast theme of Windows, so focus, keyboard and screen readers work as in any other menu or dialog.
 
 2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
@@ -123,7 +123,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 
 5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one. An interval goes on where it was, because the settings say when it began.
 
-6. **One List of Choices** - The tray menu and the console both show what `Manager.Choices` contains.
+6. **One List of Choices** - The flyout, the tray menu and the console all show what `Manager.Choices` contains.
 
 7. **Native AOT** - The installer ships Awake as a native executable. See [Building](#building).
 
@@ -141,6 +141,8 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/RunningAwake.cs` | Changes the Awake that is already running and reads its state |
 | `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/Flyout.cs` | The window that a click on the tray icon opens |
+| `Core/FlyoutPages.cs`, `Core/FlyoutPainter.cs` | What is on the pages of the flyout, and how it is drawn |
 | `Core/Style.cs`, `Core/Canvas.cs` | The colors, fonts and icons of Windows, and how Awake draws with them |
 | `Core/ConsoleView.cs` | The state and the choices in a console |
 | `Core/Models/` | Awake's own types: the choices and their commands |
@@ -193,7 +195,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
 
-Awake follows changes to this file. `customTrayTimes` has the intervals of the tray menu and of Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
+Awake follows changes to this file. `customTrayTimes` has the intervals of the flyout, the tray menu and Command Palette, in seconds by name; the Awake page in Settings edits them. Without any, there are 30 minutes, 1 hour and 2 hours. The log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 

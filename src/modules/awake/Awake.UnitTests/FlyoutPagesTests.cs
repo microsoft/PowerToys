@@ -1,0 +1,60 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+using System.Linq;
+
+using Awake.Core;
+using Awake.Core.Models;
+using Awake.Core.Native.User32;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Awake.UnitTests;
+
+[TestClass]
+public class FlyoutPagesTests
+{
+    [TestMethod]
+    public void MainPage_ItemsLieSideBySide() => AssertItemsLieSideBySide([.. FlyoutPages.GetMainPage()]);
+
+    [TestMethod]
+    public void MainPage_ShortTextsTakeOneLine()
+    {
+        using Style style = new(1);
+        Assert.AreEqual(FlyoutPages.GetHeight() - 16, FlyoutPages.GetHeight(style));
+    }
+
+    [TestMethod]
+    public void DescribeEnd_NamesTheDayUnlessItIsToday()
+    {
+        DateTime end = DateTime.Today.AddHours(18);
+
+        Assert.AreEqual($"Until {end:t}", FlyoutPages.DescribeEnd(end));
+        Assert.AreEqual($"Until {end.AddDays(6):ddd} {end:t}", FlyoutPages.DescribeEnd(end.AddDays(6)));
+        Assert.AreEqual($"Until {end.AddDays(7):M}, {end:t}", FlyoutPages.DescribeEnd(end.AddDays(7)));
+    }
+
+    [TestMethod]
+    [DataRow("30 minutes", "30", "minutes")]
+    [DataRow("2\u00A0hours", "2", "hours")]
+    [DataRow("30min", "30", "min")]
+    [DataRow("1 hour 30 minutes", "", "1 hour 30 minutes")]
+    [DataRow("Long meeting", "", "Long meeting")]
+    public void SplitNumber_KnowsANumberWithItsUnit(string text, string number, string unit) =>
+        Assert.AreEqual((number, unit), FlyoutPages.SplitNumber(text));
+
+    // The first page decides how large the flyout is.
+    private static void AssertItemsLieSideBySide(FlyoutItem[] items)
+    {
+        int height = FlyoutPages.GetMainPage().Max(item => item.Area.Bottom);
+
+        foreach (FlyoutItem item in items)
+        {
+            Assert.IsTrue(item.Area.Left >= 0 && item.Area.Right <= FlyoutPages.Width && item.Area.Bottom <= height, $"{item.Text} does not fit.");
+            Assert.IsFalse(items.Any(other => other != item && Overlap(other.Area, item.Area)), $"{item.Text} overlaps with something else.");
+        }
+
+        static bool Overlap(Rect one, Rect other) => one.Left < other.Right && other.Left < one.Right && one.Top < other.Bottom && other.Top < one.Bottom;
+    }
+}

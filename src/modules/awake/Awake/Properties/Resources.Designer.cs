@@ -286,6 +286,123 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Back.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_BACK {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_BACK", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to If plugged in.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_BATTERY {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_BATTERY", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Awake lets your PC sleep while it isn't plugged in. An interval still ends on time..
+        /// </summary>
+        internal static string AWAKE_FLYOUT_BATTERY_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_BATTERY_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Off if locked.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_LOCKED {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_LOCKED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Awake.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_ON {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_ON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Until plugged in.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_PLUGGED_IN {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_PLUGGED_IN", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Until restart.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_RESTART {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_RESTART", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Go back to the selected power plan when you sign out, restart or shut down.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_RESTART_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_RESTART_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Screen on.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_SCREEN {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_SCREEN", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Sleep allowed.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_SLEEP_ALLOWED {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_SLEEP_ALLOWED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Start.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_START {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_START", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Stop.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_STOP {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_STOP", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to What your PC does at the end. A notification one minute before lets you cancel..
+        /// </summary>
+        internal static string AWAKE_FLYOUT_WHEN_DONE_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_WHEN_DONE_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to {0} hour.
         /// </summary>
         internal static string AWAKE_HOUR {

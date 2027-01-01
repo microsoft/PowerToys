@@ -129,11 +129,11 @@ Controls what a left-click on the system tray icon does.
 **Type:** boolean  
 **Default:** `false`  
 **Description:** When `true`, it switches between the modes `1` and `0`. When
-`false`, it opens the menu, as a right-click does.
+`false`, it opens the flyout.
 
 ### customTrayTimes
 
-Custom time intervals displayed in the system tray context menu for quick activation.
+Custom time intervals offered at the system tray icon for quick activation.
 
 **Type:** object  
 **Description:** A dictionary of custom time presets for quick access. Keys

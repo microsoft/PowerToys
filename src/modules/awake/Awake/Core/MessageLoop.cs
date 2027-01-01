@@ -29,23 +29,11 @@ internal static unsafe class MessageLoop
 
     internal static void CreateWindow()
     {
-        nint instance = NativeLibrary.GetMainProgramHandle();
-
         // Nobody types text here, and without input methods a menu opens faster.
         Bridge.ImmDisableIME(0);
 
-        fixed (char* className = Constants.TrayWindowId)
-        {
-            Bridge.RegisterClassExW(new WndClassEx
-            {
-                CbSize = (uint)sizeof(WndClassEx),
-                LpfnWndProc = &WindowProcedure,
-                HInstance = instance,
-                LpszClassName = className,
-            });
-        }
-
-        Window = Bridge.CreateWindowExW(0, Constants.TrayWindowId, Constants.FullAppName, WS_POPUP, 0, 0, 0, 0, 0, 0, instance, 0);
+        RegisterClass(Constants.TrayWindowId);
+        Window = Bridge.CreateWindowExW(0, Constants.TrayWindowId, Constants.FullAppName, WS_POPUP, 0, 0, 0, 0, 0, 0, NativeLibrary.GetMainProgramHandle(), 0);
         if (Window == 0)
         {
             throw new Win32Exception();
@@ -61,6 +49,24 @@ internal static unsafe class MessageLoop
         Bridge.RegisterSuspendResumeNotification(Window, DEVICE_NOTIFY_WINDOW_HANDLE);
 
         _taskbarCreatedMessage = Bridge.RegisterWindowMessageW("TaskbarCreated");
+    }
+
+    /// <summary>
+    /// Tells Windows about a class of windows whose messages arrive here. After the first time, that has no effect.
+    /// </summary>
+    internal static void RegisterClass(string name)
+    {
+        fixed (char* className = name)
+        {
+            Bridge.RegisterClassExW(new WndClassEx
+            {
+                CbSize = (uint)sizeof(WndClassEx),
+                LpfnWndProc = &WindowProcedure,
+                HInstance = NativeLibrary.GetMainProgramHandle(),
+                HCursor = Bridge.LoadCursorW(0, IDC_ARROW),
+                LpszClassName = className,
+            });
+        }
     }
 
     /// <summary>
@@ -86,7 +92,10 @@ internal static unsafe class MessageLoop
                     return;
                 }
 
-                Bridge.DispatchMessageW(message);
+                if (!Flyout.HandleInput(message))
+                {
+                    Bridge.DispatchMessageW(message);
+                }
             }
 
             Sleep();
@@ -135,7 +144,10 @@ internal static unsafe class MessageLoop
     {
         try
         {
-            if (HandleMessage(message, wParam, lParam) is nint result)
+            // While the hidden window is being created, its handle is not known yet.
+            bool isHidden = Window == 0 || window == Window;
+
+            if ((isHidden ? HandleMessage(message, wParam, lParam) : Flyout.HandleMessage(message, wParam, lParam)) is nint result)
             {
                 return result;
             }

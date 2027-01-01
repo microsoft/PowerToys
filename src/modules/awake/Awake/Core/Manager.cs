@@ -37,7 +37,6 @@ namespace Awake.Core
         private static bool _isUsingPowerToysConfig;
         private static bool _isTrackingSession;
         private static bool _isScreenLocked;
-        private static bool _isPaused;
 
         // On the clock of Stopwatch: nobody can set it, and it goes on while the computer sleeps.
         private static long _timedEnd;
@@ -52,6 +51,12 @@ namespace Awake.Core
         /// Gets the settings in effect. Awake keeps them in the settings file of PowerToys only when it was started that way.
         /// </summary>
         internal static AwakeProperties Settings { get; private set; } = new();
+
+        internal static bool IsOn => Settings.Mode != AwakeMode.PASSIVE;
+
+        internal static bool IsPaused { get; private set; }
+
+        internal static bool IsWorking => IsOn && !IsPaused;
 
         /// <summary>
         /// Gets or sets the process Awake exits with, or 0.
@@ -70,7 +75,6 @@ namespace Awake.Core
         {
             get
             {
-                bool isKeptAwake = Settings.Mode != AwakeMode.PASSIVE;
                 bool isTimed = Settings.Mode == AwakeMode.TIMED;
                 uint minutes = (Settings.IntervalHours * 60) + Settings.IntervalMinutes;
                 IEnumerable<Choice> intervals = TrayTimes.Select((time, index) => new Choice(TrayCommands.TC_TIME + (uint)index, time.Key, isTimed && ToMinutes(time.Value) == minutes));
@@ -86,13 +90,13 @@ namespace Awake.Core
                     new(TrayCommands.TC_MODE_TIMED, Resources.AWAKE_KEEP_ON_INTERVAL, isTimed, Choices: [.. intervals]),
                     new(TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, isExpirable, Choices: [.. ends]),
                     new(TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Settings.Mode == AwakeMode.INDEFINITE),
-                    new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !isKeptAwake),
+                    new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !IsOn),
                 ];
 
                 List<Choice> options =
                 [
-                    new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, Settings.KeepDisplayOn, isKeptAwake),
-                    new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, isKeptAwake && Settings.KeepDisplayOn),
+                    new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, Settings.KeepDisplayOn, IsOn),
+                    new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, IsOn && Settings.KeepDisplayOn),
                 ];
 
                 List<Choice> application = [];
@@ -135,7 +139,7 @@ namespace Awake.Core
                     _ => Resources.AWAKE_SCREEN_OFF,
                 };
 
-                return _isPaused ? $"{state} ({Resources.AWAKE_SLEEP_ALLOWED_ON_BATTERY})" : state;
+                return IsPaused ? $"{state} ({Resources.AWAKE_SLEEP_ALLOWED_ON_BATTERY})" : state;
             }
         }
 
@@ -171,8 +175,6 @@ namespace Awake.Core
         private static AwakeEndAction DueAction => IsEndNear(Remaining) ? Settings.EndAction : AwakeEndAction.NONE;
 
         private static bool IsBoundByUser => BoundProcessId != 0 && !_isUsingPowerToysConfig;
-
-        private static bool IsWorking => Settings.Mode != AwakeMode.PASSIVE && !_isPaused;
 
         /// <summary>
         /// Does what the settings file says, now and whenever it changes.
@@ -225,7 +227,7 @@ namespace Awake.Core
             PowerToysTelemetry.Log.WriteEvent(new AwakeExpirableKeepAwakeEvent());
         }
 
-        internal static void Toggle() => OnTrayCommand(Settings.Mode == AwakeMode.PASSIVE ? TrayCommands.TC_MODE_INDEFINITE : TrayCommands.TC_MODE_PASSIVE);
+        internal static void Toggle() => OnTrayCommand(IsOn ? TrayCommands.TC_MODE_PASSIVE : TrayCommands.TC_MODE_INDEFINITE);
 
         /// <summary>
         /// Does what was chosen in the menu, or what the command line says. That has a value: the seconds, or the end in Unix time.
@@ -315,7 +317,7 @@ namespace Awake.Core
         /// </summary>
         internal static void ReapplyAwakeState()
         {
-            _isPaused = Settings is { AllowSleepOnBattery: true, Mode: not AwakeMode.PASSIVE } && IsOnBattery();
+            IsPaused = Settings.AllowSleepOnBattery && IsOn && IsOnBattery();
 
             if (IsWorking && !PowerRequest.Set($"{Constants.FullAppName}: {GetReason()}", IsDisplayRequired(Settings.KeepDisplayOn, Settings.AllowDisplayOffWhileLocked, _isScreenLocked)))
             {
@@ -357,7 +359,7 @@ namespace Awake.Core
 
             if (remaining is TimeSpan time)
             {
-                double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
+                double period = TrayIcon.IsTooltipOpen || ConsoleView.IsOpen || Flyout.IsOpen || DueAction != _announcedAction ? 1000 : IdleRefreshMilliseconds;
                 Bridge.SetTimer(MessageLoop.Window, TimerId, (uint)(time.TotalMilliseconds % period) + 1, 0);
             }
             else
@@ -565,7 +567,7 @@ namespace Awake.Core
         {
             string image = Settings.Mode switch
             {
-                _ when _isPaused => "disabled",
+                _ when IsPaused => "disabled",
                 AwakeMode.INDEFINITE => "indefinite",
                 AwakeMode.TIMED => "timed",
                 AwakeMode.EXPIRABLE => "expirable",
@@ -597,6 +599,11 @@ namespace Awake.Core
             if (ConsoleView.IsOpen)
             {
                 ConsoleView.Draw();
+            }
+
+            if (Flyout.IsOpen)
+            {
+                Flyout.Refresh();
             }
         }
 

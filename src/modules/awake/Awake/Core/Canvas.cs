@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Globalization;
+using System.Numerics;
 
 using Awake.Core.Native;
 using Awake.Core.Native.User32;
@@ -38,7 +38,7 @@ internal readonly unsafe struct Canvas : IDisposable
     }
 
     // Decides on which side of its unit a number is.
-    private static uint ReadingOrder => CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? DT_RTLREADING : 0;
+    private static uint ReadingOrder => Style.IsRightToLeft ? DT_RTLREADING : 0;
 
     /// <summary>
     /// Gets how wide the text is in one line.
@@ -53,6 +53,11 @@ internal readonly unsafe struct Canvas : IDisposable
         return size.X;
     }
 
+    /// <summary>
+    /// Gets a color between two others. The share is that of the second one.
+    /// </summary>
+    internal static uint Mix(uint color, uint other, float share) => ToColor(Vector4.Lerp(ToVector(color), ToVector(other), share));
+
     public void Dispose()
     {
         Bridge.GdipDeleteGraphics(_graphics);
@@ -62,29 +67,66 @@ internal readonly unsafe struct Canvas : IDisposable
 
     internal void Fill(Rect area, uint color, float radius = 0)
     {
-        float size = Math.Max(2 * radius, 0.01f);
-        float right = area.Right - size, bottom = area.Bottom - size;
-
-        Bridge.GdipCreatePath(0, out nint path);
-        Bridge.GdipAddPathArc(path, area.Left, area.Top, size, size, 180, 90);
-        Bridge.GdipAddPathArc(path, right, area.Top, size, size, 270, 90);
-        Bridge.GdipAddPathArc(path, right, bottom, size, size, 0, 90);
-        Bridge.GdipAddPathArc(path, area.Left, bottom, size, size, 90, 90);
-        Bridge.GdipClosePathFigure(path);
+        nint path = CreatePath(area, radius, 0);
         Bridge.GdipCreateSolidFill(color, out nint brush);
         Bridge.GdipFillPath(_graphics, brush, path);
         Bridge.GdipDeleteBrush(brush);
         Bridge.GdipDeletePath(path);
     }
 
+    /// <summary>
+    /// Draws a line inside the edge of the area.
+    /// </summary>
+    internal void Stroke(Rect area, uint color, float radius, int width)
+    {
+        nint path = CreatePath(area, radius, width / 2f);
+        Bridge.GdipCreatePen1(color, width, UnitPixel, out nint pen);
+        Bridge.GdipDrawPath(_graphics, pen, path);
+        Bridge.GdipDeletePen(pen);
+        Bridge.GdipDeletePath(path);
+    }
+
     internal void DrawIcon(nint icon, int left, int top, int size) =>
         Bridge.DrawIconEx(_device, left, top, icon, size, size, 0, 0, DI_NORMAL);
 
-    internal void Write(string text, Rect area, nint font, uint color, uint alignment = 0)
+    internal void Write(string text, Rect area, nint font, uint color, uint alignment = 0) =>
+        DrawText(text, area, font, alignment | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, DTT_COMPOSITED | DTT_TEXTCOLOR, color);
+
+    /// <summary>
+    /// Writes as many lines as the text needs and the area has room for.
+    /// </summary>
+    internal void WriteLines(string text, Rect area, nint font, uint color, uint alignment = 0)
     {
-        DttOpts options = new() { DwSize = (uint)sizeof(DttOpts), DwFlags = DTT_COMPOSITED | DTT_TEXTCOLOR, CrText = Style.SwapRedAndBlue(color) };
+        int height = (alignment & DT_VCENTER) == 0 ? area.Height : DrawText(text, area, font, alignment | DT_WORDBREAK | DT_CALCRECT, DTT_CALCRECT).Height;
+        Rect lines = area with { Top = area.Top + Math.Max(0, (area.Height - height) / 2) };
+        DrawText(text, lines, font, alignment | DT_WORDBREAK | DT_EDITCONTROL | DT_WORD_ELLIPSIS, DTT_COMPOSITED | DTT_TEXTCOLOR, color);
+    }
+
+    private static Vector4 ToVector(uint color) => new(color >> 24, (color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
+
+    private static uint ToColor(Vector4 parts) => ((uint)parts.X << 24) | ((uint)parts.Y << 16) | ((uint)parts.Z << 8) | (uint)parts.W;
+
+    private static nint CreatePath(Rect area, float radius, float inset)
+    {
+        float size = Math.Max(2 * (radius - inset), 0.01f);
+        float left = area.Left + inset, top = area.Top + inset;
+        float right = area.Right - inset - size, bottom = area.Bottom - inset - size;
+
+        Bridge.GdipCreatePath(0, out nint path);
+        Bridge.GdipAddPathArc(path, left, top, size, size, 180, 90);
+        Bridge.GdipAddPathArc(path, right, top, size, size, 270, 90);
+        Bridge.GdipAddPathArc(path, right, bottom, size, size, 0, 90);
+        Bridge.GdipAddPathArc(path, left, bottom, size, size, 90, 90);
+        Bridge.GdipClosePathFigure(path);
+        return path;
+    }
+
+    // Returns the area that the text takes, if the flags ask for it.
+    private Rect DrawText(string text, Rect area, nint font, uint format, uint flags, uint color = 0)
+    {
         nint previous = Bridge.SelectObject(_device, font);
-        Bridge.DrawThemeTextEx(_theme, _device, 0, 0, text, text.Length, alignment | ReadingOrder | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX, ref area, options);
+        Bridge.DrawThemeTextEx(_theme, _device, 0, 0, text, text.Length, format | ReadingOrder | DT_NOPREFIX, ref area, new DttOpts { DwSize = (uint)sizeof(DttOpts), DwFlags = flags, CrText = Style.SwapRedAndBlue(color) });
         Bridge.SelectObject(_device, previous);
+        return area;
     }
 }

@@ -5,7 +5,7 @@
 | Fact | Value |
 |---|---|
 | Module / source | `Awake`; `src\modules\awake` |
-| Runtime | `PowerToys.Awake.exe` beside installed Runner; native tray menu, one thread with a message loop |
+| Runtime | `PowerToys.Awake.exe` beside installed Runner; native tray menu and flyout, one thread with a message loop |
 | Settings UI | WinUI `PowerToys.Settings.exe`; `AwakeNavItem` under `SystemToolsNavItem` |
 | Preferences | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json`; parent `settings.json`: `enabled.Awake` |
 | Log | `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`, also for Runner's side of Awake |
@@ -41,7 +41,10 @@ Settings and tray/console surfaces can coexist. Landmarks do not prove effective
 | Settings / enabled | Select expiration | Expiration integrated | Date/time picker cards |
 | Timed integrated | Countdown completes | Passive integrated | Passive selector; process stays resident |
 | Expiration integrated | Deadline completes | Passive integrated | Passive selector; process stays resident |
-| Settings / enabled | Click Awake icon | Integrated tray menu | Awake-owned `#32768`; screen disabled when passive |
+| Settings / enabled | Left-click Awake icon | Flyout | Awake-owned `Awake.Flyout` window in the foreground |
+| Flyout | `When done` | Page of the flyout | `Back` button and the heading of the page |
+| Flyout | Escape on the first page, a click elsewhere or on the icon | Settings / enabled | Flyout window absent |
+| Settings / enabled | Right-click Awake icon | Integrated tray menu | Awake-owned `#32768`; screen disabled when passive |
 | Integrated tray menu | Select mode / guarded Escape | Settings / enabled | Menu absent |
 | No Awake process | Owned valid CLI launch | Standalone active | Owned process; mode-dependent console/tray |
 | Standalone active | Timer/deadline/target ends or user Exit | No Awake process | Exact generation gone |
@@ -74,12 +77,17 @@ enabled; keep tray menus closed before changing enablement.
 | Expiration date / time picker button | Expiration mode (rollback proven) > `AwakeExpirationSettingsExpanderDate` / `AwakeExpirationSettingsExpanderTime` > unique `AutomationId=FlyoutButton`. | Invoke and rediscover the owned date/time popup. |
 | Expiration date / time popup | Owned date/time popup > `YearLoopingSelector` / `HourLoopingSelector` (`Class=LoopingSelectorItem`) and `AcceptButton`. | Discover day/month/minute parts, select, verify `IsSelected`, and Accept (source-derived; confirm live). |
 
-**Notification area & tray menu.** Target Awake's own icon and `#32768` menu, never Runner's.
+**Notification area, flyout & tray menu.** Target Awake's own icon, `Awake.Flyout` window and `#32768` menu, never Runner's.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Awake tray icon | `Shell_TrayWnd` / `TopLevelWindowForOverflowXamlIsland` > `ControlType=Button`, Name starting `PowerToys Awake`. | Locate via `Find-PtRunnerTrayControl` without `-RunnerIcon`; open overflow chevron only if needed. |
-| Open Awake tray menu | Visible unoccluded Awake tray icon > exact Name/owner and Awake generation. | Use `Invoke-PtRunnerTrayRightClick` or scoped left click and await the Awake-owned `#32768` menu. |
+| Open Awake flyout | Visible unoccluded Awake tray icon > exact Name/owner and Awake generation. | Use a scoped left click and await the Awake-owned visible `Awake.Flyout` window. A second click closes it. |
+| Flyout mode / interval | `Awake.Flyout` > `ControlType=RadioButton` with current caption; the state follows the chosen tile, as in `1 hour: Awake, Until 6:40 PM`. | Physical click or Space/Enter. It acts at once. |
+| Flyout options | `Awake.Flyout` > `ControlType=CheckBox`, Name starting with the text below it, such as `Screen on: `. | Physical click or Space. The screen options are disabled while passive. |
+| Flyout `Start` / `Stop` / `Settings` / `Back` / `When done` | `Awake.Flyout` > `ControlType=Button` with current caption; the state follows the first two, as in `Start: Off`, and the chosen action the last one. | `Start` is indefinite. Re-resolve after every page change. |
+| Flyout tooltip | Awake-owned visible `ControlType=ToolTip`, by its text. | Appears while the mouse rests on a button without a text, on an option or on `When done`. |
+| Open Awake tray menu | Visible unoccluded Awake tray icon > exact Name/owner and Awake generation. | Use `Invoke-PtRunnerTrayRightClick` and await the Awake-owned `#32768` menu. |
 | Tray menu / submenu item | Awake-owned `#32768` menu/submenu > `ControlType=MenuItem` with current caption. | Use guarded physical click (native Invoke failed in testing); rediscover submenus and never send `WM_COMMAND`. |
 | Dismiss tray menu | Run-opened menu with same-generation foreground > exact foreground HWND and owned visible `#32768`. | Guard both, recheck foreground before `Send-PtChord -Key 0x1B` (never activate hidden owner), verify absence, close owned overflow, and restore desktop. |
 
