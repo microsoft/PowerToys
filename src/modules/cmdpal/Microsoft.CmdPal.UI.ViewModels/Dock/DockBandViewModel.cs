@@ -492,18 +492,30 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
             _subscribedList = null;
         }
 
-        if (subscribedList is not null)
-        {
-            subscribedList.ItemsChanged -= HandleItemsChanged;
-        }
-
         Volatile.Write(
             ref _viewModelCache,
             new Dictionary<IListItem, DockItemViewModel>(ReferenceEqualityComparer.Instance));
 
-        if (!TryDoOnUiThread(DrainItems))
+        var drainQueued = false;
+        try
+        {
+            drainQueued = TryDoOnUiThread(DrainItems);
+        }
+        catch (TaskSchedulerException ex)
+        {
+            // The UI can reject the drain during shutdown. Still release the item subscriptions.
+            CoreLogger.LogDebug(ex.ToString());
+        }
+
+        if (!drainQueued)
         {
             QueueCleanup(Items.ToArray());
+        }
+
+        // Schedule item cleanup before calling an extension that may block or throw.
+        if (subscribedList is not null)
+        {
+            subscribedList.ItemsChanged -= HandleItemsChanged;
         }
     }
 

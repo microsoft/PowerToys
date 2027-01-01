@@ -17,6 +17,7 @@ using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
@@ -39,9 +40,19 @@ public partial class DockItemViewModelTests
     {
         private readonly ConcurrentQueue<Task> _tasks = [];
 
+        internal bool Reject { get; set; }
+
         protected override IEnumerable<Task> GetScheduledTasks() => _tasks.ToArray();
 
-        protected override void QueueTask(Task task) => _tasks.Enqueue(task);
+        protected override void QueueTask(Task task)
+        {
+            if (Reject)
+            {
+                throw new TaskSchedulerException("UI dispatch rejected.");
+            }
+
+            _tasks.Enqueue(task);
+        }
 
         protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
 
@@ -242,6 +253,54 @@ public partial class DockItemViewModelTests
         finally
         {
             CleanupFixture(fixture);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FailedItemsChangedUnsubscribeStillReleasesBandItems(bool rejectDrain)
+    {
+        var scheduler = new QueuedTaskScheduler();
+        var context = new TestPageContext(scheduler);
+        var detached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var item = new Mock<IListItem>();
+        item.SetupGet(i => i.Command).Returns(new NoOpCommand());
+        item.SetupRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => detached.TrySetResult());
+        var page = new Mock<IListPage>();
+        page.Setup(p => p.GetItems()).Returns([item.Object]);
+        page.SetupRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>())
+            .Throws(new InvalidOperationException("Failed to unsubscribe from the band."));
+        var root = new CommandItemViewModel(new(new CommandItem(page.Object)), new(context), DefaultContextMenuFactory.Instance);
+        root.SlowInitializeProperties();
+        var service = new Mock<ISettingsService>();
+        service.SetupGet(s => s.Settings).Returns(new SettingsModel());
+        var settings = new DockBandSettings { ProviderId = "test", CommandId = "test.dock.page" };
+        var band = new DockBandViewModel(root, new(context), settings, service.Object, DefaultContextMenuFactory.Instance);
+        try
+        {
+            band.InitializeProperties();
+            scheduler.ExecuteAllAvailable();
+            Assert.HasCount(1, band.Items);
+            item.VerifyAdd(i => i.PropChanged += It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+
+            scheduler.Reject = rejectDrain;
+            await Task.Run(band.SafeCleanup).WaitAsync(TimeSpan.FromSeconds(5));
+            scheduler.ExecuteAllAvailable();
+
+            // Only a successful UI dispatch can clear the bound collection.
+            Assert.HasCount(rejectDrain ? 1 : 0, band.Items);
+            await detached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            page.VerifyRemove(p => p.ItemsChanged -= It.IsAny<TypedEventHandler<object, IItemsChangedEventArgs>>(), Times.Once);
+            item.VerifyRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>(), Times.Once);
+        }
+        finally
+        {
+            band.SafeCleanup();
+            root.SafeCleanup();
+            scheduler.ExecuteAllAvailable();
+            GC.KeepAlive(context);
         }
     }
 
