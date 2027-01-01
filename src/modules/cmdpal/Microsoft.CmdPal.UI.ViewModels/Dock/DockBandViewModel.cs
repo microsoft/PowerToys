@@ -22,6 +22,7 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
     private readonly CommandItemViewModel _rootItem;
     private readonly ISettingsService _settingsService;
     private readonly IContextMenuFactory _contextMenuFactory;
+    private readonly PinnedCommandSettings? _dock2GoPin;
     private readonly Lock _subscriptionLock = new();
 
     private DockBandSettings _bandSettings;
@@ -35,10 +36,32 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
 
     private bool _showTitles = true;
     private bool _showSubtitles = true;
+    private bool _isDock2GoEditing;
     private bool? _showTitlesSnapshot;
     private bool? _showSubtitlesSnapshot;
 
     public string Id => _rootItem.Command.Id;
+
+    public string Title => _rootItem.Title;
+
+    public bool IsDock2GoEditing
+    {
+        get => _isDock2GoEditing;
+        internal set
+        {
+            if (_isDock2GoEditing != value)
+            {
+                _isDock2GoEditing = value;
+                UpdateProperty(nameof(IsDock2GoEditing));
+            }
+        }
+    }
+
+    public PinnedCommandSettings? Dock2GoPin => _dock2GoPin;
+
+    internal bool ShowRootItemOnly { get; }
+
+    public bool IsLoadingDock2GoItems { get; private set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether titles are shown for items in this band.
@@ -226,17 +249,45 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         WeakReference<IPageContext> errorContext,
         DockBandSettings settings,
         ISettingsService settingsService,
-        IContextMenuFactory contextMenuFactory)
+        IContextMenuFactory contextMenuFactory,
+        PinnedCommandSettings? dock2GoPin = null,
+        bool showRootItemOnly = false)
         : base(errorContext)
     {
         _rootItem = commandItemViewModel;
         _bandSettings = settings;
         _settingsService = settingsService;
         _contextMenuFactory = contextMenuFactory;
+        _dock2GoPin = dock2GoPin;
+        ShowRootItemOnly = showRootItemOnly;
+        IsLoadingDock2GoItems = dock2GoPin is not null;
 
-        var dockSettings = settingsService.Settings.DockSettings;
-        _showTitles = settings.ResolveShowTitles(dockSettings.ShowLabels);
-        _showSubtitles = settings.ResolveShowSubtitles(dockSettings.ShowLabels);
+        var showLabelsByDefault = dock2GoPin is not null || settingsService.Settings.DockSettings.ShowLabels;
+        _showTitles = settings.ResolveShowTitles(showLabelsByDefault);
+        _showSubtitles = settings.ResolveShowSubtitles(showLabelsByDefault);
+    }
+
+    internal void InitializeDock2GoItems()
+    {
+        SafeInitializePropertiesSynchronous();
+
+        // Run after the initial Items update, including when a page returned no items.
+        DoOnUiThread(() =>
+        {
+            IsLoadingDock2GoItems = false;
+            OnPropertyChanged(nameof(IsLoadingDock2GoItems));
+        });
+    }
+
+    public void RefreshStaleContextMenus()
+    {
+        foreach (var item in Items)
+        {
+            if (item.IsContextMenuStale)
+            {
+                item.RefreshContextMenu();
+            }
+        }
     }
 
     public static ICommandItem[] GetItemsForDisplay(CommandItemViewModel rootItem)
@@ -292,7 +343,10 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
                 if (!nextCache.TryGetValue(item, out var itemViewModel) &&
                     !currentCache.TryGetValue(item, out itemViewModel))
                 {
-                    itemViewModel = new DockItemViewModel(new(item), PageContext, _showTitles, _showSubtitles, _contextMenuFactory);
+                    itemViewModel = new DockItemViewModel(new(item), PageContext, _showTitles, _showSubtitles, _contextMenuFactory)
+                    {
+                        Dock2GoPin = _dock2GoPin,
+                    };
                     createdViewModels.Add(itemViewModel);
                     itemViewModel.SlowInitializeProperties();
                 }
@@ -421,7 +475,7 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         }
 
         var command = _rootItem.Command;
-        var list = command.Model.Unsafe as IListPage;
+        var list = ShowRootItemOnly ? null : command.Model.Unsafe as IListPage;
         if (list is not null)
         {
             lock (_subscriptionLock)
@@ -444,12 +498,17 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         }
         else
         {
-            var dockItem = new DockItemViewModel(_rootItem, _showTitles, _showSubtitles, _contextMenuFactory);
+            var dockItem = new DockItemViewModel(_rootItem, _showTitles, _showSubtitles, _contextMenuFactory)
+            {
+                Dock2GoPin = _dock2GoPin,
+            };
             dockItem.SlowInitializeProperties();
             if (!TryDoOnUiThread(() =>
             {
                 if (!_cleanupStarted.Value)
                 {
+                    dockItem.ShowTitle = _showTitles;
+                    dockItem.ShowSubtitle = _showSubtitles;
                     Items.Add(dockItem);
                 }
                 else
@@ -519,6 +578,8 @@ public partial class DockItemViewModel : CommandItemViewModel
 {
     private bool _showTitle = true;
     private bool _showSubtitle = true;
+
+    public PinnedCommandSettings? Dock2GoPin { get; internal init; }
 
     public DockLabelWidthConstraints LabelWidthConstraints { get; private set; } = DockLabelWidthConstraints.Default;
 

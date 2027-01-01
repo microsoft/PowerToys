@@ -141,6 +141,42 @@
                         <ToggleSwitch AutomationProperties.AutomationId="CmdPal_GeneralPage_MultilineSearchInput" IsOn="{x:Bind viewModel.MultilineSearchInput, Mode=TwoWay}" />
                     </controls:SettingsCard>
 
+                    <controls:SettingsExpander
+                        x:Uid="Settings_GeneralPage_Dock2Go_SettingsExpander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xF596;}"
+                        local:SettingsPageTarget.Id="dock-2-go">
+                        <ToggleSwitch AutomationProperties.AutomationId="CmdPal_GeneralPage_EnableDock2Go" IsOn="{x:Bind viewModel.EnableDock2Go, Mode=TwoWay}" />
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard x:Uid="Settings_GeneralPage_Dock2GoBands_SettingsCard">
+                                <Button
+                                    x:Uid="Settings_GeneralPage_Dock2GoEditBands"
+                                    AutomationProperties.AutomationId="CmdPal_GeneralPage_Dock2GoEditBands"
+                                    Click="EditDock2GoBands_Click" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Uid="DockAppearance_DockSize_SettingsCard">
+                                <ComboBox
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="CmdPal_GeneralPage_Dock2GoSize"
+                                    SelectedIndex="{x:Bind viewModel.Dock2GoSizeIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="DockAppearance_DockSize_Default" />
+                                    <ComboBoxItem x:Uid="DockAppearance_DockSize_Compact" />
+                                </ComboBox>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Uid="Settings_GeneralPage_Dock2GoStackFrom_SettingsCard">
+                                <ComboBox
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="CmdPal_GeneralPage_Dock2GoStackFrom"
+                                    SelectedIndex="{x:Bind viewModel.Dock2GoStackFromIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="DockAppearance_DockPosition_Left" />
+                                    <ComboBoxItem x:Uid="DockAppearance_DockPosition_Right" />
+                                </ComboBox>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Uid="Settings_GeneralPage_Dock2GoUseTrayPins_SettingsCard">
+                                <ToggleSwitch AutomationProperties.AutomationId="CmdPal_GeneralPage_UseTrayPinsForDock2Go" IsOn="{x:Bind viewModel.UseTrayPinsForDock2Go, Mode=TwoWay}" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+
                     <!--  'Recent items' section  -->
 
                     <TextBlock

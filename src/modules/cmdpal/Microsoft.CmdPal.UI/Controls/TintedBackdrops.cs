@@ -8,6 +8,7 @@ using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -131,7 +132,28 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
                 target?.Close(disconnectedTarget);
             }
 
+            // Close a retired card's link after WinUI returns from disconnecting it
+            if (_isDisposed)
+            {
+                if (DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => CloseRetiredLink(disconnectedTarget)) != true)
+                {
+                    CloseRetiredLink(disconnectedTarget);
+                }
+            }
+
             UpdateBackdropAttachmentState();
+        }
+    }
+
+    private static void CloseRetiredLink(ICompositionSupportsSystemBackdrop target)
+    {
+        try
+        {
+            (target as IDisposable)?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to close a retired backdrop link", ex);
         }
     }
 

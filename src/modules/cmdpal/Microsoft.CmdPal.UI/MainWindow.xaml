@@ -22,24 +22,49 @@
         border, drop shadow, and hosts the SystemBackdropElement that paints
         Mica / Acrylic / etc. behind the content.
     -->
-    <controls:CmdPalMainControl x:Name="RootElement">
-        <controls:CmdPalMainControl.BackgroundLayer>
-            <controls:BlurImageControl
-                HorizontalAlignment="Stretch"
-                VerticalAlignment="Stretch"
-                BlurAmount="{x:Bind ViewModel.BackgroundImageBlurAmount, Mode=OneWay}"
-                ImageBrightness="{x:Bind ViewModel.BackgroundImageBrightness, Mode=OneWay}"
-                ImageOpacity="{x:Bind ViewModel.EffectiveImageOpacity, Mode=OneWay}"
-                ImageSource="{x:Bind ViewModel.BackgroundImageSource, Mode=OneWay}"
-                ImageStretch="{x:Bind ViewModel.BackgroundImageStretch, Mode=OneWay}"
-                IsHitTestVisible="False"
-                IsHoldingEnabled="False"
-                TintColor="{x:Bind ViewModel.BackgroundImageTint, Mode=OneWay}"
-                TintIntensity="{x:Bind ViewModel.BackgroundImageTintIntensity, Mode=OneWay}"
-                Visibility="{x:Bind ViewModel.ShowBackgroundImage, Mode=OneWay}" />
-        </controls:CmdPalMainControl.BackgroundLayer>
-        <controls:CmdPalMainControl.MainContent>
-            <pages:ShellPage x:Name="ShellContent" HostWindow="{x:Bind}" />
-        </controls:CmdPalMainControl.MainContent>
-    </controls:CmdPalMainControl>
+    <Grid x:Name="WindowLayout" PreviewKeyDown="WindowLayout_PreviewKeyDown">
+        <Grid.Resources>
+            <DataTemplate x:Key="PaletteBackgroundImageTemplate" x:DataType="viewModels:MainWindowViewModel">
+                <controls:BlurImageControl
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    BlurAmount="{x:Bind BackgroundImageBlurAmount, Mode=OneWay}"
+                    ImageBrightness="{x:Bind BackgroundImageBrightness, Mode=OneWay}"
+                    ImageOpacity="{x:Bind EffectiveImageOpacity, Mode=OneWay}"
+                    ImageSource="{x:Bind BackgroundImageSource, Mode=OneWay}"
+                    ImageStretch="{x:Bind BackgroundImageStretch, Mode=OneWay}"
+                    IsHitTestVisible="False"
+                    IsHoldingEnabled="False"
+                    TintColor="{x:Bind BackgroundImageTint, Mode=OneWay}"
+                    TintIntensity="{x:Bind BackgroundImageTintIntensity, Mode=OneWay}"
+                    Visibility="{x:Bind ShowBackgroundImage, Mode=OneWay}" />
+            </DataTemplate>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="Dock2GoRow" Height="0" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:CmdPalMainControl x:Name="RootElement" Grid.Row="1">
+            <controls:CmdPalMainControl.BackgroundLayer>
+                <ContentPresenter
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
+                    Content="{x:Bind ViewModel, Mode=OneWay}"
+                    ContentTemplate="{StaticResource PaletteBackgroundImageTemplate}" />
+            </controls:CmdPalMainControl.BackgroundLayer>
+            <controls:CmdPalMainControl.MainContent>
+                <pages:ShellPage x:Name="ShellContent" HostWindow="{x:Bind}" />
+            </controls:CmdPalMainControl.MainContent>
+        </controls:CmdPalMainControl>
+
+        <ContentPresenter
+            x:Name="Dock2GoHost"
+            Grid.RowSpan="2"
+            VerticalAlignment="Top"
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Stretch"
+            Visibility="Collapsed" />
+    </Grid>
 </winuiex:WindowEx>

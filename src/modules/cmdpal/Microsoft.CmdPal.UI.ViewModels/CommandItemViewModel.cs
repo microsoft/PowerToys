@@ -24,6 +24,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
     private readonly Lock _contextItemsLock = new();
     private readonly List<IContextItemViewModel> _contextItems = [];
+    private volatile int _contextMenuFactoryVersion;
     private volatile int _contextItemsVersion;
     private volatile CommandContextSnapshot _snapshot = CommandContextSnapshot.Empty;
 
@@ -49,6 +50,9 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     protected bool IsInitialized => IsInErrorState || Initialized.HasFlag(InitializedState.Initialized);
 
     protected bool IsSelectedInitialized => IsInErrorState || Initialized.HasFlag(InitializedState.SelectionInitialized);
+
+    public bool IsContextMenuStale => IsSelectedInitialized && !IsInErrorState && !IsCleanedUp &&
+        _contextMenuFactory is not null && _contextMenuFactoryVersion != _contextMenuFactory.Version;
 
     public bool IsContextMenuItem { get; protected init; }
 
@@ -250,6 +254,11 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     {
         if (IsSelectedInitialized || IsCleanedUp)
         {
+            if (IsContextMenuStale)
+            {
+                RefreshContextMenuSynchronous();
+            }
+
             return;
         }
 
@@ -741,14 +750,16 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
             return;
         }
 
-        var more = model.MoreCommands;
         var factory = _contextMenuFactory ?? DefaultContextMenuFactory.Instance;
+        var version = factory.Version;
+        var more = model.MoreCommands;
         var results = factory.UnsafeBuildAndInitMoreCommands(more, this);
 
         List<IContextItemViewModel>? freedItems;
         lock (_contextItemsLock)
         {
             ListHelpers.InPlaceUpdateList(_contextItems, results, out freedItems);
+            _contextMenuFactoryVersion = version;
             RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
         }
 

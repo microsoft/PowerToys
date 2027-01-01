@@ -12,7 +12,6 @@
     xmlns:local="using:Microsoft.CmdPal.UI.Dock"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="using:CommunityToolkit.WinUI"
-    xmlns:vm="using:Microsoft.CmdPal.UI.ViewModels"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -147,80 +146,7 @@
                 </MenuFlyoutItem>
             </MenuFlyout>
 
-            <!--  Add band flyout - used in edit mode to add bands to dock sections  -->
-            <Flyout
-                x:Name="AddBandFlyout"
-                Placement="Bottom"
-                ShouldConstrainToRootBounds="False">
-                <StackPanel Width="320">
-                    <TextBlock
-                        x:Uid="Dock_Bands_Header"
-                        Margin="8,8,8,12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock
-                        x:Name="NoAvailableBandsText"
-                        x:Uid="Dock_AddBand_NoCommandsAvailable"
-                        Margin="8,0,0,0"
-                        Visibility="Collapsed" />
-                    <ListView
-                        x:Name="AddBandListView"
-                        MaxHeight="300"
-                        Margin="-12,0,-12,0"
-                        HorizontalAlignment="Stretch"
-                        IsItemClickEnabled="True"
-                        ItemClick="AddBandListView_ItemClick"
-                        SelectionMode="None">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="vm:TopLevelViewModel">
-                                <Grid Padding="4" ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <cpcontrols:IconBox
-                                        Width="20"
-                                        Height="20"
-                                        VerticalAlignment="Center"
-                                        DiagnosticScope="AddBand"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        RequestSite="Dock"
-                                        SourceKey="{x:Bind IconViewModel, Mode=OneWay}"
-                                        SourceRequested="{x:Bind help:IconProvider.SourceRequested20}" />
-                                    <TextBlock
-                                        Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        Text="{x:Bind Title, Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                    <Rectangle
-                        Height="1"
-                        Margin="-16,24,-16,0"
-                        HorizontalAlignment="Stretch"
-                        Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                    <Grid Margin="8,24,0,0" ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon
-                            Margin="0,4,0,0"
-                            VerticalAlignment="Top"
-                            AutomationProperties.AccessibilityView="Raw"
-                            FontSize="11"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Glyph="&#xE946;" />
-                        <TextBlock
-                            x:Uid="Dock_Pin_Instruction"
-                            Grid.Column="1"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{ThemeResource CaptionTextBlockStyle}"
-                            TextWrapping="Wrap" />
-                    </Grid>
-                </StackPanel>
-            </Flyout>
+            <local:AddDockBandFlyout x:Name="AddBandFlyout" BandSelected="AddBandFlyout_BandSelected" />
         </ResourceDictionary>
     </UserControl.Resources>
 

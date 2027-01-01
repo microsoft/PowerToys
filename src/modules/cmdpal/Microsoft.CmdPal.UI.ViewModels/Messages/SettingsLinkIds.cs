@@ -16,6 +16,7 @@ public static class SettingsLinkIds
         public const string KeepPreviousQuery = "keep-previous-query";
         public const string HighlightSearch = "highlight-search";
         public const string MultilineSearchInput = "multiline-search-input";
+        public const string Dock2Go = "dock-2-go";
         public const string RecentItems = "recent-items";
         public const string AppBehavior = "app-behavior";
         public const string SystemTrayIcon = "system-tray-icon";

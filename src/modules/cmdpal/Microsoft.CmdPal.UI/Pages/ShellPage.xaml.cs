@@ -58,6 +58,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     IRecipient<ShowHideDockMessage>,
     IRecipient<FocusDockMessage>,
     IRecipient<ShowPinToDockDialogMessage>,
+    IRecipient<EditDock2GoMessage>,
     IRecipient<ExpandCompactModeMessage>,
     IContextMenuOwner,
     INotifyPropertyChanged,
@@ -277,6 +278,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         WeakReferenceMessenger.Default.Register<ShowHideDockMessage>(this);
         WeakReferenceMessenger.Default.Register<FocusDockMessage>(this);
         WeakReferenceMessenger.Default.Register<ShowPinToDockDialogMessage>(this);
+        WeakReferenceMessenger.Default.Register<EditDock2GoMessage>(this);
 
         WeakReferenceMessenger.Default.Register<ExpandCompactModeMessage>(this);
 
@@ -484,6 +486,24 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
                 MonitorDeviceId: content.SelectedMonitorDeviceId);
             WeakReferenceMessenger.Default.Send(pinMessage);
         }
+    }
+
+    void IRecipient<EditDock2GoMessage>.Receive(EditDock2GoMessage message)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (HostWindow is MainWindow window && !IsContentDialogActive)
+                {
+                    window.BeginDock2GoEditing(message.Band);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to open Dock 2 Go edit mode.", ex);
+            }
+        });
     }
 
     // This gets called from the UI thread
@@ -984,7 +1004,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
     }
 
-    private void RequestTopBarFocusRestore()
+    internal void RequestTopBarFocusRestore()
     {
         if (ViewModel.CurrentPage?.HasSearchBox != true)
         {
@@ -996,6 +1016,23 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         if (HostWindow?.IsVisibleToUser == true)
         {
             SearchBox.FocusActiveControl(() => _pendingTopBarFocusRestore = false);
+        }
+    }
+
+    internal bool CanSwitchFocusToDock2Go(FrameworkElement element)
+    {
+        return !IsContentDialogActive && !ItemContextMenuFlyout.IsOpen && !QuickAccessShelfContextMenuFlyout.IsOpen && IsFocusWithinShell(element);
+    }
+
+    internal void FocusFromDock2Go()
+    {
+        if (ViewModel.CurrentPage?.HasSearchBox == true)
+        {
+            RequestTopBarFocusRestore();
+        }
+        else if (FocusManager.FindFirstFocusableElement(this) is Control focusable)
+        {
+            focusable.Focus(FocusState.Keyboard);
         }
     }
 
@@ -1288,6 +1325,34 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             items.Add(shelfItem);
             items.Add(new AppBarSeparator());
         }
+
+        var dock2GoItem = new AppBarButton
+        {
+            Label = ResourceLoaderInstance.GetString(settings.EnableDock2Go
+                ? "SearchBoxContextMenu_HideDock2Go"
+                : "SearchBoxContextMenu_ShowDock2Go"),
+            Icon = new FontIcon { Glyph = settings.EnableDock2Go ? Glyphs.Hide : Glyphs.SipRedock },
+        };
+        dock2GoItem.Click += (_, _) => _settingsService.UpdateSettings(current => current with
+        {
+            EnableDock2Go = !current.EnableDock2Go,
+        });
+        AutomationProperties.SetAutomationId(dock2GoItem, "SearchBoxContextMenu_Dock2GoVisibility");
+        items.Add(dock2GoItem);
+
+        if (settings.EnableDock2Go && HostWindow is MainWindow { CanEditDock2Go: true, IsEditingDock2Go: false })
+        {
+            var editBandsItem = new AppBarButton
+            {
+                Label = ResourceLoaderInstance.GetString("SearchBoxContextMenu_EditDock2Go"),
+                Icon = new SymbolIcon(Symbol.Edit),
+            };
+            editBandsItem.Click += (_, _) => WeakReferenceMessenger.Default.Send(new EditDock2GoMessage());
+            AutomationProperties.SetAutomationId(editBandsItem, "SearchBoxContextMenu_EditDock2Go");
+            items.Add(editBandsItem);
+        }
+
+        items.Add(new AppBarSeparator());
 
         var settingsItem = new AppBarButton
         {
@@ -2371,6 +2436,11 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
                 recentCommandsPlacement,
                 pinnedCommandLimit,
                 recentCommandLimit);
+
+            if (_pageInteractions.CurrentCommandContext?.PrimaryCommand is { IsContextMenuStale: true } command)
+            {
+                command.RefreshContextMenu();
+            }
 
             var compactModeChanged = compactMode != _compactMode;
             var quickAccessShelfChanged = quickAccessShelfEnabled != _quickAccessShelfEnabled;

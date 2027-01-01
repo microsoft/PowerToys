@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Microsoft.CmdPal.UI.Dock.EditDock2GoDialogContent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.CmdPal.UI.Controls"
+    xmlns:helpers="using:Microsoft.CmdPal.UI.Helpers"
+    xmlns:local="using:Microsoft.CmdPal.UI.Dock">
+    <UserControl.Resources>
+        <Style
+            x:Key="BandEditorRowStyle"
+            BasedOn="{StaticResource DefaultListViewItemStyle}"
+            TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="Padding" Value="16,0,8,0" />
+        </Style>
+        <Style
+            x:Key="BandEditorActionStyle"
+            BasedOn="{StaticResource SubtleButtonStyle}"
+            TargetType="Button">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock
+                x:Name="ReorderHint"
+                x:Uid="Dock2Go_Edit_ReorderHint"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{ThemeResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap" />
+            <ContentControl
+                x:Name="MoveActions"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                IsTabStop="False"
+                Visibility="Collapsed">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="local:Dock2GoBandEditorRow">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button
+                                AutomationProperties.Name="{x:Bind MoveUpName, Mode=OneWay}"
+                                Click="MoveUp_Click"
+                                IsEnabled="{x:Bind CanMoveUp, Mode=OneWay}"
+                                Style="{StaticResource BandEditorActionStyle}"
+                                Tag="{x:Bind}"
+                                ToolTipService.ToolTip="{x:Bind MoveUpName, Mode=OneWay}">
+                                <FontIcon FontSize="14" Glyph="&#xE74A;" />
+                            </Button>
+                            <Button
+                                AutomationProperties.Name="{x:Bind MoveDownName, Mode=OneWay}"
+                                Click="MoveDown_Click"
+                                IsEnabled="{x:Bind CanMoveDown, Mode=OneWay}"
+                                Style="{StaticResource BandEditorActionStyle}"
+                                Tag="{x:Bind}"
+                                ToolTipService.ToolTip="{x:Bind MoveDownName, Mode=OneWay}">
+                                <FontIcon FontSize="14" Glyph="&#xE74B;" />
+                            </Button>
+                        </StackPanel>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+            <Button
+                x:Name="AddBandButton"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="CmdPal_Dock2GoEditor_AddBand"
+                Style="{StaticResource BandEditorActionStyle}">
+                <FontIcon FontSize="14" Glyph="&#xE710;" />
+            </Button>
+        </Grid>
+        <Grid
+            x:Name="BandHeader"
+            Grid.Row="1"
+            Margin="16,0,8,0"
+            ColumnDefinitions="*,68,Auto,56">
+            <TextBlock
+                x:Uid="Dock2Go_Edit_BandColumn"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{ThemeResource CaptionTextBlockStyle}" />
+            <TextBlock
+                x:Uid="Dock2Go_Edit_ShowTitle"
+                Grid.Column="1"
+                HorizontalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{ThemeResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap" />
+            <TextBlock
+                x:Uid="Dock2Go_Edit_ShowSubtitle"
+                Grid.Column="2"
+                Width="84"
+                HorizontalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{ThemeResource CaptionTextBlockStyle}"
+                TextAlignment="Center"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind CanShowSubtitles}" />
+        </Grid>
+        <ListView
+            x:Name="BandList"
+            Grid.Row="2"
+            MaxHeight="210"
+            AllowDrop="True"
+            CanDragItems="True"
+            CanReorderItems="True"
+            DragItemsCompleted="BandList_DragItemsCompleted"
+            ItemContainerStyle="{StaticResource BandEditorRowStyle}"
+            SelectionChanged="BandList_SelectionChanged"
+            SelectionMode="Single">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:Dock2GoBandEditorRow">
+                    <Grid ColumnDefinitions="*,68,Auto,56">
+                        <Grid ColumnDefinitions="20,*" ColumnSpacing="10">
+                            <controls:IconBox
+                                Width="20"
+                                Height="20"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                DiagnosticScope="Dock2GoBandEditor"
+                                RequestSite="Dock"
+                                SourceKey="{x:Bind Icon, Mode=OneWay}"
+                                SourceRequested="{x:Bind helpers:IconProvider.SourceRequested20}" />
+                            <FontIcon
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="16"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE946;"
+                                Visibility="{x:Bind IsUnavailable, Mode=OneWay}" />
+                            <StackPanel
+                                Grid.Column="1"
+                                Margin="0,3,6,3"
+                                VerticalAlignment="Center"
+                                ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}">
+                                <TextBlock
+                                    Text="{x:Bind Title, Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    x:Uid="Dock2Go_Edit_Unavailable"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                    Visibility="{x:Bind IsUnavailable, Mode=OneWay}" />
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox
+                            Grid.Column="1"
+                            MinWidth="0"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="{x:Bind ShowTitlesName, Mode=OneWay}"
+                            IsChecked="{x:Bind ShowTitles, Mode=TwoWay}"
+                            ToolTipService.ToolTip="{x:Bind ShowTitlesName, Mode=OneWay}" />
+                        <Grid
+                            Grid.Column="2"
+                            Width="84"
+                            Visibility="{x:Bind CanShowSubtitles}">
+                            <CheckBox
+                                MinWidth="0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="{x:Bind ShowSubtitlesName, Mode=OneWay}"
+                                IsChecked="{x:Bind ShowSubtitles, Mode=TwoWay}"
+                                ToolTipService.ToolTip="{x:Bind ShowSubtitlesName, Mode=OneWay}" />
+                        </Grid>
+                        <Grid Grid.Column="3" ColumnDefinitions="32,*">
+                            <Button
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="{x:Bind UnpinName, Mode=OneWay}"
+                                Click="Unpin_Click"
+                                Style="{StaticResource BandEditorActionStyle}"
+                                Tag="{x:Bind}"
+                                ToolTipService.ToolTip="{x:Bind UnpinName, Mode=OneWay}">
+                                <FontIcon FontSize="14" Glyph="&#xE77A;" />
+                            </Button>
+                            <ContentControl
+                                Grid.Column="1"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource ReorderGripStyle}" />
+                        </Grid>
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <TextBlock
+            x:Name="EmptyMessage"
+            x:Uid="Dock2Go_Edit_Empty"
+            Grid.Row="2"
+            Margin="8,12"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextWrapping="Wrap"
+            Visibility="Collapsed" />
+    </Grid>
+</UserControl>

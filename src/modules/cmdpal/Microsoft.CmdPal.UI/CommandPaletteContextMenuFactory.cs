@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using ManagedCommon;
 using Microsoft.CmdPal.Ext.Apps;
 using Microsoft.CmdPal.Ext.Apps.Programs;
+using Microsoft.CmdPal.UI.Messages;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Commands;
 using Microsoft.CmdPal.UI.ViewModels.Dock;
@@ -26,6 +27,10 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
     private readonly ICmdPalProtocolActivation _protocolActivation;
     private readonly IAppStateService _appStateService;
     private readonly IMonitorService? _monitorService;
+    private SettingsModel _lastSettings;
+    private int _version;
+
+    public int Version => Volatile.Read(ref _version);
 
     public CommandPaletteContextMenuFactory(
         ISettingsService settingsService,
@@ -39,6 +44,20 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         _protocolActivation = protocolActivation;
         _appStateService = appStateService;
         _monitorService = monitorService;
+        _lastSettings = settingsService.Settings;
+        settingsService.SettingsChanged += OnSettingsChanged;
+    }
+
+    private void OnSettingsChanged(ISettingsService sender, SettingsModel settings)
+    {
+        var previous = Interlocked.Exchange(ref _lastSettings, settings);
+        if (previous.EnableDock2Go != settings.EnableDock2Go ||
+            previous.UseTrayPinsForDock2Go != settings.UseTrayPinsForDock2Go ||
+            previous.Dock2GoPins != settings.Dock2GoPins ||
+            settings.HasTrayMenuChanges(previous))
+        {
+            Interlocked.Increment(ref _version);
+        }
     }
 
     /// <summary>
@@ -54,6 +73,19 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         CommandItemViewModel commandItem)
     {
         var results = DefaultContextMenuFactory.Instance.UnsafeBuildAndInitMoreCommands(items, commandItem);
+
+        var dock2GoPin = (commandItem as DockItemViewModel)?.Dock2GoPin;
+        if (dock2GoPin is { } bandPin)
+        {
+            List<IContextItem> bandCommands = [new Separator(), new CommandContextItem(new EditDock2GoCommand(bandPin))];
+            if (items?.Any(item => item is PinToContextItem { Command: PinToCommand command } && command.UnpinsFromDock2Go(bandPin)) != true)
+            {
+                // Use the band's saved identity because the item can be a child command.
+                bandCommands.Add(new CommandContextItem(CreateDock2GoPinCommand(bandPin, shouldPin: false, _settingsService.Settings.UseTrayPinsForDock2Go)));
+            }
+
+            results.AddRange(DefaultContextMenuFactory.Instance.UnsafeBuildAndInitMoreCommands([.. bandCommands], commandItem));
+        }
 
         IPageContext? page = null;
         var succeeded = commandItem.PageContext.TryGetTarget(out page);
@@ -142,6 +174,11 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
                 }
 
                 TryAddPinToDockCommand(itemId, providerId, moreCommands, commandItem);
+                if (dock2GoPin is null)
+                {
+                    TryAddPinToDock2GoCommand(itemId, providerId, moreCommands, commandItem);
+                }
+
                 AddPinToTrayCommand(itemId, providerId, moreCommands, commandItem);
             }
         }
@@ -208,6 +245,7 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
             TryAddPinToHomeCommand(itemId, providerId, commandItem, moreCommands);
 
             TryAddPinToDockCommand(itemId, providerId, moreCommands, commandItem);
+            TryAddPinToDock2GoCommand(itemId, providerId, moreCommands, commandItem);
             AddPinToTrayCommand(itemId, providerId, moreCommands, commandItem);
         }
 
@@ -327,13 +365,14 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         List<IContextItem> moreCommands,
         CommandItemViewModel commandItem)
     {
-        if (!_settingsService.Settings.EnableDock)
+        var settings = _settingsService.Settings;
+        if (!settings.EnableDock)
         {
             return;
         }
 
         var dockCommandId = commandItem.DockCommandId ?? itemId;
-        var dockSettings = _settingsService.Settings.DockSettings;
+        var dockSettings = settings.DockSettings;
         var alreadyPinned = dockSettings.StartBands
             .Concat(dockSettings.CenterBands)
             .Concat(dockSettings.EndBands)
@@ -358,15 +397,47 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
                bandSettings.ProviderId == providerId;
     }
 
-    private void AddPinToTrayCommand(string itemId, string providerId, List<IContextItem> items, CommandItemViewModel commandItem)
+    private void TryAddPinToDock2GoCommand(string itemId, string providerId, List<IContextItem> items, CommandItemViewModel commandItem)
     {
-        // Don't show the pin to tray icon if the tray menu isn't available.
-        if (_settingsService.Settings.TrayIconClickAction == TrayIconClickAction.OpenCommandPalette)
+        var settings = _settingsService.Settings;
+        if (!settings.EnableDock2Go)
         {
             return;
         }
 
-        var pinned = _settingsService.Settings.TrayPalette.Commands.Contains(new(providerId, itemId));
+        var pin = new PinnedCommandSettings(providerId, commandItem.DockCommandId ?? itemId);
+        if (settings.UseTrayPinsForDock2Go &&
+            settings.TrayIconClickAction == TrayIconClickAction.OpenQuickActions &&
+            pin.CommandId == itemId)
+        {
+            return;
+        }
+
+        var isPinned = settings.IsDock2GoPinned(pin);
+        items.Add(new PinToContextItem(CreateDock2GoPinCommand(pin, shouldPin: !isPinned, settings.UseTrayPinsForDock2Go), commandItem));
+    }
+
+    private PinToCommand CreateDock2GoPinCommand(PinnedCommandSettings pin, bool shouldPin, bool useTrayPins)
+    {
+        return new(pin.CommandId, pin.ProviderId, shouldPin, PinLocation.Dock2Go, _settingsService, _topLevelCommandManager, useTrayPins: useTrayPins);
+    }
+
+    private void AddPinToTrayCommand(string itemId, string providerId, List<IContextItem> items, CommandItemViewModel commandItem)
+    {
+        // Don't show the pin to tray icon if the tray menu isn't available.
+        var settings = _settingsService.Settings;
+        if (settings.TrayIconClickAction == TrayIconClickAction.OpenCommandPalette)
+        {
+            return;
+        }
+
+        var pin = new PinnedCommandSettings(providerId, itemId);
+        if (settings.UseTrayPinsForDock2Go && commandItem is DockItemViewModel dockItem && dockItem.Dock2GoPin == pin)
+        {
+            return;
+        }
+
+        var pinned = settings.TrayPalette.Commands.Contains(pin);
         items.Add(new PinToContextItem(
             new PinToCommand(itemId, providerId, !pinned, PinLocation.Tray, _settingsService, _topLevelCommandManager),
             commandItem));
@@ -398,6 +469,7 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
     {
         TopLevel,
         Dock,
+        Dock2Go,
         Tray,
     }
 
@@ -482,6 +554,19 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         }
     }
 
+    private sealed partial class EditDock2GoCommand(PinnedCommandSettings band) : InvokableCommand
+    {
+        public override IconInfo Icon => Icons.EditIcon;
+
+        public override string Name => RS_.GetString("Dock2Go_EditBand");
+
+        public override CommandResult Invoke()
+        {
+            WeakReferenceMessenger.Default.Send(new EditDock2GoMessage(band));
+            return CommandResult.KeepOpen();
+        }
+    }
+
     private sealed partial class PinToCommand : InvokableCommand
     {
         private readonly string _commandId;
@@ -490,10 +575,16 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         private readonly TopLevelCommandManager _topLevelCommandManager;
         private readonly IMonitorService? _monitorService;
         private readonly bool _pin;
+        private readonly bool _useTrayPins;
         private readonly PinLocation _pinLocation;
         private readonly CommandItemViewModel? _commandItemViewModel;
 
         public bool IsPin => _pin;
+
+        public bool UnpinsFromDock2Go(PinnedCommandSettings pin)
+        {
+            return !_pin && _pinLocation == PinLocation.Dock2Go && _providerId == pin.ProviderId && _commandId == pin.CommandId;
+        }
 
         public override IconInfo Icon => _pin ? Icons.PinIcon : Icons.UnpinIcon;
 
@@ -501,12 +592,14 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
             ? RS_.GetString(_pinLocation switch
             {
                 PinLocation.Dock => "PinTo_Dock",
+                PinLocation.Dock2Go => "PinTo_Dock2Go",
                 PinLocation.Tray => "PinTo_Tray",
                 _ => "PinTo_Home",
             })
             : RS_.GetString(_pinLocation switch
             {
                 PinLocation.Dock => "dock_unpin_command_name",
+                PinLocation.Dock2Go => "Dock2Go_Unpin",
                 PinLocation.Tray => "TrayPalette_Unpin",
                 _ => "top_level_unpin_command_name",
             });
@@ -521,7 +614,8 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
             ISettingsService settingsService,
             TopLevelCommandManager topLevelCommandManager,
             CommandItemViewModel? commandItemViewModel = null,
-            IMonitorService? monitorService = null)
+            IMonitorService? monitorService = null,
+            bool useTrayPins = false)
         {
             _commandId = commandId;
             _providerId = providerId;
@@ -529,6 +623,7 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
             _settingsService = settingsService;
             _topLevelCommandManager = topLevelCommandManager;
             _pin = pin;
+            _useTrayPins = useTrayPins;
             _commandItemViewModel = commandItemViewModel;
             _monitorService = monitorService;
         }
@@ -536,7 +631,13 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
         public override CommandResult Invoke()
         {
             Logger.LogDebug($"PinTo{_pinLocation}Command.Invoke({_pin}): {_providerId}/{_commandId}");
-            if (_pin)
+            if (_pinLocation == PinLocation.Dock2Go)
+            {
+                _settingsService.UpdateSettings(settings => settings.EnableDock2Go && settings.UseTrayPinsForDock2Go == _useTrayPins
+                    ? settings.WithDock2GoPin(new(_providerId, _commandId), _pin)
+                    : settings);
+            }
+            else if (_pin)
             {
                 switch (_pinLocation)
                 {
@@ -564,7 +665,7 @@ internal sealed partial class CommandPaletteContextMenuFactory : IContextMenuFac
                         UnpinFromDock();
                         break;
                     case PinLocation.Tray:
-                        _settingsService.UpdateSettings(s => s with { TrayPalette = s.TrayPalette.Unpin(new(_providerId, _commandId)) });
+                        _settingsService.UpdateSettings(s => s.WithoutTrayPin(new(_providerId, _commandId)));
                         break;
                 }
             }

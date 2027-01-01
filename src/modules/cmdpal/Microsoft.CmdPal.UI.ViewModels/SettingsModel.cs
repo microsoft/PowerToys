@@ -198,6 +198,30 @@ public record SettingsModel
 
     public bool EnableDock { get; init; }
 
+    public bool EnableDock2Go { get; init; }
+
+    public bool UseTrayPinsForDock2Go { get; init; }
+
+    public bool Dock2GoStackFromRight { get; init; }
+
+    public DockSize Dock2GoSize { get; init; } = DockSize.Default;
+
+    private readonly ImmutableList<DockBandSettings> _dock2GoPins = [];
+
+    public ImmutableList<DockBandSettings> Dock2GoPins
+    {
+        get => _dock2GoPins;
+        init => _dock2GoPins = value ?? [];
+    }
+
+    private readonly ImmutableList<DockBandSettings> _dock2GoTrayBandLabels = [];
+
+    public ImmutableList<DockBandSettings> Dock2GoTrayBandLabels
+    {
+        get => _dock2GoTrayBandLabels;
+        init => _dock2GoTrayBandLabels = value ?? [];
+    }
+
     private DockSettings? _dockSettings = new();
 
     public DockSettings DockSettings
@@ -337,6 +361,169 @@ public record SettingsModel
         }
 
         return WithPinnedCommands(pinnedCommands);
+    }
+
+    public bool HasTrayMenuChanges(SettingsModel previous)
+    {
+        return TrayPalette.Commands != previous.TrayPalette.Commands || TrayIconClickAction != previous.TrayIconClickAction;
+    }
+
+    public bool HasDock2GoChanges(SettingsModel? previous)
+    {
+        if (previous is null || EnableDock2Go != previous.EnableDock2Go)
+        {
+            return true;
+        }
+
+        if (!EnableDock2Go)
+        {
+            return false;
+        }
+
+        // Even bands with private pins can offer Pin to tray and Unpin from tray.
+        return HasTrayMenuChanges(previous) ||
+            UseTrayPinsForDock2Go != previous.UseTrayPinsForDock2Go ||
+            Dock2GoSize != previous.Dock2GoSize ||
+            Dock2GoStackFromRight != previous.Dock2GoStackFromRight ||
+            (UseTrayPinsForDock2Go
+                ? Dock2GoTrayBandLabels != previous.Dock2GoTrayBandLabels
+                : Dock2GoPins != previous.Dock2GoPins);
+    }
+
+    public ImmutableList<DockBandSettings> GetActiveDock2GoPins()
+    {
+        return GetDock2GoPins(UseTrayPinsForDock2Go);
+    }
+
+    private ImmutableList<DockBandSettings> GetDock2GoPins(bool useTrayPins)
+    {
+        if (!useTrayPins)
+        {
+            return Dock2GoPins;
+        }
+
+        var labels = Dock2GoTrayBandLabels.DistinctBy(GetBandKey).ToDictionary(GetBandKey);
+        return TrayPalette.Commands.Select(pin => labels.GetValueOrDefault((pin.ProviderId, pin.CommandId))
+            ?? new DockBandSettings { ProviderId = pin.ProviderId, CommandId = pin.CommandId }).ToImmutableList();
+    }
+
+    private SettingsModel WithDock2GoPins(ImmutableList<DockBandSettings> pins, bool useTrayPins)
+    {
+        if (!useTrayPins)
+        {
+            return this with { Dock2GoPins = pins };
+        }
+
+        var commands = pins.Select(band => new PinnedCommandSettings(band.ProviderId, band.CommandId)).ToImmutableList();
+        return this with
+        {
+            TrayPalette = commands.SequenceEqual(TrayPalette.Commands) ? TrayPalette : TrayPalette with { Commands = commands },
+            Dock2GoTrayBandLabels = pins.Where(band => band.ShowTitles is not null || band.ShowSubtitles is not null).ToImmutableList(),
+        };
+    }
+
+    public SettingsModel WithoutTrayPin(PinnedCommandSettings pin)
+    {
+        return this with
+        {
+            TrayPalette = TrayPalette.Unpin(pin),
+            Dock2GoTrayBandLabels = Dock2GoTrayBandLabels.RemoveAll(band => GetBandKey(band) == (pin.ProviderId, pin.CommandId)),
+        };
+    }
+
+    public bool IsDock2GoPinned(PinnedCommandSettings command)
+    {
+        return UseTrayPinsForDock2Go
+            ? TrayPalette.Commands.Contains(command)
+            : Dock2GoPins.Exists(band => GetBandKey(band) == (command.ProviderId, command.CommandId));
+    }
+
+    internal static (string ProviderId, string CommandId) GetBandKey(DockBandSettings band)
+    {
+        return (band.ProviderId, band.CommandId);
+    }
+
+    public SettingsModel WithDock2GoPin(PinnedCommandSettings command, bool pin)
+    {
+        var pins = GetActiveDock2GoPins();
+        var bands = UpdateDock2GoPin(pins, command, pin);
+        return ReferenceEquals(bands, pins) ? this : WithDock2GoPins(bands, UseTrayPinsForDock2Go);
+    }
+
+    internal static ImmutableList<DockBandSettings> UpdateDock2GoPin(ImmutableList<DockBandSettings> bands, PinnedCommandSettings command, bool pin)
+    {
+        var key = (command.ProviderId, command.CommandId);
+        if (bands.Exists(band => GetBandKey(band) == key) == pin)
+        {
+            return bands;
+        }
+
+        return pin
+            ? bands.Add(new DockBandSettings { ProviderId = command.ProviderId, CommandId = command.CommandId })
+            : bands.RemoveAll(band => GetBandKey(band) == key);
+    }
+
+    internal SettingsModel WithDock2GoBandMoved(PinnedCommandSettings source, PinnedCommandSettings target, bool after)
+    {
+        var pins = GetActiveDock2GoPins();
+        var bands = MoveDock2GoBand(pins, source, target, after);
+        return ReferenceEquals(bands, pins) ? this : WithDock2GoPins(bands, UseTrayPinsForDock2Go);
+    }
+
+    internal static ImmutableList<DockBandSettings> MoveDock2GoBand(
+        ImmutableList<DockBandSettings> bands,
+        PinnedCommandSettings source,
+        PinnedCommandSettings target,
+        bool after)
+    {
+        var sourceIndex = bands.FindIndex(band => GetBandKey(band) == (source.ProviderId, source.CommandId));
+        var targetIndex = bands.FindIndex(band => GetBandKey(band) == (target.ProviderId, target.CommandId));
+        if (sourceIndex < 0 || targetIndex < 0 || sourceIndex == targetIndex)
+        {
+            return bands;
+        }
+
+        var insertIndex = targetIndex + (after ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0);
+        return insertIndex == sourceIndex
+            ? bands
+            : bands.RemoveAt(sourceIndex).Insert(insertIndex, bands[sourceIndex]);
+    }
+
+    public SettingsModel WithDock2GoBandEdits(ImmutableList<DockBandSettings> original, ImmutableList<DockBandSettings> edited, bool useTrayPins = false)
+    {
+        var currentPins = GetDock2GoPins(useTrayPins);
+        var originalByKey = original.DistinctBy(GetBandKey).ToDictionary(GetBandKey);
+        var editedByKey = edited.DistinctBy(GetBandKey).ToDictionary(GetBandKey);
+        var currentByKey = currentPins.DistinctBy(GetBandKey).ToDictionary(GetBandKey);
+        var editedOrder = edited.Select(GetBandKey).Distinct().ToArray();
+        var currentOrder = currentPins.Select(GetBandKey);
+        var added = editedOrder.Where(key => !originalByKey.ContainsKey(key)).ToArray();
+
+        // An append keeps the latest order of the existing pins.
+        var orderChanged = !original.Select(GetBandKey).Distinct().Where(editedByKey.ContainsKey).Concat(added).SequenceEqual(editedOrder);
+        var order = orderChanged
+            ? editedOrder.Concat(currentOrder.Where(key => !originalByKey.ContainsKey(key)))
+            : currentOrder.Where(key => !originalByKey.ContainsKey(key) || editedByKey.ContainsKey(key)).Concat(added);
+
+        // Keep pins removed outside the editor unpinned and merge only the label edits.
+        var updated = order.Distinct().Where(key => currentByKey.ContainsKey(key) || !originalByKey.ContainsKey(key)).Select(key =>
+        {
+            if (!currentByKey.TryGetValue(key, out var band))
+            {
+                return editedByKey[key];
+            }
+
+            var previous = originalByKey.GetValueOrDefault(key);
+            return editedByKey.TryGetValue(key, out var edit)
+                ? band with
+                {
+                    ShowTitles = (edit.ShowTitles ?? true) != (previous?.ShowTitles ?? true) ? edit.ShowTitles : band.ShowTitles,
+                    ShowSubtitles = (edit.ShowSubtitles ?? true) != (previous?.ShowSubtitles ?? true) ? edit.ShowSubtitles : band.ShowSubtitles,
+                }
+                : band;
+        }).ToImmutableList();
+
+        return updated.SequenceEqual(currentPins) ? this : WithDock2GoPins(updated, useTrayPins);
     }
 
     public SettingsModel WithPinnedCommands(ImmutableList<PinnedCommandSettings> pinnedCommands)

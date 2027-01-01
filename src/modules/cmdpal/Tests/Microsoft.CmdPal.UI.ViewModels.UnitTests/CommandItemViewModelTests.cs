@@ -54,6 +54,30 @@ public partial class CommandItemViewModelTests
     }
 
     [TestMethod]
+    public void ReselectingAnItemRefreshesItsMenuOnlyWhenTheFactoryChanges()
+    {
+        var page = new TestPageContext();
+        var factory = new Mock<IContextMenuFactory>();
+        var version = 0;
+        factory.SetupGet(f => f.Version).Returns(() => version);
+        factory.Setup(f => f.UnsafeBuildAndInitMoreCommands(It.IsAny<IContextItem[]>(), It.IsAny<CommandItemViewModel>()))
+            .Returns(() => []);
+        var item = new ListItemViewModel(new ListItem(new NoOpCommand()), new(page), factory.Object);
+
+        item.SlowInitializeProperties();
+        item.SlowInitializeProperties();
+        Assert.IsFalse(item.IsContextMenuStale);
+        version++;
+        Assert.IsTrue(item.IsContextMenuStale);
+        item.SlowInitializeProperties();
+
+        Assert.IsFalse(item.IsContextMenuStale);
+        factory.Verify(f => f.UnsafeBuildAndInitMoreCommands(It.IsAny<IContextItem[]>(), item), Times.Exactly(2));
+        item.SafeCleanup();
+        GC.KeepAlive(page);
+    }
+
+    [TestMethod]
     public void AllCommands_ReturnCachedSnapshot()
     {
         // The public getters should return cached read-only snapshots, so

@@ -103,6 +103,8 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
     /// </summary>
     public Panel CardContentPanel => CardContent;
 
+    internal bool IsInputActive => _backdrop.IsInputActive;
+
     public CmdPalMainControl()
     {
         this.InitializeComponent();

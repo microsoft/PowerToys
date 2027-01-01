@@ -186,6 +186,8 @@ public partial class TopLevelViewModel : CommandItemViewModelAdapter, IListItem,
     // Dock properties
     public bool IsDockBand { get; private set; }
 
+    internal bool IsNestedDockPin { get; }
+
     public DockBandSettings? DockBandSettings
     {
         get
@@ -231,7 +233,8 @@ public partial class TopLevelViewModel : CommandItemViewModelAdapter, IListItem,
 
         _contextMenuFactory = contextMenuFactory ?? DefaultContextMenuFactory.Instance;
 
-        IsDockBand = topLevelType == TopLevelType.DockBand;
+        IsNestedDockPin = topLevelType == TopLevelType.NestedDockPin;
+        IsDockBand = topLevelType == TopLevelType.DockBand || IsNestedDockPin;
         ExtensionHost = extensionHost;
 
         item.PropertyChangedBackground += Item_PropertyChanged;
@@ -499,4 +502,5 @@ public enum TopLevelType
     Normal,
     Fallback,
     DockBand,
+    NestedDockPin,
 }

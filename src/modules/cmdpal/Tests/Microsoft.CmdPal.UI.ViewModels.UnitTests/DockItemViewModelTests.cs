@@ -113,6 +113,30 @@ public partial class DockItemViewModelTests
         QueuedTaskScheduler Scheduler);
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Dock2GoItemsKeepTheOwningBandPin(bool isDock2Go)
+    {
+        var pin = isDock2Go ? new PinnedCommandSettings("saved-provider", "saved-band") : null;
+        var fixture = CreateBandFixture(dock2GoPin: pin);
+        try
+        {
+            Assert.AreSame(pin, fixture.Band.Items[0].Dock2GoPin);
+
+            var original = fixture.Band.Items[0];
+            fixture.Page.SetItem(CreateItem("Replacement"));
+            fixture.Page.TriggerItemsChanged();
+            fixture.Scheduler.ExecuteUntil(() => !ReferenceEquals(original, fixture.Band.Items[0]));
+
+            Assert.AreSame(pin, fixture.Band.Items[0].Dock2GoPin);
+        }
+        finally
+        {
+            CleanupFixture(fixture);
+        }
+    }
+
+    [TestMethod]
     public void ItemsChanged_CleansReplacedViewModelAfterUiUpdate()
     {
         var fixture = CreateBandFixture();
@@ -259,7 +283,50 @@ public partial class DockItemViewModelTests
         }
     }
 
-    private static BandFixture CreateBandFixture(bool cleanupDuringInitialization = false)
+    [TestMethod]
+    public void Dock2GoTrayPageShowsASingleCommand()
+    {
+        var fixture = CreateBandFixture(showRootItemOnly: true);
+        try
+        {
+            Assert.AreSame(fixture.Page, fixture.Band.Items[0].Command.Model.Unsafe);
+            Assert.AreEqual(0, fixture.Page.GetItemsCallCount);
+            Assert.AreEqual(0, fixture.Page.ItemsChangedSubscriberCount);
+        }
+        finally
+        {
+            CleanupFixture(fixture);
+        }
+    }
+
+    [TestMethod]
+    public void DesktopBandRefreshesPinCommandsWithoutRebuildingTheBand()
+    {
+        var factory = new Mock<IContextMenuFactory>();
+        factory.Setup(f => f.UnsafeBuildAndInitMoreCommands(It.IsAny<IContextItem[]>(), It.IsAny<CommandItemViewModel>()))
+            .Returns(() => []);
+        var fixture = CreateBandFixture(contextMenuFactory: factory.Object);
+        try
+        {
+            var item = fixture.Band.Items[0];
+            factory.SetupGet(f => f.Version).Returns(1);
+            Assert.IsTrue(item.IsContextMenuStale);
+            fixture.Band.RefreshStaleContextMenus();
+            fixture.Scheduler.ExecuteUntil(() => !item.IsContextMenuStale);
+            Assert.AreSame(item, fixture.Band.Items[0]);
+            Assert.AreEqual(1, fixture.Page.GetItemsCallCount);
+        }
+        finally
+        {
+            CleanupFixture(fixture);
+        }
+    }
+
+    private static BandFixture CreateBandFixture(
+        bool cleanupDuringInitialization = false,
+        PinnedCommandSettings? dock2GoPin = null,
+        bool showRootItemOnly = false,
+        IContextMenuFactory? contextMenuFactory = null)
     {
         var scheduler = new QueuedTaskScheduler();
         var context = new TestPageContext(scheduler);
@@ -283,7 +350,9 @@ public partial class DockItemViewModelTests
             new(context),
             new DockBandSettings { ProviderId = "test", CommandId = page.Id },
             settingsService.Object,
-            DefaultContextMenuFactory.Instance);
+            contextMenuFactory ?? DefaultContextMenuFactory.Instance,
+            dock2GoPin,
+            showRootItemOnly);
         if (cleanupDuringInitialization)
         {
             page.OnNextGetItems(band.SafeCleanup);

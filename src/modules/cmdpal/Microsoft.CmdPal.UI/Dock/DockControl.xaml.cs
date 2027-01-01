@@ -902,31 +902,15 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
                 _ => DockPinSide.Center,
             };
 
-            // Populate the list with available bands (not already in the dock)
-            var availableBands = ViewModel.GetAvailableBandsToAdd().ToList();
-            AddBandListView.ItemsSource = availableBands;
-
-            // Show/hide empty state text based on whether there are bands to add
-            var hasAvailableBands = availableBands.Count > 0;
-            NoAvailableBandsText.Visibility = hasAvailableBands ? Visibility.Collapsed : Visibility.Visible;
-            AddBandListView.Visibility = hasAvailableBands ? Visibility.Visible : Visibility.Collapsed;
-
-            // Show the flyout
+            AddBandFlyout.SetAvailableBands(ViewModel.GetAvailableBandsToAdd().ToList());
             UIHelper.PreparePopupForShow(AddBandFlyout, button);
             AddBandFlyout.ShowAt(button);
         }
     }
 
-    private void AddBandListView_ItemClick(object sender, ItemClickEventArgs e)
+    private void AddBandFlyout_BandSelected(object? sender, TopLevelViewModel band)
     {
-        if (e.ClickedItem is TopLevelViewModel topLevel)
-        {
-            // Add the band to the target section
-            ViewModel.AddBandToSection(topLevel, _addBandTargetSide);
-
-            // Close the flyout
-            AddBandFlyout.Hide();
-        }
+        ViewModel.AddBandToSection(band, _addBandTargetSide);
     }
 
     private void BandListView_DragEnter(object sender, DragEventArgs e)

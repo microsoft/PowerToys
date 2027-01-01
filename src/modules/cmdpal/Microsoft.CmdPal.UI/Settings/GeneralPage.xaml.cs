@@ -8,6 +8,7 @@ using System.Globalization;
 using CommunityToolkit.WinUI;
 using ManagedCommon;
 using Microsoft.CmdPal.Common.Services;
+using Microsoft.CmdPal.UI.Dock;
 using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Services;
@@ -28,6 +29,7 @@ public sealed partial class GeneralPage : Page, INotifyPropertyChanged, IDisposa
     private readonly IApplicationInfoService _appInfoService;
     private readonly IAppStateService _appStateService;
     private readonly ISettingsService _settingsService;
+    private readonly TopLevelCommandManager _commands;
     private readonly IExternalCommandPermissionStore _externalCommandPermissionStore;
     private readonly DispatcherTimer _notificationStateTimer;
 
@@ -44,14 +46,14 @@ public sealed partial class GeneralPage : Page, INotifyPropertyChanged, IDisposa
     {
         this.InitializeComponent();
 
-        var topLevelCommandManager = App.Current.Services.GetService<TopLevelCommandManager>()!;
+        _commands = App.Current.Services.GetRequiredService<TopLevelCommandManager>();
         var themeService = App.Current.Services.GetService<IThemeService>()!;
         _settingsService = App.Current.Services.GetRequiredService<ISettingsService>();
         _externalCommandPermissionStore = App.Current.Services.GetRequiredService<IExternalCommandPermissionStore>();
         _appInfoService = App.Current.Services.GetRequiredService<IApplicationInfoService>();
         _appStateService = App.Current.Services.GetRequiredService<IAppStateService>();
         var languageService = App.Current.Services.GetRequiredService<ILanguageService>();
-        viewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, themeService, _settingsService, languageService);
+        viewModel = new SettingsViewModel(_commands, _mainTaskScheduler, themeService, _settingsService, languageService);
 
         _notificationStateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _notificationStateTimer.Tick += NotificationStateTimer_Tick;
@@ -135,6 +137,18 @@ public sealed partial class GeneralPage : Page, INotifyPropertyChanged, IDisposa
             var versionNo = RS_.GetString("Settings_GeneralPage_VersionNo");
             var version = _appInfoService.AppVersion;
             return string.Format(CultureInfo.CurrentCulture, versionNo, version);
+        }
+    }
+
+    private async void EditDock2GoBands_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await EditDock2GoDialogContent.ShowAsync(XamlRoot, _settingsService, _commands);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to edit Dock 2 Go bands.", ex);
         }
     }
 
