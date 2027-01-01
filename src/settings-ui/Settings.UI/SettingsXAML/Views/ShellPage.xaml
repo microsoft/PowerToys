@@ -392,6 +392,12 @@
                             helpers:NavHelper.NavigateTo="views:PowerRenamePage"
                             AutomationProperties.AutomationId="PowerRenameNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/PowerRename.png}" />
+                        <NavigationViewItem
+                            x:Name="WslPathNavigationItem"
+                            x:Uid="Shell_WslPath"
+                            helpers:NavHelper.NavigateTo="views:WslPathPage"
+                            AutomationProperties.AutomationId="WslPathNavItem"
+                            Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/FileManagement.png}" />
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 

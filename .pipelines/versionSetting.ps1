@@ -136,3 +136,9 @@ $newPlusContextMenuAppManifestReadFileLocation = $newPlusContextMenuAppManifestW
 $newPlusContextMenuAppManifest.Package.Identity.Version = $manifestVersionNumber
 Write-Host "NewPlusContextMenu version" $newPlusContextMenuAppManifest.Package.Identity.Version
 $newPlusContextMenuAppManifest.Save($newPlusContextMenuAppManifestWriteFileLocation);
+
+$wslPathAppManifestPath = Join-Path $PSScriptRoot '..\src\modules\WslPath\AppxManifest.xml'
+[XML]$wslPathAppManifest = Get-Content -LiteralPath $wslPathAppManifestPath
+$wslPathAppManifest.Package.Identity.Version = $manifestVersionNumber
+Write-Host "WslPathContextMenu version" $wslPathAppManifest.Package.Identity.Version
+$wslPathAppManifest.Save($wslPathAppManifestPath)

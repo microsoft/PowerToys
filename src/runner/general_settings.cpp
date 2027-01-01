@@ -22,6 +22,8 @@
 #include <common/utils/process_path.h>
 #include <common/version/version.h>
 #include <common/utils/resources.h>
+#include <modules/WslPath/ClassicRegistration.h>
+#include <modules/WslPath/WslPathResources.h>
 
 namespace
 {
@@ -736,6 +738,15 @@ void start_enabled_powertoys()
     if (startup_plan.unapplyDisabledRegistryPreviewShellVerb)
     {
         unapply_registry_preview_shell_verb_if_present();
+    }
+
+    if (package::IsWin11OrGreater() ||
+        std::ranges::none_of(startup_plan.enabledModules, [](const auto* module) { return module->key == wsl_path::module_key; }))
+    {
+        if (const auto status = wsl_path::unregister_classic_verb(); status != ERROR_SUCCESS)
+        {
+            Logger::error(L"WSL Path: failed to remove stale Explorer registration ({})", status);
+        }
     }
 
     Trace::ModuleStateSnapshot(get_product_version(), startup_plan);

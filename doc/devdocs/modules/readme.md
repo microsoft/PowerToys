@@ -34,6 +34,7 @@ This section contains documentation for individual PowerToys modules, including 
 | [Text Extractor](textextractor.md) | Tool for extracting text from images and screenshots |
 | [Window Hopper (Alt Window Cycle)](alt_window_cycle.md) | Tool for cycling between windows of the focused application |
 | [Workspaces](workspaces.md) | Tool for saving and restoring window layouts for different projects |
+| [WSL Path](wsl-path.md) | Copy paths for Windows Subsystem for Linux from File Explorer |
 | [ZoomIt](zoomit.md) | Screen zoom and annotation tool |
 
 ## Cross-module guides
