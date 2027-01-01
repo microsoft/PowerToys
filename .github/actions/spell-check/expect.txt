@@ -1081,6 +1081,7 @@ meme
 memicmp
 MENUITEMINFO
 MENUITEMINFOW
+MENUPOPUPSTART
 MENUSELECT
 Metacharacter
 metadatamatters
@@ -2135,6 +2136,7 @@ vstprintf
 VSTT
 vswhere
 Vtbl
+waitable
 WANTNUKEWARNING
 WANTPALM
 WASDK

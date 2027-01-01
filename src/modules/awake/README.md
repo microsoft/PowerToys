@@ -12,13 +12,16 @@ A PowerToys utility that prevents Windows from sleeping and/or turning off the d
 
 ## Overview
 
-The Awake module consists of three projects:
+The Awake module consists of three projects, plus their tests:
 
 | Project | Purpose |
 |---------|---------|
 | `Awake/` | Main WinExe application with CLI support |
 | `Awake.ModuleServices/` | Service layer for PowerToys integration |
 | `AwakeModuleInterface/` | C++ native module bridge |
+| `Awake.UnitTests/`, `Awake.ModuleServices.UnitTests/` | Unit tests |
+| `Awake.UITests/` | UI tests for Settings, the tray menu and the command line |
+| `Awake.PerformanceTests/` | Benchmark harness that measures a build and compares builds ([README](Awake.PerformanceTests/README.md)) |
 
 ## How It Works
 
@@ -166,3 +169,15 @@ Per [Microsoft's documentation](https://learn.microsoft.com/en-us/windows/win32/
 The module emits telemetry events for:
 - Keep-awake mode changes (indefinite, timed, expirable, passive)
 - Privacy-compliant event tagging via `Microsoft.PowerToys.Telemetry`
+
+## Tests and Benchmarks
+
+From the repository root:
+
+```powershell
+# Unit tests
+tools\build\build.cmd -Path src\modules\awake\Awake.UnitTests -Platform x64 -Configuration Release
+.\x64\Release\tests\Awake.UnitTests\Awake.UnitTests.exe
+```
+
+`Awake.PerformanceTests` measures startup, memory, idle cost and reaction times of any build of `PowerToys.Awake.exe` from the outside and compares two builds with each other. Run it before and after a change that could affect performance; see its [README](Awake.PerformanceTests/README.md).
