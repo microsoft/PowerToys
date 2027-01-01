@@ -124,7 +124,7 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Do not open the console window. The tray icon has the same choices..
+        ///   Looks up a localized string similar to Do not show the choices in a console. The tray icon has them as well..
         /// </summary>
         internal static string AWAKE_CMD_HELP_NO_CONSOLE_OPTION {
             get {

@@ -54,7 +54,7 @@ Options:
   -d, --display-on                 Keep the screen on as well
   -p, --pid <id>                   Keep the computer awake until the process with this ID ends or the time is up
   -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends or the time is up
-  -n, --no-console                 Do not open the console window
+  -n, --no-console                 Do not show the choices in a console
   -c, --use-pt-config              Use the settings of PowerToys instead of a time or --display-on
 
 Commands:
@@ -62,9 +62,9 @@ Commands:
   status  Show whether Awake keeps the computer awake. The exit code is 0 if it does, and 1 otherwise
 ```
 
-Awake then prints its state and goes on until Ctrl+C or the end of the time. Mistakes in the arguments are explained, and the exit code is 1.
+Awake then shows the time that is left and the choices of the tray menu in the terminal, until Ctrl+C or the end of the time. With `--pid`, `--use-parent-pid` or `--no-console`, or when its output goes to a file, it only prints its state. Mistakes in the arguments are explained, and the exit code is 1.
 
-`PowerToys.Awake.CLI` runs `PowerToys.Awake.exe` from the installation folder and [waits for it](../../../doc/devdocs/cli-conventions.md). Run that one directly to go on at once: Awake opens a console window with the time that is left and the choices of the tray menu. With `--pid`, `--use-parent-pid` or `--no-console` it stays in the background.
+`PowerToys.Awake.CLI` runs `PowerToys.Awake.exe` from the installation folder and [waits for it](../../../doc/devdocs/cli-conventions.md). Run that one directly to go on at once: Awake stays in the background, and opens a window for the choices.
 
 ### Examples
 
@@ -113,7 +113,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 
 1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
 
-2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console window all arrive in the message loop of the one thread. Awake sleeps until one of them does.
+2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
 3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
@@ -123,7 +123,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 
 5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one. An interval goes on where it was, because the settings say when it began.
 
-6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
+6. **One List of Choices** - The tray menu and the console both show what `Manager.Choices` contains.
 
 7. **Native AOT** - The installer ships Awake as a native executable. See [Building](#building).
 
@@ -141,7 +141,7 @@ if ($LASTEXITCODE -eq 0) { "Awake" }
 | `Core/RunningAwake.cs` | Changes the Awake that is already running and reads its state |
 | `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
 | `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
-| `Core/ConsoleView.cs` | The console window |
+| `Core/ConsoleView.cs` | The state and the choices in a console |
 | `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |

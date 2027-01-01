@@ -21,7 +21,7 @@ using static Awake.Core.Native.Constants;
 namespace Awake.Core;
 
 /// <summary>
-/// The window of an Awake that runs on its own. It shows how things stand and offers the choices of the tray menu.
+/// What an Awake that runs on its own shows in a console: how things stand, and the choices of the tray menu.
 /// </summary>
 internal static unsafe class ConsoleView
 {
@@ -42,11 +42,16 @@ internal static unsafe class ConsoleView
     private static string[] _lines = [];
     private static (int Width, int Height) _size;
 
+    private static Action? _leaveTerminal;
+
     internal static bool IsOpen { get; private set; }
 
-    internal static void Open()
+    /// <summary>
+    /// Opens in the terminal Awake is attached to, or in a window of its own.
+    /// </summary>
+    internal static void Open(bool inTerminal)
     {
-        if (!Bridge.AllocConsole())
+        if (!inTerminal && !Bridge.AllocConsole())
         {
             return;
         }
@@ -56,20 +61,47 @@ internal static unsafe class ConsoleView
         nint input = UseForConsole("CONIN$", STD_INPUT_HANDLE);
         nint output = UseForConsole("CONOUT$", STD_OUTPUT_HANDLE);
 
+        if (inTerminal)
+        {
+            string title = Console.Title;
+            Bridge.GetConsoleMode(input, out uint inputMode);
+            Bridge.GetConsoleMode(output, out uint outputMode);
+
+            _leaveTerminal = () =>
+            {
+                Console.Write("\e[?7h\e[?25h\e[?1049l");
+                Console.Title = title;
+                Bridge.SetConsoleMode(input, inputMode);
+                Bridge.SetConsoleMode(output, outputMode);
+            };
+        }
+
         // Selecting text with the mouse would bring Awake to a halt until the selection is gone.
         Bridge.SetConsoleMode(input, ENABLE_PROCESSED_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS);
         Bridge.SetConsoleMode(output, ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 
-        Console.OutputEncoding = Encoding.UTF8;
+        // Unlike UTF-8, this leaves the code page of the terminal alone.
+        Console.OutputEncoding = Encoding.Unicode;
 
-        // A window as large as it has to be, and a screen of its own, without a cursor, that cuts off lines that are too long.
-        Console.Write($"\e[8;{GetLines(Width).Count + 1};{Width}t\e[?1049h\e[?25l\e[?7l");
+        if (!inTerminal)
+        {
+            // A window as large as it has to be.
+            Console.Write($"\e[8;{GetLines(Width).Count + 1};{Width}t");
+        }
+
+        // A screen of its own, without a cursor, that cuts off lines that are too long.
+        Console.Write("\e[?1049h\e[?25l\e[?7l");
 
         IsOpen = true;
         SelectCurrentMode();
         Manager.Tick();
         MessageLoop.WaitFor(input, OnInput);
     }
+
+    /// <summary>
+    /// Leaves the terminal the way it was.
+    /// </summary>
+    internal static void Close() => _leaveTerminal?.Invoke();
 
     /// <summary>
     /// Ends Awake on Ctrl+C, or when the console is closed.

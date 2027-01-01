@@ -27,7 +27,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 
 ### Components
 - **System Tray UI**: Provides user interface for controlling Awake settings
-- **Console Window**: Shows the state and offers the same choices when Awake runs without PowerToys
+- **Console View**: Shows the state and offers the same choices when Awake runs without PowerToys, in the terminal or in a window of its own
 - **Message Loop**: One thread runs everything. Tray input, timers, power and session events, the exit event of the runner, the bound process and changes to the settings file all arrive there
 - **Power Request**: Keeps the system, or the system and the display, awake while a mode asks for it
 - **Command Line Interface**: Supports various commands for controlling Awake functionality programmatically

@@ -184,6 +184,7 @@ namespace Awake
             finally
             {
                 Manager.Stop();
+                ConsoleView.Close();
             }
 
             int ChangeRunning()
@@ -227,11 +228,18 @@ namespace Awake
 
             if (withChoices && !isTerminalWaiting)
             {
-                ConsoleView.Open();
+                ConsoleView.Open(inTerminal: false);
                 return;
             }
 
             AttachToTerminal();
+
+            if (withChoices && !Console.IsOutputRedirected)
+            {
+                ConsoleView.Open(inTerminal: true);
+                return;
+            }
+
             Console.WriteLine(TrayIcon.Text);
 
             if (isTerminalWaiting)
