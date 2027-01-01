@@ -118,6 +118,16 @@
   </Fragment>
   <Fragment>
     <ComponentGroup Id="CoreComponents">
+      <?if $(var.PerUser) = "false" ?>
+      <Component Id="MachineInstallFolder" Guid="C0AD11A4-5EE9-4F86-8137-A4DE45E17478" Directory="INSTALLFOLDER" Bitness="always64">
+        <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\powertoys\components">
+          <RegistryValue Type="string" Name="MachineInstallFolder" Value="" KeyPath="yes" />
+        </RegistryKey>
+        <CreateFolder>
+          <PermissionEx Sddl="$(var.MachineInstallFolderSddl)" Condition="PowerToysApplyInstallFolderPolicy = &quot;1&quot;" />
+        </CreateFolder>
+      </Component>
+      <?endif?>
       <Component Id="RemoveCoreFolder" Guid="9330BD69-2D12-4D98-B0C7-66C99564D619" Directory="INSTALLFOLDER">
         <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\powertoys\components">
           <RegistryValue Type="string" Name="RemoveCoreFolder" Value="" KeyPath="yes" />
