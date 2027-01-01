@@ -10,14 +10,7 @@ namespace Microsoft.CmdPal.Ext.TimeDate.Pages;
 
 #pragma warning disable SA1402 // The page is an implementation detail of the band item.
 
-/// <summary>
-/// A dock band whose contents run live updates only while CmdPal is rendering it.
-/// CmdPal attaches an items-changed handler to a band's page when the band goes on
-/// screen and removes it when the band goes away; that pairing is the only signal an
-/// extension gets, so it is what drives <paramref name="onLoaded"/>/<paramref name="onUnloaded"/>.
-/// Bands are constructed for every clock the user has defined, whether or not any of
-/// them are pinned, so without this an unpinned clock would tick for the whole session.
-/// </summary>
+/// <summary>Runs clock updates while at least one dock displays the band.</summary>
 internal sealed partial class OnLoadDockBandItem : CommandItem
 {
     private readonly string _bandTitle;
@@ -34,31 +27,30 @@ internal sealed partial class OnLoadDockBandItem : CommandItem
     }
 }
 
-internal sealed partial class OnLoadDockBandPage : OnLoadDynamicListPage
+internal sealed partial class OnLoadDockBandPage : ListPage, IPresentationLifecycle
 {
     private readonly IListItem[] _items;
-    private readonly Action _onLoaded;
-    private readonly Action _onUnloaded;
+    private readonly PresentationTracker _presentations;
 
     internal OnLoadDockBandPage(IListItem[] items, string id, string name, Action onLoaded, Action onUnloaded)
     {
         _items = items;
-        _onLoaded = onLoaded;
-        _onUnloaded = onUnloaded;
+        _presentations = new(onLoaded, onUnloaded);
         Id = id;
         Name = name;
     }
 
     public override IListItem[] GetItems() => _items;
 
-    // A band has no search box, so its contents never depend on the query.
-    public override void UpdateSearchText(string oldSearch, string newSearch)
+    public void OnPresentationStarted(Guid presentationId, IPresentationContext? context)
     {
+        _presentations.Start(presentationId);
     }
 
-    protected override void Loaded() => _onLoaded();
-
-    protected override void Unloaded() => _onUnloaded();
+    public void OnPresentationEnded(Guid presentationId)
+    {
+        _presentations.End(presentationId);
+    }
 }
 
 #pragma warning restore SA1402 // File may only contain a single type

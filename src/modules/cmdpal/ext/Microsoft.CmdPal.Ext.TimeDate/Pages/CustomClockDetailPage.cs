@@ -5,11 +5,10 @@
 using System;
 using Microsoft.CmdPal.Ext.TimeDate.Helpers;
 using Microsoft.CommandPalette.Extensions;
-using Microsoft.CommandPalette.Extensions.Toolkit;
 
 namespace Microsoft.CmdPal.Ext.TimeDate.Pages;
 
-internal sealed partial class CustomClockDetailPage : DynamicListPage
+internal sealed partial class CustomClockDetailPage : TimeDateSearchPage
 {
     private readonly ISettingsInterface _settings;
     private readonly CustomClock _clock;
@@ -30,10 +29,4 @@ internal sealed partial class CustomClockDetailPage : DynamicListPage
     }
 
     public override IListItem[] GetItems() => [.. TimeDateCalculator.ExecuteSearch(_settings, SearchText, CustomClockDisplay.GetCurrentTime(_explicitTimeZone ?? TimeZoneInfo.Local))];
-
-    public override void UpdateSearchText(string oldSearch, string newSearch)
-    {
-        SetSearchNoUpdate(newSearch);
-        RaiseItemsChanged(-2);
-    }
 }
