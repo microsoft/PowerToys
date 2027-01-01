@@ -231,7 +231,7 @@
                     Click="SaveButtonClicked"
                     IsEnabled="{x:Bind ViewModel.CanSaveDraft, Mode=OneWay}"
                     Style="{ThemeResource AccentButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
                         <FontIcon FontSize="16" Glyph="&#xE74E;" />
                         <TextBlock x:Uid="SaveLabel" VerticalAlignment="Center" />
                     </StackPanel>
