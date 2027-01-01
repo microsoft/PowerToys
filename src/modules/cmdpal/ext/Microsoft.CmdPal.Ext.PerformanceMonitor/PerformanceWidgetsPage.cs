@@ -1522,6 +1522,7 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
             ContentData["gpuName"] = _gpuDisplayInfo.Name;
             ContentData["gpuShortName"] = _gpuDisplayInfo.ShortName;
             ContentData["gpuTemp"] = stats.GetGPUTemperature(_gpuActiveIndex);
+            ContentData["gpuTempPercent"] = stats.GetGPUTemperaturePercent(_gpuActiveIndex);
             ContentData["gpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
                 Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
                 PerformanceChartData.GpuColor,
@@ -1609,6 +1610,20 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
     }
 
     public void ConfigureBandItem(ListItem item) => PerformanceMonitorDockItemPresentation.ConfigureGpuValueLabel(item, _gpuDisplayInfo);
+
+    // The card shows the GPU temperature, which the dock and the overview don't need, so it's read
+    // only while the card is open.
+    protected override void Loaded()
+    {
+        _dataManager.GetGPUStats().RequestDetails(true);
+        base.Loaded();
+    }
+
+    protected override void Unloaded()
+    {
+        base.Unloaded();
+        _dataManager.GetGPUStats().RequestDetails(false);
+    }
 
     protected override void OnActivated() => _dataManager.Start();
 

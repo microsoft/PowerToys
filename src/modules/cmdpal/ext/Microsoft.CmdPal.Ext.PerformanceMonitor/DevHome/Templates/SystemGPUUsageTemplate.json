@@ -61,28 +61,6 @@
                   "text": "${gpuMemory}"
                 }
               ]
-            },
-            {
-              "type": "Column",
-              "width": "auto",
-              "$when": "${gpuTemp != '--'}",
-              "items": [
-                {
-                  "type": "TextBlock",
-                  "isSubtle": true,
-                  "size": "small",
-                  "horizontalAlignment": "right",
-                  "text": "%GPUUsage_Widget_Template/GPU_Temperature%"
-                },
-                {
-                  "type": "TextBlock",
-                  "size": "extraLarge",
-                  "weight": "bolder",
-                  "spacing": "none",
-                  "horizontalAlignment": "right",
-                  "text": "${gpuTemp}"
-                }
-              ]
             }
           ]
         },
@@ -150,7 +128,7 @@
         },
         {
           "type": "ColumnSet",
-          "$when": "${hasDedicatedMemory || hasSharedMemory}",
+          "$when": "${hasDedicatedMemory || hasSharedMemory || gpuTemp != '--'}",
           "spacing": "small",
           "columns": [
             {
@@ -214,6 +192,40 @@
                       "type": "ProgressBar",
                       "spacing": "small",
                       "value": "${gpuSharedPercent}",
+                      "color": "good",
+                      "fallback": "drop"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "$when": "${gpuTemp != '--'}",
+              "width": "stretch",
+              "items": [
+                {
+                  "type": "Container",
+                  "style": "emphasis",
+                  "roundedCorners": true,
+                  "showBorder": true,
+                  "items": [
+                    {
+                      "type": "TextBlock",
+                      "isSubtle": true,
+                      "size": "small",
+                      "text": "%GPUUsage_Widget_Template/GPU_Temperature%"
+                    },
+                    {
+                      "type": "TextBlock",
+                      "size": "large",
+                      "spacing": "none",
+                      "text": "${gpuTemp}"
+                    },
+                    {
+                      "type": "ProgressBar",
+                      "spacing": "small",
+                      "value": "${gpuTempPercent}",
                       "color": "good",
                       "fallback": "drop"
                     }
