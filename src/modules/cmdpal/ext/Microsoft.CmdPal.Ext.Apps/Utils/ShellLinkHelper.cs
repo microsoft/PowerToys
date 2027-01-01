@@ -51,9 +51,10 @@ public class ShellLinkHelper : IShellLinkHelper
             }
         }
 
-        var hwnd = HWND.Null;
+        // Using a shortcut's saved UNC path to repair a stale drive letter can create a new mapping during indexing
         const uint SLR_NO_UI = 0x1;
-        link->Resolve(hwnd, SLR_NO_UI);
+        const uint SLR_NOLINKINFO = 0x40;
+        link->Resolve(HWND.Null, SLR_NO_UI | SLR_NOLINKINFO);
 
         var buffer = stackalloc char[MAX_PATH];
 
