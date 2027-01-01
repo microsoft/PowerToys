@@ -142,15 +142,6 @@ public sealed partial class CmdPalMainControl : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Forwards the host window's activation state to the current backdrop so the system can
-    /// render its active / inactive appearance correctly.
-    /// </summary>
-    public void SetIsInputActive(bool isActive)
-    {
-        _backdrop.IsInputActive = isActive;
-    }
-
-    /// <summary>
     /// Releases the active controller on the XAML thread while keeping the projected
     /// backdrop target rooted until WinUI disconnects it during shutdown.
     /// </summary>
