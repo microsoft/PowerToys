@@ -57,6 +57,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("showTrayIcon")]
         public bool ShowTrayIcon { get; set; }
 
+        [JsonPropertyName("toggleOnLeftClick")]
+        public bool ToggleOnLeftClick { get; set; }
+
         [JsonPropertyName("customTrayTimes")]
         [CmdConfigureIgnore]
         public Dictionary<string, uint> CustomTrayTimes

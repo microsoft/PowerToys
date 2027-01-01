@@ -123,6 +123,14 @@
                         <ToggleSwitch IsOn="{x:Bind ViewModel.ShowTrayIcon, Mode=TwoWay}" />
                     </tkcontrols:SettingsCard>
 
+                    <tkcontrols:SettingsCard
+                        Name="AwakeToggleOnLeftClickSettingsCard"
+                        x:Uid="Awake_ToggleOnLeftClickSettingsCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE962;}"
+                        IsEnabled="{x:Bind ViewModel.ShowTrayIcon, Mode=OneWay}">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.ToggleOnLeftClick, Mode=TwoWay}" />
+                    </tkcontrols:SettingsCard>
+
                     <tkcontrols:SettingsExpander
                         Name="AwakeTrayTimesSettingsExpander"
                         x:Uid="Awake_TrayTimesSettingsExpander"

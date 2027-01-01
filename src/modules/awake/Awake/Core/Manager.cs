@@ -184,6 +184,8 @@ namespace Awake.Core
             PowerToysTelemetry.Log.WriteEvent(new AwakeExpirableKeepAwakeEvent());
         }
 
+        internal static void Toggle() => OnTrayCommand(Settings.Mode == AwakeMode.PASSIVE ? TrayCommands.TC_MODE_INDEFINITE : TrayCommands.TC_MODE_PASSIVE);
+
         internal static void OnTrayCommand(TrayCommands command)
         {
             // Another program may have changed the settings just before.
