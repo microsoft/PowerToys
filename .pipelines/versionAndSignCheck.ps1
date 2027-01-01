@@ -25,8 +25,6 @@ $versionExceptions = @(
     "Microsoft.Windows.System.Power.Projection.dll",
     "Microsoft.Windows.Widgets.Providers.Projection.dll",
     "Microsoft.WindowsAppRuntime.Bootstrap.Net.dll",
-    "Microsoft.Xaml.Interactions.dll",
-    "Microsoft.Xaml.Interactivity.dll",
     "hyjiacan.py4n.dll",
     "TraceReloggerLib.dll",
     "Microsoft.WindowsAppRuntime.Release.Net.dll",

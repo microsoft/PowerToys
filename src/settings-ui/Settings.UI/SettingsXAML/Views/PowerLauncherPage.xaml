@@ -6,7 +6,6 @@
     xmlns:converters="using:Microsoft.PowerToys.Settings.UI.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:i="using:Microsoft.Xaml.Interactivity"
-    xmlns:ic="using:Microsoft.Xaml.Interactions.Core"
     xmlns:local="using:Microsoft.PowerToys.Settings.UI.Helpers"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ptcontrols="using:Microsoft.PowerToys.Common.UI.Controls"
@@ -604,9 +603,9 @@
                             QueryIcon="Find"
                             Text="{x:Bind ViewModel.SearchText, Mode=TwoWay}">
                             <i:Interaction.Behaviors>
-                                <ic:EventTriggerBehavior EventName="TextChanged">
-                                    <ic:InvokeCommandAction Command="{x:Bind ViewModel.SearchPluginsCommand}" />
-                                </ic:EventTriggerBehavior>
+                                <i:EventTriggerBehavior EventName="TextChanged">
+                                    <i:InvokeCommandAction Command="{x:Bind ViewModel.SearchPluginsCommand}" />
+                                </i:EventTriggerBehavior>
                             </i:Interaction.Behaviors>
                         </AutoSuggestBox>
                     </tkcontrols:SettingsCard>
