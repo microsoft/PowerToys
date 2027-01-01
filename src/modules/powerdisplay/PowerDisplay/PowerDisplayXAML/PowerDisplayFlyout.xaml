@@ -1,0 +1,11 @@
+<desktopflyouts:DesktopFlyout
+    x:Class="PowerDisplay.PowerDisplayFlyout"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:desktopflyouts="using:DesktopFlyouts"
+    Width="348"
+    MinHeight="100"
+    MaxHeight="650"
+    ActivationMode="Activate">
+    <desktopflyouts:DesktopFlyoutIsland x:Name="MainIsland" />
+</desktopflyouts:DesktopFlyout>

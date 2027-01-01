@@ -32,42 +32,59 @@ namespace PowerDisplay.Helpers
                 return;
             }
 
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             Logger.LogTrace($"[NativeEventWaiter] DispatcherQueue obtained for event: {eventName}");
+
+            EventWaitHandle eventHandle;
+            try
+            {
+                Logger.LogTrace($"[NativeEventWaiter] Creating EventWaitHandle for event: {eventName}");
+                eventHandle = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
+                Logger.LogInfo($"[NativeEventWaiter] EventWaitHandle created successfully for event: {eventName}");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[NativeEventWaiter] Failed to create EventWaitHandle for {eventName}: {ex.Message}\n{ex.StackTrace}");
+                return;
+            }
 
             var t = new Thread(() =>
             {
                 Logger.LogInfo($"[NativeEventWaiter] Background thread started for event: {eventName}");
                 try
                 {
-                    Logger.LogTrace($"[NativeEventWaiter] Creating EventWaitHandle for event: {eventName}");
-                    using var eventHandle = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
-                    Logger.LogInfo($"[NativeEventWaiter] EventWaitHandle created successfully for event: {eventName}");
-
-                    int waitCount = 0;
-                    while (!cancellationToken.IsCancellationRequested)
+                    using (eventHandle)
                     {
-                        // Use 500ms timeout for polling
-                        if (eventHandle.WaitOne(500))
+                        int waitCount = 0;
+                        while (!cancellationToken.IsCancellationRequested)
                         {
-                            waitCount++;
-                            Logger.LogInfo($"[NativeEventWaiter] Event SIGNALED: {eventName} (signal count: {waitCount})");
-                            bool enqueued = dispatcherQueue.TryEnqueue(() =>
+                            // Use 500ms timeout for polling
+                            if (eventHandle.WaitOne(500))
                             {
-                                Logger.LogTrace($"[NativeEventWaiter] Executing callback on UI thread for event: {eventName}");
-                                try
+                                waitCount++;
+                                Logger.LogInfo($"[NativeEventWaiter] Event SIGNALED: {eventName} (signal count: {waitCount})");
+                                bool enqueued = dispatcherQueue.TryEnqueue(() =>
                                 {
-                                    callback();
-                                    Logger.LogTrace($"[NativeEventWaiter] Callback completed for event: {eventName}");
-                                }
-                                catch (Exception callbackEx)
-                                {
-                                    Logger.LogError($"[NativeEventWaiter] Callback exception for event {eventName}: {callbackEx.Message}");
-                                }
-                            });
+                                    Logger.LogTrace($"[NativeEventWaiter] Executing callback on UI thread for event: {eventName}");
+                                    try
+                                    {
+                                        callback();
+                                        Logger.LogTrace($"[NativeEventWaiter] Callback completed for event: {eventName}");
+                                    }
+                                    catch (Exception callbackEx)
+                                    {
+                                        Logger.LogError($"[NativeEventWaiter] Callback exception for event {eventName}: {callbackEx.Message}");
+                                    }
+                                });
 
-                            if (!enqueued)
-                            {
-                                Logger.LogError($"[NativeEventWaiter] Failed to enqueue callback to UI thread for event: {eventName}");
+                                if (!enqueued)
+                                {
+                                    Logger.LogError($"[NativeEventWaiter] Failed to enqueue callback to UI thread for event: {eventName}");
+                                }
                             }
                         }
                     }
@@ -82,8 +99,16 @@ namespace PowerDisplay.Helpers
 
             t.IsBackground = true;
             t.Name = $"NativeEventWaiter_{eventName}";
-            t.Start();
-            Logger.LogTrace($"[NativeEventWaiter] Background thread started with name: {t.Name}");
+            try
+            {
+                t.Start();
+                Logger.LogTrace($"[NativeEventWaiter] Background thread started with name: {t.Name}");
+            }
+            catch (Exception ex)
+            {
+                eventHandle.Dispose();
+                Logger.LogError($"[NativeEventWaiter] Failed to start background thread for {eventName}: {ex.Message}\n{ex.StackTrace}");
+            }
         }
     }
 }

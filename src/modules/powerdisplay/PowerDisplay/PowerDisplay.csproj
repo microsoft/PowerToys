@@ -61,6 +61,7 @@
     <Folder Include="PowerDisplayXAML\" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="DesktopFlyouts.WinUI" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="WmiLight" />
