@@ -18,6 +18,7 @@
 #include <common/Themes/theme_listener.h>
 #include <common/Themes/theme_helpers.h>
 #include "bug_report.h"
+#include "UpdateUtils.h"
 #include <common/updating/updateState.h>
 
 namespace
@@ -180,7 +181,13 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
     }
     case ID_UPDATE_MENU_COMMAND:
     {
-        open_settings_window(std::wstring{ L"Overview" });
+        // Install directly through PowerToys.Update.exe so updating doesn't depend on Settings.
+        StartUpdateNow();
+        break;
+    }
+    case ID_CHECK_FOR_UPDATES_MENU_COMMAND:
+    {
+        StartUpdateCheck(true);
         break;
     }
     }
@@ -356,9 +363,25 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                 }
                 if (update_available)
                 {
-                    InsertMenuW(h_sub_menu, 0, MF_BYPOSITION | MF_STRING, ID_UPDATE_MENU_COMMAND, GET_RESOURCE_STRING(IDS_UPDATE_AVAILABLE_MENU_TEXT).c_str());
+                    std::wstring update_menuitem_label = GET_RESOURCE_STRING(IDS_UPDATE_AVAILABLE_MENU_TEXT);
+                    if (const auto version = GetAvailableUpdateVersion(); !version.empty())
+                    {
+                        update_menuitem_label = GET_RESOURCE_STRING(IDS_UPDATE_TO_VERSION_MENU_TEXT);
+                        if (const auto placeholder = update_menuitem_label.find(L"{0}"); placeholder != std::wstring::npos)
+                        {
+                            update_menuitem_label.replace(placeholder, 3, version);
+                        }
+                    }
+
+                    const UINT update_flags = MF_BYPOSITION | MF_STRING | (IsUpdateNowRunning() ? MF_GRAYED : MF_ENABLED);
+                    InsertMenuW(h_sub_menu, 0, update_flags, ID_UPDATE_MENU_COMMAND, update_menuitem_label.c_str());
                     InsertMenuW(h_sub_menu, 1, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
                 }
+
+                const bool update_check_running = IsUpdateCheckRunning();
+                std::wstring check_for_updates_menuitem_label = update_check_running ? GET_RESOURCE_STRING(IDS_CHECKING_FOR_UPDATES_MENU_TEXT) : GET_RESOURCE_STRING(IDS_CHECK_FOR_UPDATES_MENU_TEXT);
+                change_menu_item_text(ID_CHECK_FOR_UPDATES_MENU_COMMAND, check_for_updates_menuitem_label.data());
+                EnableMenuItem(h_sub_menu, ID_CHECK_FOR_UPDATES_MENU_COMMAND, MF_BYCOMMAND | (update_check_running ? MF_GRAYED : MF_ENABLED));
 
                 POINT mouse_pointer;
                 GetCursorPos(&mouse_pointer);

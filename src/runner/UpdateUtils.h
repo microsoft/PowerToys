@@ -3,7 +3,19 @@
 #include <common/updating/updating.h>
 
 void PeriodicUpdateWorker();
-void CheckForUpdatesCallback();
+void CheckForUpdatesCallback(bool show_result_toast = false);
+
+// Runs CheckForUpdatesCallback on a background thread. Returns false if a check is already running.
+bool StartUpdateCheck(bool show_result_toast);
+bool IsUpdateCheckRunning();
+
+// Launches PowerToys.Update.exe to download (if needed) and install the available update.
+// Returns false if the updater is already running or couldn't be started.
+bool StartUpdateNow();
+bool IsUpdateNowRunning();
+
+// Version of the available update (for example "v0.97.0"), or an empty string if unknown.
+std::wstring GetAvailableUpdateVersion();
 
 namespace cmdArg
 {

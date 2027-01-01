@@ -228,4 +228,20 @@
   <data name="UPDATE_AVAILABLE_MENU_TEXT" xml:space="preserve">
     <value>Update available</value>
   </data>
+  <data name="UPDATE_TO_VERSION_MENU_TEXT" xml:space="preserve">
+    <value>Update to {0}</value>
+    <comment>{0} is a version number, for example v0.97.0</comment>
+  </data>
+  <data name="CHECK_FOR_UPDATES_MENU_TEXT" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="CHECKING_FOR_UPDATES_MENU_TEXT" xml:space="preserve">
+    <value>Checking for updates...</value>
+  </data>
+  <data name="UPDATE_CHECK_UP_TO_DATE" xml:space="preserve">
+    <value>PowerToys is up to date.</value>
+  </data>
+  <data name="UPDATE_CHECK_FAILED" xml:space="preserve">
+    <value>Couldn't check for updates. Check your internet connection and try again.</value>
+  </data>
 </root>

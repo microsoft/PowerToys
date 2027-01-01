@@ -29,6 +29,9 @@ namespace
     // Attention: When changing this value please update the ADML file to.
     const int UPDATE_NOTIFICATION_TOAST_SUSPEND_MINOR_VERSION_COUNT = 2;
 
+    std::atomic_bool update_check_running = false;
+    std::atomic_bool update_now_running = false;
+
     // The per-user "include prerelease updates" opt-in, additionally gated by the DisablePreviewUpdates
     // group policy: when that policy is Enabled, preview (prerelease) updates are forced off regardless
     // of the user's setting. Stable updates are unaffected.
@@ -109,6 +112,12 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
                                 std::move(actions),
                                 std::move(toast_params),
                                 L"powertoys://open_overview/");
+}
+
+void ShowUpdateCheckResult(const std::wstring& message)
+{
+    remove_toasts_by_tag(UPDATING_PROCESS_TOAST_TAG);
+    show_toast(message, GET_RESOURCE_STRING(IDS_TOAST_TITLE), toast_params{ UPDATING_PROCESS_TOAST_TAG, false });
 }
 
 SHELLEXECUTEINFOW LaunchPowerToysUpdate(const wchar_t* cmdline)
@@ -306,7 +315,7 @@ void PeriodicUpdateWorker()
     }
 }
 
-void CheckForUpdatesCallback()
+void CheckForUpdatesCallback(bool show_result_toast)
 {
     Logger::trace(L"Check for updates callback invoked");
     auto state = UpdateState::read();
@@ -319,6 +328,10 @@ void CheckForUpdatesCallback()
             state.state = UpdateState::networkError;
             Trace::UpdateCheckCompleted(false, false, get_product_version(), L"");
             Logger::error(L"Couldn't obtain version info from github: {}", new_version_info.error());
+            if (show_result_toast)
+            {
+                ShowUpdateCheckResult(GET_RESOURCE_STRING(IDS_UPDATE_CHECK_FAILED));
+            }
         }
         else
         {
@@ -335,6 +348,19 @@ void CheckForUpdatesCallback()
             std::wstring toVersion = updateAvailable ? std::get<new_version_download_info>(*new_version_info).version.toWstring() : L"";
             Trace::UpdateCheckCompleted(true, updateAvailable, fromVersion, toVersion);
             ProcessNewVersionInfo(*new_version_info, state, download_update, false);
+
+            if (show_result_toast)
+            {
+                if (updateAvailable)
+                {
+                    // Offers "Update now", which downloads the installer if it isn't downloaded yet.
+                    ShowNewVersionAvailable(std::get<new_version_download_info>(*new_version_info));
+                }
+                else
+                {
+                    ShowUpdateCheckResult(GET_RESOURCE_STRING(IDS_UPDATE_CHECK_UP_TO_DATE));
+                }
+            }
         }
 
         UpdateState::store([&](UpdateState& v) {
@@ -344,5 +370,80 @@ void CheckForUpdatesCallback()
     catch (...)
     {
         Logger::error("CheckForUpdatesCallback: error while processing version info");
+        if (show_result_toast)
+        {
+            ShowUpdateCheckResult(GET_RESOURCE_STRING(IDS_UPDATE_CHECK_FAILED));
+        }
     }
+}
+
+bool StartUpdateCheck(bool show_result_toast)
+{
+    bool expected = false;
+    if (!update_check_running.compare_exchange_strong(expected, true))
+    {
+        Logger::info(L"An update check is already running");
+        return false;
+    }
+
+    std::thread([show_result_toast]() {
+        CheckForUpdatesCallback(show_result_toast);
+        update_check_running.store(false);
+    }).detach();
+    return true;
+}
+
+bool IsUpdateCheckRunning()
+{
+    return update_check_running.load();
+}
+
+bool StartUpdateNow()
+{
+    bool expected = false;
+    if (!update_now_running.compare_exchange_strong(expected, true))
+    {
+        Logger::info(L"PowerToys.Update is already running");
+        return false;
+    }
+
+    auto sei = LaunchPowerToysUpdate(cmdArg::UPDATE_NOW_LAUNCH_STAGE1);
+    if (!sei.hProcess)
+    {
+        Logger::error(L"Couldn't launch PowerToys.Update: {}", GetLastError());
+        update_now_running.store(false);
+        return false;
+    }
+
+    std::thread([process = sei.hProcess]() {
+        WaitForSingleObject(process, INFINITE);
+        CloseHandle(process);
+        update_now_running.store(false);
+    }).detach();
+    return true;
+}
+
+bool IsUpdateNowRunning()
+{
+    return update_now_running.load();
+}
+
+std::wstring GetAvailableUpdateVersion()
+{
+    const auto state = UpdateState::read();
+    const std::wstring_view tag_marker = L"/tag/";
+    const auto tag_start = state.releasePageUrl.rfind(tag_marker);
+    if (tag_start == std::wstring::npos)
+    {
+        return {};
+    }
+
+    // Show the release tag as-is (for example "v0.97.0" or a prerelease tag), but only when it's a valid version.
+    const auto tag = std::wstring_view{ state.releasePageUrl }.substr(tag_start + tag_marker.size());
+    if (!VersionHelper::fromString(tag))
+    {
+        return {};
+    }
+
+    return std::wstring{ tag };
 }

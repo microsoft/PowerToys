@@ -39,7 +39,6 @@
 TwoWayPipeMessageIPC* current_settings_ipc = NULL;
 std::mutex ipc_mutex;
 bool g_isLaunchInProgress = false; // Protected by ipc_mutex.
-std::atomic_bool isUpdateCheckThreadRunning = false;
 std::atomic<DWORD> g_settings_process_id = 0;
 HANDLE g_terminateSettingsEvent = CreateEventW(nullptr, false, false, CommonSharedConstants::TERMINATE_SETTINGS_SHARED_EVENT);
 
@@ -327,14 +326,7 @@ std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObjec
                 }
                 else if (action == L"check_for_updates")
                 {
-                    bool expected_isUpdateCheckThreadRunning = false;
-                    if (isUpdateCheckThreadRunning.compare_exchange_strong(expected_isUpdateCheckThreadRunning, true))
-                    {
-                        std::thread([]() {
-                            CheckForUpdatesCallback();
-                            isUpdateCheckThreadRunning.store(false);
-                        }).detach();
-                    }
+                    StartUpdateCheck(false);
                 }
                 else if (action == L"request_update_state_date")
                 {
