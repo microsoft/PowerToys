@@ -16,6 +16,7 @@ using Awake.Properties;
 using Awake.Telemetry;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.Win32;
 
 namespace Awake.Core
 {
@@ -80,7 +81,7 @@ namespace Awake.Core
                     new(TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, !isKeptAwake),
                 ];
 
-                Choice[] screen =
+                List<Choice> options =
                 [
                     new(TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, Settings.KeepDisplayOn, isKeptAwake),
                     new(TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, Settings.AllowDisplayOffWhileLocked, isKeptAwake && Settings.KeepDisplayOn),
@@ -90,6 +91,7 @@ namespace Awake.Core
 
                 if (_isUsingPowerToysConfig)
                 {
+                    options.Add(new(TrayCommands.TC_OFF_AT_RESTART, Resources.AWAKE_OFF_AT_RESTART, Settings.TurnOffAtRestart));
                     application.Add(new(TrayCommands.TC_SETTINGS, Resources.AWAKE_SETTINGS));
                 }
 
@@ -98,7 +100,7 @@ namespace Awake.Core
                     application.Add(new(TrayCommands.TC_EXIT, Resources.AWAKE_EXIT));
                 }
 
-                return [modes, screen, [.. application]];
+                return [modes, [.. options], [.. application]];
             }
         }
 
@@ -141,7 +143,16 @@ namespace Awake.Core
             _isUsingPowerToysConfig = true;
             SettingsFile.Watch(() => ReadSettings());
             Settings = SettingsFile.Read() ?? Settings;
-            ProcessSettings();
+
+            if (IsFirstStartInSession() && Settings.TurnOffAtRestart)
+            {
+                SetPassiveKeepAwake();
+                SaveSettings();
+            }
+            else
+            {
+                ProcessSettings();
+            }
         }
 
         internal static void SetIndefiniteKeepAwake()
@@ -195,6 +206,11 @@ namespace Awake.Core
 
                 case TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
                     Settings.AllowDisplayOffWhileLocked = !Settings.AllowDisplayOffWhileLocked;
+                    ReapplyAwakeState();
+                    break;
+
+                case TrayCommands.TC_OFF_AT_RESTART:
+                    Settings.TurnOffAtRestart = !Settings.TurnOffAtRestart;
                     ReapplyAwakeState();
                     break;
 
@@ -310,6 +326,22 @@ namespace Awake.Core
 
         internal static string FormatTime(TimeSpan time) =>
             time.TotalHours < 1 ? $"{time:m\\:ss}" : $"{(int)time.TotalHours}:{time:mm\\:ss}";
+
+        // Only the first call in a session returns true: Windows deletes a volatile key when the user signs out.
+        private static bool IsFirstStartInSession()
+        {
+            const string Session = "AwakeSession";
+            using RegistryKey powerToys = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\PowerToys");
+            using RegistryKey? session = powerToys.OpenSubKey(Session);
+
+            if (session != null)
+            {
+                return false;
+            }
+
+            powerToys.CreateSubKey(Session, true, RegistryOptions.Volatile).Dispose();
+            return true;
+        }
 
         // The settings have no seconds, so a started minute counts as a whole one.
         private static uint ToMinutes(uint seconds) => (uint)Math.Ceiling(seconds / 60.0);

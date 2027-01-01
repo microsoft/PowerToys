@@ -286,6 +286,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Turn off when Windows restarts.
+        /// </summary>
+        internal static string AWAKE_OFF_AT_RESTART {
+            get {
+                return ResourceManager.GetString("AWAKE_OFF_AT_RESTART", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Off.
         /// </summary>
         internal static string AWAKE_SCREEN_OFF {

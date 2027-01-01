@@ -22,6 +22,7 @@ public class SettingsTests
             KeepDisplayOn = true,
             AllowDisplayOffWhileLocked = false,
             Mode = AwakeMode.TIMED,
+            TurnOffAtRestart = true,
             IntervalHours = 2,
             IntervalMinutes = 15,
             IntervalStartDateTime = new DateTimeOffset(2027, 1, 30, 9, 0, 0, TimeSpan.FromHours(1)),
@@ -35,6 +36,7 @@ public class SettingsTests
         Assert.AreEqual(saved.KeepDisplayOn, read.KeepDisplayOn);
         Assert.AreEqual(saved.AllowDisplayOffWhileLocked, read.AllowDisplayOffWhileLocked);
         Assert.AreEqual(saved.Mode, read.Mode);
+        Assert.AreEqual(saved.TurnOffAtRestart, read.TurnOffAtRestart);
         Assert.AreEqual(saved.IntervalHours, read.IntervalHours);
         Assert.AreEqual(saved.IntervalMinutes, read.IntervalMinutes);
         Assert.AreEqual(saved.IntervalStartDateTime, read.IntervalStartDateTime);
@@ -49,6 +51,7 @@ public class SettingsTests
 
         Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
         Assert.IsTrue(read.AllowDisplayOffWhileLocked);
+        Assert.IsFalse(read.TurnOffAtRestart);
         Assert.IsNull(read.IntervalStartDateTime);
         Assert.IsEmpty(read.CustomTrayTimes);
     }

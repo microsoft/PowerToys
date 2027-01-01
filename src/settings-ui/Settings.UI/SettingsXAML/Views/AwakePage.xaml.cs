@@ -32,6 +32,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private readonly Func<string, int> _sendConfigMsg;
 
+        private string _lastMessage;
+
         private AwakeViewModel ViewModel { get; set; }
 
         public AwakePage()
@@ -92,24 +94,21 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 {
                     if (ViewModel.ModuleSettings != null)
                     {
-                        SndAwakeSettings currentSettings = new(_moduleSettingsRepository.SettingsConfig);
-                        SndModuleSettings<SndAwakeSettings> csIpcMessage = new(currentSettings);
+                        string message = GetMessage(ViewModel.ModuleSettings);
 
-                        SndAwakeSettings outSettings = new(ViewModel.ModuleSettings);
-                        SndModuleSettings<SndAwakeSettings> outIpcMessage = new(outSettings);
-
-                        string csMessage = csIpcMessage.ToJsonString();
-                        string outMessage = outIpcMessage.ToJsonString();
-
-                        if (!csMessage.Equals(outMessage, StringComparison.Ordinal))
+                        // Events come without a change as well, and then the file can be newer than the page.
+                        if (message != _lastMessage)
                         {
+                            _lastMessage = message;
                             Logger.LogInfo($"Saved Awake settings from Awake page.");
-                            _sendConfigMsg(outMessage);
+                            _sendConfigMsg(message);
                         }
                     }
                 }
             }
         }
+
+        private static string GetMessage(AwakeSettings settings) => new SndModuleSettings<SndAwakeSettings>(new SndAwakeSettings(settings)).ToJsonString();
 
         private void LoadSettings(ISettingsRepository<GeneralSettings> generalSettingsRepository, ISettingsRepository<AwakeSettings> moduleSettingsRepository)
         {
@@ -137,6 +136,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 if (generalSettings != null)
                 {
                     ViewModel.IsEnabled = generalSettings.Enabled.Awake;
+                    _lastMessage = GetMessage(awakeSettings);
                     ViewModel.ModuleSettings = (AwakeSettings)awakeSettings.Clone();
 
                     UpdateEnabledState(generalSettings.Enabled.Awake);

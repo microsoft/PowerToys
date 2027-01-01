@@ -12,5 +12,5 @@ internal readonly record struct Choice(TrayCommands Command, string Text, bool? 
     /// <summary>
     /// Gets a value indicating whether the choice is on or off by itself. Of the others, only one is checked at a time.
     /// </summary>
-    internal bool IsSwitch => Command is TrayCommands.TC_DISPLAY_SETTING or TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED;
+    internal bool IsSwitch => Command is TrayCommands.TC_DISPLAY_SETTING or TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED or TrayCommands.TC_OFF_AT_RESTART;
 }

@@ -170,6 +170,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool TurnOffAtRestart
+        {
+            get => ModuleSettings.Properties.TurnOffAtRestart;
+            set
+            {
+                if (ModuleSettings.Properties.TurnOffAtRestart != value)
+                {
+                    ModuleSettings.Properties.TurnOffAtRestart = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
         public uint IntervalHours
         {
             get => ModuleSettings.Properties.IntervalHours;
@@ -267,6 +280,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(Mode));
             OnPropertyChanged(nameof(KeepDisplayOn));
             OnPropertyChanged(nameof(AllowDisplayOffWhileLocked));
+            OnPropertyChanged(nameof(TurnOffAtRestart));
             OnPropertyChanged(nameof(IntervalHours));
             OnPropertyChanged(nameof(IntervalMinutes));
             OnPropertyChanged(nameof(ExpirationDateTime));
