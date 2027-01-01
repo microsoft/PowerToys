@@ -35,6 +35,8 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 ## Technical Implementation
 Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that holds a power request (`PowerCreateRequest` / `PowerSetRequest`) according to user preferences; `powercfg /requests` shows it with the active mode. The power plan is never changed.
 
+The installer ships Awake as a Native AOT executable. A plain build makes a managed one, which is easier to debug. [README.md](../../../src/modules/awake/README.md) describes the code.
+
 ## User Experience
 Users can access Awake through the PowerToys system tray icon. From there, they can:
 1. Toggle Awake on/off
