@@ -57,6 +57,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("darkTime")]
         public IntProperty DarkTime { get; set; }
 
+        [JsonPropertyName("fixedLightTime")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IntProperty FixedLightTime { get; set; }
+
+        [JsonPropertyName("fixedDarkTime")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IntProperty FixedDarkTime { get; set; }
+
         [JsonPropertyName("sunrise_offset")]
         public IntProperty SunriseOffset { get; set; }
 

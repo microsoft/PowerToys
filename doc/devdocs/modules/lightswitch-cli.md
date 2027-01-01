@@ -41,8 +41,10 @@ the automatic plan when the operation releases an existing override.
 
 `schedule disable` saves the existing `scheduleMode` property as `Off`.
 `schedule enable --mode` selects one of the existing modes and uses the values
-already saved for its times, coordinates, and offsets. It changes only the
-schedule mode; it does not reset time values or record a previous mode.
+already saved for its times, coordinates, and offsets. Fixed-hours manual times
+are stored separately from cached solar times so switching through
+`sunset-to-sunrise` restores the saved manual schedule when returning to
+`fixed-hours`. It does not record a previous mode.
 
 Without `--mode`, `schedule enable` succeeds without changing an already-enabled
 schedule. If the mode is `Off`, it fails with exit code 2 and asks for an explicit

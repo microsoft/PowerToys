@@ -128,6 +128,107 @@ internal sealed class TestHelper
         WaitForSetting("scheduleMode", setting);
     }
 
+    public TimelineState EnableSolarModeViaCliAndWaitForServiceCache(int expectedFixedLight, int expectedFixedDark)
+    {
+        Step("Enabling SunsetToSunrise through PowerToys.LightSwitch.Cli.exe");
+        string cliPath = ResolveRunningCliPath();
+        Assert.IsTrue(File.Exists(cliPath), $"Expected Light Switch CLI at '{cliPath}'.");
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = cliPath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add("schedule");
+        startInfo.ArgumentList.Add("enable");
+        startInfo.ArgumentList.Add("--mode");
+        startInfo.ArgumentList.Add("sunset-to-sunrise");
+        startInfo.ArgumentList.Add("--json");
+
+        using var process = Process.Start(startInfo);
+        Assert.IsNotNull(process, $"Failed to start '{cliPath}'.");
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+
+        // The service schedule queue allows 55s and the CLI client allows 60s; wait past
+        // the full command budget so the test captures the CLI's own result or timeout JSON.
+        const int CliCommandTimeoutMs = 75_000;
+        if (!process.WaitForExit(CliCommandTimeoutMs))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Process exited before Kill ran.
+            }
+
+            Assert.Fail($"'{cliPath}' did not exit within {CliCommandTimeoutMs / 1000} seconds.");
+        }
+
+        string stdout = stdoutTask.GetAwaiter().GetResult();
+        string stderr = stderrTask.GetAwaiter().GetResult();
+        Assert.AreEqual(0, process.ExitCode, $"Light Switch CLI failed (exit {process.ExitCode}). stdout='{stdout}' stderr='{stderr}'");
+
+        using var response = JsonDocument.Parse(stdout);
+        Assert.IsTrue(response.RootElement.GetProperty("success").GetBoolean(), $"Light Switch CLI returned failure JSON: {stdout}");
+        Assert.AreEqual(
+            "SunsetToSunrise",
+            response.RootElement.GetProperty("state").GetProperty("scheduleMode").GetString(),
+            $"Light Switch CLI did not report SunsetToSunrise: {stdout}");
+
+        Step("Waiting for LightSwitchService to replace lightTime/darkTime with calculated solar times while preserving fixed times");
+        var persisted = WaitHelper.WaitForStable(
+            () => (
+                Mode: ReadSetting<string>("scheduleMode"),
+                Light: ReadSetting<int>("lightTime"),
+                Dark: ReadSetting<int>("darkTime"),
+                FixedLight: ReadSetting<int>("fixedLightTime"),
+                FixedDark: ReadSetting<int>("fixedDarkTime")),
+            state => state.Mode == "SunsetToSunrise" &&
+                     state.Light is >= 0 and < 1440 &&
+                     state.Dark is >= 0 and < 1440 &&
+                     state.Light != state.Dark &&
+                     (state.Light != expectedFixedLight || state.Dark != expectedFixedDark) &&
+                     state.FixedLight == expectedFixedLight &&
+                     state.FixedDark == expectedFixedDark,
+            timeoutMS: 15_000,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 200,
+            shouldRetryException: IsSettingsWriteInProgress);
+        Assert.IsTrue(
+            persisted.Succeeded,
+            $"LightSwitchService did not persist solar cache distinct from fixed times ({expectedFixedLight}/{expectedFixedDark}); last={persisted.LastObservation}; error={persisted.LastException?.Message}.");
+
+        var combo = ui.Find<ComboBox>(By.AccessibilityId("ModeSelection_LightSwitch"));
+        Assert.IsTrue(
+            combo.WaitForValue("Sunset to sunrise", timeoutMS: 15_000),
+            "Settings UI did not reload Sunset to sunrise after the Light Switch CLI update.");
+
+        int solarLight = persisted.LastObservation.Light + ReadSetting<int>("sunrise_offset");
+        int solarDark = persisted.LastObservation.Dark + ReadSetting<int>("sunset_offset");
+        return WaitForTimeline(solarLight, solarDark);
+    }
+
+    internal static string ResolveCliPath(string runningProcessPath)
+    {
+        Assert.IsFalse(string.IsNullOrWhiteSpace(runningProcessPath), "Cannot resolve Light Switch CLI without the running process path.");
+        string? subDirectory = Path.GetDirectoryName(runningProcessPath);
+        string? installRoot = subDirectory is null ? null : Path.GetDirectoryName(subDirectory);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(installRoot), $"Cannot resolve PowerToys root from '{runningProcessPath}'.");
+        return Path.Combine(installRoot, "PowerToys.LightSwitch.Cli.exe");
+    }
+
+    private string ResolveRunningCliPath()
+    {
+        using var settingsProcess = Process.GetProcessById(window.ProcessId);
+        return ResolveCliPath(settingsProcess.MainModule?.FileName ?? string.Empty);
+    }
+
     public void SetThemeTargets(bool system, bool apps)
     {
         SetCheck("ChangeSystemCheckbox_LightSwitch", system);

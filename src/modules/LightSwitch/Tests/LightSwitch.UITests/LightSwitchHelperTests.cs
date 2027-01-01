@@ -125,6 +125,14 @@ public sealed class LightSwitchHelperTests
         Assert.AreEqual(expected, TestHelper.IsLocationServicesUnavailableError(error));
     }
 
+    [TestMethod]
+    [DataRow(@"C:\Program Files\PowerToys\WinUI3Apps\PowerToys.Settings.exe", @"C:\Program Files\PowerToys\PowerToys.LightSwitch.Cli.exe")]
+    [DataRow(@"C:\src\PowerToys\x64\Debug\LightSwitchService\PowerToys.LightSwitchService.exe", @"C:\src\PowerToys\x64\Debug\PowerToys.LightSwitch.Cli.exe")]
+    public void ResolveCliPathFindsLightSwitchCliAtPowerToysRoot(string processPath, string expectedCliPath)
+    {
+        Assert.AreEqual(expectedCliPath, TestHelper.ResolveCliPath(processPath));
+    }
+
     private static Dictionary<string, (object? Value, RegistryValueKind Kind)> OriginalThemes() => new()
     {
         ["SystemUsesLightTheme"] = (1, RegistryValueKind.DWord),

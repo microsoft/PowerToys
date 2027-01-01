@@ -133,7 +133,7 @@
                                     x:Name="TimelineCard"
                                     HorizontalContentAlignment="Stretch"
                                     ContentAlignment="Vertical"
-                                    Visibility="Collapsed">
+                                    Visibility="{x:Bind ViewModel.ShowTimeline, Mode=OneWay}">
                                     <controls:Timeline
                                         Margin="0,24,0,24"
                                         AutomationProperties.AutomationId="Timeline_LightSwitch"
@@ -189,9 +189,9 @@
                         <InfoBar
                             x:Name="LocationWarningBar"
                             x:Uid="LightSwitch_LocationWarningBar"
-                            IsOpen="True"
+                            IsOpen="{x:Bind ViewModel.ShowLocationWarning, Mode=OneWay}"
                             Severity="Informational"
-                            Visibility="Collapsed" />
+                            Visibility="{x:Bind ViewModel.ShowLocationWarning, Mode=OneWay}" />
                     </controls:SettingsGroup>
 
                     <controls:SettingsGroup x:Uid="LightSwitch_BehaviorSettingsGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
