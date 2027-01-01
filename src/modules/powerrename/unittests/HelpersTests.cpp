@@ -4,11 +4,14 @@
 #include "Settings.h"
 #include "MetadataPatternExtractor.h"
 #include "MetadataTypes.h"
+#include "dll/PowerRenameInvokeHelper.h"
 #include "..\PowerRenameUILib\PowerRenameXAML\ExplorerItemState.h"
 
 #include <atomic>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <vector>
 
@@ -1879,6 +1882,535 @@ namespace HelpersTests
             Assert::AreEqual(L"second", afterLegacySaveUpgrade.GetReplaceText().c_str());
             Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
             Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+        }
+    };
+
+    namespace
+    {
+        class FakeHDropDataObject final : public IDataObject
+        {
+        public:
+            explicit FakeHDropDataObject(std::vector<std::wstring> paths) :
+                m_paths(std::move(paths))
+            {
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IDataObject)
+                {
+                    *ppv = static_cast<IDataObject*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(++m_refCount); }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                const long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP GetData(FORMATETC* pformatetcIn, STGMEDIUM* pmedium) override
+            {
+                if (!pformatetcIn || !pmedium)
+                {
+                    return E_POINTER;
+                }
+                if (pformatetcIn->cfFormat != CF_HDROP || !(pformatetcIn->tymed & TYMED_HGLOBAL))
+                {
+                    return DV_E_FORMATETC;
+                }
+
+                size_t totalChars = 1; // Final double-null terminator
+                for (const auto& path : m_paths)
+                {
+                    totalChars += path.size() + 1;
+                }
+
+                const size_t totalBytes = sizeof(DROPFILES) + totalChars * sizeof(wchar_t);
+                HGLOBAL hGlobal = GlobalAlloc(GHND, totalBytes);
+                if (!hGlobal)
+                {
+                    return E_OUTOFMEMORY;
+                }
+
+                auto* base = static_cast<BYTE*>(GlobalLock(hGlobal));
+                if (!base)
+                {
+                    GlobalFree(hGlobal);
+                    return E_OUTOFMEMORY;
+                }
+
+                auto* dropFiles = reinterpret_cast<DROPFILES*>(base);
+                dropFiles->pFiles = sizeof(DROPFILES);
+                dropFiles->fWide = TRUE;
+
+                auto* cursor = reinterpret_cast<wchar_t*>(base + sizeof(DROPFILES));
+                for (const auto& path : m_paths)
+                {
+                    std::memcpy(cursor, path.data(), path.size() * sizeof(wchar_t));
+                    cursor += path.size();
+                    *cursor++ = L'\0';
+                }
+                *cursor = L'\0';
+
+                GlobalUnlock(hGlobal);
+
+                pmedium->tymed = TYMED_HGLOBAL;
+                pmedium->hGlobal = hGlobal;
+                pmedium->pUnkForRelease = nullptr;
+                return S_OK;
+            }
+
+            IFACEMETHODIMP GetDataHere(FORMATETC*, STGMEDIUM*) override { return E_NOTIMPL; }
+            IFACEMETHODIMP QueryGetData(FORMATETC*) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetCanonicalFormatEtc(FORMATETC*, FORMATETC*) override { return E_NOTIMPL; }
+            IFACEMETHODIMP SetData(FORMATETC*, STGMEDIUM*, BOOL) override { return E_NOTIMPL; }
+            IFACEMETHODIMP EnumFormatEtc(DWORD, IEnumFORMATETC**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP DAdvise(FORMATETC*, DWORD, IAdviseSink*, DWORD*) override { return E_NOTIMPL; }
+            IFACEMETHODIMP DUnadvise(DWORD) override { return E_NOTIMPL; }
+            IFACEMETHODIMP EnumDAdvise(IEnumSTATDATA**) override { return E_NOTIMPL; }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            std::vector<std::wstring> m_paths;
+        };
+
+        class PathShellItem final : public IShellItem
+        {
+        public:
+            PathShellItem(std::wstring path, ComTrackingCounters& counters) :
+                m_path(std::move(path)),
+                m_counters(counters)
+            {
+                ++m_counters.itemsCreated;
+                ++m_counters.itemOutstandingRefs;
+            }
+
+            ~PathShellItem()
+            {
+                ++m_counters.itemsDestroyed;
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IShellItem)
+                {
+                    *ppv = static_cast<IShellItem*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override
+            {
+                ++m_counters.itemOutstandingRefs;
+                return static_cast<ULONG>(++m_refCount);
+            }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                --m_counters.itemOutstandingRefs;
+                const long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP BindToHandler(IBindCtx*, REFGUID, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetParent(IShellItem**) override { return E_NOTIMPL; }
+
+            IFACEMETHODIMP GetDisplayName(SIGDN sigdnName, LPWSTR* ppszName) override
+            {
+                if (!ppszName)
+                {
+                    return E_POINTER;
+                }
+                if (sigdnName != SIGDN_FILESYSPATH)
+                {
+                    *ppszName = nullptr;
+                    return E_INVALIDARG;
+                }
+
+                const size_t bytes = (m_path.size() + 1) * sizeof(wchar_t);
+                auto* buffer = static_cast<LPWSTR>(CoTaskMemAlloc(bytes));
+                if (!buffer)
+                {
+                    *ppszName = nullptr;
+                    return E_OUTOFMEMORY;
+                }
+                std::memcpy(buffer, m_path.c_str(), bytes);
+                *ppszName = buffer;
+                return S_OK;
+            }
+
+            IFACEMETHODIMP GetAttributes(SFGAOF, SFGAOF*) override { return E_NOTIMPL; }
+            IFACEMETHODIMP Compare(IShellItem*, SICHINTF, int*) override { return E_NOTIMPL; }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            std::wstring m_path;
+            ComTrackingCounters& m_counters;
+        };
+
+        class PathShellItemArray final : public IShellItemArray
+        {
+        public:
+            PathShellItemArray(std::vector<std::wstring> paths, ComTrackingCounters& counters) :
+                m_paths(std::move(paths)),
+                m_counters(counters)
+            {
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IShellItemArray)
+                {
+                    *ppv = static_cast<IShellItemArray*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(++m_refCount); }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                const long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP BindToHandler(IBindCtx*, REFGUID, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetPropertyStore(GETPROPERTYSTOREFLAGS, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetPropertyDescriptionList(REFPROPERTYKEY, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetAttributes(SIATTRIBFLAGS, SFGAOF, SFGAOF*) override { return E_NOTIMPL; }
+
+            IFACEMETHODIMP GetCount(DWORD* pdwNumItems) override
+            {
+                if (!pdwNumItems)
+                {
+                    return E_POINTER;
+                }
+                *pdwNumItems = static_cast<DWORD>(m_paths.size());
+                return S_OK;
+            }
+
+            IFACEMETHODIMP GetItemAt(DWORD dwIndex, IShellItem** ppsi) override
+            {
+                if (!ppsi)
+                {
+                    return E_POINTER;
+                }
+                if (dwIndex >= m_paths.size())
+                {
+                    *ppsi = nullptr;
+                    return E_INVALIDARG;
+                }
+                *ppsi = new PathShellItem(m_paths[dwIndex], m_counters);
+                return S_OK;
+            }
+
+            IFACEMETHODIMP EnumItems(IEnumShellItems**) override { return E_NOTIMPL; }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            std::vector<std::wstring> m_paths;
+            ComTrackingCounters& m_counters;
+        };
+
+        std::wstring ReadAllWideFromPipe(HANDLE hReadPipe)
+        {
+            std::string rawBytes;
+            char buffer[1024]{};
+            DWORD bytesRead = 0;
+            while (ReadFile(hReadPipe, buffer, sizeof(buffer), &bytesRead, nullptr) && bytesRead > 0)
+            {
+                rawBytes.append(buffer, bytesRead);
+            }
+
+            Assert::AreEqual<size_t>(0, rawBytes.size() % sizeof(wchar_t));
+            std::wstring result(rawBytes.size() / sizeof(wchar_t), L'\0');
+            if (!rawBytes.empty())
+            {
+                std::memcpy(result.data(), rawBytes.data(), rawBytes.size());
+            }
+            return result;
+        }
+    }
+
+    TEST_CLASS(PowerRenameInvokeHelperTests)
+    {
+    public:
+        TEST_METHOD(IsPowerRenameCommand_ValidatesAnsiAndUnicodeVerbs)
+        {
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(nullptr));
+
+            CMINVOKECOMMANDINFO ansiOffsetZero{};
+            ansiOffsetZero.cbSize = sizeof(ansiOffsetZero);
+            ansiOffsetZero.lpVerb = MAKEINTRESOURCEA(0);
+            Assert::IsTrue(PowerRenameInvoke::IsPowerRenameCommand(&ansiOffsetZero));
+
+            CMINVOKECOMMANDINFO ansiOffsetOne{};
+            ansiOffsetOne.cbSize = sizeof(ansiOffsetOne);
+            ansiOffsetOne.lpVerb = MAKEINTRESOURCEA(1);
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(&ansiOffsetOne));
+
+            CMINVOKECOMMANDINFO ansiStringVerb{};
+            ansiStringVerb.cbSize = sizeof(ansiStringVerb);
+            ansiStringVerb.lpVerb = "properties";
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(&ansiStringVerb));
+
+            CMINVOKECOMMANDINFOEX unicodeOffsetZero{};
+            unicodeOffsetZero.cbSize = sizeof(unicodeOffsetZero);
+            unicodeOffsetZero.fMask = CMIC_MASK_UNICODE;
+            unicodeOffsetZero.lpVerb = MAKEINTRESOURCEA(0);
+            unicodeOffsetZero.lpVerbW = MAKEINTRESOURCEW(0);
+            Assert::IsTrue(PowerRenameInvoke::IsPowerRenameCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&unicodeOffsetZero)));
+
+            CMINVOKECOMMANDINFOEX unicodeStringVerbWithNullAnsi{};
+            unicodeStringVerbWithNullAnsi.cbSize = sizeof(unicodeStringVerbWithNullAnsi);
+            unicodeStringVerbWithNullAnsi.fMask = CMIC_MASK_UNICODE;
+            unicodeStringVerbWithNullAnsi.lpVerb = nullptr;
+            unicodeStringVerbWithNullAnsi.lpVerbW = L"properties";
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&unicodeStringVerbWithNullAnsi)));
+
+            CMINVOKECOMMANDINFOEX unicodeOffsetOne{};
+            unicodeOffsetOne.cbSize = sizeof(unicodeOffsetOne);
+            unicodeOffsetOne.fMask = CMIC_MASK_UNICODE;
+            unicodeOffsetOne.lpVerb = MAKEINTRESOURCEA(0);
+            unicodeOffsetOne.lpVerbW = MAKEINTRESOURCEW(1);
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&unicodeOffsetOne)));
+
+            CMINVOKECOMMANDINFOEX unicodeAnsiMismatch{};
+            unicodeAnsiMismatch.cbSize = sizeof(unicodeAnsiMismatch);
+            unicodeAnsiMismatch.fMask = CMIC_MASK_UNICODE;
+            unicodeAnsiMismatch.lpVerb = MAKEINTRESOURCEA(1);
+            unicodeAnsiMismatch.lpVerbW = MAKEINTRESOURCEW(0);
+            Assert::IsFalse(PowerRenameInvoke::IsPowerRenameCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&unicodeAnsiMismatch)));
+        }
+
+        TEST_METHOD(LaunchAndStreamInput_HDropItems_StreamsPathsAndReturnsOk)
+        {
+            CComPtr<IDataObject> dataObject;
+            dataObject.Attach(new FakeHDropDataObject({ L"C:\\Temp\\alpha.txt", L"C:\\Temp\\beta.txt" }));
+
+            DWORD handlesBefore = 0;
+            Assert::IsTrue(GetProcessHandleCount(GetCurrentProcess(), &handlesBefore) != FALSE);
+
+            constexpr int iterations = 64;
+            for (int iter = 0; iter < iterations; ++iter)
+            {
+                std::wstring capturedCommandLine;
+                DWORD capturedFlags = 0;
+                WORD capturedShowWindow = 0;
+                DWORD readPipeHandleFlags = 0;
+                ATL::CHandle childReadPipe;
+
+                const HRESULT hr = PowerRenameInvoke::LaunchAndStreamInput(
+                    L"C:\\PowerToys\\PowerToys.PowerRename.exe",
+                    SW_SHOWNORMAL,
+                    dataObject,
+                    nullptr,
+                    [&](LPWSTR commandLine, LPSTARTUPINFOW startupInfo, LPPROCESS_INFORMATION processInfo) -> BOOL {
+                        capturedCommandLine = commandLine;
+                        capturedFlags = startupInfo->dwFlags;
+                        capturedShowWindow = startupInfo->wShowWindow;
+                        Assert::IsTrue(GetHandleInformation(startupInfo->hStdInput, &readPipeHandleFlags) != FALSE);
+
+                        HANDLE duplicatedReadPipe = nullptr;
+                        Assert::IsTrue(DuplicateHandle(
+                                           GetCurrentProcess(),
+                                           startupInfo->hStdInput,
+                                           GetCurrentProcess(),
+                                           &duplicatedReadPipe,
+                                           0,
+                                           FALSE,
+                                           DUPLICATE_SAME_ACCESS) != FALSE);
+                        childReadPipe.Attach(duplicatedReadPipe);
+
+                        processInfo->hProcess = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                        processInfo->hThread = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                        Assert::IsNotNull(processInfo->hProcess);
+                        Assert::IsNotNull(processInfo->hThread);
+                        return TRUE;
+                    });
+
+                Assert::AreEqual(S_OK, hr);
+                Assert::AreEqual(L"\"C:\\PowerToys\\PowerToys.PowerRename.exe\"", capturedCommandLine.c_str());
+                Assert::AreEqual<DWORD>(STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES, capturedFlags);
+                Assert::AreEqual<WORD>(SW_SHOWNORMAL, capturedShowWindow);
+                Assert::AreEqual<DWORD>(HANDLE_FLAG_INHERIT, readPipeHandleFlags & HANDLE_FLAG_INHERIT);
+
+                const std::wstring streamed = ReadAllWideFromPipe(childReadPipe);
+                Assert::AreEqual(L"C:\\Temp\\alpha.txt?C:\\Temp\\beta.txt?", streamed.c_str());
+            }
+
+            DWORD handlesAfter = 0;
+            Assert::IsTrue(GetProcessHandleCount(GetCurrentProcess(), &handlesAfter) != FALSE);
+            Assert::IsTrue(handlesAfter < handlesBefore + 32);
+        }
+
+        TEST_METHOD(LaunchAndStreamInput_ShellItemArray_StreamsPathsAndReturnsOk)
+        {
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> itemArray;
+            itemArray.Attach(new PathShellItemArray({ L"C:\\Folder\\one.png", L"C:\\Folder\\two.png" }, counters));
+
+            ATL::CHandle childReadPipe;
+            const HRESULT hr = PowerRenameInvoke::LaunchAndStreamInput(
+                L"C:\\PowerToys\\PowerToys.PowerRename.exe",
+                SW_SHOWMAXIMIZED,
+                nullptr,
+                itemArray,
+                [&](LPWSTR, LPSTARTUPINFOW startupInfo, LPPROCESS_INFORMATION processInfo) -> BOOL {
+                    HANDLE duplicatedReadPipe = nullptr;
+                    Assert::IsTrue(DuplicateHandle(
+                                       GetCurrentProcess(),
+                                       startupInfo->hStdInput,
+                                       GetCurrentProcess(),
+                                       &duplicatedReadPipe,
+                                       0,
+                                       FALSE,
+                                       DUPLICATE_SAME_ACCESS) != FALSE);
+                    childReadPipe.Attach(duplicatedReadPipe);
+                    processInfo->hProcess = nullptr;
+                    processInfo->hThread = nullptr;
+                    return TRUE;
+                });
+
+            Assert::AreEqual(S_OK, hr);
+            Assert::AreEqual(L"C:\\Folder\\one.png?C:\\Folder\\two.png?", ReadAllWideFromPipe(childReadPipe).c_str());
+            Assert::AreEqual(2, counters.itemsCreated.load());
+            Assert::AreEqual(2, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+        }
+
+        TEST_METHOD(LaunchAndStreamInput_NullSelection_ReturnsOk)
+        {
+            ATL::CHandle childReadPipe;
+            const HRESULT hr = PowerRenameInvoke::LaunchAndStreamInput(
+                L"C:\\PowerToys\\PowerToys.PowerRename.exe",
+                SW_SHOWNORMAL,
+                nullptr,
+                nullptr,
+                [&](LPWSTR, LPSTARTUPINFOW startupInfo, LPPROCESS_INFORMATION processInfo) -> BOOL {
+                    HANDLE duplicatedReadPipe = nullptr;
+                    Assert::IsTrue(DuplicateHandle(
+                                       GetCurrentProcess(),
+                                       startupInfo->hStdInput,
+                                       GetCurrentProcess(),
+                                       &duplicatedReadPipe,
+                                       0,
+                                       FALSE,
+                                       DUPLICATE_SAME_ACCESS) != FALSE);
+                    childReadPipe.Attach(duplicatedReadPipe);
+                    processInfo->hProcess = nullptr;
+                    processInfo->hThread = nullptr;
+                    return TRUE;
+                });
+
+            Assert::AreEqual(S_OK, hr);
+            Assert::AreEqual(L"", ReadAllWideFromPipe(childReadPipe).c_str());
+        }
+
+        TEST_METHOD(LaunchAndStreamInput_CreateProcessFailure_PropagatesErrorAndAvoidsHandleLeaks)
+        {
+            DWORD handlesBefore = 0;
+            Assert::IsTrue(GetProcessHandleCount(GetCurrentProcess(), &handlesBefore) != FALSE);
+
+            constexpr int iterations = 64;
+            for (int iter = 0; iter < iterations; ++iter)
+            {
+                const HRESULT hr = PowerRenameInvoke::LaunchAndStreamInput(
+                    L"C:\\Missing\\PowerToys.PowerRename.exe",
+                    SW_SHOWNORMAL,
+                    nullptr,
+                    nullptr,
+                    [](LPWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION processInfo) -> BOOL {
+                        // Leave sentinel non-null values to verify CloseHandle is not called when CreateProcess fails.
+                        processInfo->hProcess = INVALID_HANDLE_VALUE;
+                        processInfo->hThread = INVALID_HANDLE_VALUE;
+                        SetLastError(ERROR_FILE_NOT_FOUND);
+                        return FALSE;
+                    });
+
+                Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), hr);
+            }
+
+            const HRESULT fallbackHr = PowerRenameInvoke::LaunchAndStreamInput(
+                L"C:\\Missing\\PowerToys.PowerRename.exe",
+                SW_SHOWNORMAL,
+                nullptr,
+                nullptr,
+                [](LPWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION) -> BOOL {
+                    SetLastError(ERROR_SUCCESS);
+                    return FALSE;
+                });
+            Assert::AreEqual(E_FAIL, fallbackHr);
+
+            DWORD handlesAfter = 0;
+            Assert::IsTrue(GetProcessHandleCount(GetCurrentProcess(), &handlesAfter) != FALSE);
+            Assert::IsTrue(handlesAfter < handlesBefore + 32);
+        }
+
+        TEST_METHOD(LaunchAndStreamInput_BrokenPipe_ReturnsErrorWithoutDeadlocking)
+        {
+            // Exceed the default anonymous pipe buffer (~4 KB) to verify the parent closed hReadPipe
+            // immediately after CreateProcess; otherwise WriteFile would block indefinitely.
+            std::vector<std::wstring> manyPaths;
+            manyPaths.reserve(200);
+            for (int idx = 0; idx < 200; ++idx)
+            {
+                manyPaths.push_back(L"C:\\VeryLongTestDirectoryNameForPipeBufferOverflowVerification\\item_" + std::to_wstring(idx) + L".txt");
+            }
+
+            CComPtr<IDataObject> dataObject;
+            dataObject.Attach(new FakeHDropDataObject(std::move(manyPaths)));
+
+            const HRESULT hr = PowerRenameInvoke::LaunchAndStreamInput(
+                L"C:\\PowerToys\\PowerToys.PowerRename.exe",
+                SW_SHOWNORMAL,
+                dataObject,
+                nullptr,
+                [](LPWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION processInfo) -> BOOL {
+                    // Simulate a child process that never keeps the read end open.
+                    processInfo->hProcess = nullptr;
+                    processInfo->hThread = nullptr;
+                    return TRUE;
+                });
+
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_NO_DATA), hr);
         }
     };
 }
