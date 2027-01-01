@@ -200,6 +200,14 @@
   <data name="Awake_Keep2Hours_Subtitle" xml:space="preserve">
     <value>Run Awake timed for 2 hours</value>
   </data>
+  <data name="Awake_KeepInterval_Title_Format" xml:space="preserve">
+    <value>Awake: Keep awake for {0}</value>
+    <comment>{0} is the name of the interval, such as "5 hours"</comment>
+  </data>
+  <data name="Awake_KeepInterval_Subtitle_Format" xml:space="preserve">
+    <value>Run Awake timed for {0}</value>
+    <comment>{0} is the name of the interval, such as "5 hours"</comment>
+  </data>
   <data name="Awake_TurnOff_Title" xml:space="preserve">
     <value>Awake: Turn off</value>
   </data>
@@ -217,6 +225,10 @@
   </data>
   <data name="Awake_Set2Hours_Toast" xml:space="preserve">
     <value>Awake set for 2 hours</value>
+  </data>
+  <data name="Awake_SetInterval_Toast_Format" xml:space="preserve">
+    <value>Awake set for {0}</value>
+    <comment>{0} is the name of the interval, such as "5 hours"</comment>
   </data>
   <!-- Color Picker Module -->
   <data name="ColorPicker_Settings_Subtitle" xml:space="preserve">

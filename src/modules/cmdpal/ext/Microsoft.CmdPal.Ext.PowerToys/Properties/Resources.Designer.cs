@@ -169,6 +169,24 @@ namespace PowerToysExtension.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Run Awake timed for {0}.
+        /// </summary>
+        internal static string Awake_KeepInterval_Subtitle_Format {
+            get {
+                return ResourceManager.GetString("Awake_KeepInterval_Subtitle_Format", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Awake: Keep awake for {0}.
+        /// </summary>
+        internal static string Awake_KeepInterval_Title_Format {
+            get {
+                return ResourceManager.GetString("Awake_KeepInterval_Title_Format", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Awake set for 1 hour.
         /// </summary>
         internal static string Awake_Set1Hour_Toast {
@@ -201,6 +219,15 @@ namespace PowerToysExtension.Properties {
         internal static string Awake_SetIndefinite_Toast {
             get {
                 return ResourceManager.GetString("Awake_SetIndefinite_Toast", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Awake set for {0}.
+        /// </summary>
+        internal static string Awake_SetInterval_Toast_Format {
+            get {
+                return ResourceManager.GetString("Awake_SetInterval_Toast_Format", resourceCulture);
             }
         }
         
