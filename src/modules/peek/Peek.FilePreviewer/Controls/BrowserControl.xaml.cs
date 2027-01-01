@@ -251,7 +251,7 @@ namespace Peek.FilePreviewer.Controls
             {
                 MenuFlyoutItem commandMenuItem = new()
                 {
-                    Text = ResourceLoaderInstance.ResourceLoader.GetString(resourceId),
+                    Text = ResourceLoaderInstance.GetString(resourceId),
                     IsEnabled = true,
                 };
 
