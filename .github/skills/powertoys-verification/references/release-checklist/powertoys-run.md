@@ -64,7 +64,7 @@
   Use the Shell plugin (`>`) with disposable non-destructive commands that write owned marker files under `%TEMP%`.
   - **PTR-PLUGIN-SHELL.with-space**: Entering `> <command>` (with a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
   - **PTR-PLUGIN-SHELL.without-space**: Entering `><command>` (without a space after `>`) surfaces the Shell result and executes the command, producing the owned marker output.
-  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode that invokes the quote-escaping helpers (such as `Run command in PowerShell` or `Run command in PowerShell 7`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
+  - **PTR-PLUGIN-SHELL.quote-escape**: With a quoting-sensitive Shell execution mode that invokes the quote-escaping helpers (such as `Run in PowerShell (PowerShell.exe)` or `Run in PowerShell 7 (pwsh.exe)`), entering a command containing embedded double quotes and a shell separator inside a quoted argument writes the expected quoted text to the owned marker file without executing an unquoted breakout command or creating a secondary breakout marker.
 
 - [ ] **Folder plugin navigates and opens a sub-folder** [ID: PTR-PLUGIN-FOLDER] [ADMIN: NO]
   Create a disposable owned directory containing a uniquely named child sub-folder under `%TEMP%`, enter the parent path in PowerToys Run, select the matching child sub-folder result, press Enter, verify File Explorer opens to that exact sub-folder, and close only the newly opened Explorer window.

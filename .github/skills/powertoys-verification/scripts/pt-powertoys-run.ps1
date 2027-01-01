@@ -112,12 +112,15 @@ function Wait-PtPowerToysRunReady {
         if (-not $w -or $w.Hwnd -le 0) { return $null }
         if (-not (Test-Path -LiteralPath $logsRoot -PathType Container)) { return $null }
 
-        # Read up to the 2 newest daily log files in chronological order so startup spanning midnight is found.
-        $recentLogs = @(Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 2 | Sort-Object LastWriteTime)
-        if ($recentLogs.Count -eq 0) { return $null }
+        $proc = Get-Process -Id $w.ProcessId -ErrorAction Stop
+        $startDay = $proc.StartTime.Date
+        # Select logs covering the current process generation (start date onward, covering multi-day runs and live rebinds).
+        $genLogs = @(Get-ChildItem -LiteralPath $logsRoot -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $startDay } |
+            Sort-Object LastWriteTime)
+        if ($genLogs.Count -eq 0) { return $null }
 
-        $combined = ($recentLogs | ForEach-Object {
+        $combined = ($genLogs | ForEach-Object {
             try {
                 Read-PtSharedFileText -Path $_.FullName
             } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException], [System.IO.IOException] {
@@ -128,10 +131,16 @@ function Wait-PtPowerToysRunReady {
         $pidMatches = [regex]::Matches($combined, $pidPattern)
         if ($pidMatches.Count -eq 0) { return $null }
         $tail = $combined.Substring($pidMatches[$pidMatches.Count - 1].Index)
-        if ($tail -match $directPattern) {
+
+        # Evaluate only the latest hotkey registration cycle so a live rebind cannot pass on an earlier startup log.
+        $cycleMatches = [regex]::Matches($tail, 'Set HotKey\(\)')
+        if ($cycleMatches.Count -eq 0) { return $null }
+        $latestCycle = $tail.Substring($cycleMatches[$cycleMatches.Count - 1].Index)
+
+        if ($latestCycle -match $directPattern) {
             return $w
         }
-        if ($tail -match $fallbackPattern) {
+        if ($latestCycle -match $fallbackPattern) {
             # Fallback warning precedes HotkeyManager.RegisterHotkey; reject if a registration-error dialog (#32770) popped.
             Start-Sleep -Milliseconds 300
             $errDlg = @(Get-PtNativeWindow -ProcessId $w.ProcessId -ClassName '#32770' -Visible)
@@ -198,7 +207,9 @@ function Get-PtPowerToysRunResults {
         [int]$Depth = 10
     )
 
-    $rawJson = Invoke-PtWinApp -Arguments @('inspect', '-w', "$Hwnd", '--depth', "$Depth", '--json')
+    # Use -SkipRecording so unfiltered global-query trees (which may include unrelated user paths/history)
+    # are never archived directly; callers record only approved fixture observations.
+    $rawJson = Invoke-PtWinApp -Arguments @('inspect', '-w', "$Hwnd", '--depth', "$Depth", '--json') -SkipRecording
     $tree = $rawJson | ConvertFrom-Json
     $list = Find-PtPowerToysRunUiaNodes $tree { param($n) $n.automationId -eq 'SuggestionsList' } | Select-Object -First 1
     if (-not $list) { return @() }
@@ -275,10 +286,13 @@ function Get-PtPowerToysRunTabState {
     for ($i = 0; $i -lt $rows.Count; $i++) {
         $row = $rows[$i]
         $isSelected = $false
+        $rowSelectionSupported = $true
         try {
             $sip = $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
             $isSelected = [bool]$sip.Current.IsSelected
-        } catch {}
+        } catch [System.InvalidOperationException] {
+            $rowSelectionSupported = $false
+        }
 
         $ctxListCond = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::List)
@@ -289,23 +303,27 @@ function Get-PtPowerToysRunTabState {
             for ($j = 0; $j -lt $btnItems.Count; $j++) {
                 $bItem = $btnItems[$j]
                 $bSel = $false
+                $bSelectionSupported = $true
                 try {
                     $bsip = $bItem.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
                     $bSel = [bool]$bsip.Current.IsSelected
-                } catch {}
+                } catch [System.InvalidOperationException] {
+                    $bSelectionSupported = $false
+                }
                 if ($isSelected -and $bSel) {
                     $selectedBtnIdx = $j
                     $selectedBtnName = $bItem.Current.Name
                 }
-                $btnStates += [pscustomobject]@{ Index = $j; Name = $bItem.Current.Name; Selected = $bSel }
+                $btnStates += [pscustomobject]@{ Index = $j; Name = $bItem.Current.Name; Selected = $bSel; SelectionSupported = $bSelectionSupported }
             }
         }
         if ($isSelected) { $selectedRowIdx = $i }
         $rowSummaries += [pscustomobject]@{
-            Index    = $i
-            Name     = ($row.Current.Name -replace "`r`n", ' ').Trim()
-            Selected = $isSelected
-            Buttons  = $btnStates
+            Index              = $i
+            Name               = ($row.Current.Name -replace "`r`n", ' ').Trim()
+            Selected           = $isSelected
+            SelectionSupported = $rowSelectionSupported
+            Buttons            = $btnStates
         }
     }
 
@@ -542,8 +560,26 @@ function Get-PtPowerToysRunFileSnapshots {
         [int]$MaxDirectories = 128
     )
 
-    if ([IO.File]::Exists($PrivateStorePath)) {
-        throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $PrivateStorePath"
+    if (-not [IO.Path]::IsPathFullyQualified($PrivateStorePath)) {
+        throw "PrivateStorePath must be a fully qualified local path outside the run workspace: $PrivateStorePath"
+    }
+    $fullPrivatePath = [IO.Path]::GetFullPath($PrivateStorePath)
+    $activeAttempt = if (Get-Command Get-PtActiveVerificationAttempt -ErrorAction Ignore) { Get-PtActiveVerificationAttempt } else { $null }
+    if ($activeAttempt -and $activeAttempt.Run -and $activeAttempt.Run.Workspace) {
+        $wsPrefix = ([IO.Path]::GetFullPath($activeAttempt.Run.Workspace).TrimEnd('\') + '\')
+        if ($fullPrivatePath.StartsWith($wsPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "PrivateStorePath must be outside the run evidence workspace: $fullPrivatePath"
+        }
+    }
+    $activeSession = if (Get-Command Get-PtActiveResourceSession -ErrorAction Ignore) { Get-PtActiveResourceSession } else { $null }
+    if ($activeSession -and $activeSession.PSObject.Properties['Workspace'] -and $activeSession.Workspace) {
+        $sessPrefix = ([IO.Path]::GetFullPath($activeSession.Workspace).TrimEnd('\') + '\')
+        if ($fullPrivatePath.StartsWith($sessPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "PrivateStorePath must be outside the active resource-session workspace: $fullPrivatePath"
+        }
+    }
+    if ([IO.File]::Exists($fullPrivatePath)) {
+        throw "PrivateStorePath already exists; supply a distinct path so existing backups are never overwritten: $fullPrivatePath"
     }
 
     $resolvedRuntimeDir = if ($RuntimeDataDir) {
@@ -588,24 +624,14 @@ function Get-PtPowerToysRunFileSnapshots {
         RuntimeSettings = $settingsGroup
     }
 
-    $parentDir = Split-Path -LiteralPath $PrivateStorePath
-    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir -PathType Container)) {
-        New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
-    }
-    $jsonBytes = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 20 -Compress))
-    # CreateNew prevents overwriting any previously captured private backup.
-    $fs = [IO.FileStream]::new($PrivateStorePath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    try {
-        $fs.Write($jsonBytes, 0, $jsonBytes.Length)
-        $fs.Flush()
-    } finally {
-        $fs.Dispose()
-    }
-    $sha = Get-PtReportHash $jsonBytes
+    $jsonText = $payload | ConvertTo-Json -Depth 20 -Compress
+    # Publish atomically via same-directory rename (-Create refuses overwriting an existing backup).
+    Write-PtAtomicText -Path $fullPrivatePath -Content $jsonText -Create
+    $sha = Get-PtReportHash ([IO.File]::ReadAllBytes($fullPrivatePath))
     # Return only a sanitized reference so CleanupPlan.Arguments never archives private Base64 user history.
     return [pscustomobject]@{
         Schema           = 'PtPowerToysRunSnapshotRef.v1'
-        PrivateStorePath = $PrivateStorePath
+        PrivateStorePath = $fullPrivatePath
         PayloadSha256    = $sha
         RunDataDir       = $payload.RunDataDir
         RuntimeDataDir   = $payload.RuntimeDataDir
@@ -810,7 +836,7 @@ function Test-PtPowerToysRunFileSnapshotsMatch {
     foreach ($key in $origMap.Keys) {
         if (-not $nowMap.ContainsKey($key)) { return $false }
         $l = $origMap[$key]; $r = $nowMap[$key]
-        if ($l.Kind -cne $r.Kind) { return $false }
+        if ($l.RelativePath -cne $r.RelativePath -or $l.Kind -cne $r.Kind) { return $false }
         if ($l.Kind -eq 'File' -and ($l.Sha256 -cne $r.Sha256)) { return $false }
     }
     return $true
