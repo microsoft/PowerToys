@@ -8,265 +8,213 @@ namespace Common.Search.FuzzSearch;
 
 public class StringMatcher
 {
-    public StringMatcher()
-    {
-    }
-
-    private static readonly char[] Separator = [' '];
+    private const SearchPrecisionScore Precision = SearchPrecisionScore.Regular;
 
     /// <summary>
-    /// Current method:
-    /// Character matching + substring matching;
-    /// 1. Query search string is split into substrings, separator is whitespace.
-    /// 2. Check each query substring's characters against full compare string,
-    /// 3. if a character in the substring is matched, loop back to verify the previous character.
-    /// 4. If previous character also matches, and is the start of the substring, update list.
-    /// 5. Once the previous character is verified, move on to the next character in the query substring.
-    /// 6. Move onto the next substring's characters until all substrings are checked.
-    /// 7. Consider success and move onto scoring if every char or substring without whitespaces matched
+    /// Matches the query and returns the score and highlight positions of the best match.
     /// </summary>
     public static MatchResult FuzzyMatch(string query, string stringToCompare, MatchOption opt = null)
     {
-        opt = opt ?? new MatchOption();
-
-        if (string.IsNullOrEmpty(stringToCompare) || string.IsNullOrWhiteSpace(query))
+        var result = new MatchResult(false, Precision);
+        if (!string.IsNullOrEmpty(stringToCompare) && !string.IsNullOrWhiteSpace(query))
         {
-            return new MatchResult(false, SearchPrecisionScore.Regular);
+            FindBestScore(new PreparedQuery(query, opt), stringToCompare, result);
         }
 
-        SearchPrecisionScore score = SearchPrecisionScore.Regular;
-
-        var bestResult = new MatchResult(false, score);
-
-        for (int startIndex = 0; startIndex < stringToCompare.Length; startIndex++)
-        {
-            MatchResult result = FuzzyMatch(query, stringToCompare, opt, startIndex);
-            if (result.Success && (!bestResult.Success || result.Score > bestResult.Score))
-            {
-                bestResult = result;
-            }
-        }
-
-        return bestResult;
+        return result;
     }
 
-    private static MatchResult FuzzyMatch(string query, string stringToCompare, MatchOption opt, int startIndex)
+    /// <summary>
+    /// Prepares one query for scoring multiple candidates without collecting highlights.
+    /// The returned scorer can be used concurrently and returns the same filtered score as FuzzyMatch.
+    /// </summary>
+    public static Func<string, int> CreateScorer(string query, MatchOption opt = null)
     {
-        if (string.IsNullOrEmpty(stringToCompare) || string.IsNullOrEmpty(query))
+        if (string.IsNullOrWhiteSpace(query))
         {
-            return new MatchResult(false, SearchPrecisionScore.Regular);
+            return static _ => 0;
         }
 
-        ArgumentNullException.ThrowIfNull(opt);
+        var prepared = new PreparedQuery(query, opt);
+        return candidate => FindBestScore(prepared, candidate);
+    }
 
-        query = query.Trim();
-
-        // Using InvariantCulture since this is internal
-        var fullStringToCompareWithoutCase = opt.IgnoreCase ? stringToCompare.ToUpper(CultureInfo.InvariantCulture) : stringToCompare;
-        var queryWithoutCase = opt.IgnoreCase ? query.ToUpper(CultureInfo.InvariantCulture) : query;
-
-        var querySubstrings = queryWithoutCase.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
-        int currentQuerySubstringIndex = 0;
-        var currentQuerySubstring = querySubstrings[currentQuerySubstringIndex];
-        var currentQuerySubstringCharacterIndex = 0;
-
-        var firstMatchIndex = -1;
-        var firstMatchIndexInWord = -1;
-        var lastMatchIndex = 0;
-        bool allQuerySubstringsMatched = false;
-        bool matchFoundInPreviousLoop = false;
-        bool allSubstringsContainedInCompareString = true;
-
-        var indexList = new List<int>();
-        List<int> spaceIndices = new List<int>();
-
-        for (var compareStringIndex = startIndex; compareStringIndex < fullStringToCompareWithoutCase.Length; compareStringIndex++)
+    private static int FindBestScore(in PreparedQuery query, string candidate, MatchResult result = null)
+    {
+        if (string.IsNullOrEmpty(candidate))
         {
-            // To maintain a list of indices which correspond to spaces in the string to compare
-            // To populate the list only for the first query substring
-            if (fullStringToCompareWithoutCase[compareStringIndex].Equals(' ') && currentQuerySubstringIndex == 0)
+            return 0;
+        }
+
+        var text = query.IgnoreCase ? candidate.ToUpperInvariant() : candidate;
+        var comparer = query.IgnoreCase ? CultureInfo.CurrentCulture.CompareInfo : null;
+        var bestStart = -1;
+        var bestScore = 0;
+
+        int start = 0;
+        while (start < text.Length)
+        {
+            if (MatchFrom(text, query.Words, start, comparer) is not { } match)
             {
-                spaceIndices.Add(compareStringIndex);
+                // A shorter suffix cannot contain a subsequence missing from this one.
+                // A complete match below the score threshold, however, can still be improved.
+                break;
             }
 
-            bool compareResult;
-            if (opt.IgnoreCase)
+            // Only spaces visited by this scan, before the (possibly adjusted) first match, count.
+            int space = text.AsSpan(start, match.First - start).LastIndexOf(' ');
+            int firstIndex = space < 0 ? match.First : match.First - (start + space + 1);
+            int rawScore = CalculateSearchScore(query, candidate, firstIndex, match.End - match.First, match.Contiguous);
+            int score = MatchResult.FilterScore(rawScore, Precision);
+
+            // Keep the first match on ties, including ties at a filtered score of zero.
+            if (bestStart == -1 || score > bestScore)
             {
-                var fullStringToCompare = fullStringToCompareWithoutCase[compareStringIndex].ToString();
-                var querySubstring = currentQuerySubstring[currentQuerySubstringCharacterIndex].ToString();
-#pragma warning disable CA1309 // Use ordinal string comparison (We are looking for a fuzzy match here)
-                compareResult = string.Compare(fullStringToCompare, querySubstring, CultureInfo.CurrentCulture, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0;
-#pragma warning restore CA1309 // Use ordinal string comparison
-            }
-            else
-            {
-                compareResult = fullStringToCompareWithoutCase[compareStringIndex] != currentQuerySubstring[currentQuerySubstringCharacterIndex];
+                bestStart = start;
+                bestScore = score;
+                if (result != null)
+                {
+                    result.RawScore = rawScore;
+                }
             }
 
-            if (compareResult)
+            // Starting anywhere up to the first consumed character gives the same hits.
+            // Skipping a preceding space can only lower the word-boundary score.
+            start = match.NextStart;
+        }
+
+        if (result != null && bestStart != -1)
+        {
+            // Only callers asking for highlights need a list. Replay just the winning scan.
+            result.Success = true;
+            MatchFrom(text, query.Words, bestStart, comparer, result.MatchData);
+        }
+
+        return bestScore;
+    }
+
+    private static (int First, int End, bool Contiguous, int NextStart)? MatchFrom(string text, string[] words, int start, CompareInfo comparer, List<int> indices = null)
+    {
+        int first = -1;
+        int nextStart = -1;
+        int wordIndex = 0;
+        int charIndex = 0;
+        bool consecutive = false;
+        bool allWordsContiguous = true;
+
+        for (int i = start; i < text.Length; i++)
+        {
+            var word = words[wordIndex];
+            if (text[i] != word[charIndex] &&
+                (comparer == null || comparer.Compare(text.AsSpan(i, 1), word.AsSpan(charIndex, 1), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0))
             {
-                matchFoundInPreviousLoop = false;
+                consecutive = false;
                 continue;
             }
 
-            if (firstMatchIndex < 0)
+            if (first < 0)
             {
-                // first matched char will become the start of the compared string
-                firstMatchIndex = compareStringIndex;
+                first = i;
+                nextStart = i + 1; // Keep the original hit even if a later contiguous prefix moves first.
             }
 
-            if (currentQuerySubstringCharacterIndex == 0)
+            if (charIndex == 0)
             {
-                // first letter of current word
-                matchFoundInPreviousLoop = true;
-                firstMatchIndexInWord = compareStringIndex;
+                consecutive = true;
             }
-            else if (!matchFoundInPreviousLoop)
+            else if (!consecutive && text.AsSpan(i - charIndex, charIndex).SequenceEqual(word.AsSpan(0, charIndex)))
             {
-                // we want to verify that there is not a better match if this is not a full word
-                // in order to do so we need to verify all previous chars are part of the pattern
-                var startIndexToVerify = compareStringIndex - currentQuerySubstringCharacterIndex;
-
-                if (AllPreviousCharsMatched(startIndexToVerify, currentQuerySubstringCharacterIndex, fullStringToCompareWithoutCase, currentQuerySubstring))
+                // A contiguous prefix ending here supersedes earlier scattered hits in this word.
+                consecutive = true;
+                if (wordIndex == 0)
                 {
-                    matchFoundInPreviousLoop = true;
+                    first = i - charIndex;
+                }
 
-                    // if it's the beginning character of the first query substring that is matched then we need to update start index
-                    firstMatchIndex = currentQuerySubstringIndex == 0 ? startIndexToVerify : firstMatchIndex;
-
-                    indexList = GetUpdatedIndexList(startIndexToVerify, currentQuerySubstringCharacterIndex, firstMatchIndexInWord, indexList);
+                if (indices != null)
+                {
+                    for (int j = 0; j < charIndex; j++)
+                    {
+                        indices[indices.Count - charIndex + j] = i - charIndex + j;
+                    }
                 }
             }
 
-            lastMatchIndex = compareStringIndex + 1;
-            indexList.Add(compareStringIndex);
-
-            currentQuerySubstringCharacterIndex++;
-
-            // if finished looping through every character in the current substring
-            if (currentQuerySubstringCharacterIndex == currentQuerySubstring.Length)
+            indices?.Add(i);
+            charIndex++;
+            if (charIndex == word.Length)
             {
-                // if any of the substrings was not matched then consider as all are not matched
-                allSubstringsContainedInCompareString = matchFoundInPreviousLoop && allSubstringsContainedInCompareString;
-
-                currentQuerySubstringIndex++;
-
-                allQuerySubstringsMatched = AllQuerySubstringsMatched(currentQuerySubstringIndex, querySubstrings.Length);
-                if (allQuerySubstringsMatched)
+                allWordsContiguous &= consecutive;
+                wordIndex++;
+                if (wordIndex == words.Length)
                 {
-                    break;
+                    return (first, i + 1, allWordsContiguous, nextStart);
                 }
 
-                // otherwise move to the next query substring
-                currentQuerySubstring = querySubstrings[currentQuerySubstringIndex];
-                currentQuerySubstringCharacterIndex = 0;
+                charIndex = 0;
             }
         }
 
-        // proceed to calculate score if every char or substring without whitespaces matched
-        if (allQuerySubstringsMatched)
-        {
-            var nearestSpaceIndex = CalculateClosestSpaceIndex(spaceIndices, firstMatchIndex);
-            var score = CalculateSearchScore(query, stringToCompare, firstMatchIndex - nearestSpaceIndex - 1, lastMatchIndex - firstMatchIndex, allSubstringsContainedInCompareString);
-
-            return new MatchResult(true, SearchPrecisionScore.Regular, indexList, score);
-        }
-
-        return new MatchResult(false, SearchPrecisionScore.Regular);
+        return null;
     }
 
-    // To get the index of the closest space which precedes the first matching index
-    private static int CalculateClosestSpaceIndex(List<int> spaceIndices, int firstMatchIndex)
+    private static int CalculateSearchScore(in PreparedQuery query, string candidate, int firstIndex, int matchLen, bool allWordsContiguous)
     {
-        if (spaceIndices.Count == 0)
-        {
-            return -1;
-        }
-        else
-        {
-            return spaceIndices.OrderBy(item => firstMatchIndex - item).Where(item => firstMatchIndex > item).FirstOrDefault(-1);
-        }
-    }
-
-    private static bool AllPreviousCharsMatched(int startIndexToVerify, int currentQuerySubstringCharacterIndex, string fullStringToCompareWithoutCase, string currentQuerySubstring)
-    {
-        var allMatch = true;
-        for (int indexToCheck = 0; indexToCheck < currentQuerySubstringCharacterIndex; indexToCheck++)
-        {
-            if (fullStringToCompareWithoutCase[startIndexToVerify + indexToCheck] !=
-                currentQuerySubstring[indexToCheck])
-            {
-                allMatch = false;
-            }
-        }
-
-        return allMatch;
-    }
-
-    private static List<int> GetUpdatedIndexList(int startIndexToVerify, int currentQuerySubstringCharacterIndex, int firstMatchIndexInWord, List<int> indexList)
-    {
-        var updatedList = new List<int>();
-
-        indexList.RemoveAll(x => x >= firstMatchIndexInWord);
-
-        updatedList.AddRange(indexList);
-
-        for (int indexToCheck = 0; indexToCheck < currentQuerySubstringCharacterIndex; indexToCheck++)
-        {
-            updatedList.Add(startIndexToVerify + indexToCheck);
-        }
-
-        return updatedList;
-    }
-
-    private static bool AllQuerySubstringsMatched(int currentQuerySubstringIndex, int querySubstringsLength)
-    {
-        return currentQuerySubstringIndex >= querySubstringsLength;
-    }
-
-    private static int CalculateSearchScore(string query, string stringToCompare, int firstIndex, int matchLen, bool allSubstringsContainedInCompareString)
-    {
-        // A match found near the beginning of a string is scored more than a match found near the end
-        // A match is scored more if the characters in the patterns are closer to each other,
-        // while the score is lower if they are more spread out
-
-        // The length of the match is assigned a larger weight factor.
+        // Favor matches near a word boundary and matches whose characters are close together.
         const int matchLenWeightFactor = 2;
+        var score = (100 * (query.Text.Length + 1) * matchLenWeightFactor) / (1 + firstIndex + (matchLenWeightFactor * (matchLen + 1)));
 
-        var score = 100 * (query.Length + 1) * matchLenWeightFactor / (1 + firstIndex + (matchLenWeightFactor * (matchLen + 1)));
-
-        // A match with less characters assigning more weights
-        if (stringToCompare.Length - query.Length < 5)
+        if (candidate.Length - query.Text.Length < 5)
         {
             score += 20;
         }
-        else if (stringToCompare.Length - query.Length < 10)
+        else if (candidate.Length - query.Text.Length < 10)
         {
             score += 10;
         }
 
-        if (allSubstringsContainedInCompareString)
+        if (allWordsContiguous)
         {
-            int count = query.Count(c => !char.IsWhiteSpace(c));
-            int threshold = 4;
-            if (count <= threshold)
-            {
-                score += count * 10;
-            }
-            else
-            {
-                score += (threshold * 10) + ((count - threshold) * 5);
-            }
+            score += query.ContiguousBonus;
         }
 
-#pragma warning disable CA1309 // Use ordinal string comparison (Using CurrentCultureIgnoreCase since this relates to queries input by user)
-        if (string.Equals(query, stringToCompare, StringComparison.CurrentCultureIgnoreCase))
+#pragma warning disable CA1309 // Exact-match bonus uses the user's culture.
+        if (string.Equals(query.Text, candidate, StringComparison.CurrentCultureIgnoreCase))
         {
-            var bonusForExactMatch = 10;
-            score += bonusForExactMatch;
+            score += 10;
         }
-#pragma warning restore CA1309 // Use ordinal string comparison
+#pragma warning restore CA1309
 
         return score;
+    }
+
+    private readonly struct PreparedQuery
+    {
+        public string Text { get; }
+
+        public string[] Words { get; }
+
+        public bool IgnoreCase { get; }
+
+        public int ContiguousBonus { get; }
+
+        public PreparedQuery(string query, MatchOption options)
+        {
+            Text = query.Trim();
+            IgnoreCase = options?.IgnoreCase ?? true;
+            Words = (IgnoreCase ? Text.ToUpperInvariant() : Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            int count = 0;
+            foreach (char c in Text)
+            {
+                if (!char.IsWhiteSpace(c))
+                {
+                    count++;
+                }
+            }
+
+            const int threshold = 4;
+            ContiguousBonus = count <= threshold ? count * 10 : (threshold * 10) + ((count - threshold) * 5);
+        }
     }
 }
