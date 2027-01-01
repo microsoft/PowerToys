@@ -83,6 +83,7 @@ namespace
         { L"AutoHideCursor", L"PowerToys.AutoHideCursor.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAutoHideCursorEnabledValue },
         { L"CursorWrap", L"PowerToys.CursorWrap.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredCursorWrapEnabledValue },
         { L"MouseButtonLock", L"PowerToys.MouseButtonLock.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMouseButtonLockEnabledValue },
+        { L"CursorBrake", L"PowerToys.CursorBrake.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredCursorBrakeEnabledValue },
         { L"QuickAccent", L"PowerToys.PowerAccentModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredQuickAccentEnabledValue },
         { L"TextExtractor", L"PowerToys.PowerOCRModuleInterface.dll", DefaultEnabled::BeforeWindows11, powertoys_gpo::getConfiguredTextExtractorEnabledValue },
         { L"AdvancedPaste", L"PowerToys.AdvancedPasteModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAdvancedPasteEnabledValue },
