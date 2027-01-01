@@ -10,8 +10,10 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
+using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CommandPalette.Extensions;
@@ -31,6 +33,81 @@ public sealed partial class ListViewModelNavigationTests
     private sealed partial class TestHost : AppExtensionHost
     {
         public override string? GetExtensionDisplayName() => "Navigation test host";
+    }
+
+    private sealed partial class SharedSearchPage : DynamicListPage, IBuiltInPresentationLifecycle
+    {
+        internal Channel<string> Visits { get; } = Channel.CreateUnbounded<string>();
+
+        public override void UpdateSearchText(string oldSearch, string newSearch)
+        {
+            RaiseItemsChanged();
+        }
+
+        public override IListItem[] GetItems()
+        {
+            return [new ListItem(new NoOpCommand()) { Title = SearchText }];
+        }
+
+        public void OnPresentationStarted(Guid presentationId)
+        {
+            Visits.Writer.TryWrite(SearchText);
+            RaiseItemsChanged();
+        }
+
+        public void OnPresentationEnded(Guid presentationId)
+        {
+            Visits.Writer.TryWrite("hidden");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SharedDynamicPageUsesTheReturningViewsQueryBeforePresentation(bool delayedFirstVisit)
+    {
+        var page = new SharedSearchPage();
+        var palette = CreateViewModel(page);
+        var flyout = CreateViewModel(page);
+
+        Task<string> NextAsync()
+        {
+            return page.Visits.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        try
+        {
+            if (delayedFirstVisit)
+            {
+                palette.SetLaunchOptions(new(Query: "Alpha"));
+            }
+
+            Assert.IsTrue(await palette.InitializeAsync());
+            if (!delayedFirstVisit)
+            {
+                palette.SetPresented(true);
+                Assert.AreEqual(string.Empty, await NextAsync());
+                await ObserveItemsAsync(palette, "Alpha", () => palette.SearchTextBox = "Alpha");
+                palette.SetPresented(false);
+                Assert.AreEqual("hidden", await NextAsync());
+            }
+
+            Assert.IsTrue(await flyout.InitializeAsync());
+            flyout.SetPresented(true);
+            _ = await NextAsync();
+            await ObserveItemsAsync(flyout, "Beta", () => flyout.SearchTextBox = "Beta");
+            flyout.SetPresented(false);
+            Assert.AreEqual("hidden", await NextAsync());
+
+            palette.SetPresented(true);
+            Assert.AreEqual("Alpha", await NextAsync());
+            Assert.AreEqual("Alpha", palette.SearchTextBox);
+        }
+        finally
+        {
+            await flyout.CleanupAsync();
+            await palette.CleanupAsync();
+        }
     }
 
     private sealed partial class SearchPage : DynamicListPage

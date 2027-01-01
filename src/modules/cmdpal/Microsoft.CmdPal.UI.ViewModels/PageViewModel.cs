@@ -173,6 +173,12 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
     [RelayCommand]
     internal Task<bool> InitializeAsync()
     {
+        using var operation = TryBeginPageOperation();
+        if (operation is null)
+        {
+            return Task.FromResult(false);
+        }
+
         // TODO: We may want a SemaphoreSlim lock here.
 
         // TODO: We may want to investigate using some sort of AsyncEnumerable or populating these as they come into the UI layer
@@ -187,6 +193,9 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
             return Task.FromResult(false);
         }
 
+        // Probe on the worker, after page-specific subscriptions are in place.
+        var presentation = CreatePresentation();
+
         // Notify we're done back on the UI Thread.
         DoOnUiThread(
             () =>
@@ -197,10 +206,16 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
                 }
 
                 IsInitialized = true;
+                AttachPresentation(presentation);
 
                 // TODO: Do we want an event/signal here that the Page Views can listen to? (i.e. ListPage setting the selected index to 0, however, in async world the user may have already started navigating around page...)
             });
         return Task.FromResult(true);
+    }
+
+    internal virtual PagePresentation? CreatePresentation()
+    {
+        return PagePresentation.TryCreate(_pageModel.Unsafe);
     }
 
     public override void InitializeProperties()
@@ -360,6 +375,7 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
 
     protected override void UnsafeCleanup()
     {
+        SetPresented(false);
         base.UnsafeCleanup();
 
         ExtensionHost.StatusMessages.CollectionChanged -= StatusMessages_CollectionChanged;

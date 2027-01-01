@@ -170,6 +170,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             {
                 _hostWindow.IsVisibleToUserChanged += HostWindow_IsVisibleToUserChanged;
             }
+
+            _pageInteractions.SetHostVisible(_hostWindow?.IsVisibleToUser == true);
         }
     }
 
@@ -970,6 +972,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void HostWindow_IsVisibleToUserChanged(object? sender, EventArgs e)
     {
+        _pageInteractions.SetHostVisible(HostWindow?.IsVisibleToUser == true);
         if (HostWindow?.IsVisibleToUser != true)
         {
             ReleaseQuickAccessShelfContext();

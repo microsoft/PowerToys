@@ -124,6 +124,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
     private bool _isDynamic;
 
     private bool _initializationStarted;
+    private bool _subscribedToItems;
 
     private ListPageLaunchOptions? _launchOptions;
 
@@ -144,6 +145,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     // For cancelling ongoing calls to update the extension's SearchText
     private CancellationTokenSource? filterCancellationTokenSource;
+    private volatile string? _viewQuery;
 
     private ListItemViewModel? _lastSelectedItem;
 
@@ -220,6 +222,31 @@ public partial class ListViewModel : PageViewModel, IDisposable
             ensureSelectionVisible: !isLoadingMore);
     }
 
+    internal override PagePresentation? CreatePresentation()
+    {
+        return _subscribedToItems ? PagePresentation.TryCreate(_model.Unsafe, this) : null;
+    }
+
+    // Another host, such as Tray Palette, can share this dynamic page.
+    internal Task RestoreQueryAsync()
+    {
+        return filterTaskFactory.StartNew(
+            () =>
+            {
+                if (IsPresented && _model.Unsafe is IDynamicListPage page)
+                {
+                    var query = _viewQuery ?? SearchText;
+                    if (page.SearchText != query && IsPresented)
+                    {
+                        page.SearchText = query;
+                    }
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            filterTaskFactory.Scheduler!);
+    }
+
     protected override void OnSearchTextBoxUpdated(string searchTextBox)
     {
         using var operation = TryBeginPageOperation();
@@ -232,6 +259,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
         // something needs to change, by raising ItemsChanged.
         if (_isDynamic)
         {
+            _viewQuery = searchTextBox;
             CancelAndDisposeTokenSource(ref filterCancellationTokenSource);
             var filterCts = filterCancellationTokenSource = new CancellationTokenSource();
             var filterToken = filterCts.Token;
@@ -1240,7 +1268,12 @@ public partial class ListViewModel : PageViewModel, IDisposable
         }
 
         FetchItems(keepSelection: true, ensureSelectionVisible: true, cacheInitialAvailability: cacheInitialAvailability);
-        model.ItemsChanged += Model_ItemsChanged;
+
+        if (!_subscribedToItems)
+        {
+            model.ItemsChanged += Model_ItemsChanged;
+            _subscribedToItems = true;
+        }
     }
 
     private bool TryApplyLaunchOptions(IListPage model, out string initialSearchText)
@@ -1738,8 +1771,9 @@ public partial class ListViewModel : PageViewModel, IDisposable
         Filters?.SafeCleanup();
 
         var model = _model.Unsafe;
-        if (model is not null)
+        if (_subscribedToItems && model is not null)
         {
+            _subscribedToItems = false;
             model.ItemsChanged -= Model_ItemsChanged;
         }
     }

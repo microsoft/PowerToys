@@ -25,9 +25,12 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     private readonly PageInteractionCoordinator _pageInteractions;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _detailsTimer;
+    private readonly long _detailsVisibilityToken;
+    private readonly long _detailsWidthToken;
     private IListInteractionSource? _listInteractionSource;
     private PageViewModel? _subscribedPage;
     private bool _isLoaded;
+    private bool _hostVisible;
     private bool _isDisposed;
     private bool _isDetailsVisible;
 
@@ -68,13 +71,21 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         AddHandler(PreviewKeyDownEvent, new KeyEventHandler(OnPreviewKeyDown), false);
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
         Loaded += OnLoaded;
-        DetailsContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, DetailsContent_LayoutPropertyChanged);
-        DetailsContent.RegisterPropertyChangedCallback(FrameworkElement.WidthProperty, DetailsContent_LayoutPropertyChanged);
+        Unloaded += OnUnloaded;
+        _detailsVisibilityToken = DetailsContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, DetailsContent_LayoutPropertyChanged);
+        _detailsWidthToken = DetailsContent.RegisterPropertyChangedCallback(FrameworkElement.WidthProperty, DetailsContent_LayoutPropertyChanged);
     }
 
     internal bool HasOpenTransientUi => PageCommandBar.HasOpenTransientUi;
 
     bool ISearchBarHost.CanFocusSearchBar => !_isDisposed && IsLoaded && XamlRoot is not null;
+
+    internal void SetHostVisible(bool visible)
+    {
+        // A windowed flyout can open before its content loads, or unload before Closed.
+        _hostVisible = visible;
+        _pageInteractions.SetHostVisible(visible && _isLoaded);
+    }
 
     internal void FocusSearch()
     {
@@ -96,6 +107,14 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         {
             UpdateCurrentPage();
         }
+
+        _pageInteractions.SetHostVisible(_hostVisible);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _isLoaded = false;
+        _pageInteractions.SetHostVisible(false);
     }
 
     private void Navigation_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -463,6 +482,10 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         _isDisposed = true;
         _isLoaded = false;
         Loaded -= OnLoaded;
+        Unloaded -= OnUnloaded;
+        Bindings.StopTracking();
+        DetailsContent.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, _detailsVisibilityToken);
+        DetailsContent.UnregisterPropertyChangedCallback(FrameworkElement.WidthProperty, _detailsWidthToken);
         Navigation.PropertyChanged -= Navigation_PropertyChanged;
         SearchBox.BackRequested -= SearchBox_BackRequested;
         SearchBox.NavigationRequested -= SearchBox_NavigationRequested;
@@ -473,6 +496,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         DetachCurrentContent();
         SearchBox.CurrentPageViewModel = null;
         FiltersDropDown.CurrentPageViewModel = null;
+        PageCommandBar.CurrentPage = null;
         _pageInteractions.Dispose();
         PageCommandBar.Dispose();
         GC.SuppressFinalize(this);

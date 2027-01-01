@@ -14,6 +14,8 @@ public partial class PageViewModel
     private volatile bool _isDiscarded;
     private volatile bool _isActive = true;
     private Task? _cleanupTask;
+    private PagePresentation? _presentation;
+    private volatile bool _presented;
 
     /// <summary>Gets a value indicating whether terminal cleanup has been requested.</summary>
     /// <remarks>Becomes true before cleanup finishes; the page can no longer be resumed.</remarks>
@@ -22,6 +24,30 @@ public partial class PageViewModel
     /// <summary>Gets a value indicating whether the page is active for navigation and shared UI presentation.</summary>
     /// <remarks>Does not indicate window visibility or whether extension work is running.</remarks>
     protected bool IsPageActive => _isActive && !_isDiscarded;
+
+    /// <summary>Gets a value indicating whether a visible host is displaying this page.</summary>
+    protected bool IsPresented => _presented && !_isDiscarded;
+
+    internal virtual void SetPresented(bool presented)
+    {
+        lock (_lifetimeLock)
+        {
+            _presented = presented && !_isDiscarded;
+            _presentation?.SetPresented(_presented);
+        }
+    }
+
+    internal void AttachPresentation(PagePresentation? presentation)
+    {
+        lock (_lifetimeLock)
+        {
+            if (!_isDiscarded)
+            {
+                _presentation ??= presentation;
+                _presentation?.SetPresented(_presented);
+            }
+        }
+    }
 
     /// <summary>Deactivates the page for navigation while retaining it for resumption.</summary>
     /// <remarks>Subscriptions and some background work may continue while suspended.</remarks>
@@ -44,6 +70,7 @@ public partial class PageViewModel
     public Task CleanupAsync()
     {
         TaskCompletionSource completion;
+        Task presentationEnded;
         lock (_lifetimeLock)
         {
             if (_cleanupTask is not null)
@@ -52,6 +79,7 @@ public partial class PageViewModel
             }
 
             _isDiscarded = true;
+            presentationEnded = _presentation?.SetPresented(false) ?? Task.CompletedTask;
             completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _cleanupTask = completion.Task;
             if (_activeOperations == 0)
@@ -72,6 +100,7 @@ public partial class PageViewModel
         _ = Task.Run(async () =>
         {
             await _operationsCompleted.Task.ConfigureAwait(false);
+            await presentationEnded.ConfigureAwait(false);
             SafeCleanup();
             completion.SetResult();
         });
