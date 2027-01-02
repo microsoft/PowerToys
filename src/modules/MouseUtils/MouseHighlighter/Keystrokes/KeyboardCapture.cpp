@@ -183,8 +183,9 @@ namespace InputHighlighter
 
         // When Keyboard Manager remaps a key, it swallows the original and sends the new
         // one from inside its own hook. Show only the new one. Keys that are swallowed
-        // for other reasons, such as PowerToys shortcuts, are shown.
+        // for other reasons, such as shortcuts of other utilities, are shown.
         self->m_sawRemappedKey = false;
+        self->m_isOwnShortcut = false;
         const LRESULT result = CallNextHookEx(nullptr, nCode, wParam, lParam);
         if (result == 0 || !self->m_sawRemappedKey)
         {
@@ -202,6 +203,7 @@ namespace InputHighlighter
         raw.isCapsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0;
         raw.isAltGr = m_isAltGr;
         raw.mods = mods;
+        raw.isHidden = isDown && m_isOwnShortcut;
 
         if (m_keys.try_push(raw))
         {

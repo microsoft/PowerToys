@@ -136,7 +136,7 @@ namespace InputHighlighter
             changed = true;
         }
 
-        if (!IsVisibleInMode(e))
+        if (e.isHidden || !IsVisibleInMode(e))
         {
             return changed;
         }

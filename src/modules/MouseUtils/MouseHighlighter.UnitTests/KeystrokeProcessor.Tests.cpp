@@ -106,6 +106,22 @@ namespace MouseHighlighterUnitTests
     TEST_CLASS (KeystrokeProcessorTests)
     {
     public:
+        TEST_METHOD (HiddenShortcutLeavesNoTrace)
+        {
+            Keyboard keyboard;
+            keyboard.Press('A', L"a");
+            keyboard.Down(VK_LWIN);
+            keyboard.Wait(KeystrokeProcessor::ModifierDelayMs);
+            ShowsText(L"a|Win", keyboard);
+
+            keyboard.processor.Process({ .type = KeystrokeEventType::Down, .vk = 'K', .keyLabel = L'K', .mods = keyboard.mods, .isHidden = true }, keyboard.now);
+            ShowsText(L"a", keyboard);
+
+            keyboard.Up('K');
+            keyboard.Up(VK_LWIN);
+            ShowsText(L"a", keyboard);
+        }
+
         TEST_METHOD (RecentKeysKeepsTheLastFive)
         {
             Keyboard keyboard;

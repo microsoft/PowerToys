@@ -36,9 +36,9 @@ namespace InputHighlighter
 
         // Keys that are down stand out from the ones pressed before.
         constexpr float HeldOpacity = 1.0f;
-        constexpr float ReleasedOpacity = 0.85f;
-        constexpr float OpacityStep = 0.12f;
-        constexpr float MinOpacity = 0.4f;
+        constexpr float ReleasedOpacity = 0.92f;
+        constexpr float OpacityStep = 0.08f;
+        constexpr float MinOpacity = 0.6f;
 
         constexpr std::chrono::milliseconds EntranceDuration{ 120 };
         constexpr std::chrono::milliseconds MoveDuration{ 150 };

@@ -44,6 +44,7 @@ struct Highlighter
     // being shown, so that the focused app receives the shortcut instead.
     bool SwitchKeystrokeMonitor();
     bool SwitchKeystrokeDisplayMode();
+    void HideCurrentKeystroke() { m_keyboardCapture.HideCurrentKey(); }
 
 private:
     enum class MouseButton
@@ -2018,6 +2019,14 @@ void MouseHighlighterSwitch()
     {
         Logger::info("Switching activation mode.");
         Highlighter::instance->SwitchActivationMode();
+    }
+}
+
+void MouseHighlighterHideCurrentKeystroke()
+{
+    if (Highlighter::instance != nullptr)
+    {
+        Highlighter::instance->HideCurrentKeystroke();
     }
 }
 

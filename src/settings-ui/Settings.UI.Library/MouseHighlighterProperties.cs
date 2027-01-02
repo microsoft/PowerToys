@@ -13,8 +13,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public const string DefaultLeftButtonClickColor = "#a6BFFF00";
         public const string DefaultRightButtonClickColor = "#a600BFFF";
         public const string DefaultKeystrokeTextColor = "#FFFFFFFF";
-        public const string DefaultKeystrokeBackgroundColor = "#80000000";
-        public const string DefaultKeystrokeStrokeColor = "#00FFFFFF";
+        public const string DefaultKeystrokeBackgroundColor = "#CC000000";
+        public const string DefaultKeystrokeStrokeColor = "#FFFFFFFF";
 
         [CmdConfigureIgnore]
         public HotkeySettings DefaultActivationShortcut => new HotkeySettings(true, false, false, true, 0x48);

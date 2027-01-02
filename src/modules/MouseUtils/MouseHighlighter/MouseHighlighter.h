@@ -46,6 +46,9 @@ void MouseHighlighterDisable();
 bool MouseHighlighterIsEnabled();
 void MouseHighlighterSwitch();
 
+// Keeps the key that is being pressed out of the keystrokes. Call it from on_hotkey.
+void MouseHighlighterHideCurrentKeystroke();
+
 // Return false when no keystrokes are being shown.
 bool MouseHighlighterSwitchKeystrokeMonitor();
 bool MouseHighlighterSwitchKeystrokeDisplayMode();

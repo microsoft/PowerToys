@@ -9,6 +9,7 @@
 // checks for password fields, which can take a while because it calls the focused app.
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -41,6 +42,10 @@ namespace InputHighlighter
 
         std::vector<KeystrokeEvent> TakeEvents();
 
+        // Hides the key that is being pressed. Call it from the PowerToys keyboard hook,
+        // which runs while this one waits for the next hook.
+        void HideCurrentKey() { m_isOwnShortcut = true; }
+
     private:
         static LRESULT CALLBACK HookProc(int nCode, WPARAM wParam, LPARAM lParam) noexcept;
         void Record(const KBDLLHOOKSTRUCT& key, bool isDown, const Modifiers& mods);
@@ -61,6 +66,9 @@ namespace InputHighlighter
         // Hook thread only.
         bool m_isAltGr = false;
         bool m_sawRemappedKey = false;
+
+        // Set from the PowerToys keyboard hook.
+        std::atomic<bool> m_isOwnShortcut = false;
 
         SpscRing<RawKey, 1024> m_keys;
 

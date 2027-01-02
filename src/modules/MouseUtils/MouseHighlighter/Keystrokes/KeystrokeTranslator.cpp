@@ -166,6 +166,7 @@ namespace InputHighlighter
         e.type = key.isDown ? KeystrokeEventType::Down : KeystrokeEventType::Up;
         e.vk = key.vk;
         e.mods = key.mods;
+        e.isHidden = key.isHidden;
 
         if (!key.isDown || Formatter::IsModifierKey(key.vk))
         {

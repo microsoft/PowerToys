@@ -25,6 +25,9 @@ namespace InputHighlighter
         // AltGr is held. Windows reports it as left Ctrl + right Alt.
         bool isAltGr = false;
         Modifiers mods = { false, false, false, false };
+
+        // See KeystrokeEvent::isHidden.
+        bool isHidden = false;
     };
 
     // Returns 'text' with the accent of a preceding dead key applied, or the accent

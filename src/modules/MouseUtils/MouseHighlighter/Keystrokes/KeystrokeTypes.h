@@ -47,6 +47,9 @@ namespace InputHighlighter
         // Modifiers held after this event. AltGr is not reported when it only
         // selects a character, because 'text' already reflects it.
         Modifiers mods = { false, false, false, false };
+
+        // The key belongs to a shortcut of this utility and must not be shown.
+        bool isHidden = false;
     };
 
     // Stored in settings; do not renumber.

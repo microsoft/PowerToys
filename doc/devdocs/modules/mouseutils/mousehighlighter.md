@@ -115,7 +115,7 @@ This is best effort: apps that don't report their password fields, and password 
 
 #### Extra shortcuts
 
-There are two optional shortcuts, for the next monitor and the next display mode. They aren't set by default. Their choice lasts until the highlighter is turned off. The order of `HotkeyId` in `dllmain.cpp` must match `MouseHighlighterSettings.GetAllHotkeyAccessors()`.
+There are two optional shortcuts, for the next monitor and the next display mode. They aren't set by default. Their choice lasts until the highlighter is turned off. The utility's own shortcuts are not shown as keystrokes; shortcuts of other utilities are. The order of `HotkeyId` in `dllmain.cpp` must match `MouseHighlighterSettings.GetAllHotkeyAccessors()`.
 
 ## Debugging
 

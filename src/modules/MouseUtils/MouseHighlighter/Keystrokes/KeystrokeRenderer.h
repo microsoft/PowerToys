@@ -46,8 +46,8 @@ namespace InputHighlighter
         int strokeThickness = 0;
 
         winrt::Windows::UI::Color textColor{ 255, 255, 255, 255 };
-        winrt::Windows::UI::Color backgroundColor{ 128, 0, 0, 0 };
-        winrt::Windows::UI::Color strokeColor{ 0, 255, 255, 255 };
+        winrt::Windows::UI::Color backgroundColor{ 204, 0, 0, 0 };
+        winrt::Windows::UI::Color strokeColor{ 255, 255, 255, 255 };
 
         bool operator==(const KeystrokeStyle&) const = default;
     };

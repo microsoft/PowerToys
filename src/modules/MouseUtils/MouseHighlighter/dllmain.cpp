@@ -225,14 +225,24 @@ public:
             {
                 MouseHighlighterSwitch();
             }
+            MouseHighlighterHideCurrentKeystroke();
             return true;
         case SwitchMonitorHotkey:
-            return MouseHighlighterSwitchKeystrokeMonitor();
+            return hide_if_handled(MouseHighlighterSwitchKeystrokeMonitor());
         case SwitchDisplayModeHotkey:
-            return MouseHighlighterSwitchKeystrokeDisplayMode();
+            return hide_if_handled(MouseHighlighterSwitchKeystrokeDisplayMode());
         default:
             return false;
         }
+    }
+
+    static bool hide_if_handled(bool isHandled)
+    {
+        if (isHandled)
+        {
+            MouseHighlighterHideCurrentKeystroke();
+        }
+        return isHandled;
     }
 
     // The runner calls on_hotkey again for every auto-repeat of a held shortcut and doesn't
