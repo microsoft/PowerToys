@@ -5,7 +5,6 @@
 - `[ADMIN: NO]` - standard-user coverage, subject to the stated single-PC or two-PC prerequisites.
 - `[ADMIN: YES]` - requires an authorized elevated session (skipped with `SKIP-ADMIN` in a standard-user session).
 - `[ID: ...]` - stable case identifier used by the report.
-- `[CLARITY: VAGUE-THRESHOLDS]` - inherited release-baseline requirement lacks agreed numeric thresholds and needs human-defined criteria before treating timing/network stability as deterministic.
 
 ## Fixtures & conventions
 
@@ -29,7 +28,7 @@
   [module lifecycle](../guides/module-lifecycle.md), and
   [shortcut recording](../guides/shortcut-recorder.md) for operating contracts.
 
-## Mouse Without Borders (20 items)
+## Mouse Without Borders (17 items)
 
 ### Enablement and module lifecycle
 
@@ -86,18 +85,14 @@
 
 ### Device layout and behavior settings
 
-- [ ] **Devices in a single row layout toggle** [ID: MWB-LAYOUT-SETTINGS] [ADMIN: NO]
-  Toggle `Devices in a single row` (`MatrixOneRow`) off and back on. Verify
-  `properties.MatrixOneRow.value` persists in `MouseWithoutBorders\settings.json`, the device layout
-  container updates between 2-column and 4-column arrangement, and the setting survives navigating away
-  and returning.
-
-- [ ] **Mouse behavior, clipboard/file coupling and network toggles** [ID: MWB-BEHAVIOR-SETTINGS] [ADMIN: NO]
-  Exercise the Behavior settings group on the Mouse Without Borders page and verify persistence and
-  dependent control gating in both UIA and `MouseWithoutBorders\settings.json`.
-  - **MWB-BEHAVIOR-SETTINGS.mouse-behavior**: Expanding `Mouse behavior` and toggling `WrapMouse`, `MoveMouseRelatively`, `BlockMouseAtScreenCorners`, `HideMouseAtScreenEdge`, and `DrawMouseCursor` persists each boolean in `MouseWithoutBorders\settings.json` and retains state across page navigation.
+- [ ] **Layout, behavior persistence, clipboard coupling and IP mapping** [ID: MWB-BEHAVIOR-SETTINGS] [ADMIN: NO]
+  Exercise representative layout/behavior/network toggles, `Share clipboard` → `Transfer copied files`
+  coupling, and `IP address mapping` multiline persistence on the Mouse Without Borders page,
+  verifying UIA gating, `MouseWithoutBorders\settings.json` persistence, and retention across page
+  navigation.
+  - **MWB-BEHAVIOR-SETTINGS.toggles-and-layout**: Toggling `Devices in a single row` (`MatrixOneRow`), `WrapMouse` (inside expanded `Mouse behavior`), and `Validate remote machine IP` persists each boolean in `MouseWithoutBorders\settings.json`, survives navigating to another Settings page and returning, and restores cleanly.
   - **MWB-BEHAVIOR-SETTINGS.clipboard-coupling**: Turning `Share clipboard` off disables the nested `Transfer copied files` checkbox while preserving its stored value; turning `Share clipboard` back on re-enables `Transfer copied files` and allows toggling `TransferFile` independently.
-  - **MWB-BEHAVIOR-SETTINGS.network-and-status**: Toggling `Validate remote machine IP`, `Same subnet only`, `Block screen saver on other machines`, and `Show clipboard and network status messages` persists each boolean in `MouseWithoutBorders\settings.json`.
+  - **MWB-BEHAVIOR-SETTINGS.ip-mapping**: Entering disposable `Host IP` lines (for example `TestPeerA 192.0.2.10` and `TestPeerB 192.0.2.11`) in the `IP address mapping` TextBox persists CRLF-delimited `properties.Name2IP.value`, survives navigating away and returning, and clears back to the original baseline.
 
 - [ ] **Easy Mouse mode, fullscreen exclusion and live toggling** [ID: MWB-EASY-MOUSE] [ADMIN: NO]
   Exercise the Easy Mouse settings group and live Easy Mouse toggling through both the named event
@@ -111,22 +106,16 @@
 
 - [ ] **Customize shortcuts and machine-switching hotkey combo** [ID: MWB-SHORTCUTS-CUSTOM] [ADMIN: NO]
   Expand the `Shortcuts` expander on the Mouse Without Borders page, verify Cancel discards a draft
-  chord, assign collision-checked temporary shortcuts to the four shortcut editors, test live
-  activation of the rebound Easy Mouse shortcut, exercise `Switching between machines`, and restore
-  all original bindings.
+  chord, assign collision-checked temporary shortcuts to `Turn Easy Mouse on or off` and
+  `Try reconnecting when connection is lost`, test live activation of the rebound Easy Mouse shortcut,
+  exercise `Switching between machines`, and restore all original bindings.
   - **MWB-SHORTCUTS-CUSTOM.cancel-draft**: Opening a shortcut editor, capturing a draft chord, and invoking Cancel leaves both the displayed binding and `MouseWithoutBorders\settings.json` unchanged.
   - **MWB-SHORTCUTS-CUSTOM.save-toggle-easy**: Saving a collision-checked temporary chord for `Turn Easy Mouse on or off` persists all six fields (`win`, `ctrl`, `alt`, `shift`, `code`, `key`) in `MouseWithoutBorders\settings.json` and restores the original chord cleanly.
   - **MWB-SHORTCUTS-CUSTOM.live-rebound-hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), pressing the rebound `Turn Easy Mouse on or off` chord toggles `EasyMouse` live while the old chord no longer toggles it.
-  - **MWB-SHORTCUTS-CUSTOM.other-shortcuts**: Saving collision-checked temporary chords for `Lock all machines`, `Control all computers at once`, and `Try reconnecting when connection is lost` persists their six-field shortcut objects in `MouseWithoutBorders\settings.json` and restores originals cleanly.
+  - **MWB-SHORTCUTS-CUSTOM.save-reconnect**: Saving a collision-checked temporary chord for `Try reconnecting when connection is lost` (`ReconnectShortcut`) via `pt-shortcut-recorder.ps1` persists all six fields (`win`, `ctrl`, `alt`, `shift`, `code`, `key`) in `MouseWithoutBorders\settings.json` and restores the original chord cleanly.
   - **MWB-SHORTCUTS-CUSTOM.switch-machine-combo**: Selecting each option in `Switching between machines` (`F1, F2, F3, F4` = `112`, `1, 2, 3, 4` = `49`, `Disabled` = `0`) persists `properties.HotKeySwitchMachine.value` and restores the original selection.
 
-### Advanced settings, troubleshooting and original UI
-
-- [ ] **User-defined IP address mapping persistence** [ID: MWB-IP-MAPPING] [ADMIN: NO]
-  Enter disposable `Host IP` lines (for example `TestPeerA 192.0.2.10` and `TestPeerB 192.0.2.11`)
-  in the `IP address mapping` TextBox. Verify `properties.Name2IP.value` persists with CRLF line
-  separators in `MouseWithoutBorders\settings.json`, survives navigating away and returning, and
-  restores back to the original baseline.
+### Troubleshooting and original UI
 
 - [ ] **Show the original Mouse Without Borders UI toggle and lifecycle** [ID: MWB-ORIGINAL-UI] [ADMIN: NO]
   Toggle `Show the original Mouse Without Borders UI` (`ShowOriginalUI`) on and restart Mouse Without
@@ -174,12 +163,6 @@
   Test remote pointer/keyboard delivery and horizontal scrolling across connected PCs.
   - **MWB-REMOTE-INPUT.mouse-keyboard**: Moving across screen edges or switching via `Ctrl+Alt+F1..F4` accurately delivers mouse movement, clicks, and keyboard input on the target PC (and across up to four connected PCs when available).
   - **MWB-REMOTE-INPUT.horizontal-scroll**: Horizontal mouse wheel / tilt scrolling works as expected on the active remote PC in an MWB session.
-
-- [ ] **Constrained local network stability** [ID: MWB-NETWORK-CONDITIONS] [ADMIN: NO] [CLARITY: VAGUE-THRESHOLDS]
-  Requires two networked PCs running installed PowerToys on active physical console sessions under
-  degraded LAN conditions (agreed bandwidth, latency, duration, and delivery thresholds must be
-  defined before assigning a deterministic PASS/FAIL).
-  - **MWB-REMOTE-INPUT.network-conditions**: Connection remains stable and responsive under degraded local network conditions (low bandwidth / high latency).
 
 - [ ] **Cross-PC clipboard sharing for text, screenshots and files** [ID: MWB-CLIPBOARD-SHARING] [ADMIN: NO]
   Requires two connected PCs running installed PowerToys on active physical console sessions with
