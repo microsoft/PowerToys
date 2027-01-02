@@ -135,16 +135,18 @@ function Get-PtMwbRedactedSettings {
     $sk = if ($skPresent) { [string]$skRaw } else { $null }
     $skHash = if ($sk) { Get-PtReportHash ([Text.Encoding]::UTF8.GetBytes($sk)) } else { '' }
 
-    # Read array properties directly (not through a scriptblock pipeline) so empty [] and
+    # Assign arrays via explicit statements (not if-expressions) so empty [] and
     # single-element ["a"] arrays never unroll to $null or scalar strings.
     $hasMatrix = $p.PSObject.Properties['MachineMatrixString'] -and ($null -ne $p.MachineMatrixString)
-    $matrixVal = if ($hasMatrix) { [object[]]@($p.MachineMatrixString) } else { $null }
+    $matrixVal = $null
+    if ($hasMatrix) { $matrixVal = [object[]]@($p.MachineMatrixString) }
 
     $hasExcl = $p.PSObject.Properties['EasyMouseFullscreenSwitchBlockExcludedApps'] -and
                ($null -ne $p.EasyMouseFullscreenSwitchBlockExcludedApps) -and
                $p.EasyMouseFullscreenSwitchBlockExcludedApps.PSObject.Properties['value'] -and
                ($null -ne $p.EasyMouseFullscreenSwitchBlockExcludedApps.value)
-    $exclVal = if ($hasExcl) { [object[]]@($p.EasyMouseFullscreenSwitchBlockExcludedApps.value) } else { $null }
+    $exclVal = $null
+    if ($hasExcl) { $exclVal = [object[]]@($p.EasyMouseFullscreenSwitchBlockExcludedApps.value) }
 
     [pscustomobject]@{
         Path                   = $Path
