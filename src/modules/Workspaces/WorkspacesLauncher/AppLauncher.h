@@ -6,7 +6,7 @@
 #include <WorkspacesLib/LaunchingStatus.h>
 #include <WorkspacesLib/Result.h>
 #include <WorkspacesLib/WorkspacesData.h>
-#include <WorkspacesLib/SignatureVerification.h>
+#include <common/utils/SignatureVerification.h>
 #include <WorkspacesLib/LaunchDecision.h>
 
 namespace AppLauncher

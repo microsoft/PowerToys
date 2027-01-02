@@ -1,91 +1,29 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>WinUI NavigationViewItem surfaces as ControlType.ListItem.</summary>
+public class NavigationViewItem : Element
 {
-    /// <summary>
-    /// Represents a NavigationViewItem in the UI test environment.
-    /// NavigationViewItem represents the container for an item in a NavigationView control.
-    /// </summary>
-    public class NavigationViewItem : Element
+    public NavigationViewItem()
     {
-        private static readonly string ExpectedControlType = "ControlType.ListItem";
+        TargetControlType = "ListItem";
+    }
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="NavigationViewItem"/> class.
-        /// </summary>
-        public NavigationViewItem()
-        {
-            this.TargetControlType = NavigationViewItem.ExpectedControlType;
-        }
-
-        /// <summary>
-        /// Click the ListItem element.
-        /// </summary>
-        /// <param name="rightClick">If true, performs a right-click; otherwise, performs a left-click. Default value is false</param>
-        /// <param name="msPreAction">Pre action delay in milliseconds. Default value is 500</param>
-        /// <param name="msPostAction">Post action delay in milliseconds. Default value is 500</param>
-        public override void Click(bool rightClick = false, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                (actions, windowElement) =>
-            {
-                actions.MoveToElement(windowElement, 10, 10);
-
-                if (rightClick)
-                {
-                    actions.ContextClick();
-                }
-                else
-                {
-                    actions.Click();
-                }
-
-                actions.Build().Perform();
-            },
-                msPreAction,
-                msPostAction);
-        }
-
-        /// <summary>
-        /// Click the center of the ListItem element.
-        /// </summary>
-        /// <param name="rightClick">If true, performs a right-click; otherwise, performs a left-click. Default value is false</param>
-        /// <param name="msPreAction">Pre action delay in milliseconds. Default value is 500</param>
-        /// <param name="msPostAction">Post action delay in milliseconds. Default value is 500</param>
-        public void ClickCenter(bool rightClick = false, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                (actions, windowElement) =>
-                {
-                    actions.MoveToElement(windowElement);
-                    if (rightClick)
-                    {
-                        actions.ContextClick();
-                    }
-                    else
-                    {
-                        actions.Click();
-                    }
-
-                    actions.Build().Perform();
-                },
-                msPreAction,
-                msPostAction);
-        }
-
-        /// <summary>
-        /// Double Click the ListItem element.
-        /// </summary>
-        public override void DoubleClick()
-        {
-            PerformAction((actions, windowElement) =>
-            {
-                actions.MoveToElement(windowElement, 10, 10);
-                actions.DoubleClick();
-                actions.Build().Perform();
-            });
-        }
+    /// <summary>
+    /// Activate the item with a coordinate-free UIA invoke instead of the base's physical mouse click.
+    /// NavigationViewItems live in a scrollable nav pane (and collapse into an overflow "…" menu when
+    /// the window is narrow), so an item can report a size yet sit outside the visible viewport — a real
+    /// click at those bounds would miss. Navigation is also usually the FIRST interaction right after a
+    /// settings window appears, when the window exists but isn't yet interactive-for-mouse-input for a
+    /// moment, so a physical click races that transition and is silently dropped (observed as a flaky
+    /// "NavigationViewItem not found" on slower Win10 agents). UIA activation (SelectionItem/Invoke
+    /// pattern) selects the page regardless of scroll position, foreground, or that ready-state race.
+    /// </summary>
+    public override void Click(bool rightClick = false, int msPostAction = 200, int timeoutMS = 5000)
+    {
+        Invoke(rightClick, msPostAction);
     }
 }

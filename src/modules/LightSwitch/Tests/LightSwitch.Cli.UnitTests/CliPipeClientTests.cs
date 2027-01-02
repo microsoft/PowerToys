@@ -112,7 +112,7 @@ public sealed class CliPipeClientTests
         Task connected = server.WaitForConnectionAsync(cancellation.Token);
 
         var client = new CliPipeClient(name, static _ => false, TimeSpan.FromSeconds(2));
-        var error = await Assert.ThrowsExceptionAsync<CliException>(() => client.SendAsync(Request, cancellation.Token));
+        var error = await Assert.ThrowsExactlyAsync<CliException>(() => client.SendAsync(Request, cancellation.Token));
         Assert.AreEqual("SERVICE_UNAVAILABLE", error.Code);
         await connected;
         await WaitForClientCloseAsync(server, cancellation.Token);
@@ -123,7 +123,7 @@ public sealed class CliPipeClientTests
     public async Task MissingServiceIsUnavailableWithinTheConnectDeadline()
     {
         var client = new CliPipeClient(NewPipeName(), static _ => true, TimeSpan.FromMilliseconds(100));
-        var error = await Assert.ThrowsExceptionAsync<CliException>(() => client.SendAsync(Request, CancellationToken.None));
+        var error = await Assert.ThrowsExactlyAsync<CliException>(() => client.SendAsync(Request, CancellationToken.None));
         Assert.AreEqual("SERVICE_UNAVAILABLE", error.Code);
     }
 
@@ -148,7 +148,7 @@ public sealed class CliPipeClientTests
             server.Dispose();
         });
 
-        var error = await Assert.ThrowsExceptionAsync<CliException>(() => CreateClient(name).SendAsync(Request, cancellation.Token));
+        var error = await Assert.ThrowsExactlyAsync<CliException>(() => CreateClient(name).SendAsync(Request, cancellation.Token));
         Assert.AreEqual("TIMEOUT", error.Code);
         StringAssert.Contains(error.Message, "may already have taken effect");
         await serverTask;
@@ -169,7 +169,7 @@ public sealed class CliPipeClientTests
             await WaitForClientCloseAsync(server, cancellation.Token);
         });
 
-        var error = await Assert.ThrowsExceptionAsync<CliException>(() => CreateClient(name).SendAsync(Request, cancellation.Token));
+        var error = await Assert.ThrowsExactlyAsync<CliException>(() => CreateClient(name).SendAsync(Request, cancellation.Token));
         Assert.AreEqual("PROTOCOL_ERROR", error.Code);
         await serverTask;
     }
@@ -218,7 +218,7 @@ public sealed class CliPipeClientTests
     public async Task BoundedReaderRejectsMoreThanTheLimit()
     {
         using var reader = new StringReader(new string('a', CliProtocol.MaxMessageChars + 1) + "\n");
-        var error = await Assert.ThrowsExceptionAsync<CliException>(() => CliPipeClient.ReadResponseLineAsync(reader, CancellationToken.None));
+        var error = await Assert.ThrowsExactlyAsync<CliException>(() => CliPipeClient.ReadResponseLineAsync(reader, CancellationToken.None));
         Assert.AreEqual("PROTOCOL_ERROR", error.Code);
     }
 
@@ -241,7 +241,9 @@ public sealed class CliPipeClientTests
     [TestMethod]
     public void ServerIdentityUsesTheServiceSubfolderOfTheInstallationRoot()
     {
-        Assert.AreEqual(Path.Combine(AppContext.BaseDirectory, "LightSwitchService", "PowerToys.LightSwitchService.exe"), PipeServerIdentity.ExpectedServerPath);
+        var expectedPath = Path.Combine(AppContext.BaseDirectory, "LightSwitchService", "PowerToys.LightSwitchService.exe");
+        var actualPath = PipeServerIdentity.ExpectedServerPath;
+        Assert.AreEqual(expectedPath, actualPath);
     }
 
     [TestMethod]

@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 #include "pch.h"
-#include <WorkspacesLib/SignatureVerification.h>
+#include <common/utils/SignatureVerification.h>
 #include <WorkspacesLib/PendingLaunchApproval.h>
 #include <WorkspacesLib/LauncherUiMessage.h>
 #include <WorkspacesLauncher/pch.h>
@@ -385,7 +385,7 @@ namespace WorkspacesLibUnitTests::TrustApi
 #define CryptCATAdminEnumCatalogFromHash ::WorkspacesLibUnitTests::TrustApi::EnumerateCatalog
 #define CryptCATCatalogInfoFromContext ::WorkspacesLibUnitTests::TrustApi::CatalogInformation
 #define CryptCATAdminReleaseCatalogContext ::WorkspacesLibUnitTests::TrustApi::ReleaseCatalog
-#include <WorkspacesLib/SignatureVerification.cpp>
+#include <common/utils/SignatureVerification.cpp>
 #undef GetFinalPathNameByHandleW
 #undef WinVerifyTrust
 #undef WTHelperProvDataFromStateData

@@ -19,7 +19,6 @@ using System.Windows.Forms;
 
 using Microsoft.PowerToys.Telemetry;
 using MouseWithoutBorders.Class;
-using MouseWithoutBorders.Exceptions;
 
 using SystemClipboard = System.Windows.Forms.Clipboard;
 
@@ -45,19 +44,273 @@ internal static class Clipboard
     private const int TEXT_HEADER_SIZE = 12;
     private const int DATA_SIZE = 48;
     private const string TEXT_TYPE_SEP = "{4CFF57F7-BEDD-43d5-AE8F-27A61E886F2F}";
+    private static readonly object LastDragDropFileLock = new();
     private static long lastClipboardEventTime;
     private static string lastMachineWithClipboardData;
     private static string lastDragDropFile;
+    private static LocalPathLease lastDragDropFileLease;
+    private static bool lastDragDropFileIsDirectory;
+    private static bool lastDragDropFileRequiresLease;
+    private static bool lastDragDropFileIsTransient;
+    private static bool lastDragDropFileReleaseRequested;
+    private static bool lastDragDropFileTransferCompleted;
+    private static int lastDragDropFileActiveTransfers;
+    private static long lastDragDropFileGeneration;
+    private static ITimer lastDragDropFileReleaseTimer;
+    private static long nextTransientDragValidationGeneration;
+    private static long pendingTransientDragValidationGeneration;
+    private static bool pendingTransientDragReleaseRequested;
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
     internal static long clipboardCopiedTime;
 #pragma warning restore SA1307
+
+    internal static TimeSpan TransientLeaseReleaseTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     internal static ID LastIDWithClipboardData { get; set; }
 
     internal static string LastDragDropFile
     {
-        get => Clipboard.lastDragDropFile;
-        set => Clipboard.lastDragDropFile = value;
+        get
+        {
+            lock (LastDragDropFileLock)
+            {
+                return Clipboard.lastDragDropFile;
+            }
+        }
+
+        set => SetLastDragDropFile(value, null);
+    }
+
+    internal static bool IsClipboardFileSizeSupported(long length)
+    {
+        return length <= MAX_CLIPBOARD_FILE_SIZE_CAN_BE_SENT;
+    }
+
+    internal static void SetLastDragDropFile(
+        string path,
+        LocalPathLease lease,
+        bool isDirectory = false,
+        bool requiresLease = false,
+        bool isTransient = false)
+    {
+        LocalPathLease previousLease;
+        ITimer previousTimer;
+
+        lock (LastDragDropFileLock)
+        {
+            previousLease = lastDragDropFileLease;
+            previousTimer = lastDragDropFileReleaseTimer;
+            lastDragDropFileGeneration++;
+            lastDragDropFile = path;
+            lastDragDropFileLease = lease;
+            lastDragDropFileIsDirectory = isDirectory;
+            lastDragDropFileRequiresLease = requiresLease;
+            lastDragDropFileIsTransient = isTransient;
+            lastDragDropFileReleaseRequested = false;
+            lastDragDropFileTransferCompleted = false;
+            lastDragDropFileActiveTransfers = 0;
+            lastDragDropFileReleaseTimer = null;
+            pendingTransientDragValidationGeneration = 0;
+            pendingTransientDragReleaseRequested = false;
+        }
+
+        previousTimer?.Dispose();
+        previousLease?.Dispose();
+    }
+
+    internal static long BeginTransientDragFileValidation()
+    {
+        lock (LastDragDropFileLock)
+        {
+            pendingTransientDragValidationGeneration = ++nextTransientDragValidationGeneration;
+            pendingTransientDragReleaseRequested = false;
+            return pendingTransientDragValidationGeneration;
+        }
+    }
+
+    internal static bool TrySetValidatedTransientDragFile(
+        long validationGeneration,
+        string path,
+        LocalPathLease lease)
+    {
+        LocalPathLease previousLease = null;
+        ITimer previousTimer = null;
+
+        lock (LastDragDropFileLock)
+        {
+            if (pendingTransientDragValidationGeneration != validationGeneration
+                || pendingTransientDragReleaseRequested)
+            {
+                if (pendingTransientDragValidationGeneration == validationGeneration)
+                {
+                    pendingTransientDragValidationGeneration = 0;
+                    pendingTransientDragReleaseRequested = false;
+                }
+
+                return false;
+            }
+
+            previousLease = lastDragDropFileLease;
+            previousTimer = lastDragDropFileReleaseTimer;
+            pendingTransientDragValidationGeneration = 0;
+            pendingTransientDragReleaseRequested = false;
+            lastDragDropFileGeneration++;
+            lastDragDropFile = path;
+            lastDragDropFileLease = lease;
+            lastDragDropFileIsDirectory = false;
+            lastDragDropFileRequiresLease = false;
+            lastDragDropFileIsTransient = true;
+            lastDragDropFileReleaseRequested = false;
+            lastDragDropFileTransferCompleted = false;
+            lastDragDropFileActiveTransfers = 0;
+            lastDragDropFileReleaseTimer = null;
+        }
+
+        previousTimer?.Dispose();
+        previousLease?.Dispose();
+        return true;
+    }
+
+    internal static void CancelTransientDragFileValidation(long validationGeneration)
+    {
+        lock (LastDragDropFileLock)
+        {
+            if (pendingTransientDragValidationGeneration == validationGeneration)
+            {
+                pendingTransientDragValidationGeneration = 0;
+                pendingTransientDragReleaseRequested = false;
+            }
+        }
+    }
+
+    internal static bool TryAcquireLastDragDropFile(
+        out string path,
+        out LocalPathLease lease,
+        out bool isDirectory,
+        out bool requiresLease)
+    {
+        lock (LastDragDropFileLock)
+        {
+            path = lastDragDropFile;
+            lease = lastDragDropFileLease?.Acquire();
+            isDirectory = lastDragDropFileIsDirectory;
+            requiresLease = lastDragDropFileRequiresLease;
+
+            if (lease != null && lastDragDropFileIsTransient)
+            {
+                lastDragDropFileActiveTransfers++;
+            }
+        }
+
+        return path != null;
+    }
+
+    internal static void RequestLastDragDropFileReleaseAfterSend() =>
+        RequestLastDragDropFileReleaseAfterSend(TimeProvider.System);
+
+    internal static void RequestLastDragDropFileReleaseAfterSend(TimeProvider timeProvider)
+    {
+        LocalPathLease ownerLeaseToRelease = null;
+        ITimer timerToDispose = null;
+
+        lock (LastDragDropFileLock)
+        {
+            if (pendingTransientDragValidationGeneration != 0)
+            {
+                pendingTransientDragReleaseRequested = true;
+            }
+
+            if (!lastDragDropFileIsTransient)
+            {
+                return;
+            }
+
+            lastDragDropFileReleaseRequested = true;
+            if (lastDragDropFileTransferCompleted && lastDragDropFileActiveTransfers == 0)
+            {
+                ownerLeaseToRelease = ClearLastDragDropFileLocked(out timerToDispose);
+            }
+            else if (lastDragDropFileReleaseTimer == null)
+            {
+                long generation = lastDragDropFileGeneration;
+                lastDragDropFileReleaseTimer = timeProvider.CreateTimer(
+                    ReleaseExpiredTransientDragFile,
+                    generation,
+                    TransientLeaseReleaseTimeout,
+                    Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        timerToDispose?.Dispose();
+        ownerLeaseToRelease?.Dispose();
+    }
+
+    internal static void CompleteLastDragDropFileSend(LocalPathLease lease)
+    {
+        if (lease == null)
+        {
+            return;
+        }
+
+        LocalPathLease ownerLeaseToRelease = null;
+        ITimer timerToDispose = null;
+
+        lock (LastDragDropFileLock)
+        {
+            if (!lastDragDropFileIsTransient
+                || !ReferenceEquals(lastDragDropFileLease, lease)
+                || lastDragDropFileActiveTransfers == 0)
+            {
+                return;
+            }
+
+            lastDragDropFileActiveTransfers--;
+            lastDragDropFileTransferCompleted = true;
+            if (lastDragDropFileReleaseRequested && lastDragDropFileActiveTransfers == 0)
+            {
+                ownerLeaseToRelease = ClearLastDragDropFileLocked(out timerToDispose);
+            }
+        }
+
+        timerToDispose?.Dispose();
+        ownerLeaseToRelease?.Dispose();
+    }
+
+    private static void ReleaseExpiredTransientDragFile(object state)
+    {
+        long generation = (long)state;
+        LocalPathLease ownerLeaseToRelease = null;
+        ITimer timerToDispose = null;
+
+        lock (LastDragDropFileLock)
+        {
+            if (generation == lastDragDropFileGeneration
+                && lastDragDropFileIsTransient
+                && lastDragDropFileReleaseRequested
+                && lastDragDropFileActiveTransfers == 0)
+            {
+                ownerLeaseToRelease = ClearLastDragDropFileLocked(out timerToDispose);
+            }
+        }
+
+        timerToDispose?.Dispose();
+        ownerLeaseToRelease?.Dispose();
+    }
+
+    private static LocalPathLease ClearLastDragDropFileLocked(out ITimer timer)
+    {
+        LocalPathLease ownerLease = lastDragDropFileLease;
+        timer = lastDragDropFileReleaseTimer;
+        lastDragDropFile = null;
+        lastDragDropFileLease = null;
+        lastDragDropFileIsDirectory = false;
+        lastDragDropFileRequiresLease = false;
+        lastDragDropFileIsTransient = false;
+        lastDragDropFileReleaseRequested = false;
+        lastDragDropFileTransferCompleted = false;
+        lastDragDropFileActiveTransfers = 0;
+        lastDragDropFileReleaseTimer = null;
+        return ownerLease;
     }
 
     internal static string LastMachineWithClipboardData
@@ -149,41 +402,37 @@ internal static class Clipboard
                     }
 
                     string filePath = stringData;
-
-                    _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
+                    if (!LocalPathLease.TryCreate(filePath, out LocalPathLease lease))
                     {
-                        if (File.Exists(filePath) || Directory.Exists(filePath))
+                        Logger.Log("CheckClipboardEx: Rejected non-local or unstable path: " + filePath);
+                    }
+                    else if (!lease.IsDirectory && lease.Length <= MAX_CLIPBOARD_FILE_SIZE_CAN_BE_SENT)
+                    {
+                        Logger.LogDebug("Clipboard contains: " + filePath);
+                        lease.Dispose();
+                        SetLastDragDropFile(filePath, null, requiresLease: true);
+                        Common.SendClipboardBeat();
+                        Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
+                    }
+                    else
+                    {
+                        if (lease.IsDirectory)
                         {
-                            if (File.Exists(filePath) && new FileInfo(filePath).Length <= MAX_CLIPBOARD_FILE_SIZE_CAN_BE_SENT)
-                            {
-                                Logger.LogDebug("Clipboard contains: " + filePath);
-                                LastDragDropFile = filePath;
-                                Common.SendClipboardBeat();
-                                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
-                            }
-                            else
-                            {
-                                if (Directory.Exists(filePath))
-                                {
-                                    Logger.LogDebug("Clipboard contains a directory: " + filePath);
-                                    LastDragDropFile = filePath;
-                                    Common.SendClipboardBeat();
-                                }
-                                else
-                                {
-                                    LastDragDropFile = filePath + " - File too big (greater than 100MB), please drag and drop the file instead!";
-                                    Common.SendClipboardBeat();
-                                    Logger.Log("Clipboard: File too big: " + filePath);
-                                }
-
-                                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
-                            }
+                            Logger.LogDebug("Clipboard contains a directory: " + filePath);
+                            lease.Dispose();
+                            SetLastDragDropFile(filePath, null, isDirectory: true);
+                            Common.SendClipboardBeat();
                         }
                         else
                         {
-                            Logger.Log("CheckClipboardEx: File not found: " + filePath);
+                            lease.Dispose();
+                            LastDragDropFile = filePath + " - File too big (greater than 100MB), please drag and drop the file instead!";
+                            Common.SendClipboardBeat();
+                            Logger.Log("Clipboard: File too big: " + filePath);
                         }
-                    });
+
+                        Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
+                    }
                 }
                 else
                 {
@@ -290,7 +539,7 @@ internal static class Clipboard
 
                 package.Type = image ? PackageType.ClipboardImage : PackageType.ClipboardText;
                 package.Des = ID.ALL;
-                Common.SkSend(package, (uint)Common.MachineID, false);
+                Common.SkSend(package, (uint)Common.MachineID);
 
                 index += DATA_SIZE;
                 if (index >= l)
@@ -301,7 +550,7 @@ internal static class Clipboard
 
             package.Type = PackageType.ClipboardDataEnd;
             package.Des = ID.ALL;
-            Common.SkSend(package, (uint)Common.MachineID, false);
+            Common.SkSend(package, (uint)Common.MachineID);
         }).Start();
     }
 
@@ -368,7 +617,7 @@ internal static class Clipboard
         }
         catch (Exception e)
         {
-            Logger.Log("ReceiveClipboardDataUsingTCP: " + e.Message);
+            Logger.Log("ReceiveClipboardDataUsingTCP: " + Logger.FormatException(e));
         }
     }
 
@@ -400,7 +649,8 @@ internal static class Clipboard
 
     private static void ConnectAndGetData(object postAction)
     {
-        if (Common.Sk == null)
+        SocketStuff owner = Common.Sk;
+        if (owner == null)
         {
             Logger.Log("ConnectAndGetData: Sk == null!");
             return;
@@ -422,9 +672,11 @@ internal static class Clipboard
 
             remoteMachine = remoteMachine.Trim();
 
-            if (!Common.IsConnectedByAClientSocketTo(remoteMachine))
+            owner.ConnectionLifetime.ThrowIfCancellationRequested();
+            if (!Common.IsConnectedByAClientSocketTo(remoteMachine, owner))
             {
-                Logger.Log($"No potential inbound connection from {Common.MachineName} to {remoteMachine}, ask for a push back instead.");
+                owner.ConnectionLifetime.ThrowIfCancellationRequested();
+                Logger.Log($"No potential inbound connection from {Logger.MaskName(Common.MachineName)} to {Logger.MaskName(remoteMachine)}, ask for a push back instead.");
                 ID machineId = MachineStuff.MachinePool.ResolveID(remoteMachine);
 
                 if (machineId != ID.NONE)
@@ -438,19 +690,24 @@ internal static class Clipboard
                             PostAction = clipboardPostAct,
                         },
                         null,
-                        false);
+                        owner);
                 }
                 else
                 {
-                    Logger.Log($"Unable to resolve {remoteMachine} to its long IP.");
+                    Logger.Log($"Unable to resolve {Logger.MaskName(remoteMachine)} to its long IP.");
                 }
 
                 return;
             }
 
-            Common.ShowToolTip("Connecting to " + remoteMachine, 2000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip("Connecting to " + remoteMachine, 2000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus, logText: "Connecting to " + Logger.MaskName(remoteMachine));
 
-            clipboardTcpClient = ConnectToRemoteClipboardSocket(remoteMachine);
+            clipboardTcpClient = ConnectToRemoteClipboardSocket(remoteMachine, owner);
+        }
+        catch (Exception e) when (IsConnectionCancellation(e, owner.ConnectionLifetime))
+        {
+            Logger.LogDebug("Clipboard connection canceled.");
+            return;
         }
         catch (ThreadAbortException)
         {
@@ -470,32 +727,35 @@ internal static class Clipboard
                 Common.ICON_BIG_CLIPBOARD,
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
-            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
             return;
         }
 
         bool clientPushData = false;
 
-        if (!ShakeHand(ref remoteMachine, clipboardTcpClient.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref clipboardPostAct))
+        Socket socket = clipboardTcpClient.Client;
+        using (clipboardTcpClient)
+        using (owner.ConnectionLifetime.Register(static state => ((Socket)state).Dispose(), socket))
+        using (AuthenticatedStream stream = ShakeHand(ref remoteMachine, socket, isClient: true, ref clientPushData, ref clipboardPostAct, owner))
         {
-            return;
+            if (stream != null && !owner.ConnectionLifetime.IsCancellationRequested)
+            {
+                ReceiveAndProcessClipboardData(remoteMachine, stream, postAct, owner.ConnectionLifetime);
+            }
         }
-
-        ReceiveAndProcessClipboardData(remoteMachine, clipboardTcpClient.Client, enStream, deStream, postAct);
     }
 
-    internal static void ReceiveAndProcessClipboardData(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct)
+    internal static void ReceiveAndProcessClipboardData(string remoteMachine, AuthenticatedStream stream, string postAct, CancellationToken lifetime)
     {
         if (!ExecuteClipboardReceive(
-                () => ReceiveAndProcessClipboardDataCore(remoteMachine, s, enStream, deStream, postAct),
+                () => ReceiveAndProcessClipboardDataCore(remoteMachine, stream, postAct, lifetime),
                 waitMilliseconds: 3000))
         {
             Logger.Log("Rejecting clipboard transfer because the previous transfer is still active.");
-            s.Close();
         }
     }
 
-    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct)
+    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, AuthenticatedStream stream, string postAct, CancellationToken lifetime)
     {
         ReceivedDestinationFile destinationFile = null;
         Stream m = null;
@@ -562,14 +822,12 @@ internal static class Clipboard
         try
         {
             byte[] header = new byte[1024];
-            byte[] buf = new byte[Common.NETWORK_STREAM_BUF_SIZE];
             string fileName = null;
             string tempFile = "data", savingFolder = string.Empty;
             Common.ToggleIconsIndex = 0;
             int rv;
-            long receivedCount = 0;
 
-            if ((rv = deStream.ReadEx(header, 0, header.Length)) < header.Length)
+            if ((rv = stream.ReadEx(header, 0, header.Length)) < header.Length)
             {
                 Logger.Log("Reading header failed: " + rv.ToString(CultureInfo.CurrentCulture));
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE]
@@ -584,7 +842,7 @@ internal static class Clipboard
             Logger.LogDebug("Header: " + fileName);
             string[] headers = fileName.Split(Star);
 
-            if (headers.Length < 2 || !long.TryParse(headers[0], out long dataSize))
+            if (headers.Length < 2 || !long.TryParse(headers[0], out long dataSize) || dataSize < 0)
             {
                 Logger.Log(string.Format(
                     CultureInfo.CurrentCulture,
@@ -705,7 +963,6 @@ internal static class Clipboard
                             destinationPath));
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -717,7 +974,6 @@ internal static class Clipboard
                     {
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -729,7 +985,6 @@ internal static class Clipboard
                     {
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -747,15 +1002,8 @@ internal static class Clipboard
                 ToolTipIcon.Info,
                 Setting.Values.ShowClipNetStatus);
 
-            do
+            void ReportProgress()
             {
-                rv = deStream.ReadEx(buf, 0, buf.Length);
-
-                if (rv > 0)
-                {
-                    rv = WriteReceivedData(m, buf, rv, dataSize, ref receivedCount);
-                }
-
                 if (Common.ToggleIcons == null)
                 {
                     Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE]
@@ -772,30 +1020,19 @@ internal static class Clipboard
                     Common.MainForm.SetTrayIconText(text);
                 });
             }
-            while (rv > 0);
 
-            if (!HasExpectedReceivedDataLength(m, dataSize))
+            if (!ReceivePayload(stream, m, dataSize, ReportProgress, destinationFile, lifetime))
             {
                 Logger.Log($"Received incomplete file: expected {dataSize} bytes, wrote {m.Length} bytes.");
                 CloseDestinationFile();
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                 Common.ShowToolTip("Could not receive the complete destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                s.Close();
                 return;
             }
 
             if (m != null && fileName != null)
             {
-                long receivedLength = m.Length;
-                if (destinationFile != null)
-                {
-                    destinationFile.Complete();
-                }
-                else
-                {
-                    m.Flush();
-                }
-
+                long receivedLength = dataSize;
                 Logger.LogDebug(receivedLength.ToString(CultureInfo.CurrentCulture) + " bytes received.");
                 Clipboard.LastClipboardEventTime = Common.GetTick();
                 string toolTipText = null;
@@ -884,17 +1121,21 @@ internal static class Clipboard
                 {
                     Common.MainForm.UpdateNotifyIcon();
                 });
-
-                CloseDestinationFile();
             }
+        }
+        catch (Exception e) when (IsConnectionCancellation(e, lifetime))
+        {
+            Logger.LogDebug("Clipboard transfer ended with its connection.");
         }
         catch (ThreadAbortException)
         {
             Logger.Log("The current thread is being aborted (3).");
-            s.Close();
-            CloseDestinationFile();
-
-            return;
+        }
+        catch (EndOfStreamException e)
+        {
+            Logger.Log($"{nameof(ReceiveAndProcessClipboardData)}: {Logger.FormatException(e)}");
+            Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
+            Common.ShowToolTip("Could not receive the complete destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
         }
         catch (Exception e)
         {
@@ -913,13 +1154,56 @@ internal static class Clipboard
                 Common.ICON_BIG_CLIPBOARD,
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
-            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+        }
+        finally
+        {
             CloseDestinationFile();
+        }
+    }
 
-            return;
+    internal static bool ReceivePayload(
+        AuthenticatedStream stream,
+        Stream memoryDestination,
+        long expectedLength,
+        Action reportProgress,
+        ReceivedDestinationFile destinationFile = null,
+        CancellationToken lifetime = default)
+    {
+        Stream destination = destinationFile?.Stream ?? memoryDestination;
+        byte[] buffer = new byte[Common.NETWORK_STREAM_BUF_SIZE];
+        long receivedCount = 0;
+        while (receivedCount < expectedLength)
+        {
+            int count = (int)Math.Min(buffer.Length, expectedLength - receivedCount);
+            int read = stream.ReadEx(buffer, 0, count);
+            if (read != count)
+            {
+                return false;
+            }
+
+            destination.Write(buffer, 0, read);
+            receivedCount += read;
+            reportProgress();
         }
 
-        s.Close();
+        // Require the authenticated end marker even for empty files before publishing.
+        if (stream.Read(buffer, 0, 1) != 0 || destination.Length != expectedLength)
+        {
+            return false;
+        }
+
+        lifetime.ThrowIfCancellationRequested();
+        if (destinationFile != null)
+        {
+            destinationFile.Complete();
+        }
+        else
+        {
+            destination.Flush();
+        }
+
+        return true;
     }
 
     internal static bool ExecuteClipboardReceive(Action receiveAction, int waitMilliseconds)
@@ -940,36 +1224,52 @@ internal static class Clipboard
         }
     }
 
-    internal static bool HasExpectedReceivedDataLength(Stream destination, long expectedLength)
+    internal static void FinishClipboardRequest(AuthenticatedStream stream, bool isClient, bool clientPushData)
     {
-        return destination.Length == expectedLength;
+        // Only the payload sender has any further writes after identification.
+        bool sendsPayload = isClient ? clientPushData : !clientPushData;
+        if (!sendsPayload)
+        {
+            stream.CompleteWriting();
+        }
+        else if (stream.ReadByte() != -1)
+        {
+            throw new IOException("Unexpected data after clipboard request.");
+        }
     }
 
-    internal static int WriteReceivedData(Stream destination, byte[] buffer, int bytesReceived, long expectedLength, ref long receivedCount)
+    internal static bool IsConnectionCancellation(Exception error, CancellationToken lifetime)
     {
-        receivedCount += bytesReceived;
-
-        if (receivedCount > expectedLength)
+        if (!lifetime.IsCancellationRequested)
         {
-            bytesReceived -= (int)(receivedCount - expectedLength);
+            return false;
         }
 
-        destination.Write(buffer, 0, bytesReceived);
-        return bytesReceived;
+        // NetworkStream can wrap the socket error raised by local disposal.
+        if (error is IOException { InnerException: not null })
+        {
+            error = error.InnerException;
+        }
+
+        return error is OperationCanceledException or ObjectDisposedException or EndOfStreamException ||
+            error is SocketException { SocketErrorCode: SocketError.OperationAborted or SocketError.Interrupted or SocketError.ConnectionAborted or SocketError.NotSocket };
     }
 
-    internal static bool ShakeHand(ref string remoteName, Socket s, out Stream enStream, out Stream deStream, ref bool clientPushData, ref ClipboardPostAction postAction)
+    internal static AuthenticatedStream ShakeHand(ref string remoteName, Socket s, bool isClient, ref bool clientPushData, ref ClipboardPostAction postAction, SocketStuff owner)
     {
         const int CLIPBOARD_HANDSHAKE_TIMEOUT = 30;
-        s.ReceiveTimeout = CLIPBOARD_HANDSHAKE_TIMEOUT * 1000;
-        s.NoDelay = true;
-        s.SendBufferSize = s.ReceiveBufferSize = 1024000;
-
         bool handShaken = false;
-        enStream = deStream = null;
+        AuthenticatedStream stream = null;
 
         try
         {
+            owner.ConnectionLifetime.ThrowIfCancellationRequested();
+            s.SendTimeout = s.ReceiveTimeout = CLIPBOARD_HANDSHAKE_TIMEOUT * 1000;
+            s.NoDelay = true;
+            s.SendBufferSize = s.ReceiveBufferSize = 1024000;
+
+            string remoteLogName = Logger.MaskEndpoint((System.Net.IPEndPoint)s.RemoteEndPoint);
+            stream = AuthenticatedStream.Open(s, isClient, isClipboard: true);
             DATA package = new()
             {
                 Type = clientPushData ? PackageType.ClipboardPush : PackageType.Clipboard,
@@ -980,42 +1280,47 @@ internal static class Clipboard
 
             byte[] buf = new byte[Package.PACKAGE_SIZE_EX];
 
-            NetworkStream ns = new(s);
-            enStream = Encryption.GetEncryptedStream(ns);
-            Common.SendOrReceiveARandomDataBlockPerInitialIV(enStream);
             Logger.LogDebug($"{nameof(ShakeHand)}: Writing header package.");
-            enStream.Write(package.Bytes, 0, Package.PACKAGE_SIZE_EX);
+            stream.Write(package.Bytes, 0, Package.PACKAGE_SIZE_EX);
 
             Logger.LogDebug($"{nameof(ShakeHand)}: Sent: clientPush={clientPushData}, postAction={postAction}.");
 
-            deStream = Encryption.GetDecryptedStream(ns);
-            Common.SendOrReceiveARandomDataBlockPerInitialIV(deStream, false);
-
             Logger.LogDebug($"{nameof(ShakeHand)}: Reading header package.");
 
-            int bytesReceived = deStream.ReadEx(buf, 0, Package.PACKAGE_SIZE_EX);
+            int bytesReceived = stream.ReadEx(buf, 0, Package.PACKAGE_SIZE_EX);
             package.Bytes = buf;
 
             string name = "Unknown";
 
             if (bytesReceived == Package.PACKAGE_SIZE_EX)
             {
-                if (package.Type is PackageType.Clipboard or PackageType.ClipboardPush)
+                if (package.Type == PackageType.Clipboard || (!isClient && package.Type == PackageType.ClipboardPush))
                 {
-                    name = remoteName = package.MachineName;
+                    name = package.MachineName;
+                    remoteLogName = Logger.MaskName(name);
 
-                    Logger.LogDebug($"{nameof(ShakeHand)}: Connection from {name}:{package.Src}");
+                    Logger.LogDebug($"{nameof(ShakeHand)}: Connection from {Logger.MaskName(name)}:{package.Src}");
 
-                    if (MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src))
+                    if ((!isClient || string.Equals(remoteName, name, StringComparison.OrdinalIgnoreCase))
+                        && package.Src is not ID.NONE and not ID.ALL
+                        && package.Src != Common.MachineID
+                        && MachineStuff.MachinePool.ResolveID(name) == package.Src
+                        && Common.IsConnectedTo(package.Src, owner))
                     {
-                        clientPushData = package.Type == PackageType.ClipboardPush;
-                        postAction = package.PostAction;
-                        handShaken = true;
+                        remoteName = name;
+                        if (!isClient)
+                        {
+                            clientPushData = package.Type == PackageType.ClipboardPush;
+                            postAction = package.PostAction;
+                        }
+
+                        FinishClipboardRequest(stream, isClient, clientPushData);
                         Logger.LogDebug($"{nameof(ShakeHand)}: Received: clientPush={clientPushData}, postAction={postAction}.");
+                        handShaken = true;
                     }
                     else
                     {
-                        Logger.LogDebug($"{nameof(ShakeHand)}: No active connection to the machine: {name}.");
+                        Logger.LogDebug($"{nameof(ShakeHand)}: No active connection to the machine: {Logger.MaskName(name)}.");
                     }
                 }
                 else
@@ -1028,24 +1333,33 @@ internal static class Clipboard
                 Logger.LogDebug($"{nameof(ShakeHand)}: BytesTransferred != PACKAGE_SIZE_EX: {bytesReceived}");
             }
 
-            if (!handShaken)
+            if (!handShaken && !owner.ConnectionLifetime.IsCancellationRequested)
             {
-                string msg = $"Clipboard connection rejected: {name}:{remoteName}/{package.Src}\r\n\r\nMake sure you run the same version in all machines.";
-                Logger.Log(msg);
-                Common.ShowToolTip(msg, 3000, ToolTipIcon.Warning);
+                string msg = $"Clipboard connection rejected: {name}:{remoteName}/{package.Src}";
+                string log = $"Clipboard connection rejected: {Logger.MaskName(name)}:{remoteLogName}/{package.Src}";
+                Logger.Log(log);
+                Common.ShowToolTip(msg, 3000, ToolTipIcon.Warning, logText: log);
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, -1, -1 });
             }
+        }
+        catch (Exception e) when (IsConnectionCancellation(e, owner.ConnectionLifetime))
+        {
+            Logger.LogDebug("Clipboard handshake canceled.");
+        }
+        catch (UnsupportedProtocolVersionException e)
+        {
+            Logger.Log(e);
+            owner.ReportProtocolMismatch(isClient);
         }
         catch (ThreadAbortException)
         {
             Logger.Log($"{nameof(ShakeHand)}: The current thread is being aborted.");
-            s.Close();
         }
         catch (Exception e)
         {
             if (e is IOException)
             {
-                string log = $"{nameof(ShakeHand)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
+                string log = $"{nameof(ShakeHand)}: Exception accessing the socket: {Logger.FormatException(e)}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
                 Logger.Log(log);
             }
             else
@@ -1059,42 +1373,45 @@ internal static class Clipboard
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
             Common.MainForm.UpdateNotifyIcon();
-            Common.ShowToolTip(e.Message + "\r\n\r\nMake sure you run the same version in all machines.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+        }
+        finally
+        {
+            if (!handShaken)
+            {
+                stream?.Dispose();
+            }
         }
 
-        return handShaken;
+        return handShaken ? stream : null;
     }
 
-    internal static TcpClient ConnectToRemoteClipboardSocket(string remoteMachine)
+    internal static TcpClient ConnectToRemoteClipboardSocket(string remoteMachine, SocketStuff owner)
     {
-        TcpClient clipboardTcpClient;
-        clipboardTcpClient = new TcpClient(AddressFamily.InterNetworkV6);
-        clipboardTcpClient.Client.DualMode = true;
-
-        SocketStuff sk = Common.Sk;
-
-        if (sk != null)
+        CancellationToken lifetime = owner.ConnectionLifetime;
+        lifetime.ThrowIfCancellationRequested();
+        TcpClient clipboardTcpClient = new(AddressFamily.InterNetworkV6);
+        try
         {
+            clipboardTcpClient.Client.DualMode = true;
             Common.DoSomethingInUIThread(() => Common.MainForm.ChangeIcon(Common.ICON_SMALL_CLIPBOARD));
 
-            System.Net.IPAddress ip = Common.GetConnectedClientSocketIPAddressFor(remoteMachine);
-            Logger.LogDebug($"{nameof(ConnectToRemoteClipboardSocket)}Connecting to {remoteMachine}:{ip}:{sk.TcpPort}...");
+            System.Net.IPAddress ip = Common.GetConnectedClientSocketIPAddressFor(remoteMachine, owner);
+            Logger.LogDebug($"{nameof(ConnectToRemoteClipboardSocket)}Connecting to {Logger.MaskName(remoteMachine)}:{Logger.MaskAddress(ip)}:{owner.TcpPort}...");
 
-            if (ip != null)
-            {
-                clipboardTcpClient.Connect(ip, sk.TcpPort);
-            }
-            else
-            {
-                clipboardTcpClient.Connect(remoteMachine, sk.TcpPort);
-            }
+            ValueTask connect = ip != null
+                ? clipboardTcpClient.ConnectAsync(ip, owner.TcpPort, lifetime)
+                : clipboardTcpClient.ConnectAsync(remoteMachine, owner.TcpPort, lifetime);
+            connect.AsTask().GetAwaiter().GetResult();
+            lifetime.ThrowIfCancellationRequested();
 
-            Logger.LogDebug($"Connected from {clipboardTcpClient.Client.LocalEndPoint}. Getting data...");
+            Logger.LogDebug($"Connected from {Logger.MaskEndpoint((System.Net.IPEndPoint)clipboardTcpClient.Client.LocalEndPoint)}. Getting data...");
             return clipboardTcpClient;
         }
-        else
+        catch
         {
-            throw new ExpectedSocketException($"{nameof(ConnectToRemoteClipboardSocket)}: No longer connected.");
+            clipboardTcpClient.Dispose();
+            throw;
         }
     }
 

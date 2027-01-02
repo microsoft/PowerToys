@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="grab-and-move-bg" x1="78.5" y1="15" x2="113.5" y2="177" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#26B5F4"/>
+      <stop offset="1" stop-color="#0061B9"/>
+    </linearGradient>
+    <linearGradient id="grab-and-move-fg" x1="52" y1="32" x2="140" y2="160" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF"/>
+      <stop offset="1" stop-color="#ECECEC"/>
+    </linearGradient>
+    <filter id="grab-and-move-shadow" x="20" y="20" width="152" height="152" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1"/>
+      <feOffset dy="1"/>
+      <feComponentTransfer result="grab-and-move-s1">
+        <feFuncA type="linear" slope="0.3"/>
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/>
+      <feOffset dy="2.5"/>
+      <feComponentTransfer result="grab-and-move-s2">
+        <feFuncA type="linear" slope="0.35"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="grab-and-move-s2"/>
+        <feMergeNode in="grab-and-move-s1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect y="32" width="192" height="128" rx="8" fill="url(#grab-and-move-bg)"/>
+  <g filter="url(#grab-and-move-shadow)">
+    <circle cx="96" cy="96" r="14.5" fill="url(#grab-and-move-fg)"/>
+    <g stroke="url(#grab-and-move-fg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M85.25 60L96 48.5L106.75 60M96 48.5V70.5"/>
+      <path d="M132 85.25L143.5 96L132 106.75M143.5 96H121.5"/>
+      <path d="M106.75 132L96 143.5L85.25 132M96 143.5V121.5"/>
+      <path d="M60 106.75L48.5 96L60 85.25M48.5 96H70.5"/>
+    </g>
+  </g>
+</svg>

@@ -1,5 +1,6 @@
 #pragma once
 #include "ModifierKey.h"
+#include "ElevatedShortcutApproval.h"
 
 #include <compare>
 #include <tuple>
@@ -69,6 +70,7 @@ public:
     std::wstring runProgramFilePath;
     std::wstring runProgramArgs;
     std::wstring runProgramStartInDir;
+    ElevatedShortcutApproval::Approval elevatedProgramApproval;
     std::wstring uriToOpen;
 
     ProgramAlreadyRunningAction alreadyRunningAction = ProgramAlreadyRunningAction::ShowWindow;

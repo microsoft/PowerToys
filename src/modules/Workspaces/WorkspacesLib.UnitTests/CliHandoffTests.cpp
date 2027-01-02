@@ -74,7 +74,12 @@ namespace WorkspacesLibUnitTests
             }
         }
 
-#ifdef _DEBUG
+#ifndef WORKSPACES_CLI_SIGNED_HANDOFF_TESTS
+        BEGIN_TEST_METHOD_ATTRIBUTE(SharedHelperWorkerReceivesOnlyExpectedCapabilities)
+            TEST_IGNORE()
+            TEST_DESCRIPTION(L"Requires the signed handoff fixture and WorkspacesCliSignedHandoffTests=true.")
+        END_TEST_METHOD_ATTRIBUTE()
+#endif
         TEST_METHOD (SharedHelperWorkerReceivesOnlyExpectedCapabilities)
         {
             wchar_t module[32768]{};
@@ -126,6 +131,5 @@ namespace WorkspacesLibUnitTests
                 Assert::IsTrue(item.GetNamedBoolean(L"passed"));
             }
         }
-#endif
     };
 }

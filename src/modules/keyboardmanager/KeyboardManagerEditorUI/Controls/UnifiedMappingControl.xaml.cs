@@ -903,23 +903,23 @@ namespace KeyboardManagerEditorUI.Controls
         /// <summary>
         /// Gets the elevation level (for OpenApp action type).
         /// </summary>
-        public ElevationLevel GetElevationLevel() => (ElevationLevel)(ElevationComboBox?.SelectedIndex ?? 0);
+        public ElevationLevel GetElevationLevel() => (ElevationLevel)GetValidatedComboBoxIndex(ElevationComboBox);
 
         /// <summary>
         /// Gets the single-key remap condition (Always/Alone). Only meaningful for single-key remaps.
         /// </summary>
         public KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition GetCondition() =>
-            (KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition)(ConditionComboBox?.SelectedIndex ?? 0);
+            (KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition)GetValidatedComboBoxIndex(ConditionComboBox);
 
         /// <summary>
         /// Gets the window visibility (for OpenApp action type).
         /// </summary>
-        public StartWindowType GetVisibility() => (StartWindowType)(VisibilityComboBox?.SelectedIndex ?? 0);
+        public StartWindowType GetVisibility() => (StartWindowType)GetValidatedComboBoxIndex(VisibilityComboBox);
 
         /// <summary>
         /// Gets the if-running action (for OpenApp action type).
         /// </summary>
-        public ProgramAlreadyRunningAction GetIfRunningAction() => (ProgramAlreadyRunningAction)(IfRunningComboBox?.SelectedIndex ?? 0);
+        public ProgramAlreadyRunningAction GetIfRunningAction() => (ProgramAlreadyRunningAction)GetValidatedComboBoxIndex(IfRunningComboBox);
 
         #endregion
 
@@ -1073,10 +1073,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetElevationLevel(ElevationLevel elevationLevel)
         {
-            if (ElevationComboBox != null)
-            {
-                ElevationComboBox.SelectedIndex = (int)elevationLevel;
-            }
+            SetValidatedComboBoxIndex(ElevationComboBox, (int)elevationLevel);
         }
 
         /// <summary>
@@ -1084,10 +1081,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetCondition(KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition condition)
         {
-            if (ConditionComboBox != null)
-            {
-                ConditionComboBox.SelectedIndex = (int)condition;
-            }
+            SetValidatedComboBoxIndex(ConditionComboBox, (int)condition);
         }
 
         /// <summary>
@@ -1095,10 +1089,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetVisibility(StartWindowType visibility)
         {
-            if (VisibilityComboBox != null)
-            {
-                VisibilityComboBox.SelectedIndex = (int)visibility;
-            }
+            SetValidatedComboBoxIndex(VisibilityComboBox, (int)visibility);
         }
 
         /// <summary>
@@ -1106,10 +1097,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetIfRunningAction(ProgramAlreadyRunningAction ifRunningAction)
         {
-            if (IfRunningComboBox != null)
-            {
-                IfRunningComboBox.SelectedIndex = (int)ifRunningAction;
-            }
+            SetValidatedComboBoxIndex(IfRunningComboBox, (int)ifRunningAction);
         }
 
         /// <summary>
@@ -1276,6 +1264,21 @@ namespace KeyboardManagerEditorUI.Controls
             HideValidationMessage();
         }
 
+        private static int GetValidatedComboBoxIndex(ComboBox? comboBox)
+        {
+            return comboBox == null
+                ? 0
+                : ComboBoxIndexHelper.NormalizeIndex(comboBox.SelectedIndex, comboBox.Items.Count);
+        }
+
+        private static void SetValidatedComboBoxIndex(ComboBox? comboBox, int index)
+        {
+            if (comboBox != null && ComboBoxIndexHelper.TryNormalizeIndex(index, comboBox.Items.Count, out int normalizedIndex))
+            {
+                comboBox.SelectedIndex = normalizedIndex;
+            }
+        }
+
         /// <summary>
         /// Resets all inputs to their default state.
         /// </summary>
@@ -1297,15 +1300,8 @@ namespace KeyboardManagerEditorUI.Controls
             HideValidationMessage();
 
             // Reset combo boxes
-            if (TriggerTypeComboBox != null)
-            {
-                TriggerTypeComboBox.SelectedIndex = 0;
-            }
-
-            if (ActionTypeComboBox != null)
-            {
-                ActionTypeComboBox.SelectedIndex = 0;
-            }
+            SetValidatedComboBoxIndex(TriggerTypeComboBox, 0);
+            SetValidatedComboBoxIndex(ActionTypeComboBox, 0);
 
             if (MouseTriggerComboBox != null)
             {
@@ -1352,25 +1348,10 @@ namespace KeyboardManagerEditorUI.Controls
             }
 
             // Reset app combo boxes
-            if (ElevationComboBox != null)
-            {
-                ElevationComboBox.SelectedIndex = 0;
-            }
-
-            if (ConditionComboBox != null)
-            {
-                ConditionComboBox.SelectedIndex = 0;
-            }
-
-            if (IfRunningComboBox != null)
-            {
-                IfRunningComboBox.SelectedIndex = 0;
-            }
-
-            if (VisibilityComboBox != null)
-            {
-                VisibilityComboBox.SelectedIndex = 0;
-            }
+            SetValidatedComboBoxIndex(ElevationComboBox, 0);
+            SetValidatedComboBoxIndex(ConditionComboBox, 0);
+            SetValidatedComboBoxIndex(IfRunningComboBox, 0);
+            SetValidatedComboBoxIndex(VisibilityComboBox, 0);
 
             HideValidationMessage();
         }

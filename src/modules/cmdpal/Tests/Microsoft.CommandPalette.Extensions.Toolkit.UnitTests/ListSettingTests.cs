@@ -152,7 +152,7 @@ public class ListSettingTests
     {
         var setting = new StringListSetting("items", []);
 
-        Assert.ThrowsException<ArgumentException>(() => setting.ItemValidationPattern = "[");
+        Assert.ThrowsExactly<ArgumentException>(() => setting.ItemValidationPattern = "[");
     }
 
     [TestMethod]
@@ -181,7 +181,7 @@ public class ListSettingTests
     [TestMethod]
     public void FilePathListSetting_NoAllowedItemTypes_Throws()
     {
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             new FilePathListSetting("paths", [], (FilePathListItemType)0));
     }
 
@@ -354,8 +354,8 @@ public class ListSettingTests
     {
         var setting = new KeyValueListSetting("pairs", []);
 
-        Assert.ThrowsException<ArgumentException>(() => setting.KeyValidationPattern = "[");
-        Assert.ThrowsException<ArgumentException>(() => setting.ValueValidationPattern = "(");
+        Assert.ThrowsExactly<ArgumentException>(() => setting.KeyValidationPattern = "[");
+        Assert.ThrowsExactly<ArgumentException>(() => setting.ValueValidationPattern = "(");
     }
 
     // Builds a submission the way the setting itself renders one, so the tests never carry a

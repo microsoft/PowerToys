@@ -1,6 +1,5 @@
 #pragma once
 
-#include <regex>
 #include "Helpers.h"
 #include "helpers_filesystem.h"
 
@@ -29,6 +28,11 @@ namespace newplus::helpers::variables
 
     inline std::wstring resolve_date_time_variables(const std::wstring& string)
     {
+        if (string.find(L'$') == std::wstring::npos)
+        {
+            return string;
+        }
+
         SYSTEMTIME local_now = { 0 };
         GetLocalTime(&local_now);
         wchar_t resolved_filename[MAX_PATH] = { 0 };
@@ -53,29 +57,58 @@ namespace newplus::helpers::variables
 
     inline std::wstring resolve_environment_variables(const std::wstring& string)
     {
-        // Do case-insensitive string replacement of environment variables being consistent with normal %eNV_VaR% behavior
-        std::wstring return_string = string;
-        const std::wregex reg_expression(L"%([^%]+)%");
-        std::wsmatch match;
-
-        size_t start = 0;
-        while (std::regex_search(return_string.cbegin() + start, return_string.cend(), match, reg_expression))
+        // Fast path when no '%' delimiter is present
+        if (string.find(L'%') == std::wstring::npos)
         {
-            std::wstring env_var_name = match[1].str();
-            std::wstring env_var_value = resolve_an_environment_variable(env_var_name);
+            return string;
+        }
+
+        // Do case-insensitive string replacement of environment variables being consistent with normal %eNV_VaR% behavior
+        std::wstring result;
+        result.reserve(string.size());
+
+        size_t pos = 0;
+        while (pos < string.size())
+        {
+            const size_t open = string.find(L'%', pos);
+            if (open == std::wstring::npos)
+            {
+                result.append(string, pos, std::wstring::npos);
+                break;
+            }
+
+            result.append(string, pos, open - pos);
+
+            const size_t close = string.find(L'%', open + 1);
+            if (close == std::wstring::npos)
+            {
+                result.append(string, open, std::wstring::npos);
+                break;
+            }
+
+            if (close == open + 1)
+            {
+                // Empty "%%" does not match %([^%]+)%; emit the first '%' and continue scanning at the second '%'
+                result.push_back(L'%');
+                pos = close;
+                continue;
+            }
+
+            const std::wstring env_var_name = string.substr(open + 1, close - open - 1);
+            const std::wstring env_var_value = resolve_an_environment_variable(env_var_name);
             if (!env_var_value.empty())
             {
-                size_t match_position = match.position(0) + start;
-                return_string.replace(match_position, match.length(0), env_var_value);
-                start = match_position + env_var_value.length();
+                result.append(env_var_value);
             }
             else
             {
-                start += match.position(0) + match.length(0);
+                result.append(string, open, close - open + 1);
             }
+
+            pos = close + 1;
         }
 
-        return return_string;
+        return result;
     }
 
     inline std::wstring resolve_parent_folder(const std::wstring& string, const std::wstring& parent_folder_name)

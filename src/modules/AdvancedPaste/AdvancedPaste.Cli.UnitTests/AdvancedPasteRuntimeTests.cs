@@ -15,6 +15,7 @@ using AdvancedPaste.Settings;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Streams;
 
 namespace AdvancedPaste.Cli.UnitTests;
 
@@ -120,7 +121,7 @@ public class AdvancedPasteRuntimeTests
         Assert.AreEqual("active", executor.LastPasteFormat?.ProviderId);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("markdown")]
     [DataRow("paste-with-ai")]
     public async Task HtmlOnlyInput_ReachesTextCompatibleExecutor(string action)
@@ -140,6 +141,23 @@ public class AdvancedPasteRuntimeTests
         Assert.IsTrue(executor.LastPasteFormat?.IsEnabled);
     }
 
+    [TestMethod]
+    [DataRow("paste-as-png-file", PasteFormats.PasteAsPngFile)]
+    [DataRow("paste-as-jpg-file", PasteFormats.PasteAsJpgFile)]
+    public async Task ImageFileActions_WithImageInput_ReachExecutor(string action, PasteFormats expectedFormat)
+    {
+        var package = new DataPackage();
+        package.SetBitmap(RandomAccessStreamReference.CreateFromStream(new InMemoryRandomAccessStream()));
+        var executor = new TestPasteFormatExecutor();
+        var runtime = new AdvancedPasteRuntime(executor, new TestUserSettings(isAIEnabled: false), isAdvancedPasteEnabled: () => true);
+
+        await runtime.ExecuteAsync(new CliActionRequest(action, null, null, null), package.GetView(), CancellationToken.None);
+
+        Assert.IsTrue(executor.WasCalled);
+        Assert.AreEqual(expectedFormat, executor.LastPasteFormat?.Format);
+        Assert.IsTrue(executor.LastPasteFormat?.IsEnabled);
+    }
+
     private static PasteAIConfiguration CreateProviderConfiguration(string providerId)
         => new()
         {
@@ -150,7 +168,7 @@ public class AdvancedPasteRuntimeTests
             },
         };
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void GetProviders_ReportsDefaultAndPolicyWithoutExecutingAI(bool activeProviderSet)
@@ -194,7 +212,7 @@ public class AdvancedPasteRuntimeTests
         Assert.AreEqual(0, runtime.GetProviders().Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("paste-with-ai")]
     [DataRow("fix-spelling-and-grammar")]
     [DataRow(null)]
@@ -274,6 +292,8 @@ public class AdvancedPasteRuntimeTests
         public IReadOnlyList<AdvancedPasteCustomAction> CustomActions => customActions ?? Array.Empty<AdvancedPasteCustomAction>();
 
         public IReadOnlyList<PasteFormats> AdditionalActions => Array.Empty<PasteFormats>();
+
+        public int PasteAsJpgQuality => AdvancedPasteProperties.DefaultPasteAsJpgQuality;
 
         public string FixSpellingAndGrammarPrompt => string.Empty;
 

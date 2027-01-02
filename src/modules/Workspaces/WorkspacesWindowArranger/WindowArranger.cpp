@@ -12,6 +12,7 @@
 #include <workspaces-common/WindowUtils.h>
 
 #include <WindowProperties/WorkspacesWindowPropertyUtils.h>
+#include <WorkspacesLib/PlacementCalculation.h>
 #include <WorkspacesLib/PwaHelper.h>
 #include <WorkspacesLib/WindowUtils.h>
 
@@ -104,29 +105,19 @@ namespace PlacementHelper
         WINDOWPLACEMENT placement{};
         ::GetWindowPlacement(window, &placement);
 
-        if (app.isMinimized && (placement.showCmd == SW_SHOWMINIMIZED))
+        const bool windowIsMinimized = placement.showCmd == SW_SHOWMINIMIZED;
+        RECT windowPosition{};
+        if (!app.isMinimized || !windowIsMinimized)
         {
-            // The most preferred case: both windows are minimized. The 'distance' between these 2 windows is 0, the lowest value
-            return 0;
+            GetWindowRect(window, &windowPosition);
+            DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
         }
 
-        int placementDiffPenalty = PlacementDistanceAdditionBothNormal;
-        if (app.isMinimized || (placement.showCmd == SW_SHOWMINIMIZED))
-        {
-            // The least preferred case: one window is minimized the other one isn't.
-            // We add a high number to the real distance, as we want this 2 windows be matched only if there is no other match
-            placementDiffPenalty = PlacementDistanceAdditionNormalAndMinimized;
-        }
-
-        RECT windowPosition;
-        GetWindowRect(window, &windowPosition);
-        DPIAware::InverseConvert(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), windowPosition);
-
-        return placementDiffPenalty + abs(app.position.x - windowPosition.left) + abs(app.position.y - windowPosition.top) + abs(app.position.x + app.position.width - windowPosition.right) + abs(app.position.y + app.position.height - windowPosition.bottom);
+        return WorkspacesPlacement::CalculateDistanceScore(app, windowPosition, windowIsMinimized);
     }
 }
 
-bool WindowArranger::TryMoveWindow(const WorkspacesData::WorkspacesProject::Application& app, HWND windowToMove)
+bool WindowArranger::TryMoveWindow(const WorkspacesData::WorkspacesProject::Application& app, const WindowWithDistance& target)
 {
     Logger::info(L"The app {} is found at launch, moving it", app.name);
     auto appState = m_launchingStatus.Get(app);
@@ -136,15 +127,17 @@ bool WindowArranger::TryMoveWindow(const WorkspacesData::WorkspacesProject::Appl
         return false;
     }
 
-    bool success = moveWindow(windowToMove, app);
+    DWORD processId{};
+    const bool sameWindow = target.processId && GetWindowThreadProcessId(target.window, &processId) && processId == target.processId;
+    bool success = sameWindow && moveWindow(target.window, app);
     if (success)
     {
-        m_launchingStatus.Update(appState.value().application, windowToMove, LaunchingState::LaunchedAndMoved);
+        m_launchingStatus.Update(appState.value().application, target.window, LaunchingState::LaunchedAndMoved);
     }
     else
     {
         Logger::info(L"Failed to move the existing app {} ", app.name);
-        m_launchingStatus.Update(appState.value().application, windowToMove, LaunchingState::Failed);
+        m_launchingStatus.Update(appState.value().application, target.window, LaunchingState::Failed, sameWindow ? target.processId : 0);
     }
 
     auto updatedState = m_launchingStatus.Get(app);
@@ -180,7 +173,8 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
         }
 
         DWORD pid{};
-        GetWindowThreadProcessId(window, &pid);
+        if (!GetWindowThreadProcessId(window, &pid) || !pid)
+            continue;
         std::wstring title = WindowUtils::GetWindowTitle(window);
 
         // fix for the packaged apps that are not caught when minimized, e.g. Settings, Microsoft ToDo, ...
@@ -202,14 +196,8 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
 
         auto data = Utils::Apps::GetApp(processPath, pid, m_installedApps);
 
-        if (!data->IsSteamGame() && !WindowUtils::HasThickFrame(window))
-        {
-            // Only care about steam games if it has no thick frame to remain consistent with
-            // the behavior as before.
-            continue;
-        }
-
-        if (!data.has_value())
+        // Only Steam games are eligible without a thick frame.
+        if (!data || (!data->IsSteamGame() && !WindowUtils::HasThickFrame(window)))
         {
             continue;
         }
@@ -243,13 +231,14 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
             }
         }
 
-        if ((app.name == appData.name || app.path == appData.installPath) && (app.pwaAppId == appData.pwaAppId))
+        if (WorkspacesPlacement::MatchesExistingWindowCandidate(app, appData.name, appData.installPath, appData.pwaAppId))
         {
             if (!appDataNearest.has_value())
             {
                 appDataNearest = data;
                 nearestWindowWithDistance.distance = PlacementHelper::CalculateDistance(app, window);
                 nearestWindowWithDistance.window = window;
+                nearestWindowWithDistance.processId = pid;
             }
             else
             {
@@ -259,6 +248,7 @@ std::optional<WindowWithDistance> WindowArranger::GetNearestWindow(const Workspa
                     appDataNearest = data;
                     nearestWindowWithDistance.distance = currentDistance;
                     nearestWindowWithDistance.window = window;
+                    nearestWindowWithDistance.processId = pid;
                 }
             }
         }
@@ -300,7 +290,7 @@ WindowArranger::WindowArranger(WorkspacesData::WorkspacesProject project, std::u
             isMovePhase = false;
             int minDistance = INT_MAX;
             WorkspacesData::WorkspacesProject::Application appToMove;
-            HWND windowToMove = NULL;
+            WindowWithDistance target{};
             for (auto& app : project.apps)
             {
                 // move the apps which are set to "Move-If-Exists" and are already present (launched, running)
@@ -317,7 +307,7 @@ WindowArranger::WindowArranger(WorkspacesData::WorkspacesProject project, std::u
                     {
                         minDistance = nearestWindowWithDistance.value().distance;
                         appToMove = app;
-                        windowToMove = nearestWindowWithDistance.value().window;
+                        target = nearestWindowWithDistance.value();
                     }
                 }
                 else
@@ -330,11 +320,11 @@ WindowArranger::WindowArranger(WorkspacesData::WorkspacesProject project, std::u
             {
                 isMovePhase = true;
                 movedAny = true;
-                bool success = TryMoveWindow(appToMove, windowToMove);
+                bool success = TryMoveWindow(appToMove, target);
                 movedApps.push_back(appToMove);
                 if (success)
                 {
-                    movedWindows.push_back(windowToMove);
+                    movedWindows.push_back(target.window);
                 }
             }
         }
@@ -394,7 +384,7 @@ WindowArranger::WindowArranger(WorkspacesData::WorkspacesProject project, std::u
         result.SetNamedValue(L"operationId", json::value(m_operationId));
         json::JsonArray states;
         for (const auto& [app, state] : m_launchingStatus.Get())
-            states.Append(WorkspacesData::AppLaunchInfoJSON::ToJson(state));
+            states.Append(WorkspacesData::AppLaunchInfoJSON::ToResultJson(state));
         result.SetNamedValue(L"applications", states);
         m_ipcHelper->send(result.Stringify().c_str());
         const auto deadline = GetTickCount64() + 5000;
@@ -483,52 +473,48 @@ bool WindowArranger::processWindow(HWND window)
 
 bool WindowArranger::moveWindow(HWND window, const WorkspacesData::WorkspacesProject::Application& app)
 {
-    auto snapMonitorIter = std::find_if(m_project.monitors.begin(), m_project.monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
-    if (snapMonitorIter == m_project.monitors.end())
+    std::optional<RECT> currentMonitorWorkArea;
+    auto currentMonitorIter = std::find_if(m_monitors.begin(), m_monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
+    if (currentMonitorIter != m_monitors.end())
+    {
+        MONITORINFOEX monitorInfo;
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (GetMonitorInfo(currentMonitorIter->monitor, &monitorInfo))
+        {
+            currentMonitorWorkArea = monitorInfo.rcWork;
+        }
+    }
+
+    HMONITOR primaryMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    UINT primaryDpi = DPIAware::DEFAULT_DPI;
+    DPIAware::GetScreenDPIForMonitor(primaryMonitor, primaryDpi);
+    RECT primaryWorkArea = app.position.toRect();
+    MONITORINFOEX primaryMonitorInfo;
+    primaryMonitorInfo.cbSize = sizeof(primaryMonitorInfo);
+    if (GetMonitorInfo(primaryMonitor, &primaryMonitorInfo))
+    {
+        primaryWorkArea = primaryMonitorInfo.rcWork;
+    }
+
+    const auto plan = WorkspacesPlacement::CalculateTargetPlacement(
+        app,
+        m_project.monitors,
+        m_monitors,
+        primaryMonitor,
+        primaryWorkArea,
+        primaryDpi,
+        currentMonitorWorkArea);
+    if (!plan)
     {
         Logger::error(L"No monitor saved for launching the app");
         return false;
     }
-    UINT snapDPI = snapMonitorIter->dpi;
 
-    bool launchMinimized = app.isMinimized;
-    bool launchMaximized = app.isMaximized;
-    RECT rect = app.position.toRect();
-
-    HMONITOR currentMonitor{};
-    UINT currentDpi = DPIAware::DEFAULT_DPI;
-    auto currentMonitorIter = std::find_if(m_monitors.begin(), m_monitors.end(), [&](const WorkspacesData::WorkspacesProject::Monitor& val) { return val.number == app.monitor; });
-    if (currentMonitorIter != m_monitors.end())
-    {
-        currentMonitor = currentMonitorIter->monitor;
-        currentDpi = currentMonitorIter->dpi;
-    }
-    else
-    {
-        currentMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-        DPIAware::GetScreenDPIForMonitor(currentMonitor, currentDpi);
-        snapDPI = DPIAware::DEFAULT_DPI;
-        launchMinimized = true;
-        launchMaximized = false;
-        MONITORINFOEX monitorInfo;
-        monitorInfo.cbSize = sizeof(monitorInfo);
-        if (GetMonitorInfo(currentMonitor, &monitorInfo))
-        {
-            rect = monitorInfo.rcWork;
-        }
-    }
-
-    float mult = static_cast<float>(snapDPI) / currentDpi;
-    rect.left = static_cast<long>(std::round(rect.left * mult));
-    rect.right = static_cast<long>(std::round(rect.right * mult));
-    rect.top = static_cast<long>(std::round(rect.top * mult));
-    rect.bottom = static_cast<long>(std::round(rect.bottom * mult));
-
-    if (PlacementHelper::SizeWindowToRect(window, currentMonitor, launchMinimized, launchMaximized, rect))
+    if (PlacementHelper::SizeWindowToRect(window, plan->monitor, plan->launchMinimized, plan->launchMaximized, plan->rect))
     {
         WorkspacesWindowProperties::StampWorkspacesLaunchedProperty(window);
         WorkspacesWindowProperties::StampWorkspacesGuidProperty(window, app.id);
-        Logger::trace(L"Placed {} to ({},{}) [{}x{}]", app.name, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        Logger::trace(L"Placed {} to ({},{}) [{}x{}]", app.name, plan->rect.left, plan->rect.top, plan->rect.right - plan->rect.left, plan->rect.bottom - plan->rect.top);
         return true;
     }
     else

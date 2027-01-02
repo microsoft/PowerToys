@@ -48,7 +48,7 @@ public sealed class IpcSerializationCompatibilityTests
             connect.GetParameters().Select(parameter => parameter.ParameterType).ToArray());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, "CURRENT-RUNTIME-KEY")]
     [DataRow(true, "CURRENT-RUNTIME-KEY")]
     [DataRow(true, null)]
@@ -85,7 +85,7 @@ public sealed class IpcSerializationCompatibilityTests
             Encryption.MyKey = runtimeKey!;
             if (string.IsNullOrWhiteSpace(runtimeKey))
             {
-                var exception = await Assert.ThrowsExceptionAsync<RemoteInvocationException>(() =>
+                var exception = await Assert.ThrowsExactlyAsync<RemoteInvocationException>(() =>
                     clientRpc.InvokeAsync<string>("GetCurrentPairingKey").WaitAsync(TimeSpan.FromSeconds(5)));
                 Assert.AreEqual("Pairing setup is required.", exception.Message);
             }
@@ -133,7 +133,7 @@ public sealed class IpcSerializationCompatibilityTests
         Assert.IsFalse(method.Contains("Setting.Values", StringComparison.Ordinal));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow(" ")]
@@ -147,7 +147,7 @@ public sealed class IpcSerializationCompatibilityTests
             args: new object[] { false },
             culture: System.Globalization.CultureInfo.InvariantCulture)!;
         var connect = helperType.GetMethod("ConnectToMachine")!;
-        var exception = Assert.ThrowsException<TargetInvocationException>(() =>
+        var exception = Assert.ThrowsExactly<TargetInvocationException>(() =>
             connect.Invoke(helper, new object?[] { machineName, "TEST-KEY" }));
         if (machineName == null)
         {
@@ -178,7 +178,7 @@ public sealed class IpcSerializationCompatibilityTests
 
         using var serverRpc = JsonRpc.Attach(server, helper);
         using var clientRpc = JsonRpc.Attach(client);
-        await Assert.ThrowsExceptionAsync<RemoteInvocationException>(() =>
+        await Assert.ThrowsExactlyAsync<RemoteInvocationException>(() =>
             clientRpc.InvokeAsync("ConnectToMachine", string.Empty, "TEST-KEY").WaitAsync(TimeSpan.FromSeconds(5)));
     }
 }

@@ -59,6 +59,7 @@ Contact the developers of a plugin directly for assistance with a specific plugi
 | [DevDocs](https://github.com/jan-jaros/PowerToys-Run-DevDocs) | [jan-jaros](https://github.com/jan-jaros) | Search programming documentation from DevDocs.io |
 | [PoetSearch](https://github.com/Greyaircraft/PowerToysRun-PoetSearch) | [Greyaircraft](https://github.com/Greyaircraft) | Search 78,581 classical Chinese poems (全唐诗 + 全宋词) |
 | [GoogleTranslate](https://github.com/nzcodes/GoogleTranslate) | [nzcodes](https://github.com/nzcodes) | Google Translate translations |
+| [Ask AI](https://github.com/k1m0206/ask-ai) | [k1m0206](https://github.com/k1m0206) | Quickly ask ChatGPT, Claude, Perplexity, and custom AI websites in your default browser |
 
 ## Extending software plugins
 

@@ -315,11 +315,6 @@ void DrawMeasureToolTick(const CommonState& commonState,
         }
     }
 
-    if (continuousCapture || !backgroundBitmap)
-    {
-        d2dState.dxgiWindowState.rt->Clear();
-    }
-
     if (!continuousCapture && backgroundBitmap)
     {
         d2dState.dxgiWindowState.rt->DrawBitmap(backgroundBitmap.get());

@@ -269,15 +269,72 @@ Describe 'MWB staged compilation isolation' {
         Mock Invoke-MwbReadyToRunCompiler { throw 'Unexpected compiler invocation' }
     }
 
-    It 'rejects differing assembly copies before starting compilation' {
-        $directory = Join-Path $stage 'WinUI3Apps'
-        $null = New-Item -ItemType Directory $directory
-        $copy = Join-Path $directory 'Fixture.dll'
-        Copy-Item $assemblyPath $copy
-        [IO.File]::AppendAllText($copy, 'different file bytes')
-        { Convert-MwbStagedRuntimeToReadyToRun $stage 'explicit-path' } | Should Throw 'Conflicting assembly copies'
+    It 'rejects differing same-name copies within the <Partition> partition before starting compilation' -TestCases @(
+        @{ Partition = 'Root'; Identical = @(); Different = 'Nested\Fixture.dll' }
+        @{ Partition = 'WinUI3Apps'; Identical = @('WinUI3Apps\Fixture.dll'); Different = 'WinUI3Apps\Nested\Fixture.dll' }
+    ) {
+        param($Partition, $Identical, $Different)
+        foreach ($relative in @($Identical) + $Different) {
+            $copy = Join-Path $stage $relative
+            $null = New-Item -ItemType Directory (Split-Path $copy) -Force
+            Copy-Item $assemblyPath $copy
+        }
+        [IO.File]::AppendAllText((Join-Path $stage $Different), 'different file bytes')
+        { Convert-MwbStagedRuntimeToReadyToRun $stage 'explicit-path' } |
+            Should Throw "Conflicting assembly copies prevent coherent ReadyToRun compilation in the $Partition partition"
         Assert-MockCalled Invoke-MwbReadyToRunCompiler -Times 0 -Exactly -Scope It
         (Get-FileHash $assemblyPath).Hash | Should Be $originalHash
+    }
+
+    Context 'with a successful mocked compiler' {
+        It 'compiles same-name assemblies against local references and replaces only local copies (different bytes: <Different>)' -TestCases @(
+            @{ Different = $true }; @{ Different = $false }
+        ) {
+            param($Different)
+            $copy = Join-Path $stage 'WinUI3Apps\Fixture.dll'
+            $nested = Join-Path $stage 'WinUI3Apps\Nested\Fixture.dll'
+            $null = New-Item -ItemType Directory (Split-Path $nested) -Force
+            Copy-Item $assemblyPath $copy
+            if ($Different) { [IO.File]::AppendAllText($copy, 'different file bytes') }
+            Copy-Item $copy $nested
+            $copyHash = (Get-FileHash $copy).Hash
+            $global:R2RResponses = @()
+            Mock Invoke-MwbReadyToRunCompiler {
+                param($CompilerPath, $ResponsePath, $TimeoutSeconds)
+                $lines = [IO.File]::ReadAllLines($ResponsePath)
+                $global:R2RResponses += ,@($lines | Where-Object { $_ -like '-r:*' -or $_ -like '"*' })
+                foreach ($line in $lines -like '"*') {
+                    $source = $line.Trim('"')
+                    [IO.File]::WriteAllText([IO.Path]::ChangeExtension($source, 'ni.dll'), "compiled: $source")
+                }
+            }
+            Mock Get-MwbReadyToRunVerifiedMethodCount { 3 }
+
+            # The conversion canonicalizes the stage root (for example, expanding 8.3 short
+            # names in TEMP on CI agents), so compare against the same canonical paths.
+            $canonicalRoot = (Get-Item -LiteralPath $stage -Force).FullName.TrimEnd('\')
+            $rootAssembly = Join-Path $canonicalRoot 'Fixture.dll'
+            $localCopy = Join-Path $canonicalRoot 'WinUI3Apps\Fixture.dll'
+            $result = Convert-MwbStagedRuntimeToReadyToRun $stage 'explicit-path' -TimeoutSeconds 45
+            Assert-MockCalled Invoke-MwbReadyToRunCompiler -Times 2 -Exactly -Scope It -ParameterFilter { $TimeoutSeconds -eq 45 }
+            Assert-MockCalled Get-MwbReadyToRunVerifiedMethodCount -Times 2 -Exactly -Scope It
+            $global:R2RResponses[0] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $rootAssembly)
+            $global:R2RResponses[1] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $localCopy)
+            $result.CompiledAssemblies | Should Be 2
+            $result.VerifiedAssemblyCopies | Should Be 3
+            $result.VerifiedMethods | Should Be 9
+            $result.Assemblies.Count | Should Be 2
+            $result.Assemblies[0].Name | Should Be $result.Assemblies[1].Name
+            $result.Assemblies[0].InputSha256 | Should Be $originalHash
+            $result.Assemblies[1].InputSha256 | Should Be $copyHash
+            $result.Assemblies[0].Paths -join ';' | Should Be 'Fixture.dll'
+            $result.Assemblies[1].Paths -join ';' | Should Be 'WinUI3Apps\Fixture.dll;WinUI3Apps\Nested\Fixture.dll'
+            [IO.File]::ReadAllText($assemblyPath) | Should Be "compiled: $rootAssembly"
+            [IO.File]::ReadAllText($copy) | Should Be "compiled: $localCopy"
+            [IO.File]::ReadAllText($nested) | Should Be "compiled: $localCopy"
+            @(Get-ChildItem $stage -Filter '*.ni.dll' -Recurse).Count | Should Be 0
+            @(Get-ChildItem $stage -Filter '.readytorun-*' -Directory).Count | Should Be 0
+        }
     }
 
     It 'refuses and preserves pre-existing native output' {
@@ -334,7 +391,7 @@ Describe 'MWB staged compilation isolation' {
     }
 
     AfterAll {
-        Remove-Variable R2RTestStage -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable R2RTestStage,R2RResponses -Scope Global -ErrorAction SilentlyContinue
     }
 }
 
@@ -542,14 +599,18 @@ Describe 'MWB explicit native SDK compiler integration' -Tag 'NativeCompiler' {
     ) {
         param($PathKind, $Configuration)
         $stage = Join-Path $TestDrive ("tiny-stage-$Configuration-$PathKind")
-        $null = New-Item -ItemType Directory (Join-Path $stage 'WinUI3Apps') -Force
+        $null = New-Item -ItemType Directory (Join-Path $stage 'WinUI3Apps\Nested') -Force
         $assemblyPath = Join-Path $stage 'Fixture.dll'
         New-ReadyToRunFixtureAssembly $assemblyPath $Configuration
         $original = Join-Path $TestDrive ("original-$Configuration-$PathKind.dll")
         Copy-Item $assemblyPath $original
         Copy-Item $assemblyPath (Join-Path $stage 'WinUI3Apps\Fixture.dll')
-        foreach ($name in @('System.Private.CoreLib.dll', 'System.Runtime.dll')) {
-            Copy-Item (Join-Path $env:POWERTOYS_TEST_RUNTIME_REFERENCE_ROOT $name) (Join-Path $stage $name)
+        Copy-Item $assemblyPath (Join-Path $stage 'WinUI3Apps\Nested\Fixture.dll')
+        # Root and WinUI3Apps compile separately, each against its own staged references.
+        foreach ($directory in @($stage, (Join-Path $stage 'WinUI3Apps'))) {
+            foreach ($name in @('System.Private.CoreLib.dll', 'System.Runtime.dll')) {
+                Copy-Item (Join-Path $env:POWERTOYS_TEST_RUNTIME_REFERENCE_ROOT $name) (Join-Path $directory $name)
+            }
         }
         Mock Get-MwbReadyToRunRuntime { [pscustomobject]@{ Version = 'fixture'; Files = @() } }
         $driveName = $null
@@ -566,7 +627,18 @@ Describe 'MWB explicit native SDK compiler integration' -Tag 'NativeCompiler' {
         finally { if ($driveName) { Remove-PSDrive -Name $driveName } }
         $result.ManagedILAndAttributesUnchanged | Should Be $true
         ($result.VerifiedMethods -gt 0) | Should Be $true
-        (Get-FileHash $assemblyPath).Hash | Should Be ((Get-FileHash (Join-Path $stage 'WinUI3Apps\Fixture.dll')).Hash)
+        $fixtureName = [Reflection.AssemblyName]::GetAssemblyName($original).Name
+        $fixtures = @($result.Assemblies | Where-Object Name -eq $fixtureName)
+        $fixtures.Count | Should Be 2
+        @(@($fixtures | Where-Object Partition -eq 'Root')[0].Paths) -join ';' | Should Be 'Fixture.dll'
+        @(@($fixtures | Where-Object Partition -eq 'WinUI3Apps')[0].Paths | Sort-Object) -join ';' |
+            Should Be 'WinUI3Apps\Fixture.dll;WinUI3Apps\Nested\Fixture.dll'
+        # Identical copies in one partition share its image; the other partition's copy is
+        # compiled and verified independently against the same original IL.
+        (Get-FileHash (Join-Path $stage 'WinUI3Apps\Fixture.dll')).Hash |
+            Should Be ((Get-FileHash (Join-Path $stage 'WinUI3Apps\Nested\Fixture.dll')).Hash)
+        [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($original, (Join-Path $stage 'WinUI3Apps\Fixture.dll')) |
+            Should BeGreaterThan 0
         [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Read($assemblyPath).Configuration | Should Be $Configuration
         $result.Configuration | Should Be $Configuration
         [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($original, $assemblyPath) | Should BeGreaterThan 0
@@ -597,6 +669,45 @@ Describe 'MWB explicit native SDK compiler integration' -Tag 'NativeCompiler' {
             Should Throw 'attributes changed'
     }
 
+    It 'compiles differing same-name root and WinUI3Apps assemblies against their own references' -Skip:(
+        -not $env:POWERTOYS_TEST_CROSSGEN2_PATH -or -not $env:POWERTOYS_TEST_RUNTIME_REFERENCE_ROOT
+    ) {
+        $stage = Join-Path $TestDrive 'tiny-stage-partitions'
+        $null = New-Item -ItemType Directory (Join-Path $stage 'WinUI3Apps') -Force
+        # Add-Type generates a random simple name. Vary the bytes of a copy, not a second build.
+        $original = Join-Path $TestDrive 'original-partition.dll'
+        New-ReadyToRunFixtureAssembly $original
+        $fixtureName = [Reflection.AssemblyName]::GetAssemblyName($original).Name
+        $paths = @{ Root = 'Fixture.dll'; WinUI3Apps = 'WinUI3Apps\Fixture.dll' }
+        $inputHashes = @{}
+        foreach ($partition in $paths.Keys) {
+            $path = Join-Path $stage $paths[$partition]
+            Copy-Item $original $path
+            if ($partition -eq 'WinUI3Apps') { [IO.File]::AppendAllText($path, 'different file bytes') }
+            $inputHashes[$partition] = (Get-FileHash $path).Hash
+            foreach ($name in @('System.Private.CoreLib.dll', 'System.Runtime.dll')) {
+                Copy-Item (Join-Path $env:POWERTOYS_TEST_RUNTIME_REFERENCE_ROOT $name) (Join-Path (Split-Path $path) $name)
+            }
+        }
+        $inputHashes.Root | Should Not Be $inputHashes.WinUI3Apps
+        Mock Get-MwbReadyToRunRuntime { [pscustomobject]@{ Version = 'fixture'; Files = @() } }
+        $result = Convert-MwbStagedRuntimeToReadyToRun $stage $env:POWERTOYS_TEST_CROSSGEN2_PATH -TimeoutSeconds 120
+        $result.ManagedILAndAttributesUnchanged | Should Be $true
+        @($result.Partitions | ForEach-Object Name) -join ';' | Should Be 'Root;WinUI3Apps'
+        foreach ($partition in $paths.Keys) {
+            $entries = @($result.Assemblies | Where-Object { $_.Name -eq $fixtureName -and $_.Partition -eq $partition })
+            $entries.Count | Should Be 1
+            $entries[0].Paths -join ';' | Should Be $paths[$partition]
+            $compiled = Join-Path $stage $paths[$partition]
+            $entries[0].InputSha256 | Should Be $inputHashes[$partition]
+            $entries[0].OutputSha256 | Should Be (Get-FileHash $compiled).Hash
+            [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($original, $compiled) |
+                Should BeGreaterThan 0
+        }
+        @(Get-ChildItem $stage -Filter '*.ni.dll' -Recurse).Count | Should Be 0
+        @(Get-ChildItem $stage -Filter '.readytorun-*' -Directory).Count | Should Be 0
+    }
+
     It 'cross-compiles a tiny fixture assembly for a native ARM64 target from this x64 host and preserves Debug IL' -Skip:(
         -not $env:POWERTOYS_TEST_CROSSGEN2_PATH -or -not $env:POWERTOYS_TEST_ARM64_RUNTIME_REFERENCE_ROOT
     ) {
@@ -607,8 +718,10 @@ Describe 'MWB explicit native SDK compiler integration' -Tag 'NativeCompiler' {
         $original = Join-Path $TestDrive 'original-arm64.dll'
         Copy-Item $assemblyPath $original
         Copy-Item $assemblyPath (Join-Path $stage 'WinUI3Apps\Fixture.dll')
-        foreach ($name in @('System.Private.CoreLib.dll', 'System.Runtime.dll')) {
-            Copy-Item (Join-Path $env:POWERTOYS_TEST_ARM64_RUNTIME_REFERENCE_ROOT $name) (Join-Path $stage $name)
+        foreach ($directory in @($stage, (Join-Path $stage 'WinUI3Apps'))) {
+            foreach ($name in @('System.Private.CoreLib.dll', 'System.Runtime.dll')) {
+                Copy-Item (Join-Path $env:POWERTOYS_TEST_ARM64_RUNTIME_REFERENCE_ROOT $name) (Join-Path $directory $name)
+            }
         }
         Mock Get-MwbReadyToRunRuntime { [pscustomobject]@{ Version = 'fixture'; Files = @() } }
         $result = Convert-MwbStagedRuntimeToReadyToRun $stage $env:POWERTOYS_TEST_CROSSGEN2_PATH `
@@ -616,7 +729,8 @@ Describe 'MWB explicit native SDK compiler integration' -Tag 'NativeCompiler' {
         $result.ManagedILAndAttributesUnchanged | Should Be $true
         $result.TargetArchitecture | Should Be 'arm64'
         ($result.VerifiedMethods -gt 0) | Should Be $true
-        (Get-FileHash $assemblyPath).Hash | Should Be ((Get-FileHash (Join-Path $stage 'WinUI3Apps\Fixture.dll')).Hash)
+        [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($original, (Join-Path $stage 'WinUI3Apps\Fixture.dll'), 'arm64') |
+            Should BeGreaterThan 0
         [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Read($assemblyPath).Configuration | Should Be 'Debug'
         [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($original, $assemblyPath, 'arm64') | Should BeGreaterThan 0
         @(Get-ChildItem $stage -Filter '*.ni.dll' -Recurse).Count | Should Be 0

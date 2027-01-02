@@ -1,394 +1,493 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Collections.ObjectModel;
-using System.Drawing;
-using System.Runtime.CompilerServices;
-using System.Xml.Linq;
-using ABI.Windows.Foundation;
-using Microsoft.PowerToys.UITest;
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Appium;
-using OpenQA.Selenium.Appium.Windows;
-using OpenQA.Selenium.Interactions;
 
-[assembly: InternalsVisibleTo("Session")]
+namespace Microsoft.PowerToys.UITest;
 
-namespace Microsoft.PowerToys.UITest
+/// <summary>Direction for <see cref="Element.Scroll"/> (maps to <c>winapp ui scroll --direction</c>).</summary>
+public enum ScrollDirection
 {
-    /// <summary>
-    /// Represents a basic UI element in the application.
-    /// </summary>
-    public class Element
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// <summary>
+/// Reference to a UI element resolved via winappcli. Wraps the resolved <see cref="Selector"/>
+/// (slug or text query), the owning <see cref="Session"/>, and the metadata captured at lookup
+/// time (control type, class name, name).
+/// </summary>
+/// <remarks>
+/// Element instances are <i>stateless on the wire</i> — every property read and every action
+/// shells out to <c>winapp ui …</c>. The cached <see cref="ControlType"/>, <see cref="ClassName"/>,
+/// and <see cref="Name"/> are the values seen at <c>Find</c> time; for fresh values, re-find.
+/// </remarks>
+public class Element
+{
+    internal Session? Owner { get; set; }
+
+    /// <summary>The selector winappcli will use to address this element (semantic slug, ID, or text query).</summary>
+    public string Selector { get; internal set; } = string.Empty;
+
+    /// <summary>Cached control type at lookup time (e.g. "Button", "ToggleSwitch").</summary>
+    public string ControlType { get; internal set; } = string.Empty;
+
+    /// <summary>Cached class name at lookup time (e.g. "ToggleSwitch", "TextBlock").</summary>
+    public string ClassName { get; internal set; } = string.Empty;
+
+    /// <summary>Cached Name property at lookup time.</summary>
+    public string Name { get; internal set; } = string.Empty;
+
+    /// <summary>Top-left X (screen pixels) reported by <c>search</c> at lookup time.</summary>
+    public int X { get; internal set; }
+
+    /// <summary>Top-left Y (screen pixels) reported by <c>search</c> at lookup time.</summary>
+    public int Y { get; internal set; }
+
+    /// <summary>Bounding-box width reported by <c>search</c> at lookup time.</summary>
+    public int Width { get; internal set; }
+
+    /// <summary>Bounding-box height reported by <c>search</c> at lookup time.</summary>
+    public int Height { get; internal set; }
+
+    /// <summary>UIA control type that this wrapper subclass expects (e.g. <c>"Button"</c>). Null = match anything.</summary>
+    protected string? TargetControlType { get; set; }
+
+    /// <summary>Optional ClassName filter applied alongside <see cref="TargetControlType"/>.</summary>
+    protected string? TargetClassName { get; set; }
+
+    internal bool MatchesFilter()
     {
-        private WindowsElement? windowsElement;
-
-        protected internal WindowsElement? WindowsElement
+        if (TargetControlType is not null &&
+            !string.Equals(ControlType, TargetControlType, StringComparison.OrdinalIgnoreCase))
         {
-            get => windowsElement;
-            set => windowsElement = value;
+            return false;
         }
 
-        private WindowsDriver<WindowsElement>? driver;
-
-        protected internal WindowsDriver<WindowsElement>? Driver
+        if (TargetClassName is not null &&
+            !string.Equals(ClassName, TargetClassName, StringComparison.OrdinalIgnoreCase))
         {
-            get => driver;
-            set => driver = value;
+            return false;
         }
 
-        protected string? TargetControlType { get; set; }
+        return true;
+    }
 
-        internal bool IsMatchingTarget()
+    /// <summary>
+    /// Click the element with a REAL mouse click: UIA locates it (its <c>search</c> rectangle), then we
+    /// move the cursor to its centre and click natively via <see cref="MouseHelper"/> — the same input
+    /// path a user takes. Because <c>search</c> can briefly report a 0-size rectangle right after
+    /// <c>Find</c> (the element exists but isn't laid out yet), we re-search until the element has a
+    /// positive on-screen size, up to <paramref name="timeoutMS"/>. If it never gains a size (an
+    /// off-screen or zero-bounds control), we fall back to a coordinate-free UIA activation
+    /// (<see cref="Invoke"/>). For a click that must NOT move the cursor (e.g. it would disturb a live
+    /// screen-capture), call <see cref="Invoke"/> directly.
+    /// </summary>
+    public virtual void Click(bool rightClick = false, int msPostAction = 200, int timeoutMS = 5000)
+    {
+        EnsureBound();
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+        while (true)
         {
-            var ct = this.ControlType;
-            return string.IsNullOrEmpty(this.TargetControlType) || this.TargetControlType == this.ControlType;
-        }
-
-        internal void SetWindowsElement(WindowsElement windowsElement) => this.windowsElement = windowsElement;
-
-        internal void SetSession(WindowsDriver<WindowsElement> driver) => this.driver = driver;
-
-        /// <summary>
-        /// Gets the name of the UI element.
-        /// </summary>
-        public string Name
-        {
-            get { return GetAttribute("Name"); }
-        }
-
-        /// <summary>
-        /// Gets the text of the UI element.
-        /// </summary>
-        public string Text
-        {
-            get { return this.windowsElement?.Text ?? string.Empty; }
-        }
-
-        /// <summary>
-        /// Gets a value indicating whether or not the UI element is Enabled.
-        /// </summary>
-        public bool Enabled
-        {
-            get { return this.windowsElement?.Enabled ?? false; }
-        }
-
-        public bool Selected
-        {
-            get { return this.windowsElement?.Selected ?? false; }
-        }
-
-        /// <summary>
-        /// Gets a value indicating whether the UI element is visible to the user.
-        /// </summary>
-        public bool Displayed
-        {
-            get { return this.windowsElement?.Displayed ?? false; }
-        }
-
-        /// <summary>
-        /// Gets the Rect of the UI element.
-        /// </summary>
-        public Rectangle? Rect
-        {
-            get { return this.windowsElement?.Rect; }
-        }
-
-        /// <summary>
-        /// Gets the AutomationID of the UI element.
-        /// </summary>
-        public string AutomationId
-        {
-            get { return GetAttribute("AutomationId"); }
-        }
-
-        /// <summary>
-        /// Gets the class name of the UI element.
-        /// </summary>
-        public string ClassName
-        {
-            get { return GetAttribute("ClassName"); }
-        }
-
-        /// <summary>
-        /// Gets the help text of the UI element.
-        /// </summary>
-        public string HelpText
-        {
-            get { return GetAttribute("HelpText"); }
-        }
-
-        /// <summary>
-        /// Gets the control type of the UI element.
-        /// </summary>
-        public string ControlType
-        {
-            get { return GetAttribute("ControlType"); }
-        }
-
-        /// <summary>
-        /// Click the UI element.
-        /// </summary>
-        /// <param name="rightClick">If true, performs a right-click; otherwise, performs a left-click. Default value is false</param>
-        /// <param name="msPreAction">Delay in milliseconds before performing the click action. Default is 500 ms.</param>
-        /// <param name="msPostAction">Delay in milliseconds after performing the click action. Default is 500 ms.</param>
-        public virtual void Click(bool rightClick = false, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                (actions, windowElement) =>
+            if (Width > 0 && Height > 0)
             {
-                actions.MoveToElement(windowElement);
-
-                // Move 2by2 offset to make click more stable instead of click on the border of the element
-                actions.MoveByOffset(2, 2);
-
+                // Raise the target window first: a physical click lands on whatever window is topmost
+                // at these pixels, and a background-launched overlay/toolbar is often placed behind the
+                // window that held the foreground when it was triggered (the Win32 foreground lock).
+                Owner!.EnsureForeground();
+                MouseHelper.MoveTo(X + (Width / 2), Y + (Height / 2));
+                Thread.Sleep(50);
                 if (rightClick)
                 {
-                    actions.ContextClick();
+                    MouseHelper.RightClick();
                 }
                 else
                 {
-                    actions.Click();
+                    MouseHelper.LeftClick();
                 }
 
-                actions.Build().Perform();
-            },
-                msPreAction,
-                msPostAction);
-        }
+                if (msPostAction > 0)
+                {
+                    Thread.Sleep(msPostAction);
+                }
 
-        /// <summary>
-        /// Double Click the UI element.
-        /// </summary>
-        public virtual void DoubleClick()
-        {
-            PerformAction((actions, windowElement) =>
+                return;
+            }
+
+            if (DateTime.UtcNow >= deadline)
             {
-                actions.MoveToElement(windowElement);
+                break;
+            }
 
-                // Move 2by2 offset to make click more stable instead of click on the border of the element
-                actions.MoveByOffset(2, 2);
-
-                actions.DoubleClick();
-                actions.Build().Perform();
-            });
+            Thread.Sleep(100);
+            RefreshBounds();
         }
 
-        /// <summary>
-        /// Release action
-        /// </summary>
-        public void ReleaseAction()
+        // Never resolved a positive on-screen size — fall back to a coordinate-free UIA activation.
+        Invoke(rightClick, msPostAction);
+    }
+
+    /// <summary>
+    /// Coordinate-free UIA activation (no cursor movement): winappcli's <c>invoke</c> tries
+    /// InvokePattern → TogglePattern → SelectionItemPattern → ExpandCollapsePattern in order; a right
+    /// click uses real-mouse <c>click --right</c>. Use when a real mouse click is undesirable (moving the
+    /// cursor would disturb a live screen-capture) or the element has no on-screen point.
+    /// </summary>
+    public void Invoke(bool rightClick = false, int msPostAction = 200)
+    {
+        EnsureBound();
+
+        if (rightClick)
         {
-            var releaseAction = new Actions(driver);
-            releaseAction.Release().Perform();
+            WinappCli.InvokeAssertSuccess("ui", "click", Selector, Owner!.TargetFlag, Owner!.TargetValue, "--right");
+        }
+        else
+        {
+            WinappCli.InvokeAssertSuccess("ui", "invoke", Selector, Owner!.TargetFlag, Owner!.TargetValue);
         }
 
-        /// <summary>
-        /// Release key
-        /// </summary>
-        public void ReleaseKey(Key key)
+        if (msPostAction > 0)
+        {
+            Thread.Sleep(msPostAction);
+        }
+    }
+
+    /// <summary>Re-run <c>search</c> by this element's slug to refresh its on-screen bounds (best-effort).</summary>
+    private void RefreshBounds()
+    {
+        try
+        {
+            var matches = Owner!.FindAll<Element>(By.Slug(Selector), 0);
+            if (matches.Count > 0)
+            {
+                var m = matches[0];
+                X = m.X;
+                Y = m.Y;
+                Width = m.Width;
+                Height = m.Height;
+            }
+        }
+        catch
+        {
+            // Best-effort refresh; keep the last known bounds.
+        }
+    }
+
+    /// <summary>
+    /// Mouse-simulation left-click via <c>winapp ui click &lt;slug&gt;</c>. Use for elements that
+    /// don't expose an InvokePattern (e.g. TextBlocks, ListItems, column headers), where the
+    /// click is handled by an ancestor's Click handler rather than by the element itself.
+    /// </summary>
+    public void MouseClick(int msPostAction = 200)
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess("ui", "click", Selector, Owner!.TargetFlag, Owner!.TargetValue);
+        if (msPostAction > 0)
+        {
+            Thread.Sleep(msPostAction);
+        }
+    }
+
+    /// <summary>
+    /// Double-click via <c>winapp ui click &lt;slug&gt; --double</c> (real mouse simulation). Use
+    /// for controls where a double-click has distinct behavior (list items, headers).
+    /// </summary>
+    public void DoubleClick(int msPostAction = 200)
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess("ui", "click", Selector, Owner!.TargetFlag, Owner!.TargetValue, "--double");
+        if (msPostAction > 0)
+        {
+            Thread.Sleep(msPostAction);
+        }
+    }
+
+    /// <summary>Scroll this element into the visible area via <c>winapp ui scroll-into-view</c>.</summary>
+    public void ScrollIntoView()
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess("ui", "scroll-into-view", Selector, Owner!.TargetFlag, Owner!.TargetValue);
+    }
+
+    /// <summary>
+    /// Scroll the element's nearest scrollable container in <paramref name="direction"/> via
+    /// <c>winapp ui scroll</c>. If this element isn't scrollable, the CLI walks up to the nearest
+    /// scrollable ancestor.
+    /// </summary>
+    public void Scroll(ScrollDirection direction)
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess(
+            "ui",
+            "scroll",
+            Selector,
+            Owner!.TargetFlag,
+            Owner!.TargetValue,
+            "--direction",
+            direction.ToString().ToLowerInvariant());
+    }
+
+    /// <summary>Jump the element's scrollable container to the top or bottom via <c>winapp ui scroll --to</c>.</summary>
+    public void ScrollToEdge(bool toBottom)
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess(
+            "ui",
+            "scroll",
+            Selector,
+            Owner!.TargetFlag,
+            Owner!.TargetValue,
+            "--to",
+            toBottom ? "bottom" : "top");
+    }
+
+    /// <summary>
+    /// Drag this element by a pixel offset using real mouse input (down → stepped move → up).
+    /// Win32-based: winappcli has no drag verb. Uses the element's center from its search bounds.
+    /// </summary>
+    public void Drag(int offsetX, int offsetY, int steps = 10)
+    {
+        EnsureBound();
+        var startX = X + (Width / 2);
+        var startY = Y + (Height / 2);
+        MouseHelper.Drag(startX, startY, startX + offsetX, startY + offsetY, steps);
+    }
+
+    /// <summary>Drag this element's center onto <paramref name="target"/>'s center (real mouse input).</summary>
+    public void DragTo(Element target, int steps = 10)
+    {
+        EnsureBound();
+        var startX = X + (Width / 2);
+        var startY = Y + (Height / 2);
+        var endX = target.X + (target.Width / 2);
+        var endY = target.Y + (target.Height / 2);
+        MouseHelper.Drag(startX, startY, endX, endY, steps);
+    }
+
+    /// <summary>
+    /// Hold <paramref name="key"/> down, drag this element's center to absolute screen
+    /// (<paramref name="targetX"/>, <paramref name="targetY"/>), then release the key. Used for
+    /// modifier-drag scenarios (FancyZones merge, tab tear-off).
+    /// </summary>
+    public void KeyDownAndDrag(Key key, int targetX, int targetY, int steps = 10)
+    {
+        EnsureBound();
+        var startX = X + (Width / 2);
+        var startY = Y + (Height / 2);
+        KeyboardHelper.PressKey(key);
+        try
+        {
+            MouseHelper.Drag(startX, startY, targetX, targetY, steps);
+        }
+        finally
         {
             KeyboardHelper.ReleaseKey(key);
         }
+    }
 
-        /// <summary>
-        /// Gets the attribute value of the UI element.
-        /// </summary>
-        /// <param name="attributeName">The name of the attribute to get.</param>
-        /// <returns>The value of the attribute.</returns>
-        public string GetAttribute(string attributeName)
+    /// <summary>Move keyboard focus to this element.</summary>
+    public void Focus()
+    {
+        EnsureBound();
+        WinappCli.InvokeAssertSuccess("ui", "focus", Selector, Owner!.TargetFlag, Owner!.TargetValue);
+    }
+
+    /// <summary>
+    /// Read a single UIA property via <c>winapp ui get-property … --json</c>. Returns the raw string
+    /// value as winappcli reports it (e.g. <c>"On"</c>/<c>"Off"</c> for <c>ToggleState</c>).
+    /// </summary>
+    public string GetProperty(string propertyName)
+    {
+        EnsureBound();
+        var r = WinappCli.Invoke("ui", "get-property", Selector, "-p", propertyName, Owner!.TargetFlag, Owner!.TargetValue, "--json");
+        if (string.IsNullOrEmpty(r.StdOut))
         {
-            Assert.IsNotNull(this.windowsElement, $"WindowsElement is null in method GetAttribute with parameter: attributeName = {attributeName}");
-            var attributeValue = this.windowsElement.GetAttribute(attributeName);
-            return attributeValue;
+            return string.Empty;
         }
 
-        /// <summary>
-        /// Finds an element by the selector.
-        /// </summary>
-        /// <typeparam name="T">The class type of the element to find.</typeparam>
-        /// <param name="by">The selector to use for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>The found element.</returns>
-        public T Find<T>(By by, int timeoutMS = 5000)
-            where T : Element, new()
+        try
         {
-            Assert.IsNotNull(this.windowsElement, $"WindowsElement is null in method Find<{typeof(T).Name}> with parameters: by = {by}, timeoutMS = {timeoutMS}");
-
-            // leverage findAll to filter out mismatched elements
-            var collection = this.FindAll<T>(by, timeoutMS);
-
-            Assert.IsTrue(collection.Count > 0, $"UI-Element({typeof(T).Name}) not found using selector: {by}");
-
-            return collection[0];
-        }
-
-        /// <summary>
-        /// Finds an element by the selector.
-        /// Shortcut for this.Find<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class type of the element to find.</typeparam>
-        /// <param name="name">The name for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>The found element.</returns>
-        public T Find<T>(string name, int timeoutMS = 5000)
-            where T : Element, new()
-        {
-            return this.Find<T>(By.Name(name), timeoutMS);
-        }
-
-        /// <summary>
-        /// Finds an element by the selector.
-        /// Shortcut for this.Find<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to use for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>The found element.</returns>
-        public Element Find(By by, int timeoutMS = 5000)
-        {
-            return this.Find<Element>(by, timeoutMS);
-        }
-
-        /// <summary>
-        /// Finds an element by the selector.
-        /// Shortcut for this.Find<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <param name="name">The name for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>The found element.</returns>
-        public Element Find(string name, int timeoutMS = 5000)
-        {
-            return this.Find<Element>(By.Name(name), timeoutMS);
-        }
-
-        /// <summary>
-        /// Finds all elements by the selector.
-        /// </summary>
-        /// <typeparam name="T">The class type of the elements to find.</typeparam>
-        /// <param name="by">The selector to use for finding the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS = 5000)
-            where T : Element, new()
-        {
-            Assert.IsNotNull(this.windowsElement, $"WindowsElement is null in method FindAll<{typeof(T).Name}> with parameters: by = {by}, timeoutMS = {timeoutMS}");
-            var foundElements = FindHelper.FindAll<T, AppiumWebElement>(
-                () =>
-                {
-                    if (by.GetIsAccessibilityId())
-                    {
-                        var elements = this.windowsElement.FindElementsByAccessibilityId(by.GetAccessibilityId());
-                        return elements;
-                    }
-                    else
-                    {
-                        var elements = this.windowsElement.FindElements(by.ToSeleniumBy());
-                        return elements;
-                    }
-                },
-                this.driver,
-                timeoutMS);
-
-            return foundElements ?? new ReadOnlyCollection<T>([]);
-        }
-
-        /// <summary>
-        /// Finds all elements by the selector.
-        /// Shortcut for this.FindAll<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class type of the elements to find.</typeparam>
-        /// <param name="name">The name for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<T> FindAll<T>(string name, int timeoutMS = 5000)
-            where T : Element, new()
-        {
-            return this.FindAll<T>(By.Name(name), timeoutMS);
-        }
-
-        /// <summary>
-        /// Finds all elements by the selector.
-        /// Shortcut for this.FindAll<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to use for finding the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<Element> FindAll(By by, int timeoutMS = 5000)
-        {
-            return this.FindAll<Element>(by, timeoutMS);
-        }
-
-        /// <summary>
-        /// Finds all elements by the selector.
-        /// Shortcut for this.FindAll<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <param name="name">The name for finding the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds.</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<Element> FindAll(string name, int timeoutMS = 5000)
-        {
-            return this.FindAll<Element>(By.Name(name), timeoutMS);
-        }
-
-        /// <summary>
-        /// Send Key of the element.
-        /// </summary>
-        /// <param name="key">The Key to Send.</param>
-        public void SendKeys(string key)
-        {
-            PerformAction((actions, windowElement) =>
+            using var doc = JsonDocument.Parse(r.StdOut);
+            if (doc.RootElement.TryGetProperty("properties", out var props) &&
+                props.TryGetProperty(propertyName, out var v))
             {
-                windowElement.SendKeys(key);
-            });
-        }
-
-        /// <summary>
-        /// Simulates a manual operation on the element.
-        /// </summary>
-        /// <param name="action">The action to perform on the element.</param>
-        /// <param name="msPreAction">The number of milliseconds to wait before the action. Default value is 500 ms</param>
-        /// <param name="msPostAction">The number of milliseconds to wait after the action. Default value is 500 ms</param>
-        protected void PerformAction(Action<Actions, WindowsElement> action, int msPreAction = 500, int msPostAction = 500)
-        {
-            if (msPreAction > 0)
-            {
-                Task.Delay(msPreAction).Wait();
-            }
-
-            var windowElement = this.windowsElement!;
-            Actions actions = new Actions(this.driver);
-            action(actions, windowElement);
-
-            if (msPostAction > 0)
-            {
-                Task.Delay(msPostAction).Wait();
+                return JsonValueToString(v);
             }
         }
-
-        /// <summary>
-        /// Save UI Element to a PNG file.
-        /// </summary>
-        /// <param name="path">the full path</param>
-        public void SaveToPngFile(string path)
+        catch
         {
-            Assert.IsNotNull(this.windowsElement, $"WindowsElement is null in method SaveToPngFile with parameter: path = {path}");
-            this.windowsElement.GetScreenshot().SaveAsFile(path);
+            // Non-JSON / error output (e.g. property unsupported on this element) — treat as empty.
         }
 
-        public void EnsureVisible(Element scrollViewer, int maxScrolls = 10)
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// UIA <c>HelpText</c> (from <c>AutomationProperties.HelpText</c>). Used by the Settings UI
+    /// ShortcutControl to surface the current shortcut as readable text on the EditButton
+    /// (e.g. <c>"Win + Shift + C"</c>).
+    /// </summary>
+    public string HelpText => GetProperty(nameof(HelpText));
+
+    /// <summary>True when UIA reports the element as enabled (defaults to true when unknown).</summary>
+    public bool IsEnabled => ParseBool(GetProperty(nameof(IsEnabled)), defaultValue: true);
+
+    /// <summary>True when UIA reports the element off-screen (defaults to false when unknown).</summary>
+    public bool IsOffscreen => ParseBool(GetProperty(nameof(IsOffscreen)), defaultValue: false);
+
+    /// <summary>Convenience inverse of <see cref="IsOffscreen"/> — mirrors the legacy harness's <c>Displayed</c>.</summary>
+    public bool Displayed => !IsOffscreen;
+
+    /// <summary>True when the element is selected (UIA SelectionItemPattern.IsSelected).</summary>
+    public bool Selected => ParseBool(GetProperty("IsSelected"), defaultValue: false);
+
+    /// <summary>The element's UIA AutomationId (empty when it has none).</summary>
+    public string AutomationId => GetProperty(nameof(AutomationId));
+
+    /// <summary>
+    /// Read any UIA property by name via <c>winapp ui get-property</c>. Alias of
+    /// <see cref="GetProperty"/> kept for parity with the legacy harness's <c>GetAttribute</c>.
+    /// </summary>
+    public string GetAttribute(string attributeName) => GetProperty(attributeName);
+
+    /// <summary>
+    /// Read the element's value via <c>winapp ui get-value … --json</c>. winappcli walks
+    /// TextPattern → ValuePattern → SelectionPattern → Name to find a value, so this returns
+    /// the rendered text content of TextBlocks (e.g. ColorPicker's <c>ColorTextBlock</c>
+    /// where <c>AutomationProperties.Name</c> overrides the UIA Name with the color's friendly
+    /// name, but the actual <c>Text</c> binding holds the HEX value we want).
+    /// </summary>
+    public string GetValue()
+    {
+        EnsureBound();
+        var root = WinappCli.InvokeJson("ui", "get-value", Selector, Owner!.TargetFlag, Owner!.TargetValue, "--json");
+        if (root.TryGetProperty("text", out var t))
         {
-            int count = 0;
-            if (scrollViewer.WindowsElement != null)
-            {
-                while (!this.windowsElement!.Displayed && count < maxScrolls)
-                {
-                    scrollViewer.WindowsElement.SendKeys(OpenQA.Selenium.Keys.PageDown);
-                    Task.Delay(250).Wait();
-                    count++;
-                }
-            }
+            return t.GetString() ?? string.Empty;
         }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Wait for this element to reach <paramref name="expectedValue"/> on <paramref name="propertyName"/>.
+    /// Mirrors <c>winapp ui wait-for --property X --value Y -t T</c>; returns true on success, false on timeout.
+    /// </summary>
+    public bool WaitForProperty(string propertyName, string expectedValue, int timeoutMS = 5000)
+    {
+        EnsureBound();
+        var r = WinappCli.Invoke(
+            "ui",
+            "wait-for",
+            Selector,
+            Owner!.TargetFlag,
+            Owner!.TargetValue,
+            "--property",
+            propertyName,
+            "--value",
+            expectedValue,
+            "-t",
+            timeoutMS.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return r.ExitCode == 0;
+    }
+
+    /// <summary>
+    /// Wait for this element's value (smart fallback: TextPattern → ValuePattern →
+    /// SelectionPattern → Name) to match <paramref name="expectedValue"/>. When
+    /// <paramref name="contains"/> is true, matches on substring instead of equality
+    /// (<c>winapp ui wait-for … --value … --contains</c>). Returns true on match, false on timeout.
+    /// </summary>
+    public bool WaitForValue(string expectedValue, bool contains = false, int timeoutMS = 5000)
+    {
+        EnsureBound();
+        var args = new List<string>
+        {
+            "ui", "wait-for", Selector,
+            Owner!.TargetFlag, Owner!.TargetValue,
+            "--value", expectedValue,
+            "-t", timeoutMS.ToString(CultureInfo.InvariantCulture),
+        };
+        if (contains)
+        {
+            args.Add("--contains");
+        }
+
+        return WinappCli.Invoke(args.ToArray()).ExitCode == 0;
+    }
+
+    /// <summary>
+    /// Wait for any element matching the original selector to disappear from the tree
+    /// (<c>winapp ui wait-for … --gone</c>).
+    /// </summary>
+    public bool WaitForGone(int timeoutMS = 5000)
+    {
+        EnsureBound();
+        var r = WinappCli.Invoke(
+            "ui",
+            "wait-for",
+            Selector,
+            Owner!.TargetFlag,
+            Owner!.TargetValue,
+            "--gone",
+            "-t",
+            timeoutMS.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return r.ExitCode == 0;
+    }
+
+    /// <summary>Find a descendant matching <paramref name="by"/>, scoped under this element via its slug.</summary>
+    public T Find<T>(By by, int timeoutMS = 5000)
+        where T : Element, new()
+    {
+        EnsureBound();
+
+        // winappcli scopes a search beneath an element by passing the parent's selector to inspect.
+        // For most cases (within the same window) the global search is fine and faster; if you need
+        // strict scoping under a subtree, use a slug By that prefixes with the parent's slug.
+        return Owner!.FindUnder<T>(by, timeoutMS);
+    }
+
+    public T Find<T>(string name, int timeoutMS = 5000)
+        where T : Element, new() => Find<T>(By.Name(name), timeoutMS);
+
+    internal string[] BuildSetValueArguments(string value)
+    {
+        EnsureBound();
+
+        // Keep target options before -- so selectors and values beginning with '-' stay literal.
+        return ["ui", "set-value", Owner!.TargetFlag, Owner!.TargetValue, "--", Selector, value];
+    }
+
+    protected void EnsureBound()
+    {
+        Assert.IsNotNull(Owner, "Element is not bound to a Session.");
+        Assert.IsFalse(string.IsNullOrEmpty(Selector), "Element has no selector.");
+    }
+
+    /// <summary>Stringify a JSON property value regardless of kind (string / bool / number).</summary>
+    private static string JsonValueToString(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString() ?? string.Empty,
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        JsonValueKind.Number => v.GetRawText(),
+        JsonValueKind.Null => string.Empty,
+        _ => v.GetRawText(),
+    };
+
+    /// <summary>Parse a winappcli boolean-ish property string; falls back to <paramref name="defaultValue"/> when empty.</summary>
+    private static bool ParseBool(string raw, bool defaultValue)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return defaultValue;
+        }
+
+        return raw.Trim().ToLowerInvariant() is "true" or "on" or "1" or "yes";
     }
 }

@@ -15,5 +15,6 @@ internal interface IIconSourceProvider
         double scale,
         IconRequestMeasurement diagnostics = default,
         IIconRequestDemand? demand = null,
-        ElementTheme theme = ElementTheme.Default);
+        ElementTheme theme = ElementTheme.Default,
+        ImageDecodeMode decodeMode = ImageDecodeMode.Icon);
 }

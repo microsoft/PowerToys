@@ -46,12 +46,15 @@
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="WorkspacesDataTests.cpp" />
+    <ClCompile Include="WindowPropertyTests.cpp" />
     <ClCompile Include="CliContractTests.cpp" />
     <ClCompile Include="CliJsonOutputTests.cpp" />
     <ClCompile Include="WorkspaceStoreTests.cpp" />
     <ClCompile Include="CliWorkerTests.cpp" Condition="'$(WorkspacesCliLiveTests)' == 'true'" />
     <ClCompile Include="CliRuntimeTests.cpp" Condition="'$(WorkspacesCliLiveTests)' == 'true'" />
-    <ClCompile Include="CliHandoffTests.cpp" Condition="'$(WorkspacesCliLiveTests)' == 'true'" />
+    <ClCompile Include="CliHandoffTests.cpp" Condition="'$(WorkspacesCliLiveTests)' == 'true'">
+      <PreprocessorDefinitions Condition="'$(WorkspacesCliSignedHandoffTests)' == 'true'">WORKSPACES_CLI_SIGNED_HANDOFF_TESTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="StringUtilsTests.cpp" />
     <ClCompile Include="JsonUtilsTests.cpp" />
     <ClCompile Include="AppUtilsTests.cpp" />

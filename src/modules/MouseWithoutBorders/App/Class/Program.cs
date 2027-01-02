@@ -75,11 +75,7 @@ namespace MouseWithoutBorders.Class
             Thread.CurrentThread.Name = Application.ProductName + " main thread";
             Common.BinaryName = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
 
-            WindowsIdentity currentUser = WindowsIdentity.GetCurrent();
-            SecurityIdentifier currentUserSID = currentUser.User;
-            SecurityIdentifier localSystemSID = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-
-            bool runningAsSystem = currentUserSID.Equals(localSystemSID);
+            bool runningAsSystem = Launch.IsLocalSystemSid(Launch.GetCurrentProcessUserSid());
             Common.RunWithNoAdminRight = !runningAsSystem;
             try
             {
@@ -92,9 +88,9 @@ namespace MouseWithoutBorders.Class
                 }
 
                 User = WindowsIdentity.GetCurrent().Name;
-                Logger.LogDebug("*** Started as " + User);
+                Logger.LogDebug("*** Started as " + Logger.MaskName(User));
 
-                Logger.Log(Environment.CommandLine);
+                Logger.Log($"Command-line argument count: {args.Length - 1}");
 
                 bool serviceMode = firstArg == ServiceModeArg;
 

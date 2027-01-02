@@ -49,7 +49,7 @@ public class FuzzyMatcherDiacriticsTests
         Assert.IsTrue(score > 0, "Default should remove diacritics and match 'école'");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("a", "à", true)]
     [DataRow("e", "é", true)]
     [DataRow("i", "ï", true)]

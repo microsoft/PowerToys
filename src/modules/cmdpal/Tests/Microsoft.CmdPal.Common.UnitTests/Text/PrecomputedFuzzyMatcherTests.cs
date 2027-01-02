@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CmdPal.Common.Text;
+using Moq;
 
 namespace Microsoft.CmdPal.Common.UnitTests.Text;
 
@@ -72,6 +73,32 @@ public class PrecomputedFuzzyMatcherTests
         var query = _matcher.PrecomputeQuery("something");
         var target = _matcher.PrecomputeTarget(string.Empty);
         Assert.AreEqual(0, _matcher.Score(query, target));
+    }
+
+    [TestMethod]
+    public void Score_CacheInvalidatedDuringLookup_StillMatches()
+    {
+        const string title = "Search files";
+        FuzzyTargetCache cache = default;
+        var matcher = new Mock<IPrecomputedFuzzyMatcher>(MockBehavior.Strict);
+        var invalidations = 0;
+        matcher.Setup(m => m.PrecomputeTarget(title)).Returns(() => _matcher.PrecomputeTarget(title));
+        matcher.SetupGet(m => m.SchemaId).Returns(() =>
+        {
+            // Simulate a background property change landing mid-lookup (issue #52407).
+            cache.Invalidate();
+            invalidations++;
+            return _matcher.SchemaId;
+        });
+
+        var query = _matcher.PrecomputeQuery("files");
+        for (var i = 0; i < 2; i++)
+        {
+            var target = cache.GetOrUpdate(matcher.Object, title);
+            Assert.IsTrue(_matcher.Score(query, target) > 0);
+        }
+
+        Assert.IsTrue(invalidations > 0);
     }
 
     [TestMethod]

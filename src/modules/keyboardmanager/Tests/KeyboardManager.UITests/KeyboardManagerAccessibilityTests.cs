@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.KeyboardManager.UITests;
@@ -47,7 +47,7 @@ public sealed class KeyboardManagerAccessibilityTests : KeyboardManagerTestBase
     [TestCleanup]
     public Task CleanupTest() => CleanupKeyboardManagerTestAsync();
 
-    [TestMethod("KeyboardManager.Editor.Accessibility.MainPageNames")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.Accessibility.MainPageNames")]
     [TestCategory("Keyboard Manager")]
     [TestCategory("Accessibility")]
     public void MainPageExposesMeaningfulNames()
@@ -85,7 +85,7 @@ public sealed class KeyboardManagerAccessibilityTests : KeyboardManagerTestBase
         AssertContextualNames(editorProcess, "MappingMenuButton", "More options for ");
     }
 
-    [TestMethod("KeyboardManager.Editor.Accessibility.DialogNames")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.Accessibility.DialogNames")]
     [TestCategory("Keyboard Manager")]
     [TestCategory("Accessibility")]
     public void RemappingDialogExposesMeaningfulNames()

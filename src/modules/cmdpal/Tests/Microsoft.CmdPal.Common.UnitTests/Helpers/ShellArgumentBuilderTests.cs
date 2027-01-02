@@ -9,7 +9,7 @@ namespace Microsoft.CmdPal.Common.UnitTests.Helpers;
 [TestClass]
 public class ShellArgumentBuilderTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("plain", "plain")]
     [DataRow("C:\\Program Files\\PowerToys", "\"C:\\Program Files\\PowerToys\"")]
     [DataRow("say \"hello\"", "\"say \\\"hello\\\"\"")]

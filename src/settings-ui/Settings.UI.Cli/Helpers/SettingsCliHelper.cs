@@ -4,10 +4,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.PowerToys.Settings.UI.Library;
 using GpoApi = global::PowerToys.GPOWrapper.GPOWrapper;
 using GpoRuleConfigured = global::PowerToys.GPOWrapper.GpoRuleConfigured;
@@ -97,6 +97,7 @@ internal static class SettingsCliHelper
             "lightswitch" => GpoApi.GetConfiguredLightSwitchEnabledValue(),
             "mousehighlighter" => GpoApi.GetConfiguredMouseHighlighterEnabledValue(),
             "mousejump" => GpoApi.GetConfiguredMouseJumpEnabledValue(),
+            "mousebuttonlock" => GpoApi.GetConfiguredMouseButtonLockEnabledValue(),
             "mousepointercrosshairs" => GpoApi.GetConfiguredMousePointerCrosshairsEnabledValue(),
             "mousewithoutborders" => GpoApi.GetConfiguredMouseWithoutBordersEnabledValue(),
             "newplus" => GpoApi.GetConfiguredNewPlusEnabledValue(),
@@ -121,27 +122,27 @@ internal static class SettingsCliHelper
         bool enabled,
         SettingsUtils? settingsUtils = null,
         Func<string, bool?>? gpoEnabledStateProvider = null,
-        Func<IDisposable>? settingsLockProvider = null)
+        Action<string, bool>? liveModuleSetter = null)
     {
+        liveModuleSetter ??= RunnerModuleStateClient.SetModuleEnabled;
         settingsUtils ??= SettingsUtils.Default;
         gpoEnabledStateProvider ??= GetModuleGpoEnabledState;
-        settingsUtils.CreateSettingsFolder();
-        settingsLockProvider ??= () => AcquireSettingsFileLock(settingsUtils);
-        using var settingsLock = settingsLockProvider();
-
         var moduleEntry = GetModuleEntry(moduleName, settingsUtils, gpoEnabledStateProvider);
         CheckModuleGpoLock(moduleEntry.ModuleName, gpoEnabledStateProvider);
-
-        SetSettingCommandLineCommand.ExecuteAndThrowOnSaveFailure(
-            $"GeneralSettings.Enabled.{moduleEntry.ModuleName}",
-            enabled.ToString().ToLowerInvariant(),
-            settingsUtils);
-        return GetModuleStatus(moduleEntry.ModuleName, settingsUtils, gpoEnabledStateProvider);
+        liveModuleSetter(moduleEntry.ModuleName, enabled);
+        return new(moduleEntry.ModuleName, enabled, null);
     }
 
     public static string SerializeToJson<T>(T obj)
     {
         return JsonSerializer.Serialize(obj, JsonOptions);
+    }
+
+    internal static string GetNativeModuleName(string moduleName)
+    {
+        var property = typeof(EnabledModules).GetProperty(moduleName)
+            ?? throw new ArgumentException($"Module '{moduleName}' was not found.");
+        return property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
     }
 
     private static ModuleEntry GetModuleEntry(
@@ -183,23 +184,13 @@ internal static class SettingsCliHelper
         };
     }
 
-    private static IDisposable AcquireSettingsFileLock(SettingsUtils settingsUtils)
-    {
-        try
-        {
-            return new FileStream(
-                settingsUtils.GetSettingsFilePath() + ".cli-lock",
-                FileMode.OpenOrCreate,
-                FileAccess.ReadWrite,
-                FileShare.None);
-        }
-        catch (IOException ex)
-        {
-            throw new InvalidOperationException("PowerToys is starting or running. Retry the command after PowerToys exits.", ex);
-        }
-    }
-
     private sealed record ModuleEntry(string ModuleName, bool Enabled);
 
     public sealed record ModuleStatus(string ModuleName, bool Enabled, string? GroupPolicy);
+
+    public static string GetModuleUpdateMessage(ModuleStatus status)
+    {
+        var state = status.Enabled ? "Enabled" : "Disabled";
+        return $"Module '{status.ModuleName}' is {state} and saved. Applied to the running PowerToys instance.";
+    }
 }

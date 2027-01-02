@@ -38,8 +38,8 @@ namespace context_menu_lifecycle
             PCWSTR window_class_name = nullptr;
             DWORD shutdown_grace_ms = 0;
             initialization_callback report_initialization = nullptr;
-            // The worker and each waiting caller own a reference. A timeout
-            // releases only that caller; the worker can still finish safely.
+            // The worker owns one reference; any internal waiter (such as unit
+            // tests) adds its own reference while waiting on initialization_event.
             std::atomic_uint32_t references = 1;
             HANDLE initialization_event = nullptr;
             std::atomic<HRESULT> initialization_result = E_PENDING;
@@ -223,9 +223,9 @@ namespace context_menu_lifecycle
 
             if (window)
             {
+                report(monitor, S_OK);
                 monitor->initialization_result.store(S_OK, std::memory_order_release);
                 SetEvent(monitor->initialization_event);
-                report(monitor, S_OK);
 
                 MSG message{};
                 while (GetMessageW(&message, nullptr, 0, 0) > 0)
@@ -240,17 +240,23 @@ namespace context_menu_lifecycle
             {
                 UnregisterClassW(monitor->window_class_name, module);
             }
+            if (!window)
+            {
+                report(monitor, result);
+            }
             {
                 initialization_lock lock;
                 // Remove the attempt only after its window/class are gone.
                 // Existing waiters retain their own references and result.
-                state().monitor = nullptr;
+                if (state().monitor == monitor)
+                {
+                    state().monitor = nullptr;
+                }
             }
             if (!window)
             {
                 monitor->initialization_result.store(result, std::memory_order_release);
                 SetEvent(monitor->initialization_event);
-                report(monitor, result);
             }
 
             release_monitor(monitor);
@@ -259,9 +265,9 @@ namespace context_menu_lifecycle
             FreeLibraryAndExitThread(module, 0);
         }
 
-        // Called with initialization_lock held. On success, the caller and the
-        // worker each own one reference; only the worker owns the module pin.
-        inline HRESULT start_monitor(const initialization_parameters& parameters, monitor_state*& monitor) noexcept
+        // Called with initialization_lock held. On success, the worker owns the
+        // initial reference and the module pin.
+        inline HRESULT start_monitor(const initialization_parameters& parameters) noexcept
         {
             HMODULE module = nullptr;
             if (!GetModuleHandleExW(
@@ -272,7 +278,7 @@ namespace context_menu_lifecycle
                 return last_error_hresult();
             }
 
-            monitor = new (std::nothrow) monitor_state{};
+            auto* monitor = new (std::nothrow) monitor_state{};
             if (!monitor)
             {
                 FreeLibrary(module);
@@ -289,30 +295,25 @@ namespace context_menu_lifecycle
                 const HRESULT result = last_error_hresult();
                 FreeLibrary(module);
                 release_monitor(monitor);
-                monitor = nullptr;
                 return result;
             }
 
-            monitor->references.fetch_add(1, std::memory_order_relaxed);
             state().monitor = monitor;
             const HANDLE thread = CreateThread(nullptr, 0, monitor_thread, monitor, 0, nullptr);
             if (!thread)
             {
                 const HRESULT result = last_error_hresult();
                 state().monitor = nullptr;
-                release_monitor(monitor);
                 FreeLibrary(module);
                 release_monitor(monitor);
-                monitor = nullptr;
                 return result;
             }
             CloseHandle(thread);
             return S_OK;
         }
 
-        inline HRESULT ensure_servicing_window(const initialization_parameters& parameters, DWORD initialization_timeout_ms) noexcept
+        inline HRESULT ensure_servicing_window(const initialization_parameters& parameters) noexcept
         {
-            monitor_state* monitor = nullptr;
             HRESULT result = S_OK;
             {
                 initialization_lock lock;
@@ -327,28 +328,42 @@ namespace context_menu_lifecycle
                     return S_FALSE;
                 }
 
+                if (!lifecycle.monitor)
+                {
+                    result = start_monitor(parameters);
+                }
+            }
+            if (FAILED(result) && parameters.report_initialization)
+            {
+                parameters.report_initialization(result);
+            }
+            return result;
+        }
+
+        inline HRESULT wait_for_servicing_window(DWORD initialization_timeout_ms) noexcept
+        {
+            monitor_state* monitor = nullptr;
+            {
+                initialization_lock lock;
+                auto& lifecycle = state();
+                if (lifecycle.package_checked && !lifecycle.track_activity.load(std::memory_order_acquire))
+                {
+                    return S_FALSE;
+                }
                 monitor = lifecycle.monitor;
                 if (monitor)
                 {
                     monitor->references.fetch_add(1, std::memory_order_relaxed);
                 }
-                else
-                {
-                    result = start_monitor(parameters, monitor);
-                }
             }
-            if (FAILED(result))
+            if (!monitor)
             {
-                if (parameters.report_initialization)
-                {
-                    parameters.report_initialization(result);
-                }
-                return result;
+                return HRESULT_FROM_WIN32(ERROR_INVALID_STATE);
             }
 
-            // Do not hold initialization_lock while waiting. Concurrent
-            // activations share this attempt, even after an earlier timeout.
+            // Do not hold initialization_lock while waiting.
             const DWORD wait_result = WaitForSingleObject(monitor->initialization_event, initialization_timeout_ms);
+            HRESULT result = S_OK;
             if (wait_result == WAIT_OBJECT_0)
             {
                 result = monitor->initialization_result.load(std::memory_order_acquire);
@@ -356,7 +371,6 @@ namespace context_menu_lifecycle
             else
             {
                 result = wait_result == WAIT_TIMEOUT ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : last_error_hresult();
-                report(monitor, result);
             }
             release_monitor(monitor);
             return result;
@@ -371,7 +385,9 @@ namespace context_menu_lifecycle
         initialization_callback report_initialization = nullptr) noexcept
     {
         // The string arguments are retained for the process lifetime and must
-        // therefore point to static storage.
+        // therefore point to static storage. Package detection and activity
+        // tracking are established synchronously; window creation runs on the
+        // background monitor thread so DllGetClassObject is not blocked.
         details::initialization_parameters parameters{
             module_address,
             package_family_name_prefix,
@@ -380,7 +396,7 @@ namespace context_menu_lifecycle
             report_initialization
         };
 
-        return details::ensure_servicing_window(parameters, 5000);
+        return details::ensure_servicing_window(parameters);
     }
 
     inline activity_token begin_activity() noexcept

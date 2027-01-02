@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="screen-ruler-body" x1="48.5" y1="-87.4" x2="-48.5" y2="87.4" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9CA5AE"/>
+      <stop offset="1" stop-color="#78818A"/>
+    </linearGradient>
+    <clipPath id="screen-ruler-clip"><rect x="-93" y="-36.95" width="186" height="74.05" rx="8"/></clipPath>
+  </defs>
+  <g transform="translate(96.75 95.9) rotate(-45)">
+    <rect x="-93" y="-36.95" width="186" height="74.05" rx="8" fill="url(#screen-ruler-body)"/>
+    <g clip-path="url(#screen-ruler-clip)" fill="#4E5256">
+      <rect x="-66.8" y="-40" width="12" height="30.55" rx="4"/>
+      <rect x="-35.8" y="-40" width="12" height="42.65" rx="4"/>
+      <rect x="-7.2" y="-40" width="12" height="30.55" rx="4"/>
+      <rect x="22.7" y="-40" width="12" height="42.65" rx="4"/>
+      <rect x="51.2" y="-40" width="12" height="30.55" rx="4"/>
+    </g>
+  </g>
+</svg>

@@ -379,11 +379,15 @@ internal static class Helper
         log += "=============================================================================================================================\r\n";
         log += $"{Application.ProductName} version {Application.ProductVersion}\r\n";
 
-        log += $"{Setting.Values.Username}/{Logger.GetChecksum(Encryption.MyKey)}\r\n";
-        log += $"{Common.MachineName}/{Common.MachineID}/{Common.DesMachineID}\r\n";
+        log += $"{Logger.MaskName(Setting.Values.Username)}/{Logger.GetChecksum(Encryption.MyKey)}\r\n";
+        log += $"{Logger.MaskName(Common.MachineName)}/{Common.MachineID}/{Common.DesMachineID}\r\n";
         log += $"Id: {Setting.Values.DeviceId}\r\n";
-        log += $"Matrix: {string.Join(",", MachineStuff.MachineMatrix)}\r\n";
-        log += $"McPool: {Setting.Values.MachinePoolString}\r\n";
+        log += $"Matrix: {string.Join(",", MachineStuff.MachineMatrix.Select(Logger.MaskName))}\r\n";
+        log += "McPool: " + string.Join(",", (Setting.Values.MachinePoolString ?? string.Empty).Split(',').Select(machine =>
+        {
+            var separator = machine.IndexOf(':');
+            return separator < 0 ? Logger.MaskName(machine) : Logger.MaskName(machine[..separator]) + machine[separator..];
+        })) + "\r\n";
 
         log += "\r\nOPTIONS:\r\n";
 
@@ -419,14 +423,16 @@ internal static class Helper
         {
             foreach (TcpSk tcp in sk.TcpSockets)
             {
-                log += $"{Common.MachineName}{(tcp.IsClient ? "=>" : "<=")}{tcp.MachineName}({tcp.MachineId}):{tcp.Status}\r\n";
+                log += $"{Logger.MaskName(Common.MachineName)}{(tcp.IsClient ? "=>" : "<=")}{Logger.MaskName(tcp.MachineName)}({tcp.MachineId}):{tcp.Status}\r\n";
             }
         }
 
         log += string.Format(CultureInfo.CurrentCulture, "Helper:{0}\r\n", SendMessageToHelper(0x400, IntPtr.Zero, IntPtr.Zero));
 
         log += Setting.Values.LastPersonalizeLogonScr + "\r\n";
-        log += "Name2IP =\r\n" + Setting.Values.Name2IP + "\r\n";
+        log += "Name2IP =\r\n" + string.Join("\r\n", SocketStuff.GetName2IpMappingLines(string.Empty, Setting.Values.Name2IP)
+            .Select(line => string.Join(" ", line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+                .Select((value, index) => index == 1 ? Logger.MaskAddress(value) : Logger.MaskName(value))))) + "\r\n";
 
         // note - this doesn't actually log the last 10 messages - it really concatenates the counts of
         // the first 10 unique messages that were logged, which isn't really very useful so we'll remove it
@@ -440,47 +446,76 @@ internal static class Helper
         return log;
     }
 
+    internal static string ResolveUserName(
+        SecurityIdentifier currentUserSid,
+        string fallbackUserName,
+        Func<string> resolveInteractiveUserName)
+    {
+        ArgumentNullException.ThrowIfNull(resolveInteractiveUserName);
+
+        return Launch.IsLocalSystemSid(currentUserSid)
+            ? resolveInteractiveUserName()
+            : fallbackUserName;
+    }
+
     internal static bool GetUserName()
     {
         if (string.IsNullOrEmpty(Setting.Values.Username) && !Common.RunOnLogonDesktop)
         {
-            if (Program.User.Contains("system", StringComparison.CurrentCultureIgnoreCase))
-            {
-                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
+            Setting.Values.Username = ResolveUserName(
+                Launch.GetCurrentProcessUserSid(),
+                Program.User,
+                () =>
                 {
-                    // See: https://stackoverflow.com/questions/19487541/how-to-get-windows-user-name-from-sessionid
-                    static string GetUsernameBySessionId(int sessionId)
+                    string resolved = Setting.Values.Username;
+                    _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
                     {
-                        string username = "SYSTEM";
-                        if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSUserName, out nint buffer, out int strLen) && strLen > 1)
+                        // See: https://stackoverflow.com/questions/19487541/how-to-get-windows-user-name-from-sessionid
+                        static string QueryWtsString(int sessionId, NativeMethods.WTSInfoClass infoClass)
                         {
-                            username = Marshal.PtrToStringAnsi(buffer);
-                            NativeMethods.WTSFreeMemory(buffer);
-
-                            if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSDomainName, out buffer, out strLen) && strLen > 1)
+                            nint buffer = IntPtr.Zero;
+                            try
                             {
-                                username = @$"{Marshal.PtrToStringAnsi(buffer)}\{username}";
-                                NativeMethods.WTSFreeMemory(buffer);
+                                if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out buffer, out int byteLen) && buffer != IntPtr.Zero && byteLen > sizeof(char))
+                                {
+                                    return Marshal.PtrToStringUni(buffer) ?? string.Empty;
+                                }
+
+                                return string.Empty;
+                            }
+                            finally
+                            {
+                                if (buffer != IntPtr.Zero)
+                                {
+                                    NativeMethods.WTSFreeMemory(buffer);
+                                }
                             }
                         }
 
-                        return username;
-                    }
+                        static string GetUsernameBySessionId(int sessionId)
+                        {
+                            string username = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSUserName);
+                            if (string.IsNullOrEmpty(username))
+                            {
+                                return string.Empty;
+                            }
 
-                    // The most direct way to fetch the username is WindowsIdentity.GetCurrent(true).Name
-                    // but GetUserName can run within an ExecutionContext.SuppressFlow block, which creates issues
-                    // with WindowsIdentity.GetCurrent.
-                    // See: https://stackoverflow.com/questions/76998988/exception-when-using-executioncontext-suppressflow-in-net-7
-                    // So we use WTSQuerySessionInformation as a workaround.
-                    Setting.Values.Username = GetUsernameBySessionId(Process.GetCurrentProcess().SessionId);
+                            string domain = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSDomainName);
+                            return string.IsNullOrEmpty(domain) ? username : $@"{domain}\{username}";
+                        }
+
+                        // The most direct way to fetch the username is WindowsIdentity.GetCurrent(true).Name
+                        // but GetUserName can run within an ExecutionContext.SuppressFlow block, which creates issues
+                        // with WindowsIdentity.GetCurrent.
+                        // See: https://stackoverflow.com/questions/76998988/exception-when-using-executioncontext-suppressflow-in-net-7
+                        // So we use WTSQuerySessionInformation as a workaround.
+                        resolved = GetUsernameBySessionId(Process.GetCurrentProcess().SessionId);
+                    });
+
+                    return resolved;
                 });
-            }
-            else
-            {
-                Setting.Values.Username = Program.User;
-            }
 
-            Logger.LogDebug("[Username] = " + Setting.Values.Username);
+            Logger.LogDebug("[Username] = " + Logger.MaskName(Setting.Values.Username));
         }
 
         return !string.IsNullOrEmpty(Setting.Values.Username);

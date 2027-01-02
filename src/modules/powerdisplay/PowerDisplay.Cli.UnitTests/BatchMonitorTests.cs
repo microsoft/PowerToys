@@ -73,7 +73,7 @@ public class BatchMonitorTests
     public void MonitorNumber_TrailingComma_ProducesParseError()
         => Assert.IsTrue(Parse("set", "-n", "1,", "--brightness", "50").Errors.Count > 0);
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("0")]
     [DataRow("-1")]
     [DataRow("1,0,2")]
@@ -117,7 +117,7 @@ public class BatchMonitorTests
     }
 
     // ── WorseBatchExit aggregation ────────────────────────────────────────────
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(CliExitCodes.Ok, CliExitCodes.Ok, CliExitCodes.Ok)]
     [DataRow(CliExitCodes.Ok, CliExitCodes.UnsupportedFeature, CliExitCodes.Ok)]
     [DataRow(CliExitCodes.OutOfRange, CliExitCodes.UnsupportedFeature, CliExitCodes.OutOfRange)]

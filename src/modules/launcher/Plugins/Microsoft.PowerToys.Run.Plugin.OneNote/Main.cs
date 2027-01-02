@@ -22,6 +22,9 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
     /// </summary>
     public class Main : IPlugin, IDelayedExecutionPlugin, IPluginI18n
     {
+        private readonly Func<bool> _isOneNoteInstalled;
+        private readonly Func<string, IEnumerable<IOneNoteExtPage>> _findPages;
+
         /// <summary>
         /// A value indicating if the OneNote interop library was able to successfully initialize.
         /// </summary>
@@ -46,7 +49,20 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
         /// Initializes a new instance of the <see cref="Main"/> class.
         /// </summary>
         public Main()
+            : this(
+                static () =>
+                {
+                    _ = OneNoteProvider.PageItems.Any();
+                    return true;
+                },
+                OneNoteProvider.FindPages)
         {
+        }
+
+        internal Main(Func<bool> isOneNoteInstalled, Func<string, IEnumerable<IOneNoteExtPage>> findPages)
+        {
+            _isOneNoteInstalled = isOneNoteInstalled ?? throw new ArgumentNullException(nameof(isOneNoteInstalled));
+            _findPages = findPages ?? throw new ArgumentNullException(nameof(findPages));
             UpdateIconPath(Theme.Light);
         }
 
@@ -75,11 +91,13 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
 
             try
             {
-                _ = OneNoteProvider.PageItems.Any();
-                _oneNoteInstalled = true;
+                _oneNoteInstalled = _isOneNoteInstalled();
 
-                _cache = new CachingService();
-                _cache.DefaultCachePolicy.DefaultCacheDurationSeconds = (int)TimeSpan.FromDays(1).TotalSeconds;
+                if (_oneNoteInstalled)
+                {
+                    _cache = new CachingService();
+                    _cache.DefaultCachePolicy.DefaultCacheDurationSeconds = (int)TimeSpan.FromDays(1).TotalSeconds;
+                }
             }
             catch (COMException)
             {
@@ -103,9 +121,10 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
                 return new List<Result>(0);
             }
 
-            // If there's cached results for this query, return immediately; otherwise, wait for delayedExecution.
-            var results = _cache.Get<List<Result>>(query.Search);
-            return results ?? Query(query, false);
+            // If there are cached pages for this query, build fresh results immediately; otherwise,
+            // wait for delayedExecution.
+            var pages = _cache.Get<List<IOneNoteExtPage>>(query.Search);
+            return pages is not null ? CreateResults(pages) : Query(query, false);
         }
 
         /// <summary>
@@ -121,24 +140,10 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
                 return new List<Result>(0);
             }
 
-            // Get results from cache if they already exist for this query; otherwise, query OneNote. Results will be cached for 1 day.
-            var results = _cache.GetOrAdd(query.Search, () =>
-            {
-                var pages = OneNoteProvider.FindPages(query.Search);
-
-                return pages.Select(p => new Result
-                {
-                    IcoPath = _iconPath,
-                    Title = p.Name,
-                    QueryTextDisplay = p.Name,
-                    SubTitle = @$"{p.Notebook.Name}\{p.Section.Name}",
-                    Action = (_) => OpenPageInOneNote(p),
-                    ContextData = p,
-                    ToolTipData = new ToolTipData(Name, @$"{p.Notebook.Name}\{p.Section.Name}\{p.Name}"),
-                }).ToList();
-            });
-
-            return results;
+            // Get pages from cache if they already exist for this query; otherwise, query OneNote.
+            // Pages will be cached for 1 day.
+            var pages = _cache.GetOrAdd(query.Search, () => _findPages(query.Search).ToList());
+            return CreateResults(pages);
         }
 
         /// <summary>
@@ -152,6 +157,22 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
         /// </summary>
         /// <returns>A translated plugin description.</returns>
         public string GetTranslatedPluginDescription() => Resources.PluginDescription;
+
+        private List<Result> CreateResults(List<IOneNoteExtPage> pages)
+        {
+            var iconPath = _iconPath;
+
+            return pages.Select(p => new Result
+            {
+                IcoPath = iconPath,
+                Title = p.Name,
+                QueryTextDisplay = p.Name,
+                SubTitle = @$"{p.Notebook.Name}\{p.Section.Name}",
+                Action = (_) => OpenPageInOneNote(p),
+                ContextData = p,
+                ToolTipData = new ToolTipData(Name, @$"{p.Notebook.Name}\{p.Section.Name}\{p.Name}"),
+            }).ToList();
+        }
 
         private void OnThemeChanged(Theme currentTheme, Theme newTheme)
         {

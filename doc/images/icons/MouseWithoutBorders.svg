@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="mouse-without-borders-back" x1="-1.5" y1="26" x2="65" y2="85.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#246FB0"/>
+      <stop offset="1" stop-color="#14518A"/>
+    </linearGradient>
+    <linearGradient id="mouse-without-borders-front" x1="38" y1="69.5" x2="184.5" y2="172.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#25AAE6"/>
+      <stop offset="1" stop-color="#1FA3E4"/>
+    </linearGradient>
+    <linearGradient id="mouse-without-borders-cursor" x1="81" y1="46" x2="97" y2="123" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FDFDFD"/>
+      <stop offset="1" stop-color="#EEEEEE"/>
+    </linearGradient>
+    <filter id="mouse-without-borders-shadow" x="50" y="30" width="110" height="115" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="mouse-without-borders-shadow-near" x="50" y="30" width="110" height="115" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+  </defs>
+  <rect y="19.5" width="160" height="105.25" rx="8" fill="url(#mouse-without-borders-back)"/>
+  <rect x="32" y="66.25" width="160" height="105.25" rx="8" fill="url(#mouse-without-borders-front)"/>
+  <path d="M72 54.3A6 6 0 0 1 81.66 49.55L133.58 89.59A5 5 0 0 1 130.53 98.55L101.83 98.55A3 3 0 0 0 99.5 99.66L81.33 122.09A5.25 5.25 0 0 1 72 118.78Z" fill="#000" fill-opacity="0.24" transform="translate(0 5)" filter="url(#mouse-without-borders-shadow)"/>
+  <path d="M72 54.3A6 6 0 0 1 81.66 49.55L133.58 89.59A5 5 0 0 1 130.53 98.55L101.83 98.55A3 3 0 0 0 99.5 99.66L81.33 122.09A5.25 5.25 0 0 1 72 118.78Z" fill="#000" fill-opacity="0.1" transform="translate(0 1)" filter="url(#mouse-without-borders-shadow-near)"/>
+  <path d="M72 54.3A6 6 0 0 1 81.66 49.55L133.58 89.59A5 5 0 0 1 130.53 98.55L101.83 98.55A3 3 0 0 0 99.5 99.66L81.33 122.09A5.25 5.25 0 0 1 72 118.78Z" fill="url(#mouse-without-borders-cursor)"/>
+</svg>

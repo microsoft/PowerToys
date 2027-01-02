@@ -19,6 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -32,7 +33,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     [TestClass]
     public sealed class MouseWithoutBordersIpcSecurityTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task RpcHelpersOwnFreshVerifiedPipesAcrossDelayedClosureAndServerRestart(bool failFirstRequest)
@@ -59,7 +60,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 var keyTask = (Task<string>)contract.GetMethod("GetCurrentPairingKey")!.Invoke(endpoint, null)!;
                 if (failRequest)
                 {
-                    await Assert.ThrowsExceptionAsync<RemoteInvocationException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    var remoteError = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    Assert.AreEqual(-32000, remoteError.ErrorCode);
+                    Assert.AreEqual("Synthetic pairing request failure.", remoteError.Message);
+                    Assert.AreEqual(typeof(InvalidOperationException).FullName, remoteError.RemoteTypeName);
                 }
                 else
                 {
@@ -132,7 +136,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             await using var client = pair.Client;
             var shutdownRequested = false;
 
-            await Assert.ThrowsExceptionAsync<TimeoutException>(() =>
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
                 MouseWithoutBordersIpc.ShutdownAndWaitForServerExitAsync(
                     client,
                     () => shutdownRequested = true,
@@ -147,7 +151,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(
                 "PowerToys.MouseWithoutBorders.v2.SettingsSync.Session.42",
                 MouseWithoutBordersIpc.GetSettingsSyncPipeName(42));
-            Assert.ThrowsException<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
         }
 
         [TestMethod]
@@ -285,7 +289,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
             await using (var fakeServer = RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!))
             {
-                Assert.ThrowsException<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
+                Assert.ThrowsExactly<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
 
                 var waitTask = fakeServer.WaitForConnectionAsync();
                 await using var fakeClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -375,6 +379,22 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        public void ProductIdentityRejectsRenamedMicrosoftSignedBinary()
+        {
+            var ownImagePath = GetCurrentExecutablePath();
+            var ownExeName = Path.GetFileName(ownImagePath);
+            var otherMicrosoftBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+
+            Assert.IsTrue(HasExpectedProductIdentity(ownImagePath, ownImagePath, ownExeName));
+            Assert.IsFalse(
+                HasExpectedProductIdentity(ownImagePath, otherMicrosoftBinary, Path.GetFileName(otherMicrosoftBinary)),
+                "A Microsoft-signed binary from another product must not pass as a PowerToys component.");
+            Assert.IsFalse(
+                HasExpectedProductIdentity(ownImagePath, ownImagePath, "PowerToys.Unexpected.exe"),
+                "A component renamed to another executable name must be rejected.");
+        }
+
+        [TestMethod]
         public void IntactAuthenticodeSignatureAcceptsEmbeddedMicrosoftSignedDependency()
         {
             var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
@@ -419,7 +439,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(7)]
         public void CustomRootTrustChainAcceptsIntermediateFromExtraStore(int validityDays)
@@ -459,14 +479,85 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
-        public void SignerCertificateEqualityRejectsDistinctCertificatesWithSameSubject_FallbackWithoutSecondTrustedFixture()
+        public void DistinctValidMicrosoftSignerCertificatesPassSigningPolicy()
         {
-            using var firstKey = RSA.Create(2048);
-            using var secondKey = RSA.Create(2048);
-            using var first = CreateSubjectCertificate("CN=Microsoft Corporation Unit Test", firstKey);
-            using var second = CreateSubjectCertificate("CN=Microsoft Corporation Unit Test", secondKey);
+            using var rootKey = RSA.Create(2048);
+            using var root = CreateRootCertificate(rootKey);
+            using var intermediateKey = RSA.Create(2048);
+            using var intermediate = CreateIntermediateCertificate(root, intermediateKey);
+            using var ownLeaf = CreateCodeSigningLeafCertificate(intermediate);
+            using var peerLeaf = CreateCodeSigningLeafCertificate(intermediate);
 
-            Assert.IsFalse(HaveMatchingSignerCertificate(first, second));
+            const string ownImage = @"C:\PowerToys\PowerToys.Settings.exe";
+            const string peerImage = @"C:\PowerToys\PowerToys.MouseWithoutBorders.exe";
+            const string unsignedImage = @"C:\PowerToys\Unsigned.exe";
+            const string untrustedImage = @"C:\PowerToys\Untrusted.exe";
+
+            using var untrustedRootKey = RSA.Create(2048);
+            using var untrustedRoot = CreateRootCertificate(untrustedRootKey);
+            using var untrustedIntermediateKey = RSA.Create(2048);
+            using var untrustedIntermediate = CreateIntermediateCertificate(untrustedRoot, untrustedIntermediateKey);
+            using var untrustedLeaf = CreateCodeSigningLeafCertificate(untrustedIntermediate);
+
+            var signers = new Dictionary<string, X509Certificate2>(StringComparer.OrdinalIgnoreCase)
+            {
+                [ownImage] = ownLeaf,
+                [peerImage] = peerLeaf,
+                [untrustedImage] = untrustedLeaf,
+            };
+
+            bool? HasEmbeddedSignature(string path) => signers.ContainsKey(path);
+
+            bool HasTrustedSigner(string path)
+            {
+                if (!signers.TryGetValue(path, out var signer) ||
+                    !signer.Subject.Contains("Microsoft Corporation", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                using var chain = CreateCodeSigningChain(root);
+                chain.ChainPolicy.ExtraStore.Add(intermediate);
+                return chain.Build(signer);
+            }
+
+            Assert.IsFalse(
+                CryptographicOperations.FixedTimeEquals(ownLeaf.RawData, peerLeaf.RawData),
+                "The fixture must use distinct leaf certificates.");
+            Assert.IsTrue(
+                EvaluateSigningPolicy(ownImage, peerImage, HasEmbeddedSignature, HasTrustedSigner),
+                "Distinct trusted Microsoft leaf certificates must not be rejected as untrusted-signature.");
+            Assert.IsTrue(EvaluateSigningPolicy(peerImage, ownImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsFalse(EvaluateSigningPolicy(ownImage, unsignedImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsFalse(EvaluateSigningPolicy(ownImage, untrustedImage, HasEmbeddedSignature, HasTrustedSigner));
+            Assert.IsTrue(
+                EvaluateSigningPolicy(unsignedImage, peerImage, HasEmbeddedSignature, HasTrustedSigner),
+                "Unsigned development builds skip the signer check.");
+            Assert.IsFalse(
+                EvaluateSigningPolicy(ownImage, peerImage, _ => null, HasTrustedSigner),
+                "An unreadable own image must not pass as an unsigned development build.");
+        }
+
+        [TestMethod]
+        public void SigningPolicyRejectsUnsignedAndTamperedPeers()
+        {
+            var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+
+            Assert.IsTrue(MeetsSigningPolicy(signedBinary, signedBinary));
+            Assert.IsFalse(MeetsSigningPolicy(signedBinary, typeof(MouseWithoutBordersIpcSecurityTests).Assembly.Location));
+
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var tamperedBinary = Path.Combine(artifactDirectory, Path.GetFileName(signedBinary));
+            try
+            {
+                File.Copy(signedBinary, tamperedBinary, overwrite: true);
+                TamperFile(tamperedBinary);
+                Assert.IsFalse(MeetsSigningPolicy(signedBinary, tamperedBinary));
+            }
+            finally
+            {
+                CleanupArtifactDirectory(artifactDirectory);
+            }
         }
 
         [TestMethod]
@@ -510,6 +601,306 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        public void PeerExecutableIdentityAcceptsSameInstallDirectoryThroughNtfsJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var artifactName = Path.GetFileName(artifactDirectory);
+            var targetRoot = Path.Combine(artifactDirectory, "Data", "Target");
+            var targetInstallDirectory = Path.Combine(targetRoot, "PowerToys");
+            var junctionRoot = Path.Combine(artifactDirectory, "Junction");
+            var junctionInstallDirectory = Path.Combine(junctionRoot, "PowerToys");
+            var expectedSuffix = Path.Combine(artifactName, "Data", "Target", "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
+
+            try
+            {
+                Directory.CreateDirectory(targetInstallDirectory);
+                var ownTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerTargetPath = Path.Combine(targetInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownTargetPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerTargetPath, Array.Empty<byte>());
+
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                var ownJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerJunctionPath = Path.Combine(junctionInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        peerTargetPath,
+                        ownJunctionPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedFromTarget,
+                        out var rejectionFromTarget),
+                    rejectionFromTarget);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionFromTarget));
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        peerJunctionPath,
+                        ownTargetPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedFromJunction,
+                        out var rejectionFromJunction),
+                    rejectionFromJunction);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionFromJunction));
+
+                Assert.AreEqual(resolvedFromTarget, resolvedFromJunction, ignoreCase: true);
+                Assert.IsTrue(
+                    resolvedFromTarget.EndsWith(expectedSuffix, StringComparison.OrdinalIgnoreCase),
+                    $"Expected resolved path '{resolvedFromTarget}' to end with '{expectedSuffix}'.");
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityAndSigningPolicyAcceptSignedLongPathThroughNtfsJunction()
+        {
+            var signedBinary = GetKnownEmbeddedMicrosoftSignedDependencyPath();
+            var signedFileName = Path.GetFileName(signedBinary);
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "T");
+            var junctionRoot = Path.Combine(artifactDirectory, "J");
+
+            try
+            {
+                // Build a relative suffix exceeding legacy MAX_PATH independently of checkout-root length.
+                var relativeNestedDirectory = string.Empty;
+                while (Path.Combine("T", relativeNestedDirectory, signedFileName).Length < 270)
+                {
+                    relativeNestedDirectory = string.IsNullOrEmpty(relativeNestedDirectory)
+                        ? "LongPowerToysInstallSegment1234567890"
+                        : Path.Combine(relativeNestedDirectory, "LongPowerToysInstallSegment1234567890");
+                }
+
+                var nestedDirectory = Path.Combine(targetRoot, relativeNestedDirectory);
+                Directory.CreateDirectory(nestedDirectory);
+                var targetPeerPath = Path.Combine(nestedDirectory, signedFileName);
+                File.Copy(signedBinary, targetPeerPath, overwrite: true);
+                File.SetAttributes(targetPeerPath, File.GetAttributes(targetPeerPath) & ~FileAttributes.ReadOnly);
+
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                var junctionOwnPath = Path.Combine(junctionRoot, relativeNestedDirectory, signedFileName);
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        targetPeerPath,
+                        junctionOwnPath,
+                        signedFileName,
+                        out var resolvedPeerPath,
+                        out var rejectionReason),
+                    rejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionReason));
+
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        junctionOwnPath,
+                        targetPeerPath,
+                        signedFileName,
+                        out var resolvedOwnPath,
+                        out var ownRejectionReason),
+                    ownRejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(ownRejectionReason));
+                Assert.AreEqual(resolvedPeerPath, resolvedOwnPath, ignoreCase: true);
+                Assert.IsTrue(
+                    resolvedPeerPath.StartsWith(@"\\?\", StringComparison.Ordinal),
+                    $"Expected canonical long path '{resolvedPeerPath}' to retain extended-length prefix.");
+                Assert.IsGreaterThanOrEqualTo(260, resolvedPeerPath.Length - 4, "Canonical target path must exceed legacy MAX_PATH.");
+
+                Assert.IsTrue(
+                    MeetsSigningPolicy(resolvedOwnPath, resolvedPeerPath),
+                    $"Signing policy rejected canonical long path '{resolvedPeerPath}'.");
+                Assert.IsTrue(
+                    HasExpectedProductIdentity(resolvedOwnPath, resolvedPeerPath, signedFileName),
+                    $"Product identity check rejected canonical long path '{resolvedPeerPath}'.");
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityFailsClosedOnBrokenJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "Target");
+            var junctionRoot = Path.Combine(artifactDirectory, "BrokenJunction");
+
+            try
+            {
+                Directory.CreateDirectory(targetRoot);
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+                Directory.Delete(targetRoot, recursive: false);
+
+                var ownPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBorders.exe");
+                var peerPath = Path.Combine(junctionRoot, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                var accepted = TryVerifyPeerExecutableIdentity(
+                    peerPath,
+                    ownPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out var resolvedPeerPath,
+                    out var rejectionReason);
+
+                Assert.IsFalse(accepted);
+                Assert.AreEqual("identity-unavailable", rejectionReason);
+                Assert.AreEqual(string.Empty, resolvedPeerPath);
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void DirectoryRelationshipPreservesVolumeGuidAndVerbatimPaths()
+        {
+            const string VolumeGuidRoot = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys";
+            const string VolumeGuidChild = @"\\?\Volume{11111111-2222-3333-4444-555555555555}\PowerToys\WinUI3Apps";
+            const string OtherVolumeGuidRoot = @"\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\PowerToys";
+            const string VerbatimDotRoot = @"\\?\C:\Install..";
+            const string VerbatimDotChild = @"\\?\C:\Install..\WinUI3Apps";
+            const string VerbatimSpaceRoot = @"\\?\C:\Install ";
+            const string VerbatimSpaceChild = @"\\?\C:\Install \WinUI3Apps";
+
+            Assert.AreEqual(VolumeGuidRoot, NormalizeDirectoryPath(VolumeGuidRoot));
+            Assert.AreEqual(VerbatimDotRoot, NormalizeDirectoryPath(VerbatimDotRoot));
+            Assert.AreEqual(VerbatimSpaceRoot, NormalizeDirectoryPath(VerbatimSpaceRoot));
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VolumeGuidRoot, VolumeGuidChild));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(VolumeGuidRoot, OtherVolumeGuidRoot));
+
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotRoot, VerbatimDotChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimDotChild, VerbatimDotRoot));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceRoot, VerbatimSpaceChild));
+            Assert.IsTrue(HaveEqualOrNestedDirectories(VerbatimSpaceChild, VerbatimSpaceRoot));
+            Assert.IsFalse(HaveEqualOrNestedDirectories(@"\\?\C:\Install.", @"C:\Install"));
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityPreservesLiteralTrailingDotInUnprefixedPeerPath()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var dottedBase = Path.Combine(artifactDirectory, "Data.");
+            var extendedDottedBase = ToExtendedTestPath(dottedBase);
+            var extendedDottedInstallDirectory = Path.Combine(extendedDottedBase, "PowerToys");
+            var undottedInstallDirectory = Path.Combine(artifactDirectory, "Data", "PowerToys");
+
+            try
+            {
+                Directory.CreateDirectory(extendedDottedInstallDirectory);
+                Directory.CreateDirectory(undottedInstallDirectory);
+
+                var ownExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var peerExtendedPath = Path.Combine(extendedDottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                var decoyPeerPath = Path.Combine(undottedInstallDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(peerExtendedPath, Array.Empty<byte>());
+                File.WriteAllBytes(decoyPeerPath, Array.Empty<byte>());
+
+                var unprefixedDottedPeerPath = Path.Combine(dottedBase, "PowerToys", "PowerToys.MouseWithoutBordersHelper.exe");
+                Assert.IsTrue(
+                    TryVerifyPeerExecutableIdentity(
+                        unprefixedDottedPeerPath,
+                        ownExtendedPath,
+                        "PowerToys.MouseWithoutBordersHelper.exe",
+                        out var resolvedPeerPath,
+                        out var rejectionReason),
+                    rejectionReason);
+                Assert.IsTrue(string.IsNullOrEmpty(rejectionReason));
+                Assert.IsTrue(
+                    resolvedPeerPath.EndsWith(@"\Data.\PowerToys\PowerToys.MouseWithoutBordersHelper.exe", StringComparison.OrdinalIgnoreCase),
+                    $"Expected canonical path '{resolvedPeerPath}' to preserve the literal trailing dot.");
+
+                var decoyAccepted = TryVerifyPeerExecutableIdentity(
+                    decoyPeerPath,
+                    ownExtendedPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out _,
+                    out var decoyRejection);
+                Assert.IsFalse(decoyAccepted);
+                Assert.AreEqual("wrong-image", decoyRejection);
+            }
+            finally
+            {
+                if (Directory.Exists(extendedDottedBase))
+                {
+                    Directory.Delete(extendedDottedBase, recursive: true);
+                }
+
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void DirectoryRelationshipAcceptsNestedSubdirectoryThroughNtfsJunction()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var targetRoot = Path.Combine(artifactDirectory, "Data", "Programs");
+            var targetInstallDirectory = Path.Combine(targetRoot, "PowerToys");
+            var targetChildDirectory = Path.Combine(targetInstallDirectory, "WinUI3Apps");
+            var junctionRoot = Path.Combine(artifactDirectory, "Programs");
+            var junctionChildDirectory = Path.Combine(junctionRoot, "PowerToys", "WinUI3Apps");
+
+            try
+            {
+                Directory.CreateDirectory(targetChildDirectory);
+                CreateDirectoryJunction(junctionRoot, targetRoot);
+
+                Assert.IsTrue(HaveEqualOrNestedDirectories(junctionChildDirectory, targetInstallDirectory));
+                Assert.IsTrue(HaveEqualOrNestedDirectories(targetInstallDirectory, junctionChildDirectory));
+            }
+            finally
+            {
+                DeleteDirectoryJunction(junctionRoot);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
+        public void PeerExecutableIdentityRejectsJunctionEscapingInstallDirectory()
+        {
+            var artifactDirectory = CreateTestArtifactDirectory();
+            var installDirectory = Path.Combine(artifactDirectory, "PowerToys");
+            var outsideDirectory = Path.Combine(artifactDirectory, "Outside");
+            var escapeJunction = Path.Combine(installDirectory, "Escape");
+
+            try
+            {
+                Directory.CreateDirectory(installDirectory);
+                Directory.CreateDirectory(outsideDirectory);
+                var ownPath = Path.Combine(installDirectory, "PowerToys.MouseWithoutBorders.exe");
+                var outsidePeerPath = Path.Combine(outsideDirectory, "PowerToys.MouseWithoutBordersHelper.exe");
+                File.WriteAllBytes(ownPath, Array.Empty<byte>());
+                File.WriteAllBytes(outsidePeerPath, Array.Empty<byte>());
+
+                CreateDirectoryJunction(escapeJunction, outsideDirectory);
+                var escapedPeerPath = Path.Combine(escapeJunction, "PowerToys.MouseWithoutBordersHelper.exe");
+
+                var accepted = TryVerifyPeerExecutableIdentity(
+                    escapedPeerPath,
+                    ownPath,
+                    "PowerToys.MouseWithoutBordersHelper.exe",
+                    out _,
+                    out var rejectionReason);
+
+                Assert.IsFalse(accepted);
+                Assert.AreEqual("wrong-image", rejectionReason);
+            }
+            finally
+            {
+                DeleteDirectoryJunction(escapeJunction);
+                CleanupArtifactDirectory(artifactDirectory);
+            }
+        }
+
+        [TestMethod]
         public void SettingsSyncPayloadKeepsExistingJsonShape()
         {
             var contract = typeof(MouseWithoutBordersViewModel).GetNestedType("ISettingsSyncHelper", BindingFlags.NonPublic);
@@ -521,7 +912,31 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("""{"Name":"PC","Status":9}""", JsonConvert.SerializeObject(state));
         }
 
-        [DataTestMethod]
+        [TestMethod]
+        public async Task MachineSocketStatesRoundTripFromStreamJsonRpcServer()
+        {
+            var pair = await CreateConnectedPairAsync();
+            await using var server = pair.Server;
+            await using var client = pair.Client;
+            using var serverRpc = JsonRpc.Attach(server, new PopulatedSocketStateTarget());
+            var helperType = typeof(MouseWithoutBordersViewModel).GetNestedType("SyncHelper", BindingFlags.NonPublic);
+            var contract = typeof(MouseWithoutBordersViewModel).GetNestedType("ISettingsSyncHelper", BindingFlags.NonPublic);
+            var stateType = contract!.GetNestedType("MachineSocketState")!;
+            using var helper = (IDisposable)Activator.CreateInstance(helperType!, new object[] { client })!;
+            var endpoint = helperType!.GetProperty("Endpoint")!.GetValue(helper);
+
+            var task = (Task)contract.GetMethod("RequestMachineSocketStateAsync")!.Invoke(endpoint, null)!;
+            await task.WaitAsync(TimeSpan.FromSeconds(5));
+            var states = (Array)task.GetType().GetProperty("Result")!.GetValue(task)!;
+
+            Assert.AreEqual(2, states.Length);
+            Assert.AreEqual("PC-ALPHA", stateType.GetField("Name")!.GetValue(states.GetValue(0)));
+            Assert.AreEqual(9, (int)stateType.GetField("Status")!.GetValue(states.GetValue(0))!);
+            Assert.AreEqual("PC-BETA", stateType.GetField("Name")!.GetValue(states.GetValue(1)));
+            Assert.AreEqual(4, (int)stateType.GetField("Status")!.GetValue(states.GetValue(1))!);
+        }
+
+        [TestMethod]
         [DataRow("GenerateNewKey")]
         [DataRow("ConnectToMachine")]
         [DataRow("Reconnect")]
@@ -540,8 +955,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 var arguments = methodName == "ConnectToMachine" ? new object[] { "fixture-peer", "fixture-value" } : Array.Empty<object>();
                 var invocation = contract!.GetMethod(methodName)!.Invoke(endpoint, arguments);
-                Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
-                var operation = (Task)invocation!;
+                var operation = Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
                 await target.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.IsFalse(operation.IsCompleted, "Sending the request is not completion of the remote operation.");
                 target.Release.SetResult();
@@ -582,7 +996,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -631,7 +1045,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -659,7 +1073,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                     serverRpc.Dispose();
                     server.Dispose();
 
-                    await Assert.ThrowsExceptionAsync<ConnectionLostException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+                    await Assert.ThrowsExactlyAsync<IOException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsFalse(await handledOperation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsTrue(errorVisible);
                     Assert.AreEqual(0, successfulCompletions);
@@ -694,7 +1108,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("image", "wrong-image")]
         [DataRow("user", "wrong-user")]
         [DataRow("session", "wrong-session")]
@@ -710,7 +1124,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var connectionTask = ConnectSettingsSyncHelperAsync(pipeName, expectedImage, expectedUser, expectedSession);
             await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var exception = await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(() => connectionTask);
+            var exception = await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => connectionTask);
 
             StringAssert.Contains(exception.Message, rejectionReason);
             var bytesRead = await server.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -730,6 +1144,9 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 {
                     var shutdown = (Task)helper.GetType().GetMethod("ShutdownAsync")!.Invoke(helper, null)!;
                     await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+
+                    // Keep the helper alive until the server has observed the flushed notification.
+                    await target.ShutdownReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 }
 
                 await serverTask;
@@ -760,7 +1177,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var currentIdentity = WindowsIdentity.GetCurrent();
             for (var connection = 0; connection < connections; connection++)
             {
-                await using var server = RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!);
+                await using var server = await CreateSettingsServerAsync(pipeName, currentIdentity.User!, cancellationToken);
                 await server.WaitForConnectionAsync(cancellationToken);
                 using var serverRpc = JsonRpc.Attach(server, target);
                 await serverRpc.Completion.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
@@ -768,6 +1185,24 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 {
                     // Pipe EOF does not mean the queued notification handler has completed.
                     await notificationDelivery.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+        }
+
+        private static async Task<NamedPipeServerStream> CreateSettingsServerAsync(string pipeName, SecurityIdentifier allowedUser, CancellationToken cancellationToken)
+        {
+            const int ErrorPipeBusy = 231;
+            while (true)
+            {
+                try
+                {
+                    return RestrictedNamedPipeServer.Create(pipeName, allowedUser);
+                }
+                catch (Win32Exception error) when (error.NativeErrorCode == ErrorPipeBusy)
+                {
+                    // The previous single-instance pipe stays open until its pending I/O completes.
+                    // IpcChannel.StartVerifiedIpcServer retries Create the same way.
+                    await Task.Delay(50, cancellationToken);
                 }
             }
         }
@@ -831,7 +1266,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("MouseWithoutBorders_SettingsSyncErrorInfoBar")]
         [DataRow("MouseWithoutBorders_PairingUpdateFailed")]
         public void SettingsCommandAndPairingFailuresAreAnnounced(string resourceId)
@@ -987,11 +1422,29 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             return (bool)method!.Invoke(null, new object[] { path })!;
         }
 
-        private static bool HaveMatchingSignerCertificate(X509Certificate2 firstSigner, X509Certificate2 secondSigner)
+        private static bool MeetsSigningPolicy(string ownImagePath, string peerImagePath)
         {
-            var method = typeof(NamedPipePeerVerification).GetMethod("HaveMatchingSignerCertificate", BindingFlags.NonPublic | BindingFlags.Static);
+            var method = typeof(NamedPipePeerVerification).GetMethod("MeetsSigningPolicy", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
-            return (bool)method!.Invoke(null, new object[] { firstSigner, secondSigner })!;
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath })!;
+        }
+
+        private static bool EvaluateSigningPolicy(
+            string ownImagePath,
+            string peerImagePath,
+            Func<string, bool?> hasEmbeddedSignature,
+            Func<string, bool> hasTrustedMicrosoftSignature)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("EvaluateSigningPolicy", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath, hasEmbeddedSignature, hasTrustedMicrosoftSignature })!;
+        }
+
+        private static bool HasExpectedProductIdentity(string ownImagePath, string peerImagePath, string expectedExeName)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("HasExpectedProductIdentity", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (bool)method!.Invoke(null, new object[] { ownImagePath, peerImagePath, expectedExeName })!;
         }
 
         private static bool HaveEqualOrNestedDirectories(string firstDirectory, string secondDirectory)
@@ -999,6 +1452,93 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var method = typeof(NamedPipePeerVerification).GetMethod("HaveEqualOrNestedDirectories", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(method);
             return (bool)method!.Invoke(null, new object[] { firstDirectory, secondDirectory })!;
+        }
+
+        private static string NormalizeDirectoryPath(string directoryPath)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod("NormalizeDirectoryPath", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method);
+            return (string)method!.Invoke(null, new object[] { directoryPath })!;
+        }
+
+        private static string ToExtendedTestPath(string path)
+        {
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                return path;
+            }
+
+            return path.StartsWith(@"\\", StringComparison.Ordinal)
+                ? string.Concat(@"\\?\UNC\", path.AsSpan(2))
+                : string.Concat(@"\\?\", path);
+        }
+
+        private static bool TryVerifyPeerExecutableIdentity(
+            string peerImagePath,
+            string ownImagePath,
+            string expectedExeName,
+            out string resolvedPeerImagePath,
+            out string rejectionReason)
+        {
+            var method = typeof(NamedPipePeerVerification).GetMethod(
+                "TryVerifyPeerExecutableIdentity",
+                BindingFlags.NonPublic | BindingFlags.Static,
+                binder: null,
+                types: new[] { typeof(string), typeof(string), typeof(string), typeof(string).MakeByRefType(), typeof(string).MakeByRefType() },
+                modifiers: null);
+            Assert.IsNotNull(method);
+            var arguments = new object[] { peerImagePath, ownImagePath, expectedExeName, string.Empty, string.Empty };
+            var accepted = (bool)method!.Invoke(null, arguments)!;
+            resolvedPeerImagePath = (string)arguments[3];
+            rejectionReason = (string)arguments[4];
+            return accepted;
+        }
+
+        private static void CreateDirectoryJunction(string junctionPath, string targetPath)
+        {
+            var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                Arguments = "/d /v:off /c mklink /J \"%PT_JUNCTION_LINK%\" \"%PT_JUNCTION_TARGET%\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            startInfo.Environment["PT_JUNCTION_LINK"] = junctionPath;
+            startInfo.Environment["PT_JUNCTION_TARGET"] = targetPath;
+
+            using var process = Process.Start(startInfo)!;
+            using var standardOutput = process.StandardOutput;
+            using var standardError = process.StandardError;
+            var stdoutTask = standardOutput.ReadToEndAsync();
+            var stderrTask = standardError.ReadToEndAsync();
+            try
+            {
+                Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync())
+                    .WaitAsync(TimeSpan.FromSeconds(10))
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch (TimeoutException)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(3000);
+                }
+
+                Assert.Fail("mklink /J did not complete within timeout.");
+            }
+
+            Assert.AreEqual(0, process.ExitCode, $"mklink /J failed: {stdoutTask.Result} {stderrTask.Result}");
+        }
+
+        private static void DeleteDirectoryJunction(string junctionPath)
+        {
+            if (Directory.Exists(junctionPath))
+            {
+                Directory.Delete(junctionPath, recursive: false);
+            }
         }
 
         private static X509Chain CreateCodeSigningChain(X509Certificate2 root)
@@ -1059,18 +1599,6 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(enhancedKeyUsage, true));
 
             return request.Create(intermediate, intermediate.NotBefore.ToUniversalTime(), intermediate.NotAfter.ToUniversalTime(), RandomNumberGenerator.GetBytes(16));
-        }
-
-        private static X509Certificate2 CreateSubjectCertificate(string subject, RSA key)
-        {
-            var request = new CertificateRequest(
-                subject,
-                key,
-                HashAlgorithmName.SHA256,
-                RSASignaturePadding.Pkcs1);
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
         }
 
         private sealed class DelayedSettingsCommandTarget
@@ -1141,6 +1669,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 Calls.Enqueue(nameof(Shutdown));
                 ShutdownReceived.TrySetResult();
+            }
+        }
+
+        private sealed class PopulatedSocketStateTarget
+        {
+            public Task<object[]> RequestMachineSocketStateAsync()
+            {
+                return Task.FromResult(new object[]
+                {
+                    new { Name = "PC-ALPHA", Status = 9 },
+                    new { Name = "PC-BETA", Status = 4 },
+                });
             }
         }
     }

@@ -19,7 +19,7 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 [TestClass]
 public class MainListRankerTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("gh", "GitHub", true, true, false, false, RankTier.AliasExact, DisplayName = "Alias-exact is the strongest, most explicit signal and beats even a fallback flag")]
     [DataRow("zzz", "Some Fallback", true, false, false, false, RankTier.FallbackFloor, DisplayName = "A fallback that did not match at all floors to FallbackFloor rather than dropping")]
     [DataRow("reload", "Reload", true, false, false, true, RankTier.ExactTitle, DisplayName = "A fallback whose dynamic title exactly matches the query earns ExactTitle")]

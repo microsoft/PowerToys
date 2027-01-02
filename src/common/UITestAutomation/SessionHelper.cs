@@ -1,477 +1,540 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenQA.Selenium.Appium;
-using OpenQA.Selenium.Appium.Windows;
-using static Microsoft.PowerToys.UITest.WindowHelper;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// Owns process launch + window resolution for a <see cref="PowerToysModule"/>. Equivalent to
+/// the old <c>SessionHelper</c> but the engine is winappcli — no WinAppDriver, no Appium.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Two consumption shapes:
+/// <list type="bullet">
+///   <item><description>Per-test (HWND-scoped): construct + call <see cref="Init"/>. <see cref="UITestBase"/>
+///   does this in <c>[TestInitialize]</c>.</description></item>
+///   <item><description>Class-scoped or process-scoped: the static helpers (<see cref="EnsureRunning"/>,
+///   <see cref="IsRunning"/>, <see cref="GetProcessName"/>) let a smoke-test <c>[ClassInitialize]</c>
+///   reuse the launch+wait flow without taking on a HWND binding.</description></item>
+/// </list>
+/// </para>
+/// </remarks>
+public sealed class SessionHelper
 {
-    /// <summary>
-    /// Nested class for test initialization.
-    /// </summary>
-    public class SessionHelper
+    // Generous window-appearance budget. On a cold/busy CI agent the runner spends tens of seconds
+    // enabling every module and the Settings WinUI process cold-starts before its window appears.
+    // On slow CI platforms the first Settings window has taken about 100s to appear,
+    // so the budget is 150s. We wait patiently (and only re-issue the launch when
+    // nothing is alive) rather than kill-and-relaunch on a short deadline, which only resets a
+    // slow-but-healthy startup and never converges.
+    private static readonly TimeSpan LaunchTimeout = TimeSpan.FromSeconds(150);
+
+    private readonly PowerToysModule scope;
+
+    // True when this helper's Init/Restart actually launched the scope (vs. attaching to an
+    // already-running instance). StopIfStarted only tears down what we created.
+    private bool launchedByUs;
+
+    public SessionHelper(PowerToysModule scope)
     {
-        // Default session path is PowerToys settings dashboard
-        private readonly string sessionPath = ModuleConfigData.Instance.GetModulePath(PowerToysModule.PowerToysSettings);
+        this.scope = scope;
+    }
 
-        private readonly string runnerPath = ModuleConfigData.Instance.GetModulePath(PowerToysModule.Runner);
+    public Session Init()
+    {
+        launchedByUs = EnsureRunning(scope, LaunchTimeout);
+        return ResolveMainWindowOrFail();
+    }
 
-        private string? locationPath;
+    /// <summary>
+    /// Force a clean restart of this helper's scope: kill the scope process (plus the runner for the
+    /// Settings scope), relaunch, and rebind to the fresh window. Marks the session launched-by-us so
+    /// <see cref="StopIfStarted"/> tears it down. Mirrors the net effect of the legacy <c>RestartScopeExe</c>.
+    /// </summary>
+    public Session Restart()
+    {
+        StopScope();
+        EnsureRunning(scope, LaunchTimeout);
+        launchedByUs = true;
+        return ResolveMainWindowOrFail();
+    }
 
-        private static WindowsDriver<WindowsElement>? root;
-
-        private WindowsDriver<WindowsElement>? Driver { get; set; }
-
-        private static Process? appDriver;
-        private Process? runner;
-
-        private PowerToysModule scope;
-        private string[]? commandLineArgs;
-
-        /// <summary>
-        /// Gets a value indicating whether to use installer paths for testing.
-        /// </summary>
-        private bool UseInstallerForTest { get; }
-
-        public SessionHelper(PowerToysModule scope, string[]? commandLineArgs = null)
+    /// <summary>
+    /// Stop the process(es) this helper launched. No-op when the target was already running at
+    /// <see cref="Init"/> time — we never kill state the test didn't create. Mirrors the legacy
+    /// <c>ExitScopeExe</c>, scoped to "only what we started".
+    /// </summary>
+    public void StopIfStarted()
+    {
+        if (!launchedByUs)
         {
-            this.scope = scope;
-            this.commandLineArgs = commandLineArgs;
-            this.sessionPath = ModuleConfigData.Instance.GetModulePath(scope);
-            UseInstallerForTest = EnvironmentConfig.UseInstallerForTest;
-
-            // GetModulePath now returns an ABSOLUTE path (adaptive dev-build walk-up or the installed
-            // path), so no per-assembly prefix is needed; locationPath stays empty and the launch-path
-            // concatenations below resolve to that absolute path.
-            this.locationPath = string.Empty;
-
-            CheckWinAppDriverAndRoot();
+            return;
         }
 
-        /// <summary>
-        /// Initializes WinAppDriver And Root.
-        /// </summary>
-        public void CheckWinAppDriverAndRoot()
+        StopScope();
+        launchedByUs = false;
+    }
+
+    private Session ResolveMainWindowOrFail()
+    {
+        var window = WaitForMainWindow(scope, LaunchTimeout);
+        Assert.IsNotNull(window, $"Main window for {scope} was not ready via winappcli within {LaunchTimeout.TotalSeconds:0}s");
+        return window!;
+    }
+
+    /// <summary>
+    /// Kill the scope's process and, for the Settings scope, the runner that owns it (the runner's
+    /// exit also stops the modules it spawned). Uses exact-name matching so unrelated processes that
+    /// merely contain "PowerToys" in their name (e.g. the test host) are left alone. Waits briefly
+    /// for the scope process to disappear.
+    /// </summary>
+    private void StopScope() => KillScopeProcessesAndWait(scope);
+
+    /// <summary>Process name as winappcli's <c>-a</c> flag (and <see cref="Process.GetProcessesByName(string)"/>) accept it.</summary>
+    public static string GetProcessName(PowerToysModule scope) => ModulePaths.ProcessNameFor(scope);
+
+    /// <summary>
+    /// Full path to the executable backing <paramref name="scope"/>, resolved against the build under
+    /// test (or an installed build). Exposed for the few modules a test must launch itself because the
+    /// scope needs arguments the harness cannot supply — PowerRename takes its item list on the
+    /// command line.
+    /// </summary>
+    public static string GetExecutablePath(PowerToysModule scope) => ModulePaths.ExePathFor(scope);
+
+    /// <summary>Returns <c>true</c> if at least one process matching <paramref name="scope"/> is running.</summary>
+    public static bool IsRunning(PowerToysModule scope) =>
+        Process.GetProcessesByName(GetProcessName(scope)).Length > 0;
+
+    /// <summary>
+    /// Returns <c>true</c> when the scope's full owning environment is alive. Settings is healthy
+    /// only while both its window process and the runner that owns module lifecycle are running.
+    /// </summary>
+    internal static bool IsScopeHealthy(PowerToysModule scope) =>
+        IsRunning(scope) &&
+        (scope != PowerToysModule.PowerToysSettings || IsRunning(PowerToysModule.Runner));
+
+    /// <summary>
+    /// Ensure the runner-owned environment for <paramref name="scope"/> is up and has presented a
+    /// UIA-visible window. Returns <c>false</c> when the target was already running (nothing
+    /// launched), <c>true</c> when a launch was needed — callers track this so cleanup only kills
+    /// what the test itself started.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The PowerToys <b>runner</b> (<c>PowerToys.exe</c>) is the single entry point. It installs the
+    /// centralized keyboard hook and owns every module's start/stop lifecycle. Tests therefore
+    /// launch the runner and drive modules through the Settings UI — they never launch a module's
+    /// UI exe (e.g. <c>PowerToys.ColorPickerUI.exe</c>) standalone. A standalone module process has
+    /// no runner behind it, so its activation hotkey never fires and toggling it in Settings does
+    /// nothing. For the <see cref="PowerToysModule.PowerToysSettings"/> scope we launch
+    /// <c>PowerToys.exe --open-settings</c>: the runner starts (or, being single-instance, the
+    /// already-running one is signalled) and presents the Settings window.
+    /// </para>
+    /// <para>
+    /// <c>UseShellExecute = true</c> is intentional: with <c>UseShellExecute = false</c> the
+    /// spawned process inherits this test-host's stdin/stdout/stderr handles, and the
+    /// Microsoft.Testing.Platform / MSTest runner won't declare the test run complete until
+    /// those pipes drain — which never happens until the target exits. Going through
+    /// ShellExecute gives the child its own console and detaches the handles.
+    /// </para>
+    /// <para>
+    /// PowerToys processes with single-instance gates (runner, Settings, ColorPicker) often hand
+    /// off to an existing instance and let the launcher PID exit with code 0 immediately. The
+    /// launcher PID is therefore intentionally discarded; readiness is judged purely by whether a
+    /// UIA window owned by the target process becomes visible.
+    /// </para>
+    /// </remarks>
+    public static bool EnsureRunning(PowerToysModule scope, TimeSpan timeout)
+    {
+        // Whether or not the scope process already exists, the test needs its WINDOW. EnsureWindow
+        // waits patiently and (idempotently) re-issues the launch as needed; it only kills/relaunches
+        // a genuinely-dead fresh launch or an orphaned Settings window whose runner has exited.
+        var alreadyRunning = IsScopeHealthy(scope);
+        var recoveredByUs = EnsureWindow(scope, timeout, alreadyRunning);
+        return !alreadyRunning || recoveredByUs;
+    }
+
+    /// <summary>
+    /// Wait for a UIA-visible window from <paramref name="scope"/> to appear, launching / re-issuing
+    /// the launch as needed. The Settings scope is launched through the runner
+    /// (<c>PowerToys.exe --open-settings</c>); see <see cref="EnsureRunning"/> remarks.
+    /// </summary>
+    /// <remarks>
+    /// On a busy/cold CI agent the runner spends tens of seconds enabling every module before the
+    /// Settings window appears (~30-50s observed). A "kill + relaunch every 20s" loop kept resetting
+    /// that slow-but-healthy startup so it never converged (the "runner: 1, Settings: 2, no window"
+    /// failures). Instead this waits a single generous <paramref name="timeout"/> and only acts when
+    /// the window is still missing after a grace period: it re-issues the launch — idempotent, since
+    /// the runner is single-instance, so <c>--open-settings</c> just (re)shows Settings — and
+    /// additionally clears the single-instance mutex first only for a fresh launch that has gone
+    /// completely dead (nothing running), i.e. the handoff-to-a-now-exited-instance race. A
+    /// class-shared (reused) window is never killed while its runner remains healthy. An orphaned
+    /// Settings window cannot process module lifecycle commands, so recovery replaces it and keeps
+    /// waiting under the original deadline.
+    /// </remarks>
+    private static bool EnsureWindow(PowerToysModule scope, TimeSpan timeout, bool alreadyRunning)
+    {
+        var processName = GetProcessName(scope);
+        var runnerName = GetProcessName(PowerToysModule.Runner);
+        var nudgeInterval = TimeSpan.FromSeconds(25);
+        var recoveredByUs = false;
+
+        if (!alreadyRunning)
         {
-            if (SessionHelper.root == null || SessionHelper.appDriver?.SessionId == null || SessionHelper.appDriver == null || SessionHelper.appDriver.HasExited)
+            // Release the single-instance mutex any stale/half-launched instance still holds (pre-test
+            // hygiene kills without waiting), then launch.
+            if (TryKillScopeProcessesAndWait(scope, TimeSpan.FromSeconds(10), out _))
             {
-                this.StartWindowsAppDriverApp();
-                var desktopCapabilities = new AppiumOptions();
-                desktopCapabilities.AddAdditionalCapability("app", "Root");
-                SessionHelper.root = new WindowsDriver<WindowsElement>(new Uri(ModuleConfigData.Instance.GetWindowsApplicationDriverUrl()), desktopCapabilities);
+                LaunchScope(scope);
+                recoveredByUs = true;
             }
         }
 
-        /// <summary>
-        /// Initializes the test environment.
-        /// </summary>
-        /// <param name="scope">The PowerToys module to start.</param>
-        public SessionHelper Init()
+        var deadline = DateTime.UtcNow + timeout;
+        var lastLaunch = DateTime.UtcNow;
+
+        while (DateTime.UtcNow < deadline)
         {
-            this.ExitExe(this.locationPath + this.sessionPath);
-
-            this.StartExe(this.locationPath + this.sessionPath, this.commandLineArgs);
-
-            Assert.IsNotNull(this.Driver, $"Failed to initialize the test environment. Driver is null.");
-
-            return this;
-        }
-
-        /// <summary>
-        /// Cleans up the test environment.
-        /// </summary>
-        public void Cleanup()
-        {
-            ExitScopeExe();
-        }
-
-        /// <summary>
-        /// Exit an exe by Name.
-        /// </summary>
-        /// <param name="processName">The path to the application executable.</param>
-        public void ExitExeByName(string processName)
-        {
-            Process[] processes = Process.GetProcessesByName(processName);
-            foreach (Process process in processes)
+            if (IsScopeHealthy(scope) && WindowsFinder.ListByApp(processName).Count > 0)
             {
-                try
+                // Give XAML a moment to populate the visual tree.
+                Thread.Sleep(750);
+                return recoveredByUs;
+            }
+
+            if (DateTime.UtcNow - lastLaunch > nudgeInterval)
+            {
+                // Re-issue the launch ONLY when nothing is alive to present the window — the genuine
+                // "launcher handed off to an instance that then exited" race. If the runner is still
+                // alive it already owns the queued --open-settings request and, on a slow agent, may
+                // need tens of seconds to enable every module before it spawns Settings. Re-launching
+                // there is NOT free: each extra --open-settings queues another request that the runner
+                // honours with a SEPARATE Settings.exe (the "Settings: 3" pile-up seen in CI), and the
+                // competing single-instance processes plus the launch contention push the window past
+                // the deadline. CmdPal is different: activating its live instance re-shows a
+                // hidden window rather than opening a second Settings instance.
+                var scopeAlive = IsRunning(scope);
+                var runnerAlive = IsRunning(PowerToysModule.Runner);
+                var orphanedSettings = scope == PowerToysModule.PowerToysSettings && scopeAlive && !runnerAlive;
+                if (orphanedSettings)
                 {
-                    process.Kill();
-                    process.WaitForExit(); // Optional: Wait for the process to exit
-                }
-                catch (Exception ex)
-                {
-                    Assert.Fail($"Failed to terminate process {process.ProcessName} (ID: {process.Id}): {ex.Message}");
-                }
-            }
-        }
-
-        /// <summary>
-        /// Exit an exe.
-        /// </summary>
-        /// <param name="appPath">The path to the application executable.</param>
-        public void ExitExe(string appPath)
-        {
-            // Exit Exe
-            string exeName = Path.GetFileNameWithoutExtension(appPath);
-
-            ExitExeByName(exeName);
-        }
-
-        /// <summary>
-        /// Starts a new exe and takes control of it.
-        /// </summary>
-        /// <param name="appPath">The path to the application executable.</param>
-        /// <param name="args">Optional command line arguments to pass to the application.</param>
-        public void StartExe(string appPath, string[]? args = null, string? enableModules = null)
-        {
-            var opts = new AppiumOptions();
-            if (!string.IsNullOrEmpty(enableModules))
-            {
-                opts.AddAdditionalCapability("enableModules", enableModules);
-            }
-
-            if (scope == PowerToysModule.PowerToysSettings)
-            {
-                TryLaunchPowerToysSettings(opts);
-            }
-            else if (scope == PowerToysModule.CommandPalette && UseInstallerForTest)
-            {
-                TryLaunchCommandPalette(opts);
-            }
-            else
-            {
-                opts.AddAdditionalCapability("app", appPath);
-
-                if (args != null && args.Length > 0)
-                {
-                    // Build command line arguments string
-                    string argsString = string.Join(" ", args.Select(arg =>
+                    if (TryKillScopeProcessesAndWait(scope, TimeSpan.FromSeconds(10), out _))
                     {
-                        // Quote arguments that contain spaces
-                        if (arg.Contains(' '))
-                        {
-                            return $"\"{arg}\"";
-                        }
-
-                        return arg;
-                    }));
-
-                    opts.AddAdditionalCapability("appArguments", argsString);
-                }
-            }
-
-            Driver = NewWindowsDriver(opts);
-        }
-
-        private void TryLaunchPowerToysSettings(AppiumOptions opts)
-        {
-            if (opts.ToCapabilities().HasCapability("enableModules"))
-            {
-                var modulesString = (string)opts.ToCapabilities().GetCapability("enableModules");
-                var modulesArray = modulesString.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                SettingsConfigHelper.ConfigureGlobalModuleSettings(modulesArray);
-            }
-            else
-            {
-                SettingsConfigHelper.ConfigureGlobalModuleSettings();
-            }
-
-            const int maxTries = 3;
-            const int delayMs = 5000;
-            const int maxRetries = 3;
-
-            for (int tryCount = 1; tryCount <= maxTries; tryCount++)
-            {
-                try
-                {
-                    var runnerProcessInfo = new ProcessStartInfo
-                    {
-                        FileName = locationPath + runnerPath,
-                        Verb = "runas",
-                        Arguments = "--open-settings",
-                    };
-
-                    ExitExe(runnerProcessInfo.FileName);
-
-                    // Verify process was killed
-                    string exeName = Path.GetFileNameWithoutExtension(runnerProcessInfo.FileName);
-                    var remainingProcesses = Process.GetProcessesByName(exeName);
-
-                    runner = Process.Start(runnerProcessInfo);
-
-                    if (WaitForWindowAndSetCapability(opts, "PowerToys Settings", delayMs, maxRetries))
-                    {
-                        // Exit CmdPal UI before launching new process if use installer for test
-                        ExitExeByName("Microsoft.CmdPal.UI");
-                        return;
-                    }
-
-                    // Window not found, kill all PowerToys processes and retry
-                    if (tryCount < maxTries)
-                    {
-                        KillPowerToysProcesses();
+                        LaunchScope(scope);
+                        recoveredByUs = true;
+                        lastLaunch = DateTime.UtcNow;
                     }
                 }
-                catch (Exception ex)
+                else if (scope == PowerToysModule.CommandPalette && scopeAlive)
                 {
-                    if (tryCount == maxTries)
+                    LaunchScope(scope);
+                    lastLaunch = DateTime.UtcNow;
+                }
+                else if (!scopeAlive && !runnerAlive)
+                {
+                    if (alreadyRunning || TryKillScopeProcessesAndWait(scope, TimeSpan.FromSeconds(10), out _))
                     {
-                        throw new InvalidOperationException($"Failed to launch PowerToys Settings after {maxTries} attempts: {ex.Message}", ex);
+                        LaunchScope(scope);
+                        recoveredByUs = true;
+                        lastLaunch = DateTime.UtcNow;
                     }
-
-                    // Kill processes and retry
-                    KillPowerToysProcesses();
                 }
             }
 
-            throw new InvalidOperationException($"Failed to launch PowerToys Settings: Window not found after {maxTries} attempts.");
+            Thread.Sleep(500);
         }
 
-        private void TryLaunchCommandPalette(AppiumOptions opts)
+        Assert.Fail(
+            $"No UIA-visible window from process '{processName}' appeared within {timeout.TotalSeconds:0}s. " +
+            $"Live processes — runner '{runnerName}': {Process.GetProcessesByName(runnerName).Length}, " +
+            $"'{processName}': {Process.GetProcessesByName(processName).Length}.");
+        return recoveredByUs;
+    }
+
+    /// <summary>
+    /// Issue a single detached launch for <paramref name="scope"/>: the runner with
+    /// <c>--open-settings</c> for the Settings scope (the runner owns the Settings UI; see
+    /// <see cref="EnsureRunning"/> remarks), or the scope's executable or registered application.
+    /// </summary>
+    private static void LaunchScope(PowerToysModule scope)
+    {
+        if (scope == PowerToysModule.PowerToysSettings)
         {
-            try
-            {
-                // Exit any existing CmdPal UI process
-                ExitExeByName("Microsoft.CmdPal.UI");
-
-                var processStartInfo = new ProcessStartInfo
-                {
-                    FileName = "cmd.exe",
-                    Arguments = "/c start shell:appsFolder\\Microsoft.CommandPalette_8wekyb3d8bbwe!App",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                };
-
-                var process = Process.Start(processStartInfo);
-                process?.WaitForExit();
-
-                if (!WaitForWindowAndSetCapability(opts, "Command Palette", 5000, 10))
-                {
-                    throw new TimeoutException("Failed to find Command Palette window after multiple attempts.");
-                }
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"Failed to launch Command Palette: {ex.Message}", ex);
-            }
+            LaunchViaShell(ModulePaths.ExePathFor(PowerToysModule.Runner), "--open-settings");
         }
-
-        private bool WaitForWindowAndSetCapability(AppiumOptions opts, string windowName, int delayMs, int maxRetries)
+        else if (scope == PowerToysModule.CommandPalette)
         {
-            for (int attempt = 1; attempt <= maxRetries; attempt++)
-            {
-                var window = ApiHelper.FindDesktopWindowHandler(
-                    [windowName, AdministratorPrefix + windowName]);
-
-                if (window.Count > 0)
-                {
-                    var hexHwnd = window[0].HWnd.ToString("x");
-                    opts.AddAdditionalCapability("appTopLevelWindow", hexHwnd);
-                    return true;
-                }
-
-                if (attempt < maxRetries)
-                {
-                    Thread.Sleep(delayMs);
-                }
-            }
-
-            return false;
+            LaunchCommandPalette();
         }
-
-        /// <summary>
-        /// Starts a new exe and takes control of it.
-        /// </summary>
-        /// <param name="info">The AppiumOptions for the application.</param>
-        private WindowsDriver<WindowsElement> NewWindowsDriver(AppiumOptions info)
+        else
         {
-            // Create driver with retry
-            var timeout = TimeSpan.FromMinutes(2);
-            var retryInterval = TimeSpan.FromSeconds(5);
-            DateTime startTime = DateTime.Now;
-
-            while (true)
-            {
-                try
-                {
-                    var res = new WindowsDriver<WindowsElement>(new Uri(ModuleConfigData.Instance.GetWindowsApplicationDriverUrl()), info);
-                    return res;
-                }
-                catch (Exception)
-                {
-                    if (DateTime.Now - startTime > timeout)
-                    {
-                        throw;
-                    }
-
-                    Task.Delay(retryInterval).Wait();
-                    CheckWinAppDriverAndRoot();
-                }
-            }
-        }
-
-        /// <summary>
-        /// Exit now exe.
-        /// </summary>
-        public void ExitScopeExe()
-        {
-            ExitExe(sessionPath);
-            try
-            {
-                if (this.scope == PowerToysModule.PowerToysSettings)
-                {
-                    runner?.Kill();
-                    runner?.WaitForExit(); // Optional: Wait for the process to exit
-                }
-            }
-            catch (Exception ex)
-            {
-                // Handle exceptions if needed
-                Console.WriteLine($"Exception during Cleanup: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Restarts now exe and takes control of it.
-        /// </summary>
-        public void RestartScopeExe(string? enableModules = null)
-        {
-            ExitScopeExe();
-            StartExe(locationPath + sessionPath, commandLineArgs, enableModules);
-        }
-
-        public WindowsDriver<WindowsElement> GetRoot()
-        {
-            return SessionHelper.root!;
-        }
-
-        public WindowsDriver<WindowsElement> GetDriver()
-        {
-            Assert.IsNotNull(this.Driver, $"Failed to get driver. Driver is null.");
-            return this.Driver;
-        }
-
-        private void StartWindowsAppDriverApp()
-        {
-            // Reuse an already-running WinAppDriver — one started once per job by the pipeline
-            // ("Start WinAppDriver" step), or by an earlier test in this assembly — instead of killing
-            // and relaunching it. Only reuse the listener when a WinAppDriver process actually owns it,
-            // so a stale or unrelated process holding :4723 can't be mistaken for the driver.
-            var existingWinAppDriver = Process.GetProcessesByName("WinAppDriver").FirstOrDefault();
-            if (existingWinAppDriver is not null)
-            {
-                if (IsWinAppDriverListening())
-                {
-                    SessionHelper.appDriver = existingWinAppDriver;
-                    return;
-                }
-
-                existingWinAppDriver.Dispose();
-            }
-
-            var winAppDriverProcessInfo = new ProcessStartInfo
-            {
-                FileName = "C:\\Program Files (x86)\\Windows Application Driver\\WinAppDriver.exe",
-
-                // WinAppDriver ends its Main with "Press ENTER to exit" + Console.ReadLine(). Under the
-                // Microsoft.Testing.Platform test host the child inherits a stdin that is already at EOF,
-                // so that read returns immediately and WinAppDriver prints "Exiting..." and dies right
-                // after it starts listening — which is what forced the previous launch to keep
-                // relaunching it (and made the very first connection racy). Redirecting stdin and NEVER
-                // closing the pipe makes that read block, so the server stays alive for the whole test
-                // process and is reused by every test in this assembly. Redirect requires
-                // UseShellExecute = false; the default endpoint 127.0.0.1:4723 needs no elevation (only a
-                // custom IP/port does, per WinAppDriver's docs), so "runas" is not needed.
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                CreateNoWindow = true,
-            };
-
-            this.ExitExe(winAppDriverProcessInfo.FileName);
-            SessionHelper.appDriver = Process.Start(winAppDriverProcessInfo);
-
-            // Intentionally do NOT close appDriver.StandardInput: the open pipe is exactly what blocks
-            // WinAppDriver's stdin read and keeps the server alive. The static appDriver reference holds
-            // the pipe open until the test process exits, at which point WinAppDriver shuts down cleanly.
-
-            // WinAppDriver needs a moment to open its HTTP listener on :4723. Connecting immediately races
-            // that startup, so wait until the port accepts a connection before returning.
-            WaitForWinAppDriverReady();
-        }
-
-        // True when something is already accepting connections on the WinAppDriver port (127.0.0.1:4723).
-        private static bool IsWinAppDriverListening()
-        {
-            try
-            {
-                using var client = new System.Net.Sockets.TcpClient();
-                client.Connect("127.0.0.1", 4723);
-                return client.Connected;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static void WaitForWinAppDriverReady(int timeoutMs = 30000)
-        {
-            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            while (DateTime.UtcNow < deadline)
-            {
-                if (SessionHelper.appDriver is { HasExited: false } && IsWinAppDriverListening())
-                {
-                    return;
-                }
-
-                System.Threading.Thread.Sleep(500);
-            }
-
-            // Surface a WinAppDriver startup failure here, with its process state, instead of letting
-            // it turn into a generic "connection refused" later when the first session is created.
-            var processState = SessionHelper.appDriver is null
-                ? "not started"
-                : SessionHelper.appDriver.HasExited
-                    ? $"exited with code {SessionHelper.appDriver.ExitCode}"
-                    : "running";
-            throw new TimeoutException(
-                $"WinAppDriver did not start listening on 127.0.0.1:4723 within {timeoutMs}ms; process state: {processState}.");
-        }
-
-        private void KillPowerToysProcesses()
-        {
-            var powerToysProcessNames = new[] { "PowerToys", "Microsoft.CmdPal.UI" };
-
-            foreach (var processName in powerToysProcessNames)
-            {
-                try
-                {
-                    var processes = Process.GetProcessesByName(processName);
-
-                    foreach (var process in processes)
-                    {
-                        process.Kill();
-                        process.WaitForExit();
-                    }
-
-                    // Verify processes are actually gone
-                    var remainingProcesses = Process.GetProcessesByName(processName);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[KillPowerToysProcesses] Failed to kill process {processName}: {ex.Message}");
-                }
-            }
+            LaunchViaShell(ModulePaths.ExePathFor(scope), null);
         }
     }
+
+    /// <summary>
+    /// Launch Command Palette, redirecting activation to its running instance when already open.
+    /// </summary>
+    public static void LaunchCommandPalette()
+    {
+        var executable = ModulePaths.ExePathFor(PowerToysModule.CommandPalette);
+        var package = ModulePaths.FindPackagedCommandPalette();
+        if (package is not null &&
+            string.Equals(Path.GetDirectoryName(executable), package.InstalledLocation.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            // Windows 10 requires app activation rather than executing the WindowsApps file.
+            var entries = package.GetAppListEntriesAsync().AsTask().GetAwaiter().GetResult();
+            Assert.HasCount(1, entries, "The installed Command Palette package must expose exactly one application.");
+            Assert.IsTrue(
+                entries[0].LaunchAsync().AsTask().GetAwaiter().GetResult(),
+                "Windows did not activate the installed Command Palette application.");
+            return;
+        }
+
+        LaunchViaShell(executable, null);
+    }
+
+    /// <summary>
+    /// Kill the scope's process — plus the runner for the Settings scope, which owns the
+    /// single-instance mutex that <c>--open-settings</c> hands off to — and wait for them to exit.
+    /// The wait is the point: relaunching while a just-killed runner still holds its mutex hands the
+    /// new launch off to the dying instance, which never presents a window.
+    /// </summary>
+    private static void KillScopeProcessesAndWait(PowerToysModule scope)
+    {
+        if (!TryKillScopeProcessesAndWait(scope, TimeSpan.FromSeconds(30), out var remaining))
+        {
+            throw new InvalidOperationException(
+                $"Could not stop the {scope} scope within 30 seconds. Remaining processes: {string.Join(", ", remaining)}.");
+        }
+    }
+
+    private static bool TryKillScopeProcessesAndWait(
+        PowerToysModule scope,
+        TimeSpan timeout,
+        out IReadOnlyList<string> remaining)
+    {
+        var names = scope == PowerToysModule.PowerToysSettings
+            ? new[] { GetProcessName(PowerToysModule.PowerToysSettings), GetProcessName(PowerToysModule.Runner) }
+            : new[] { GetProcessName(scope) };
+
+        foreach (var name in names)
+        {
+            WindowControl.TryKillProcessByName(name);
+        }
+
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            remaining = GetRunningProcessNames(names);
+            if (remaining.Count == 0)
+            {
+                return true;
+            }
+
+            Thread.Sleep(150);
+        }
+
+        remaining = GetRunningProcessNames(names);
+        return remaining.Count == 0;
+    }
+
+    private static IReadOnlyList<string> GetRunningProcessNames(IEnumerable<string> names)
+    {
+        var running = new List<string>();
+        foreach (var name in names)
+        {
+            var processes = Process.GetProcessesByName(name);
+            if (processes.Length > 0)
+            {
+                running.Add(name);
+            }
+
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
+
+        return running;
+    }
+
+    /// <summary>
+    /// Launch <paramref name="exe"/> detached via ShellExecute (see <see cref="EnsureRunning"/>
+    /// remarks for why <c>UseShellExecute = true</c> is required). The launcher PID is discarded;
+    /// readiness is judged by window presence, not the process handle.
+    /// </summary>
+    private static void LaunchViaShell(string exe, string? arguments)
+    {
+        Assert.IsTrue(File.Exists(exe), $"Executable not found: {exe}");
+
+        try
+        {
+            using (Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = arguments ?? string.Empty,
+                WorkingDirectory = Path.GetDirectoryName(exe)!,
+                UseShellExecute = true,
+            }) ?? throw new InvalidOperationException($"Process.Start returned null for {exe}"))
+            {
+                // Fire and forget — see EnsureRunning <remarks>.
+            }
+        }
+        catch (Exception ex)
+        {
+            Assert.Fail($"Failed to launch '{exe} {arguments}': {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Force a clean restart of the module: kill any running instance, wait for it to exit, then
+    /// launch a fresh one and wait for its window. Returns true once a window is visible.
+    /// </summary>
+    public static bool RestartScope(PowerToysModule scope, TimeSpan timeout)
+    {
+        var processName = GetProcessName(scope);
+        WindowControl.TryKillProcess(processName);
+
+        var killDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (DateTime.UtcNow < killDeadline && Process.GetProcessesByName(processName).Length > 0)
+        {
+            Thread.Sleep(150);
+        }
+
+        return EnsureRunning(scope, timeout);
+    }
+
+    /// <summary>
+    /// Poll <c>winapp ui list-windows --json</c> until a window matching the target module appears.
+    /// Returns a <see cref="Session"/> bound to its HWND.
+    /// </summary>
+    /// <remarks>
+    /// When the same process owns multiple windows (Settings exe also owns the <c>PopupHost</c>
+    /// overlay), we strictly prefer a window whose title contains the expected title. Process-name
+    /// match is only used as a fallback for modules that don't pin a specific title.
+    /// </remarks>
+    private static Session? WaitForMainWindow(PowerToysModule scope, TimeSpan timeout)
+    {
+        if (scope == PowerToysModule.CommandPalette)
+        {
+            return WaitForCmdPalWindow(timeout);
+        }
+
+        var processName = ModulePaths.ProcessNameFor(scope);
+        var expectedTitle = ModulePaths.MainWindowTitleFor(scope);
+        var deadline = DateTime.UtcNow + timeout;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var r = WinappCli.Invoke("ui", "list-windows", "--json");
+            if (r.Success && !string.IsNullOrEmpty(r.StdOut))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(r.StdOut);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    {
+                        Session? processFallback = null;
+
+                        foreach (var w in doc.RootElement.EnumerateArray())
+                        {
+                            var pn = w.TryGetProperty("processName", out var pnEl) ? (pnEl.GetString() ?? string.Empty) : string.Empty;
+                            var title = w.TryGetProperty("title", out var tEl) ? (tEl.GetString() ?? string.Empty) : string.Empty;
+                            var hwnd = w.TryGetProperty("hwnd", out var hwndEl) && hwndEl.ValueKind == JsonValueKind.Number ? hwndEl.GetInt64() : 0L;
+                            var pid = w.TryGetProperty("processId", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : 0;
+
+                            if (hwnd == 0)
+                            {
+                                continue;
+                            }
+
+                            // Strict title match wins immediately — disambiguates from sibling
+                            // windows owned by the same process (e.g. Settings + PopupHost).
+                            if (MatchesMainWindow(processName, expectedTitle, pn, title))
+                            {
+                                return new Session(scope, hwnd, title, pid, pn);
+                            }
+
+                            // Track the first process-name match as a fallback for modules where no
+                            // expected title is configured.
+                            if (processFallback is null &&
+                                !string.IsNullOrEmpty(processName) &&
+                                pn.Contains(processName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                processFallback = new Session(scope, hwnd, title, pid, pn);
+                            }
+                        }
+
+                        // No title match yet — only fall back to the process match if the module
+                        // really has no expected title configured.
+                        if (string.IsNullOrEmpty(expectedTitle) && processFallback is not null)
+                        {
+                            return processFallback;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Bad JSON during startup — keep polling.
+                }
+            }
+
+            Thread.Sleep(250);
+        }
+
+        return null;
+    }
+
+    private static Session? WaitForCmdPalWindow(TimeSpan timeout)
+    {
+        const PowerToysModule scope = PowerToysModule.CommandPalette;
+        var processName = ModulePaths.ProcessNameFor(scope);
+        var expectedTitle = ModulePaths.MainWindowTitleFor(scope);
+        var deadline = DateTime.UtcNow + timeout;
+
+        // A live CmdPal instance can be cloaked. Activation redirects to that instance and
+        // shows it; walking its UIA tree cannot make the hidden window available.
+        var lastActivation = DateTime.UtcNow;
+        var ready = WaitHelper.WaitForStable(
+            observe: () => WindowsFinder.ListByApp(processName).FirstOrDefault(
+                window => MatchesMainWindow(processName, expectedTitle, window.ProcessName, window.Title) &&
+                          !WindowHelper.IsWindowCloaked(new IntPtr(window.Hwnd))),
+            isMatch: window => window is not null,
+            timeoutMS: checked((int)timeout.TotalMilliseconds),
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 250,
+            recover: _ =>
+            {
+                if (DateTime.UtcNow - lastActivation >= TimeSpan.FromSeconds(25))
+                {
+                    LaunchScope(scope);
+                    lastActivation = DateTime.UtcNow;
+                }
+            });
+        var mainWindow = ready.LastObservation;
+        if (!ready.Succeeded || mainWindow is null)
+        {
+            return null;
+        }
+
+        // The native window appears before startup finishes. Bind only after its search box is
+        // available, using the remaining launch budget rather than a later interaction's timeout.
+        var session = new Session(scope, mainWindow.Hwnd, mainWindow.Title, mainWindow.ProcessId, mainWindow.ProcessName);
+        var remainingMS = checked((int)Math.Max(0, (deadline - DateTime.UtcNow).TotalMilliseconds));
+        return remainingMS > 0 && session.WaitForElement(By.AccessibilityId("MainSearchBox"), remainingMS)
+            ? session
+            : null;
+    }
+
+    private static bool MatchesMainWindow(string expectedProcess, string expectedTitle, string processName, string title) =>
+        !string.IsNullOrEmpty(expectedProcess) &&
+        !string.IsNullOrEmpty(expectedTitle) &&
+        processName.Contains(expectedProcess, StringComparison.OrdinalIgnoreCase) &&
+        title.Contains(expectedTitle, StringComparison.OrdinalIgnoreCase);
 }

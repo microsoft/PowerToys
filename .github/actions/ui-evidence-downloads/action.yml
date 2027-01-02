@@ -1,0 +1,100 @@
+name: Upload individual UI evidence files
+description: Publish the available before image, after image, and recording for one verified UI claim.
+inputs:
+  check-index:
+    description: Zero-based position in the verified result.
+    required: true
+outputs:
+  links:
+    description: JSON object containing the available single-file download URLs.
+    value: ${{ steps.links.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - name: Select this check's evidence
+      id: files
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        CHECK_INDEX: ${{ inputs.check-index }}
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = process.env.UI_EVIDENCE;
+          const manifest = path.join(root, 'verified-result.json');
+          const info = fs.lstatSync(manifest, { throwIfNoEntry: false });
+          if (!info?.isFile() || info.size > 256000) return;
+          const result = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+          const check = result.checks?.[Number(process.env.CHECK_INDEX)];
+          if (!check) return;
+
+          const file = (name, extension) => {
+            if (typeof name !== 'string' || path.extname(name) !== extension ||
+                !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) return null;
+            const target = path.join(root, name);
+            const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+            return stat?.isFile() && stat.size > 0 ? target : null;
+          };
+          const before = file(check.before, '.png');
+          const after = file(check.screenshot, '.png');
+          const original = file(check.original, '.png');
+          const video = file(check.video, '.mp4');
+          const same = (left, right) => left?.toLowerCase() === right?.toLowerCase();
+          const folder = path.join(process.env.RUNNER_TEMP, 'ui-direct');
+          fs.mkdirSync(folder, { recursive: true });
+          const checkNumber = Number(process.env.CHECK_INDEX) + 1;
+          for (const [label, source] of [
+            ['before', before && !same(before, after) && !same(before, original) ? before : null],
+            ['after', after],
+            ['video', video],
+          ]) {
+            if (!source) continue;
+            const name = `ui-attempt-${process.env.GITHUB_RUN_ATTEMPT}-check-${checkNumber}-${label}${path.extname(source)}`;
+            const target = path.join(folder, name);
+            fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+            core.setOutput(label, target);
+          }
+    - name: Upload the before screenshot
+      id: before
+      if: steps.files.outputs.before != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        path: ${{ steps.files.outputs.before }}
+        archive: false
+        retention-days: 30
+        if-no-files-found: error
+    - name: Upload the after screenshot
+      id: after
+      if: steps.files.outputs.after != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        path: ${{ steps.files.outputs.after }}
+        archive: false
+        retention-days: 30
+        if-no-files-found: error
+    - name: Upload the video
+      id: video
+      if: steps.files.outputs.video != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        path: ${{ steps.files.outputs.video }}
+        archive: false
+        retention-days: 30
+        if-no-files-found: error
+    - name: Collect download links
+      id: links
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        BEFORE_URL: ${{ steps.before.outputs.artifact-url }}
+        AFTER_URL: ${{ steps.after.outputs.artifact-url }}
+        VIDEO_URL: ${{ steps.video.outputs.artifact-url }}
+      with:
+        script: |
+          return {
+            before: process.env.BEFORE_URL || null,
+            after: process.env.AFTER_URL || null,
+            video: process.env.VIDEO_URL || null,
+          };

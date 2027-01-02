@@ -22,6 +22,17 @@ steps:
       arguments: 'install --global wix --version 5.0.2'
 
   - pwsh: |-
+      $ErrorActionPreference = 'Stop'
+      Import-Module Pester -RequiredVersion 3.4.0
+      $result = Invoke-Pester -Script '.pipelines\tests\installerMedia.Tests.ps1' -PassThru -Quiet
+      if ($result.TotalCount -eq 0 -or $result.PassedCount -ne $result.TotalCount) {
+        throw 'Installer media tests must all execute and pass.'
+      }
+      # Negative script tests set LASTEXITCODE; report the Pester result instead.
+      exit 0
+    displayName: Test installer Smart Cabbing assignments
+
+  - pwsh: |-
       Write-Host "##vso[task.setvariable variable=InstallerMachineRoot]installer\PowerToysSetupVNext\$(BuildPlatform)\$(BuildConfiguration)\MachineSetup"
       Write-Host "##vso[task.setvariable variable=InstallerUserRoot]installer\PowerToysSetupVNext\$(BuildPlatform)\$(BuildConfiguration)\UserSetup"
       Write-Host "##vso[task.setvariable variable=InstallerMachineBasename]PowerToysSetup-${{ parameters.versionNumber }}-$(BuildPlatform)"
@@ -34,6 +45,8 @@ steps:
   # that logic to run.
   - task: VSBuild@1
     displayName: Build Shared Support DLLs
+    env:
+      IsPipeline: '1'
     inputs:
       solution: "**/installer/PowerToysSetup.slnx"
       vsVersion: 18.0
@@ -71,6 +84,7 @@ steps:
   # We pass BuildProjectReferences=false so that it does not recompile the DLLs we just built.
   # We only pass -restore on the first one because the second run should already have all
   # of the dependencies.
+  # Skip ICE for both CI MSI builds while the build agents cannot reliably access Windows Installer.
   - task: VSBuild@1
     displayName: 💻 Build VNext MSI
     inputs:
@@ -80,6 +94,7 @@ steps:
         -restore
         /t:PowerToysInstallerVNext
         /p:RunBuildEvents=false;PerUser=false;BuildProjectReferences=false;CIBuild=true
+        /p:SuppressValidation=true
         /bl:$(LogOutputDirectory)\installer-machine-msi.binlog
         ${{ parameters.additionalBuildOptions }}
       platform: $(BuildPlatform)
@@ -96,6 +111,7 @@ steps:
       msbuildArgs: >-
         /t:PowerToysInstallerVNext
         /p:RunBuildEvents=false;PerUser=true;BuildProjectReferences=false;CIBuild=true
+        /p:SuppressValidation=true
         /bl:$(LogOutputDirectory)\installer-user-msi.binlog
         ${{ parameters.additionalBuildOptions }}
       platform: $(BuildPlatform)
@@ -110,6 +126,14 @@ steps:
       dir $(build.sourcesdirectory)\extractedMachineMsi
       dir $(build.sourcesdirectory)\extractedUserMsi
     displayName: "WiX5: Extract and verify MSIs"
+
+  - pwsh: |-
+      $ErrorActionPreference = 'Stop'
+      $manifest = 'installer\PowerToysSetupVNext\obj\InstallerMedia.json'
+      & '.pipelines\verifyInstallerMedia.ps1' -MsiPath '$(InstallerMachineRoot)\$(InstallerMachineBasename).msi' -ManifestPath $manifest -ExtractedFilesPath '$(build.sourcesdirectory)\extractedMachineMsi\File' -ReportPath '$(LogOutputDirectory)\installer-media-machine.json'
+      & '.pipelines\verifyInstallerMedia.ps1' -MsiPath '$(InstallerUserRoot)\$(InstallerUserBasename).msi' -ManifestPath $manifest -ExtractedFilesPath '$(build.sourcesdirectory)\extractedUserMsi\File' -ReportPath '$(LogOutputDirectory)\installer-media-user.json'
+      Copy-Item -LiteralPath $manifest -Destination '$(JobOutputDirectory)\InstallerMedia-$(BuildPlatform).json'
+    displayName: Verify MSI file ownership and cabinet deduplication
 
   # Check if deps.json files don't reference different dll versions.
   - pwsh: |-
