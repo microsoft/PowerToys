@@ -10,9 +10,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
-using System.Windows.Input;
 
 using ManagedCommon;
+using Wox.Infrastructure;
 using Wox.Plugin;
 using Wox.Plugin.Logger;
 
@@ -73,7 +73,7 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
                     {
                         try
                         {
-                            Clipboard.SetText(result.ConvertedValue.ToString(UnitConversionResult.CopyFormat, CultureInfo.CurrentCulture));
+                            ClipboardHelper.SetText(result.ConvertedValue.ToString(UnitConversionResult.CopyFormat, CultureInfo.CurrentCulture));
                             ret = true;
                         }
                         catch (ExternalException ex)
@@ -98,7 +98,6 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
                 Title = Properties.Resources.context_menu_copy,
                 Glyph = "\xE8C8",
                 FontFamily = "Segoe Fluent Icons,Segoe MDL2 Assets",
-                AcceleratorKey = Key.Enter,
                 Action = _ =>
                 {
                     bool ret = false;
@@ -106,7 +105,7 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
                     {
                         try
                         {
-                            Clipboard.SetText(result.ConvertedValue.ToString(UnitConversionResult.CopyFormat, CultureInfo.CurrentCulture));
+                            ClipboardHelper.SetText(result.ConvertedValue.ToString(UnitConversionResult.CopyFormat, CultureInfo.CurrentCulture));
                             ret = true;
                         }
                         catch (ExternalException ex)

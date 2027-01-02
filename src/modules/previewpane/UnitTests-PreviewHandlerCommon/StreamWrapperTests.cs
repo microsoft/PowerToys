@@ -151,7 +151,7 @@ namespace PreviewHandlerCommonUnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0L, SeekOrigin.Begin)]
         [DataRow(5L, SeekOrigin.Begin)]
         [DataRow(0L, SeekOrigin.Current)]
@@ -212,7 +212,7 @@ namespace PreviewHandlerCommonUnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(10, -1, 5)]
         [DataRow(10, 0, -5)]
         [DataRow(10, 0, 11)]
@@ -241,7 +241,7 @@ namespace PreviewHandlerCommonUnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(5, 0)]
         [DataRow(5, 5)]
         [DataRow(0, 5)]

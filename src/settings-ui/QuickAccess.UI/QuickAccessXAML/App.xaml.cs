@@ -20,6 +20,8 @@ public sealed partial class App : Application, IDisposable
 
     public App()
     {
+        Logger.InitializeLogger(@"\QuickAccess\Logs");
+        InitializeLanguage();
         InitializeComponent();
         UnhandledException += App_UnhandledException;
     }
@@ -86,6 +88,22 @@ public sealed partial class App : Application, IDisposable
         _xamlWindow = null;
         _disposed = true;
         GC.SuppressFinalize(this);
+    }
+
+    private static void InitializeLanguage()
+    {
+        try
+        {
+            string appLanguage = LanguageHelper.LoadLanguage();
+            if (!string.IsNullOrWhiteSpace(appLanguage))
+            {
+                Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("QuickAccess: failed to apply configured language override.", ex);
+        }
     }
 
     private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)

@@ -19,7 +19,6 @@ using System.Windows.Forms;
 
 using Microsoft.PowerToys.Telemetry;
 using MouseWithoutBorders.Class;
-using MouseWithoutBorders.Exceptions;
 
 using SystemClipboard = System.Windows.Forms.Clipboard;
 
@@ -540,7 +539,7 @@ internal static class Clipboard
 
                 package.Type = image ? PackageType.ClipboardImage : PackageType.ClipboardText;
                 package.Des = ID.ALL;
-                Common.SkSend(package, (uint)Common.MachineID, false);
+                Common.SkSend(package, (uint)Common.MachineID);
 
                 index += DATA_SIZE;
                 if (index >= l)
@@ -551,7 +550,7 @@ internal static class Clipboard
 
             package.Type = PackageType.ClipboardDataEnd;
             package.Des = ID.ALL;
-            Common.SkSend(package, (uint)Common.MachineID, false);
+            Common.SkSend(package, (uint)Common.MachineID);
         }).Start();
     }
 
@@ -650,7 +649,8 @@ internal static class Clipboard
 
     private static void ConnectAndGetData(object postAction)
     {
-        if (Common.Sk == null)
+        SocketStuff owner = Common.Sk;
+        if (owner == null)
         {
             Logger.Log("ConnectAndGetData: Sk == null!");
             return;
@@ -672,8 +672,10 @@ internal static class Clipboard
 
             remoteMachine = remoteMachine.Trim();
 
-            if (!Common.IsConnectedByAClientSocketTo(remoteMachine))
+            owner.ConnectionLifetime.ThrowIfCancellationRequested();
+            if (!Common.IsConnectedByAClientSocketTo(remoteMachine, owner))
             {
+                owner.ConnectionLifetime.ThrowIfCancellationRequested();
                 Logger.Log($"No potential inbound connection from {Logger.MaskName(Common.MachineName)} to {Logger.MaskName(remoteMachine)}, ask for a push back instead.");
                 ID machineId = MachineStuff.MachinePool.ResolveID(remoteMachine);
 
@@ -688,7 +690,7 @@ internal static class Clipboard
                             PostAction = clipboardPostAct,
                         },
                         null,
-                        false);
+                        owner);
                 }
                 else
                 {
@@ -700,7 +702,12 @@ internal static class Clipboard
 
             Common.ShowToolTip("Connecting to " + remoteMachine, 2000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus, logText: "Connecting to " + Logger.MaskName(remoteMachine));
 
-            clipboardTcpClient = ConnectToRemoteClipboardSocket(remoteMachine);
+            clipboardTcpClient = ConnectToRemoteClipboardSocket(remoteMachine, owner);
+        }
+        catch (Exception e) when (IsConnectionCancellation(e, owner.ConnectionLifetime))
+        {
+            Logger.LogDebug("Clipboard connection canceled.");
+            return;
         }
         catch (ThreadAbortException)
         {
@@ -726,26 +733,29 @@ internal static class Clipboard
 
         bool clientPushData = false;
 
-        if (!ShakeHand(ref remoteMachine, clipboardTcpClient.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref clipboardPostAct))
+        Socket socket = clipboardTcpClient.Client;
+        using (clipboardTcpClient)
+        using (owner.ConnectionLifetime.Register(static state => ((Socket)state).Dispose(), socket))
+        using (AuthenticatedStream stream = ShakeHand(ref remoteMachine, socket, isClient: true, ref clientPushData, ref clipboardPostAct, owner))
         {
-            return;
+            if (stream != null && !owner.ConnectionLifetime.IsCancellationRequested)
+            {
+                ReceiveAndProcessClipboardData(remoteMachine, stream, postAct, owner.ConnectionLifetime);
+            }
         }
-
-        ReceiveAndProcessClipboardData(remoteMachine, clipboardTcpClient.Client, enStream, deStream, postAct);
     }
 
-    internal static void ReceiveAndProcessClipboardData(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct)
+    internal static void ReceiveAndProcessClipboardData(string remoteMachine, AuthenticatedStream stream, string postAct, CancellationToken lifetime)
     {
         if (!ExecuteClipboardReceive(
-                () => ReceiveAndProcessClipboardDataCore(remoteMachine, s, enStream, deStream, postAct),
+                () => ReceiveAndProcessClipboardDataCore(remoteMachine, stream, postAct, lifetime),
                 waitMilliseconds: 3000))
         {
             Logger.Log("Rejecting clipboard transfer because the previous transfer is still active.");
-            s.Close();
         }
     }
 
-    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct)
+    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, AuthenticatedStream stream, string postAct, CancellationToken lifetime)
     {
         ReceivedDestinationFile destinationFile = null;
         Stream m = null;
@@ -812,14 +822,12 @@ internal static class Clipboard
         try
         {
             byte[] header = new byte[1024];
-            byte[] buf = new byte[Common.NETWORK_STREAM_BUF_SIZE];
             string fileName = null;
             string tempFile = "data", savingFolder = string.Empty;
             Common.ToggleIconsIndex = 0;
             int rv;
-            long receivedCount = 0;
 
-            if ((rv = deStream.ReadEx(header, 0, header.Length)) < header.Length)
+            if ((rv = stream.ReadEx(header, 0, header.Length)) < header.Length)
             {
                 Logger.Log("Reading header failed: " + rv.ToString(CultureInfo.CurrentCulture));
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE]
@@ -834,7 +842,7 @@ internal static class Clipboard
             Logger.LogDebug("Header: " + fileName);
             string[] headers = fileName.Split(Star);
 
-            if (headers.Length < 2 || !long.TryParse(headers[0], out long dataSize))
+            if (headers.Length < 2 || !long.TryParse(headers[0], out long dataSize) || dataSize < 0)
             {
                 Logger.Log(string.Format(
                     CultureInfo.CurrentCulture,
@@ -955,7 +963,6 @@ internal static class Clipboard
                             destinationPath));
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -967,7 +974,6 @@ internal static class Clipboard
                     {
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -979,7 +985,6 @@ internal static class Clipboard
                     {
                         Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                         Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
                         return;
                     }
                 }
@@ -997,15 +1002,8 @@ internal static class Clipboard
                 ToolTipIcon.Info,
                 Setting.Values.ShowClipNetStatus);
 
-            do
+            void ReportProgress()
             {
-                rv = deStream.ReadEx(buf, 0, buf.Length);
-
-                if (rv > 0)
-                {
-                    rv = WriteReceivedData(m, buf, rv, dataSize, ref receivedCount);
-                }
-
                 if (Common.ToggleIcons == null)
                 {
                     Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE]
@@ -1022,30 +1020,19 @@ internal static class Clipboard
                     Common.MainForm.SetTrayIconText(text);
                 });
             }
-            while (rv > 0);
 
-            if (!HasExpectedReceivedDataLength(m, dataSize))
+            if (!ReceivePayload(stream, m, dataSize, ReportProgress, destinationFile, lifetime))
             {
                 Logger.Log($"Received incomplete file: expected {dataSize} bytes, wrote {m.Length} bytes.");
                 CloseDestinationFile();
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
                 Common.ShowToolTip("Could not receive the complete destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                s.Close();
                 return;
             }
 
             if (m != null && fileName != null)
             {
-                long receivedLength = m.Length;
-                if (destinationFile != null)
-                {
-                    destinationFile.Complete();
-                }
-                else
-                {
-                    m.Flush();
-                }
-
+                long receivedLength = dataSize;
                 Logger.LogDebug(receivedLength.ToString(CultureInfo.CurrentCulture) + " bytes received.");
                 Clipboard.LastClipboardEventTime = Common.GetTick();
                 string toolTipText = null;
@@ -1134,17 +1121,21 @@ internal static class Clipboard
                 {
                     Common.MainForm.UpdateNotifyIcon();
                 });
-
-                CloseDestinationFile();
             }
+        }
+        catch (Exception e) when (IsConnectionCancellation(e, lifetime))
+        {
+            Logger.LogDebug("Clipboard transfer ended with its connection.");
         }
         catch (ThreadAbortException)
         {
             Logger.Log("The current thread is being aborted (3).");
-            s.Close();
-            CloseDestinationFile();
-
-            return;
+        }
+        catch (EndOfStreamException e)
+        {
+            Logger.Log($"{nameof(ReceiveAndProcessClipboardData)}: {Logger.FormatException(e)}");
+            Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
+            Common.ShowToolTip("Could not receive the complete destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
         }
         catch (Exception e)
         {
@@ -1164,12 +1155,55 @@ internal static class Clipboard
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
             Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+        }
+        finally
+        {
             CloseDestinationFile();
+        }
+    }
 
-            return;
+    internal static bool ReceivePayload(
+        AuthenticatedStream stream,
+        Stream memoryDestination,
+        long expectedLength,
+        Action reportProgress,
+        ReceivedDestinationFile destinationFile = null,
+        CancellationToken lifetime = default)
+    {
+        Stream destination = destinationFile?.Stream ?? memoryDestination;
+        byte[] buffer = new byte[Common.NETWORK_STREAM_BUF_SIZE];
+        long receivedCount = 0;
+        while (receivedCount < expectedLength)
+        {
+            int count = (int)Math.Min(buffer.Length, expectedLength - receivedCount);
+            int read = stream.ReadEx(buffer, 0, count);
+            if (read != count)
+            {
+                return false;
+            }
+
+            destination.Write(buffer, 0, read);
+            receivedCount += read;
+            reportProgress();
         }
 
-        s.Close();
+        // Require the authenticated end marker even for empty files before publishing.
+        if (stream.Read(buffer, 0, 1) != 0 || destination.Length != expectedLength)
+        {
+            return false;
+        }
+
+        lifetime.ThrowIfCancellationRequested();
+        if (destinationFile != null)
+        {
+            destinationFile.Complete();
+        }
+        else
+        {
+            destination.Flush();
+        }
+
+        return true;
     }
 
     internal static bool ExecuteClipboardReceive(Action receiveAction, int waitMilliseconds)
@@ -1190,37 +1224,52 @@ internal static class Clipboard
         }
     }
 
-    internal static bool HasExpectedReceivedDataLength(Stream destination, long expectedLength)
+    internal static void FinishClipboardRequest(AuthenticatedStream stream, bool isClient, bool clientPushData)
     {
-        return destination.Length == expectedLength;
+        // Only the payload sender has any further writes after identification.
+        bool sendsPayload = isClient ? clientPushData : !clientPushData;
+        if (!sendsPayload)
+        {
+            stream.CompleteWriting();
+        }
+        else if (stream.ReadByte() != -1)
+        {
+            throw new IOException("Unexpected data after clipboard request.");
+        }
     }
 
-    internal static int WriteReceivedData(Stream destination, byte[] buffer, int bytesReceived, long expectedLength, ref long receivedCount)
+    internal static bool IsConnectionCancellation(Exception error, CancellationToken lifetime)
     {
-        receivedCount += bytesReceived;
-
-        if (receivedCount > expectedLength)
+        if (!lifetime.IsCancellationRequested)
         {
-            bytesReceived -= (int)(receivedCount - expectedLength);
+            return false;
         }
 
-        destination.Write(buffer, 0, bytesReceived);
-        return bytesReceived;
+        // NetworkStream can wrap the socket error raised by local disposal.
+        if (error is IOException { InnerException: not null })
+        {
+            error = error.InnerException;
+        }
+
+        return error is OperationCanceledException or ObjectDisposedException or EndOfStreamException ||
+            error is SocketException { SocketErrorCode: SocketError.OperationAborted or SocketError.Interrupted or SocketError.ConnectionAborted or SocketError.NotSocket };
     }
 
-    internal static bool ShakeHand(ref string remoteName, Socket s, out Stream enStream, out Stream deStream, ref bool clientPushData, ref ClipboardPostAction postAction)
+    internal static AuthenticatedStream ShakeHand(ref string remoteName, Socket s, bool isClient, ref bool clientPushData, ref ClipboardPostAction postAction, SocketStuff owner)
     {
         const int CLIPBOARD_HANDSHAKE_TIMEOUT = 30;
-        s.ReceiveTimeout = CLIPBOARD_HANDSHAKE_TIMEOUT * 1000;
-        s.NoDelay = true;
-        s.SendBufferSize = s.ReceiveBufferSize = 1024000;
-
         bool handShaken = false;
-        enStream = deStream = null;
+        AuthenticatedStream stream = null;
 
         try
         {
+            owner.ConnectionLifetime.ThrowIfCancellationRequested();
+            s.SendTimeout = s.ReceiveTimeout = CLIPBOARD_HANDSHAKE_TIMEOUT * 1000;
+            s.NoDelay = true;
+            s.SendBufferSize = s.ReceiveBufferSize = 1024000;
+
             string remoteLogName = Logger.MaskEndpoint((System.Net.IPEndPoint)s.RemoteEndPoint);
+            stream = AuthenticatedStream.Open(s, isClient, isClipboard: true);
             DATA package = new()
             {
                 Type = clientPushData ? PackageType.ClipboardPush : PackageType.Clipboard,
@@ -1231,39 +1280,43 @@ internal static class Clipboard
 
             byte[] buf = new byte[Package.PACKAGE_SIZE_EX];
 
-            NetworkStream ns = new(s);
-            enStream = Encryption.GetEncryptedStream(ns);
-            Common.SendOrReceiveARandomDataBlockPerInitialIV(enStream);
             Logger.LogDebug($"{nameof(ShakeHand)}: Writing header package.");
-            enStream.Write(package.Bytes, 0, Package.PACKAGE_SIZE_EX);
+            stream.Write(package.Bytes, 0, Package.PACKAGE_SIZE_EX);
 
             Logger.LogDebug($"{nameof(ShakeHand)}: Sent: clientPush={clientPushData}, postAction={postAction}.");
 
-            deStream = Encryption.GetDecryptedStream(ns);
-            Common.SendOrReceiveARandomDataBlockPerInitialIV(deStream, false);
-
             Logger.LogDebug($"{nameof(ShakeHand)}: Reading header package.");
 
-            int bytesReceived = deStream.ReadEx(buf, 0, Package.PACKAGE_SIZE_EX);
+            int bytesReceived = stream.ReadEx(buf, 0, Package.PACKAGE_SIZE_EX);
             package.Bytes = buf;
 
             string name = "Unknown";
 
             if (bytesReceived == Package.PACKAGE_SIZE_EX)
             {
-                if (package.Type is PackageType.Clipboard or PackageType.ClipboardPush)
+                if (package.Type == PackageType.Clipboard || (!isClient && package.Type == PackageType.ClipboardPush))
                 {
-                    name = remoteName = package.MachineName;
+                    name = package.MachineName;
                     remoteLogName = Logger.MaskName(name);
 
                     Logger.LogDebug($"{nameof(ShakeHand)}: Connection from {Logger.MaskName(name)}:{package.Src}");
 
-                    if (MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src))
+                    if ((!isClient || string.Equals(remoteName, name, StringComparison.OrdinalIgnoreCase))
+                        && package.Src is not ID.NONE and not ID.ALL
+                        && package.Src != Common.MachineID
+                        && MachineStuff.MachinePool.ResolveID(name) == package.Src
+                        && Common.IsConnectedTo(package.Src, owner))
                     {
-                        clientPushData = package.Type == PackageType.ClipboardPush;
-                        postAction = package.PostAction;
-                        handShaken = true;
+                        remoteName = name;
+                        if (!isClient)
+                        {
+                            clientPushData = package.Type == PackageType.ClipboardPush;
+                            postAction = package.PostAction;
+                        }
+
+                        FinishClipboardRequest(stream, isClient, clientPushData);
                         Logger.LogDebug($"{nameof(ShakeHand)}: Received: clientPush={clientPushData}, postAction={postAction}.");
+                        handShaken = true;
                     }
                     else
                     {
@@ -1280,19 +1333,27 @@ internal static class Clipboard
                 Logger.LogDebug($"{nameof(ShakeHand)}: BytesTransferred != PACKAGE_SIZE_EX: {bytesReceived}");
             }
 
-            if (!handShaken)
+            if (!handShaken && !owner.ConnectionLifetime.IsCancellationRequested)
             {
-                string msg = $"Clipboard connection rejected: {name}:{remoteName}/{package.Src}\r\n\r\nMake sure you run the same version in all machines.";
-                string log = $"Clipboard connection rejected: {Logger.MaskName(name)}:{remoteLogName}/{package.Src}\r\n\r\nMake sure you run the same version in all machines.";
+                string msg = $"Clipboard connection rejected: {name}:{remoteName}/{package.Src}";
+                string log = $"Clipboard connection rejected: {Logger.MaskName(name)}:{remoteLogName}/{package.Src}";
                 Logger.Log(log);
                 Common.ShowToolTip(msg, 3000, ToolTipIcon.Warning, logText: log);
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, -1, -1 });
             }
         }
+        catch (Exception e) when (IsConnectionCancellation(e, owner.ConnectionLifetime))
+        {
+            Logger.LogDebug("Clipboard handshake canceled.");
+        }
+        catch (UnsupportedProtocolVersionException e)
+        {
+            Logger.Log(e);
+            owner.ReportProtocolMismatch(isClient);
+        }
         catch (ThreadAbortException)
         {
             Logger.Log($"{nameof(ShakeHand)}: The current thread is being aborted.");
-            s.Close();
         }
         catch (Exception e)
         {
@@ -1312,42 +1373,45 @@ internal static class Clipboard
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
             Common.MainForm.UpdateNotifyIcon();
-            Common.ShowToolTip(e.Message + "\r\n\r\nMake sure you run the same version in all machines.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+        }
+        finally
+        {
+            if (!handShaken)
+            {
+                stream?.Dispose();
+            }
         }
 
-        return handShaken;
+        return handShaken ? stream : null;
     }
 
-    internal static TcpClient ConnectToRemoteClipboardSocket(string remoteMachine)
+    internal static TcpClient ConnectToRemoteClipboardSocket(string remoteMachine, SocketStuff owner)
     {
-        TcpClient clipboardTcpClient;
-        clipboardTcpClient = new TcpClient(AddressFamily.InterNetworkV6);
-        clipboardTcpClient.Client.DualMode = true;
-
-        SocketStuff sk = Common.Sk;
-
-        if (sk != null)
+        CancellationToken lifetime = owner.ConnectionLifetime;
+        lifetime.ThrowIfCancellationRequested();
+        TcpClient clipboardTcpClient = new(AddressFamily.InterNetworkV6);
+        try
         {
+            clipboardTcpClient.Client.DualMode = true;
             Common.DoSomethingInUIThread(() => Common.MainForm.ChangeIcon(Common.ICON_SMALL_CLIPBOARD));
 
-            System.Net.IPAddress ip = Common.GetConnectedClientSocketIPAddressFor(remoteMachine);
-            Logger.LogDebug($"{nameof(ConnectToRemoteClipboardSocket)}Connecting to {Logger.MaskName(remoteMachine)}:{Logger.MaskAddress(ip)}:{sk.TcpPort}...");
+            System.Net.IPAddress ip = Common.GetConnectedClientSocketIPAddressFor(remoteMachine, owner);
+            Logger.LogDebug($"{nameof(ConnectToRemoteClipboardSocket)}Connecting to {Logger.MaskName(remoteMachine)}:{Logger.MaskAddress(ip)}:{owner.TcpPort}...");
 
-            if (ip != null)
-            {
-                clipboardTcpClient.Connect(ip, sk.TcpPort);
-            }
-            else
-            {
-                clipboardTcpClient.Connect(remoteMachine, sk.TcpPort);
-            }
+            ValueTask connect = ip != null
+                ? clipboardTcpClient.ConnectAsync(ip, owner.TcpPort, lifetime)
+                : clipboardTcpClient.ConnectAsync(remoteMachine, owner.TcpPort, lifetime);
+            connect.AsTask().GetAwaiter().GetResult();
+            lifetime.ThrowIfCancellationRequested();
 
             Logger.LogDebug($"Connected from {Logger.MaskEndpoint((System.Net.IPEndPoint)clipboardTcpClient.Client.LocalEndPoint)}. Getting data...");
             return clipboardTcpClient;
         }
-        else
+        catch
         {
-            throw new ExpectedSocketException($"{nameof(ConnectToRemoteClipboardSocket)}: No longer connected.");
+            clipboardTcpClient.Dispose();
+            throw;
         }
     }
 

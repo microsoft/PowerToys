@@ -270,7 +270,7 @@ namespace Wox.Test.Plugins
             Assert.IsFalse(queryHelper.QueryWhereRestrictions.Contains("AND System.FileAttributes <> SOME BITWISE 2", StringComparison.Ordinal));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("item.exe")]
         [DataRow("item.bat")]
         [DataRow("item.appref-ms")]
@@ -300,7 +300,7 @@ namespace Wox.Test.Plugins
             Assert.AreEqual(Microsoft.Plugin.Indexer.Properties.Resources.Microsoft_plugin_indexer_open_in_console, contextMenuItems[4].Title);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("item.pdf")]
         [DataRow("item.xls")]
         [DataRow("item.ppt")]
@@ -328,7 +328,7 @@ namespace Wox.Test.Plugins
             Assert.AreEqual(Microsoft.Plugin.Indexer.Properties.Resources.Microsoft_plugin_indexer_open_in_console, contextMenuItems[2].Title);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("C:/DummyFolder")]
         [DataRow("TestFolder")]
         public void LoadContextMenusMustNotLoadRunAsAdminAndOpenContainingFolderForFolder(string path)
@@ -353,7 +353,7 @@ namespace Wox.Test.Plugins
             Assert.AreEqual(Microsoft.Plugin.Indexer.Properties.Resources.Microsoft_plugin_indexer_open_in_console, contextMenuItems[1].Title);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0, 2, false, true)]
         [DataRow(0, 3, true, false)]
         [DataRow(1, 2, false, false)]

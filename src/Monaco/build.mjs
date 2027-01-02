@@ -20,7 +20,7 @@ const bundleInputs = [...depsInputs, 'build.mjs', 'src'];
 const updateDoc = 'doc/devdocs/common/monaco-editor.md#update-process';
 
 // Third-party libraries bundled inside monaco-editor. NOTICE.md lists them under each Monaco Editor entry.
-const noticedMonacoDependencies = ['dompurify', 'marked'];
+const noticedMonacoDependencies = ['@vscode/diff', 'dompurify', 'marked'];
 
 // The installer lists the bundle files by name (installer/PowerToysSetupVNext/generateAllFileComponents.ps1).
 const expectedOutputs = ['codicon.ttf', 'editor.worker.js', 'monaco.css', 'monaco.js'];
@@ -159,9 +159,9 @@ function compareVersions(a, b) {
     return 0;
 }
 
-// monaco-editor 0.57.0 ships an unmodified copy of DOMPurify 3.4.15, which has security advisories fixed in 3.4.17.
-// package.json pins the patched dompurify package, and this redirects Monaco's import of its own copy to it.
-// Remove both once monaco-editor bundles a fixed DOMPurify (0.57.1 bundles 3.4.17); the check below enforces that.
+// monaco-editor 0.58.0 ships DOMPurify 3.4.17; PowerToys requires 3.5.1 or later.
+// package.json pins dompurify, and this redirects Monaco's import of its own copy to it.
+// Remove both once monaco-editor bundles at least the pinned version; the check below enforces that.
 function useDomPurifyPackage() {
     const vendoredPath = path.join(root, 'node_modules', 'monaco-editor', 'esm', 'vs', 'base', 'browser', 'dompurify', 'dompurify.js');
     const vendoredHeader = fs.readFileSync(vendoredPath, 'utf8').slice(0, 200);

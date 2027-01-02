@@ -3,8 +3,14 @@
 
 #include <FancyZonesLib/FancyZonesData/AppZoneHistory.h>
 
+#include <propkey.h>
+#include <propvarutil.h>
+#include <wrl/client.h>
+
 #include "util.h"
 #include <modules/fancyzones/FancyZonesLib/util.h>
+
+#pragma comment(lib, "Propsys.lib")
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -266,6 +272,59 @@ namespace FancyZonesUnitTests
             Assert::IsTrue(AppZoneHistory::instance().SetAppLastZones(window, workAreaId, layoutId1, { expectedZoneIndex }));
             Assert::IsTrue(std::vector<ZoneIndex>{ expectedZoneIndex } == AppZoneHistory::instance().GetAppLastZoneIndexSet(window, workAreaId, layoutId1));
             Assert::IsTrue(std::vector<ZoneIndex>{} == AppZoneHistory::instance().GetAppLastZoneIndexSet(window, workAreaId, layoutId2));
+        }
+
+        TEST_METHOD (AppLastZoneAUMIDPersistsAcrossWindowRecreation)
+        {
+            const auto createWindow = [](const wchar_t* appUserModelId) {
+                wil::unique_hwnd window(CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"FancyZones history test", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr));
+                Assert::IsNotNull(window.get());
+                if (appUserModelId)
+                {
+                    Microsoft::WRL::ComPtr<IPropertyStore> propertyStore;
+                    Assert::AreEqual(S_OK, SHGetPropertyStoreForWindow(window.get(), IID_PPV_ARGS(&propertyStore)));
+                    wil::unique_prop_variant value;
+                    Assert::AreEqual(S_OK, InitPropVariantFromString(appUserModelId, &value));
+                    Assert::AreEqual(S_OK, propertyStore->SetValue(PKEY_AppUserModel_ID, value));
+                }
+
+                return window;
+            };
+
+            const auto layoutId = FancyZonesUtils::GuidFromString(L"{B7A1F5A9-9DC2-4505-84AB-993253839093}").value();
+            const FancyZonesDataTypes::WorkAreaId workAreaId{
+                .monitorId = { .deviceId = { .id = L"DELA026", .instanceId = L"5&10a58c63&0&UID16777488" } },
+                .virtualDesktopId = FancyZonesUtils::GuidFromString(L"{39B25DD2-130D-4B5D-8851-4791D66B1539}").value()
+            };
+            auto firstWindow = createWindow(L"PowerToys.Test.ProfileOne");
+            auto secondWindow = createWindow(L"PowerToys.Test.ProfileTwo");
+            auto plainWindow = createWindow(nullptr);
+            auto& history = AppZoneHistory::instance();
+
+            Assert::IsTrue(history.SetAppLastZones(firstWindow.get(), workAreaId, layoutId, { 1 }));
+            Assert::IsTrue(history.SetAppLastZones(secondWindow.get(), workAreaId, layoutId, { 2 }));
+            Assert::IsTrue(history.SetAppLastZones(plainWindow.get(), workAreaId, layoutId, { 3 }));
+            history.SetAppZoneHistory({});
+            history.LoadData();
+
+            const auto clearProperties = [](HWND window) {
+                Microsoft::WRL::ComPtr<IPropertyStore> propertyStore;
+                Assert::AreEqual(S_OK, SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&propertyStore)));
+                wil::unique_prop_variant empty;
+                Assert::AreEqual(S_OK, propertyStore->SetValue(PKEY_AppUserModel_ID, empty));
+            };
+            clearProperties(firstWindow.get());
+            clearProperties(secondWindow.get());
+            firstWindow = createWindow(L"PowerToys.Test.ProfileOne");
+            secondWindow = createWindow(L"PowerToys.Test.ProfileTwo");
+
+            Assert::IsTrue(ZoneIndexSet{ 1 } == history.GetAppLastZoneIndexSet(firstWindow.get(), workAreaId, layoutId));
+            Assert::IsTrue(ZoneIndexSet{ 2 } == history.GetAppLastZoneIndexSet(secondWindow.get(), workAreaId, layoutId));
+            Assert::IsTrue(ZoneIndexSet{ 3 } == history.GetAppLastZoneIndexSet(plainWindow.get(), workAreaId, layoutId));
+            Assert::IsTrue(history.RemoveAppLastZone(firstWindow.get(), workAreaId, layoutId));
+            Assert::IsTrue(ZoneIndexSet{ 2 } == history.GetAppLastZoneIndexSet(secondWindow.get(), workAreaId, layoutId));
+            clearProperties(firstWindow.get());
+            clearProperties(secondWindow.get());
         }
 
         TEST_METHOD (AppLastZoneRemoveWindow)

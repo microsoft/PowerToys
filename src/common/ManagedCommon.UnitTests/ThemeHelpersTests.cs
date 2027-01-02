@@ -62,16 +62,16 @@ namespace ManagedCommon.UnitTests
         [TestMethod]
         public void GetEffectiveAppTheme_WhenThemeLookupThrowsUnexpectedException_ShouldPropagate()
         {
-            Assert.ThrowsException<InvalidOperationException>(
+            Assert.ThrowsExactly<InvalidOperationException>(
                 () => ThemeHelpers.GetEffectiveAppTheme(() => throw new InvalidOperationException("unexpected")));
         }
 
         [TestMethod]
         public void GetEffectiveAppTheme_WhenProviderIsNull_ShouldThrowArgumentNullException()
         {
-            Assert.ThrowsException<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(null));
-            Assert.ThrowsException<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(null, () => AppTheme.Light));
-            Assert.ThrowsException<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(() => null, null));
+            Assert.ThrowsExactly<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(null));
+            Assert.ThrowsExactly<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(null, () => AppTheme.Light));
+            Assert.ThrowsExactly<ArgumentNullException>(() => ThemeHelpers.GetEffectiveAppTheme(() => null, null));
         }
 
         [TestMethod]

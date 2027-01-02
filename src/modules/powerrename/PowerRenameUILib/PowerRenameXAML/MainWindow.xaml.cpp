@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "..\PowerRenameSelectionCommands.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -42,8 +43,10 @@ HINSTANCE g_hostHInst;
 extern std::vector<std::wstring> g_files;
 
 // Theming
-ThemeListener theme_listener{};
 HWND CurrentWindow;
+
+#ifndef POWERRENAME_SCOPE_COMPONENT_TESTS
+ThemeListener theme_listener{};
 
 void handleTheme()
 {
@@ -52,6 +55,7 @@ void handleTheme()
     Logger::info(L"Theme is now {}", isDark ? L"Dark" : L"Light");
     ThemeHelpers::SetImmersiveDarkMode(CurrentWindow, isDark);
 }
+#endif
 
 // Disabled for now, because it causes indentation and icons to appear "asynchronously"
 // #define ENABLE_RECYCLING_VIRTUALIZATION_MODE
@@ -136,8 +140,10 @@ namespace winrt::PowerRenameUI::implementation
         CurrentWindow = m_window;
 
         // Attach theme handling
+#ifndef POWERRENAME_SCOPE_COMPONENT_TESTS
         theme_listener.AddChangedHandler(handleTheme);
         handleTheme();
+#endif
 
         Microsoft::UI::WindowId windowId =
             Microsoft::UI::GetWindowIdFromWindow(m_window);
@@ -778,6 +784,7 @@ namespace winrt::PowerRenameUI::implementation
                 toggleButton_lowerCase().IsChecked(false);
                 toggleButton_titleCase().IsChecked(false);
                 toggleButton_capitalize().IsChecked(false);
+                toggleButton_sentenceCase().IsChecked(false);
             }
         }
         else if (flag == Lowercase)
@@ -787,15 +794,17 @@ namespace winrt::PowerRenameUI::implementation
                 toggleButton_upperCase().IsChecked(false);
                 toggleButton_titleCase().IsChecked(false);
                 toggleButton_capitalize().IsChecked(false);
+                toggleButton_sentenceCase().IsChecked(false);
             }
         }
-        else if (flag == Titlecase)
+        else if (flag == TitleCase)
         {
             if (toggleButton_titleCase().IsChecked())
             {
                 toggleButton_upperCase().IsChecked(false);
                 toggleButton_lowerCase().IsChecked(false);
                 toggleButton_capitalize().IsChecked(false);
+                toggleButton_sentenceCase().IsChecked(false);
             }
         }
         else if (flag == Capitalized)
@@ -805,6 +814,17 @@ namespace winrt::PowerRenameUI::implementation
                 toggleButton_upperCase().IsChecked(false);
                 toggleButton_lowerCase().IsChecked(false);
                 toggleButton_titleCase().IsChecked(false);
+                toggleButton_sentenceCase().IsChecked(false);
+            }
+        }
+        else if (flag == SentenceCase)
+        {
+            if (toggleButton_sentenceCase().IsChecked())
+            {
+                toggleButton_upperCase().IsChecked(false);
+                toggleButton_lowerCase().IsChecked(false);
+                toggleButton_titleCase().IsChecked(false);
+                toggleButton_capitalize().IsChecked(false);
             }
         }
 
@@ -879,11 +899,20 @@ namespace winrt::PowerRenameUI::implementation
 
         // ToggleButton TitleCase
         toggleButton_titleCase().Checked([&](auto const&, auto const&) {
-            ValidateFlags(Titlecase);
-            UpdateFlag(Titlecase, UpdateFlagCommand::Set);
+            ValidateFlags(TitleCase);
+            UpdateFlag(TitleCase, UpdateFlagCommand::Set);
         });
         toggleButton_titleCase().Unchecked([&](auto const&, auto const&) {
-            UpdateFlag(Titlecase, UpdateFlagCommand::Reset);
+            UpdateFlag(TitleCase, UpdateFlagCommand::Reset);
+        });
+
+        // ToggleButton SentenceCase
+        toggleButton_sentenceCase().Checked([&](auto const&, auto const&) {
+            ValidateFlags(SentenceCase);
+            UpdateFlag(SentenceCase, UpdateFlagCommand::Set);
+        });
+        toggleButton_sentenceCase().Unchecked([&](auto const&, auto const&) {
+            UpdateFlag(SentenceCase, UpdateFlagCommand::Reset);
         });
 
         // ToggleButton Capitalize
@@ -1020,6 +1049,26 @@ namespace winrt::PowerRenameUI::implementation
             }
         });
 
+        // SplitButton Apply: WinUI 3 SplitButton does not subscribe to IsEnabledChanged,
+        // so sync its CommonStates visual state when IsEnabled changes dynamically.
+        button_rename().IsEnabledChanged([](winrt::Windows::Foundation::IInspectable const& sender, winrt::Microsoft::UI::Xaml::DependencyPropertyChangedEventArgs const&) {
+            if (const auto splitButton = sender.try_as<winrt::Microsoft::UI::Xaml::Controls::SplitButton>())
+            {
+                if (!splitButton.IsEnabled())
+                {
+                    if (const auto flyout = splitButton.Flyout(); flyout && flyout.IsOpen())
+                    {
+                        flyout.Hide();
+                    }
+
+                    winrt::Microsoft::UI::Xaml::VisualStateManager::GoToState(splitButton, L"Disabled", false);
+                }
+                else
+                {
+                    winrt::Microsoft::UI::Xaml::VisualStateManager::GoToState(splitButton, L"Normal", false);
+                }
+            }
+        });
     }
 
     void MainWindow::ToggleItem(int32_t id, bool checked)
@@ -1042,14 +1091,7 @@ namespace winrt::PowerRenameUI::implementation
         UINT itemCount = 0;
         m_prManager->GetItemCount(&itemCount);
         bool selected = checkBox_selectAll().IsChecked().GetBoolean();
-        for (UINT i = 0; i < itemCount; i++)
-        {
-            CComPtr<IPowerRenameItem> spItem;
-            if (SUCCEEDED(m_prManager->GetItemByIndex(i, &spItem)))
-            {
-                spItem->PutSelected(selected);
-            }
-        }
+        PowerRenameSelectionCommands::SelectAll(*m_prManager, itemCount, selected);
         UpdateCounts();
     }
 
@@ -1243,13 +1285,17 @@ namespace winrt::PowerRenameUI::implementation
         {
             toggleButton_lowerCase().IsChecked(true);
         }
-        else if (flags & Titlecase)
+        else if (flags & TitleCase)
         {
             toggleButton_titleCase().IsChecked(true);
         }
         else if (flags & Capitalized)
         {
             toggleButton_capitalize().IsChecked(true);
+        }
+        else if (flags & SentenceCase)
+        {
+            toggleButton_sentenceCase().IsChecked(true);
         }
 
         int metadataIndex = (flags & MetadataSourceXMP) ? 1 : 0;
@@ -1614,6 +1660,5 @@ namespace winrt::PowerRenameUI::implementation
         return S_OK;
     }
 }
-
 
 

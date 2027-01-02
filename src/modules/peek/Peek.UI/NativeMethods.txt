@@ -14,6 +14,15 @@ FindWindowEx
 SID_STopLevelBrowser
 GetClassName
 _SVGIO
+_SVSIF
+FOLDERVIEWMODE
+IFolderView2
+CUIAutomation
+IUIAutomation
+IUIAutomationGridPattern
+UIA_PROPERTY_ID
+UIA_PATTERN_ID
+ILFindLastID
 MONITORINFO
 GetWindowRect
 SET_WINDOW_POS_FLAGS

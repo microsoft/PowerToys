@@ -85,7 +85,7 @@ public sealed class VcpFeatureProbeServiceTests
         Assert.AreEqual(DdcErrorClassifier.ErrorGraphicsDdcCiVcpNotSupported, result[0x10].LastError);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists)]
     public async Task ProbeAsync_PhysicalMonitorUnavailableStopsRemainingFeatureProbes(int errorCode)
@@ -200,7 +200,7 @@ public sealed class VcpFeatureProbeServiceTests
         cancellation.Cancel();
         var service = CreateService(reader, delays, new byte[] { 0x10 });
 
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
             () => service.ProbeAsync(new IntPtr(1), cancellation.Token));
 
         Assert.AreEqual(0, delays.Count);

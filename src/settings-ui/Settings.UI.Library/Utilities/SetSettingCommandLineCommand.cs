@@ -59,6 +59,12 @@ public sealed class SetSettingCommandLineCommand
         var (settingInfo, properties) = CommandLineUtils.LocateSetting(propertyName, settingsConfig);
         settingInfo.SetValue(properties, propertyValue);
 
+        if (settingsConfig is FileLocksmithSettings fileLocksmithSettings)
+        {
+            FileLocksmithSettingsAdapter.Save(settingsUtils, fileLocksmithSettings, throwOnSaveFailure);
+            return;
+        }
+
         if (throwOnSaveFailure)
         {
             settingsUtils.SaveSettingsOrThrow(settingsConfig.ToJsonString(), settingsConfig.GetModuleName());
