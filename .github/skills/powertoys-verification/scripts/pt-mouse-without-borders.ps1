@@ -38,16 +38,10 @@ function Get-PtMwbSessionPolicyState {
     $currentSessionId = [int](Get-Process -Id $PID).SessionId
     $resolvedBasePort = if ($null -ne $BasePort) { [int]$BasePort } else { 15100 }
     if ($null -eq $BasePort -and $SettingsPath -and [IO.File]::Exists($SettingsPath)) {
-        try {
-            $parsed = ConvertFrom-PtReportJson ([Text.Encoding]::UTF8.GetString((Read-PtSharedFileBytes -Path $SettingsPath)).TrimStart([char]0xFEFF))
-            if ($parsed -and $parsed.properties -and $parsed.properties.PSObject.Properties['TCPPort'] -and
-                $parsed.properties.TCPPort -and $parsed.properties.TCPPort.PSObject.Properties['value'] -and
-                $null -ne $parsed.properties.TCPPort.value) {
-                $candidatePort = [int]$parsed.properties.TCPPort.value
-                if ($candidatePort -gt 0 -and $candidatePort -lt 65535) { $resolvedBasePort = $candidatePort }
-            }
-        } catch [System.IO.IOException] {
-        } catch [System.ArgumentException] {
+        $redacted = Get-PtMwbRedactedSettings -Path $SettingsPath
+        if ($null -ne $redacted.TCPPort) {
+            $candidatePort = [int]$redacted.TCPPort
+            if ($candidatePort -gt 0 -and $candidatePort -lt 65535) { $resolvedBasePort = $candidatePort }
         }
     }
     $probedPorts = @($resolvedBasePort, ($resolvedBasePort + 1))
@@ -106,9 +100,14 @@ function Get-PtMwbRedactedSettings {
             $bytes = $candidateBytes
             $json = $parsed
             break
-        } catch [System.IO.IOException] {
-            $lastError = $_
-        } catch [System.ArgumentException] {
+        } catch {
+            $ex = $_.Exception
+            $isTransient = ($ex -is [System.IO.IOException]) -or
+                           ($ex -is [System.IO.InvalidDataException]) -or
+                           ($ex -is [System.ArgumentException]) -or
+                           ($ex.GetType().Name -ceq 'JsonException') -or
+                           ($ex.InnerException -and $ex.InnerException.GetType().Name -ceq 'JsonException')
+            if (-not $isTransient) { throw }
             $lastError = $_
         }
         if ($attempt -lt $MaxReadAttempts) { Start-Sleep -Milliseconds 150 }
@@ -119,24 +118,33 @@ function Get-PtMwbRedactedSettings {
 
     $fileSha256 = Get-PtReportHash $bytes
     $p = $json.properties
-    $getWrapped = {
+    $getWrappedScalar = {
         param([string]$Name)
         if (-not $p.PSObject.Properties[$Name] -or $null -eq $p.$Name) { return $null }
         if ($p.$Name.PSObject.Properties['value']) { return $p.$Name.value }
         return $null
     }
-    $getDirect = {
+    $getDirectScalar = {
         param([string]$Name)
         if (-not $p.PSObject.Properties[$Name]) { return $null }
         return $p.$Name
     }
 
-    $skRaw = & $getWrapped 'SecurityKey'
+    $skRaw = & $getWrappedScalar 'SecurityKey'
     $skPresent = ($null -ne $skRaw)
     $sk = if ($skPresent) { [string]$skRaw } else { $null }
     $skHash = if ($sk) { Get-PtReportHash ([Text.Encoding]::UTF8.GetBytes($sk)) } else { '' }
-    $exclRaw = & $getWrapped 'EasyMouseFullscreenSwitchBlockExcludedApps'
-    $matrixRaw = & $getDirect 'MachineMatrixString'
+
+    # Read array properties directly (not through a scriptblock pipeline) so empty [] and
+    # single-element ["a"] arrays never unroll to $null or scalar strings.
+    $hasMatrix = $p.PSObject.Properties['MachineMatrixString'] -and ($null -ne $p.MachineMatrixString)
+    $matrixVal = if ($hasMatrix) { [object[]]@($p.MachineMatrixString) } else { $null }
+
+    $hasExcl = $p.PSObject.Properties['EasyMouseFullscreenSwitchBlockExcludedApps'] -and
+               ($null -ne $p.EasyMouseFullscreenSwitchBlockExcludedApps) -and
+               $p.EasyMouseFullscreenSwitchBlockExcludedApps.PSObject.Properties['value'] -and
+               ($null -ne $p.EasyMouseFullscreenSwitchBlockExcludedApps.value)
+    $exclVal = if ($hasExcl) { [object[]]@($p.EasyMouseFullscreenSwitchBlockExcludedApps.value) } else { $null }
 
     [pscustomobject]@{
         Path                   = $Path
@@ -144,31 +152,31 @@ function Get-PtMwbRedactedSettings {
         SecurityKeyLen         = if ($skPresent) { $sk.Length } else { $null }
         SecurityKeySha256Pfx   = if ($skHash) { $skHash.Substring(0, [Math]::Min(16, $skHash.Length)) } elseif ($skPresent) { '' } else { $null }
         SecurityKeyIsEncrypted = if ($skPresent) { $sk.StartsWith('mwb-dpapi:', [StringComparison]::OrdinalIgnoreCase) } else { $null }
-        UseService             = & $getWrapped 'UseService'
-        ShowOriginalUI         = & $getWrapped 'ShowOriginalUI'
-        WrapMouse              = & $getWrapped 'WrapMouse'
-        MoveMouseRelatively    = & $getWrapped 'MoveMouseRelatively'
-        BlockMouseAtScreenCorners = & $getWrapped 'BlockMouseAtScreenCorners'
-        HideMouseAtScreenEdge  = & $getWrapped 'HideMouseAtScreenEdge'
-        DrawMouseCursor        = & $getWrapped 'DrawMouseCursor'
-        ShareClipboard         = & $getWrapped 'ShareClipboard'
-        TransferFile           = & $getWrapped 'TransferFile'
-        ValidateRemoteMachineIP = & $getWrapped 'ValidateRemoteMachineIP'
-        SameSubnetOnly         = & $getWrapped 'SameSubnetOnly'
-        BlockScreenSaverOnOtherMachines = & $getWrapped 'BlockScreenSaverOnOtherMachines'
-        ShowClipboardAndNetworkStatusMessages = & $getWrapped 'ShowClipboardAndNetworkStatusMessages'
-        MatrixOneRow           = & $getWrapped 'MatrixOneRow'
-        MachineMatrixString    = if ($null -ne $matrixRaw) { @($matrixRaw) } else { $null }
-        EasyMouse              = & $getWrapped 'EasyMouse'
-        DisableEasyMouseWhenForegroundWindowIsFullscreen = & $getWrapped 'DisableEasyMouseWhenForegroundWindowIsFullscreen'
-        EasyMouseFullscreenSwitchBlockExcludedApps = if ($null -ne $exclRaw) { @($exclRaw) } else { $null }
-        HotKeySwitchMachine    = & $getWrapped 'HotKeySwitchMachine'
-        ToggleEasyMouseShortcut = & $getDirect 'ToggleEasyMouseShortcut'
-        LockMachineShortcut    = & $getDirect 'LockMachineShortcut'
-        ReconnectShortcut      = & $getDirect 'ReconnectShortcut'
-        Switch2AllPCShortcut   = & $getDirect 'Switch2AllPCShortcut'
-        TCPPort                = & $getWrapped 'TCPPort'
-        Name2IP                = & $getWrapped 'Name2IP'
+        UseService             = & $getWrappedScalar 'UseService'
+        ShowOriginalUI         = & $getWrappedScalar 'ShowOriginalUI'
+        WrapMouse              = & $getWrappedScalar 'WrapMouse'
+        MoveMouseRelatively    = & $getWrappedScalar 'MoveMouseRelatively'
+        BlockMouseAtScreenCorners = & $getWrappedScalar 'BlockMouseAtScreenCorners'
+        HideMouseAtScreenEdge  = & $getWrappedScalar 'HideMouseAtScreenEdge'
+        DrawMouseCursor        = & $getWrappedScalar 'DrawMouseCursor'
+        ShareClipboard         = & $getWrappedScalar 'ShareClipboard'
+        TransferFile           = & $getWrappedScalar 'TransferFile'
+        ValidateRemoteMachineIP = & $getWrappedScalar 'ValidateRemoteMachineIP'
+        SameSubnetOnly         = & $getWrappedScalar 'SameSubnetOnly'
+        BlockScreenSaverOnOtherMachines = & $getWrappedScalar 'BlockScreenSaverOnOtherMachines'
+        ShowClipboardAndNetworkStatusMessages = & $getWrappedScalar 'ShowClipboardAndNetworkStatusMessages'
+        MatrixOneRow           = & $getWrappedScalar 'MatrixOneRow'
+        MachineMatrixString    = $matrixVal
+        EasyMouse              = & $getWrappedScalar 'EasyMouse'
+        DisableEasyMouseWhenForegroundWindowIsFullscreen = & $getWrappedScalar 'DisableEasyMouseWhenForegroundWindowIsFullscreen'
+        EasyMouseFullscreenSwitchBlockExcludedApps = $exclVal
+        HotKeySwitchMachine    = & $getWrappedScalar 'HotKeySwitchMachine'
+        ToggleEasyMouseShortcut = & $getDirectScalar 'ToggleEasyMouseShortcut'
+        LockMachineShortcut    = & $getDirectScalar 'LockMachineShortcut'
+        ReconnectShortcut      = & $getDirectScalar 'ReconnectShortcut'
+        Switch2AllPCShortcut   = & $getDirectScalar 'Switch2AllPCShortcut'
+        TCPPort                = & $getWrappedScalar 'TCPPort'
+        Name2IP                = & $getWrappedScalar 'Name2IP'
     }
 }
 
