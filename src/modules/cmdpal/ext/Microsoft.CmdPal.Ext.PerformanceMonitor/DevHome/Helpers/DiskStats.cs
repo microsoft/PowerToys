@@ -24,7 +24,38 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, ISampled
     private Dictionary<string, DiskHistory> DiskHistories { get; set; } = new();
 
     /// <summary>Active time (percent) and read and write rates (bytes per second), one sample per update.</summary>
-    internal sealed record DiskHistory(SampleHistory ActiveTime, SampleHistory Read, SampleHistory Write);
+    internal sealed record DiskHistory(SampleHistory ActiveTime, SampleHistory Read, SampleHistory Write)
+    {
+        private long? _lastSample;
+
+        /// <summary>
+        /// Adds a sample. After a gap, it clears the history instead, and the sample is only the
+        /// baseline for the next one.
+        /// </summary>
+        public void Add(float activeTime, float read, float write, long nowMilliseconds)
+        {
+            // DataManager handles gaps that all disks share. A disk that can't be read while
+            // another one can has a gap of its own.
+            var isAfterGap = nowMilliseconds - _lastSample > DataManager.MaximumHistoryGapMilliseconds;
+            _lastSample = nowMilliseconds;
+            if (isAfterGap)
+            {
+                Clear();
+                return;
+            }
+
+            ActiveTime.Add(activeTime);
+            Read.Add(read);
+            Write.Add(write);
+        }
+
+        public void Clear()
+        {
+            ActiveTime.Clear();
+            Read.Clear();
+            Write.Clear();
+        }
+    }
 
     public sealed class Data
     {
@@ -116,6 +147,7 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, ISampled
     public bool GetData()
     {
         var hasSample = false;
+        var now = DataManager.GetMilliseconds();
         foreach (var diskCounterWithName in _diskCounters)
         {
             try
@@ -135,10 +167,7 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, ISampled
                     DiskUsages[name].ResponseTime = Math.Max(0f, diskCounterWithName.Value[3].NextValue());
                 }
 
-                var history = DiskHistories[name];
-                history.ActiveTime.Add(activeTimePercent);
-                history.Read.Add(read);
-                history.Write.Add(written);
+                DiskHistories[name].Add(activeTimePercent, read, written, now);
                 hasSample = true;
             }
             catch (Exception ex)
@@ -154,9 +183,7 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, ISampled
     {
         foreach (var history in DiskHistories.Values)
         {
-            history.ActiveTime.Clear();
-            history.Read.Clear();
-            history.Write.Clear();
+            history.Clear();
         }
     }
 
