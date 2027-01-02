@@ -11,7 +11,7 @@ using Microsoft.CmdPal.Ext.PerformanceMonitor;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposable
+internal sealed partial class GPUStats : PerformanceCounterSourceBase, ISampledStats, IDisposable
 {
     // Performance counter category & counter names
     private const string GpuEngineCategoryName = "GPU Engine";
@@ -167,11 +167,11 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
         }
     }
 
-    public void GetData()
+    public bool GetData()
     {
         if (_gpuEngineCategory is null)
         {
-            return;
+            return false;
         }
 
         try
@@ -181,7 +181,7 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
 
             if (!categoryData.Contains(UtilizationPercentageCounter))
             {
-                return;
+                return false;
             }
 
             var utilizationData = categoryData[UtilizationPercentageCounter];
@@ -299,10 +299,35 @@ internal sealed partial class GPUStats : PerformanceCounterSourceBase, IDisposab
                     }
                 }
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             LogFailureOnce(ref _gpuReadFailureLogged, "Failed while reading GPU performance counters.", ex);
+            return false;
+        }
+    }
+
+    public void ClearHistory()
+    {
+        lock (_statsLock)
+        {
+            foreach (var gpu in _stats)
+            {
+                lock (gpu.GpuChartValues)
+                {
+                    gpu.GpuChartValues.Clear();
+                }
+
+                foreach (var history in gpu.EngineChartValues)
+                {
+                    lock (history)
+                    {
+                        history.Clear();
+                    }
+                }
+            }
         }
     }
 

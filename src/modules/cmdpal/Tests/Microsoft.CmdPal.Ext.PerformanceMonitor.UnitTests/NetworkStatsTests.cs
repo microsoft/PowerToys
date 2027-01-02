@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CoreWidgetProvider.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.Win32.NetworkManagement.Ndis;
@@ -135,6 +136,56 @@ public class NetworkStatsTests
         }
     }
 
+    [TestMethod]
+    public void ClearHistory_KeepsTheBaselineForTheNextRate()
+    {
+        var stats = CreateNetworkStats();
+        stats.ApplySnapshots([new(1, EthernetGuid, "Ethernet", 10_000, 5_000, 1_000_000)], 0);
+        stats.ApplySnapshots([new(1, EthernetGuid, "Ethernet", 20_000, 6_000, 1_000_000)], 1);
+
+        stats.ClearHistory();
+        for (var index = 0; index < 2; index++)
+        {
+            Assert.AreEqual(0, stats.GetHistory(index).Received.Snapshot().Length);
+            Assert.AreEqual(0, stats.GetHistory(index).Sent.Snapshot().Length);
+        }
+
+        stats.ApplySnapshots([new(1, EthernetGuid, "Ethernet", 50_000, 8_000, 1_000_000)], 1);
+        Assert.AreEqual(30_000f, stats.GetHistory(1).Received.Snapshot().Single());
+        Assert.AreEqual(2_000f, stats.GetHistory(1).Sent.Snapshot().Single());
+    }
+
+    [TestMethod]
+    public void FailedReads_LeaveAGapInTheHistory()
+    {
+        var provider = new FailingSnapshotProvider();
+        var stats = new NetworkStats(provider, "All physical network adapters");
+        int SampleAt(long second)
+        {
+            DataManager.Sample(stats, second * 1_000);
+            return stats.GetHistory(0).Received.Snapshot().Length;
+        }
+
+        Assert.AreEqual(1, SampleAt(1));
+        Assert.AreEqual(2, SampleAt(2));
+
+        // A short failure is like a late sample.
+        provider.Fails = true;
+        Assert.AreEqual(2, SampleAt(3));
+        provider.Fails = false;
+        Assert.AreEqual(3, SampleAt(4));
+
+        provider.Fails = true;
+        for (var second = 5; second < 15; second++)
+        {
+            SampleAt(second);
+        }
+
+        provider.Fails = false;
+        Assert.AreEqual(0, SampleAt(15));
+        Assert.AreEqual(1, SampleAt(16));
+    }
+
     private static NetworkStats CreateNetworkStats()
     {
         return new NetworkStats(new UnusedSnapshotProvider(), "All physical network adapters");
@@ -145,6 +196,16 @@ public class NetworkStatsTests
         public IReadOnlyList<PhysicalNetworkInterfaceSnapshot> GetSnapshots()
         {
             throw new InvalidOperationException("This provider is not used by these tests.");
+        }
+    }
+
+    private sealed class FailingSnapshotProvider : IPhysicalNetworkInterfaceSnapshotProvider
+    {
+        public bool Fails { get; set; }
+
+        public IReadOnlyList<PhysicalNetworkInterfaceSnapshot> GetSnapshots()
+        {
+            return Fails ? throw new InvalidOperationException() : [new(1, EthernetGuid, "Ethernet", 10_000, 5_000, 1_000_000)];
         }
     }
 }

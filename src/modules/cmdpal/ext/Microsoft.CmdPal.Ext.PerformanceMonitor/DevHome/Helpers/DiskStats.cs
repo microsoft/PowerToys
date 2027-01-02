@@ -10,7 +10,7 @@ using Microsoft.CmdPal.Common;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class DiskStats : PerformanceCounterSourceBase, IDisposable
+internal sealed partial class DiskStats : PerformanceCounterSourceBase, ISampledStats, IDisposable
 {
     private readonly Dictionary<string, List<PerformanceCounter>> _diskCounters = new();
 
@@ -113,8 +113,9 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, IDisposa
         }
     }
 
-    public void GetData()
+    public bool GetData()
     {
+        var hasSample = false;
         foreach (var diskCounterWithName in _diskCounters)
         {
             try
@@ -138,11 +139,24 @@ internal sealed partial class DiskStats : PerformanceCounterSourceBase, IDisposa
                 history.ActiveTime.Add(activeTimePercent);
                 history.Read.Add(read);
                 history.Write.Add(written);
+                hasSample = true;
             }
             catch (Exception ex)
             {
                 LogFailureOnce(ref _diskCounterReadFailureLogged, "Failed while reading disk performance counters.", ex);
             }
+        }
+
+        return hasSample;
+    }
+
+    public void ClearHistory()
+    {
+        foreach (var history in DiskHistories.Values)
+        {
+            history.ActiveTime.Clear();
+            history.Read.Clear();
+            history.Write.Clear();
         }
     }
 
