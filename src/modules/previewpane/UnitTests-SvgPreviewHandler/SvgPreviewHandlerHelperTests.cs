@@ -12,7 +12,7 @@ namespace SvgPreviewHandlerUnitTests
     [STATestClass]
     public class SvgPreviewHandlerHelperTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("<svg?>")]
         [DataRow("<svg?>?>")]
         [DataRow("<svg")]
@@ -22,7 +22,7 @@ namespace SvgPreviewHandlerUnitTests
             Assert.AreEqual(svgData, SvgPreviewHandlerHelper.AddStyleSVG(svgData));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow(" \r\n")]
         [DataRow("\uFEFF<?xml version=\"1.0\"?>\r\n<!-- illustration -->\r\n")]
@@ -130,7 +130,7 @@ namespace SvgPreviewHandlerUnitTests
             Assert.IsFalse(foundFilteredElement);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow("  ")]
         [DataRow(null)]

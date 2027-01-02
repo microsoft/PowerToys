@@ -18,9 +18,10 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<PackageReference Include="MSTest" />
+		<PackageReference Include="Newtonsoft.Json" />
 	</ItemGroup>
 	<ItemGroup>
-		<ProjectReference Include="..\AdvancedPaste.Core\AdvancedPaste.Core.csproj" />
+		<Compile Include="..\AdvancedPaste.Core\JsonConverter.cs" Link="JsonConverter.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

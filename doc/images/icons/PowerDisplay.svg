@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="power-display-frame" x1="1" y1="45" x2="175" y2="139" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#737A80"/>
+      <stop offset="1" stop-color="#484C50"/>
+    </linearGradient>
+    <linearGradient id="power-display-screen" x1="75" y1="15.15" x2="102.7" y2="124.3" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DEE2E6"/>
+      <stop offset="0.587" stop-color="#CFD1D3"/>
+      <stop offset="0.751" stop-color="#D2D4D6"/>
+      <stop offset="0.789" stop-color="#D2D4D6"/>
+      <stop offset="1" stop-color="#A9ABAC"/>
+    </linearGradient>
+  </defs>
+  <path d="M65.25 140h13.15v30h-13.15zM113.6 140h13.15v30H113.6z" fill="url(#power-display-frame)"/>
+  <rect x="43.3" y="167.1" width="105.4" height="13.3" rx="6.65" fill="url(#power-display-frame)"/>
+  <rect x="8" y="12.4" width="176" height="132.6" rx="19" fill="url(#power-display-frame)"/>
+  <rect x="24" y="28" width="144" height="100" rx="8" fill="url(#power-display-screen)"/>
+</svg>

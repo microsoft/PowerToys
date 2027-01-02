@@ -23,13 +23,16 @@ namespace Hosts.UITests
             "etc",
             "hosts");
 
+        // The app opens Settings instead of the editor when the module is off.
+        private static readonly string[] EnabledModules = ["Hosts"];
+
         // ClassCleanup restores the real hosts file after the module has stopped. A forced test-host
         // termination can bypass managed cleanup, so pipeline/VM isolation remains the final safeguard.
         private static IDisposable? hostsFileSnapshot;
         private static IDisposable? moduleSettingsSnapshot;
 
         public HostModuleTests()
-            : base(PowerToysModule.Hosts)
+            : base(PowerToysModule.Hosts, enableModules: EnabledModules)
         {
         }
 
@@ -46,7 +49,10 @@ namespace Hosts.UITests
         public static void PreserveHostsFile(TestContext testContext)
         {
             _ = testContext;
-            moduleSettingsSnapshot = HostsTestHelper.PreserveSettingsAndDisableBackups();
+
+            // These tests open the app directly, which relaunches it as administrator when
+            // "Launch as administrator" is on. Keep that off so the app runs at the test host's level.
+            moduleSettingsSnapshot = HostsTestHelper.PreserveSettingsAndDisableBackups(launchAdministrator: false);
             if (ElevationHelper.IsCurrentProcessElevated())
             {
                 hostsFileSnapshot = SettingsConfigHelper.PreserveFile(HostsFilePath);
@@ -76,7 +82,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.EntryButtonsAndEmptyViewShouldWork")]
+        [TestMethod(DisplayName = "Hosts.Basic.EntryButtonsAndEmptyViewShouldWork")]
         [TestCategory("Hosts File Editor #4")]
         public void TestEntryButtonsAndEmptyView()
         {
@@ -123,7 +129,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.CanNotAddMoreThenNighHosts")]
+        [TestMethod(DisplayName = "Hosts.Basic.CanNotAddMoreThenNighHosts")]
         [TestCategory("Hosts File Editor #5")]
         public void TestTooManyHosts()
         {
@@ -202,7 +208,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.ErrorMessageShowupIfNotRunAsAdmin")]
+        [TestMethod(DisplayName = "Hosts.Basic.ErrorMessageShowupIfNotRunAsAdmin")]
         [TestCategory("Hosts File Editor #8")]
         public void TestErrorMessageWithNonAdminPermission()
         {
@@ -226,7 +232,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.FiltersControlShouldWork")]
+        [TestMethod(DisplayName = "Hosts.Basic.FiltersControlShouldWork")]
         [TestCategory("Hosts File Editor #6")]
         public void TestFilterControl()
         {
@@ -323,7 +329,7 @@ namespace Hosts.UITests
         /// Writing the hosts file requires the module to run elevated, so the file assertions only run
         /// when the current session is elevated (mirrors <see cref="HostsSettingTests.TestOpenAsAdministrator"/>).
         /// </summary>
-        [TestMethod("Hosts.Basic.EntryTogglesAreAppliedToHostsFile")]
+        [TestMethod(DisplayName = "Hosts.Basic.EntryTogglesAreAppliedToHostsFile")]
         [TestCategory("Hosts File Editor #2")]
         [TestCategory("Hosts File Editor #3")]
         public void TestEntryTogglesAreAppliedToHostsFile()
@@ -382,7 +388,7 @@ namespace Hosts.UITests
         /// Covers Release-checklist item #7 - Click the "Open hosts file" button and verify it opens in
         /// the default editor (Notepad).
         /// </summary>
-        [TestMethod("Hosts.Basic.OpenHostsFileButtonShouldOpenNotepad")]
+        [TestMethod(DisplayName = "Hosts.Basic.OpenHostsFileButtonShouldOpenNotepad")]
         [TestCategory("Hosts File Editor #7")]
         public void TestOpenHostsFileButtonOpensNotepad()
         {

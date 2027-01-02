@@ -17,12 +17,14 @@ internal static partial class IconPathConverter
 {
     private const string InvalidGlyph = "\u25CC";
     private const int DefaultBinaryIconSize = 256;
+    private const int UriPreviewPixelWidth = 256;
 
     public static PreparedIcon Prepare(
         string iconPath,
         string? fontFamily,
         int targetSize,
-        ElementTheme theme = ElementTheme.Default)
+        ElementTheme theme = ElementTheme.Default,
+        ImageDecodeMode decodeMode = ImageDecodeMode.Icon)
     {
         if (string.IsNullOrEmpty(iconPath))
         {
@@ -55,7 +57,15 @@ internal static partial class IconPathConverter
         if (iconPath[0] < 128 && Uri.TryCreate(iconPath, UriKind.Absolute, out var uri))
         {
             var isSvg = uri.AbsolutePath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
-            return PreparedIcon.FromUri(uri, isSvg, targetSize);
+
+            // File previews are fitted from the stream. Other previews keep the legacy pixel width.
+            var decodeSize = decodeMode switch
+            {
+                ImageDecodeMode.Original when !isSvg => 0,
+                ImageDecodeMode.Preview when !isSvg && !uri.IsFile => UriPreviewPixelWidth,
+                _ => targetSize,
+            };
+            return PreparedIcon.FromUri(uri, isSvg, decodeSize);
         }
 
         var glyphKind = FontIconGlyphClassifier.Classify(iconPath);

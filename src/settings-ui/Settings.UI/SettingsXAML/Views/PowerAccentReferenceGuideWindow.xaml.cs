@@ -19,6 +19,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 {
     public sealed partial class PowerAccentReferenceGuideWindow : WindowEx
     {
+        private readonly DeferredWindowIcon _windowIcon;
+
         public PowerAccentReferenceGuideViewModel ViewModel { get; }
 
         /// <param name="selectedCodes">Selected language codes, surfaced at the top of the guide.</param>
@@ -38,6 +40,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             LanguagesViewSource.Source = ViewModel.FilteredGroups;
             ViewModel.FilteredGroupsReplaced += OnFilteredGroupsReplaced;
 
+            _windowIcon = new DeferredWindowIcon(
+                () => AppWindow.SetIcon("Assets\\Settings\\Icons\\QuickAccent.ico"),
+                () => Activated -= Window_Activated_SetIcon);
             Activated += Window_Activated_SetIcon;
 
             ExtendsContentIntoTitleBar = true;
@@ -121,13 +126,14 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void WindowEx_Closed(object sender, WindowEventArgs args)
         {
+            _windowIcon.OnWindowClosing();
             ViewModel.FilteredGroupsReplaced -= OnFilteredGroupsReplaced;
             App.ThemeService.ThemeChanged -= OnThemeChanged;
         }
 
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            AppWindow.SetIcon("Assets\\Settings\\Icons\\QuickAccent.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
     }
 }

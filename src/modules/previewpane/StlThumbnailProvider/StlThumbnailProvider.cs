@@ -150,7 +150,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Stl
                 var triangleCount = BitConverter.ToUInt32(triangleCountBytes);
                 var payloadLength = (ulong)(remainingLength - 84);
 
-                // HelixToolkit 2.24 tries binary first and compares the payload length with a
+                // HelixToolkit (verified through 2.27.3) tries binary first and compares the payload length with a
                 // 32-bit triangleCount * 50 expression. Reject an overflow that would make that
                 // check succeed and then drive billions of binary facet reads.
                 var helixPayloadLength = unchecked(triangleCount * 50U);

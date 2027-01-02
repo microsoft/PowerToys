@@ -11,5 +11,9 @@ namespace HostsUILib.Helpers
         public static Visibility SucceededVisibility(bool? ping) => ping == true ? Visibility.Visible : Visibility.Collapsed;
 
         public static Visibility FailedVisibility(bool? ping) => ping == false ? Visibility.Visible : Visibility.Collapsed;
+
+        public static bool Succeeded(bool? ping) => ping == true;
+
+        public static bool Failed(bool? ping) => ping == false;
     }
 }

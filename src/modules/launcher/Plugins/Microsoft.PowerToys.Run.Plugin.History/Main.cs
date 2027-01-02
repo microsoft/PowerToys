@@ -46,6 +46,12 @@ namespace Microsoft.PowerToys.Run.Plugin.History
 
                         var plugin = PluginManager.AllPlugins.FirstOrDefault(p => p.Metadata.ID == historyItem.PluginID);
 
+                        // The plugin that created this entry is no longer loaded (e.g. it was uninstalled or failed to load)
+                        if (plugin == null)
+                        {
+                            continue;
+                        }
+
                         if (query.Search != string.Empty && !IsRelevant(query, historyItem))
                         {
                             continue;

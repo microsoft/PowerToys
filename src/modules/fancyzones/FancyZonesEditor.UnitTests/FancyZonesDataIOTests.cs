@@ -82,6 +82,35 @@ public class FancyZonesDataIOTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void LayoutHotkeysFileCanBeMissingOrExisting(bool hasLayoutHotkeys)
+    {
+        const string layoutHotkeysJson = """
+            {"layout-hotkeys":[{"layout-id":"{01234567-89AB-CDEF-0123-456789ABCDEF}","key":3}]}
+            """;
+        string layoutHotkeysPath = Path.Combine(_directory, "layout-hotkeys.json");
+        if (hasLayoutHotkeys)
+        {
+            File.WriteAllText(layoutHotkeysPath, layoutHotkeysJson);
+        }
+
+        var hotkeys = FancyZonesDataIO.ReadLayoutHotkeys(layoutHotkeysPath).LayoutHotkeys;
+
+        Assert.AreEqual(hasLayoutHotkeys ? 1 : 0, hotkeys.Count);
+        if (hasLayoutHotkeys)
+        {
+            var expected = JsonSerializer.Deserialize(layoutHotkeysJson, FancyZonesJsonContext.Default.LayoutHotkeysWrapper);
+            CollectionAssert.AreEqual(expected.LayoutHotkeys, hotkeys);
+            Assert.AreEqual("{01234567-89AB-CDEF-0123-456789ABCDEF}", hotkeys[0].LayoutId);
+            Assert.AreEqual(3, hotkeys[0].Key);
+            Assert.AreEqual(layoutHotkeysJson, File.ReadAllText(layoutHotkeysPath));
+        }
+
+        Assert.AreEqual(hasLayoutHotkeys, File.Exists(layoutHotkeysPath));
+    }
+
+    [TestMethod]
     public void MissingTemplateFileUsesEditorDefaultsWithoutCreatingDirectory()
     {
         string missingDirectory = Path.Combine(_directory, "missing");
@@ -100,6 +129,7 @@ public class FancyZonesDataIOTests
         }
 
         Assert.IsEmpty(FancyZonesDataIO.ReadCustomLayouts(Path.Combine(missingDirectory, "custom-layouts.json")).CustomLayouts);
+        Assert.IsEmpty(FancyZonesDataIO.ReadLayoutHotkeys(Path.Combine(missingDirectory, "layout-hotkeys.json")).LayoutHotkeys);
         Assert.IsFalse(Directory.Exists(missingDirectory));
     }
 
@@ -113,6 +143,7 @@ public class FancyZonesDataIOTests
 
         Assert.ThrowsExactly<JsonException>(() => FancyZonesDataIO.ReadLayoutTemplates(path));
         Assert.ThrowsExactly<JsonException>(() => FancyZonesDataIO.ReadCustomLayouts(path));
+        Assert.ThrowsExactly<JsonException>(() => FancyZonesDataIO.ReadLayoutHotkeys(path));
         Assert.AreEqual(contents, File.ReadAllText(path));
     }
 
@@ -120,10 +151,11 @@ public class FancyZonesDataIOTests
     public void ExistingEmptyCollectionsAreNotReplacedByDefaults()
     {
         string path = Path.Combine(_directory, "empty.json");
-        File.WriteAllText(path, """{"layout-templates":[],"custom-layouts":[]}""");
+        File.WriteAllText(path, """{"layout-templates":[],"custom-layouts":[],"layout-hotkeys":[]}""");
 
         Assert.IsEmpty(FancyZonesDataIO.ReadLayoutTemplates(path).LayoutTemplates);
         Assert.IsEmpty(FancyZonesDataIO.ReadCustomLayouts(path).CustomLayouts);
+        Assert.IsEmpty(FancyZonesDataIO.ReadLayoutHotkeys(path).LayoutHotkeys);
     }
 
     [TestMethod]
@@ -131,6 +163,7 @@ public class FancyZonesDataIOTests
     {
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => FancyZonesDataIO.ReadLayoutTemplates(_directory));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => FancyZonesDataIO.ReadCustomLayouts(_directory));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => FancyZonesDataIO.ReadLayoutHotkeys(_directory));
     }
 
     [TestMethod]
@@ -144,34 +177,46 @@ public class FancyZonesDataIOTests
 
         Assert.ThrowsExactly<DirectoryNotFoundException>(() => FancyZonesDataIO.ReadLayoutTemplates(path));
         Assert.ThrowsExactly<DirectoryNotFoundException>(() => FancyZonesDataIO.ReadCustomLayouts(path));
+        Assert.ThrowsExactly<DirectoryNotFoundException>(() => FancyZonesDataIO.ReadLayoutHotkeys(path));
         Assert.AreEqual("existing file", File.ReadAllText(parentFile));
     }
 
     [TestMethod]
-    [DataRow(false, 0)]
-    [DataRow(true, 0)]
-    [DataRow(false, 2)]
-    [DataRow(true, 2)]
-    public void OptionalReadersOpenNewFilesAndRetrySharingViolations(bool customLayouts, int sharingViolations)
+    [DataRow("templates", 0)]
+    [DataRow("custom-layouts", 0)]
+    [DataRow("layout-hotkeys", 0)]
+    [DataRow("templates", 2)]
+    [DataRow("custom-layouts", 2)]
+    [DataRow("layout-hotkeys", 2)]
+    public void OptionalReadersOpenNewFilesAndRetrySharingViolations(string readerKind, int sharingViolations)
     {
         const string contents = """
-            {"layout-templates":[{"type":"grid","zone-count":7}],"custom-layouts":[{"name":"Created at open"}]}
+            {"layout-templates":[{"type":"grid","zone-count":7}],"custom-layouts":[{"name":"Created at open"}],"layout-hotkeys":[{"layout-id":"{01234567-89AB-CDEF-0123-456789ABCDEF}","key":4}]}
             """;
         string path = Path.Combine(_directory, "created-at-open.json");
         var fileSystem = new OpeningFileSystem(path, contents, sharingViolations);
         var ioUtils = new IOUtils(fileSystem);
 
-        if (customLayouts)
+        switch (readerKind)
         {
-            var layouts = FancyZonesDataIO.ReadCustomLayouts(path, ioUtils).CustomLayouts;
-            Assert.HasCount(1, layouts);
-            Assert.AreEqual("Created at open", layouts[0].Name);
-        }
-        else
-        {
-            var layouts = FancyZonesDataIO.ReadLayoutTemplates(path, ioUtils).LayoutTemplates;
-            Assert.HasCount(1, layouts);
-            Assert.AreEqual(7, layouts[0].ZoneCount);
+            case "custom-layouts":
+                var customLayouts = FancyZonesDataIO.ReadCustomLayouts(path, ioUtils).CustomLayouts;
+                Assert.HasCount(1, customLayouts);
+                Assert.AreEqual("Created at open", customLayouts[0].Name);
+                break;
+
+            case "layout-hotkeys":
+                var hotkeys = FancyZonesDataIO.ReadLayoutHotkeys(path, ioUtils).LayoutHotkeys;
+                Assert.HasCount(1, hotkeys);
+                Assert.AreEqual(4, hotkeys[0].Key);
+                Assert.AreEqual("{01234567-89AB-CDEF-0123-456789ABCDEF}", hotkeys[0].LayoutId);
+                break;
+
+            default:
+                var templates = FancyZonesDataIO.ReadLayoutTemplates(path, ioUtils).LayoutTemplates;
+                Assert.HasCount(1, templates);
+                Assert.AreEqual(7, templates[0].ZoneCount);
+                break;
         }
 
         Assert.AreEqual(0, fileSystem.ExistenceChecksBeforeOpen);
@@ -179,9 +224,10 @@ public class FancyZonesDataIOTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void OptionalReadersReportSharingViolationsAfterRetryLimit(bool customLayouts)
+    [DataRow("templates")]
+    [DataRow("custom-layouts")]
+    [DataRow("layout-hotkeys")]
+    public void OptionalReadersReportSharingViolationsAfterRetryLimit(string readerKind)
     {
         string path = Path.Combine(_directory, "locked.json");
         var fileSystem = new OpeningFileSystem(path, "{}", sharingViolations: 10);
@@ -189,13 +235,19 @@ public class FancyZonesDataIOTests
 
         Assert.ThrowsExactly<IOException>(() =>
         {
-            if (customLayouts)
+            switch (readerKind)
             {
-                FancyZonesDataIO.ReadCustomLayouts(path, ioUtils);
-            }
-            else
-            {
-                FancyZonesDataIO.ReadLayoutTemplates(path, ioUtils);
+                case "custom-layouts":
+                    FancyZonesDataIO.ReadCustomLayouts(path, ioUtils);
+                    break;
+
+                case "layout-hotkeys":
+                    FancyZonesDataIO.ReadLayoutHotkeys(path, ioUtils);
+                    break;
+
+                default:
+                    FancyZonesDataIO.ReadLayoutTemplates(path, ioUtils);
+                    break;
             }
         });
         Assert.AreEqual(10, fileSystem.OpenAttempts);

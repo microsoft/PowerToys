@@ -35,6 +35,7 @@ namespace
         winrt::handle termination_called{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
         std::atomic_bool packaged = true;
         std::atomic_bool reject_creation = false;
+        std::atomic_bool fail_create_thread = false;
         std::atomic<DWORD> hook_error = ERROR_SUCCESS;
         std::atomic<HWND> window = nullptr;
         std::atomic<HANDLE> terminated_process = nullptr;
@@ -44,6 +45,8 @@ namespace
         std::atomic<ULONGLONG> termination_tick = 0;
         std::mutex threads_lock;
         std::vector<monitor_thread_record> threads;
+        std::mutex reports_lock;
+        std::vector<HRESULT> reported_results;
     };
 
     std::mutex fixture_lock;
@@ -134,6 +137,12 @@ namespace
         DWORD flags,
         LPDWORD thread_id)
     {
+        if (current_control->fail_create_thread.load())
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return nullptr;
+        }
+
         auto start = std::make_unique<thread_start>(thread_start{ entry, parameter, current_control });
         DWORD id = 0;
         const HANDLE thread = CreateThread(attributes, stack_size, test_monitor_thread, start.get(), flags, &id);
@@ -178,6 +187,15 @@ namespace
 
 namespace
 {
+    void test_report_initialization(HRESULT result) noexcept
+    {
+        if (current_control)
+        {
+            std::lock_guard lock(current_control->reports_lock);
+            current_control->reported_results.push_back(result);
+        }
+    }
+
     BOOL WINAPI test_terminate_process(HANDLE process, UINT exit_code)
     {
         thread_control->terminated_process.store(process);
@@ -254,16 +272,36 @@ namespace
             return control->threads.size();
         }
 
-        HRESULT ensure(DWORD timeout_ms = test_timeout_ms, DWORD grace_ms = shutdown_grace_ms)
+        std::vector<HRESULT> reported_results()
         {
-            const context_menu_lifecycle::details::initialization_parameters parameters{
+            std::lock_guard reports_lock(control->reports_lock);
+            return control->reported_results;
+        }
+
+        void set_fail_create_thread(bool fail)
+        {
+            control->fail_create_thread.store(fail);
+        }
+
+        HRESULT ensure(DWORD grace_ms = shutdown_grace_ms)
+        {
+            return context_menu_lifecycle::ensure_servicing_window(
                 &module_anchor,
                 test_package_prefix,
                 test_window_class,
                 grace_ms,
-                nullptr
-            };
-            return context_menu_lifecycle::details::ensure_servicing_window(parameters, timeout_ms);
+                test_report_initialization);
+        }
+
+        HRESULT wait_for_window(DWORD timeout_ms = watchdog_ms)
+        {
+            return context_menu_lifecycle::details::wait_for_servicing_window(timeout_ms);
+        }
+
+        void ensure_ready(DWORD grace_ms = shutdown_grace_ms)
+        {
+            Assert::AreEqual(S_OK, ensure(grace_ms));
+            Assert::AreEqual(S_OK, wait_for_window(watchdog_ms));
         }
 
         ULONGLONG request_shutdown(UINT message = WM_CLOSE)
@@ -341,16 +379,25 @@ namespace
             cleanup_succeeded = true;
             for (const auto& thread : control->threads)
             {
-                // A failed assertion may leave the monitor in its drain loop.
-                // Its bounded grace period completes before this watchdog;
-                // WM_QUIT also handles tests that never requested shutdown.
-                if (thread.handle && WaitForSingleObject(thread.handle.get(), 0) == WAIT_TIMEOUT)
-                {
-                    PostThreadMessageW(thread.id, WM_QUIT, 0, 0);
-                }
-                if (!thread.handle || WaitForSingleObject(thread.handle.get(), watchdog_ms) != WAIT_OBJECT_0)
+                // A failed assertion may leave the monitor in its drain loop or
+                // still initializing before its message queue exists. Retry
+                // WM_QUIT until the worker exits or the watchdog expires.
+                if (!thread.handle)
                 {
                     cleanup_succeeded = false;
+                }
+                else if (WaitForSingleObject(thread.handle.get(), 0) == WAIT_TIMEOUT)
+                {
+                    const ULONGLONG deadline = GetTickCount64() + watchdog_ms;
+                    do
+                    {
+                        PostThreadMessageW(thread.id, WM_QUIT, 0, 0);
+                    } while (WaitForSingleObject(thread.handle.get(), 10) == WAIT_TIMEOUT && GetTickCount64() < deadline);
+
+                    if (WaitForSingleObject(thread.handle.get(), 0) != WAIT_OBJECT_0)
+                    {
+                        cleanup_succeeded = false;
+                    }
                 }
             }
 
@@ -389,7 +436,7 @@ namespace
     void verify_continuation_drain(bool release_parent_first)
     {
         lifecycle_fixture fixture;
-        Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+        fixture.ensure_ready();
 
         std::optional<context_menu_lifecycle::activity_guard> parent{ std::in_place };
         Assert::IsTrue(static_cast<bool>(*parent));
@@ -435,17 +482,59 @@ namespace UnitTestsCommonUtils
     TEST_CLASS (ContextMenuLifecycleTests)
     {
     public:
+        TEST_METHOD (EnsureServicingWindowReturnsImmediatelyWhileWindowCreationIsBlocked)
+        {
+            lifecycle_fixture fixture;
+            fixture.prepare_creation(true, false);
+
+            // Public ensure_servicing_window must return immediately while
+            // allow_creation is still unsignaled, rather than blocking DllGetClassObject.
+            Assert::AreEqual(S_OK, fixture.ensure());
+            fixture.wait_for_creation();
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), fixture.wait_for_window(0), L"Window creation must still be pending while blocked in the CBT hook.");
+            Assert::IsTrue(fixture.reported_results().empty(),
+                           L"Telemetry must not be reported before window creation finishes.");
+
+            // Activity tracking must be active immediately before window creation finishes.
+            std::optional<context_menu_lifecycle::activity_guard> activity{ std::in_place };
+            Assert::IsTrue(static_cast<bool>(*activity));
+            Assert::AreEqual(uint64_t{ 1 }, context_menu_lifecycle::details::state().activity_state.load());
+
+            fixture.release_creation();
+            Assert::AreEqual(S_OK, fixture.wait_for_window(watchdog_ms));
+            const auto reports = fixture.reported_results();
+            Assert::AreEqual(size_t{ 1 }, reports.size());
+            Assert::AreEqual(S_OK, reports[0]);
+
+            // Work admitted before window creation finished must still delay WM_CLOSE termination.
+            fixture.request_shutdown();
+            fixture.wait_for_shutdown();
+            fixture.assert_not_terminated();
+
+            activity.reset();
+            fixture.wait_for_termination(0);
+            fixture.finish();
+        }
+
         TEST_METHOD (ImmediateWindowFailureCanBeRetried)
         {
             lifecycle_fixture fixture;
             fixture.prepare_creation(false, true);
-            Assert::IsTrue(FAILED(fixture.ensure(watchdog_ms)), L"A CBT veto with no last error must not report success.");
+            Assert::AreEqual(S_OK, fixture.ensure());
             fixture.wait_for_creation();
             fixture.wait_for_thread(0);
 
+            auto reports = fixture.reported_results();
+            Assert::AreEqual(size_t{ 1 }, reports.size());
+            Assert::IsTrue(FAILED(reports[0]), L"A CBT veto with no last error must not report success.");
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_INVALID_STATE), fixture.wait_for_window(0), L"Failed initialization must clear the active monitor so callers can retry.");
+
             fixture.prepare_creation(false, false);
-            Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+            fixture.ensure_ready();
             Assert::AreEqual(size_t{ 2 }, fixture.thread_count());
+            reports = fixture.reported_results();
+            Assert::AreEqual(size_t{ 2 }, reports.size());
+            Assert::AreEqual(S_OK, reports[1]);
             fixture.finish();
         }
 
@@ -453,8 +542,9 @@ namespace UnitTestsCommonUtils
         {
             lifecycle_fixture fixture;
             fixture.prepare_creation(true, true);
-            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), fixture.ensure());
+            Assert::AreEqual(S_OK, fixture.ensure());
             fixture.wait_for_creation();
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), fixture.wait_for_window(0));
 
             {
                 context_menu_lifecycle::activity_guard activity;
@@ -463,9 +553,16 @@ namespace UnitTestsCommonUtils
 
                 fixture.release_creation();
                 fixture.wait_for_thread(0);
+                auto reports = fixture.reported_results();
+                Assert::AreEqual(size_t{ 1 }, reports.size());
+                Assert::IsTrue(FAILED(reports[0]));
+
                 fixture.prepare_creation(false, false);
-                Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+                fixture.ensure_ready();
                 Assert::AreEqual(size_t{ 2 }, fixture.thread_count());
+                reports = fixture.reported_results();
+                Assert::AreEqual(size_t{ 2 }, reports.size());
+                Assert::AreEqual(S_OK, reports[1]);
                 Assert::AreEqual(uint64_t{ 1 }, context_menu_lifecycle::details::state().activity_state.load(), L"Retrying initialization must retain operations started during the previous attempt.");
             }
 
@@ -473,39 +570,75 @@ namespace UnitTestsCommonUtils
             fixture.finish();
         }
 
-        TEST_METHOD (LateWindowSuccessIsSharedByConcurrentCallers)
+        TEST_METHOD (CreateThreadFailureReportsTelemetryAndCanBeRetried)
+        {
+            lifecycle_fixture fixture;
+            fixture.set_fail_create_thread(true);
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY), fixture.ensure());
+            Assert::AreEqual(size_t{ 0 }, fixture.thread_count());
+
+            auto reports = fixture.reported_results();
+            Assert::AreEqual(size_t{ 1 }, reports.size());
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY), reports[0]);
+
+            {
+                context_menu_lifecycle::activity_guard activity;
+                Assert::IsTrue(static_cast<bool>(activity));
+                Assert::AreEqual(uint64_t{ 1 }, context_menu_lifecycle::details::state().activity_state.load());
+
+                fixture.set_fail_create_thread(false);
+                fixture.ensure_ready();
+                Assert::AreEqual(size_t{ 1 }, fixture.thread_count());
+                reports = fixture.reported_results();
+                Assert::AreEqual(size_t{ 2 }, reports.size());
+                Assert::AreEqual(S_OK, reports[1]);
+                Assert::AreEqual(uint64_t{ 1 }, context_menu_lifecycle::details::state().activity_state.load());
+            }
+
+            Assert::AreEqual(uint64_t{ 0 }, context_menu_lifecycle::details::state().activity_state.load());
+            fixture.finish();
+        }
+
+        TEST_METHOD (ConcurrentCallsWhileCreationPendingShareSingleMonitor)
         {
             lifecycle_fixture fixture;
             fixture.prepare_creation(true, false);
-            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), fixture.ensure());
+            Assert::AreEqual(S_OK, fixture.ensure());
             fixture.wait_for_creation();
 
-            std::array<std::future<HRESULT>, 4> callers;
+            std::array<std::future<HRESULT>, 8> callers;
             for (auto& caller : callers)
             {
                 caller = std::async(std::launch::async, [&fixture] { return fixture.ensure(); });
             }
             for (auto& caller : callers)
             {
-                Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), caller.get());
+                Assert::AreEqual(S_OK, caller.get());
             }
             Assert::AreEqual(size_t{ 1 }, fixture.thread_count(), L"A pending attempt must not spawn another monitor.");
+            Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_TIMEOUT), fixture.wait_for_window(0));
+            Assert::IsTrue(fixture.reported_results().empty());
 
             {
                 context_menu_lifecycle::activity_guard activity;
-                for (auto& caller : callers)
+                std::array<std::future<HRESULT>, 4> waiters;
+                for (auto& waiter : waiters)
                 {
-                    caller = std::async(std::launch::async, [&fixture] { return fixture.ensure(watchdog_ms); });
+                    waiter = std::async(std::launch::async, [&fixture] { return fixture.wait_for_window(watchdog_ms); });
                 }
                 fixture.release_creation();
-                for (auto& caller : callers)
+                for (auto& waiter : waiters)
                 {
-                    Assert::AreEqual(S_OK, caller.get());
+                    Assert::AreEqual(S_OK, waiter.get());
                 }
                 Assert::AreEqual(uint64_t{ 1 }, context_menu_lifecycle::details::state().activity_state.load());
             }
+
             Assert::AreEqual(S_OK, fixture.ensure());
             Assert::AreEqual(size_t{ 1 }, fixture.thread_count());
+            const auto reports = fixture.reported_results();
+            Assert::AreEqual(size_t{ 1 }, reports.size());
+            Assert::AreEqual(S_OK, reports[0]);
             Assert::AreEqual(uint64_t{ 0 }, context_menu_lifecycle::details::state().activity_state.load());
             fixture.finish();
         }
@@ -513,7 +646,7 @@ namespace UnitTestsCommonUtils
         TEST_METHOD (CloseRejectsNewActivityAndWaitsForEveryAcceptedActivity)
         {
             lifecycle_fixture fixture;
-            Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+            fixture.ensure_ready();
             std::optional<context_menu_lifecycle::activity_guard> first{ std::in_place };
             std::optional<context_menu_lifecycle::activity_guard> second{ std::in_place };
             Assert::IsTrue(static_cast<bool>(*first));
@@ -541,7 +674,7 @@ namespace UnitTestsCommonUtils
         {
             lifecycle_fixture fixture;
             constexpr DWORD short_grace_ms = 250;
-            Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms, short_grace_ms));
+            fixture.ensure_ready(short_grace_ms);
             std::optional<context_menu_lifecycle::activity_guard> activity{ std::in_place };
             Assert::IsTrue(static_cast<bool>(*activity));
 
@@ -560,7 +693,7 @@ namespace UnitTestsCommonUtils
         TEST_METHOD (CancelledEndSessionKeepsAcceptingActivity)
         {
             lifecycle_fixture fixture;
-            Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+            fixture.ensure_ready();
             Assert::AreEqual(LRESULT{ TRUE }, fixture.send_message(WM_QUERYENDSESSION, 0));
             Assert::AreEqual(LRESULT{ 0 }, fixture.send_message(WM_ENDSESSION, FALSE));
 
@@ -577,7 +710,7 @@ namespace UnitTestsCommonUtils
         TEST_METHOD (ConfirmedEndSessionWaitsForAcceptedActivity)
         {
             lifecycle_fixture fixture;
-            Assert::AreEqual(S_OK, fixture.ensure(watchdog_ms));
+            fixture.ensure_ready();
             std::optional<context_menu_lifecycle::activity_guard> activity{ std::in_place };
             Assert::IsTrue(static_cast<bool>(*activity));
 
@@ -608,7 +741,9 @@ namespace UnitTestsCommonUtils
             fixture.set_unpackaged();
             Assert::AreEqual(S_FALSE, fixture.ensure());
             Assert::AreEqual(S_FALSE, fixture.ensure());
+            Assert::AreEqual(S_FALSE, fixture.wait_for_window(0));
             Assert::AreEqual(size_t{ 0 }, fixture.thread_count());
+            Assert::IsTrue(fixture.reported_results().empty());
 
             context_menu_lifecycle::activity_guard activity;
             Assert::IsTrue(static_cast<bool>(activity));

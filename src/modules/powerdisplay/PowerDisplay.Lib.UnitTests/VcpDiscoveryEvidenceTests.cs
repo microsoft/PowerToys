@@ -38,7 +38,7 @@ public sealed class VcpDiscoveryEvidenceTests
         Assert.IsTrue(result.InitialValues[0x10].IsLive);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists)]
     public void Reconcile_PhysicalMonitorUnavailableRejectsAllCapabilitiesAndCache(int errorCode)

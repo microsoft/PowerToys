@@ -21,7 +21,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         EditorTestData.WriteForDeleteLayoutTests(Files);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.DeleteNotAppliedLayout")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.DeleteNotAppliedLayout")]
     [TestCategory("FancyZones Editor #5")]
     public void DeleteNotAppliedLayout()
     {
@@ -40,7 +40,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         Assert.IsFalse(data.CustomLayouts.Exists(x => x.Name == SecondCustomLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.DeleteAppliedLayout")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.DeleteAppliedLayout")]
     [TestCategory("FancyZones Editor #5")]
     public void DeleteAppliedLayout()
     {
@@ -64,7 +64,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual("blank", appliedLayout.AppliedLayout.Type);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CancelDeletion")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CancelDeletion")]
     [TestCategory("FancyZones Editor #5")]
     public void CancelDeletion()
     {
@@ -83,7 +83,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == SecondCustomLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.DeleteFromContextMenu")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.DeleteFromContextMenu")]
     [TestCategory("FancyZones Editor #5")]
     public void DeleteFromContextMenu()
     {
@@ -102,7 +102,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         Assert.IsFalse(data.CustomLayouts.Exists(x => x.Name == SecondCustomLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.DeleteDefaultLayout")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.DeleteDefaultLayout")]
     [TestCategory("FancyZones Editor #5")]
     public void DeleteDefaultLayout()
     {
@@ -123,7 +123,7 @@ public class DeleteLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual("priority-grid", horizontal.Layout.Type);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.DeleteLayoutWithHotkey")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.DeleteLayoutWithHotkey")]
     [TestCategory("FancyZones Editor #5")]
     public void DeleteLayoutWithHotkey()
     {

@@ -56,7 +56,7 @@ public class GalleryExtensionEntryTests
             }
             """;
 
-        Assert.ThrowsException<JsonException>(
+        Assert.ThrowsExactly<JsonException>(
             () => JsonSerializer.Deserialize(json, GallerySerializationContext.Default.GalleryExtensionEntry));
     }
 }

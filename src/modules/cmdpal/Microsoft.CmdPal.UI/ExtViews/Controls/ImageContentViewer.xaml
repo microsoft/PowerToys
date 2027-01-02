@@ -5,81 +5,120 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Microsoft.CmdPal.UI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:help="using:Microsoft.CmdPal.UI.Helpers"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    IsTabStop="False"
+    UseSystemFocusVisuals="True"
     mc:Ignorable="d">
-    <Grid Padding="12,8,8,8">
+    <UserControl.ContextFlyout>
+        <MenuFlyout>
+            <MenuFlyoutItem
+                x:Uid="ImageContentViewer_OpenZoomViewer"
+                Click="OpenZoomOverlay_Click"
+                Icon="Zoom"
+                Text="Open image viewer" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem
+                x:Uid="ImageContentViewer_CopyImage"
+                Click="CopyImage_Click"
+                Icon="Copy"
+                Text="Copy image" />
+            <MenuFlyoutItem
+                x:Uid="ImageContentViewer_CopyImageUri"
+                Click="CopyImageUri_Click"
+                Icon="Copy"
+                Text="Copy image link" />
+        </MenuFlyout>
+    </UserControl.ContextFlyout>
+    <Grid x:Name="PreviewLayout">
         <Border
             x:Name="ImageBorder"
             HorizontalAlignment="Stretch"
-            VerticalAlignment="Stretch"
-            BorderThickness="1">
-            <Grid>
-                <Border
-                    x:Name="ImageCornerBorder"
+            VerticalAlignment="Stretch">
+            <Grid
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="Transparent">
+                <Viewbox
+                    x:Name="FitViewbox"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Background="Transparent"
-                    CornerRadius="8">
-                    <Viewbox
-                        x:Name="FitViewbox"
-                        MaxWidth="{x:Bind ViewModel.MaxWidth, Mode=OneWay}"
-                        MaxHeight="{x:Bind ViewModel.MaxHeight, Mode=OneWay}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        SizeChanged="FitViewbox_SizeChanged"
-                        Stretch="Uniform">
-                        <controls:IconBox
-                            x:Name="Image"
-                            AutomationProperties.AccessibilityView="Raw"
-                            DiagnosticScope="Content"
-                            RequestSite="Image"
-                            SourceKey="{x:Bind ViewModel.Image, Mode=OneWay}"
-                            SourceRequested="{x:Bind help:IconProvider.SourceRequestedOriginal}" />
-                    </Viewbox>
-                </Border>
+                    SizeChanged="Preview_SizeChanged"
+                    Stretch="Uniform">
+                    <controls:IconBox
+                        x:Name="Image"
+                        AutomationProperties.AccessibilityView="Raw"
+                        DiagnosticScope="Content"
+                        RequestSite="Image"
+                        SourceRequested="Image_SourceRequested" />
+                </Viewbox>
 
-                <Canvas
-                    x:Name="OverlayCanvas"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    Background="{x:Null}">
-                    <Button
-                        x:Name="OpenZoomOverlayButton"
-                        x:Uid="ImageContentViewer_OpenZoomOverlayButton"
-                        Padding="8,4"
-                        Click="OpenZoomOverlay_Click"
-                        IsHitTestVisible="True"
-                        Loaded="OpenZoomOverlayButton_Loaded"
-                        SizeChanged="OpenZoomOverlayButton_SizeChanged"
-                        Style="{StaticResource ButtonRevealStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <SymbolIcon Symbol="Zoom" />
-                            <TextBlock x:Uid="ImageContentViewer_ZoomAndScroll" />
-                        </StackPanel>
-                    </Button>
+                <Canvas>
+                    <Grid x:Name="ZoomButtonOverlay">
+                        <Button
+                            x:Name="OpenZoomOverlayButton"
+                            x:Uid="ImageContentViewer_OpenZoomOverlayButton"
+                            Width="32"
+                            Height="32"
+                            MinWidth="0"
+                            MinHeight="0"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch"
+                            Click="OpenZoomOverlay_Click"
+                            GotFocus="ZoomButton_FocusChanged"
+                            LostFocus="ZoomButton_FocusChanged"
+                            PointerEntered="ZoomButton_PointerEntered"
+                            PointerExited="ZoomButton_PointerExited"
+                            RequestedTheme="Dark"
+                            Style="{StaticResource ButtonRevealStyle}"
+                            Visibility="Collapsed">
+                            <!--  The button floats over arbitrary image content, so it keeps one dark look in every app theme.  -->
+                            <Button.Resources>
+                                <ResourceDictionary>
+                                    <ResourceDictionary.ThemeDictionaries>
+                                        <ResourceDictionary x:Key="Default">
+                                            <SolidColorBrush x:Key="ButtonRevealBackground" Color="#CC1C1C1C" />
+                                            <SolidColorBrush x:Key="ButtonRevealBackgroundPointerOver" Color="#E6333333" />
+                                            <SolidColorBrush x:Key="ButtonRevealBackgroundPressed" Color="#E6262626" />
+                                            <SolidColorBrush x:Key="ButtonRevealBorderBrush" Color="#33FFFFFF" />
+                                            <SolidColorBrush x:Key="ButtonRevealBorderBrushPointerOver" Color="#4DFFFFFF" />
+                                            <SolidColorBrush x:Key="ButtonRevealBorderBrushPressed" Color="#33FFFFFF" />
+                                        </ResourceDictionary>
+                                        <ResourceDictionary x:Key="HighContrast" />
+                                    </ResourceDictionary.ThemeDictionaries>
+                                </ResourceDictionary>
+                            </Button.Resources>
+                            <Button.OpacityTransition>
+                                <ScalarTransition Duration="0:0:0.083" />
+                            </Button.OpacityTransition>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="28" />
+                                </Grid.ColumnDefinitions>
+                                <Canvas x:Name="ZoomButtonLabelSlot" SizeChanged="ZoomButtonLabelSlot_SizeChanged">
+                                    <Canvas.Clip>
+                                        <RectangleGeometry x:Name="ZoomButtonLabelClip" />
+                                    </Canvas.Clip>
+                                    <TextBlock
+                                        x:Name="ZoomButtonLabel"
+                                        x:Uid="ImageContentViewer_OpenZoomViewer"
+                                        Canvas.Left="8"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        SizeChanged="ZoomButtonLabel_SizeChanged" />
+                                </Canvas>
+                                <SymbolIcon
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Symbol="Zoom" />
+                            </Grid>
+                        </Button>
+                    </Grid>
                 </Canvas>
             </Grid>
         </Border>
-        <Grid.ContextFlyout>
-            <MenuFlyout>
-                <MenuFlyoutItem
-                    x:Uid="ImageContentViewer_OpenZoomViewer"
-                    Click="OpenZoomOverlay_Click"
-                    Icon="Zoom"
-                    Text="Open image viewer" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem
-                    x:Uid="ImageContentViewer_CopyImage"
-                    Click="CopyImage_Click"
-                    Icon="Copy"
-                    Text="Copy image" />
-                <MenuFlyoutItem
-                    x:Uid="ImageContentViewer_CopyImageUri"
-                    Click="CopyImageUri_Click"
-                    Icon="Copy"
-                    Text="Copy image link" />
-            </MenuFlyout>
-        </Grid.ContextFlyout>
     </Grid>
 </UserControl>

@@ -90,8 +90,12 @@ public:
 
 private:
     bool configurationNameResolved = false;
+    ElevatedShortcutApproval::Mappings elevatedShortcuts;
 
     bool LoadSingleKeyToTextRemaps(const json::JsonObject& jsonData);
-    bool LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName);
-    bool LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData);
+    bool LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName,
+                           std::wstring_view source, ElevatedShortcutApproval::Mappings& nextElevatedShortcuts);
+    bool LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData,
+                                       const std::vector<std::wstring_view>& entries,
+                                       std::wstring_view section, ElevatedShortcutApproval::Mappings& nextElevatedShortcuts);
 };

@@ -4,7 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using System.Threading.Tasks;
 using AdvancedPaste.Cli;
 using AdvancedPaste.Core;
 using AdvancedPaste.Helpers;
+using ManagedCommon;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -43,7 +46,28 @@ public class ProgramTests
         StringAssert.Contains(result.Stderr, "version");
     }
 
-    [DataTestMethod]
+    [TestMethod]
+    public void AssemblyInformationalAndFileVersion_MatchPowerToysVersion()
+    {
+        var cliAssembly = typeof(Program).Assembly;
+        var powerToysAssembly = typeof(Logger).Assembly;
+
+        var cliVersion = cliAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var powerToysVersion = powerToysAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(cliVersion));
+        Assert.AreEqual(powerToysVersion, cliVersion);
+
+        var cliFileVersion = FileVersionInfo.GetVersionInfo(cliAssembly.Location).FileVersion;
+        var powerToysFileVersion = FileVersionInfo.GetVersionInfo(powerToysAssembly.Location).FileVersion;
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(cliFileVersion));
+        Assert.AreEqual(powerToysFileVersion, cliFileVersion);
+    }
+
+    [TestMethod]
     [DataRow("--action")]
     [DataRow("--format")]
     public async Task StdinToStdout_TransformsJson(string actionOption)
@@ -55,7 +79,7 @@ public class ProgramTests
         Assert.AreEqual(string.Empty, result.Stderr);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--input", "--output")]
     [DataRow("-i", "-o")]
     public async Task FileInputAndOutput_TransformsMarkdown(string inputOption, string outputOption)
@@ -122,7 +146,7 @@ public class ProgramTests
         Assert.AreEqual("hello", await clipboard.WrittenContent!.GetView().GetTextAsync());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("json", ".csv", "name,age\r\nAda,37", "\"Ada\"", true)]
     [DataRow("json", ".csv", "name,age\r\nAda,37", "\"Ada\"", false)]
     [DataRow("markdown", ".html", "<p>Hello <strong>world</strong></p>", "Hello **world**", true)]
@@ -179,7 +203,7 @@ public class ProgramTests
         Assert.AreEqual("plain-text", document.RootElement[0].GetProperty("name").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--json")]
     [DataRow("--json=true")]
     public async Task ProvidersListJson_ListsConfiguredIdsWithoutReadingClipboard(string jsonOption)
@@ -245,7 +269,7 @@ public class ProgramTests
         StringAssert.Contains(help, "service name");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "--help" })]
     [DataRow(new[] { "-h" })]
     [DataRow(new[] { "-?" })]
@@ -267,7 +291,56 @@ public class ProgramTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
+    [DataRow(new[] { "--help" })]
+    [DataRow(new[] { "-h" })]
+    [DataRow(new[] { "-?" })]
+    [DataRow(new[] { "/?" })]
+    [DataRow(new[] { "transform", "--help" })]
+    public async Task RootHelp_DoesNotDuplicateActionOrWorkflowSections(string[] args)
+    {
+        var result = await RunAsync(args, runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Saved AI actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task EmptyArgs_PrintsActionAndWorkflowSectionsOnce()
+    {
+        var result = await RunAsync([], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.RuntimeErrorExitCode, result.ExitCode);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Saved AI actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsListHelp_PrintsBuiltInActionsOnce()
+    {
+        var result = await RunAsync(["actions", "list", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsParentHelp_DoesNotInlineBuiltInActions()
+    {
+        var result = await RunAsync(["actions", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Built-in actions:"));
+    }
+
+    [TestMethod]
     [DataRow("plain-text", "provider-id")]
     [DataRow("markdown", "provider-id")]
     [DataRow("json", "provider-id")]
@@ -360,7 +433,7 @@ public class ProgramTests
         File.Delete(runtime.OutputPath);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "--stdin", "--clipboard" })]
     [DataRow(new[] { "--input", "unused.csv", "--clipboard" })]
     [DataRow(new[] { "--input", "unused.csv", "--stdin" })]
@@ -417,7 +490,7 @@ public class ProgramTests
         Assert.AreEqual("empty_input", document.RootElement.GetProperty("code").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task DefaultInput_UsesClipboardEvenWithRedirectedStdin(bool stdout)
@@ -848,7 +921,7 @@ public class ProgramTests
         Assert.AreEqual("disabled_by_policy", document.RootElement.GetProperty("code").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "actions", "list", "--json" })]
     [DataRow(new[] { "providers", "list", "--json" })]
     [DataRow(new[] { "transform", "--action", "plain-text", "--clipboard", "--json" })]
@@ -952,7 +1025,7 @@ public class ProgramTests
         Assert.AreEqual(input, reader.ReadToEnd());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new string[] { }, "help")]
     [DataRow(new[] { "transform", "--help" }, "help")]
     [DataRow(new[] { "transform", "--action", "plain-text", "--input", "-h", "--stdout" }, "transform")]
@@ -986,7 +1059,7 @@ public class ProgramTests
         StringAssert.Contains(result.Stderr, "Usage:");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--help")]
     [DataRow("-h")]
     [DataRow("-?")]
@@ -1013,6 +1086,19 @@ public class ProgramTests
         var stderr = new StringWriter();
         var exitCode = await Program.RunAsync(args, new StringReader(input), stdout, stderr, clipboard ?? new TestClipboardAdapter(), runtime ?? new TestRuntime(), cancellationToken);
         return new RunResult(exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 
     private sealed record RunResult(int ExitCode, string Stdout, string Stderr);

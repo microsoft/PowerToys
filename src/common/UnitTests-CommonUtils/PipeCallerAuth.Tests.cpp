@@ -2,6 +2,7 @@
 #include "TestHelpers.h"
 
 #include <interop/pipe_caller_auth.h>
+#include <wil/resource.h>
 
 #include <string>
 #include <thread>
@@ -51,13 +52,17 @@ namespace UnitTestsCommonUtils
             }
         };
 
-        bool MakeConnectedPipe(ConnectedPipe& out)
+        std::wstring NextPipeId()
         {
             static LONG counter = 0;
-            const std::wstring name = L"\\\\.\\pipe\\pt_auth_test_" +
-                                      std::to_wstring(GetCurrentProcessId()) + L"_" +
-                                      std::to_wstring(GetTickCount64()) + L"_" +
-                                      std::to_wstring(InterlockedIncrement(&counter));
+            return L"pt_auth_test_" + std::to_wstring(GetCurrentProcessId()) + L"_" +
+                   std::to_wstring(GetTickCount64()) + L"_" +
+                   std::to_wstring(InterlockedIncrement(&counter));
+        }
+
+        bool MakeConnectedPipe(ConnectedPipe& out)
+        {
+            const auto name = L"\\\\.\\pipe\\" + NextPipeId();
             HANDLE server = CreateNamedPipeW(name.c_str(),
                                              PIPE_ACCESS_DUPLEX,
                                              PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
@@ -90,6 +95,19 @@ namespace UnitTestsCommonUtils
             out.server = server;
             out.client = client;
             return true;
+        }
+
+        std::wstring UnsignedPeerPath()
+        {
+            static char moduleAnchor;
+            HMODULE module = nullptr;
+            Assert::IsTrue(GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                reinterpret_cast<LPCWSTR>(&moduleAnchor), &module));
+            wchar_t path[MAX_PATH * 2]{};
+            const auto length = GetModuleFileNameW(module, path, ARRAYSIZE(path));
+            Assert::IsTrue(length > 0 && length < ARRAYSIZE(path));
+            return DirOf(path) + L"\\PipeCallerAuthTestPeer.exe";
         }
     }
 
@@ -162,12 +180,68 @@ namespace UnitTestsCommonUtils
             policy.expectedDirectory = DirOf(exe);
             policy.allowedBasenames = { BaseOf(exe) };
             policy.expectedVersion = 0; // skip version match
-            policy.requireMicrosoftSignature = false; // test host is not Microsoft-signed
+            policy.requireMicrosoftSignature = false;
 
             interop_auth::VerificationCache cache;
             const auto res = interop_auth::AuthenticateClient(cp.server, policy, cache);
             Assert::IsTrue(res.accepted, L"legitimate self caller should be accepted");
             Assert::AreEqual(GetCurrentProcessId(), res.pid);
+        }
+
+        TEST_METHOD(EnabledPolicy_UnsignedCaller_RequiresExplicitSignatureOptOut)
+        {
+            const auto id = NextPipeId();
+            const auto pipeName = L"\\\\.\\pipe\\" + id;
+            const auto stopName = L"Local\\" + id;
+            wil::unique_hfile pipe{ CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_DUPLEX,
+                                                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                                    1, 4096, 4096, 0, nullptr) };
+            Assert::IsTrue(static_cast<bool>(pipe), L"Could not create the authentication test pipe");
+            wil::unique_handle stop{ CreateEventW(nullptr, TRUE, FALSE, stopName.c_str()) };
+            Assert::IsNotNull(stop.get());
+
+            const auto exe = UnsignedPeerPath();
+            auto command = L"\"" + exe + L"\" " + pipeName + L" " + stopName;
+            STARTUPINFOW startup{ sizeof(startup) };
+            PROCESS_INFORMATION info{};
+            Assert::IsTrue(CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE,
+                                          CREATE_NO_WINDOW, nullptr, nullptr, &startup, &info),
+                           L"Could not launch PipeCallerAuthTestPeer.exe beside the test DLL");
+            wil::unique_handle process{ info.hProcess };
+            wil::unique_handle thread{ info.hThread };
+            auto stopPeer = wil::scope_exit([&] {
+                SetEvent(stop.get());
+                if (WaitForSingleObject(process.get(), 2'000) != WAIT_OBJECT_0)
+                {
+                    TerminateProcess(process.get(), ERROR_PROCESS_ABORTED);
+                    WaitForSingleObject(process.get(), 2'000);
+                }
+            });
+
+            // In PIPE_NOWAIT mode success can just mean the pipe is ready for a client.
+            Assert::IsTrue(TestHelpers::WaitFor([&] {
+                return !ConnectNamedPipe(pipe.get(), nullptr) && GetLastError() == ERROR_PIPE_CONNECTED;
+            }), L"The unsigned helper did not connect");
+
+            interop_auth::CallerPolicy policy;
+            policy.enabled = true;
+            policy.expectedClientPid = info.dwProcessId;
+            policy.expectedDirectory = DirOf(exe);
+            policy.allowedBasenames = { BaseOf(exe) };
+            policy.expectedVersion = interop_auth::GetModuleVersion(exe);
+            Assert::IsTrue(policy.expectedVersion != 0, L"The unsigned helper must have a file version");
+
+            policy.requireMicrosoftSignature = true;
+            interop_auth::VerificationCache requiredCache;
+            const auto rejected = interop_auth::AuthenticateClient(pipe.get(), policy, requiredCache);
+            Assert::IsFalse(rejected.accepted, L"Signature enforcement must reject the unsigned helper");
+            Assert::AreEqual(L"not-microsoft-signed", rejected.reasonCode);
+
+            policy.requireMicrosoftSignature = false;
+            interop_auth::VerificationCache optOutCache;
+            const auto accepted = interop_auth::AuthenticateClient(pipe.get(), policy, optOutCache);
+            Assert::IsTrue(accepted.accepted, L"The same helper must pass with an explicit signature opt-out");
+            Assert::AreEqual(info.dwProcessId, accepted.pid);
         }
 
         // Reproduces the PoC path: a caller whose image is not on the allow-list is rejected with no

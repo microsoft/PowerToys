@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <filter id="new-plus-shadow" x="30" y="30" width="132" height="132" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+  </defs>
+  <circle cx="96" cy="96" r="84" fill="#0062B4"/>
+  <circle cx="96" cy="96" r="68" fill="#0C81CF"/>
+  <path d="M96 52v88M52 96h88" stroke="#000" stroke-opacity="0.3" stroke-width="16" stroke-linecap="round" transform="translate(0 1.5)" filter="url(#new-plus-shadow)"/>
+  <path d="M96 52v88M52 96h88" stroke="#FFF" stroke-width="16" stroke-linecap="round"/>
+</svg>

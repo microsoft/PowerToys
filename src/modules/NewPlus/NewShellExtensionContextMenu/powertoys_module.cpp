@@ -25,25 +25,26 @@ private:
     // Update registration based on enabled state
     void UpdateRegistration(bool enabled)
     {
-        if (enabled)
-        {
 #if defined(ENABLE_REGISTRATION) || defined(NDEBUG)
+        if (enabled && !package::IsWin11OrGreater())
+        {
             NewPlusRuntimeRegistration::EnsureRegisteredWin10();
             Logger::info(L"New+ context menu registered");
-#endif
         }
         else
         {
-#if defined(ENABLE_REGISTRATION) || defined(NDEBUG)
             NewPlusRuntimeRegistration::Unregister();
             Logger::info(L"New+ context menu unregistered");
-#endif
         }
+#else
+        UNREFERENCED_PARAMETER(enabled);
+#endif
     }
 
 public:
     NewModule()
     {
+        newplus::utilities::init_logger();
         init_settings();
     }
 
@@ -126,6 +127,7 @@ public:
     virtual void disable() override
     {
         Logger::info("New+ disabled via Settings UI");
+        newplus::utilities::unregister_msix_package();
         Disable(true);
     }
 

@@ -26,7 +26,8 @@ namespace WorkspacesCli
         }
         for (const auto& app : project.apps)
         {
-            if (!monitors.contains(app.monitor) || app.position.width <= 0 || app.position.height <= 0)
+            const bool requiresCustomPosition = !app.isMinimized && !app.isMaximized;
+            if (!monitors.contains(app.monitor) || (requiresCustomPosition && (app.position.width <= 0 || app.position.height <= 0)))
                 throw Error(8, L"invalidData", "Workspace has invalid application placement.");
             if (allowMissingIds && app.id.empty())
                 continue;

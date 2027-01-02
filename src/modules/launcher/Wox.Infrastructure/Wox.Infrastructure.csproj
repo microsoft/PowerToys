@@ -31,7 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NLog.Schema" />
+    <PackageReference Include="NLog.Schema" ExcludeAssets="build" />
     <PackageReference Include="hyjiacan.pinyin4net" />
     <PackageReference Include="System.IO.Abstractions" />
   </ItemGroup>

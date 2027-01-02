@@ -137,6 +137,10 @@ internal sealed partial class NativeSelectionWindow : IDisposable
 
     internal void BringToFront() => Enqueue(RestoreZOrder);
 
+    // Haptics target the device that last sent input to the calling thread, and selection
+    // input arrives on this window's thread.
+    internal void PlayHaptic(HapticWaveform waveform) => Enqueue(() => HapticFeedback.TryPlay(waveform));
+
     public void Dispose()
     {
         lock (_lifecycleGate)
