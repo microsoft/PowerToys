@@ -87,7 +87,7 @@
                                     Name="KeyboardManagerRemapKeyboardButton"
                                     x:Uid="KeyboardManager_RemapKeyboardButton"
                                     ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
-                                    Command="{Binding Path=RemapKeyboardCommand}"
+                                    Command="{x:Bind ViewModel.RemapKeyboardCommand, Mode=OneWay}"
                                     HeaderIcon="{ui:FontIcon Glyph=&#xE92E;}"
                                     IsClickEnabled="True" />
 
@@ -141,7 +141,7 @@
                                     Name="KeyboardManagerRemapShortcutsButton"
                                     x:Uid="KeyboardManager_RemapShortcutsButton"
                                     ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
-                                    Command="{Binding Path=EditShortcutCommand}"
+                                    Command="{x:Bind ViewModel.EditShortcutCommand, Mode=OneWay}"
                                     HeaderIcon="{ui:FontIcon Glyph=&#xE713;}"
                                     IsClickEnabled="True" />
 
@@ -246,7 +246,7 @@
                                     <Button
                                         x:Uid="KeyboardManager_LaunchEditor_Button"
                                         AutomationProperties.AutomationId="KeyboardManagerLaunchEditorButton"
-                                        Command="{Binding Path=OpenNewEditorCommand}"
+                                        Command="{x:Bind ViewModel.OpenNewEditorCommand, Mode=OneWay}"
                                         Style="{StaticResource AccentButtonStyle}" />
                                     <tkcontrols:SettingsExpander.Items>
                                         <!--  HACK: ShortcutControl does not work correctly if it's the first or last item in the expander, so we add invisible cards.  -->
