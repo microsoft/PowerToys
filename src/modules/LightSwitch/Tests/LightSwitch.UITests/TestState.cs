@@ -15,19 +15,27 @@ namespace Microsoft.LightSwitch.UITests;
 internal sealed class TestState
 {
     private const string PersonalizePath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    private const string LightSwitchStatePath = @"Software\Microsoft\PowerToys\LightSwitch";
+    private const string SavedColorPrevalenceName = "SavedColorPrevalence";
     private static readonly string[] ThemeValueNames = ["SystemUsesLightTheme", "AppsUseLightTheme", "ColorPrevalence"];
     private readonly byte[]? settings;
     private readonly Dictionary<string, (object? Value, RegistryValueKind Kind)> themeValues = new();
+    private readonly Dictionary<string, (object? Value, RegistryValueKind Kind)> stateValues = new();
 
     public TestState()
     {
         settings = File.Exists(SettingsPath) ? File.ReadAllBytes(SettingsPath) : null;
-        using var key = Registry.CurrentUser.OpenSubKey(PersonalizePath);
-        foreach (string name in ThemeValueNames)
+        using (var key = Registry.CurrentUser.OpenSubKey(PersonalizePath))
         {
-            object? value = key?.GetValue(name);
-            themeValues[name] = (value, value is null ? RegistryValueKind.DWord : key!.GetValueKind(name));
+            foreach (string name in ThemeValueNames)
+            {
+                themeValues[name] = Snapshot(key, name);
+            }
         }
+
+        // LightSwitch saves the user's accent color choice here while it keeps the system light.
+        using var stateKey = Registry.CurrentUser.OpenSubKey(LightSwitchStatePath);
+        stateValues[SavedColorPrevalenceName] = Snapshot(stateKey, SavedColorPrevalenceName);
     }
 
     public static string SettingsPath => Path.Combine(SettingsConfigHelper.PowerToysSettingsRoot, "LightSwitch", "settings.json");
@@ -93,26 +101,23 @@ internal sealed class TestState
         }
         finally
         {
-            using var key = Registry.CurrentUser.CreateSubKey(PersonalizePath);
-            RestoreThemeValues(
-                themeValues,
-                (name, value, kind) =>
-                {
-                    if (value is null)
+            try
+            {
+                RestoreStateValues(stateValues);
+            }
+            finally
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(PersonalizePath);
+                RestoreThemeValues(
+                    themeValues,
+                    (name, value, kind) => WriteValue(key, name, value, kind),
+                    name => key.GetValue(name),
+                    () =>
                     {
-                        key.DeleteValue(name, throwOnMissingValue: false);
-                    }
-                    else
-                    {
-                        key.SetValue(name, value, kind);
-                    }
-                },
-                name => key.GetValue(name),
-                () =>
-                {
-                    // LightSwitch resets ColorPrevalence as well as both theme flags.
-                    SendMessageTimeout(new IntPtr(0xffff), 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 0x0002, 1_000, out _);
-                });
+                        // LightSwitch resets ColorPrevalence as well as both theme flags.
+                        SendMessageTimeout(new IntPtr(0xffff), 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 0x0002, 1_000, out _);
+                    });
+            }
         }
     }
 
@@ -147,6 +152,42 @@ internal sealed class TestState
         }
 
         Assert.HasCount(0, failures, $"Could not completely restore the user's theme: {string.Join("; ", failures)}");
+    }
+
+    private static (object? Value, RegistryValueKind Kind) Snapshot(RegistryKey? key, string name)
+    {
+        object? value = key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        return (value, value is null ? RegistryValueKind.DWord : key!.GetValueKind(name));
+    }
+
+    private static void WriteValue(RegistryKey key, string name, object? value, RegistryValueKind kind)
+    {
+        if (value is null)
+        {
+            key.DeleteValue(name, throwOnMissingValue: false);
+        }
+        else
+        {
+            key.SetValue(name, value, kind);
+        }
+    }
+
+    private static void RestoreStateValues(IReadOnlyDictionary<string, (object? Value, RegistryValueKind Kind)> originals)
+    {
+        bool hadValue = originals.Values.Any(original => original.Value is not null);
+        using var key = hadValue
+            ? Registry.CurrentUser.CreateSubKey(LightSwitchStatePath)
+            : Registry.CurrentUser.OpenSubKey(LightSwitchStatePath, writable: true);
+        if (key is null)
+        {
+            return;
+        }
+
+        RestoreThemeValues(
+            originals,
+            (name, value, kind) => WriteValue(key, name, value, kind),
+            name => key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames),
+            () => { });
     }
 
     private static JsonObject Value<T>(T value) => new() { ["value"] = JsonValue.Create(value) };
