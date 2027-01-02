@@ -11,7 +11,7 @@ Concise guidance for AI contributions. For complete details, see [AGENTS.md](../
 - Atomic PRs: one logical change, no drive-by refactors
 - Add tests when changing behavior
 - Keep hot paths quiet (no logging in hooks/tight loops)
-- A human must write the PR body. Never write the visible PR description.
+- Never write the "What and why" or "How I verified it" sections of a PR description; the human writes them. Other sections may be filled. Long generated content goes in the collapsed "More details" section.
 
 ## Style Enforcement
 

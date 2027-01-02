@@ -479,6 +479,92 @@ export async function getPullRequestWithMergeability(
   };
 }
 
+const ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+// The template sections only the author may write.
+const AUTHOR_SECTIONS = [
+  { name: 'What and why', pattern: /^what[ \t]+and[ \t]+why[ \t]*:?(?:[ \t]+#+)?$/i },
+  { name: 'How I verified it', pattern: /^how[ \t]+i[ \t]+verified[ \t]+it[ \t]*:?(?:[ \t]+#+)?$/i },
+];
+// Bounds the title match so a crafted heading cannot cause slow backtracking.
+const MAX_SECTION_TITLE_LENGTH = 64;
+const DETAILS_TAG_PATTERN = /^( {0,3}<details\b[^>\n]*>)|(<\/details\s*>)/gim;
+// The template's visible placeholder under the author's sections.
+const AUTHOR_PLACEHOLDER_PATTERN = /^_author: replace this line\b/i;
+// A separator line such as `---`, which the template puts after the author's sections.
+const THEMATIC_BREAK_PATTERN = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+function headingLevel(line) {
+  const match = ATX_HEADING_PATTERN.exec(line);
+  return match ? match[1].length : 0;
+}
+
+// Drops text that is not the author's visible writing: HTML comments and
+// collapsed <details> blocks. An unclosed comment or block hides the rest.
+function stripHiddenText(body) {
+  const text = (typeof body === 'string' ? body : '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  let visible = '';
+  let cursor = 0;
+  let depth = 0;
+  for (const match of text.matchAll(DETAILS_TAG_PATTERN)) {
+    if (match[1] !== undefined) {
+      if (depth === 0) {
+        visible += text.slice(cursor, match.index);
+      }
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+      if (depth === 0) {
+        cursor = match.index + match[0].length;
+      }
+    }
+  }
+  return depth > 0 ? visible : visible + text.slice(cursor);
+}
+
+// A section has visible text when something other than the placeholder
+// appears before the next heading of the same or a higher level. A body
+// without the heading uses an older template or is free-form, so it counts.
+function hasSectionText(lines, titlePattern) {
+  const headingIndex = lines.findIndex((line) => {
+    const match = ATX_HEADING_PATTERN.exec(line);
+    if (!match) {
+      return false;
+    }
+    const title = line.slice(match[0].length).trim();
+    return title.length <= MAX_SECTION_TITLE_LENGTH && titlePattern.test(title);
+  });
+  if (headingIndex === -1) {
+    return true;
+  }
+  const level = headingLevel(lines[headingIndex]);
+  for (const line of lines.slice(headingIndex + 1)) {
+    const nextLevel = headingLevel(line);
+    if (nextLevel > 0 && nextLevel <= level) {
+      return false;
+    }
+    const text = line.trim();
+    if (
+      nextLevel === 0 &&
+      text !== '' &&
+      !AUTHOR_PLACEHOLDER_PATTERN.test(text) &&
+      !THEMATIC_BREAK_PATTERN.test(line)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Returns the names of the author's template sections that have no visible text.
+export function findMissingAuthorSections(body) {
+  const lines = stripHiddenText(body).split('\n');
+  return AUTHOR_SECTIONS
+    .filter((section) => !hasSectionText(lines, section.pattern))
+    .map((section) => section.name);
+}
+
 function buildContributingUrl(repositoryHtmlUrl, baseRef) {
   const repoUrl = boundedString(repositoryHtmlUrl, 500);
   const branch = boundedString(baseRef, 200, 'main');
@@ -509,8 +595,17 @@ export function buildIntakeReport({
     ? invalidClosingIssues
     : [];
   const visualEvidence = findVisualEvidence(body);
+  const missingAuthorSections = findMissingAuthorSections(body);
+  const contributingUrl = buildContributingUrl(repositoryHtmlUrl, baseRef);
   const authorActions = [];
   const recommendations = [];
+
+  if (missingAuthorSections.length) {
+    const sections = missingAuthorSections.map((name) => `**${name}**`).join(' and ');
+    recommendations.push(
+      `Write ${sections} in your own words. If you didn't test the change yourself, say so in **How I verified it**. An AI tool may fill only **What's new**, **Screenshots**, **Linked issues**, and the **PR checklist**. See [PR descriptions](${contributingUrl}#pull-request-descriptions-must-be-written-by-a-human).`,
+    );
+  }
 
   if (mergeConflict) {
     authorActions.push(
@@ -548,6 +643,7 @@ export function buildIntakeReport({
     invalidClosingIssues: invalidClosingReferences,
     visualEvidence,
     visualAssessment,
+    missingAuthorSections,
     authorActions,
     recommendations,
     authorLogin: boundedString(authorLogin, 100),
@@ -555,7 +651,7 @@ export function buildIntakeReport({
     mergeabilityKnown,
     needsAuthorFeedback,
     readyForReview: authorActions.length === 0 && mergeabilityKnown,
-    contributingUrl: buildContributingUrl(repositoryHtmlUrl, baseRef),
+    contributingUrl,
   };
 }
 
@@ -947,6 +1043,7 @@ export async function runPullRequestIntake({ api, event }) {
     requiresVisualEvidence: report.requiresVisualEvidence,
     visualEvidenceRequirement: report.visualAssessment.visualEvidenceRequirement,
     visualEvidenceFound: report.visualEvidence.found,
+    missingAuthorSections: report.missingAuthorSections,
     mergeConflict: report.mergeConflict,
     mergeabilityKnown: report.mergeabilityKnown,
     closingIssueCount: report.closingIssues.length,
