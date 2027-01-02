@@ -628,6 +628,59 @@ internal static class PowerAccentTestHelper
             "Centering a one-line description should preserve the existing toolbar height.");
     }
 
+    internal static (double WidthDip, double HeightDip) MeasureToolbarSizeDip(UITestBase testBase, Session toolbar)
+    {
+        MeasureCharacterListHeightDip(testBase, toolbar);
+        var bounds = GetStableVisibleBounds(toolbar);
+        var dpiScale = GetDpiForWindow(new IntPtr(toolbar.WindowHandle)) / 96d;
+        Assert.IsTrue(dpiScale > 0, "Could not determine Quick Accent window DPI.");
+        return ((bounds.Right - bounds.Left) / dpiScale, (bounds.Bottom - bounds.Top) / dpiScale);
+    }
+
+    internal static (string Text, double HeightDip) MeasureDescriptionDip(
+        UITestBase testBase,
+        Session toolbar,
+        string? previousText = null)
+    {
+        var dpiScale = GetDpiForWindow(new IntPtr(toolbar.WindowHandle)) / 96d;
+        Assert.IsTrue(dpiScale > 0, "Could not determine Quick Accent window DPI.");
+
+        var previous = default((string Text, int Height)?);
+        var lastText = string.Empty;
+        var result = WaitHelper.WaitForStable(
+            () => toolbar.Find<TextBlock>(By.AccessibilityId("QuickAccentDescription"), 1_000),
+            description =>
+            {
+                if (description is null || description.Width <= 0 || description.Height <= 0)
+                {
+                    return false;
+                }
+
+                lastText = description.Text;
+                if (string.IsNullOrWhiteSpace(lastText) ||
+                    (previousText is not null && string.Equals(lastText, previousText, StringComparison.Ordinal)))
+                {
+                    previous = null;
+                    return false;
+                }
+
+                var current = (lastText, description.Height);
+                var unchanged = previous == current;
+                previous = current;
+                return unchanged;
+            },
+            timeoutMS: 5_000,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 100);
+
+        var observed = result.LastObservation;
+        var heightDip = (observed?.Height ?? 0) / dpiScale;
+        var details = $"Unicode description: text='{lastText}', height={heightDip} DIPs.";
+        Step(testBase, details);
+        Assert.IsTrue(result.Succeeded, $"Quick Accent description did not stabilize. {details}");
+        return (lastText, heightDip);
+    }
+
     internal static void AssertKeyboardNavigationScrollsIntoView(
         UITestBase testBase,
         Session toolbar,

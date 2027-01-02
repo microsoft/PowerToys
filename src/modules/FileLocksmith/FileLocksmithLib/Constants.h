@@ -23,6 +23,9 @@ namespace constants::nonlocalizable
     // JSON key used to store extended menu enabled
     constexpr WCHAR JsonKeyShowInExtendedContextMenu[] = L"showInExtendedContextMenu";
 
+    // JSON key used to store the setting that skips confirmation for processes you own
+    constexpr WCHAR JsonKeyConfirmOnlyForOthers[] = L"confirmOnlyForOthers";
+
     // Path of the JSON file used to store settings
     constexpr WCHAR DataFilePath[] = L"\\file-locksmith-settings.json";
 

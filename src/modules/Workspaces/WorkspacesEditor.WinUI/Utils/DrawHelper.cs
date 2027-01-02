@@ -21,15 +21,19 @@ namespace WorkspacesEditor.Utils
     {
         private static readonly Font DrawFont = new("Tahoma", 24);
         private static readonly double Scale = 0.1;
-        private static double gapWidth;
-        private static double gapHeight;
 
         public static BitmapImage DrawPreview(Project project, Rectangle bounds, bool isDarkTheme)
         {
+            using Bitmap previewBitmap = RenderPreviewBitmap(project, bounds, isDarkTheme);
+            return previewBitmap == null ? null : BitmapToWinUiImage(previewBitmap);
+        }
+
+        internal static Bitmap RenderPreviewBitmap(Project project, Rectangle bounds, bool isDarkTheme)
+        {
             List<double> horizontalGaps = [];
             List<double> verticalGaps = [];
-            gapWidth = bounds.Width * 0.01;
-            gapHeight = bounds.Height * 0.01;
+            double gapWidth = bounds.Width * 0.01;
+            double gapHeight = bounds.Height * 0.01;
 
             int Scaled(double value)
             {
@@ -66,9 +70,10 @@ namespace WorkspacesEditor.Utils
                 }
             }
 
+            IReadOnlyList<Application> applications = project.Applications ?? [];
             Dictionary<string, int> repeatCounter = [];
 
-            IEnumerable<Application> appsIncluded = project.Applications.Where(x => x.IsIncluded);
+            List<Application> appsIncluded = applications.Where(x => x.IsIncluded).ToList();
 
             foreach (Application app in appsIncluded)
             {
@@ -85,7 +90,7 @@ namespace WorkspacesEditor.Utils
                 app.RepeatIndex = repeatCounter[appIdentifier];
             }
 
-            foreach (Application app in project.Applications.Where(x => !x.IsIncluded))
+            foreach (Application app in applications.Where(x => !x.IsIncluded))
             {
                 app.RepeatIndex = 0;
             }
@@ -103,75 +108,105 @@ namespace WorkspacesEditor.Utils
                 }
             }
 
-            Bitmap previewBitmap = new(Scaled(bounds.Width + (verticalGaps.Count * gapWidth)), Scaled((bounds.Height * 1.2) + (horizontalGaps.Count * gapHeight)));
-            double desiredIconSize = Scaled(Math.Min(bounds.Width, bounds.Height)) * 0.25;
-            using (Graphics g = Graphics.FromImage(previewBitmap))
+            int bitmapWidth = Scaled(bounds.Width + (verticalGaps.Count * gapWidth));
+            int bitmapHeight = Scaled((bounds.Height * 1.2) + (horizontalGaps.Count * gapHeight));
+            if (bitmapWidth <= 0 || bitmapHeight <= 0)
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-                Brush brush = new SolidBrush(isDarkTheme ? Color.FromArgb(10, 255, 255, 255) : Color.FromArgb(10, 0, 0, 0));
-                Brush brushForHighlight = new SolidBrush(isDarkTheme ? Color.FromArgb(192, 255, 255, 255) : Color.FromArgb(192, 0, 0, 0));
-
-                foreach (MonitorSetup monitor in project.Monitors)
-                {
-                    Brush monitorBrush = new SolidBrush(Color.FromArgb(32, 7, 91, 155));
-                    g.FillRectangle(monitorBrush, new Rectangle(TransformX(monitor.MonitorDpiAwareBounds.X), TransformY(monitor.MonitorDpiAwareBounds.Y), Scaled(monitor.MonitorDpiAwareBounds.Width), Scaled(monitor.MonitorDpiAwareBounds.Height)));
-                }
-
-                IEnumerable<Application> appsToDraw = appsIncluded.Where(x => !x.Minimized);
-
-                foreach (Application app in appsToDraw.Where(x => !x.IsHighlighted))
-                {
-                    Rectangle rect = GetAppRect(app);
-                    DrawWindow(g, brush, rect, app, desiredIconSize, isDarkTheme);
-                }
-
-                foreach (Application app in appsToDraw.Where(x => x.IsHighlighted))
-                {
-                    Rectangle rect = GetAppRect(app);
-                    DrawWindow(g, brushForHighlight, rect, app, desiredIconSize, isDarkTheme);
-                }
-
-                Rectangle rectMinimized = new(0, Scaled((bounds.Height * 1.02) + (horizontalGaps.Count * gapHeight)), Scaled(bounds.Width + (verticalGaps.Count * gapWidth)), Scaled(bounds.Height * 0.18));
-                DrawWindow(g, brush, brushForHighlight, rectMinimized, appsIncluded.Where(x => x.Minimized), isDarkTheme);
+                return null;
             }
 
-            return BitmapToWinUiImage(previewBitmap);
+            Bitmap previewBitmap = new(bitmapWidth, bitmapHeight);
+            try
+            {
+                double desiredIconSize = Scaled(Math.Min(bounds.Width, bounds.Height)) * 0.25;
+                using (Graphics g = Graphics.FromImage(previewBitmap))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                    using Brush brush = new SolidBrush(isDarkTheme ? Color.FromArgb(10, 255, 255, 255) : Color.FromArgb(10, 0, 0, 0));
+                    using Brush brushForHighlight = new SolidBrush(isDarkTheme ? Color.FromArgb(192, 255, 255, 255) : Color.FromArgb(192, 0, 0, 0));
+                    using Brush monitorBrush = new SolidBrush(Color.FromArgb(32, 7, 91, 155));
+
+                    foreach (MonitorSetup monitor in project.Monitors)
+                    {
+                        g.FillRectangle(monitorBrush, new Rectangle(TransformX(monitor.MonitorDpiAwareBounds.X), TransformY(monitor.MonitorDpiAwareBounds.Y), Scaled(monitor.MonitorDpiAwareBounds.Width), Scaled(monitor.MonitorDpiAwareBounds.Height)));
+                    }
+
+                    IEnumerable<Application> appsToDraw = appsIncluded.Where(x => !x.Minimized);
+
+                    foreach (Application app in appsToDraw.Where(x => !x.IsHighlighted))
+                    {
+                        Rectangle rect = GetAppRect(app);
+                        DrawWindow(g, brush, rect, app, desiredIconSize, isDarkTheme);
+                    }
+
+                    foreach (Application app in appsToDraw.Where(x => x.IsHighlighted))
+                    {
+                        Rectangle rect = GetAppRect(app);
+                        DrawWindow(g, brushForHighlight, rect, app, desiredIconSize, isDarkTheme);
+                    }
+
+                    Rectangle rectMinimized = new(0, Scaled((bounds.Height * 1.02) + (horizontalGaps.Count * gapHeight)), Scaled(bounds.Width + (verticalGaps.Count * gapWidth)), Scaled(bounds.Height * 0.18));
+                    DrawWindow(g, brush, brushForHighlight, rectMinimized, appsIncluded.Where(x => x.Minimized), isDarkTheme);
+                }
+
+                return previewBitmap;
+            }
+            catch
+            {
+                previewBitmap.Dispose();
+                throw;
+            }
         }
 
         public static BitmapImage DrawPreviewIcons(Project project)
         {
-            int appsCount = project.Applications.Count;
+            using Bitmap previewBitmap = RenderPreviewIconsBitmap(project);
+            return previewBitmap == null ? null : BitmapToWinUiImage(previewBitmap);
+        }
+
+        internal static Bitmap RenderPreviewIconsBitmap(Project project)
+        {
+            IReadOnlyList<Application> applications = project.Applications ?? [];
+            int appsCount = applications.Count;
             if (appsCount == 0)
             {
                 return null;
             }
 
             Bitmap previewBitmap = new(32 * appsCount, 24);
-            using (Graphics graphics = Graphics.FromImage(previewBitmap))
+            try
             {
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                int appIndex = 0;
-                foreach (Application app in project.Applications)
+                using (Graphics graphics = Graphics.FromImage(previewBitmap))
                 {
-                    try
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    int appIndex = 0;
+                    foreach (Application app in applications)
                     {
-                        graphics.DrawIcon(app.Icon, new Rectangle(appIndex * 32, 0, 24, 24));
-                    }
-                    catch (Exception ex)
-                    {
-                        ManagedCommon.Logger.LogError($"Failed to draw preview icon for {app.AppName}", ex);
-                    }
+                        try
+                        {
+                            graphics.DrawIcon(app.Icon, new Rectangle(appIndex * 32, 0, 24, 24));
+                        }
+                        catch (Exception ex)
+                        {
+                            ManagedCommon.Logger.LogError($"Failed to draw preview icon for {app.AppName}", ex);
+                        }
 
-                    appIndex++;
+                        appIndex++;
+                    }
                 }
-            }
 
-            return BitmapToWinUiImage(previewBitmap);
+                return previewBitmap;
+            }
+            catch
+            {
+                previewBitmap.Dispose();
+                throw;
+            }
         }
 
         private static void DrawWindow(Graphics graphics, Brush brush, Rectangle bounds, Application app, double desiredIconSize, bool isDarkTheme)
@@ -185,11 +220,13 @@ namespace WorkspacesEditor.Utils
             {
                 if (app.IsHighlighted)
                 {
-                    graphics.DrawPath(new Pen(isDarkTheme ? Color.White : Color.DarkGray, graphics.VisibleClipBounds.Height / 50), path);
+                    using Pen highlightPen = new(isDarkTheme ? Color.White : Color.DarkGray, graphics.VisibleClipBounds.Height / 50);
+                    graphics.DrawPath(highlightPen, path);
                 }
                 else
                 {
-                    graphics.DrawPath(new Pen(isDarkTheme ? Color.FromArgb(128, 82, 82, 82) : Color.FromArgb(128, 160, 160, 160), graphics.VisibleClipBounds.Height / 200), path);
+                    using Pen borderPen = new(isDarkTheme ? Color.FromArgb(128, 82, 82, 82) : Color.FromArgb(128, 160, 160, 160), graphics.VisibleClipBounds.Height / 200);
+                    graphics.DrawPath(borderPen, path);
                 }
 
                 graphics.FillPath(brush, path);
@@ -233,12 +270,14 @@ namespace WorkspacesEditor.Utils
             {
                 if (apps.Any(x => x.IsHighlighted))
                 {
-                    graphics.DrawPath(new Pen(isDarkTheme ? Color.White : Color.DarkGray, graphics.VisibleClipBounds.Height / 50), path);
+                    using Pen highlightPen = new(isDarkTheme ? Color.White : Color.DarkGray, graphics.VisibleClipBounds.Height / 50);
+                    graphics.DrawPath(highlightPen, path);
                     graphics.FillPath(brushForHighlight, path);
                 }
                 else
                 {
-                    graphics.DrawPath(new Pen(isDarkTheme ? Color.FromArgb(128, 82, 82, 82) : Color.FromArgb(128, 160, 160, 160), graphics.VisibleClipBounds.Height / 200), path);
+                    using Pen borderPen = new(isDarkTheme ? Color.FromArgb(128, 82, 82, 82) : Color.FromArgb(128, 160, 160, 160), graphics.VisibleClipBounds.Height / 200);
+                    graphics.DrawPath(borderPen, path);
                     graphics.FillPath(brush, path);
                 }
             }

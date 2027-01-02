@@ -33,7 +33,7 @@ public class FallbackTimeDateItemTests
         CultureInfo.CurrentUICulture = originalUiCulture;
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "12:00 PM")]
     [DataRow("date", "7/1/2025")]
     [DataRow("week", "27")]
@@ -60,7 +60,7 @@ public class FallbackTimeDateItemTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("invalid input")]
     public void InvalidQueryTests(string query)

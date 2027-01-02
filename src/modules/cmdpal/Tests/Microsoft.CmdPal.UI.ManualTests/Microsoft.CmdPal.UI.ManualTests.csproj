@@ -6,6 +6,7 @@
     <RunVSTest>false</RunVSTest>
     <TestingPlatformDisableCustomTestTarget>true</TestingPlatformDisableCustomTestTarget>
     <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -28,6 +29,9 @@
     <PackageReference Include="Moq" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <ProjectReference Include="..\..\Microsoft.CmdPal.UI\Microsoft.CmdPal.UI.csproj" />
+    <!-- The referenced CmdPal resource index already contains App.xbf. -->
+    <Page Remove="TestApp.xaml" />
+    <ApplicationDefinition Include="TestApp.xaml" />
     <Content Include="$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps\CmdPal\resources.pri" Link="resources.pri" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- VSTest starts testhost.exe, which needs the WinUI activation classes in its own manifest. -->

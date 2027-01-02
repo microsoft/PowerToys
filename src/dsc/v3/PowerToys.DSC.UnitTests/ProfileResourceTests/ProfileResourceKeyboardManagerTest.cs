@@ -205,7 +205,7 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         Assert.AreEqual(0, GetProfile(DefaultProfileFileName).RemapKeys.InProcessRemapKeys.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(/*lang=json,strict*/ """{}""", "'profile' is required")]
     [DataRow(/*lang=json,strict*/ """{"profile":null}""", "'profile' is required")]
     [DataRow(/*lang=json,strict*/ """{"profile":[]}""", "'profile' must be an object")]

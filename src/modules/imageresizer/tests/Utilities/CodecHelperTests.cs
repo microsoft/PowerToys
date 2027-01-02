@@ -33,7 +33,7 @@ namespace ImageResizer.Utilities
             Assert.AreEqual(BitmapEncoder.PngEncoderId, CodecHelper.GetEncoderIdFromLegacyGuid(Guid.Empty));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task WmPhotoFallbackEncodesDecodableJpegXr(bool removeMetadata)

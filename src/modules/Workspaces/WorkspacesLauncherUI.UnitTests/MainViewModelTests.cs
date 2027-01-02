@@ -32,7 +32,7 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.IsFalse(notified);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public void ConfirmationOnlyDoesNotNeedAStatusWindow(bool allow)
@@ -109,7 +109,7 @@ namespace WorkspacesLauncherUI.UnitTests
             CollectionAssert.AreEqual(new[] { Response(FirstId, "skip") }, session.Messages);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void DismissSuppressesPendingOrRenderedRequestAndReplay(bool rendered)
@@ -257,7 +257,7 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.AreEqual(0, session.Messages.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("not-json")]
         [DataRow("{}")]
         [DataRow("{\"type\":null}")]
@@ -424,7 +424,7 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.IsFalse(closeRequested);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, false)]
         [DataRow(false, true)]
         [DataRow(true, false)]
@@ -469,7 +469,7 @@ namespace WorkspacesLauncherUI.UnitTests
             CollectionAssert.AreEqual(expected, session.Messages);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, false)]
         [DataRow(false, true)]
         [DataRow(true, false)]
@@ -520,7 +520,7 @@ namespace WorkspacesLauncherUI.UnitTests
             CollectionAssert.AreEqual(new[] { Response(FirstId, "skip"), Response(SecondId, "skip") }, session.Messages);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("not json")]
         [DataRow("[]")]
         [DataRow("{}")]
@@ -541,7 +541,7 @@ namespace WorkspacesLauncherUI.UnitTests
             CollectionAssert.AreEqual(new[] { Response(FirstId, "skip") }, session.Messages);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void SendFailureClosesOwnerInsteadOfLeavingParentWaiting(bool responseFails)

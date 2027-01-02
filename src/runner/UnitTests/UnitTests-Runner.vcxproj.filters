@@ -29,6 +29,9 @@
     <ClCompile Include="ModuleLoadingTests.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PowertoyModuleConfigTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\powertoy_module.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

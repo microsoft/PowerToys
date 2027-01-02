@@ -108,7 +108,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         EditorTestData.WriteForEditLayoutTests(Files);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.OpenEditMode")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.OpenEditMode")]
     [TestCategory("FancyZones Editor #7")]
     public void OpenEditMode()
     {
@@ -122,7 +122,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         gridEditor.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Invoke();
     }
 
-    [TestMethod("FancyZonesEditor.Basic.OpenEditModeFromContextMenu")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.OpenEditModeFromContextMenu")]
     [TestCategory("FancyZones Editor #7")]
     public void OpenEditModeFromContextMenu()
     {
@@ -135,7 +135,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         gridEditor.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Invoke();
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_AddZone_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_AddZone_Save")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_AddZone_Save()
     {
@@ -155,7 +155,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(expected.Zones.Count + 1, actual.Zones.Count);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_AddZone_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_AddZone_Cancel")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_AddZone_Cancel()
     {
@@ -169,7 +169,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(CanvasLayoutUuid, GetSeedLayout(CanvasLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_DeleteZone_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_DeleteZone_Save")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_DeleteZone_Save()
     {
@@ -188,7 +188,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(expected.Zones.Count - 1, actual.Zones.Count);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_DeleteZone_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_DeleteZone_Cancel")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_DeleteZone_Cancel()
     {
@@ -203,7 +203,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(CanvasLayoutUuid, GetSeedLayout(CanvasLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_MoveZone_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_MoveZone_Save")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_MoveZone_Save()
     {
@@ -249,7 +249,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_MoveZone_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_MoveZone_Cancel")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_MoveZone_Cancel()
     {
@@ -272,7 +272,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(CanvasLayoutUuid, GetSeedLayout(CanvasLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_ResizeZone_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_ResizeZone_Save")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_ResizeZone_Save()
     {
@@ -323,7 +323,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Canvas_ResizeZone_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Canvas_ResizeZone_Cancel")]
     [TestCategory("FancyZones Editor #7")]
     public void Canvas_ResizeZone_Cancel()
     {
@@ -351,7 +351,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(CanvasLayoutUuid, GetSeedLayout(CanvasLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_SplitZone_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_SplitZone_Save")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_SplitZone_Save()
     {
@@ -381,7 +381,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_SplitZone_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_SplitZone_Cancel")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_SplitZone_Cancel()
     {
@@ -398,7 +398,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(GridLayoutUuid, GetSeedLayout(GridLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_MergeZones_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_MergeZones_Save")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_MergeZones_Save()
     {
@@ -440,7 +440,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(actual.CellChildMap[1].SequenceEqual([1, 2]), "Expected merged second row to map to [1,2].");
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_MergeZones_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_MergeZones_Cancel")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_MergeZones_Cancel()
     {
@@ -465,7 +465,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         AssertLayoutJsonUnchanged(GridLayoutUuid, GetSeedLayout(GridLayoutUuid).Info.GetRawText());
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_MoveSplitter_Save")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_MoveSplitter_Save")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_MoveSplitter_Save()
     {
@@ -505,7 +505,7 @@ public class EditLayoutTests : FancyZonesEditorTestBase
         }
     }
 
-    [TestMethod("FancyZonesEditor.Basic.Grid_MoveSplitter_Cancel")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.Grid_MoveSplitter_Cancel")]
     [TestCategory("FancyZones Editor #8")]
     public void Grid_MoveSplitter_Cancel()
     {

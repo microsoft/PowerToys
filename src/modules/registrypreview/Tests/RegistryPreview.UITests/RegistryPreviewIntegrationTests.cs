@@ -64,7 +64,7 @@ public sealed class RegistryPreviewIntegrationTests : RegistryPreviewTestBase
         }
     }
 
-    [TestMethod("RegistryPreview.Integration.ContextMenuEnabledState")]
+    [TestMethod(DisplayName = "RegistryPreview.Integration.ContextMenuEnabledState")]
     [TestCategory("RegistryPreview")]
     public void ContextMenuTracksEnabledStateAndLaunchesPreview()
     {
@@ -117,7 +117,7 @@ public sealed class RegistryPreviewIntegrationTests : RegistryPreviewTestBase
         AssertExactElement(editor, Path.GetFileName(keyPath), "Context-menu-launched visual-tree key");
     }
 
-    [TestMethod("RegistryPreview.Integration.SettingsLaunchAndOpenShortcut")]
+    [TestMethod(DisplayName = "RegistryPreview.Integration.SettingsLaunchAndOpenShortcut")]
     [TestCategory("RegistryPreview")]
     public void SettingsLaunchAndOpenShortcutWorkWhileEnabled()
     {
@@ -154,7 +154,7 @@ public sealed class RegistryPreviewIntegrationTests : RegistryPreviewTestBase
         AssertExactElement(registryPreview, Path.GetFileName(keyPath), "Ctrl+O-opened visual-tree key");
     }
 
-    [TestMethod("RegistryPreview.Integration.DefaultRegAppRegistration")]
+    [TestMethod(DisplayName = "RegistryPreview.Integration.DefaultRegAppRegistration")]
     [TestCategory("RegistryPreview")]
     public void DefaultAppSettingRegistersTheHandlerAndRestoresRegedit()
     {

@@ -93,19 +93,6 @@ namespace WorkspacesEditor.UnitTests
 
         [TestMethod]
         [TestCategory("Model.Project")]
-        public void IsPopupVisible_SetTrue_RaisesPropertyChanged()
-        {
-            var project = TestHelpers.CreateProject("Test", 0, 0, "App");
-
-            string changedProp = null;
-            project.PropertyChanged += (s, e) => changedProp = e.PropertyName;
-
-            project.IsPopupVisible = true;
-            Assert.AreEqual("IsPopupVisible", changedProp);
-        }
-
-        [TestMethod]
-        [TestCategory("Model.Project")]
         public void Name_Changed_UpdatesCanBeSaved()
         {
             var project = TestHelpers.CreateProject("Valid", 0, 0, "App");

@@ -114,7 +114,7 @@ public sealed class SettingsReloadTests
         var snapshot = properties.MachineMatrixString;
         var settings = CreateSettings(properties);
 
-        Assert.ThrowsException<InvalidOperationException>(() => settings.SetMachineMatrix(FailingMatrix()));
+        Assert.ThrowsExactly<InvalidOperationException>(() => settings.SetMachineMatrix(FailingMatrix()));
 
         Assert.AreSame(snapshot, properties.MachineMatrixString);
         CollectionAssert.AreEqual(OriginalMatrix, properties.MachineMatrixString);

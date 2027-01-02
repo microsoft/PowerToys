@@ -128,7 +128,14 @@ namespace KeyboardManagerEditorUI
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
                 // Release the keyboard hook when the window is deactivated
-                KeyboardHookHelper.Instance.CleanupHook();
+                try
+                {
+                    KeyboardHookHelper.Instance.CleanupHook();
+                }
+                finally
+                {
+                    MainPageContent?.FlushPendingRemapCountTelemetry();
+                }
             }
             else
             {
@@ -145,7 +152,15 @@ namespace KeyboardManagerEditorUI
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             _isClosed = true;
-            KeyboardHookHelper.Instance.Dispose();
+            try
+            {
+                KeyboardHookHelper.Instance.Dispose();
+            }
+            finally
+            {
+                MainPageContent?.Dispose();
+            }
+
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
         }
