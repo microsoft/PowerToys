@@ -46,7 +46,7 @@ Controls which PowerToys utilities are enabled or disabled.
 - `KeyboardManager` (boolean) - Enable/disable Keyboard Manager utility.
 - `MeasureTool` (boolean) - Enable/disable Measure Tool utility.
 - `MouseButtonLock` (boolean) - Enable/disable Mouse Button Lock utility.
-- `MouseHighlighter` (boolean) - Enable/disable Mouse Highlighter utility.
+- `MouseHighlighter` (boolean) - Enable/disable Input Highlighter utility.
 - `MouseJump` (boolean) - Enable/disable Mouse Jump utility.
 - `MousePointerCrosshairs` (boolean) - Enable/disable Mouse Pointer
   Crosshairs utility.

@@ -327,6 +327,16 @@
                             </NavigationViewItem.InfoBadge>
                         </NavigationViewItem>
                         <NavigationViewItem
+                            x:Name="InputHighlighterNavigationItem"
+                            x:Uid="Shell_InputHighlighter"
+                            helpers:NavHelper.NavigateTo="views:InputHighlighterPage"
+                            AutomationProperties.AutomationId="InputHighlighterNavItem"
+                            Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/MouseHighlighter.png}">
+                            <NavigationViewItem.InfoBadge>
+                                <InfoBadge Style="{StaticResource NewInfoBadge}" />
+                            </NavigationViewItem.InfoBadge>
+                        </NavigationViewItem>
+                        <NavigationViewItem
                             x:Name="MouseWithoutBordersNavigationItem"
                             x:Uid="Shell_MouseWithoutBorders"
                             helpers:NavHelper.NavigateTo="views:MouseWithoutBordersPage"

@@ -4,11 +4,18 @@
 #include "pch.h"
 #include "MouseHighlighter.h"
 #include "trace.h"
-#include <array>
-#include <cmath>
+#include "Keystrokes/KeyboardCapture.h"
+#include "Keystrokes/KeystrokeProcessor.h"
+#include "Keystrokes/KeystrokeRenderer.h"
+#include <ShellScalingApi.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
 #include <memory>
 #include <vector>
+
+#pragma comment(lib, "Shcore.lib")
 
 #ifdef COMPOSITION
 namespace winrt
@@ -32,6 +39,12 @@ struct Highlighter
     void SwitchActivationMode();
     void ApplySettings(MouseHighlighterSettings settings);
     void QueueSettings(MouseHighlighterSettings settings);
+
+    // Called by the runner's keyboard hook. Return false when no keystrokes are
+    // being shown, so that the focused app receives the shortcut instead.
+    bool SwitchKeystrokeMonitor();
+    bool SwitchKeystrokeDisplayMode();
+    void HideCurrentKeystroke() { m_keyboardCapture.HideCurrentKey(); }
 
 private:
     enum class MouseButton
@@ -86,6 +99,18 @@ private:
     // a mouse button is held and restores it on release.
     void SpotlightAnimatePress();
     void SpotlightAnimateRelease();
+
+    // Starts or stops showing keystrokes to match the settings and m_visible.
+    void UpdateKeystrokesActive();
+    void StartKeystrokes();
+    void StopKeystrokes();
+    void ProcessKeystrokes();
+    void TickKeystrokes();
+    void ScheduleKeystrokeTick();
+    void UpdateKeystrokeArea();
+    void CycleKeystrokeMonitor();
+    void CycleKeystrokeDisplayMode();
+
     HHOOK m_mouseHook = NULL;
     static LRESULT CALLBACK MouseHookProc(int nCode, WPARAM wParam, LPARAM lParam) noexcept;
     // Helpers for spotlight overlay
@@ -100,6 +125,9 @@ private:
     static constexpr DWORD WM_SWITCH_ACTIVATION_MODE = WM_APP;
     static constexpr DWORD WM_PROCESS_MOUSE_EVENTS = WM_APP + 1;
     static constexpr DWORD WM_APPLY_SETTINGS = WM_APP + 2;
+    static constexpr DWORD WM_PROCESS_KEYSTROKES = WM_APP + 3;
+    static constexpr DWORD WM_SWITCH_KEYSTROKE_MONITOR = WM_APP + 4;
+    static constexpr DWORD WM_SWITCH_KEYSTROKE_DISPLAY_MODE = WM_APP + 5;
 
     winrt::DispatcherQueueController m_dispatcherQueueController{ nullptr };
     winrt::Compositor m_compositor{ nullptr };
@@ -183,10 +211,26 @@ private:
     winrt::Windows::UI::Color m_leftClickColor = MOUSE_HIGHLIGHTER_DEFAULT_LEFT_BUTTON_COLOR;
     winrt::Windows::UI::Color m_rightClickColor = MOUSE_HIGHLIGHTER_DEFAULT_RIGHT_BUTTON_COLOR;
     winrt::Windows::UI::Color m_alwaysColor = MOUSE_HIGHLIGHTER_DEFAULT_ALWAYS_COLOR;
+
+    bool m_showMouse = true;
+    bool m_showKeystrokes = false;
+
+    InputHighlighter::KeyboardCapture m_keyboardCapture;
+    InputHighlighter::KeystrokeProcessor m_keystrokeProcessor;
+    InputHighlighter::KeystrokeRenderer m_keystrokeRenderer;
+    bool m_isKeystrokeRendererReady = false;
+    std::atomic<bool> m_keystrokesActive = false;
+
+    // The mode from settings. The shortcut changes the mode until the highlighter is turned off.
+    InputHighlighter::DisplayMode m_keystrokeDisplayMode = InputHighlighter::DisplayMode::RecentKeys;
+
+    // Monitor chosen with the shortcut, or null to follow the cursor.
+    HMONITOR m_keystrokeMonitor = nullptr;
 };
 static const uint32_t BRING_TO_FRONT_TIMER_ID = 123;
 static const uint32_t HOLD_RIPPLE_TIMER_LEFT = 124;
 static const uint32_t HOLD_RIPPLE_TIMER_RIGHT = 125;
+static const uint32_t KEYSTROKE_TIMER_ID = 130;
 // How long a ripple button must be held before the persistent "held indicator"
 // is shown. Releasing before this is treated as a quick click (single ripple).
 static const uint32_t HOLD_RIPPLE_THRESHOLD_MS = 180;
@@ -250,6 +294,13 @@ bool Highlighter::CreateHighlighter()
         m_overlay.Brush(m_spotlightMask);
         m_overlay.IsVisible(false);
         m_root.Children().InsertAtTop(m_overlay);
+
+        // Mouse highlighting keeps working without the keystroke renderer.
+        m_isKeystrokeRendererReady = m_keystrokeRenderer.Initialize(m_compositor, m_root);
+        if (!m_isKeystrokeRendererReady)
+        {
+            Logger::error("Failed to initialize the keystroke renderer. Keystrokes will not be shown.");
+        }
 
         return true;
     }
@@ -841,6 +892,11 @@ void Highlighter::StartDrawing()
     ClearDrawing();
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
 
+    if (!m_showMouse)
+    {
+        return;
+    }
+
     POINT cursorPosition{};
     if (GetCursorPos(&cursorPosition))
     {
@@ -925,6 +981,185 @@ void Highlighter::SwitchActivationMode()
     PostMessage(m_hwnd, WM_SWITCH_ACTIVATION_MODE, 0, 0);
 }
 
+bool Highlighter::SwitchKeystrokeMonitor()
+{
+    return m_keystrokesActive && PostMessage(m_hwnd, WM_SWITCH_KEYSTROKE_MONITOR, 0, 0);
+}
+
+bool Highlighter::SwitchKeystrokeDisplayMode()
+{
+    return m_keystrokesActive && PostMessage(m_hwnd, WM_SWITCH_KEYSTROKE_DISPLAY_MODE, 0, 0);
+}
+
+void Highlighter::UpdateKeystrokesActive()
+{
+    const bool shouldRun = m_visible && m_showKeystrokes && m_isKeystrokeRendererReady;
+    if (shouldRun && !m_keyboardCapture.IsRunning())
+    {
+        StartKeystrokes();
+    }
+    else if (!shouldRun)
+    {
+        StopKeystrokes();
+    }
+}
+
+void Highlighter::StartKeystrokes()
+{
+    UpdateKeystrokeArea();
+
+    const HWND window = m_hwnd;
+    if (!m_keyboardCapture.Start([window]() { PostMessage(window, WM_PROCESS_KEYSTROKES, 0, 0); }))
+    {
+        Logger::error("Failed to start capturing keystrokes.");
+        return;
+    }
+    m_keystrokesActive = true;
+}
+
+void Highlighter::StopKeystrokes()
+{
+    m_keystrokesActive = false;
+    m_keyboardCapture.Stop();
+    KillTimer(m_hwnd, KEYSTROKE_TIMER_ID);
+    m_keystrokeProcessor.Clear();
+    m_keystrokeProcessor.SetDisplayMode(m_keystrokeDisplayMode);
+    m_keystrokeRenderer.Clear();
+    m_keystrokeMonitor = nullptr;
+}
+
+void Highlighter::ProcessKeystrokes()
+{
+    if (!m_keystrokesActive)
+    {
+        return;
+    }
+
+    const uint64_t now = GetTickCount64();
+    bool changed = false;
+    for (const auto& event : m_keyboardCapture.TakeEvents())
+    {
+        changed |= m_keystrokeProcessor.Process(event, now);
+    }
+
+    if (changed)
+    {
+        UpdateKeystrokeArea();
+        m_keystrokeRenderer.Update(m_keystrokeProcessor.Entries());
+        BringToFront();
+    }
+    ScheduleKeystrokeTick();
+}
+
+void Highlighter::TickKeystrokes()
+{
+    if (!m_keystrokesActive)
+    {
+        return;
+    }
+
+    const uint64_t now = GetTickCount64();
+    bool changed = m_keystrokeProcessor.ReleaseKeys([](uint32_t vk) { return (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0; }, now);
+    changed |= m_keystrokeProcessor.Tick(now);
+    if (changed)
+    {
+        m_keystrokeRenderer.Update(m_keystrokeProcessor.Entries());
+    }
+    ScheduleKeystrokeTick();
+}
+
+void Highlighter::ScheduleKeystrokeTick()
+{
+    const uint64_t now = GetTickCount64();
+    const auto deadline = m_keystrokeProcessor.NextDeadline(now);
+    if (!deadline)
+    {
+        KillTimer(m_hwnd, KEYSTROKE_TIMER_ID);
+        return;
+    }
+
+    const uint64_t delay = *deadline > now ? *deadline - now : 0;
+    SetTimer(m_hwnd, KEYSTROKE_TIMER_ID, static_cast<UINT>(std::clamp<uint64_t>(delay, USER_TIMER_MINIMUM, USER_TIMER_MAXIMUM)), nullptr);
+}
+
+void Highlighter::UpdateKeystrokeArea()
+{
+    MONITORINFO info{ .cbSize = sizeof(info) };
+    HMONITOR monitor = m_keystrokeMonitor;
+
+    // The chosen monitor can be disconnected.
+    if (monitor == nullptr || !GetMonitorInfo(monitor, &info))
+    {
+        m_keystrokeMonitor = nullptr;
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+        if (!GetMonitorInfo(monitor, &info))
+        {
+            return;
+        }
+    }
+
+    UINT dpiX = USER_DEFAULT_SCREEN_DPI;
+    UINT dpiY = USER_DEFAULT_SCREEN_DPI;
+    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
+
+    // BringToFront places the window at the top left of the virtual screen plus one pixel.
+    RECT area = info.rcWork;
+    OffsetRect(&area, -(GetSystemMetrics(SM_XVIRTUALSCREEN) + 1), -(GetSystemMetrics(SM_YVIRTUALSCREEN) + 1));
+    m_keystrokeRenderer.SetArea(area, static_cast<float>(dpiX) / USER_DEFAULT_SCREEN_DPI);
+}
+
+void Highlighter::CycleKeystrokeMonitor()
+{
+    std::vector<std::pair<RECT, HMONITOR>> monitors;
+    EnumDisplayMonitors(
+        nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT rect, LPARAM data) -> BOOL {
+            reinterpret_cast<decltype(monitors)*>(data)->emplace_back(*rect, monitor);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&monitors));
+    if (!m_keystrokesActive || monitors.empty())
+    {
+        return;
+    }
+
+    std::sort(monitors.begin(), monitors.end(), [](const auto& a, const auto& b) {
+        return std::pair(a.first.left, a.first.top) < std::pair(b.first.left, b.first.top);
+    });
+
+    HMONITOR current = m_keystrokeMonitor;
+    if (current == nullptr)
+    {
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        current = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    }
+
+    // When the current monitor is gone, this continues with the first one.
+    auto next = std::find_if(monitors.begin(), monitors.end(), [current](const auto& item) { return item.second == current; });
+    if (next == monitors.end() || ++next == monitors.end())
+    {
+        next = monitors.begin();
+    }
+    m_keystrokeMonitor = next->second;
+
+    UpdateKeystrokeArea();
+    m_keystrokeRenderer.Update(m_keystrokeProcessor.Entries());
+}
+
+void Highlighter::CycleKeystrokeDisplayMode()
+{
+    if (!m_keystrokesActive)
+    {
+        return;
+    }
+
+    const int next = (static_cast<int>(m_keystrokeProcessor.GetDisplayMode()) + 1) % InputHighlighter::DisplayModeCount;
+    m_keystrokeProcessor.SetDisplayMode(static_cast<InputHighlighter::DisplayMode>(next));
+    m_keystrokeRenderer.Update(m_keystrokeProcessor.Entries());
+}
+
 void Highlighter::ApplySettings(MouseHighlighterSettings settings)
 {
     m_radius = static_cast<float>(settings.radius);
@@ -943,6 +1178,27 @@ void Highlighter::ApplySettings(MouseHighlighterSettings settings)
     m_rippleDurationMs = (settings.rippleDurationMs > 0) ? settings.rippleDurationMs : MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_DURATION_MS;
     m_rippleShowDragTrail = settings.rippleShowDragTrail;
     m_rippleShowReleasePulse = settings.rippleShowReleasePulse;
+
+    m_showMouse = settings.showMouse;
+    m_showKeystrokes = settings.showKeystrokes;
+
+    // Keep a mode that was chosen with the shortcut when another setting changes.
+    if (m_keystrokeDisplayMode != settings.keystrokeDisplayMode)
+    {
+        m_keystrokeDisplayMode = settings.keystrokeDisplayMode;
+        m_keystrokeProcessor.SetDisplayMode(m_keystrokeDisplayMode);
+    }
+    m_keystrokeProcessor.SetDuration(settings.keystrokeDurationMs);
+    m_keystrokeRenderer.SetStyle(settings.keystrokeStyle);
+
+    if (!m_showMouse)
+    {
+        m_leftPointerEnabled = false;
+        m_rightPointerEnabled = false;
+        m_alwaysPointerEnabled = false;
+        m_spotlightMode = false;
+        m_rippleMode = false;
+    }
 
     // Reset transient pressed-state flag so a settings change while a button
     // happens to be down doesn't leave the spotlight stuck at a shrunken size.
@@ -968,6 +1224,8 @@ void Highlighter::ApplySettings(MouseHighlighterSettings settings)
     {
         instance->StopDrawing();
         instance->StartDrawing();
+        instance->UpdateKeystrokesActive();
+        instance->m_keystrokeRenderer.Update(instance->m_keystrokeProcessor.Entries());
     }
 }
 
@@ -1015,12 +1273,14 @@ void Highlighter::ProcessPendingSettings()
 void Highlighter::BringToFront()
 {
     // HACK: Draw with 1 pixel off. Otherwise, Windows glitches the task bar transparency when a transparent window fill the whole screen.
-    SetWindowPos(m_hwnd, HWND_TOPMOST, GetSystemMetrics(SM_XVIRTUALSCREEN) + 1, GetSystemMetrics(SM_YVIRTUALSCREEN) + 1, GetSystemMetrics(SM_CXVIRTUALSCREEN) - 2, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 2, 0);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, GetSystemMetrics(SM_XVIRTUALSCREEN) + 1, GetSystemMetrics(SM_YVIRTUALSCREEN) + 1, GetSystemMetrics(SM_CXVIRTUALSCREEN) - 2, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 2, SWP_NOACTIVATE);
 }
 
 void Highlighter::DestroyHighlighter()
 {
     StopDrawing();
+    UpdateKeystrokesActive();
+    m_keystrokeRenderer.Uninitialize();
     PostQuitMessage(0);
 }
 
@@ -1051,12 +1311,31 @@ LRESULT CALLBACK Highlighter::WndProc(HWND hWnd, UINT message, WPARAM wParam, LP
         {
             instance->StartDrawing();
         }
+        instance->UpdateKeystrokesActive();
         break;
     case WM_PROCESS_MOUSE_EVENTS:
         instance->ProcessPendingMouseEvents();
         break;
     case WM_APPLY_SETTINGS:
         instance->ProcessPendingSettings();
+        break;
+    case WM_PROCESS_KEYSTROKES:
+        instance->ProcessKeystrokes();
+        break;
+    case WM_SWITCH_KEYSTROKE_MONITOR:
+        instance->CycleKeystrokeMonitor();
+        break;
+    case WM_SWITCH_KEYSTROKE_DISPLAY_MODE:
+        instance->CycleKeystrokeDisplayMode();
+        break;
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+        if (instance->m_keystrokesActive)
+        {
+            instance->BringToFront();
+            instance->UpdateKeystrokeArea();
+            instance->m_keystrokeRenderer.Update(instance->m_keystrokeProcessor.Entries());
+        }
         break;
     case WM_DESTROY:
         instance->DestroyHighlighter();
@@ -1101,6 +1380,9 @@ LRESULT CALLBACK Highlighter::WndProc(HWND hWnd, UINT message, WPARAM wParam, LP
                 instance->SpawnRippleHoldDot(MouseButton::Right, position);
                 instance->m_rightHoldIndicatorShown = true;
             }
+            break;
+        case KEYSTROKE_TIMER_ID:
+            instance->TickKeystrokes();
             break;
         }
         break;
@@ -1738,6 +2020,24 @@ void MouseHighlighterSwitch()
         Logger::info("Switching activation mode.");
         Highlighter::instance->SwitchActivationMode();
     }
+}
+
+void MouseHighlighterHideCurrentKeystroke()
+{
+    if (Highlighter::instance != nullptr)
+    {
+        Highlighter::instance->HideCurrentKeystroke();
+    }
+}
+
+bool MouseHighlighterSwitchKeystrokeMonitor()
+{
+    return Highlighter::instance != nullptr && Highlighter::instance->SwitchKeystrokeMonitor();
+}
+
+bool MouseHighlighterSwitchKeystrokeDisplayMode()
+{
+    return Highlighter::instance != nullptr && Highlighter::instance->SwitchKeystrokeDisplayMode();
 }
 
 void MouseHighlighterDisable()

@@ -329,13 +329,13 @@ Thank you for using PowerToys!
 | --- | --- |
 | Microsoft.PowerToys.MouseButtonLock_EnableMouseButtonLock | Triggered when Mouse Button Lock is enabled or disabled. |
 
-### Mouse Highlighter
+### Input Highlighter
 
 | Event Name | Description |
 | --- | --- |
-| Microsoft.PowerToys.MouseHighlighter_EnableMouseHighlighter | Triggered when Mouse Highlighter is enabled. |
+| Microsoft.PowerToys.MouseHighlighter_EnableMouseHighlighter | Triggered when Input Highlighter is enabled. |
 | Microsoft.PowerToys.MouseHighlighter_StartHighlightingSession | Occurs when a new highlighting session is started. |
-| Microsoft.PowerToys.MouseHighlighter_StartSpotlightSession | Triggered when a spotlight session is started in Mouse Highlighter. This occurs when the user activates the spotlight mode. |
+| Microsoft.PowerToys.MouseHighlighter_StartSpotlightSession | Triggered when a spotlight session is started in Input Highlighter. This occurs when the user activates the spotlight mode. |
 
 ### Mouse Jump
 

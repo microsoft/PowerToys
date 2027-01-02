@@ -10,13 +10,13 @@ using PowerToys.Interop;
 namespace PowerToysExtension.Commands;
 
 /// <summary>
-/// Toggles Mouse Highlighter via the shared event.
+/// Toggles Input Highlighter via the shared event.
 /// </summary>
 internal sealed partial class ToggleMouseHighlighterCommand : InvokableCommand
 {
     public ToggleMouseHighlighterCommand()
     {
-        Name = "Toggle Mouse Highlighter";
+        Name = "Toggle Input Highlighter";
     }
 
     public override CommandResult Invoke()
@@ -29,7 +29,7 @@ internal sealed partial class ToggleMouseHighlighterCommand : InvokableCommand
         }
         catch (Exception ex)
         {
-            return CommandResult.ShowToast($"Failed to toggle Mouse Highlighter: {ex.Message}");
+            return CommandResult.ShowToast($"Failed to toggle Input Highlighter: {ex.Message}");
         }
     }
 }

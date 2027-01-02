@@ -432,10 +432,10 @@
     <value>Focus the mouse pointer</value>
   </data>
   <data name="MouseUtils_Highlighter_Title" xml:space="preserve">
-    <value>Toggle Mouse Highlighter</value>
+    <value>Toggle Input Highlighter</value>
   </data>
   <data name="MouseUtils_Highlighter_Subtitle" xml:space="preserve">
-    <value>Highlight mouse clicks</value>
+    <value>Highlight mouse clicks and show keystrokes</value>
   </data>
   <data name="MouseUtils_Crosshairs_Title" xml:space="preserve">
     <value>Toggle Mouse Crosshairs</value>

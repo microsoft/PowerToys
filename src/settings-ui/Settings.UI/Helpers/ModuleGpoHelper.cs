@@ -78,7 +78,7 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 ModuleType.Hosts => typeof(HostsPage),
                 ModuleType.ImageResizer => typeof(ImageResizerPage),
                 ModuleType.KeyboardManager => typeof(KeyboardManagerPage),
-                ModuleType.MouseHighlighter => typeof(MouseUtilsPage),
+                ModuleType.MouseHighlighter => typeof(InputHighlighterPage),
                 ModuleType.MouseJump => typeof(MouseUtilsPage),
                 ModuleType.MousePointerCrosshairs => typeof(MouseUtilsPage),
                 ModuleType.MouseWithoutBorders => typeof(MouseWithoutBordersPage),

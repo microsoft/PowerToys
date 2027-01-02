@@ -35,12 +35,21 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public HotkeyAccessor[] GetAllHotkeyAccessors()
         {
+            // The order must match the hotkey IDs in the module's dllmain.cpp.
             var hotkeyAccessors = new List<HotkeyAccessor>
             {
                 new HotkeyAccessor(
                     () => Properties.ActivationShortcut,
                     value => Properties.ActivationShortcut = value ?? Properties.DefaultActivationShortcut,
                     "MouseUtils_MouseHighlighter_ActivationShortcut"),
+                new HotkeyAccessor(
+                    () => Properties.KeystrokeSwitchMonitorHotkey,
+                    value => Properties.KeystrokeSwitchMonitorHotkey = value ?? new HotkeySettings(),
+                    "MouseUtils_InputHighlighter_SwitchMonitorHotkey"),
+                new HotkeyAccessor(
+                    () => Properties.KeystrokeSwitchDisplayModeHotkey,
+                    value => Properties.KeystrokeSwitchDisplayModeHotkey = value ?? new HotkeySettings(),
+                    "MouseUtils_InputHighlighter_SwitchDisplayModeHotkey"),
             };
 
             return hotkeyAccessors.ToArray();

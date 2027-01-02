@@ -12,6 +12,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     {
         public const string DefaultLeftButtonClickColor = "#a6BFFF00";
         public const string DefaultRightButtonClickColor = "#a600BFFF";
+        public const string DefaultKeystrokeTextColor = "#FFFFFFFF";
+        public const string DefaultKeystrokeBackgroundColor = "#CC000000";
+        public const string DefaultKeystrokeStrokeColor = "#FFFFFFFF";
 
         [CmdConfigureIgnore]
         public HotkeySettings DefaultActivationShortcut => new HotkeySettings(true, false, false, true, 0x48);
@@ -65,6 +68,45 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("ripple_show_release_pulse")]
         public BoolProperty RippleShowReleasePulse { get; set; }
 
+        [JsonPropertyName("show_mouse")]
+        public BoolProperty ShowMouse { get; set; }
+
+        [JsonPropertyName("show_keystrokes")]
+        public BoolProperty ShowKeystrokes { get; set; }
+
+        // Empty by default, so that they can't take a shortcut away from another app.
+        [JsonPropertyName("keystroke_switch_monitor_hotkey")]
+        public HotkeySettings KeystrokeSwitchMonitorHotkey { get; set; }
+
+        [JsonPropertyName("keystroke_switch_display_mode_hotkey")]
+        public HotkeySettings KeystrokeSwitchDisplayModeHotkey { get; set; }
+
+        // 0 = Recent keys, 1 = Typed characters, 2 = Shortcuts, 3 = Text stream
+        [JsonPropertyName("keystroke_display_mode")]
+        public IntProperty KeystrokeDisplayMode { get; set; }
+
+        // 0 = Top left, 1 = Top center, 2 = Top right, 3 = Bottom left, 4 = Bottom center, 5 = Bottom right
+        [JsonPropertyName("keystroke_position")]
+        public IntProperty KeystrokePosition { get; set; }
+
+        [JsonPropertyName("keystroke_timeout_ms")]
+        public IntProperty KeystrokeTimeoutMs { get; set; }
+
+        [JsonPropertyName("keystroke_text_size")]
+        public IntProperty KeystrokeTextSize { get; set; }
+
+        [JsonPropertyName("keystroke_text_color")]
+        public StringProperty KeystrokeTextColor { get; set; }
+
+        [JsonPropertyName("keystroke_background_color")]
+        public StringProperty KeystrokeBackgroundColor { get; set; }
+
+        [JsonPropertyName("keystroke_stroke_color")]
+        public StringProperty KeystrokeStrokeColor { get; set; }
+
+        [JsonPropertyName("keystroke_stroke_thickness")]
+        public IntProperty KeystrokeStrokeThickness { get; set; }
+
         public MouseHighlighterProperties()
         {
             ActivationShortcut = DefaultActivationShortcut;
@@ -83,6 +125,22 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             RippleDurationMs = new IntProperty(480);
             RippleShowDragTrail = new BoolProperty(true);
             RippleShowReleasePulse = new BoolProperty(true);
+
+            ShowMouse = new BoolProperty(true);
+
+            // Off by default because the keys on screen can reveal what someone types.
+            ShowKeystrokes = new BoolProperty(false);
+
+            KeystrokeSwitchMonitorHotkey = new HotkeySettings();
+            KeystrokeSwitchDisplayModeHotkey = new HotkeySettings();
+            KeystrokeDisplayMode = new IntProperty(0);
+            KeystrokePosition = new IntProperty(4);
+            KeystrokeTimeoutMs = new IntProperty(3000);
+            KeystrokeTextSize = new IntProperty(24);
+            KeystrokeTextColor = new StringProperty(DefaultKeystrokeTextColor);
+            KeystrokeBackgroundColor = new StringProperty(DefaultKeystrokeBackgroundColor);
+            KeystrokeStrokeColor = new StringProperty(DefaultKeystrokeStrokeColor);
+            KeystrokeStrokeThickness = new IntProperty(0);
         }
     }
 }
