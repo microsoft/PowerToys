@@ -76,6 +76,82 @@ public class DataManagerTests
     }
 
     [TestMethod]
+    public void HiddenMetricIsSampledForOneMoreMinuteWithoutUpdatingTheWidget()
+    {
+        using var view = new TestView(new FakeStats());
+        view.Manager.Start();
+        view.WaitForSamples(1);
+        WaitFor(() => view.Updates > 0);
+
+        view.Manager.Stop();
+        view.Advance(1_000);
+        var updates = view.Updates;
+        for (var second = 2; second < 60; second++)
+        {
+            view.Advance(1_000);
+        }
+
+        Assert.AreEqual(60, view.Stats.History.Length);
+        Assert.AreEqual(updates, view.Updates);
+
+        view.Clock = DataManager.StopDelayMilliseconds;
+        WaitFor(() => !view.Manager.IsSampling);
+    }
+
+    [TestMethod]
+    public void ReturningWithinTheDelayKeepsSamplingAndTheHistory()
+    {
+        using var view = new TestView(new FakeStats());
+        view.Manager.Start();
+        view.WaitForSamples(1);
+        view.Manager.Stop();
+        view.Advance(1_000);
+
+        view.Manager.Start();
+        var updates = view.Updates;
+        WaitFor(() => view.Updates > updates);
+
+        // Go past the time at which the earlier Stop would have ended the sampling.
+        while (view.Clock <= DataManager.StopDelayMilliseconds + 4_000)
+        {
+            view.Advance(4_000);
+        }
+
+        Assert.IsTrue(view.Manager.IsSampling);
+        Assert.AreEqual(view.Stats.Samples, view.Stats.History.Length);
+    }
+
+    [TestMethod]
+    public void ReturningAfterTheDelayClearsTheHistoryBeforeTheNextSample()
+    {
+        using var view = new TestView(new FakeStats());
+        view.Manager.Start();
+        view.WaitForSamples(1);
+        view.Manager.Stop();
+        view.RunUntilStopped();
+        var samples = view.Stats.Samples;
+
+        // The page publishes its chart as soon as Start returns, even if the sample is slow.
+        using var release = new ManualResetEventSlim();
+        view.Stats.Sampling = () => release.Wait(TimeSpan.FromSeconds(10));
+        view.Clock = 600_000;
+        try
+        {
+            view.Manager.Start();
+            Assert.AreEqual(0, view.Stats.History.Length);
+        }
+        finally
+        {
+            view.Stats.Sampling = null;
+            release.Set();
+        }
+
+        WaitFor(() => view.Stats.Samples == samples + 1 && view.Stats.History.Length == 0);
+        view.Advance(1_000);
+        Assert.AreEqual(1, view.Stats.History.Length);
+    }
+
+    [TestMethod]
     public void HistoryThatADockBandKeptCurrentSurvivesAReturnToThePage()
     {
         var stats = new FakeStats();
@@ -84,6 +160,7 @@ public class DataManagerTests
         page.Manager.Start();
         page.WaitForSamples(1);
         page.Manager.Stop();
+        page.RunUntilStopped();
 
         // The band samples the same metric until the page comes back.
         band.Clock = page.Clock;
@@ -144,6 +221,55 @@ public class DataManagerTests
         WaitFor(() => stats.IsValueCreated && ((FakeStats)stats.Value).Samples > 0);
     }
 
+    [TestMethod]
+    public void FailedUpdateStopsSampling()
+    {
+        using var view = new TestView(new FakeStats());
+        view.Updating = () => throw new InvalidOperationException();
+        view.Manager.Start();
+
+        WaitFor(() => view.Updates > 0 && !view.Manager.IsSampling);
+    }
+
+    [TestMethod]
+    public void LateFailureFromBeforeAReturnDoesNotStopSampling()
+    {
+        using var view = new TestView(new FakeStats());
+        using var blocked = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        view.Updating = () =>
+        {
+            view.Updating = null;
+            blocked.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException();
+        };
+        view.Manager.Start();
+        Assert.IsTrue(blocked.Wait(TimeSpan.FromSeconds(10)));
+
+        view.Manager.Stop();
+        view.Manager.Start();
+        var updates = view.Updates;
+        WaitFor(() => view.Updates > updates);
+
+        release.Set();
+        Assert.IsFalse(SpinWait.SpinUntil(() => !view.Manager.IsSampling, TimeSpan.FromMilliseconds(250)));
+        view.Advance(1_000);
+    }
+
+    [TestMethod]
+    public void DisposeStopsSamplingWithoutTheDelay()
+    {
+        using var view = new TestView(new FakeStats());
+        view.Manager.Start();
+        view.WaitForSamples(1);
+        view.Manager.Stop();
+        Assert.IsTrue(view.Manager.IsSampling);
+
+        view.Manager.Dispose();
+        Assert.IsFalse(view.Manager.IsSampling);
+    }
+
     private static void WaitFor(Func<bool> condition) =>
         Assert.IsTrue(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(10)));
 
@@ -151,18 +277,23 @@ public class DataManagerTests
     private sealed partial class TestView : IDisposable
     {
         private long _clock;
+        private int _updates;
 
         public TestView(FakeStats stats)
         {
             Stats = stats;
 
             // An undefined type keeps these samples out of the crash sentinel's saved state.
-            Manager = new DataManager((DataType)(-1), () => { }, new Lazy<ISampledStats>(stats), () => Clock, interval: 5);
+            Manager = new DataManager((DataType)(-1), Update, new Lazy<ISampledStats>(stats), () => Clock, interval: 5);
         }
+
+        public Action Updating { get; set; }
 
         public FakeStats Stats { get; }
 
         public DataManager Manager { get; }
+
+        public int Updates => Volatile.Read(ref _updates);
 
         public long Clock
         {
@@ -177,9 +308,27 @@ public class DataManagerTests
             WaitForSamples(samples + 1);
         }
 
+        // Moves the clock in steps that leave no gap in the history.
+        public void RunUntilStopped()
+        {
+            while (Clock < DataManager.StopDelayMilliseconds - 5_000)
+            {
+                Advance(5_000);
+            }
+
+            Clock = DataManager.StopDelayMilliseconds;
+            WaitFor(() => !Manager.IsSampling);
+        }
+
         public void WaitForSamples(int count) => WaitFor(() => Stats.Samples >= count);
 
         public void Dispose() => Manager.Dispose();
+
+        private void Update()
+        {
+            Interlocked.Increment(ref _updates);
+            Updating?.Invoke();
+        }
     }
 
     private sealed class FakeStats : ISampledStats

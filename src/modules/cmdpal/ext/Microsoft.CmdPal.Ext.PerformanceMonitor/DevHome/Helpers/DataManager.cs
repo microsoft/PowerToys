@@ -17,6 +17,10 @@ internal sealed partial class DataManager : IDisposable
     // per interval to keep one sample per second. The interval leaves room for timer jitter.
     internal const long MinimumSampleIntervalMilliseconds = 750;
 
+    // The charts show the last minute. Sampling goes on for as long after the metric is hidden, so
+    // a brief switch to another window doesn't leave a hole in the history.
+    internal const long StopDelayMilliseconds = 60_000;
+
     // The charts can't show a hole, so a new sample would look as if it directly followed the old
     // ones. The limit leaves room for late samples on a busy system.
     internal const long MaximumHistoryGapMilliseconds = 5_000;
@@ -32,7 +36,12 @@ internal sealed partial class DataManager : IDisposable
     private readonly Func<long> _clock;
     private readonly double _interval;
 
+    // Guards the timer and its stop time.
+    private readonly Lock _timerLock = new();
     private Timer? _updateTimer;
+
+    // Null while the metric is visible.
+    private long? _stopTime;
     private bool _updateFailureLogged;
 
     private const int OneSecondInMilliseconds = 1000;
@@ -49,6 +58,17 @@ internal sealed partial class DataManager : IDisposable
         _stats = stats;
         _clock = clock;
         _interval = interval;
+    }
+
+    internal bool IsSampling
+    {
+        get
+        {
+            lock (_timerLock)
+            {
+                return _updateTimer is not null;
+            }
+        }
     }
 
     // Environment.TickCount64 leaves out the time the PC was asleep, which is a gap too.
@@ -103,8 +123,7 @@ internal sealed partial class DataManager : IDisposable
 
     private void Update(Timer timer)
     {
-        // A queued tick may belong to a visit that already ended.
-        if (Volatile.Read(ref _updateTimer) != timer)
+        if (!ShouldContinue(timer))
         {
             return;
         }
@@ -125,7 +144,7 @@ internal sealed partial class DataManager : IDisposable
                 PerformanceMonitorCommandsProvider.CrashSentinel.CompleteBlock(firstUpdateBlockSuffix!);
             }
 
-            if (Volatile.Read(ref _updateTimer) == timer)
+            if (IsVisible(timer))
             {
                 _updateAction();
             }
@@ -137,9 +156,12 @@ internal sealed partial class DataManager : IDisposable
                 PerformanceMonitorCommandsProvider.CrashSentinel.CancelBlock(firstUpdateBlockSuffix!);
             }
 
-            if (Interlocked.CompareExchange(ref _updateTimer, null, timer) == timer)
+            lock (_timerLock)
             {
-                timer.Dispose();
+                if (_updateTimer == timer)
+                {
+                    StopTimer();
+                }
             }
 
             if (!_updateFailureLogged)
@@ -148,6 +170,42 @@ internal sealed partial class DataManager : IDisposable
                 Microsoft.CmdPal.Common.CoreLogger.LogError($"Unexpected exception while updating performance monitor data for {_dataType}. Timer stopped.", ex);
             }
         }
+    }
+
+    private bool ShouldContinue(Timer timer)
+    {
+        lock (_timerLock)
+        {
+            // A queued tick may belong to an earlier activation.
+            if (_updateTimer != timer)
+            {
+                return false;
+            }
+
+            if (_stopTime is not { } stopTime || _clock() < stopTime)
+            {
+                return true;
+            }
+
+            StopTimer();
+            return false;
+        }
+    }
+
+    private bool IsVisible(Timer timer)
+    {
+        lock (_timerLock)
+        {
+            return _updateTimer == timer && _stopTime is null;
+        }
+    }
+
+    // Call it under the timer lock.
+    private void StopTimer()
+    {
+        _updateTimer?.Dispose();
+        _updateTimer = null;
+        _stopTime = null;
     }
 
     private string? GetFirstUpdateBlockSuffix()
@@ -212,6 +270,7 @@ internal sealed partial class DataManager : IDisposable
         }
     }
 
+    /// <summary>Starts sampling, or continues it if the metric was hidden only briefly.</summary>
     public void Start()
     {
         // The page publishes its chart right after this, so old samples have to go first. They can
@@ -225,26 +284,45 @@ internal sealed partial class DataManager : IDisposable
             }
         }
 
-        var timer = new Timer(_interval);
-        timer.Elapsed += (_, _) => Update(timer);
-        if (Interlocked.CompareExchange(ref _updateTimer, timer, null) is not null)
+        Timer timer;
+        lock (_timerLock)
         {
-            timer.Dispose();
-            return;
+            // Each activation has its own timer, so an update that began before the metric was
+            // hidden can't stop this one if it fails late.
+            StopTimer();
+            timer = _updateTimer = CreateTimer();
         }
 
-        timer.Start();
         ThreadPool.QueueUserWorkItem(Update, timer, preferLocal: false);
     }
 
-    public void Stop()
+    private Timer CreateTimer()
     {
-        Interlocked.Exchange(ref _updateTimer, null)?.Dispose();
+        var timer = new Timer(_interval);
+        timer.Elapsed += (_, _) => Update(timer);
+        timer.Start();
+        return timer;
     }
 
+    /// <summary>Stops updating the widget now, and stops sampling after <see cref="StopDelayMilliseconds"/>.</summary>
+    public void Stop()
+    {
+        lock (_timerLock)
+        {
+            if (_updateTimer is not null)
+            {
+                _stopTime ??= _clock() + StopDelayMilliseconds;
+            }
+        }
+    }
+
+    /// <summary>Stops sampling now.</summary>
     public void Dispose()
     {
-        Stop();
+        lock (_timerLock)
+        {
+            StopTimer();
+        }
     }
 
     // A read can fail without an exception, so the last attempt isn't always the last sample.

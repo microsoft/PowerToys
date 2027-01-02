@@ -42,7 +42,7 @@ internal enum PerformanceMetricKind
 /// <summary>
 ///  Page for displaying performance monitor widgets. Can be used as both a list
 /// in the main window, or as a band in the dock.
-/// The first visible view starts sampling and the last one stops it.
+/// The first visible view starts sampling. A metric stops a minute after its last view closes.
 ///
 /// When <code>singleMetric</code> is supplied, the page only initializes
 /// and surfaces a single metric — used to back per-metric dock bands. When
