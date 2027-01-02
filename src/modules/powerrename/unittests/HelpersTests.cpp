@@ -868,6 +868,59 @@ namespace HelpersTests
             Assert::IsTrue(SUCCEEDED(hr));
             Assert::AreEqual(L"file_15EER", result);
         }
+
+        // Category 7: Unix timestamp patterns ($TS, $TSMS)
+
+        // Helper to get 2024-03-15 14:30:45.123 UTC as a file time.
+        FILETIME GetUnixTestTime()
+        {
+            SYSTEMTIME utcTime = { 2024, 3, 5, 15, 14, 30, 45, 123 };
+            FILETIME utcFileTime = { 0 };
+            Assert::IsTrue(SystemTimeToFileTime(&utcTime, &utcFileTime));
+            return utcFileTime;
+        }
+
+        TEST_METHOD(UnixTimestamp_Seconds)
+        {
+            FILETIME utcTime = GetUnixTestTime();
+            wchar_t result[MAX_PATH] = { 0 };
+            HRESULT hr = GetDatedFileName(result, MAX_PATH, L"file_$TS", GetTestTime(), &utcTime);
+
+            Assert::IsTrue(SUCCEEDED(hr));
+            Assert::AreEqual(L"file_1710513045", result);
+        }
+
+        TEST_METHOD(UnixTimestamp_Milliseconds)
+        {
+            // $TSMS must be matched before $TS.
+            FILETIME utcTime = GetUnixTestTime();
+            wchar_t result[MAX_PATH] = { 0 };
+            HRESULT hr = GetDatedFileName(result, MAX_PATH, L"file_$TSMS", GetTestTime(), &utcTime);
+
+            Assert::IsTrue(SUCCEEDED(hr));
+            Assert::AreEqual(L"file_1710513045123", result);
+        }
+
+        TEST_METHOD(UnixTimestamp_MixedWithOtherPatterns)
+        {
+            FILETIME utcTime = GetUnixTestTime();
+            wchar_t result[MAX_PATH] = { 0 };
+            HRESULT hr = GetDatedFileName(result, MAX_PATH, L"$TS-$TSMS-$ss", GetTestTime(), &utcTime);
+
+            Assert::IsTrue(SUCCEEDED(hr));
+            Assert::AreEqual(L"1710513045-1710513045123-45", result);
+        }
+
+        TEST_METHOD(UnixTimestamp_Escaped)
+        {
+            // $$TS is an escaped dollar sign followed by verbatim text.
+            FILETIME utcTime = GetUnixTestTime();
+            wchar_t result[MAX_PATH] = { 0 };
+            HRESULT hr = GetDatedFileName(result, MAX_PATH, L"file_$$TS", GetTestTime(), &utcTime);
+
+            Assert::IsTrue(SUCCEEDED(hr));
+            Assert::AreEqual(L"file_$$TS", result);
+        }
     };
 
     // Tests ExplorerItem's visual-state selection without constructing a UI.

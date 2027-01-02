@@ -485,7 +485,8 @@ namespace PowerRenamePlanningTests
             {
                 CachedFileTimeItem item(test.source, expected);
                 SYSTEMTIME actual{};
-                Assert::AreEqual(S_OK, item.GetTime(test.flags, &actual), test.id);
+                FILETIME actualUtc{};
+                Assert::AreEqual(S_OK, item.GetTime(test.flags, &actual, &actualUtc), test.id);
                 Assert::AreEqual(expected.wYear, actual.wYear, test.id);
                 Assert::AreEqual(expected.wMonth, actual.wMonth, test.id);
                 Assert::AreEqual(expected.wDayOfWeek, actual.wDayOfWeek, test.id);
@@ -496,7 +497,7 @@ namespace PowerRenamePlanningTests
                 Assert::AreEqual(expected.wMilliseconds, actual.wMilliseconds, test.id);
 
                 actual = { 2024, 1, 1, 1, 1, 1, 1, 1 };
-                Assert::AreEqual(S_OK, item.GetTime(test.flags, &actual), test.id);
+                Assert::AreEqual(S_OK, item.GetTime(test.flags, &actual, &actualUtc), test.id);
                 Assert::AreEqual(expected.wYear, actual.wYear, test.id);
                 Assert::AreEqual(expected.wMonth, actual.wMonth, test.id);
                 Assert::AreEqual(expected.wDayOfWeek, actual.wDayOfWeek, test.id);

@@ -16,7 +16,7 @@ public:
     // IPowerRenameItem
     IFACEMETHODIMP PutPath(_In_opt_ PCWSTR newPath);
     IFACEMETHODIMP GetPath(_Outptr_ PWSTR* path);
-    IFACEMETHODIMP GetTime(_In_ DWORD flags, _Outptr_ SYSTEMTIME* time);
+    IFACEMETHODIMP GetTime(_In_ DWORD flags, _Outptr_ SYSTEMTIME* time, _Out_ FILETIME* utcFileTime);
     IFACEMETHODIMP GetShellItem(_Outptr_ IShellItem** ppsi);
     IFACEMETHODIMP PutOriginalName(_In_opt_ PCWSTR originalName);
     IFACEMETHODIMP GetOriginalName(_Outptr_ PWSTR* originalName);
@@ -64,6 +64,7 @@ protected:
     PWSTR                           m_originalName = nullptr;
     PWSTR                           m_newName = nullptr;
     SYSTEMTIME                      m_time = {0};
+    FILETIME                        m_utcFileTime = {0};
     CSRWLock                        m_lock;
     long                            m_refCount = 0;
 };

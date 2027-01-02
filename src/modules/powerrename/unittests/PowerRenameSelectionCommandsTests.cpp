@@ -103,7 +103,7 @@ namespace
 
         IFACEMETHODIMP PutPath(PCWSTR) override { return UnexpectedCall(L"PutPath"); }
         IFACEMETHODIMP GetPath(PWSTR*) override { return UnexpectedCall(L"GetPath"); }
-        IFACEMETHODIMP GetTime(DWORD, SYSTEMTIME*) override { return UnexpectedCall(L"GetTime"); }
+        IFACEMETHODIMP GetTime(DWORD, SYSTEMTIME*, FILETIME*) override { return UnexpectedCall(L"GetTime"); }
         IFACEMETHODIMP GetShellItem(IShellItem**) override { return UnexpectedCall(L"GetShellItem"); }
         IFACEMETHODIMP GetOriginalName(PWSTR*) override { return UnexpectedCall(L"GetOriginalName"); }
         IFACEMETHODIMP PutOriginalName(PCWSTR) override { return UnexpectedCall(L"PutOriginalName"); }
