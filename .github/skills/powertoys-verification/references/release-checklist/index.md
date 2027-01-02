@@ -22,6 +22,7 @@ One file per module; a verification run loads only its module's file.
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |
 | Light Switch | 12 / 32 | `light-switch.md` |
 | Mouse Utilities | 25 / 56 | `mouse-utils.md` |
+| Mouse Without Borders | 19 / 42 | `mouse-without-borders.md` |
 | New+ | 9 / 9 | `new-plus.md` |
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |

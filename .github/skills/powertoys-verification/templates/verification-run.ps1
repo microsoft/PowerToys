@@ -58,6 +58,7 @@ $inventoryKey=switch($Module.Replace(' ','').ToLowerInvariant()){
     'hosts'{'hosts-file-editor'} 'hostsfileeditor'{'hosts-file-editor'}
     'commandpalette'{'command-palette'} 'cmdpal'{'command-palette'}
     'mouse-utils'{'mouse-utils'} 'mouseutils'{'mouse-utils'} 'mouseutilities'{'mouse-utils'}
+    'mouse-without-borders'{'mouse-without-borders'} 'mousewithoutborders'{'mouse-without-borders'} 'mwb'{'mouse-without-borders'}
     'window-hopper'{'window-hopper'} 'windowhopper'{'window-hopper'} 'altwindowcycle'{'window-hopper'}
 }
 $profileKey=if($inventoryKey -in 'color-picker','command-palette','file-explorer-addons','light-switch','mouse-utils','window-hopper','workspaces','shortcut-guide','environment-variables','quick-accent'){$inventoryKey}
