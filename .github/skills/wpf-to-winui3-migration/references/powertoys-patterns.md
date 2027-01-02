@@ -269,10 +269,9 @@ public DestinationOption()
 
 #### 1. Remove Satellite Assembly References
 
-Remove from `installer/PowerToysSetupVNext/Resources.wxs`:
-- `<Component>` entries for `<Module>.resources.dll`
-- `<RemoveFolder>` entries for locale directories
-- Module from `WinUI3AppsInstallFolder` `ParentDirectory` loop
+Remove from `installer/PowerToysSetupVNext/Resources.wxs` only the migrated module's `<Component>` entries for `<Module>.resources.dll` (see the ColorPicker migration note around lines 178–180).
+
+Leave the shared `<RemoveFolder>` elements and the `WinUI3AppsInstallFolder` `ParentDirectory` loop entry in place — they cover every module still shipping satellite resources into those directories. Remove one of those shared entries only if no other module installs satellite resources into that directory.
 
 #### 2. Update File Component Generation
 
