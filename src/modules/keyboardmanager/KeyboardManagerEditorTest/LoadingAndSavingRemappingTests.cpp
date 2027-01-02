@@ -284,6 +284,25 @@ namespace RemappingUITests
             Assert::AreEqual(true, LoadingAndSavingRemappingHelper::GetOrphanedKeys(remapBuffer).empty());
         }
 
+        // A shortcut that sends Play/Pause Media assigns that key, so remapping it away is not an orphan.
+        TEST_METHOD (GetOrphanedKeys_ShouldIgnoreKey_WhenShortcutRemapTargetsThatKey)
+        {
+            RemapBuffer remapBuffer;
+            Shortcut playPauseTarget;
+            playPauseTarget.SetKey(VK_CONTROL);
+            playPauseTarget.SetKey(VK_SPACE);
+            remapBuffer.push_back(RemapBufferRow{ RemapBufferItem({ (DWORD)VK_MEDIA_PLAY_PAUSE, playPauseTarget }), std::wstring() });
+
+            MappingConfiguration mappingConfiguration;
+            Shortcut ctrlSpace;
+            ctrlSpace.SetKey(VK_CONTROL);
+            ctrlSpace.SetKey(VK_SPACE);
+            mappingConfiguration.AddOSLevelShortcut(ctrlSpace, (DWORD)VK_MEDIA_PLAY_PAUSE);
+
+            Assert::AreEqual((size_t)1, LoadingAndSavingRemappingHelper::GetOrphanedKeys(remapBuffer).size());
+            Assert::AreEqual(true, LoadingAndSavingRemappingHelper::GetOrphanedKeys(remapBuffer, mappingConfiguration).empty());
+        }
+
         // Test if the GetOrphanedKeys method return one orphaned on passing two key remaps where one key is mapped to a remapped key
         TEST_METHOD (GetOrphanedKeys_ShouldReturnOneOrphanedKey_OnPassingTwoKeyRemapsWhereOneKeyIsMappedToARemappedKey)
         {

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "LoadingAndSavingRemappingHelper.h"
 
+#include <algorithm>
 #include <set>
 #include <variant>
 #include <common/interop/shared_constants.h>
@@ -82,6 +83,39 @@ namespace LoadingAndSavingRemappingHelper
         }
 
         return std::vector(ogKeys.begin(), ogKeys.end());
+    }
+
+    void CollectShortcutTargetKeys(const ShortcutRemapTable& shortcuts, std::set<DWORD>& assignedKeys)
+    {
+        for (const auto& shortcut : shortcuts)
+        {
+            if (shortcut.second.targetShortcut.index() != 0)
+            {
+                continue;
+            }
+
+            const DWORD targetKey = std::get<DWORD>(shortcut.second.targetShortcut);
+            if (targetKey != 0 && targetKey != CommonSharedConstants::VK_DISABLED)
+            {
+                assignedKeys.insert(targetKey);
+            }
+        }
+    }
+
+    std::vector<DWORD> GetOrphanedKeys(const RemapBuffer& remappings, const MappingConfiguration& mappingConfiguration)
+    {
+        std::vector<DWORD> orphanedKeys = GetOrphanedKeys(remappings);
+        std::set<DWORD> assignedKeys;
+        CollectShortcutTargetKeys(mappingConfiguration.osLevelShortcutReMap, assignedKeys);
+        for (const auto& appShortcuts : mappingConfiguration.appSpecificShortcutReMap)
+        {
+            CollectShortcutTargetKeys(appShortcuts.second, assignedKeys);
+        }
+
+        orphanedKeys.erase(
+            std::remove_if(orphanedKeys.begin(), orphanedKeys.end(), [&](DWORD key) { return assignedKeys.contains(key); }),
+            orphanedKeys.end());
+        return orphanedKeys;
     }
 
     // Function to combine remappings if the L and R version of the modifier is mapped to the same key

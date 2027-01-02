@@ -90,7 +90,7 @@ static winrt::Windows::Foundation::IAsyncOperation<bool> OrphanKeysConfirmationD
     co_return res == ContentDialogResult::Primary;
 }
 
-static winrt::Windows::Foundation::IAsyncAction OnClickAccept(KBMEditor::KeyboardManagerState& keyboardManagerState, XamlRoot root, std::function<void()> ApplyRemappings)
+static winrt::Windows::Foundation::IAsyncAction OnClickAccept(KBMEditor::KeyboardManagerState& keyboardManagerState, MappingConfiguration& mappingConfiguration, XamlRoot root, std::function<void()> ApplyRemappings)
 {
     ShortcutErrorType isSuccess = LoadingAndSavingRemappingHelper::CheckIfRemappingsAreValid(SingleKeyRemapControl::singleKeyRemapBuffer);
 
@@ -104,7 +104,7 @@ static winrt::Windows::Foundation::IAsyncAction OnClickAccept(KBMEditor::Keyboar
 
     // Check for orphaned keys
     // Draw content Dialog
-    std::vector<DWORD> orphanedKeys = LoadingAndSavingRemappingHelper::GetOrphanedKeys(SingleKeyRemapControl::singleKeyRemapBuffer);
+    std::vector<DWORD> orphanedKeys = LoadingAndSavingRemappingHelper::GetOrphanedKeys(SingleKeyRemapControl::singleKeyRemapBuffer, mappingConfiguration);
     if (orphanedKeys.size() > 0)
     {
         if (!co_await OrphanKeysConfirmationDialog(keyboardManagerState, orphanedKeys, root))
@@ -315,8 +315,8 @@ inline void CreateEditKeyboardWindowImpl(HINSTANCE hInst, KBMEditor::KeyboardMan
         PostMessage(_hWndEditKeyboardWindow, WM_CLOSE, 0, 0);
     };
 
-    applyButton.Click([&keyboardManagerState, ApplyRemappings, applyButton](winrt::Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
-        OnClickAccept(keyboardManagerState, applyButton.XamlRoot(), ApplyRemappings);
+    applyButton.Click([&keyboardManagerState, &mappingConfiguration, ApplyRemappings, applyButton](winrt::Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
+        OnClickAccept(keyboardManagerState, mappingConfiguration, applyButton.XamlRoot(), ApplyRemappings);
     });
 
     header.Children().Append(headerText);

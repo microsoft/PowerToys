@@ -14,6 +14,9 @@ namespace LoadingAndSavingRemappingHelper
     // Function to return the set of keys that have been orphaned from the remap buffer
     std::vector<DWORD> GetOrphanedKeys(const RemapBuffer& remappings);
 
+    // Same check, but a key is not orphaned when a shortcut remap already sends that key.
+    std::vector<DWORD> GetOrphanedKeys(const RemapBuffer& remappings, const MappingConfiguration& mappingConfiguration);
+
     // Function to combine remappings if the L and R version of the modifier is mapped to the same key
     void CombineRemappings(std::unordered_map<DWORD, KeyShortcutTextUnion>& table, DWORD leftKey, DWORD rightKey, DWORD combinedKey);
 
