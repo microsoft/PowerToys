@@ -45,14 +45,20 @@
   With `Use Service` disabled in a standard-user session, toggle Mouse Without Borders off and back
   on through the Settings enable switch without restarting PowerToys. Verify process lifecycle,
   named event registration, Settings control gating, and `enabled.MouseWithoutBorders` persistence.
-  - **MWB-ENABLE-DISABLE.disable**: Toggling Mouse Without Borders off shuts down `PowerToys.MouseWithoutBorders.exe`, removes both named events (`MWBToggleEasyMouseEvent`, `MWBReconnectEvent`), disables dependent Settings groups, and persists `enabled.MouseWithoutBorders=false`.
+  - **MWB-ENABLE-DISABLE.disable**: Toggling Mouse Without Borders off shuts down `PowerToys.MouseWithoutBorders.exe`, removes both named events (`MWB.ToggleEasyMouse`, `MWB.Reconnect`), disables dependent Settings groups, and persists `enabled.MouseWithoutBorders=false`.
   - **MWB-ENABLE-DISABLE.enable**: Toggling Mouse Without Borders on launches `PowerToys.MouseWithoutBorders.exe`, re-registers both named events, re-enables dependent Settings groups, and persists `enabled.MouseWithoutBorders=true`.
 
 - [ ] **Enable and disable module across Service and Admin combinations** [ID: MWB-ENABLE-ADMIN-MATRIX] [ADMIN: YES]
-  Across all four combinations of `Use Service` (off/on) and PowerToys Runner elevation
-  (standard-user vs. administrator), toggle Mouse Without Borders off and on via Settings and verify
-  `PowerToys.MouseWithoutBorders.exe`, `PowerToys.MouseWithoutBordersService.exe`, and
-  `PowerToys.MouseWithoutBordersHelper.exe` start and terminate cleanly for each state.
+  With `AllowRunnerRestart=$true` declared on the borrowed Settings resource before baseline capture,
+  test enabling and disabling Mouse Without Borders across `Use Service` (off/on) and PowerToys Runner
+  elevation (standard-user vs. administrator), restoring original Runner elevation and settings
+  afterward. Expect mode-dependent processes: non-service mode launches `PowerToys.MouseWithoutBorders.exe`
+  (plus `PowerToys.MouseWithoutBordersHelper.exe` on active console sessions) without
+  `PowerToys.MouseWithoutBordersService.exe`; elevated service mode launches
+  `PowerToys.MouseWithoutBordersService.exe`, `LocalSystem` worker(s), and non-elevated
+  `PowerToys.MouseWithoutBordersHelper.exe`; and enabling MWB from non-elevated Settings while
+  `UseService=true` automatically resets `UseService` to `false` (`MouseWithoutBordersViewModel.cs`)
+  and runs non-service mode.
 
 ### Security key and pairing
 
@@ -74,11 +80,11 @@
   - **MWB-PAIRING-TWO-PC.disconnect-reconnect**: Disconnecting a peer from the network or exiting PowerToys updates the layout to show disconnection, and restarting PowerToys reconnects both PCs automatically.
 
 - [ ] **Refresh connections via Settings button, named event and hotkey** [ID: MWB-REFRESH-CONNECTIONS] [ADMIN: NO]
-  Invoke `Refresh connections` on the Settings page, signal the `MWBReconnectEvent` named event, and
+  Invoke `Refresh connections` on the Settings page, signal the `MWB.Reconnect` named event, and
   press the configured `Try reconnecting when connection is lost` shortcut (default `Win+Ctrl+Alt+R`)
   while `PowerToys.MouseWithoutBorders.exe` is running.
   - **MWB-REFRESH-CONNECTIONS.button**: Clicking `Refresh connections` completes over `SettingsSync` without displaying `SettingsSyncErrorInfoBar` and leaves `PowerToys.MouseWithoutBorders.exe` responsive.
-  - **MWB-REFRESH-CONNECTIONS.event**: Signaling `MWBReconnectEvent` initiates reconnect handling cleanly (`Reconnect initiated via command event.` logged) without crashing or breaking `SettingsSync`.
+  - **MWB-REFRESH-CONNECTIONS.event**: Signaling `MWB.Reconnect` initiates reconnect handling cleanly (`Reconnect initiated via command event.` logged) without crashing or breaking `SettingsSync`.
   - **MWB-REFRESH-CONNECTIONS.hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), invoking the configured `ReconnectShortcut` (default `Win+Ctrl+Alt+R`) triggers reconnect handling via `InputHook`.
 
 ### Device layout and behavior settings
@@ -101,7 +107,7 @@
   and configured shortcut.
   - **MWB-EASY-MOUSE.modes**: Selecting each `Easy Mouse` ComboBox option (`Disabled=0`, `Enabled=1`, `Ctrl=2`, `Shift=3`) persists `properties.EasyMouse.value` and enables `Disable Easy Mouse when an application is running in full screen` only when Easy Mouse is not `Disabled`.
   - **MWB-EASY-MOUSE.fullscreen-excluded**: Toggling `Disable Easy Mouse when an application is running in full screen` gates the `Ignored fullscreen applications` expander; entering disposable executable lines persists `properties.EasyMouseFullscreenSwitchBlockExcludedApps.value` as an array and restores cleanly.
-  - **MWB-EASY-MOUSE.toggle-event**: With `EasyMouse` set to `Enabled` (`1`), signaling `MWBToggleEasyMouseEvent` toggles `properties.EasyMouse.value` to `0` (`Disabled`) and back to `1` (`Enabled`), while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
+  - **MWB-EASY-MOUSE.toggle-event**: With `EasyMouse` set to `Enabled` (`1`), signaling `MWB.ToggleEasyMouse` toggles `properties.EasyMouse.value` to `0` (`Disabled`) and back to `1` (`Enabled`), while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
   - **MWB-EASY-MOUSE.toggle-hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), pressing the configured `ToggleEasyMouseShortcut` (default `Win+Ctrl+Alt+E`) toggles `EasyMouse` live between `1` and `0` while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
 
 ### Keyboard shortcuts
@@ -154,12 +160,14 @@
   - **MWB-SERVICE-MODE-ADMIN.uninstall-service**: With `Use Service` disabled in an elevated session, `Uninstall service` is enabled and removes the `PowerToys.MWB.Service` Windows service cleanly.
 
 - [ ] **Group Policy enforcement including policy-defined IP mapping rules** [ID: MWB-GPO-POLICIES] [ADMIN: YES]
-  In an authorized elevated session with `AllowRunnerRestart` declared, configure Mouse Without
-  Borders Group Policy registry values under `HKLM\Software\Policies\PowerToys` (enablement,
-  service mode, clipboard sharing, file transfer, original UI, screensaver blocking, subnet/IP
-  validation, and policy-defined IP mapping rules applied even when user-defined `Name2IP` is empty),
-  restart Runner to reload policy, verify Settings UI InfoBars and control locking, and restore
-  original policy registry state.
+  In an authorized elevated session with `AllowRunnerRestart=$true` declared on the borrowed Settings
+  resource before capture, preserve the exact existence, values, and kinds of touched registry values
+  under `HKLM\Software\Policies\PowerToys`, configure Mouse Without Borders Group Policy values
+  (enablement, service mode, clipboard sharing, file transfer, original UI, screensaver blocking,
+  subnet/IP validation, and policy-defined IP mapping rules applied even when user-defined `Name2IP`
+  is empty), restart Runner to reload policy, verify Settings UI InfoBars and control locking, then
+  restore the original registry values/kinds/existence, repeat the authorized Runner restart, and
+  reopen Settings to verify baseline enablement, control gating, and worker mode.
 
 ### Remote input, clipboard sharing and drag-and-drop (two-PC)
 

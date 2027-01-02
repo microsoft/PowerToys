@@ -336,7 +336,7 @@ Quick one-liners for modules without dedicated profiles (will be moved to per-mo
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.
 - **Hosts File Editor** (admin): `Invoke-PtSharedEvent -Name 'Hosts.Show' | Hosts.ShowAdmin`.
 - **GPO** (authorized admin): preserve the exact policy values/kinds/existence, apply only the case's values, and use the shared `Restart-PtRunner` contract when policy loading requires it. Restore only those values and verify effective state; never delete the whole policy key as generic cleanup.
-- **Mouse Without Borders**: most items `BLK-HARDWARE` (need 2 physical PCs).
+- **Mouse Without Borders**: see `references/modules/mouse-without-borders.md` for single-PC Settings, Resident lifecycle, `SettingsSync`, and `MWB.ToggleEasyMouse` / `MWB.Reconnect` named events; mark `BLK-HARDWARE` only for assertions requiring another physical PC and `BLK-ENV` for console-session-only `InputHook` hotkeys on RDP.
 - **ZoomIt**: most modes inside `BlockInput + WDA_EXCLUDEFROMCAPTURE` overlay → `BLK-OVERLAY-INPUT-BLOCK`. Mode triggers: `ZoomIt.Zoom`, `ZoomIt.Draw`, `ZoomIt.Break`, etc.
 - **Peek**: see `references/modules/peek.md` for the full recipe (CLI back-door + Shell.Application + Ctrl+Space).
 
