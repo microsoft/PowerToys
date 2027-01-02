@@ -116,7 +116,7 @@ public class IconPathConverterTests
         Assert.AreEqual(24, prepared.TargetSize);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(".ico")]
     [DataRow(".png")]
     [DataRow(".svg")]

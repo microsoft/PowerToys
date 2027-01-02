@@ -36,6 +36,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             GeneralSettingsConfig = settingsRepository.SettingsConfig;
             _moduleSettings = moduleSettings ?? new GrabAndMoveSettings();
+            if (_moduleSettings.Properties.OppositeResizeModifier.Value is < 0 or > 2)
+            {
+                _moduleSettings.Properties.OppositeResizeModifier.Value = 0;
+            }
 
             InitializeEnabledValue();
 
@@ -102,6 +106,27 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public bool IsAltModifier => ModifierKey == 0;
 
+        // 0 = Ctrl, 1 = Shift, 2 = Disabled
+        public int OppositeResizeModifier
+        {
+            get => _moduleSettings.Properties.OppositeResizeModifier.Value;
+
+            set
+            {
+                if (value is < 0 or > 2)
+                {
+                    return;
+                }
+
+                if (_moduleSettings.Properties.OppositeResizeModifier.Value != value)
+                {
+                    _moduleSettings.Properties.OppositeResizeModifier.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(OppositeResizeModifier));
+                }
+            }
+        }
+
         public bool ShouldAbsorbAlt
         {
             get => _moduleSettings.Properties.ShouldAbsorbAlt.Value;
@@ -128,6 +153,52 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     _moduleSettings.Properties.ShowGeometry.Value = value;
                     NotifyModuleSettingsChanged();
                     OnPropertyChanged(nameof(ShowGeometry));
+                }
+            }
+        }
+
+        public bool OneFingerMove
+        {
+            get => _moduleSettings.Properties.OneFingerMove.Value;
+
+            set
+            {
+                if (OneFingerMove != value)
+                {
+                    _moduleSettings.Properties.OneFingerMove.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(OneFingerMove));
+                }
+            }
+        }
+
+        public bool TwoFingerResize
+        {
+            get => _moduleSettings.Properties.TwoFingerResize.Value;
+
+            set
+            {
+                if (TwoFingerResize != value)
+                {
+                    _moduleSettings.Properties.TwoFingerResize.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TwoFingerResize));
+                }
+            }
+        }
+
+        // 0 = Drag, 1 = Pinch
+        public int ResizeGestureIndex
+        {
+            get => _moduleSettings.Properties.SeparatePinch.Value ? 1 : 0;
+
+            set
+            {
+                if ((value is 0 or 1) && ResizeGestureIndex != value)
+                {
+                    _moduleSettings.Properties.SeparatePinch.Value = value == 1;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(ResizeGestureIndex));
                 }
             }
         }

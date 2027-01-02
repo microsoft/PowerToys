@@ -11,13 +11,15 @@ using ManagedCommon;
 using Microsoft.PowerToys.QuickAccess.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
+using Microsoft.UI.Dispatching;
 using PowerToys.Interop;
 
 namespace Microsoft.PowerToys.QuickAccess.Services;
 
 internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposable
 {
-    private readonly MainWindow _window;
+    private readonly Action _hideFlyout;
+    private readonly DispatcherQueue _dispatcherQueue;
     private readonly QuickAccessLaunchContext _launchContext;
     private readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
     private readonly object _generalSettingsLock = new();
@@ -25,9 +27,10 @@ internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposa
     private TwoWayPipeMessageIPCManaged? _ipcManager;
     private bool _ipcUnavailableLogged;
 
-    public QuickAccessCoordinator(MainWindow window, QuickAccessLaunchContext launchContext)
+    public QuickAccessCoordinator(QuickAccessLaunchContext launchContext, Action hideFlyout)
     {
-        _window = window;
+        _hideFlyout = hideFlyout;
+        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         _launchContext = launchContext;
         InitializeIpc();
     }
@@ -36,19 +39,19 @@ internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposa
 
     public void HideFlyout()
     {
-        _window.RequestHide();
+        _hideFlyout();
     }
 
     public void OpenSettings()
     {
         SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.Dashboard);
-        _window.RequestHide();
+        _hideFlyout();
     }
 
     public void OpenGeneralSettingsForUpdates()
     {
         SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.Overview);
-        _window.RequestHide();
+        _hideFlyout();
     }
 
     public Task<bool> ShowDocumentationAsync()
@@ -107,7 +110,7 @@ internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposa
             if (JsonNode.Parse(message) is JsonObject response &&
                 response["settings_applied"] is JsonValue applied && applied.TryGetValue<string>(out var requestId))
             {
-                _window.DispatcherQueue.TryEnqueue(() =>
+                _dispatcherQueue.TryEnqueue(() =>
                 {
                     var repository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);
                     if (repository.AcknowledgeGeneralSettingsMessage(requestId))

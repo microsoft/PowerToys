@@ -14,7 +14,7 @@ namespace Community.PowerToys.Run.Plugin.ValueGenerator.UnitTests
     [TestClass]
     public partial class InputParserTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("md5 abc", typeof(Hashing.HashRequest))]
         [DataRow("sha1 abc", typeof(Hashing.HashRequest))]
         [DataRow("sha256 abc", typeof(Hashing.HashRequest))]

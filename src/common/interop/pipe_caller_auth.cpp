@@ -388,18 +388,7 @@ namespace interop_auth
         }
         else
         {
-            bool signatureOk = true;
-            if (policy.requireMicrosoftSignature)
-            {
-#ifdef _DEBUG
-                // DEV-ONLY: local builds are not Microsoft-signed. Directory, basename and version are
-                // still enforced above. This relaxation is physically compiled out of Release.
-                signatureOk = true;
-#else
-                signatureOk = VerifyMicrosoftSignedMachineRoot(canonical);
-#endif
-            }
-            if (!signatureOk)
+            if (policy.requireMicrosoftSignature && !VerifyMicrosoftSignedMachineRoot(canonical))
             {
                 reason = L"not-microsoft-signed";
             }

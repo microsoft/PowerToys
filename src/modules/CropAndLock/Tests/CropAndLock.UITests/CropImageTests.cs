@@ -22,8 +22,8 @@ namespace Microsoft.CropAndLock.UITests
             var comparison = CropImage.Compare(new CropImage(expected), new CropImage(actual));
 
             Assert.IsFalse(comparison.Matches);
-            Assert.AreEqual(expected.Size, comparison.ExpectedSize);
-            Assert.AreEqual(actual.Size, comparison.ActualSize);
+            var reportedSizes = (comparison.ExpectedSize, comparison.ActualSize);
+            Assert.AreEqual((expected.Size, actual.Size), reportedSizes);
         }
 
         [TestMethod]

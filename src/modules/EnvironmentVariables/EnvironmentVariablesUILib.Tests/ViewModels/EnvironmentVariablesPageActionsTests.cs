@@ -28,7 +28,7 @@ public class EnvironmentVariablesPageActionsTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private static readonly string[] UserEditDialogShowOrder = { "configure", "draft", "gate", "show" };
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("edit", false)]
     [DataRow("edit", true)]
     [DataRow("default", false)]
@@ -258,12 +258,12 @@ public class EnvironmentVariablesPageActionsTests
         await fixture.Work.CompleteSaveAsync(0);
         Assert.AreSame(existing, fixture.Service.Writes.Single().Single());
         draft = new object();
-        Assert.ThrowsException<NullReferenceException>(() => actions.AddProfileCommand.Execute(null));
+        Assert.ThrowsExactly<NullReferenceException>(() => actions.AddProfileCommand.Execute(null));
         Assert.AreEqual(1, fixture.Work.SaveCount);
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void CommandNullParameters_PreserveReadOrderBeforeThrow(bool defaultAdd)
@@ -294,14 +294,14 @@ public class EnvironmentVariablesPageActionsTests
             {
             });
 
-        Assert.ThrowsException<NullReferenceException>(() =>
+        Assert.ThrowsExactly<NullReferenceException>(() =>
         (defaultAdd ? actions.AddDefaultVariableCommand : actions.EditCommand).Execute(null));
 
         var expectedDispatchOrder = defaultAdd ? new[] { "default" } : Array.Empty<string>();
         CollectionAssert.AreEqual(expectedDispatchOrder, effects);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task UpdateNullDraft_EmptyProfilesSchedulesSaveButPopulatedProfilesThrows(bool populated)
@@ -328,7 +328,7 @@ public class EnvironmentVariablesPageActionsTests
             });
         if (populated)
         {
-            Assert.ThrowsException<NullReferenceException>(() => actions.UpdateProfileCommand.Execute(null));
+            Assert.ThrowsExactly<NullReferenceException>(() => actions.UpdateProfileCommand.Execute(null));
             Assert.AreEqual(0, fixture.Work.SaveCount);
         }
         else
@@ -369,13 +369,13 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, fixture.Work.ActionCount);
         Assert.AreEqual(0, fixture.Work.SaveCount);
         draft = new object();
-        Assert.ThrowsException<NullReferenceException>(() => command.Execute(target));
+        Assert.ThrowsExactly<NullReferenceException>(() => command.Execute(target));
         Assert.AreEqual(0, fixture.Work.ActionCount);
         Assert.AreEqual(0, fixture.Work.SaveCount);
         Assert.AreEqual(0, fixture.Environment.Opens.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ProfileEdit_SelectsBeforeReadAndUsesShallowCloneWithoutCommit(bool missing)
@@ -498,7 +498,7 @@ public class EnvironmentVariablesPageActionsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task UserVariableDialog_SaveAndNoCommitComposeActualUserEdit(bool save)
@@ -690,7 +690,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task DefaultDialog_UsesIdForDraftScopeButCommandUsesLiveDraft(bool systemId)
@@ -783,7 +783,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, fixture.Work.SaveCount);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(VariablesSetType.System, "VALID")]
     [DataRow(VariablesSetType.User, "invalid=name")]
     public void DefaultCommand_DirectExecutionUsesHelperScopeAndValidationWithoutElevationGate(VariablesSetType scope, string name)
@@ -842,7 +842,7 @@ public class EnvironmentVariablesPageActionsTests
     {
         var failure = new InvalidOperationException("configure");
         var effects = new List<string>();
-        var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.ShowVariableEditAsync(
             null!,
             () => throw failure,
@@ -855,7 +855,7 @@ public class EnvironmentVariablesPageActionsTests
             }));
         Assert.AreSame(failure, observed);
         Assert.AreEqual(0, effects.Count);
-        await Assert.ThrowsExceptionAsync<NullReferenceException>(() =>
+        await Assert.ThrowsExactlyAsync<NullReferenceException>(() =>
         EnvironmentVariablesPageActions.ShowDefaultAddAsync(
             null!,
             () => effects.Add("configure"),
@@ -870,7 +870,7 @@ public class EnvironmentVariablesPageActionsTests
         CollectionAssert.AreEqual(expectedConfigurationOrder, effects);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("publish")]
     [DataRow("gate")]
     [DataRow("show")]
@@ -888,7 +888,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         }
 
-        var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.ShowVariableEditAsync(
             original,
             () => Effect("configure"),
@@ -912,7 +912,7 @@ public class EnvironmentVariablesPageActionsTests
         var vm = fixture.CreateViewModel();
         vm.Profiles = new();
         var effects = new List<string>();
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.ShowProfileEditAsync(
             () => throw new InvalidOperationException("selection"),
             () =>
@@ -939,7 +939,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, fixture.Work.SaveCount);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]
@@ -1010,7 +1010,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task Confirmation_UserDeleteOnlyPrimaryMutatesBeforePresenterCompletes(bool firePrimary)
@@ -1202,7 +1202,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task Confirmation_PresenterFailureDoesNotRollbackCompletedPrimary(bool firePrimary)
@@ -1212,7 +1212,7 @@ public class EnvironmentVariablesPageActionsTests
         var profile = Profile("target");
         vm.Profiles = new() { profile };
         var failure = new InvalidOperationException("presenter");
-        var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.ConfirmRemoveProfileAsync(
             () => vm,
             profile,
@@ -1236,7 +1236,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task Confirmation_ActiveTargetSubmitsRealRestorationAndSerializesRemoval(bool deleteVariable)
@@ -1354,7 +1354,7 @@ public class EnvironmentVariablesPageActionsTests
         var source = new Variable("EXISTING", "raw", VariablesSetType.User);
         selected = new object[] { source, "bad type" };
 
-        Assert.ThrowsException<InvalidCastException>(() => actions.AddVariableCommand.Execute(null));
+        Assert.ThrowsExactly<InvalidCastException>(() => actions.AddVariableCommand.Execute(null));
 
         var expectedExistingReadOrder = new[] { "profile", "mode", "selection" };
         CollectionAssert.AreEqual(expectedExistingReadOrder, effects);
@@ -1367,7 +1367,7 @@ public class EnvironmentVariablesPageActionsTests
         CollectionAssert.AreEqual(expectedExistingCleanupOrder, effects);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("NewVariable")]
     public void AddRoutes_NullProfileAndRejectedNewStillCleanUp(string? mode)
@@ -1403,7 +1403,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, profile?.Variables.Count ?? 0);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
@@ -1432,7 +1432,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         }
 
-        Assert.ThrowsException<InvalidOperationException>(() => EnvironmentVariablesPageActions.CancelAddVariable(
+        Assert.ThrowsExactly<InvalidOperationException>(() => EnvironmentVariablesPageActions.CancelAddVariable(
             () => Step(0),
             () => Step(1),
             () => Step(2),
@@ -1512,7 +1512,7 @@ public class EnvironmentVariablesPageActionsTests
         var expectedCancelOrder = new[] { "name", "gate", "value", "gate", "detach", "clear", "attach", "hide" };
         CollectionAssert.AreEqual(expectedCancelOrder, effects);
 
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.FlyoutClosed(
             () => throw new InvalidOperationException("cancel"),
             () => Assert.Fail("disable after failed cancel")));
@@ -1600,7 +1600,7 @@ public class EnvironmentVariablesPageActionsTests
             () => effects.Add("detach"),
             item => effects.Add("add:" + item.Name),
             () => effects.Add("attach"));
-        Assert.ThrowsException<InvalidOperationException>(() => Load(true));
+        Assert.ThrowsExactly<InvalidOperationException>(() => Load(true));
         var expectedPendingEnumerationOrder = new[] { "enumerate-a", "enumerate-b" };
         CollectionAssert.AreEqual(expectedPendingEnumerationOrder, effects);
         effects.Clear();
@@ -1622,7 +1622,7 @@ public class EnvironmentVariablesPageActionsTests
         var attached = true;
         var effects = new List<string>();
 
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.LoadSelection(
             profile,
             new[] { a, b },
@@ -1659,7 +1659,7 @@ public class EnvironmentVariablesPageActionsTests
             throw new InvalidOperationException("enumeration");
         }
 
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.SelectionChanged(
             Profile("target"),
             1,
@@ -1689,7 +1689,7 @@ public class EnvironmentVariablesPageActionsTests
         new Variable("A", "one", VariablesSetType.User),
         new Variable("a", "two", VariablesSetType.System),
         };
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.SelectionChanged(
             Profile("target"),
             1,
@@ -1721,7 +1721,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsFalse(attached);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void SelectionChanged_NullProfileOnlyFailsWhenRemovalIsReached(bool removed)
@@ -1747,7 +1747,7 @@ public class EnvironmentVariablesPageActionsTests
             () => effects.Add("gate"));
         if (removed)
         {
-            Assert.ThrowsException<NullReferenceException>(Change);
+            Assert.ThrowsExactly<NullReferenceException>(Change);
         }
         else
         {
@@ -1758,7 +1758,7 @@ public class EnvironmentVariablesPageActionsTests
         CollectionAssert.AreEqual(expectedRemovedListOrder, effects);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("matching", true)]
     [DataRow("value-case", false)]
     [DataRow("null", false)]
@@ -1895,7 +1895,7 @@ public class EnvironmentVariablesPageActionsTests
     public void AttachedText_NullReceiverStillReadsFirstRhsAndSecondReadFailureKeepsOldList()
     {
         var effects = new List<string>();
-        Assert.ThrowsException<NullReferenceException>(() => EnvironmentVariablesPageActions.EditValueTextChanged(
+        Assert.ThrowsExactly<NullReferenceException>(() => EnvironmentVariablesPageActions.EditValueTextChanged(
             () =>
             {
                 effects.Add("draft");
@@ -1912,7 +1912,7 @@ public class EnvironmentVariablesPageActionsTests
         var draft = new Variable("PATH", "old", VariablesSetType.Profile);
         var rows = draft.ValuesList;
         var reads = 0;
-        Assert.ThrowsException<InvalidOperationException>(() => EnvironmentVariablesPageActions.EditValueTextChanged(
+        Assert.ThrowsExactly<InvalidOperationException>(() => EnvironmentVariablesPageActions.EditValueTextChanged(
             () => draft,
             () => ++reads == 1 ? "new" : throw new InvalidOperationException("second"),
             () => Assert.Fail("gate after failure")));
@@ -1920,7 +1920,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreSame(rows, draft.ValuesList);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("first-read")]
     [DataRow("second-null")]
     [DataRow("observer")]
@@ -1956,11 +1956,11 @@ public class EnvironmentVariablesPageActionsTests
         {
             if (failureAt == "second-null")
             {
-                Assert.ThrowsException<NullReferenceException>(Change);
+                Assert.ThrowsExactly<NullReferenceException>(Change);
             }
             else
             {
-                Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(Change));
+                Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(Change));
             }
 
             Assert.AreEqual(failureAt == "first-read" ? "old" : "new", draft.Values);
@@ -2015,7 +2015,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("before", false)]
     [DataRow("before", true)]
     [DataRow("after", false)]
@@ -2058,7 +2058,7 @@ public class EnvironmentVariablesPageActionsTests
             });
         if (fail)
         {
-            Assert.ThrowsException<InvalidOperationException>(Publish);
+            Assert.ThrowsExactly<InvalidOperationException>(Publish);
         }
         else
         {
@@ -2074,7 +2074,7 @@ public class EnvironmentVariablesPageActionsTests
         CollectionAssert.AreEqual(expectedValueItems, draft.ValuesList.Select(x => x.Text).ToArray());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Reload_ResetsAfterNormalReturnIncludingCaughtProfileReadFailure(bool caughtFailure)
@@ -2119,7 +2119,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         };
 
-        Assert.ThrowsException<InvalidOperationException>(() => EnvironmentVariablesPageActions.Reload(vm));
+        Assert.ThrowsExactly<InvalidOperationException>(() => EnvironmentVariablesPageActions.Reload(vm));
 
         Assert.AreEqual(EnvironmentState.EnvironmentMessageReceived, vm.EnvironmentState);
         Assert.AreEqual(0, serviceReads);
@@ -2133,7 +2133,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, fixture.Work.SaveCount);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ReloadRejectedProfile_PreservesUnapplyWorkAndOnlyResetsAfterFinalReadReturns(bool failFinalRead)
@@ -2162,7 +2162,7 @@ public class EnvironmentVariablesPageActionsTests
         };
         if (failFinalRead)
         {
-            Assert.ThrowsException<InvalidOperationException>(() => EnvironmentVariablesPageActions.Reload(vm));
+            Assert.ThrowsExactly<InvalidOperationException>(() => EnvironmentVariablesPageActions.Reload(vm));
         }
         else
         {
@@ -2185,7 +2185,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.IsTrue(fixture.Work.IsQuiescent);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("new", "select")]
     [DataRow("new", "configure")]
     [DataRow("new", "publish")]
@@ -2247,11 +2247,11 @@ public class EnvironmentVariablesPageActionsTests
             Show)).WaitAsync(Timeout);
         if (failingEffect == "clone")
         {
-            await Assert.ThrowsExceptionAsync<ArgumentNullException>(Invoke);
+            await Assert.ThrowsExactlyAsync<ArgumentNullException>(Invoke);
         }
         else
         {
-            Assert.AreSame(failure, await Assert.ThrowsExceptionAsync<InvalidOperationException>(Invoke));
+            Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<InvalidOperationException>(Invoke));
         }
 
         var order = route == "new"
@@ -2281,7 +2281,7 @@ public class EnvironmentVariablesPageActionsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("configure")]
     [DataRow("publish")]
     [DataRow("gate")]
@@ -2300,7 +2300,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         }
 
-        var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.ShowDefaultAddAsync(
             new DefaultVariablesSet(VariablesSet.SystemGuid, "System", VariablesSetType.System),
             () => Effect("configure"),
@@ -2332,7 +2332,7 @@ public class EnvironmentVariablesPageActionsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task DialogNullTargets_ProfileSkipsConfigureButDefaultConfigureFailureWins(bool defaultDialog)
@@ -2347,7 +2347,7 @@ public class EnvironmentVariablesPageActionsTests
 
         if (defaultDialog)
         {
-            var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             EnvironmentVariablesPageActions.ShowDefaultAddAsync(
                 null!,
                 Configure,
@@ -2383,7 +2383,7 @@ public class EnvironmentVariablesPageActionsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("NewVariable", "profile")]
     [DataRow("NewVariable", "mode")]
     [DataRow("NewVariable", "name")]
@@ -2405,7 +2405,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         }
 
-        var observed = Assert.ThrowsException<InvalidOperationException>(() =>
+        var observed = Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.AddProfileVariable(
             () =>
             {
@@ -2442,7 +2442,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(0, profile.Variables.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("duplicate")]
     [DataRow("null-value")]
     [DataRow("duplicate-null-value")]
@@ -2491,7 +2491,7 @@ public class EnvironmentVariablesPageActionsTests
             Cleanup);
         if (value == null)
         {
-            Assert.ThrowsException<NullReferenceException>(Add);
+            Assert.ThrowsExactly<NullReferenceException>(Add);
             var expectedPendingReadOrder = new[] { "profile", "mode", "name", "value" };
             CollectionAssert.AreEqual(expectedPendingReadOrder, effects);
         }
@@ -2506,7 +2506,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual("old", original.Values);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void AddExistingRoute_UnknownModeEnumeratesLazilyAndOnlyNormalReturnCleansUp(bool failAfterFirst)
@@ -2566,7 +2566,7 @@ public class EnvironmentVariablesPageActionsTests
             Cleanup);
         if (failAfterFirst)
         {
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(Add));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(Add));
             var expectedPendingEnumerationOrder = new[] { "profile", "mode", "selection", "enumerate-first", "enumerate-second" };
             CollectionAssert.AreEqual(expectedPendingEnumerationOrder, effects);
         }
@@ -2587,7 +2587,7 @@ public class EnvironmentVariablesPageActionsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("count")]
     [DataRow("first")]
     [DataRow("gate")]
@@ -2615,7 +2615,7 @@ public class EnvironmentVariablesPageActionsTests
             }
         }
 
-        var observed = Assert.ThrowsException<InvalidOperationException>(() =>
+        var observed = Assert.ThrowsExactly<InvalidOperationException>(() =>
         EnvironmentVariablesPageActions.SelectionChanged(
             profile,
             1,
@@ -2660,7 +2660,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreSame(failingEffect == "gate" ? equivalent : first, profile.Variables[0]);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("null-enumerable")]
     [DataRow("wrong-type")]
     [DataRow("enumeration-failure")]
@@ -2719,16 +2719,16 @@ public class EnvironmentVariablesPageActionsTests
         switch (malformed)
         {
             case "null-enumerable":
-            Assert.ThrowsException<ArgumentNullException>(Load);
+            Assert.ThrowsExactly<ArgumentNullException>(Load);
             break;
             case "wrong-type":
-            Assert.ThrowsException<InvalidCastException>(Load);
+            Assert.ThrowsExactly<InvalidCastException>(Load);
             break;
             case "enumeration-failure":
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(Load));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(Load));
             break;
             default:
-            Assert.ThrowsException<NullReferenceException>(Load);
+            Assert.ThrowsExactly<NullReferenceException>(Load);
             break;
         }
 
@@ -2744,7 +2744,7 @@ public class EnvironmentVariablesPageActionsTests
         Assert.AreEqual(1, profile.Variables.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void TypedCommand_WrongArgumentIsRejectedBeforeAnyDomainRead(bool defaultCommand)
@@ -2771,12 +2771,12 @@ public class EnvironmentVariablesPageActionsTests
         var command = defaultCommand ? actions.AddDefaultVariableCommand : actions.EditCommand;
         Assert.AreEqual(0, reads);
 
-        Assert.ThrowsException<ArgumentException>(() => command.Execute(new object()));
+        Assert.ThrowsExactly<ArgumentException>(() => command.Execute(new object()));
 
         Assert.AreEqual(0, reads);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task Confirmation_PrimaryCollectionObserverFailureRetainsMutationWithoutLaterSave(bool deleteVariable)
@@ -2822,7 +2822,7 @@ public class EnvironmentVariablesPageActionsTests
         : EnvironmentVariablesPageActions.ConfirmRemoveProfileAsync(ReadVm, profile, Present);
         try
         {
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => primary!()));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => primary!()));
             Assert.IsFalse(showing.IsCompleted);
             var expectedObserverFailureOrder = new[] { "show", "vm", "observer" };
             CollectionAssert.AreEqual(expectedObserverFailureOrder, effects);

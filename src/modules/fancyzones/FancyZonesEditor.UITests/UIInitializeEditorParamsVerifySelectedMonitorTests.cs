@@ -16,7 +16,7 @@ public class UIInitializeEditorParamsVerifySelectedMonitorTests : UIInitializeTe
     {
     }
 
-    [TestMethod("FancyZonesEditor.Basic.EditorParams_VerifySelectedMonitor")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.EditorParams_VerifySelectedMonitor")]
     [TestCategory("FancyZones Editor #10")]
     public void EditorParams_VerifySelectedMonitor()
     {

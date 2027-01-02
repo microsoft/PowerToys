@@ -27,7 +27,6 @@ public sealed partial class MainWindow : TransparentWindow, IDisposable
     private const double RowHeightDip = 92;            // one row of accent pills (item Height=48 + card border)
     private const double DescriptionHeightDip = 36;    // extra row shown when the Unicode description is on
     private const double MinItemWidthDip = 48;         // one accent cell's minimum (ListViewItem MinWidth=48)
-    private const double DescriptionMinWidthDip = 648; // min bar width while the description row shows (WPF parity)
 
     // Prevents the fractional pixels that may occur with scaled displays from truncating the character list.
     private const double LayoutRoundingDip = 1;
@@ -203,15 +202,30 @@ public sealed partial class MainWindow : TransparentWindow, IDisposable
     {
         // Width hugs the content: the measured character list plus the space outside it (see the
         // class-level note), floored at one minimum cell per character and capped at the monitor's
-        // max usable width so long lists scroll. The Unicode description row needs room for a
-        // readable line, so it widens a short bar to the WPF original's minimum (the accent bar
-        // itself stays centered within the wider window).
+        // max usable width so long lists scroll. When the Unicode description row is visible, widen
+        // a short bar only enough to fit the widest candidate description for this summon.
+        double chromeWidthDip = Selector.HorizontalSurfaceOverheadDip + LayoutRoundingDip;
+        double descriptionMinWidthDip = 0;
+        if (ViewModel.ShowDescription)
+        {
+            double minInnerWidthToBeatDip = Math.Max(
+                measuredContentWidthDip,
+                ViewModel.Characters.Count * MinItemWidthDip);
+            double measuredDescriptionWidthDip = Selector.MeasureDescriptionWidthDip(
+                _powerAccent.CharacterDescriptions,
+                minInnerWidthToBeatDip);
+            if (measuredDescriptionWidthDip > 0)
+            {
+                descriptionMinWidthDip = measuredDescriptionWidthDip + chromeWidthDip;
+            }
+        }
+
         double widthDip = _powerAccent.GetDisplayWidth(
             measuredContentWidthDip,
             ViewModel.Characters.Count,
             MinItemWidthDip,
-            Selector.HorizontalSurfaceOverheadDip + LayoutRoundingDip,
-            ViewModel.ShowDescription ? DescriptionMinWidthDip : 0);
+            chromeWidthDip,
+            descriptionMinWidthDip);
 
         double heightDip = RowHeightDip + (ViewModel.ShowDescription ? DescriptionHeightDip : 0);
 

@@ -82,7 +82,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.EntryButtonsAndEmptyViewShouldWork")]
+        [TestMethod(DisplayName = "Hosts.Basic.EntryButtonsAndEmptyViewShouldWork")]
         [TestCategory("Hosts File Editor #4")]
         public void TestEntryButtonsAndEmptyView()
         {
@@ -129,7 +129,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.CanNotAddMoreThenNighHosts")]
+        [TestMethod(DisplayName = "Hosts.Basic.CanNotAddMoreThenNighHosts")]
         [TestCategory("Hosts File Editor #5")]
         public void TestTooManyHosts()
         {
@@ -208,7 +208,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.ErrorMessageShowupIfNotRunAsAdmin")]
+        [TestMethod(DisplayName = "Hosts.Basic.ErrorMessageShowupIfNotRunAsAdmin")]
         [TestCategory("Hosts File Editor #8")]
         public void TestErrorMessageWithNonAdminPermission()
         {
@@ -232,7 +232,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Basic.FiltersControlShouldWork")]
+        [TestMethod(DisplayName = "Hosts.Basic.FiltersControlShouldWork")]
         [TestCategory("Hosts File Editor #6")]
         public void TestFilterControl()
         {
@@ -329,7 +329,7 @@ namespace Hosts.UITests
         /// Writing the hosts file requires the module to run elevated, so the file assertions only run
         /// when the current session is elevated (mirrors <see cref="HostsSettingTests.TestOpenAsAdministrator"/>).
         /// </summary>
-        [TestMethod("Hosts.Basic.EntryTogglesAreAppliedToHostsFile")]
+        [TestMethod(DisplayName = "Hosts.Basic.EntryTogglesAreAppliedToHostsFile")]
         [TestCategory("Hosts File Editor #2")]
         [TestCategory("Hosts File Editor #3")]
         public void TestEntryTogglesAreAppliedToHostsFile()
@@ -388,7 +388,7 @@ namespace Hosts.UITests
         /// Covers Release-checklist item #7 - Click the "Open hosts file" button and verify it opens in
         /// the default editor (Notepad).
         /// </summary>
-        [TestMethod("Hosts.Basic.OpenHostsFileButtonShouldOpenNotepad")]
+        [TestMethod(DisplayName = "Hosts.Basic.OpenHostsFileButtonShouldOpenNotepad")]
         [TestCategory("Hosts File Editor #7")]
         public void TestOpenHostsFileButtonOpensNotepad()
         {

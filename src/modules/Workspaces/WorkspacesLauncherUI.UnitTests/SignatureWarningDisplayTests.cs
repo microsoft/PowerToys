@@ -15,7 +15,7 @@ namespace WorkspacesLauncherUI.UnitTests
     {
         private static readonly int[] DirectionalMarks = { 0x061C, 0x200E, 0x200F };
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Example\r\nPublisher: Microsoft", "Example\\r\\nPublisher: Microsoft")]
         [DataRow("file\u202Etxt.exe", "file\\u202Etxt.exe")]
         [DataRow("--name\tvalue\u2028Run anyway\u2029", "--name\\tvalue\\u2028Run anyway\\u2029")]
@@ -68,7 +68,7 @@ namespace WorkspacesLauncherUI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow(@"C:\Apps with spaces\tool.exe")]
         [DataRow(@"--name ""value"" --literal=\n --literal=\u202E")]

@@ -3,11 +3,13 @@
 #include <common/Telemetry/TraceBase.h>
 
 struct GeneralSettings;
+struct StartupModulePlan;
 
 class Trace : public telemetry::TraceBase
 {
 public:
     static void EventLaunch(const std::wstring& versionNumber, bool isProcessElevated);
+    static void ModuleStateSnapshot(const std::wstring& versionNumber, const StartupModulePlan& startupPlan);
     static void SettingsChanged(const GeneralSettings& settings);
 
     // Auto-update telemetry

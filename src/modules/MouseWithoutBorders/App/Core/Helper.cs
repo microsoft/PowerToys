@@ -446,45 +446,74 @@ internal static class Helper
         return log;
     }
 
+    internal static string ResolveUserName(
+        SecurityIdentifier currentUserSid,
+        string fallbackUserName,
+        Func<string> resolveInteractiveUserName)
+    {
+        ArgumentNullException.ThrowIfNull(resolveInteractiveUserName);
+
+        return Launch.IsLocalSystemSid(currentUserSid)
+            ? resolveInteractiveUserName()
+            : fallbackUserName;
+    }
+
     internal static bool GetUserName()
     {
         if (string.IsNullOrEmpty(Setting.Values.Username) && !Common.RunOnLogonDesktop)
         {
-            if (Program.User.Contains("system", StringComparison.CurrentCultureIgnoreCase))
-            {
-                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
+            Setting.Values.Username = ResolveUserName(
+                Launch.GetCurrentProcessUserSid(),
+                Program.User,
+                () =>
                 {
-                    // See: https://stackoverflow.com/questions/19487541/how-to-get-windows-user-name-from-sessionid
-                    static string GetUsernameBySessionId(int sessionId)
+                    string resolved = Setting.Values.Username;
+                    _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
                     {
-                        string username = "SYSTEM";
-                        if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSUserName, out nint buffer, out int strLen) && strLen > 1)
+                        // See: https://stackoverflow.com/questions/19487541/how-to-get-windows-user-name-from-sessionid
+                        static string QueryWtsString(int sessionId, NativeMethods.WTSInfoClass infoClass)
                         {
-                            username = Marshal.PtrToStringAnsi(buffer);
-                            NativeMethods.WTSFreeMemory(buffer);
-
-                            if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, NativeMethods.WTSInfoClass.WTSDomainName, out buffer, out strLen) && strLen > 1)
+                            nint buffer = IntPtr.Zero;
+                            try
                             {
-                                username = @$"{Marshal.PtrToStringAnsi(buffer)}\{username}";
-                                NativeMethods.WTSFreeMemory(buffer);
+                                if (NativeMethods.WTSQuerySessionInformation(IntPtr.Zero, sessionId, infoClass, out buffer, out int byteLen) && buffer != IntPtr.Zero && byteLen > sizeof(char))
+                                {
+                                    return Marshal.PtrToStringUni(buffer) ?? string.Empty;
+                                }
+
+                                return string.Empty;
+                            }
+                            finally
+                            {
+                                if (buffer != IntPtr.Zero)
+                                {
+                                    NativeMethods.WTSFreeMemory(buffer);
+                                }
                             }
                         }
 
-                        return username;
-                    }
+                        static string GetUsernameBySessionId(int sessionId)
+                        {
+                            string username = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSUserName);
+                            if (string.IsNullOrEmpty(username))
+                            {
+                                return string.Empty;
+                            }
 
-                    // The most direct way to fetch the username is WindowsIdentity.GetCurrent(true).Name
-                    // but GetUserName can run within an ExecutionContext.SuppressFlow block, which creates issues
-                    // with WindowsIdentity.GetCurrent.
-                    // See: https://stackoverflow.com/questions/76998988/exception-when-using-executioncontext-suppressflow-in-net-7
-                    // So we use WTSQuerySessionInformation as a workaround.
-                    Setting.Values.Username = GetUsernameBySessionId(Process.GetCurrentProcess().SessionId);
+                            string domain = QueryWtsString(sessionId, NativeMethods.WTSInfoClass.WTSDomainName);
+                            return string.IsNullOrEmpty(domain) ? username : $@"{domain}\{username}";
+                        }
+
+                        // The most direct way to fetch the username is WindowsIdentity.GetCurrent(true).Name
+                        // but GetUserName can run within an ExecutionContext.SuppressFlow block, which creates issues
+                        // with WindowsIdentity.GetCurrent.
+                        // See: https://stackoverflow.com/questions/76998988/exception-when-using-executioncontext-suppressflow-in-net-7
+                        // So we use WTSQuerySessionInformation as a workaround.
+                        resolved = GetUsernameBySessionId(Process.GetCurrentProcess().SessionId);
+                    });
+
+                    return resolved;
                 });
-            }
-            else
-            {
-                Setting.Values.Username = Program.User;
-            }
 
             Logger.LogDebug("[Username] = " + Logger.MaskName(Setting.Values.Username));
         }
