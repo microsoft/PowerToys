@@ -29,7 +29,7 @@
   [module lifecycle](../guides/module-lifecycle.md), and
   [shortcut recording](../guides/shortcut-recorder.md) for operating contracts.
 
-## Mouse Without Borders (19 items)
+## Mouse Without Borders (20 items)
 
 ### Enablement and module lifecycle
 
@@ -171,13 +171,16 @@
 
 ### Remote input, clipboard sharing and drag-and-drop (two-PC)
 
-- [ ] **Remote mouse/keyboard control, horizontal scrolling and network stability** [ID: MWB-REMOTE-INPUT] [ADMIN: NO] [CLARITY: VAGUE-THRESHOLDS]
+- [ ] **Remote mouse/keyboard control and horizontal scrolling** [ID: MWB-REMOTE-INPUT] [ADMIN: NO]
   Requires two to four networked PCs running installed PowerToys on active physical console sessions.
-  Test remote pointer/keyboard delivery across connected PCs, horizontal scrolling, and behavior
-  under constrained LAN conditions (the degraded-network subcondition requires agreed bandwidth,
-  latency, duration, and delivery thresholds before assigning a deterministic PASS/FAIL).
+  Test remote pointer/keyboard delivery and horizontal scrolling across connected PCs.
   - **MWB-REMOTE-INPUT.mouse-keyboard**: Moving across screen edges or switching via `Ctrl+Alt+F1..F4` accurately delivers mouse movement, clicks, and keyboard input on the target PC (and across up to four connected PCs when available).
   - **MWB-REMOTE-INPUT.horizontal-scroll**: Horizontal mouse wheel / tilt scrolling works as expected on the active remote PC in an MWB session.
+
+- [ ] **Constrained local network stability** [ID: MWB-NETWORK-CONDITIONS] [ADMIN: NO] [CLARITY: VAGUE-THRESHOLDS]
+  Requires two networked PCs running installed PowerToys on active physical console sessions under
+  degraded LAN conditions (agreed bandwidth, latency, duration, and delivery thresholds must be
+  defined before assigning a deterministic PASS/FAIL).
   - **MWB-REMOTE-INPUT.network-conditions**: Connection remains stable and responsive under degraded local network conditions (low bandwidth / high latency).
 
 - [ ] **Cross-PC clipboard sharing for text, screenshots and files** [ID: MWB-CLIPBOARD-SHARING] [ADMIN: NO]
