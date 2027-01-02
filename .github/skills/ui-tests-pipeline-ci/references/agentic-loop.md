@@ -220,7 +220,7 @@ revision. Keep the default Windows 10 lane enabled and use one worker per reques
 
 | Request | `buildPlatforms` | `buildSource` | `uiTestModules` |
 |---|---|---|---|
-| x64 installer validation | `[x64]` | `buildNowSlim` | `[GrabAndMove.UITests, PowerDisplay.UITests, Microsoft.CmdPal.UITests.Next, MouseWithoutBorders.UITests]` |
+| x64 installer validation | `[x64]` | `buildNowSlim` | `[GrabAndMove.UITests, PowerDisplay.UITests, Microsoft.CmdPal.UITests, MouseWithoutBorders.UITests]` |
 | ARM64 driver-backed suites | `[arm64]` | `buildNowSlim` | `[GrabAndMove.UITests, PowerDisplay.UITests]` |
 
 Set `umdfHidArm64Image` to `SHINE-W11-Preview-Testing-arm64-TestSigning` for the ARM64 request
