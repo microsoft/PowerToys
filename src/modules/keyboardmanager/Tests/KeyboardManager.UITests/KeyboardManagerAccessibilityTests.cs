@@ -116,7 +116,8 @@ public sealed class KeyboardManagerAccessibilityTests : KeyboardManagerTestBase
             Assert.AreEqual("Select key", keyButton.Name, "An empty key dropdown must announce its purpose.");
         }
 
-        keyButtons[0].Click(msPostAction: 300);
+        keyButtons[0].Focus();
+        KeyboardHelper.SendKey(Key.Enter);
         var keyList = editorProcess.Find<Element>(By.AccessibilityId("KeyListView"), timeoutMS: 5_000);
         Assert.AreEqual("Keys", keyList.Name, "The key picker list has no accessible name.");
         Assert.AreEqual(
