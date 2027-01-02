@@ -226,10 +226,14 @@ void PowerPreviewModule::show_update_warning_message()
         link_button{ GET_RESOURCE_STRING(IDS_FILEEXPLORER_ADMIN_RESTART_WARNING_DONT_SHOW_AGAIN),
                      L"powertoys://couldnt_toggle_powerpreview_modules_disable/" }
     };
+    toast_params params;
+    params.app_logo = module_icon_path(L"FileExplorerPreview");
+    params.header = module_header(L"FileExplorerPreview", m_moduleName, L"PowerPreview");
     show_toast_with_activations(GET_RESOURCE_STRING(IDS_FILEEXPLORER_ADMIN_RESTART_WARNING_DESCRIPTION),
                                 GET_RESOURCE_STRING(IDS_FILEEXPLORER_ADMIN_RESTART_WARNING_TITLE),
                                 {},
-                                std::move(actions));
+                                std::move(actions),
+                                std::move(params));
 }
 
 void PowerPreviewModule::apply_settings(const PowerToysSettings::PowerToyValues& settings)

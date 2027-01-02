@@ -451,6 +451,24 @@ toast_notification_handler_result toast_notification_handler(const std::wstring_
         open_menu_from_another_instance(std::nullopt);
         return toast_notification_handler_result::exit_success;
     }
+    else if (param.starts_with(open_settings))
+    {
+        // open_settings/<Page>/ opens that page, e.g. from a utility's toast header.
+        auto page = param.substr(open_settings.size());
+        if (page.ends_with(L'/'))
+        {
+            page.remove_suffix(1);
+        }
+
+        const std::string page_name = winrt::to_string(page);
+        if (!ESettingsWindowNames_try_from_string(page_name))
+        {
+            return toast_notification_handler_result::exit_error;
+        }
+
+        open_menu_from_another_instance(page_name);
+        return toast_notification_handler_result::exit_success;
+    }
     else if (param == open_overview)
     {
         open_menu_from_another_instance("Overview");

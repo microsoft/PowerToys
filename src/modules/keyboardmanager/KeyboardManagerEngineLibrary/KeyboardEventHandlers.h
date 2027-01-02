@@ -136,7 +136,7 @@ namespace KeyboardEventHandlers
 
     void TerminateProcessesByName(const std::wstring& fileNamePart);
 
-    void toast(winrt::param::hstring const& message1, winrt::param::hstring const& message2) noexcept;
+    void toast(const std::wstring& title, const std::wstring& message) noexcept;
 
     // Function to help FindMainWindow
     BOOL CALLBACK EnumWindowsCallback(HWND handle, LPARAM lParam);

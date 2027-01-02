@@ -265,6 +265,22 @@ std::wstring notifications::powertoys_hero_image_path()
     return find_settings_asset(system_uses_light_theme() ? L"Modules\\PT.toast.light.png" : L"Modules\\PT.toast.dark.png");
 }
 
+std::wstring notifications::module_icon_path(std::wstring_view module_name)
+{
+    std::wstring relative_path = L"Modules\\OOBE\\Welcome\\";
+    relative_path += module_name;
+    relative_path += L".png";
+    return find_settings_asset(relative_path);
+}
+
+notifications::toast_header notifications::module_header(std::wstring_view id, std::wstring title, std::wstring_view settings_page)
+{
+    std::wstring arguments = L"powertoys://open_settings/";
+    arguments += settings_page;
+    arguments += L"/";
+    return toast_header{ .id = std::wstring{ id }, .title = std::move(title), .arguments = std::move(arguments) };
+}
+
 void notifications::show_toast_with_activations(std::wstring message,
                                                 std::wstring title,
                                                 std::wstring_view background_handler_id,
@@ -301,14 +317,27 @@ void notifications::show_toast_with_activations(std::wstring message,
     }
     toast_xml += L">";
 
+    if (params.header && !params.header->id.empty() && !params.header->title.empty() && !params.header->arguments.empty())
+    {
+        toast_xml += LR"(<header id=")" + xml_escape(params.header->id) + LR"(" title=")" + xml_escape(params.header->title) +
+                     LR"(" arguments=")" + xml_escape(params.header->arguments) + LR"(" activationType="protocol"/>)";
+    }
+
     toast_xml += LR"(<visual><binding template="ToastGeneric">)";
     if (const auto hero_uri = file_uri_if_exists(params.hero_image); !hero_uri.empty())
     {
         toast_xml += LR"(<image placement="hero" src=")" + xml_escape(hero_uri) + LR"("/>)";
     }
-    toast_xml += LR"(<text id="1">)";
-    toast_xml += xml_escape(title);
-    toast_xml += LR"(</text>)";
+    if (const auto logo_uri = file_uri_if_exists(params.app_logo); !logo_uri.empty())
+    {
+        toast_xml += LR"(<image placement="appLogoOverride" src=")" + xml_escape(logo_uri) + LR"("/>)";
+    }
+    if (!title.empty())
+    {
+        toast_xml += LR"(<text id="1">)";
+        toast_xml += xml_escape(title);
+        toast_xml += LR"(</text>)";
+    }
     toast_xml += LR"(<text id="2">)";
     toast_xml += xml_escape(message);
     toast_xml += LR"(</text>)";
