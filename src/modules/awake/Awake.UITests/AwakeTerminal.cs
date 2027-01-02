@@ -65,14 +65,12 @@ internal sealed class AwakeTerminal : IDisposable
         catch (Exception initializationFailure)
         {
             var failures = new List<Exception>();
-            CollectCleanupFailure(() => StopProcess(shell, "failed terminal"), failures);
             if (openedTerminal is not null)
             {
-                CollectCleanupFailure(
-                    () => Assert.IsTrue(WindowControl.TryCloseWindow(openedTerminal.WindowHandle), "The failed terminal window did not close."),
-                    failures);
+                CollectCleanupFailure(() => CloseWindow(openedTerminal, "failed terminal"), failures);
             }
 
+            CollectCleanupFailure(() => StopProcess(shell, "failed terminal"), failures);
             CollectCleanupFailure(shell.Dispose, failures);
             if (failures.Count > 0)
             {
@@ -183,10 +181,8 @@ internal sealed class AwakeTerminal : IDisposable
             CollectCleanupFailure(awake.Dispose, failures);
         }
 
+        CollectCleanupFailure(() => CloseWindow(terminal, "terminal"), failures);
         CollectCleanupFailure(() => StopProcess(shell, "terminal"), failures);
-        CollectCleanupFailure(
-            () => Assert.IsTrue(WindowControl.TryCloseWindow(terminal.WindowHandle), "The test-owned terminal window did not close."),
-            failures);
         CollectCleanupFailure(shell.Dispose, failures);
         if (File.Exists(outputPath))
         {
@@ -198,6 +194,10 @@ internal sealed class AwakeTerminal : IDisposable
             throw new AggregateException("Could not completely clean up the Awake terminal fixture.", failures);
         }
     }
+
+    // This ends the shell too. Windows Terminal 1.18 can deadlock when the shell is killed right before its window closes.
+    private static void CloseWindow(Session window, string description) =>
+        Assert.IsTrue(WindowControl.TryCloseWindow(window.WindowHandle, timeoutMS: 15_000), $"The test-owned {description} window did not close.");
 
     private static void StopProcess(Process process, string description)
     {

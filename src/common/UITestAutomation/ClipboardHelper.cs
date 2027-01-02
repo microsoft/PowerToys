@@ -86,7 +86,9 @@ public static class ClipboardHelper
             });
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            thread.Join(TimeSpan.FromSeconds(5));
+
+            // Windows waits 5 seconds for a program that owns the clipboard and does not respond.
+            thread.Join(TimeSpan.FromSeconds(30));
         }
         catch
         {
