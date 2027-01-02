@@ -26,6 +26,7 @@ One file per module; a verification run loads only its module's file.
 | Peek | 18 / 18 | `peek.md` |
 | Power Display | 34 / 137 | `power-display.md` |
 | PowerRename | 2 / 4 (2 desktop checks; engine/settings in CI unit tests) | `power-rename.md` |
+| PowerToys Run | 25 / 33 | `powertoys-run.md` |
 | PowerToys Settings | 25 / 50 | `settings.md` |
 | Quick Accent | 18 / 56 | `quick-accent.md` |
 | Registry Preview | 13 / 27 | `registry-preview.md` |
