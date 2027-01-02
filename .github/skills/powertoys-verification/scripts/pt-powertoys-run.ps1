@@ -355,6 +355,12 @@ function Set-PtPowerToysRunPluginFilter {
     $edit = $rpu.FindFirst([Windows.Automation.TreeScope]::Descendants, $editCond)
     if (-not $edit) { throw 'Plugin search Edit control not found inside RunPluginUse.' }
     $vp = $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    if ($FilterText.Length -gt 0 -and ([string]$vp.Current.Value -ceq $FilterText)) {
+        # Re-setting the same non-empty filter after PowerLauncher steals focus can leave
+        # WinUI 3 ItemsRepeater cards unrealized in UIA ControlView until toggled via ''.
+        $vp.SetValue('')
+        Start-Sleep -Milliseconds 150
+    }
     $vp.SetValue($FilterText)
 }
 
