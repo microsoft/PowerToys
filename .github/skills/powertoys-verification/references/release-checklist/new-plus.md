@@ -26,7 +26,7 @@
   Enable New+ in Settings and open a folder's modern background menu. Confirm New+ is present and its submenu contains at least Open templates. Corroborate enabled shell registration and its registration log using the profile's read-out guidance; registration alone does not prove the menu rendered.
 
 - [ ] **Disabled and re-enabled entry** [ID: NP-MENU-DISABLED] [ADMIN: NO]
-  Disable New+ through Settings and confirm its background-menu entry is absent while the remaining menu still renders. Corroborate shell unregistration and its log, while the sparse package remains installed with Status Ok. Re-enable and confirm the entry reappears.
+  Disable New+ through Settings and confirm its background-menu entry is absent while the remaining menu still renders. Corroborate shell unregistration and its log, and confirm the sparse package is unregistered too. Re-enable and confirm the entry reappears.
 
 ### Template directory lifecycle
 

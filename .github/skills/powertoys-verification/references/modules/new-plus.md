@@ -20,7 +20,7 @@
 Drive enable/disable through the **Settings-UI toggle** (entry-path 2 / the shared helper) — it's the faithful user flow, runs the Settings→runner IPC path, and (uniquely for New+) triggers the enable-time `CopyTemplateExamples` that seeds the default templates. Observe the gate:
 - Runtime/legacy CLSID registered ⇒ `Test-Path "HKCU:\Software\Classes\CLSID\{FF90D477-E32A-4BE8-8CC5-A502A97F5401}"` is `True` (enabled) / `False` (disabled).
 - Log lines `New+ context menu registered` / `... unregistered` + `Runtime registration completed for CLSID ...`.
-- Sparse package stays `Status Ok` even when disabled (hidden dynamically — SKILL.md pitfall #11).
+- Sparse package is **unregistered** when disabled and re-registered when enabled (`powertoys_module.cpp`: `disable()` calls `unregister_msix_package()`, `enable()` calls `register_msix_package()`) — New+ is an exception to SKILL.md pitfall #11; do not expect `Status Ok` while disabled.
 
 Keep the two CLSIDs distinct: the HKCU probe corroborates runtime/legacy registration,
 not activation of the modern packaged command. Read the installed package manifest when
@@ -115,7 +115,7 @@ interchangeable with this route.
 ## How to observe the results
 
 - **Enablement:** the runtime/legacy CLSID and registration log corroborate the gate.
-  The sparse package can remain `Status Ok`; neither signal proves modern-menu rendering.
+  The sparse package registration also follows the enable/disable toggle (see Entry path 1). Registration signals alone do not prove modern-menu rendering.
   Observe the actual background menu separately for both enabled and disabled conditions.
 - **Folder creation versus seeding:** menu construction calls `create_folder_if_not_exist`
   for a missing template root; the Settings enable path calls `CopyTemplateExamples` for
