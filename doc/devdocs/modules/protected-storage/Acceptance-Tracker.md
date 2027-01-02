@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-12-30（UTC+08:00；E100：补记用户确认在另一测试机的 per-user 多用户验证中已实际完成标准用户 B 输入管理员 A 凭据的交互式 OTS Setup UAC 预配且业务 owner 保持为 B，`INST-02`（P0）按与 E82 相同的人工确认标准转 PASS；不外推 `DATA-14` OTS Arranger 或跨用户升级/负向探测。）
+最后更新：2027-01-02（UTC+08:00；E101：在实机 `P-XM 0.101.6023.0` 完成 Batch A 全套 0-UAC 实机验证——`DATA-12` 补齐 WinUI3 `Demo A Updated` Launch & Edit → Capture Overlay 取消（`index` 不变、`transients=0`）转 PASS；`DATA-10` 实测 6023 完整 Create→Rename→Save→Reopen→Delete CRUD；`DATA-11` 实测 Capture Overlay 取消与未保存草稿丢弃；`CLI-04` 实测伪造 `--session-worker`/`--session-connect`/Arranger 均 fail-closed（转 PARTIAL）；`CLI-05` 补齐并发二次启动 `exit 5 (busy)` 与 `--timeout 5` `exit 9 (outcomeUnknown)`；`SEC-01` 实测普通用户对 `Code`/`Data`/`ready.txt`/`Policy`/`Installer` 30/30 次写删改全拒（`ERROR_ACCESS_DENIED=5`）；`SEC-02` 实测未注册微软签名 `powershell.exe` 直连 `6023` Data 管道发有效 `PTPS GetCapabilities` 帧被拒（`Unauthorized/5`）；`ENV-02` 实测禁用 Workspaces 模块后 CLI `list`/`launch` 均拒返 `exit 6 (disabledByUser)`（转 PARTIAL）。）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -11,7 +11,7 @@
 
 ## 1. 当前基线与结论
 
-### 2026-12-30统计快照（E100 补记用户确认 per-user 多用户交互式 OTS Setup UAC 通过：INST-02 P0 转 PASS）
+### 2027-01-02统计快照（E101 完成 6023 Batch A：DATA-12 P0 转 PASS，CLI-04/ENV-02 转 PARTIAL，SEC-01/02/CLI-05/DATA-10/11 补 6023 实机证据）
 
 保留126个唯一历史ID，其中125项为有效要求，DATA-17因用户未提出显式文件
 Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计入子项、风险、
@@ -19,23 +19,23 @@ Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计�
 
 | 状态 | 条数 |
 |---|---:|
-| PASS | 55 |
-| PARTIAL | 27 |
+| PASS | 56 |
+| PARTIAL | 28 |
 | FAIL | 0 |
 | RETEST | 0 |
 | BLOCKED | 1 |
-| NOT RUN | 42 |
+| NOT RUN | 40 |
 | N/A（已撤回） | 1 |
 | 合计 | 126 |
 
-55条PASS由AUTO 14条（含E95关闭的AUTO-02/13）、UNIT 6条、BUILD-01～03（E98）、LOCAL-01、LOCAL-03（E98）、PERF-02/03、E37关闭的
+56条PASS由AUTO 14条（含E95关闭的AUTO-02/13）、UNIT 6条、BUILD-01～03（E98）、LOCAL-01、LOCAL-03（E98）、PERF-02/03、E37关闭的
 CLI-01、E55关闭的DATA-01、CLI-03/07、E59关闭的INST-01、E68关闭的REM-11、
 E77关闭的REM-06、E82/E100用户确认的INST-02/INST-04/REM-01、E88关闭的
 INST-05/UX-02/ACL-03/BLOB-01、E91关闭的INST-08/REM-02/DATA-16、
 E92关闭的ACL-02/ACL-04、E93关闭的LIFE-01/DATA-07、E96关闭的
-UPD-01/UPD-04/UPD-10/UPD-15/SEC-05、E97关闭的INST-03，以及E98关闭的SEC-11组成；
+UPD-01/UPD-04/UPD-10/UPD-15/SEC-05、E97关闭的INST-03、E98关闭的SEC-11，以及E101关闭的DATA-12组成；
 仍不代表核心架构和正式安装验收已完成。
-显式标P0的45条中，整项PASS 23条、PARTIAL 17条、FAIL 0条、RETEST 0条、BLOCKED 1条、
+显式标P0的45条中，整项PASS 24条、PARTIAL 16条、FAIL 0条、RETEST 0条、BLOCKED 1条、
 NOT RUN 4条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已在E75/E87/E88/E89→E91完成
 KeepData卸载、重启、重装6021重连、不重导旧明文及读写启动闭环；
 E40将DATA-14补到PARTIAL，
@@ -86,9 +86,9 @@ E82用户确认另一测试机上此前安排的多用户测试通过，INST-04�
 
 ### 分类总览：125项有效要求，另保留1个N/A历史项
 
-目前有70条尚未整项关闭，但其中只有42条记为NOT RUN；另有27条已部分覆盖、0条失败、
+目前有69条尚未整项关闭，但其中只有40条记为NOT RUN；另有28条已部分覆盖、0条失败、
 0条RETEST、1条受阻，不能全部当作“从零开始”。历史失败记录保留，
-DATA-17不再计入有效范围；55/125不是工作量完成百分比。
+DATA-17不再计入有效范围；56/125不是工作量完成百分比。
 
 下面按**主要验证目标**将有效ID归入一个类别；E56明确撤回DATA-17，不以此增加通过数。
 “未关闭”包含PARTIAL/FAIL/RETEST/BLOCKED/NOT RUN；“未跑”仅指NOT RUN。
@@ -96,13 +96,13 @@ DATA-17不再计入有效范围；55/125不是工作量完成百分比。
 | 类别 | 总条数 | 整项PASS | 未关闭 | 其中未跑 |
 |---|---:|---:|---:|---:|
 | 工程基线与自动化 | 27 | 23 | 4 | 2 |
-| 日常功能、交互和性能 | 18 | 6 | 12 | 0 |
-| 跨权限执行与运行上下文 | 7 | 3 | 4 | 2 |
+| 日常功能、交互和性能 | 18 | 7 | 11 | 0 |
+| 跨权限执行与运行上下文 | 7 | 3 | 4 | 0 |
 | 写保护、授权和用户隔离 | 9 | 4 | 5 | 2 |
 | 数据迁移、一致性与恢复 | 17 | 3 | 14 | 12 |
 | 安装、升级、卸载与生命周期 | 36 | 15 | 21 | 16 |
 | 生产信任、环境与发布门槛 | 11 | 1 | 10 | 8 |
-| 合计（有效项） | 125 | 55 | 70 | 42 |
+| 合计（有效项） | 125 | 56 | 69 | 40 |
 
 | 类别 | 唯一归属的正式ID |
 |---|---|
@@ -144,7 +144,7 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 新包部署状态 | 6015真实卸载的profile延期重试在用户重启后完成，正式任务及操作stage已自清理；代理全程只读、未启动任务或补删profile。不能外推为不重启即可即时删除 |
 | 数据保护结果 | E77重启后index/blob SHA256与E75卸载前及E76卸载后完全一致，2个workspace、sequence18、epoch/init ID保留，Data/index/blob ACL也未变 |
 | 多用户测试结果 | E82：2026-11-29用户确认此前安排的同机A/B安装、卸载互不影响测试通过，INST-04/REM-01记人工PASS；测试在另一台机器执行，本轮无该机原始快照/日志或最终包版本，不覆盖本地环境现状 |
-| 当前验收结论 | INST-02/INST-04/REM-01的E82/E100人工PASS、原REM-11/06、E88–E99 P-XM/6020–6023全套单用户主路径/三入口LOCAL-03/生产构建与信任链BUILD-01～03+SEC-11/卸载重启/重装协调/CmdPal/提权ACL/并发共享读/安装态重启/6021→6022→6023活动实例就地升级/跨版repair与混版签名CLI拒绝/VA SCM SDDL/UX-01降级预UAC提示/INST-03首次取消UAC/6023慢速UWP取消修复与实开Photos单测206/206保留；当前全表FAIL与RETEST均已清零，P0仅剩4项NOT RUN（UPD-02/03、ENV-04、REL-02）。55 PASS、27 PARTIAL、0 FAIL、0 RETEST、42 NOT RUN是跨版本历史条件状态，不是单一WinUI候选的验收结果。 |
+| 当前验收结论 | INST-02/INST-04/REM-01的E82/E100人工PASS、原REM-11/06、E88–E101 P-XM/6020–6023全套单用户主路径/三入口LOCAL-03/生产构建与信任链BUILD-01～03+SEC-11/卸载重启/重装协调/CmdPal/提权ACL/并发共享读/安装态重启/6021→6022→6023活动实例就地升级/跨版repair与混版签名CLI拒绝/VA SCM SDDL/UX-01降级预UAC提示/INST-03首次取消UAC/6023慢速UWP取消修复/DATA-12 Launch&Edit取消/Batch A 0-UAC安全与负向探测及实开Photos单测206/206保留；当前全表FAIL与RETEST均已清零，P0仅剩4项NOT RUN（UPD-02/03、ENV-04、REL-02）。56 PASS、28 PARTIAL、0 FAIL、0 RETEST、40 NOT RUN是跨版本历史条件状态，不是单一WinUI候选的验收结果。 |
 
 `6003`、`6004`、`6005`、`6006`、`6008`、`6009` 都是合入 main 后的**本地 E2E 测试构建**，使用
 `ProtectedStorage.LocalLifecycle.exe` 和本地测试 bundle，不是正式 carrier MSI 部署。
@@ -289,9 +289,9 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | DATA-07 / P0 | 已初始化后重启/更新/KeepData 重装，或放回旧文件；不得再次自动导入旧副本 | PASS | E37（放回legacy marker）与E87/E91（KeepData卸载→重启→重装6021）及E93（安装态Windows重启与Runner重启）均证实：已初始化存储保持原epoch/initId/seq 28与3条工作区，旧明文 `workspaces.json`（12-16，4460B）全程未被读取或覆盖 |
 | DATA-08 / P2 | 初始化记录存在但 record 缺失/损坏；明确 recovery-required，不回退明文、不初始化为空 | NOT RUN | 部署前置已满足；仅 disposable VM/数据 |
 | DATA-09 / P1 | 并发仅改变启动时间时自动保留最新历史并有限CAS重试；真正配置冲突拒绝覆盖且保留草稿；结果未知先查询原操作 | PARTIAL | E61历史合并与E56单测保留。E92（P-XM/6021）：实机复现真实配置变更冲突（seq 25陈旧Editor对抗seq 27包元数据更新），服务端返回RevisionConflict，Editor保留草稿并呈现WinUI3冲突弹窗与Discard and reload条（截图09/10），点击后重载并成功保存（27→28）；结果未知实机故障注入未补 |
-| DATA-10 / P0 | 创建、改名/参数/布局、保存、重开、删除；完整持久化；保存失败保留可恢复草稿 | PARTIAL | E61历史保留；E88（P-XM/6020）用户确认改名保存、重开、删除临时工作区及重开持久化（sequence推进至25，Workspace XYZ/Demo BB updated/Demo A Updated已由CLI实测读回）；保存失败实机保留草稿未补 |
-| DATA-11 / P0 | Capture/取消；preview 归属正确、有大小/生命周期限制、可回收，不写可篡改临时计划 | PARTIAL | E33保留；E88（P-XM/6020）用户确认WinUI3 Create/Capture进度与Cancel正常；跨owner/大小/过期仍未测 |
-| DATA-12 / P0 | 已保存/未保存工作区 Launch & Edit；使用准确 preview，重新捕获/保存/取消符合预期 | PARTIAL | E50/E55保留；6020已修复WinUI3 `--preview={id:D}` 并实机通过Launch & Edit；取消分支及R07独立保留 |
+| DATA-10 / P0 | 创建、改名/参数/布局、保存、重开、删除；完整持久化；保存失败保留可恢复草稿 | PARTIAL | E61/E88保留；E101（P-XM/6023）：WinUI3 Editor 实机全链路验证 Capture→改名 `BatchA Temp WS`→Save（4 条）→关闭重开 Editor（PID `25724` 持久化读回）→Delete（`PrimaryButton` 确认）→恢复精确 3 条原工作区；保存失败实机保留草稿仍待补 |
+| DATA-11 / P0 | Capture/取消；preview 归属正确、有大小/生命周期限制、可回收，不写可篡改临时计划 | PARTIAL | E33/E88保留；E101（P-XM/6023）：实测 Capture Overlay（HWND `1115572`）点击 `CancelButton` 以及捕获完成后 `PART_BackButton` 丢弃未保存草稿，均保持 `storage.index` 逐字节不变、工作区数=3 且 `transients=0`；跨 owner/大小/过期负向仍待补 |
+| DATA-12 / P0 | 已保存/未保存工作区 Launch & Edit；使用准确 preview，重新捕获/保存/取消符合预期 | PASS | E50/E55/6020（`05650e2da3` `--preview={id:D}` 修复并实机通过已保存/未保存 Launch & Edit 重新捕获与保存）保留；E101（P-XM/6023）：实测已保存 `Demo A Updated` 点击 `LaunchEditButton` 进入 Capture Overlay（HWND `133578`）后点击 `CancelButton` 取消，`storage.index` 逐字节不变、`transients=0`、原 3 条工作区完好（既有上游快捷方式勾选刷新问题 R07 仍单独记录） |
 | DATA-13 / P0 | Editor/快捷方式/CLI 启动普通工作区；目标、参数、布局、move-existing、最小化/最大化正确 | PARTIAL | E33保留；E88（P-XM/6020）实测生成桌面快捷方式 `Workspace XYZ.lnk`（指向机器版Launcher）并经快捷方式启动成功；全入口/全部状态组合未完全覆盖 |
 | DATA-14 / P0 | Medium 执行核心 -> High Arranger；同账号提升和 OTS 分别测试；原 owner/会话/精确计划不变，目标应用 elevation 正确 | PARTIAL | E40保留；E88（P-XM/6020）用户确认提权PowerToys下启动含普通+Admin应用的Workspace X，普通/Admin目标权限区分正确；OTS仍未测 |
 | DATA-15 / P0 | 安装元数据与 last-launched 经可观察 CAS 写回；不覆盖新编辑，不在 destructor 静默 I/O，不因重试重复启动 | PARTIAL | E37：实际CLI报告persistenceStatus=updated并产生非零last-launched；随后编辑Save/Reload保留创建时间和该非零时间，且真实CAS冲突未覆盖native写回。安装元数据变更、写回失败/未知结果等组合未完整覆盖 |
@@ -306,8 +306,8 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | CLI-01 / P0 | 普通终端 list/filter/details/JSON 与 Editor 同一集合；不修改 index/blob，不读旧明文 | PASS | L64 E37：text/JSON及按ID/名称details匹配；最终6次读取前后全部index/blob文件名与字节完全相同。错误选项/缺失名称另验证exit2/3；合法空集合放回legacy后CLI仍读protected空集合 |
 | CLI-02 / P0 | GUI 和 CLI 的 Medium 入口使用共享执行核心；CLI 同步等最终 arrangement 结果，失败/部分成功不报全成功 | PARTIAL | E37保留；E98（P-XM/6022）：实测签名 `PowerToys.WorkspacesCLI.exe launch --name "Demo A Updated" --json` 退出码 0（15.5 s、`state=completed`、两应用均为 `arranged`、`persistenceStatus=updated`、`warnings=[]`、stderr 为空）；部分应用失败矩阵仍待补 |
 | CLI-03 / P0 | High GUI/CLI launch 先交给同用户/会话的 Medium host；按保存的 elevation 标志启动，不因高权限终端把所有目标提权 | PASS | E55的L64人工结果保留；E61用户另确认P-XU/6012测试3普通/High CLI及GUI可用、普通目标不随入口整体提权。人工报告不冒充代理新PID/token采样；E40/E44失败历史保留，OTS/跨owner另测 |
-| CLI-04 / P1 | 拒绝错误 owner/会话、失效进程/映像、非法 private host 输入；普通调用不能注入任意 workspace snapshot | NOT RUN | 部署前置已满足；保护存储和 plan 的身份要求不得因合并而悄悄移除 |
-| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37/E40/E88/E96保留。E99（P-XM/6023，含 `9072ab234f`）：实测 `Workspace XYZ` 启动打包应用 `记事本`（`ShellExecuteEx` 在点击取消后继续耗时 7.89 s）期间点击 `CancelButton`，Launcher（PID `24888`）未再触发 2 秒 `outcomeUnknown` 强杀，而是停止其余 4 个应用并以退出码 `12`（`Further application launches were canceled.`）干净退出，Editor（PID `30536`）零红条/零弹窗/零错误日志（截图 `03-6023-editor-after-xyz-cancel.png`），随后 CLI 启动 `Demo A Updated` 退出 `0` 证实锁已释放；Ctrl+C 与 owner exit 分支仍待补 |
+| CLI-04 / P1 | 拒绝错误 owner/会话、失效进程/映像、非法 private host 输入；普通调用不能注入任意 workspace snapshot | PARTIAL | E101（P-XM/6023）：实测伪造 `WorkspacesLauncher.exe --session-worker`（无参/伪造参数）、`--session-connect`（伪造管道）均立即退出 `2` fail-closed，伪造 `WorkspacesWindowArranger.exe` 参数退出 `1`，伪造 `--preview=` 未触发启动或明文回退；跨用户 owner/会话负向探测仍待第二用户补测 |
+| CLI-05 / P1 | GUI Cancel/Ctrl+C/deadline/owner exit/第二次启动；停止后续应用，保留已启动应用，释放锁，结果未知不自动重放 | PARTIAL | E37/E40/E88/E96/E99（6023 慢速 UWP GUI Cancel exit `12`）保留。E101（P-XM/6023）：补测并发第二次 `CLI launch` 立即返回 `exit 5 (busy)`、短时限 `--timeout 5` 返回 `exit 9 (outcomeUnknown / Do not retry automatically)` 且锁正常释放；Ctrl+C 与 owner exit 仍待补 |
 | CLI-06 / P1 | 控制台应用独立控制台；CLI stdin/stdout/JSON、退出码、code page、隐私遥测合同保持主线行为 | PARTIAL | E88保留；E98（P-XM/6022）：实测 `--help`/`--version`（`0.101.6022.0`）、文本 `list`、UTF-8 `list --json`（保留中文 `记事本`/`智能终端`/`截图工具`）、无选择器 `list --details --json`（exit 2）、带选择器 `list --name "Workspace XYZ" --details --json`（exit 0、5 应用）与不存在工作区 `launch --json`（exit 3/`workspaceNotFound`），stdout 严格 JSON 且 stderr=0；独立控制台/遥测仍待补 |
 | CLI-07 / P0 | 普通与提升终端分别验证 list 的 owner 上下文和错误反馈 | PASS | E55 L64与E61用户确认的P-XU/6012普通/High list均通过；按人工结果记录，不新增代理High调用证据。E41失败历史保留，错误owner/失效桌面等负向上下文不外推通过 |
 
@@ -319,8 +319,8 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | ACL-02 / P0 | owner/admin 正常文件访问不能写、追加、删除、替换、更改 DACL/owner；SYSTEM/对应 VA 仍可写 | PASS | E88（普通owner）与E92（提权管理员 `Elevated=True`，不夺权不启Backup）均实测 `DataDir`/`storage.index`/active `blob.*` 的 `Read=0`、`WriteData`/`AppendData`/`Delete`/`WriteDac`/`WriteOwner` 全为 `5`（AccessDenied），同时SYSTEM/VA通过Editor保存正常写入（seq 27→28），探针前后哈希不变 |
 | ACL-03 / P1 | 既有 Data 启动迁移、嵌套文件、新 blob、原子 index 替换均保持只读策略；内容哈希/对象 owner 不变 | PASS | E88（P-XM/6020，seq 25）：实测Data根、原子替换后的storage.index、新生成blob.4da58954...及transactions嵌套文件全部归属SYSTEM或VA，根与index启用ProtectedDacl，Common.cpp突变掩码下外源写ACE均为0，探测前后index/blob SHA256未变 |
 | ACL-04 / P1 | Code/Policy/SCM 权限不因 Data 可读而放宽；排障以共享 read/write/delete 打开，不能阻塞正常提交 | PASS | E88实测Code全6掩码=5、Policy写删改=5、VA SCM写删停=5；E92实测同时持有 `storage.index` 与活跃 `blob.*` 的共享 `ReadWrite|Delete` 读句柄期间执行真实Editor Save，提交不被阻塞（seq 27→28、切换新generation）、原句柄仍可读、关闭后仅余1个活跃blob |
-| SEC-01 / P0 | 普通用户不能修改 Code/Data/control；另一 VA 不能改其他 owner 的树 | PARTIAL | E37普通owner对Data/固定active Code目录及已知运行映像/catalog的40次修改/删除/ACL权限请求全为AccessDenied5；control及跨owner/VA矩阵仍未完成 |
-| SEC-02 / P0 | 错 SID、未授权映像/角色/目标、伪造 owner 请求被拒绝；CLI 身份列入正确 catalog | PARTIAL | E37未注册PowerShell进程使用真实本地client/验证server身份的transport，读与错误revision条件写均收到服务端Unauthorized/native5/retryNone，index未变；正确CLI可读/启动。只证明caller拒绝，不冒充已通过认证后的role/target/SID隔离测试 |
+| SEC-01 / P0 | 普通用户不能修改 Code/Data/control；另一 VA 不能改其他 owner 的树 | PARTIAL | E37保留；E101（P-XM/6023）：普通 owner 对 `CodeDir`/`Bootstrap.exe`/`DataDir`/`ready.txt`/`Policy\policy.txt`/`InstallerDir` 的 30/30 次 `WriteData`/`Append`/`Delete`/`WriteDac`/`WriteOwner` 原生探测全部返回 `5`（`ERROR_ACCESS_DENIED`）；跨 owner/跨 VA 矩阵仍待第二用户补测 |
+| SEC-02 / P0 | 错 SID、未授权映像/角色/目标、伪造 owner 请求被拒绝；CLI 身份列入正确 catalog | PARTIAL | E37保留；E101（P-XM/6023）：未注册但合法微软签名的 `powershell.exe`（PID `19080`）向活 `6023` 管道 `PowerToysProtectedStorage.Data.<SID>` 发送有效 42 字节 `PTPS GetCapabilities` 帧，服务端在 `authenticate` 阶段 fail-closed 拒绝（`errorCode=Unauthorized`、`nativeCode=5`、`retryClass=None`、`runtime-errors.log` 同步落盘），`Control.<SID>` 亦拒绝非法请求，Data 哈希不变；跨 SID 与角色/目标隔离仍待补 |
 | SEC-03 / P1 | 客户端拒绝伪造 VA/server image、错误 PID 或 PID 重用 | NOT RUN | 部署前置已满足；记录实际拒绝点 |
 | SEC-04 / P2 | reparse/hardlink/源替换不能重定向特权写入或执行 | NOT RUN | 部署前置已满足；仅隔离 fixture，正常权限不能放宽来完成测试 |
 | SEC-05 / P1 | VA 无 SCM ChangeConfig/WriteDac/WriteOwner；SYSTEM 不执行 VA 可写 live Code 作为维护入口 | PASS | E96（P-XM/6022）：实机 `sc.exe sdshow` 确认 VA SID 在本服务 SCM DACL 中仅有 `CCLCRPWPRC`（无 `DC`/`WD`/`WO`/`SD`），owner 仅有 `CCLCRC`；且维护/升级均由同 VA updater（`PID 15564`）或 SYSTEM 从 SYSTEM-ACL 临时 stage 运行签名 `ProvisionBroker`，不执行 VA 可写 live `Code` |
@@ -400,7 +400,7 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 | ID / 优先级 | 范围与通过标准 | 当前状态 |
 |---|---|---|
 | ENV-01 / P1 | 默认/自定义安装目录、空格/非 ASCII 路径；权限/固定映像/目录身份正确，不从下载目录执行特权代码 | NOT RUN |
-| ENV-02 / P1 | GPO 禁用/启用、普通模块开关、无正常 Explorer/Session 0/不同用户 shell；按合同拒绝，无提升 fallback | NOT RUN |
+| ENV-02 / P1 | GPO 禁用/启用、普通模块开关、无正常 Explorer/Session 0/不同用户 shell；按合同拒绝，无提升 fallback | PARTIAL | E101（P-XM/6023）：在 `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` 将 `enabled.Workspaces` 设为 `false` 后，实测 `PowerToys.WorkspacesCLI.exe list --json` 与 `launch --name "Demo A Updated" --json` 均立即返回 `exit 6`（`code=disabledByUser`）且零启动/零回退，恢复原字节后即返 `exit 0`；GPO、Session 0 与不同用户 shell 仍待补 |
 | ENV-03 / P1 | 多显示器、不同 DPI、断接显示器、move-existing、最小化/最大化；记录实际硬件与排列 | NOT RUN |
 | ENV-04 / P0 | 正式 x64/ARM64 × per-user/per-machine，以及支持的 Windows 10/11 组合分别留运行证据 | NOT RUN |
 | REL-01 / P0 | Q02 的授权时机、fail-closed 范围和 UX 获 PM 确认 | BLOCKED |
@@ -3290,6 +3290,21 @@ Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。下载并校验签名�
 按与 E82 完全一致的人工结果记录规则，将 **`INST-02`（P0）由 `NOT RUN` 更新为 `PASS`**（限该 per-user 真实交互式 OTS Setup 场景；不编造远端机器日志、PID 或哈希，亦不自动关闭 `DATA-14` OTS High Arranger、`UPD-02`/`UPD-03` 分批升级、跨用户 ACL/SEC 负向探测或 per-machine 双用户卸载 `REM-04`）。
 
 统计更新：`INST-02`（NOT RUN→PASS）；总计 PASS 54→55、PARTIAL 27、FAIL 0、RETEST 0、BLOCKED 1、NOT RUN 43→42、N/A 1（P0：PASS 22→23、PARTIAL 17、FAIL 0、BLOCKED 1、NOT RUN 5→4；`安装、升级、卸载与生命周期`：15 PASS / 21 未关闭 / 16 未跑）。
+
+### E101：2027-01-02，P-XM 0.101.6023.0 Batch A 全套 0-UAC 实机验证（DATA-12 PASS；CLI-04/ENV-02 PARTIAL；SEC-01/02、CLI-05、DATA-10/11）
+
+Windows 11 Enterprise 26300 x64，用户 A，UTC+08:00。因节间后台静默安装上游预览版 `0.103.3622.0` 覆盖主程序（原 `0.101.6023.0` VA 服务 `11664`/`3864` 与 3 条受保护工作区完好），先卸载 `0.103.3622.0` 并重装签名 `0.101.6023.0`（均退出 `0`，零 Setup UAC 恢复 `CLI list=3`），随后执行 Batch A 全套 0-UAC 实机验证：
+
+- **`CLI-04`（NOT RUN→PARTIAL）：** 伪造 `WorkspacesLauncher.exe --session-worker`（无参及伪造参数）与 `--session-connect forged-op \\.\pipe\forged` 均立即返回 `exit 2`；伪造 `WorkspacesWindowArranger.exe forged-guid 999999 forged-op-id` 立即返回 `exit 1`；伪造 `--preview=` 未触发启动或明文回退。
+- **`SEC-01`（PARTIAL 强化）：** 普通用户原生 `CreateFileW` 对 `CodeDir`、`Bootstrap.exe`、`DataDir`、`ready.txt`、`Policy\policy.txt`、`InstallerDir` 共 30 次写/追加/删除/`WriteDac`/`WriteOwner` 探测全部返回 `5`（`ERROR_ACCESS_DENIED`）。
+- **`SEC-02`（PARTIAL 强化）：** 未注册但合法微软签名的 `powershell.exe`（PID `19080`）向活 `6023` 管道 `\\.\pipe\PowerToysProtectedStorage.Data.<SID>` 发送有效 42 字节 `PTPS` `GetCapabilities` 帧（`RequestId=d46e6e8c-...`），服务端返回 `{"errorCode":"Unauthorized","messageKey":"ProtectedStorage.Unauthorized","nativeCode":5,"operationId":"","retryClass":"None"}` 并在 `runtime-errors.log` 记 `phase="authenticate"`；`Control.<SID>` 亦拒绝非法请求，Data 哈希不变。
+- **`ENV-02`（NOT RUN→PARTIAL）：** 将 `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` 中 `enabled.Workspaces` 临时改为 `false`，实测 `CLI list --json` 与 `launch --name "Demo A Updated" --json` 均立即返回 `exit 6`（`code="disabledByUser"`）且无启动/无回退；恢复原字节后 `CLI list` 立即返回 `0`。
+- **`CLI-05`（PARTIAL 强化）：** 并发发起第二次 `CLI launch --name "Demo A Updated" --json` 立即返回 `exit 5`（`code="busy"`）；短时限 `--timeout 5` 返回 `exit 9`（`code="outcomeUnknown"`，`"Do not retry automatically"`），锁正常释放。
+- **`DATA-11`（PARTIAL 强化）：** 在 `6023` WinUI3 Editor 实测 Capture Overlay（HWND `1115572`）点击 `CancelButton` 以及捕获完成后通过 `PART_BackButton` 丢弃未保存草稿，均保持 `storage.index` 逐字节不变、工作区数=3、`transients=0`。
+- **`DATA-10`（PARTIAL 强化）：** 在 `6023` WinUI3 Editor 完成 Capture → 改名 `BatchA Temp WS` → `SaveButton`（`CLI list=4`）→ 关闭重开 Editor（PID `25724` 读回 `BatchA Temp WS`）→ `DeleteWorkspaceButton` + `PrimaryButton` 确认删除 → 精确恢复原 3 条工作区。
+- **`DATA-12`（P0 PARTIAL→PASS）：** 在 `6023` WinUI3 Editor（PID `19428`）打开已保存 `Demo A Updated` 点击 `LaunchEditButton`，待 Capture Overlay（HWND `133578`，截图 `05-data12-launch-edit-overlay.png`）弹出后点击 `CancelButton` 取消，验证 `storage.index` 逐字节不变、`remainingTransients=0`、原 3 条工作区完整。
+
+统计更新：`DATA-12`（PARTIAL→PASS）、`CLI-04`（NOT RUN→PARTIAL）、`ENV-02`（NOT RUN→PARTIAL）；总计 PASS 55→56、PARTIAL 27→28、FAIL 0、RETEST 0、BLOCKED 1、NOT RUN 42→40、N/A 1（P0：PASS 23→24、PARTIAL 17→16、FAIL 0、BLOCKED 1、NOT RUN 4）。证据目录：`files\jan02-6023-batchA`。
 
 ### 本次证据
 
