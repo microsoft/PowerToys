@@ -168,6 +168,7 @@ struct StartupModulePlan
 {
     std::vector<const ModuleRegistration*> enabledModules;
     std::vector<std::wstring> disabledWin11ContextMenuPackages;
+    bool unapplyDisabledRegistryPreviewShellVerb = false;
 };
 
 inline StartupModulePlan plan_startup_modules(
@@ -184,6 +185,10 @@ inline StartupModulePlan plan_startup_modules(
         else if (const auto packageName = win11_context_menu_package_name(registration.key); !packageName.empty())
         {
             plan.disabledWin11ContextMenuPackages.emplace_back(packageName);
+        }
+        else if (registration.key == L"RegistryPreview")
+        {
+            plan.unapplyDisabledRegistryPreviewShellVerb = true;
         }
     }
     return plan;

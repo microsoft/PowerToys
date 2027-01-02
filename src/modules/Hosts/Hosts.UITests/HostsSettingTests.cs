@@ -93,7 +93,7 @@ namespace Hosts.UITests
         /// </item>
         /// </list>
         /// </summary>
-        [TestMethod("Hosts.Settings.ShowWarningDialogIfRunAsAdmin")]
+        [TestMethod(DisplayName = "Hosts.Settings.ShowWarningDialogIfRunAsAdmin")]
         [TestCategory("Hosts File Editor #1")]
         [TestCategory("Hosts File Editor #9")]
         public void TestWarningDialog()
@@ -160,7 +160,7 @@ namespace Hosts.UITests
         /// Verifies the Open as administrator setting and, on an elevated test agent, confirms that
         /// the launched editor can save without the non-admin error.
         /// </summary>
-        [TestMethod("Hosts.Settings.OpenAsAdministratorSignalsAdminEvent")]
+        [TestMethod(DisplayName = "Hosts.Settings.OpenAsAdministratorSignalsAdminEvent")]
         [TestCategory("Hosts File Editor #8")]
         public void TestOpenAsAdministrator()
         {
@@ -289,7 +289,7 @@ namespace Hosts.UITests
         /// Writing the hosts file requires the module to run elevated; the file-position assertions only run
         /// when the current session is elevated (mirrors <see cref="TestOpenAsAdministrator"/>).
         /// </summary>
-        [TestMethod("Hosts.Settings.AdditionalLinesPositionShouldBeApplied")]
+        [TestMethod(DisplayName = "Hosts.Settings.AdditionalLinesPositionShouldBeApplied")]
         [TestCategory("Hosts File Editor #10")]
         public void TestAdditionalLinesPosition()
         {

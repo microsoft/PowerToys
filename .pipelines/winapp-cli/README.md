@@ -30,10 +30,12 @@ requested by its low-level helpers. Old private-preview manifests are rejected.
 The lean runtime still includes Runner, MWB, helper, Settings and Quick Access.
 Optional ReadyToRun compilation works only on private staging using the exact
 `Microsoft.NETCore.App.Crossgen2.win-x64` package matching the **actual product
-CLR**, including the ARM64 target JIT when appropriate. The normal build SDK
-restores this package only if missing; it is independent of winapp CLI.
+CLR**, including the ARM64 target JIT when appropriate. If the matching compiler
+is missing, CI restores it using the repository's `nuget.config`. It is independent of winapp CLI.
 Compiler/runtime versions and commits, unchanged configuration attributes and IL, and
-identical assembly copies remain verified. No SDK/compiler is needed on test
+identical assembly copies remain verified. The product root and `WinUI3Apps` are
+compiled as separate partitions against their own references, so same-name assemblies
+may differ between them but not within one directory. No SDK/compiler is needed on test
 agents. Preparation output/work directories must be new and outside both the
 source checkout and original product.
 
@@ -157,12 +159,12 @@ blocks `Prepare`, even if the package became ready. Store-managed background
 updates are not cancelled. A leftover instance requires image/operator inspection,
 not an automatic broad cleanup.
 
-Installation polling is bounded to 300 seconds, registration to 120 seconds,
+Installation polling is bounded to 540 seconds, registration to 120 seconds,
 and version probes to 15 seconds. Cold first launch and guest self-shutdown
-share an eight-minute budget: package registration can finish before the guest
+share a twelve-minute budget: package registration can finish before the guest
 reaches its logon command, so early readiness must not shorten that budget. The
-controller has a 600-second task deadline with a 630-second scheduler limit;
-the pipeline step has 12 minutes. Child output draining is separately bounded
+controller has an 840-second task deadline with an 870-second scheduler limit;
+the pipeline step has 16 minutes. Child output draining is separately bounded
 (including inherited pipes). These bounds do not increase the test/CLI performance
 envelopes. Scheduler completion and exit code must corroborate the worker report.
 The task is unregistered and its protected per-job staging/DACL grants removed.

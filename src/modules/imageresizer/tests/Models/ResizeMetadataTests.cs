@@ -92,7 +92,7 @@ namespace ImageResizer.Models
             await AssertEx.ImageAsync(highOutput, decoder => Assert.AreEqual(96u, decoder.PixelWidth));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(6, false)]
         [DataRow(6, true)]
         [DataRow(8, false)]

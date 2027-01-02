@@ -125,7 +125,7 @@ namespace ImageResizer.Cli
             Assert.AreEqual(1, directory.FileNames.Count());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--unit", "99", false)]
         [DataRow("--unit", "99", true)]
         [DataRow("--fit", "99", false)]
@@ -158,7 +158,7 @@ namespace ImageResizer.Cli
             Assert.AreEqual(1, directory.FileNames.Count());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--replace=false", null)]
         [DataRow("--replace", "false")]
         [DataRow("-r=false", null)]
@@ -187,7 +187,7 @@ namespace ImageResizer.Cli
             Assert.AreEqual(1, outputDirectory.FileNames.Count());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--replace=maybe")]
         [DataRow("--replace:maybe")]
         [DataRow("--replace=")]
@@ -218,7 +218,7 @@ namespace ImageResizer.Cli
             Assert.AreEqual(0, outputDirectory.FileNames.Count());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("-d", "--replace=maybe", "-d")]
         [DataRow("--filename", "--replace=maybe", "--filename=ok")]
         [DataRow("--filename=", "--replace=maybe", "--filename=ok")]
@@ -249,7 +249,7 @@ namespace ImageResizer.Cli
             Assert.AreEqual(0, outputDirectory.FileNames.Count());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--filename", "-d", "-rphoto.jpg")]
         [DataRow("--filename", "-d", "-?r=maybe")]
         [DataRow("--filename", "-=--", "--replace=maybe")]

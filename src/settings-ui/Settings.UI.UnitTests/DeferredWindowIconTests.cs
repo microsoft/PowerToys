@@ -109,10 +109,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         [TestMethod]
         public void Constructor_NullCallbacks_ThrowsArgumentNullException()
         {
-            var applyIconException = Assert.ThrowsException<ArgumentNullException>(() => new DeferredWindowIcon(null, () => { }));
+            var applyIconException = Assert.ThrowsExactly<ArgumentNullException>(() => new DeferredWindowIcon(null, () => { }));
             Assert.AreEqual("applyIcon", applyIconException.ParamName);
 
-            var unsubscribeException = Assert.ThrowsException<ArgumentNullException>(() => new DeferredWindowIcon(() => { }, null));
+            var unsubscribeException = Assert.ThrowsExactly<ArgumentNullException>(() => new DeferredWindowIcon(() => { }, null));
             Assert.AreEqual("unsubscribe", unsubscribeException.ParamName);
         }
     }

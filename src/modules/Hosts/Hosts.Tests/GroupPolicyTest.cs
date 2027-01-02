@@ -12,7 +12,7 @@ namespace Hosts.Tests
     [TestClass]
     public class GroupPolicyTest
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null, null, false, DisplayName = "Not configured")]
         [DataRow(0, null, true, DisplayName = "Editor disabled")]
         [DataRow(1, null, false, DisplayName = "Editor enabled")]

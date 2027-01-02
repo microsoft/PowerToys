@@ -195,7 +195,7 @@ function Invoke-MwbUiTestSuite {
     )
 
     if ($Platform -ne 'x64Win10') {
-        Invoke-MwbCiPhase -ScriptPath "$PSScriptRoot\Install-MwbSandboxClient.ps1" -TimeoutSeconds 720 -Arguments @(
+        Invoke-MwbCiPhase -ScriptPath "$PSScriptRoot\Install-MwbSandboxClient.ps1" -TimeoutSeconds 960 -Arguments @(
             '-RunId', $RunId.ToString(), '-Platform', $Platform, '-ResultsDirectory', $ResultsDirectory)
     }
     $arguments = @(

@@ -236,7 +236,10 @@ owned VMs. Use the `ui-tests-local-vm` skill for prerequisites, DPAPI credential
 standard-user dispatch and independent Win10/Win11 baselines.
 `Scripts\New-MwbRuntimeArchive.ps1` prepares the managed/native/WinUI resource
 closure. Optional `-ReadyToRun -Crossgen2Path <matching-native-compiler>` modifies
-only private staging and verifies configuration, IL/MVID and duplicate copies.
+only private staging and verifies configuration, IL/MVID and duplicate copies. The
+product root and `WinUI3Apps` are compiled separately, each against its own staged
+references, because their apps resolve different runtime closures (same-name assemblies
+may legitimately differ between them); copies within one directory must be identical.
 Supply the same prepared product archive to both endpoints.
 
 The local wrapper performs protected provisioning, standard-user test dispatch,

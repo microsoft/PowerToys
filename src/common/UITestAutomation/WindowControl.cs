@@ -96,6 +96,8 @@ public static class WindowControl
     private const uint GaParent = 1;
     private const uint GaRoot = 2;
     private const uint AbortIfHung = 0x2;
+    private const int ErrorTimeout = 1460;
+    private const int HitTransparent = -1;
     private const int HitCaption = 2;
 #pragma warning disable SA1310 // Field names should not contain underscore - Win32 constant name
     private const int SW_RESTORE = 9;
@@ -527,8 +529,12 @@ public static class WindowControl
     /// Click one exposed native caption point without touching caption buttons or another window.
     /// The caller must still verify foreground and its own control-readiness conditions.
     /// </summary>
-    public static bool TryClickExposedCaption(IntPtr window)
+    public static bool TryClickExposedCaption(IntPtr window) => TryClickExposedCaption(window, Console.WriteLine);
+
+    /// <summary>Report rejected caption probes in a single message only if no click was issued.</summary>
+    public static bool TryClickExposedCaption(IntPtr window, Action<string> log)
     {
+        ArgumentNullException.ThrowIfNull(log);
         return TryClickExposedCaption(
             WindowHelper.GetWindowBounds(window),
             (x, y) =>
@@ -536,18 +542,19 @@ public static class WindowControl
                 if (x is < short.MinValue or > short.MaxValue ||
                     y is < short.MinValue or > short.MaxValue)
                 {
-                    return false;
+                    return "outside WM_NCHITTEST coordinate range";
                 }
 
                 var atPoint = WindowFromPoint(new POINT { X = x, Y = y });
                 var point = new IntPtr(unchecked(((ushort)y << 16) | (ushort)x));
-                return IsExposedCaption(
+                return GetCaptionRejection(
                     window,
                     atPoint,
                     child => GetAncestor(child, GaRoot),
+                    child => GetAncestor(child, GaParent),
                     child => SendMessageTimeoutW(child, WM_NCHITTEST, IntPtr.Zero, point, AbortIfHung, 250, out var hit) != IntPtr.Zero
-                        ? hit.ToInt64()
-                        : 0);
+                        ? (hit.ToInt64(), null)
+                        : (0L, Marshal.GetLastPInvokeError()));
             },
             (x, y) =>
             {
@@ -558,33 +565,94 @@ public static class WindowControl
                     timeoutMS: 1_000,
                     requiredConsecutiveMatches: 2).Succeeded;
             },
-            MouseHelper.LeftClick);
+            MouseHelper.LeftClick,
+            message => log($"Caption click failed for HWND {window}: {message}"));
     }
 
-    internal static bool IsExposedCaption(
+    // Only a verified HTCAPTION has no rejection reason.
+    internal static string? GetCaptionRejection(
         IntPtr window,
         IntPtr atPoint,
         Func<IntPtr, IntPtr> getRoot,
-        Func<IntPtr, long> hitTest)
+        Func<IntPtr, IntPtr> getParent,
+        Func<IntPtr, (long Hit, int? Error)> hitTest)
     {
         ArgumentNullException.ThrowIfNull(getRoot);
+        ArgumentNullException.ThrowIfNull(getParent);
         ArgumentNullException.ThrowIfNull(hitTest);
 
-        // Win11 Explorer's caption is a child HWND; its CabinetWClass root reports HTCLIENT.
-        return window != IntPtr.Zero && atPoint != IntPtr.Zero && getRoot(atPoint) == window && hitTest(atPoint) == HitCaption;
+        if (window == IntPtr.Zero)
+        {
+            return "invalid target HWND";
+        }
+
+        if (atPoint == IntPtr.Zero)
+        {
+            return "WindowFromPoint returned no window";
+        }
+
+        var root = getRoot(atPoint);
+        if (root != window)
+        {
+            return $"root mismatch (HWND {atPoint}, root {root}, expected {window})";
+        }
+
+        // Cross-process WindowFromPoint does not send WM_NCHITTEST to skip HTTRANSPARENT children.
+        // Win11 Explorer's caption child reports HTCAPTION directly (while CabinetWClass reports HTCLIENT),
+        // whereas Win10 Explorer's Ribbon children report HTTRANSPARENT and delegate to CabinetWClass.
+        var current = atPoint;
+        while (true)
+        {
+            var (hit, error) = hitTest(current);
+            if (error.HasValue)
+            {
+                return error == ErrorTimeout
+                    ? $"WM_NCHITTEST timed out on HWND {current}"
+                    : $"WM_NCHITTEST failed on HWND {current} (Win32 error {error})";
+            }
+
+            if (hit != HitTransparent)
+            {
+                return hit == HitCaption ? null : $"WM_NCHITTEST={hit} on HWND {current} (at point {atPoint})";
+            }
+
+            if (current == window)
+            {
+                return $"HTTRANSPARENT at root HWND {current}";
+            }
+
+            var parent = getParent(current);
+            if (parent == current || parent == IntPtr.Zero)
+            {
+                return $"HTTRANSPARENT with no valid parent for HWND {current}";
+            }
+
+            current = parent;
+        }
     }
 
     internal static bool TryClickExposedCaption(
         (int Left, int Top, int Right, int Bottom) bounds,
-        Func<int, int, bool> isExposedCaption,
+        Func<int, int, string?> getCaptionRejection,
         Func<int, int, bool> movePointer,
-        Action click)
+        Action click,
+        Action<string> log)
     {
-        ArgumentNullException.ThrowIfNull(isExposedCaption);
+        ArgumentNullException.ThrowIfNull(getCaptionRejection);
         ArgumentNullException.ThrowIfNull(movePointer);
         ArgumentNullException.ThrowIfNull(click);
+        ArgumentNullException.ThrowIfNull(log);
         if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
         {
+            log($"invalid bounds {bounds}");
+            return false;
+        }
+
+        var rejections = new List<string>();
+        bool ReportFailure()
+        {
+            var details = rejections.Count == 0 ? "no probe rows fit" : string.Join("; ", rejections);
+            log($"bounds {bounds}: {details}");
             return false;
         }
 
@@ -599,15 +667,23 @@ public static class WindowControl
             foreach (var quarter in new[] { 3, 2, 1 })
             {
                 var x = bounds.Left + ((bounds.Right - bounds.Left) * quarter / 4);
-                if (!isExposedCaption(x, y))
+                if (getCaptionRejection(x, y) is { } reason)
                 {
+                    rejections.Add($"({x},{y}) {reason}");
                     continue;
                 }
 
-                // Pointer movement can expose hover UI or race a moving window. Recheck before input.
-                if (!movePointer(x, y) || !isExposedCaption(x, y))
+                if (!movePointer(x, y))
                 {
-                    return false;
+                    rejections.Add($"({x},{y}) pointer did not settle");
+                    return ReportFailure();
+                }
+
+                // Hover UI can cover this point without invalidating the rest of the caption.
+                if (getCaptionRejection(x, y) is { } afterMove)
+                {
+                    rejections.Add($"({x},{y}) post-move recheck: {afterMove}");
+                    continue;
                 }
 
                 click();
@@ -615,7 +691,7 @@ public static class WindowControl
             }
         }
 
-        return false;
+        return ReportFailure();
     }
 
     /// <summary>Open the context menu owned by the control that currently has focus in a foreground window.</summary>

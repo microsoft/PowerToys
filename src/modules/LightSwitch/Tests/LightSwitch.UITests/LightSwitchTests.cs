@@ -33,7 +33,7 @@ public sealed class LightSwitchTests : UITestBase
         originalState = new TestState();
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreOriginalState()
     {
         if (originalState is null)

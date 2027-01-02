@@ -8,6 +8,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 using ManagedCommon;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 
@@ -23,21 +24,53 @@ namespace WorkspacesLauncherUI
     /// </summary>
     public sealed partial class StatusWindow : Window
     {
+        internal const int DefaultWindowWidthDip = 360;
+        internal const int DefaultWindowHeightDip = 340;
+
+        private readonly IntPtr _hwnd;
+        private bool _closed;
+
         public StatusWindow(MainViewModel mainViewModel)
         {
             this.InitializeComponent();
             RootGrid.FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
             StatusPageView.Initialize(mainViewModel);
 
+            // Set title from resources before configuring the custom title bar
+            string title;
+            try
+            {
+                title = ResourceLoaderInstance.ResourceLoader?.GetString("LauncherWindowTitle");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to load window title resource: " + ex.Message);
+                title = null;
+            }
+
+            if (string.IsNullOrEmpty(title))
+            {
+                title = "Workspaces";
+            }
+
+            this.Title = title;
+            AppTitleBar.Title = title;
+
+            _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
+            TitleBarHelper.SetPreferredTheme(this);
+            WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(_hwnd);
+            ThemeHelpers.SetImmersiveDarkMode(_hwnd, RootGrid.ActualTheme == ElementTheme.Dark);
+            RootGrid.ActualThemeChanged += RootGrid_ActualThemeChanged;
 
             // Configure window size and behavior
             var appWindow = this.AppWindow;
-            var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+            var dpi = GetDpiForWindow(_hwnd);
             var scale = (dpi == 0 ? 96 : dpi) / 96.0;
-            var width = (int)(360 * scale);
-            var height = (int)(360 * scale);
+            var width = (int)(DefaultWindowWidthDip * scale);
+            var height = (int)(DefaultWindowHeightDip * scale);
             var displayArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest);
             if (displayArea != null)
             {
@@ -56,27 +89,20 @@ namespace WorkspacesLauncherUI
                 presenter.IsAlwaysOnTop = true;
             }
 
-            // Set title from resources
-            string title;
-            try
-            {
-                title = ResourceLoaderInstance.ResourceLoader?.GetString("LauncherWindowTitle") ?? "Workspaces";
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("Failed to load window title resource: " + ex.Message);
-                title = "Workspaces";
-            }
-
-            this.Title = title;
-            AppTitleBar.Title = title;
-
             StatusPageView.CloseRequested += StatusPage_CloseRequested;
 
             this.Closed += Window_Closed;
 
             // Center on screen
             CenterOnScreen(appWindow);
+        }
+
+        private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            if (!_closed)
+            {
+                ThemeHelpers.SetImmersiveDarkMode(_hwnd, RootGrid.ActualTheme == ElementTheme.Dark);
+            }
         }
 
         private static void CenterOnScreen(AppWindow appWindow)
@@ -102,6 +128,8 @@ namespace WorkspacesLauncherUI
                 return;
             }
 
+            _closed = true;
+            RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
             StatusPageView.ViewModel?.Dispose();
             (Application.Current as App)?.OnMainWindowClosed();
         }

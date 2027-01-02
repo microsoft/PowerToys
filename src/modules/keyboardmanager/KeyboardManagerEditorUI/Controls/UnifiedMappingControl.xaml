@@ -400,6 +400,7 @@
                             <ComboBoxItem x:Uid="IfRunning_DoNothing" />
                             <ComboBoxItem x:Uid="IfRunning_Close" />
                             <ComboBoxItem x:Uid="IfRunning_EndTask" />
+                            <ComboBoxItem x:Uid="IfRunning_CloseAndEndTask" />
                         </ComboBox>
                         <ComboBox
                             x:Name="VisibilityComboBox"

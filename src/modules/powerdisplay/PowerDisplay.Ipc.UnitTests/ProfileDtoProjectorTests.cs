@@ -61,7 +61,7 @@ public class ProfileDtoProjectorTests
     [TestMethod]
     public void BuildProfileListResult_NullProfiles_ThrowsArgumentNullException()
     {
-        Assert.ThrowsException<ArgumentNullException>(
+        Assert.ThrowsExactly<ArgumentNullException>(
             () => ProfileDtoProjector.BuildProfileListResult(null!));
     }
 

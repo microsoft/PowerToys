@@ -184,6 +184,11 @@ function Invoke-MwbReadyToRunCompiler {
     }
 }
 
+function Get-MwbReadyToRunVerifiedMethodCount {
+    param([string]$OriginalPath, [string]$NativePath, [string]$TargetArchitecture)
+    [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($OriginalPath, $NativePath, $TargetArchitecture)
+}
+
 function Convert-MwbStagedRuntimeToReadyToRun {
     param(
         [string]$StageRoot,
@@ -203,20 +208,34 @@ function Convert-MwbStagedRuntimeToReadyToRun {
     $compiler = Get-MwbReadyToRunCompiler $Crossgen2Path -TargetArchitecture $TargetArchitecture
     $runtime = Get-MwbReadyToRunRuntime $root $compiler -Configuration $Configuration
     $assemblies = @(Get-MwbReadyToRunAssemblies $root)
-    $references = @()
-    foreach ($group in $assemblies | Where-Object { $_.Metadata.Name -notlike '*.resources' } | Group-Object { $_.Metadata.Name } | Sort-Object Name) {
-        if (@($group.Group.Sha256 | Select-Object -Unique).Count -ne 1) {
-            throw "Conflicting assembly copies prevent coherent ReadyToRun compilation: $($group.Name)"
+    # Each app directory resolves its own .deps.json closure. For example, the two
+    # copies of Microsoft.VisualBasic can come from different runtime packs.
+    $directories = $assemblies | Group-Object {
+        if ($_.RelativePath.StartsWith('WinUI3Apps\', [StringComparison]::OrdinalIgnoreCase)) { 'WinUI3Apps' } else { 'Root' }
+    } | Sort-Object Name
+    $partitions = foreach ($directory in $directories) {
+        $references = @()
+        $inputs = @()
+        foreach ($group in $directory.Group | Where-Object { $_.Metadata.Name -notlike '*.resources' } | Group-Object { $_.Metadata.Name } | Sort-Object Name) {
+            if (@($group.Group.Sha256 | Select-Object -Unique).Count -ne 1) {
+                throw "Conflicting assembly copies prevent coherent ReadyToRun compilation in the $($directory.Name) partition: $($group.Name)"
+            }
+            $assembly = $group.Group[0]
+            $references += $assembly
+            if (-not $assembly.Metadata.ILOnly -or $assembly.Metadata.ReadyToRun) { continue }
+
+            $native = Join-Path (Split-Path $assembly.Path) ([IO.Path]::GetFileNameWithoutExtension($assembly.Path) + '.ni.dll')
+            if (Test-Path -LiteralPath $native) { throw "Refusing an existing compiler output: $native" }
+            $inputs += [pscustomobject]@{
+                Partition = $directory.Name; Assembly = $assembly; NativePath = $native
+                Paths = @($group.Group.RelativePath)
+            }
         }
-        $references += $group.Group[0]
+        [pscustomobject]@{
+            Name = $directory.Name; References = $references; Inputs = $inputs; ElapsedSeconds = 0
+        }
     }
-    $inputs = @($references | Where-Object { $_.Metadata.ILOnly -and -not $_.Metadata.ReadyToRun })
-    $nativeOutputs = @()
-    foreach ($assembly in $inputs) {
-        $native = Join-Path (Split-Path $assembly.Path) ([IO.Path]::GetFileNameWithoutExtension($assembly.Path) + '.ni.dll')
-        if (Test-Path -LiteralPath $native) { throw "Refusing an existing compiler output: $native" }
-        $nativeOutputs += $native
-    }
+    $compilations = @($partitions | ForEach-Object { $_.Inputs })
     $work = Join-Path $root ('.readytorun-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work
     $verified = @()
@@ -224,13 +243,16 @@ function Convert-MwbStagedRuntimeToReadyToRun {
     try {
         $options = @('--single-file-compilation', '--out-near-input', '--targetos:windows',
             "--targetarch:$TargetArchitecture", "--parallelism:$Parallelism", '--optimize')
-        $arguments = @($options)
-        foreach ($reference in $references) { $arguments += '-r:"{0}"' -f $reference.Path }
-        foreach ($assembly in $inputs) { $arguments += '"{0}"' -f $assembly.Path }
-        $response = Join-Path $work 'crossgen2.rsp'
-        [IO.File]::WriteAllLines($response, $arguments, [Text.UTF8Encoding]::new($false))
-        if ($inputs.Count) {
+        foreach ($partition in $partitions) {
+            if (-not $partition.Inputs.Count) { continue }
+            $arguments = @($options)
+            foreach ($reference in $partition.References) { $arguments += '-r:"{0}"' -f $reference.Path }
+            foreach ($compilation in $partition.Inputs) { $arguments += '"{0}"' -f $compilation.Assembly.Path }
+            $response = Join-Path $work "crossgen2-$($partition.Name).rsp"
+            [IO.File]::WriteAllLines($response, $arguments, [Text.UTF8Encoding]::new($false))
+            $partitionWatch = [Diagnostics.Stopwatch]::StartNew()
             $null = Invoke-MwbReadyToRunCompiler $compiler.Path $response $TimeoutSeconds
+            $partition.ElapsedSeconds = $partitionWatch.Elapsed.TotalSeconds
         }
         foreach ($file in @($compiler.Files) + @($runtime.Files) + @($assemblies)) {
             if ((Get-FileHash -LiteralPath $file.Path -Algorithm SHA256).Hash -ne $file.Sha256) {
@@ -244,16 +266,16 @@ function Convert-MwbStagedRuntimeToReadyToRun {
                 throw "A runtime configuration changed during compilation: $configurationPath"
             }
         }
-        for ($index = 0; $index -lt $inputs.Count; $index++) {
-            $assembly = $inputs[$index]
-            $native = $nativeOutputs[$index]
+        foreach ($compilation in $compilations) {
+            $assembly = $compilation.Assembly
+            $native = $compilation.NativePath
             if (-not (Test-Path -LiteralPath $native -PathType Leaf)) { throw "Missing Crossgen2 output: $native" }
-            $methods = [Microsoft.MouseWithoutBorders.SandboxExperiment.ReadyToRunMetadata]::Verify($assembly.Path, $native, $TargetArchitecture)
-            $copies = @($assemblies | Where-Object Sha256 -eq $assembly.Sha256)
+            $methods = Get-MwbReadyToRunVerifiedMethodCount $assembly.Path $native $TargetArchitecture
             $verified += [pscustomobject]@{
-                Name = $assembly.Metadata.Name; Identity = $assembly.Metadata.Identity; Mvid = $assembly.Metadata.Mvid
+                Name = $assembly.Metadata.Name; Partition = $compilation.Partition
+                Identity = $assembly.Metadata.Identity; Mvid = $assembly.Metadata.Mvid
                 InputSha256 = $assembly.Sha256; OutputSha256 = (Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash
-                Paths = @($copies.RelativePath); MethodsPerCopy = $methods; NativePath = $native
+                Paths = $compilation.Paths; MethodsPerCopy = $methods; NativePath = $native
             }
         }
         # Verify every output before replacing any private staged input. The caller
@@ -271,15 +293,22 @@ function Convert-MwbStagedRuntimeToReadyToRun {
             FormatVersion = 1; RuntimeVersion = $runtime.Version; Compiler = $compiler
             TargetArchitecture = $TargetArchitecture; Configuration = $Configuration
             RuntimeFiles = $runtime.Files; DeclaredFrameworks = $runtime.DeclaredFrameworks
-            Options = $options; CompiledAssemblies = $inputs.Count; ElapsedSeconds = $watch.Elapsed.TotalSeconds
+            Options = $options; CompiledAssemblies = $compilations.Count; ElapsedSeconds = $watch.Elapsed.TotalSeconds
+            Partitions = @($partitions | ForEach-Object {
+                [pscustomobject]@{
+                    Name = $_.Name; ReferenceAssemblies = $_.References.Count
+                    CompiledAssemblies = $_.Inputs.Count; ElapsedSeconds = $_.ElapsedSeconds
+                }
+            })
             VerifiedAssemblyCopies = ($verified | ForEach-Object { $_.Paths.Count } | Measure-Object -Sum).Sum
             VerifiedMethods = ($verified | ForEach-Object { $_.MethodsPerCopy * $_.Paths.Count } | Measure-Object -Sum).Sum
             ManagedILAndAttributesUnchanged = $true
-            Assemblies = @($verified | Select-Object Name, Identity, Mvid, InputSha256, OutputSha256, Paths, MethodsPerCopy)
+            Assemblies = @($verified | Select-Object Name, Partition, Identity, Mvid, InputSha256, OutputSha256, Paths, MethodsPerCopy)
         }
     }
     finally {
-        foreach ($native in $nativeOutputs) {
+        foreach ($compilation in $compilations) {
+            $native = $compilation.NativePath
             if (Test-Path -LiteralPath $native) { Remove-Item -LiteralPath $native -Force }
         }
         Remove-Item -LiteralPath $work -Recurse -Force

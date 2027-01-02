@@ -198,7 +198,7 @@ function Get-MwbClientDesktopProcesses {
     # Detection only: these names never grant ownership or authorize termination.
     @(Get-CimInstance Win32_Process -Filter (
         "Name='WindowsSandbox.exe' OR Name='WindowsSandboxClient.exe' OR Name='WindowsSandboxRemoteSession.exe' OR Name='vmmemWindowsSandbox' OR Name='vmmemWindowsSandbox.exe'") `
-        -Property Name, ProcessId, ParentProcessId, SessionId, CreationDate -OperationTimeoutSec 2 -ErrorAction Stop |
+        -Property Name, ProcessId, ParentProcessId, SessionId, CreationDate -OperationTimeoutSec 5 -ErrorAction Stop |
         Select-Object Name, ProcessId, ParentProcessId, SessionId, CreationDate)
 }
 
@@ -549,14 +549,33 @@ function Stop-MwbClientOwnedProcesses {
     }
 }
 
+function Assert-MwbClientOnlyOwnedLauncher {
+    param($Process, [switch] $ProbeProvider)
+
+    $unexpected = @(Get-MwbClientDesktopProcesses | Where-Object {
+        $Process.HasExited -or [int]$_.ProcessId -ne $Process.Id
+    })
+    if ($unexpected.Count) { throw 'ExistingSandboxDesktop' }
+    if ($ProbeProvider) { Assert-MwbClientEmptyProvider }
+}
+
 function Complete-MwbClientFirstLaunch {
-    param($Process, [string] $Directory, [guid] $RunId, [int] $TimeoutSeconds = 60, $ProcessTracker)
+    param(
+        $Process,
+        [string] $Directory,
+        [guid] $RunId,
+        [int] $TimeoutSeconds = 60,
+        $ProcessTracker,
+        [int] $QuietExitSettleSeconds = 0
+    )
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $marker = Join-Path $Directory 'guest-started.txt'
     $guestObserved = $false
     $inventoryFailure = $null
     $markerMismatch = $false
+    $quietEmptyTimer = $null
+    $lastQuietProviderProbe = $null
     do {
         Update-MwbClientOwnedProcesses $ProcessTracker
         if (Test-Path -LiteralPath $marker -PathType Leaf) {
@@ -567,6 +586,7 @@ function Complete-MwbClientFirstLaunch {
                 break
             }
             $guestObserved = $true
+            $quietEmptyTimer = $null
         }
         if ($guestObserved -and $ProcessTracker -and
             @($ProcessTracker.Records | Where-Object { -not $_.Process.HasExited }).Count) {
@@ -584,6 +604,46 @@ function Complete-MwbClientFirstLaunch {
                 return [ordered]@{ Status = 'Passed'; GuestObserved = $guestObserved; LauncherStopped = $true }
             }
             catch { $inventoryFailure = $_ }
+        }
+        elseif (-not $guestObserved -and $QuietExitSettleSeconds -gt 0) {
+            # On Win11 24H2+, after first-time Store installation of wsb completes, the inbox
+            # WindowsSandbox.exe stub may either exit or idle without spawning a guest. Accept
+            # only after sustained confirmation that no other Sandbox process or provider
+            # instance exists, stopping only our own launcher handle if still alive.
+            try {
+                $shouldProbeProvider = ($null -eq $quietEmptyTimer) -or
+                    ($null -eq $lastQuietProviderProbe) -or
+                    ($lastQuietProviderProbe.Elapsed.TotalSeconds -ge 5) -or
+                    ($quietEmptyTimer.Elapsed.TotalSeconds -ge $QuietExitSettleSeconds)
+                Assert-MwbClientOnlyOwnedLauncher $Process -ProbeProvider:$shouldProbeProvider
+                if ($shouldProbeProvider) {
+                    $lastQuietProviderProbe = [Diagnostics.Stopwatch]::StartNew()
+                }
+                if ($null -eq $quietEmptyTimer) {
+                    $quietEmptyTimer = [Diagnostics.Stopwatch]::StartNew()
+                }
+                elseif ($quietEmptyTimer.Elapsed.TotalSeconds -ge $QuietExitSettleSeconds) {
+                    if (-not $Process.HasExited) {
+                        $Process.Kill()
+                        $null = $Process.WaitForExit(2000)
+                    }
+                    if ($Process.HasExited) {
+                        Assert-MwbClientNoInstances -ProbeProvider
+                        return [ordered]@{ Status = 'Passed'; GuestObserved = $false; LauncherStopped = $true }
+                    }
+                    $quietEmptyTimer = $null
+                    $lastQuietProviderProbe = $null
+                }
+            }
+            catch {
+                $inventoryFailure = $_
+                $quietEmptyTimer = $null
+                $lastQuietProviderProbe = $null
+            }
+        }
+        else {
+            $quietEmptyTimer = $null
+            $lastQuietProviderProbe = $null
         }
         Start-Sleep -Milliseconds 500
     } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
@@ -695,10 +755,11 @@ function Invoke-MwbClientSetupWorker {
         if ($launcher) {
             try {
                 # Registration can finish before the cold guest reaches its self-shutdown
-                # logon command. Share an eight-minute launch budget instead of giving
+                # logon command. Share a twelve-minute launch budget instead of giving
                 # early registration only sixty seconds to finish guest startup.
-                $remaining = [Math]::Max(1, [int][Math]::Ceiling(480 - $firstLaunchTimer.Elapsed.TotalSeconds))
-                $Report.Cleanup = Complete-MwbClientFirstLaunch $launcher $Directory ([guid]$Request.RunId) $remaining $processTracker
+                $remaining = [Math]::Max(1, [int][Math]::Ceiling(720 - $firstLaunchTimer.Elapsed.TotalSeconds))
+                $quietSettle = if ($Report.Status -eq 'Ready') { 60 } else { 0 }
+                $Report.Cleanup = Complete-MwbClientFirstLaunch $launcher $Directory ([guid]$Request.RunId) $remaining $processTracker -QuietExitSettleSeconds $quietSettle
             }
             catch {
                 $cleanupError = $_

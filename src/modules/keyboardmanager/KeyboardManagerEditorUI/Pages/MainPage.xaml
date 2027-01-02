@@ -133,6 +133,40 @@
                         Spacing="8"
                         Visibility="{x:Bind HasAnyData, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <Button
+                            x:Name="SortButton"
+                            x:Uid="SortButton"
+                            Width="36"
+                            Height="32"
+                            Padding="0"
+                            Style="{StaticResource SubtleButtonStyle}">
+                            <FontIcon FontSize="16" Glyph="&#xE8CB;" />
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <RadioMenuFlyoutItem
+                                        x:Name="SortDefaultItem"
+                                        x:Uid="SortOrder_Default"
+                                        Click="SortOrder_Click"
+                                        GroupName="MappingSortOrder"
+                                        IsChecked="{x:Bind IsSortDefault, Mode=OneWay}"
+                                        Tag="Default" />
+                                    <RadioMenuFlyoutItem
+                                        x:Name="SortAlphabeticalAscendingItem"
+                                        x:Uid="SortOrder_AlphabeticalAscending"
+                                        Click="SortOrder_Click"
+                                        GroupName="MappingSortOrder"
+                                        IsChecked="{x:Bind IsSortAlphabeticalAscending, Mode=OneWay}"
+                                        Tag="AlphabeticalAscending" />
+                                    <RadioMenuFlyoutItem
+                                        x:Name="SortAlphabeticalDescendingItem"
+                                        x:Uid="SortOrder_AlphabeticalDescending"
+                                        Click="SortOrder_Click"
+                                        GroupName="MappingSortOrder"
+                                        IsChecked="{x:Bind IsSortAlphabeticalDescending, Mode=OneWay}"
+                                        Tag="AlphabeticalDescending" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button
                             x:Name="FilterButton"
                             x:Uid="FilterButton"
                             Width="36"

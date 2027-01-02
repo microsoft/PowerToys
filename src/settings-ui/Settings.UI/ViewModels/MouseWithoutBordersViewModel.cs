@@ -28,7 +28,6 @@ using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 using MouseWithoutBorders.Class;
-using StreamJsonRpc;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
@@ -284,17 +283,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private interface ISettingsSyncHelper
         {
-            [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
             public struct MachineSocketState
             {
-                // Disable false-positive warning due to IPC
-#pragma warning disable CS0649
-                [Newtonsoft.Json.JsonProperty]
                 public string Name;
 
-                [Newtonsoft.Json.JsonProperty]
                 public SocketStatus Status;
-#pragma warning restore CS0649
             }
 
             // Shutdown can terminate the process before it replies.
@@ -318,7 +311,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal static class SettingsSyncRequests
         {
-            internal static readonly VisualStudio.Threading.AsyncSemaphore Semaphore = new(1);
+            internal static readonly AsyncSemaphore Semaphore = new(1);
             internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
             internal static async Task ExecuteAsync<TConnection>(
@@ -339,10 +332,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private sealed partial class SyncHelper : IDisposable
         {
+            private readonly JsonRpcPipeClient _rpcClient;
+
             public SyncHelper(NamedPipeClientStream stream)
             {
                 Stream = stream;
-                Endpoint = JsonRpc.Attach<ISettingsSyncHelper>(Stream);
+                _rpcClient = new JsonRpcPipeClient(Stream, leaveOpen: true);
+                Endpoint = new SettingsSyncEndpoint(_rpcClient);
             }
 
             public NamedPipeClientStream Stream { get; }
@@ -378,19 +374,125 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             public Task ShutdownAsync()
             {
                 // Await notification delivery, not a reply from the terminating process.
-                return ((IJsonRpcClientProxy)Endpoint).JsonRpc.NotifyAsync(nameof(ISettingsSyncHelper.Shutdown));
+                return _rpcClient.NotifyAsync(nameof(ISettingsSyncHelper.Shutdown));
             }
 
             public void Dispose()
             {
                 try
                 {
-                    ((IDisposable)Endpoint).Dispose();
+                    _rpcClient.Dispose();
                 }
                 finally
                 {
-                    // RPC disposal can finish asynchronously; this helper owns the pipe.
                     Stream.Dispose();
+                }
+            }
+
+            private static ISettingsSyncHelper.MachineSocketState[] ParseMachineSocketStates(JsonElement result)
+            {
+                if (result.ValueKind == JsonValueKind.Null)
+                {
+                    return null;
+                }
+
+                if (result.ValueKind != JsonValueKind.Array)
+                {
+                    throw new InvalidDataException("Expected a JSON array result for RequestMachineSocketStateAsync.");
+                }
+
+                var count = result.GetArrayLength();
+                if (count == 0)
+                {
+                    return Array.Empty<ISettingsSyncHelper.MachineSocketState>();
+                }
+
+                var states = new ISettingsSyncHelper.MachineSocketState[count];
+                var index = 0;
+                foreach (var item in result.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidDataException("Expected a JSON object item for MachineSocketState.");
+                    }
+
+                    string name = null;
+                    if (item.TryGetProperty("Name", out var nameElement))
+                    {
+                        if (nameElement.ValueKind == JsonValueKind.String)
+                        {
+                            name = nameElement.GetString();
+                        }
+                        else if (nameElement.ValueKind != JsonValueKind.Null)
+                        {
+                            throw new InvalidDataException("Expected a JSON string for MachineSocketState.Name.");
+                        }
+                    }
+
+                    SocketStatus status = SocketStatus.NA;
+                    if (item.TryGetProperty("Status", out var statusElement))
+                    {
+                        if (statusElement.ValueKind == JsonValueKind.Number && statusElement.TryGetInt32(out var statusValue))
+                        {
+                            status = (SocketStatus)statusValue;
+                        }
+                        else
+                        {
+                            throw new InvalidDataException("Expected a JSON integer for MachineSocketState.Status.");
+                        }
+                    }
+
+                    states[index++] = new ISettingsSyncHelper.MachineSocketState
+                    {
+                        Name = name,
+                        Status = status,
+                    };
+                }
+
+                return states;
+            }
+
+            private sealed class SettingsSyncEndpoint : ISettingsSyncHelper
+            {
+                private readonly JsonRpcPipeClient _rpcClient;
+
+                public SettingsSyncEndpoint(JsonRpcPipeClient rpcClient)
+                {
+                    _rpcClient = rpcClient;
+                }
+
+                public void Shutdown()
+                {
+                    _rpcClient.Notify(nameof(ISettingsSyncHelper.Shutdown));
+                }
+
+                public Task Reconnect()
+                {
+                    return _rpcClient.InvokeVoidAsync(nameof(ISettingsSyncHelper.Reconnect));
+                }
+
+                public Task<string> GenerateNewKey()
+                {
+                    return _rpcClient.InvokeStringAsync(nameof(ISettingsSyncHelper.GenerateNewKey));
+                }
+
+                public Task<string> GetCurrentPairingKey()
+                {
+                    return _rpcClient.InvokeStringAsync(nameof(ISettingsSyncHelper.GetCurrentPairingKey));
+                }
+
+                public Task ConnectToMachine(string machineName, string securityKey)
+                {
+                    return _rpcClient.InvokeVoidAsync(
+                        nameof(ISettingsSyncHelper.ConnectToMachine),
+                        new[] { machineName, securityKey });
+                }
+
+                public Task<ISettingsSyncHelper.MachineSocketState[]> RequestMachineSocketStateAsync()
+                {
+                    return _rpcClient.InvokeAsync(
+                        nameof(ISettingsSyncHelper.RequestMachineSocketStateAsync),
+                        ParseMachineSocketStates);
                 }
             }
         }

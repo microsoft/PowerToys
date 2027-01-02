@@ -80,7 +80,7 @@ namespace Settings.UI.UnitTests
         {
             int calls = 0;
 
-            await Assert.ThrowsExceptionAsync<HttpRequestException>(() => ScoobeWindow.RetryWithBackoffAsync<string>(
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => ScoobeWindow.RetryWithBackoffAsync<string>(
                 () =>
                 {
                     calls++;
@@ -96,7 +96,7 @@ namespace Settings.UI.UnitTests
         {
             int calls = 0;
 
-            await Assert.ThrowsExceptionAsync<HttpRequestException>(() => ScoobeWindow.RetryWithBackoffAsync<string>(
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => ScoobeWindow.RetryWithBackoffAsync<string>(
                 () =>
                 {
                     calls++;

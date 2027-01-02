@@ -12,7 +12,7 @@ namespace MouseWithoutBorders.UnitTests;
 [TestClass]
 public sealed class TcpSocketTableTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("0.0.0.0")]
     [DataRow("::")]
     public void ModuleReadinessRequiresBothOwnedListeners(string address)
@@ -25,7 +25,7 @@ public sealed class TcpSocketTableTests
         Assert.IsTrue(TcpSocketTable.HasMwbListeners(123, sockets));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(123, 15100, 15100, "Listen")]
     [DataRow(123, 15101, 15101, "Listen")]
     [DataRow(456, 15100, 15101, "Listen")]
@@ -59,7 +59,7 @@ public sealed class TcpSocketTableTests
         Assert.ThrowsExactly<ArgumentNullException>(() => TcpSocketTable.HasMwbListeners(123, null!));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void NativeSnapshotKeepsSocketAddressesPortsStatesAndOwner(bool ipv6)

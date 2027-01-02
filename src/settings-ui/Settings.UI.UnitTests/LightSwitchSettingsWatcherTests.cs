@@ -215,7 +215,7 @@ public class LightSwitchSettingsWatcherTests
         var expectedException = new InvalidOperationException("Reload failed.");
         repository.Setup(r => r.ReloadSettings()).Throws(expectedException);
 
-        var actualException = Assert.ThrowsException<InvalidOperationException>(() =>
+        var actualException = Assert.ThrowsExactly<InvalidOperationException>(() =>
             LightSwitchPage.InitializeSettings(
                 fileSystem.Object,
                 @"C:\PowerToys\LightSwitch\settings.json",

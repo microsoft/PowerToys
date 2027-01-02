@@ -132,6 +132,27 @@ namespace UnitTestsCommonUtils
             Assert::IsTrue(allSets.size() >= defaultSets.size());
         }
 
+        TEST_METHOD(GetAllOnByDefaultModulesChangeSets_ExcludesDisabledByDefaultRegistryPreview)
+        {
+            constexpr wchar_t registryPreviewCommandPath[] = L"Software\\Classes\\regfile\\shell\\preview\\command";
+            auto containsPath = [&](const std::vector<registry::ChangeSet>& sets) {
+                for (const auto& changeSet : sets)
+                {
+                    for (const auto& change : changeSet.changes)
+                    {
+                        if (change.path == registryPreviewCommandPath)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+
+            Assert::IsFalse(containsPath(getAllOnByDefaultModulesChangeSets(GetInstallDir())));
+            Assert::IsTrue(containsPath(getAllModulesChangeSets(GetInstallDir())));
+        }
+
         // Test that changesets have valid structure
         TEST_METHOD(ChangeSet_HasValidKeyPath)
         {
