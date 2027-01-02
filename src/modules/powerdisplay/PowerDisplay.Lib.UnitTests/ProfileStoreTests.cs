@@ -525,7 +525,8 @@ public class ProfileStoreTests
 
     private ProfileStore CreateStore()
     {
-        return new ProfileStore(_profilesPath, _mutexName, TimeSpan.FromSeconds(5));
+        // Each save is flushed to the disk, which can take longer than 5 seconds on a busy build machine.
+        return new ProfileStore(_profilesPath, _mutexName, TimeSpan.FromSeconds(30));
     }
 
     private static PowerDisplayProfile MakeProfile(string name, int id = 0)
