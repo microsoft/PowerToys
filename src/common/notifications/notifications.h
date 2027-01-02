@@ -27,17 +27,27 @@ namespace notifications
         std::wstring snooze_button_title;
     };
 
+    // Windows 11 colors styled buttons; older versions show them as normal buttons.
+    enum class button_style
+    {
+        normal,
+        success,
+        critical,
+    };
+
     struct link_button
     {
         std::wstring label;
         std::wstring url;
         bool context_menu = false;
+        button_style style = button_style::normal;
     };
 
     struct background_activated_button
     {
         std::wstring label;
         bool context_menu = false;
+        button_style style = button_style::normal;
     };
 
     struct progress_bar_params
@@ -51,9 +61,14 @@ namespace notifications
         std::optional<std::wstring_view> tag;
         bool resend_if_scheduled = true;
         std::optional<progress_bar_params> progress_bar;
+        // Absolute path to a local image shown as a banner. Skipped if the file is missing.
+        std::wstring hero_image;
     };
 
     using action_t = std::variant<link_button, background_activated_button, snooze_button>;
+
+    // Wide PowerToys banner for the toast hero image, matching the current Windows theme.
+    std::wstring powertoys_hero_image_path();
 
     void show_toast(std::wstring plaintext_message, std::wstring title, toast_params params = {});
     void show_toast_with_activations(std::wstring plaintext_message, std::wstring title, std::wstring_view background_handler_id, std::vector<action_t> actions, toast_params params = {}, std::wstring launch_uri = L"");
