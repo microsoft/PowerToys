@@ -44,7 +44,7 @@ _Author: replace this line with what you tested yourself: steps, scenarios, hard
 ---
 
 <details>
-<summary>More details (tests, notes per file)</summary>
+<summary><h2>More details</h2></summary>
 
 <!-- Optional. Long or generated content: test lists, test output, notes per file. Remove this block if you don't need it. -->
 
