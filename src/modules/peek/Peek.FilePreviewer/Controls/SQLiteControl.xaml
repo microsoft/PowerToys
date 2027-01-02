@@ -6,6 +6,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:Peek.FilePreviewer.Controls"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:toolkit="using:CommunityToolkit.WinUI.UI.Controls"
     xmlns:primitives="using:CommunityToolkit.WinUI.UI.Controls.Primitives"
@@ -37,12 +38,12 @@
                 Grid.Row="1"
                 ItemInvoked="TableTreeView_ItemInvoked">
                 <TreeView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="TreeViewNode">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="{Binding Content.Glyph}" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Text="{Binding Content.Name}" TextTrimming="CharacterEllipsis">
+                            <FontIcon Glyph="{x:Bind local:SqliteControl.GetNodeGlyph(Content), Mode=OneWay}" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="{x:Bind local:SqliteControl.GetNodeName(Content), Mode=OneWay}" TextTrimming="CharacterEllipsis">
                                 <ToolTipService.ToolTip>
-                                    <ToolTip Content="{Binding Content.Name}" />
+                                    <ToolTip Content="{x:Bind local:SqliteControl.GetNodeName(Content), Mode=OneWay}" />
                                 </ToolTipService.ToolTip>
                             </TextBlock>
                         </StackPanel>
