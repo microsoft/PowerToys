@@ -98,6 +98,35 @@ in-process UIA `ValuePattern.SetValue` call inside the recorded step, then indep
 read the actual field value and enabled state. Preserve the requested boundary rather
 than reducing the test value. Keep private values out of recorded arguments and output.
 
+### Accessibility checks
+
+AutomationId is a test hook; screen readers never announce it. Audit what users hear with
+`Get-PtA11yAudit` (`scripts/pt-a11y-probe.ps1`), once per UI state. It flags empty names,
+.NET type names (`ToString()` fallback), names that are AutomationIds, and windows with no headings:
+
+```powershell
+$audit = Get-PtA11yAudit -ProcessName (Get-Process -Id $AppPid).ProcessName -OutFile "a11y-probe.json"
+$audit.Findings | ForEach-Object { "$($_.Rule): $($_.Type) '$($_.Name)' [$($_.AutomationId)]" }
+```
+
+A name audit cannot tell whether a screen reader is told about results. Record the UIA events it
+reacts to with `scripts/pt-a11y-events.ps1`: `Focus` is where focus went, `Notification` is what the
+app asked to be spoken. Notifications need no input desktop; focus events and the Tab walk need an
+unlocked, foreground window (else `BLK-ENV`).
+
+```powershell
+$trace = Start-PtA11yEventTrace -ProcessName (Get-Process -Id $AppPid).ProcessName
+# ... drive the scenario (ValuePattern.SetValue on the search box, InvokePattern on Save/Delete) ...
+$events = Stop-PtA11yEventTrace -Trace $trace -OutFile "events.json"
+```
+
+A notification raised from a Page/UserControl/Panel peer is dropped silently, because those elements
+have no automation peer. Raise it from a control or TextBlock that is in the tree.
+
+`Export-PtA11yAnnotatedScreenshot -ProbeJson -Screenshot -OutFile` (`scripts/pt-a11y-annotate.ps1`)
+overlays what a screen reader hears onto a screenshot of the same state. Finish with a short
+screen-reader pass.
+
 ### Restart actions can invalidate their own UIA target
 
 A restart or close action may take effect while `winapp ui invoke` is still
