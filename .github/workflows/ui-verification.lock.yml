@@ -2232,7 +2232,7 @@ jobs:
             if (!reviewers?.reviewers?.length || reviewers.prevent_self_review !== true) {
               throw Error('Configure trusted-ui-verification with required maintainers and prevent self-review.');
             }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
@@ -2349,7 +2349,7 @@ jobs:
       - name: Check out the trusted review-media helper
         id: media-helper
         if: steps.inline-media.outputs.enabled == 'true'
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: ${{ github.workflow_sha }}
@@ -2456,7 +2456,7 @@ jobs:
           GH_HOST="${GITHUB_SERVER_URL#https://}"
           GH_HOST="${GH_HOST#http://}"
           echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
