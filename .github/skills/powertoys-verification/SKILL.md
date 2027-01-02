@@ -50,6 +50,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-fancyzones.ps1` | Display model, layout/work-area plans, scoped file/driver actions, Task View transitions, desktop-case flows and [FancyZones cleanup](references/modules/fancyzones.md#helper-boundaries). |
 | `scripts/pt-file-explorer-addons.ps1` | File Explorer Add-ons targeted in-place HKCU `shellex`/`PerceivedType` (and elevated `HKLM` `KindMap`) snapshot/restoration, LocalLow provider log cursors, owned Explorer window/icon-view helpers, `Save-PtOwnedScreenshot` region capture, and preview/thumbnail pixel metrics. |
 | `scripts/pt-mouse-utils.ps1` | DPI-aware Mouse Utilities `SendInput` pointer/button/key gestures, pixel blending, overlay/preview probes, immediate RDP edge-crossing, Mouse Button Lock state, Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines. |
+| `scripts/pt-mouse-without-borders.ps1` | Read-only Mouse Without Borders console-session/TCP/service state probes (`Get-PtMwbSessionPolicyState`), redacted settings readback hashing `SecurityKey` (`Get-PtMwbRedactedSettings`), and async watcher settle wait (`Wait-PtMwbSettingsSettled`). |
 | `scripts/pt-power-display.ps1` | Read-only WMI monitor-ID/brightness observation (`Get-PtPowerDisplayWmiBrightness`) and owned profile lookup by stable numeric ID (`Get-PtPowerDisplayOwnedProfile`). |
 | `scripts/pt-registry-preview-state.ps1` | Registry Preview private `settings.json`/`app-placement.json` baseline capture and guarded placement-only rollback. |
 | `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Guarded writes and [clipboard cleanup](references/guides/clipboard-guard.md) (`Preserve` via STA keeper by default, `Disposable` or `ClearOnExit` by explicit request), plus multi-format diff/rich fixture helpers (`Get-PtClipboardFormats`, `Compare-PtClipboardFormatDiff`, `Set-PtClipboardRich`). |
@@ -109,7 +110,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Mouse Without Borders, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
@@ -335,7 +336,7 @@ Quick one-liners for modules without dedicated profiles (will be moved to per-mo
 - **Always on Top**: `Invoke-PtSharedEvent -Name 'AOT.Pin'`. Verify `WS_EX_TOPMOST` on pinned HWND.
 - **Hosts File Editor** (admin): `Invoke-PtSharedEvent -Name 'Hosts.Show' | Hosts.ShowAdmin`.
 - **GPO** (authorized admin): preserve the exact policy values/kinds/existence, apply only the case's values, and use the shared `Restart-PtRunner` contract when policy loading requires it. Restore only those values and verify effective state; never delete the whole policy key as generic cleanup.
-- **Mouse Without Borders**: most items `BLK-HARDWARE` (need 2 physical PCs).
+- **Mouse Without Borders**: see `references/modules/mouse-without-borders.md` for single-PC Settings, Resident lifecycle, `SettingsSync`, and `MWB.ToggleEasyMouse` / `MWB.Reconnect` named events; mark `BLK-HARDWARE` only for assertions requiring another physical PC and `BLK-ENV` for console-session-only `InputHook` hotkeys on RDP.
 - **ZoomIt**: most modes inside `BlockInput + WDA_EXCLUDEFROMCAPTURE` overlay → `BLK-OVERLAY-INPUT-BLOCK`. Mode triggers: `ZoomIt.Zoom`, `ZoomIt.Draw`, `ZoomIt.Break`, etc.
 - **Peek**: see `references/modules/peek.md` for the full recipe (CLI back-door + Shell.Application + Ctrl+Space).
 
