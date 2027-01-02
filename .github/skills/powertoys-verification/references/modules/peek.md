@@ -5,7 +5,7 @@
 **PT module**: `Peek` (file previewer activated on Ctrl+Space with Explorer file selected)
 **Source**: `<PT-repo>\src\modules\peek\` (PT repo)
 **Settings file**: `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\settings.json`
-**Logs**: `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\Logs\v<ver>\log_<date>.log`
+**Logs**: `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\Logs\<version>\Log_<yyyy-MM-dd>.log` (Peek.UI) · `%LOCALAPPDATA%\Microsoft\PowerToys\Peek\ModuleInterface\Logs\v<ver>\log_<date>.log` (Peek C++ module host)
 **Exes**: `%LOCALAPPDATA%\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe`
 **Default hotkey**: `Ctrl+Space` (modifiers=`ctrl`, code=32; see `settings.json` → `ActivationShortcut`)
 **Named Event**: `Local\ShowPeekEvent` (friendly name: `Peek.Show` in `pt-shared-events.ps1` catalog)
