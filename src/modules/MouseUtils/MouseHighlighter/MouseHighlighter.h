@@ -1,5 +1,7 @@
 #pragma once
 #include "pch.h"
+#include "Keystrokes/KeystrokeRenderer.h"
+#include "Keystrokes/KeystrokeTypes.h"
 
 const winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_LEFT_BUTTON_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(166, 191, 255, 0);
 const winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_RIGHT_BUTTON_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(166, 0, 191, 255);
@@ -14,6 +16,7 @@ constexpr double MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_INTENSITY = 0.7;
 constexpr int MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_DURATION_MS = 480;
 constexpr bool MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_SHOW_DRAG_TRAIL = true;
 constexpr bool MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_SHOW_RELEASE_PULSE = true;
+constexpr int MOUSE_HIGHLIGHTER_DEFAULT_KEYSTROKE_DURATION_MS = 3000;
 
 struct MouseHighlighterSettings
 {
@@ -31,10 +34,20 @@ struct MouseHighlighterSettings
     int rippleDurationMs = MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_DURATION_MS;
     bool rippleShowDragTrail = MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_SHOW_DRAG_TRAIL;
     bool rippleShowReleasePulse = MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_SHOW_RELEASE_PULSE;
+    bool showMouse = true;
+    bool showKeystrokes = false;
+    InputHighlighter::DisplayMode keystrokeDisplayMode = InputHighlighter::DisplayMode::RecentKeys;
+    int keystrokeDurationMs = MOUSE_HIGHLIGHTER_DEFAULT_KEYSTROKE_DURATION_MS;
+    InputHighlighter::KeystrokeStyle keystrokeStyle;
 };
 
 int MouseHighlighterMain(HINSTANCE hinst, MouseHighlighterSettings settings);
 void MouseHighlighterDisable();
 bool MouseHighlighterIsEnabled();
 void MouseHighlighterSwitch();
+
+// Return false when no keystrokes are being shown.
+bool MouseHighlighterSwitchKeystrokeMonitor();
+bool MouseHighlighterSwitchKeystrokeDisplayMode();
+
 void MouseHighlighterApplySettings(MouseHighlighterSettings settings);

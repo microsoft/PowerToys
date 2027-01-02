@@ -1,4 +1,6 @@
 #include "pch.h"
+#include <algorithm>
+#include <array>
 #include <interface/powertoy_module_interface.h>
 #include <common/SettingsAPI/settings_objects.h>
 #include "trace.h"
@@ -27,6 +29,22 @@ namespace
     const wchar_t JSON_KEY_RIPPLE_DURATION_MS[] = L"ripple_duration_ms";
     const wchar_t JSON_KEY_RIPPLE_SHOW_DRAG_TRAIL[] = L"ripple_show_drag_trail";
     const wchar_t JSON_KEY_RIPPLE_SHOW_RELEASE_PULSE[] = L"ripple_show_release_pulse";
+    const wchar_t JSON_KEY_SHOW_MOUSE[] = L"show_mouse";
+    const wchar_t JSON_KEY_SHOW_KEYSTROKES[] = L"show_keystrokes";
+    const wchar_t JSON_KEY_KEYSTROKE_DISPLAY_MODE[] = L"keystroke_display_mode";
+    const wchar_t JSON_KEY_KEYSTROKE_POSITION[] = L"keystroke_position";
+    const wchar_t JSON_KEY_KEYSTROKE_TIMEOUT_MS[] = L"keystroke_timeout_ms";
+    const wchar_t JSON_KEY_KEYSTROKE_TEXT_SIZE[] = L"keystroke_text_size";
+    const wchar_t JSON_KEY_KEYSTROKE_TEXT_COLOR[] = L"keystroke_text_color";
+    const wchar_t JSON_KEY_KEYSTROKE_BACKGROUND_COLOR[] = L"keystroke_background_color";
+    const wchar_t JSON_KEY_KEYSTROKE_STROKE_COLOR[] = L"keystroke_stroke_color";
+    const wchar_t JSON_KEY_KEYSTROKE_STROKE_THICKNESS[] = L"keystroke_stroke_thickness";
+    const wchar_t JSON_KEY_KEYSTROKE_SWITCH_MONITOR_HOTKEY[] = L"keystroke_switch_monitor_hotkey";
+    const wchar_t JSON_KEY_KEYSTROKE_SWITCH_DISPLAY_MODE_HOTKEY[] = L"keystroke_switch_display_mode_hotkey";
+
+    constexpr int MAX_KEYSTROKE_DURATION_MS = 60000;
+    constexpr int MAX_KEYSTROKE_TEXT_SIZE = 200;
+    constexpr int MAX_KEYSTROKE_STROKE_THICKNESS = 50;
 }
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -63,8 +81,23 @@ private:
     // The PowerToy state.
     bool m_enabled = false;
 
-    // Hotkey to invoke the module
-    HotkeyEx m_hotkey;
+    // Index of each shortcut in get_hotkeys. Settings uses the same numbers to show conflicts.
+    enum HotkeyId : size_t
+    {
+        ActivationHotkey = 0,
+        SwitchMonitorHotkey = 1,
+        SwitchDisplayModeHotkey = 2,
+        HotkeyCount = 3,
+    };
+
+    std::array<Hotkey, HotkeyCount> m_hotkeys{
+        Hotkey{},
+        Hotkey{ .isShown = false },
+        Hotkey{ .isShown = false },
+    };
+
+    // When the activation shortcut was last pressed or repeated.
+    ULONGLONG m_lastActivationTick = 0;
 
     // Mouse Highlighter specific settings
     MouseHighlighterSettings m_highlightSettings;
@@ -147,8 +180,8 @@ public:
         std::thread([=]() { MouseHighlighterMain(m_hModule, m_highlightSettings); }).detach();
 
         // Start listening for external trigger event so we can invoke the same logic as the hotkey.
-        m_triggerEventWaiter.start(CommonSharedConstants::MOUSE_HIGHLIGHTER_TRIGGER_EVENT, [this](DWORD) {
-            OnHotkeyEx();
+        m_triggerEventWaiter.start(CommonSharedConstants::MOUSE_HIGHLIGHTER_TRIGGER_EVENT, [](DWORD) {
+            MouseHighlighterSwitch();
         });
     }
 
@@ -168,14 +201,55 @@ public:
         return m_enabled;
     }
 
-    virtual std::optional<HotkeyEx> GetHotkeyEx() override
+    virtual size_t get_hotkeys(Hotkey* buffer, size_t buffer_size) override
     {
-        return m_hotkey;
+        if (buffer && buffer_size >= m_hotkeys.size())
+        {
+            std::copy(m_hotkeys.begin(), m_hotkeys.end(), buffer);
+        }
+
+        return m_hotkeys.size();
     }
 
-    virtual void OnHotkeyEx() override
+    virtual bool on_hotkey(size_t hotkeyId) override
     {
-        MouseHighlighterSwitch();
+        if (!m_enabled)
+        {
+            return false;
+        }
+
+        switch (hotkeyId)
+        {
+        case ActivationHotkey:
+            if (!is_activation_repeat())
+            {
+                MouseHighlighterSwitch();
+            }
+            return true;
+        case SwitchMonitorHotkey:
+            return MouseHighlighterSwitchKeystrokeMonitor();
+        case SwitchDisplayModeHotkey:
+            return MouseHighlighterSwitchKeystrokeDisplayMode();
+        default:
+            return false;
+        }
+    }
+
+    // The runner calls on_hotkey again for every auto-repeat of a held shortcut and doesn't
+    // tell them apart, so holding the activation shortcut would make the highlighter flicker.
+    bool is_activation_repeat()
+    {
+        int delaySetting = 1;
+        SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &delaySetting, 0);
+
+        // The setting is 0 to 3, for roughly 250 ms to 1 second.
+        constexpr ULONGLONG margin = 50;
+        const ULONGLONG repeatDelay = 250ull * (1ull + std::clamp(delaySetting, 0, 3)) + margin;
+
+        const ULONGLONG now = GetTickCount64();
+        const bool isRepeat = m_lastActivationTick != 0 && now - m_lastActivationTick < repeatDelay;
+        m_lastActivationTick = now;
+        return isRepeat;
     }
 
     // Load the settings file.
@@ -194,6 +268,106 @@ public:
         }
     }
 
+    static Hotkey to_hotkey(const PowerToysSettings::HotkeyObject& hotkey)
+    {
+        return Hotkey{
+            .win = hotkey.win_pressed(),
+            .ctrl = hotkey.ctrl_pressed(),
+            .shift = hotkey.shift_pressed(),
+            .alt = hotkey.alt_pressed(),
+            .key = static_cast<unsigned char>(hotkey.get_code()),
+        };
+    }
+
+    void parse_keystroke_settings(const winrt::Windows::Data::Json::JsonObject& settingsObject, MouseHighlighterSettings& highlightSettings)
+    {
+        // These shortcuts have no default. The runner skips those that aren't shown, which
+        // keeps the indexes of the others the same.
+        m_hotkeys[SwitchMonitorHotkey] = Hotkey{ .isShown = false };
+        m_hotkeys[SwitchDisplayModeHotkey] = Hotkey{ .isShown = false };
+
+        const auto properties = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES, nullptr);
+        if (!properties)
+        {
+            return;
+        }
+
+        // Settings written by earlier versions don't have these values, so a missing one keeps
+        // its default without a warning.
+        const auto read = [&](const wchar_t* key, auto&& apply) {
+            if (!properties.HasKey(key))
+            {
+                return;
+            }
+
+            try
+            {
+                apply(properties.GetNamedObject(key));
+            }
+            catch (...)
+            {
+                Logger::warn(L"Failed to read {} from settings. Will use default value", key);
+            }
+        };
+
+        const auto readBool = [&](const wchar_t* key, bool& target) {
+            read(key, [&](const auto& json) { target = json.GetNamedBoolean(JSON_KEY_VALUE); });
+        };
+
+        const auto readInt = [&](const wchar_t* key, int min, int max, int& target) {
+            read(key, [&](const auto& json) {
+                target = static_cast<int>(std::clamp(json.GetNamedNumber(JSON_KEY_VALUE), static_cast<double>(min), static_cast<double>(max)));
+            });
+        };
+
+        const auto readChoice = [&](const wchar_t* key, auto last, auto& target) {
+            read(key, [&](const auto& json) {
+                const double value = json.GetNamedNumber(JSON_KEY_VALUE);
+                if (!(value >= 0 && value <= static_cast<int>(last)))
+                {
+                    throw std::runtime_error("Unknown choice");
+                }
+
+                target = static_cast<decltype(last)>(static_cast<int>(value));
+            });
+        };
+
+        const auto readColor = [&](const wchar_t* key, winrt::Windows::UI::Color& target) {
+            read(key, [&](const auto& json) {
+                const std::wstring color{ json.GetNamedString(JSON_KEY_VALUE) };
+                uint8_t a, r, g, b;
+                if (!checkValidARGB(color, &a, &r, &g, &b))
+                {
+                    throw std::runtime_error("Invalid color");
+                }
+
+                target = winrt::Windows::UI::ColorHelper::FromArgb(a, r, g, b);
+            });
+        };
+
+        const auto readHotkey = [&](const wchar_t* key, HotkeyId id) {
+            read(key, [&](const auto& json) {
+                auto hotkey = to_hotkey(PowerToysSettings::HotkeyObject::from_json(json));
+                hotkey.isShown = hotkey.key != 0;
+                m_hotkeys[id] = hotkey;
+            });
+        };
+
+        auto& style = highlightSettings.keystrokeStyle;
+        readBool(JSON_KEY_SHOW_MOUSE, highlightSettings.showMouse);
+        readBool(JSON_KEY_SHOW_KEYSTROKES, highlightSettings.showKeystrokes);
+        readChoice(JSON_KEY_KEYSTROKE_DISPLAY_MODE, InputHighlighter::DisplayMode::TextStream, highlightSettings.keystrokeDisplayMode);
+        readChoice(JSON_KEY_KEYSTROKE_POSITION, InputHighlighter::KeystrokePosition::BottomRight, style.position);
+        readInt(JSON_KEY_KEYSTROKE_TIMEOUT_MS, 1, MAX_KEYSTROKE_DURATION_MS, highlightSettings.keystrokeDurationMs);
+        readInt(JSON_KEY_KEYSTROKE_TEXT_SIZE, 1, MAX_KEYSTROKE_TEXT_SIZE, style.textSize);
+        readInt(JSON_KEY_KEYSTROKE_STROKE_THICKNESS, 0, MAX_KEYSTROKE_STROKE_THICKNESS, style.strokeThickness);
+        readColor(JSON_KEY_KEYSTROKE_TEXT_COLOR, style.textColor);
+        readColor(JSON_KEY_KEYSTROKE_BACKGROUND_COLOR, style.backgroundColor);
+        readColor(JSON_KEY_KEYSTROKE_STROKE_COLOR, style.strokeColor);
+        readHotkey(JSON_KEY_KEYSTROKE_SWITCH_MONITOR_HOTKEY, SwitchMonitorHotkey);
+        readHotkey(JSON_KEY_KEYSTROKE_SWITCH_DISPLAY_MODE_HOTKEY, SwitchDisplayModeHotkey);
+    }
+
     void parse_settings(PowerToysSettings::PowerToyValues& settings)
     {
         // TODO: refactor to use common/utils/json.h instead
@@ -206,28 +380,7 @@ public:
                 // Parse HotKey
                 auto jsonPropertiesObject = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES).GetNamedObject(JSON_KEY_ACTIVATION_SHORTCUT);
                 auto hotkey = PowerToysSettings::HotkeyObject::from_json(jsonPropertiesObject);
-                m_hotkey = HotkeyEx();
-                if (hotkey.win_pressed())
-                {
-                    m_hotkey.modifiersMask |= MOD_WIN;
-                }
-
-                if (hotkey.ctrl_pressed())
-                {
-                    m_hotkey.modifiersMask |= MOD_CONTROL;
-                }
-
-                if (hotkey.shift_pressed())
-                {
-                    m_hotkey.modifiersMask |= MOD_SHIFT;
-                }
-
-                if (hotkey.alt_pressed())
-                {
-                    m_hotkey.modifiersMask |= MOD_ALT;
-                }
-
-                m_hotkey.vkCode = hotkey.get_code();
+                m_hotkeys[ActivationHotkey] = to_hotkey(hotkey);
             }
             catch (...)
             {
@@ -482,16 +635,16 @@ public:
             {
                 Logger::warn("Failed to initialize ripple show release pulse from settings. Will use default value");
             }
+            parse_keystroke_settings(settingsObject, highlightSettings);
         }
         else
         {
             Logger::info("Mouse Highlighter settings are empty");
         }
-        if (!m_hotkey.modifiersMask)
+        if (auto& activation = m_hotkeys[ActivationHotkey]; !activation.win && !activation.ctrl && !activation.shift && !activation.alt)
         {
             Logger::info("Mouse Highlighter is going to use default shortcut");
-            m_hotkey.modifiersMask = MOD_SHIFT | MOD_WIN;
-            m_hotkey.vkCode = 0x48; // H key
+            activation = Hotkey{ .win = true, .ctrl = false, .shift = true, .alt = false, .key = 'H' };
         }
         m_highlightSettings = highlightSettings;
     }

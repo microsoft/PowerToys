@@ -636,6 +636,10 @@ opera.exe</value>
     <value>Mouse Utilities</value>
     <comment>Product name: Navigation view item name for Mouse utilities</comment>
   </data>
+  <data name="Shell_InputHighlighter.Content" xml:space="preserve">
+    <value>Input Highlighter</value>
+    <comment>Product name: Navigation view item name for Input Highlighter</comment>
+  </data>
   <data name="Shell_NavigationMenu_Announce_Collapse" xml:space="preserve">
     <value>Navigation closed</value>
     <comment>Accessibility announcement when the navigation pane collapses</comment>
@@ -2869,11 +2873,11 @@ From there, simply click on one of the supported files in the File Explorer and 
     <comment>Mouse as in the hardware peripheral. Key as in a keyboard key</comment>
   </data>
   <data name="Oobe_MouseUtils_MouseHighlighter.Text" xml:space="preserve">
-    <value>Mouse Highlighter</value>
-    <comment>Mouse as in the hardware peripheral.</comment>
+    <value>Input Highlighter</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
   </data>
   <data name="Oobe_MouseUtils_MouseHighlighter_Description.Text" xml:space="preserve">
-    <value>Use a keyboard shortcut to highlight left and right mouse clicks.</value>
+    <value>Use a keyboard shortcut to highlight mouse clicks and show the keys you press on screen.</value>
     <comment>Mouse as in the hardware peripheral.</comment>
   </data>
   <data name="MouseUtils_Enable_AutoHideCursor.Header" xml:space="preserve">
@@ -3248,16 +3252,15 @@ Right-click to remove the key combination, thereby deactivating the shortcut.</v
     <value>Determines how far the pointer must move, relative to the screen diagonal, to count as a shake. Lower values make it more sensitive.</value>
   </data>
   <data name="MouseUtils_MouseHighlighter.Header" xml:space="preserve">
-    <value>Mouse Highlighter</value>
-    <comment>Refers to the utility name</comment>
+    <value>Input Highlighter</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
   </data>
   <data name="MouseUtils_MouseHighlighter.Description" xml:space="preserve">
-    <value>Highlight mouse clicks.</value>
-    <comment>"Mouse Highlighter" is the name of the utility. Mouse is the hardware mouse.</comment>
+    <value>Highlight mouse clicks and show the keys you press on screen.</value>
   </data>
   <data name="MouseUtils_Enable_MouseHighlighter.Header" xml:space="preserve">
-    <value>Mouse Highlighter</value>
-    <comment>"Find My Mouse" is the name of the utility.</comment>
+    <value>Input Highlighter</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
   </data>
   <data name="MouseUtils_MouseHighlighter_ActivationShortcut.Header" xml:space="preserve">
     <value>Activation shortcut</value>
@@ -3819,7 +3822,7 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Find the mouse</value>
   </data>
   <data name="MouseHighlighter_ShortDescription" xml:space="preserve">
-    <value>Turn on clicks highlighter</value>
+    <value>Highlight mouse clicks and keystrokes</value>
   </data>
   <data name="MouseJump_ShortDescription" xml:space="preserve">
     <value>Quickly move the mouse pointer</value>
@@ -6225,6 +6228,16 @@ The break timer font matches the text font.</value>
     <value>Power Display</value>
     <comment>{Locked="Power Display"}</comment>
   </data>
+  <data name="InputHighlighter.ModuleTitle" xml:space="preserve">
+    <value>Input Highlighter</value>
+    <comment>{Locked="Input Highlighter"}</comment>
+  </data>
+  <data name="InputHighlighter.ModuleDescription" xml:space="preserve">
+    <value>Highlight mouse clicks and show the keys you press on screen</value>
+  </data>
+  <data name="InputHighlighter_Activation.Header" xml:space="preserve">
+    <value>Activation</value>
+  </data>
   <data name="PowerDisplay.ModuleDescription" xml:space="preserve">
     <value>A display management utility for brightness and power control</value>
   </data>
@@ -7098,5 +7111,113 @@ Text uses the current drawing color.</value>
   </data>
   <data name="MouseWithoutBorders_PairingUpdateFailed.Message" xml:space="preserve">
     <value>Pairing could not be loaded or updated. Try again.</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode.Header" xml:space="preserve">
+    <value>Display mode</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode_Last5.Content" xml:space="preserve">
+    <value>Recent keys</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode_SingleChars.Content" xml:space="preserve">
+    <value>Typed characters</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode_Shortcuts.Content" xml:space="preserve">
+    <value>Shortcuts</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode_Stream.Content" xml:space="preserve">
+    <value>Text stream</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position.Header" xml:space="preserve">
+    <value>Position</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_TopLeft.Content" xml:space="preserve">
+    <value>Top left</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_TopCenter.Content" xml:space="preserve">
+    <value>Top center</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_TopRight.Content" xml:space="preserve">
+    <value>Top right</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_BottomLeft.Content" xml:space="preserve">
+    <value>Bottom left</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_BottomCenter.Content" xml:space="preserve">
+    <value>Bottom center</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Position_BottomRight.Content" xml:space="preserve">
+    <value>Bottom right</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_TextColor.Header" xml:space="preserve">
+    <value>Text color</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_BackgroundColor.Header" xml:space="preserve">
+    <value>Background color</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_StrokeColor.Header" xml:space="preserve">
+    <value>Border color</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_StrokeThickness.Header" xml:space="preserve">
+    <value>Border thickness</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_StrokeThickness.Description" xml:space="preserve">
+    <value>Set to 0 to hide the border</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_TextSize.Header" xml:space="preserve">
+    <value>Font size</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Timeout.Header" xml:space="preserve">
+    <value>Duration (ms)</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_Timeout.Description" xml:space="preserve">
+    <value>How long each keystroke stays on screen</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_SwitchMonitorHotkey.Header" xml:space="preserve">
+    <value>Move to next monitor shortcut</value>
+  </data>
+  <data name="MouseUtils_InputHighlighter_SwitchDisplayModeHotkey.Header" xml:space="preserve">
+    <value>Cycle display mode shortcut</value>
+  </data>
+  <data name="InputHighlighter_Mouse.Header" xml:space="preserve">
+    <value>Mouse</value>
+    <comment>Group header. Mouse is the hardware mouse.</comment>
+  </data>
+  <data name="InputHighlighter_ShowMouse.Header" xml:space="preserve">
+    <value>Highlight mouse clicks</value>
+  </data>
+  <data name="InputHighlighter_Keystrokes.Header" xml:space="preserve">
+    <value>Keystrokes</value>
+    <comment>Group header for the settings that show pressed keys on screen.</comment>
+  </data>
+  <data name="InputHighlighter_ShowKeystrokes.Header" xml:space="preserve">
+    <value>Show keystrokes</value>
+  </data>
+  <data name="InputHighlighter_ShowKeystrokes.Description" xml:space="preserve">
+    <value>Show the keys you press on screen while Input Highlighter is active</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
+  </data>
+  <data name="InputHighlighter_KeystrokesPrivacy.Title" xml:space="preserve">
+    <value>Keystrokes can reveal what you type</value>
+  </data>
+  <data name="InputHighlighter_KeystrokesPrivacy.Message" xml:space="preserve">
+    <value>Keys typed in password fields are hidden, but some apps and command-line tools don’t tell Windows that a field is for a password. Turn off Input Highlighter before you type a password there.</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
+  </data>
+  <data name="InputHighlighter_KeystrokeAppearance.Header" xml:space="preserve">
+    <value>Keystroke appearance</value>
+  </data>
+  <data name="InputHighlighter_KeystrokeAppearance.Description" xml:space="preserve">
+    <value>Position, colors, size, and duration</value>
+  </data>
+  <data name="InputHighlighter_KeystrokeShortcuts.Header" xml:space="preserve">
+    <value>Keystroke shortcuts</value>
+  </data>
+  <data name="InputHighlighter_KeystrokeShortcuts.Description" xml:space="preserve">
+    <value>What you choose with these shortcuts applies until Input Highlighter is turned off</value>
+    <comment>"Input Highlighter" is the name of the utility.</comment>
+  </data>
+  <data name="MouseUtils_InputHighlighter_DisplayMode.Description" xml:space="preserve">
+    <value>Recent keys shows everything, Typed characters shows only text, Shortcuts leaves out normal typing, and Text stream groups letters into words</value>
+    <comment>"Recent keys", "Typed characters", "Shortcuts" and "Text stream" are the options of this setting.</comment>
   </data>
 </root>

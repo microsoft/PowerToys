@@ -9,13 +9,15 @@ title:       MouseHighlighter Module
 
 ## Synopsis
 
-Manages configuration for the Mouse Highlighter utility, which highlights
-your mouse cursor and clicks.
+Manages configuration for the Input Highlighter utility, which highlights
+your mouse clicks and shows the keys you press.
 
 ## Description
 
-The `MouseHighlighter` module configures PowerToys Mouse Highlighter, a
-utility that adds visual highlights to your mouse cursor and click locations.
+The `MouseHighlighter` module configures PowerToys Input Highlighter, a
+utility that adds visual highlights to your mouse cursor and click locations,
+and can show your keystrokes on screen. It was called Mouse Highlighter before,
+and the module keeps that name so that existing configurations still work.
 This is useful for presentations, tutorials, screen recordings, or
 accessibility purposes.
 
@@ -25,7 +27,7 @@ The MouseHighlighter module supports the following configurable properties:
 
 ### ActivationShortcut
 
-Sets the keyboard shortcut to toggle mouse highlighting.
+Sets the keyboard shortcut to toggle highlighting.
 
 **Type:** object  
 **Properties:**
@@ -89,10 +91,117 @@ Sets the duration of the highlight fade animation in milliseconds.
 
 ### AutoActivate
 
-Controls whether Mouse Highlighter activates automatically during presentations.
+Controls whether Input Highlighter activates when PowerToys starts.
 
 **Type:** boolean  
 **Default:** `false`
+
+### ShowMouse
+
+Controls whether the mouse highlight is shown while the utility is active.
+
+**Type:** boolean  
+**Default:** `true`
+
+### ShowKeystrokes
+
+Controls whether pressed keys are shown on screen while the utility is active.
+Fields that Windows reports as password fields are left out, but some apps
+don't report theirs.
+
+**Type:** boolean  
+**Default:** `false`
+
+### KeystrokeDisplayMode
+
+Sets which keys are shown.
+
+**Type:** integer  
+**Allowed values:**
+
+- `0` - Recent keys
+- `1` - Typed characters
+- `2` - Shortcuts
+- `3` - Text stream
+
+**Default:** `0`
+
+### KeystrokePosition
+
+Sets where keystrokes are shown on the screen.
+
+**Type:** integer  
+**Allowed values:**
+
+- `0` - Top left
+- `1` - Top center
+- `2` - Top right
+- `3` - Bottom left
+- `4` - Bottom center
+- `5` - Bottom right
+
+**Default:** `4`
+
+### KeystrokeTimeoutMs
+
+Sets how long a key stays visible after it is released, in milliseconds.
+
+**Type:** integer  
+**Default:** `3000`
+
+### KeystrokeTextSize
+
+Sets the text size of keystrokes.
+
+**Type:** integer  
+**Default:** `24`
+
+### KeystrokeTextColor
+
+Sets the text color of keystrokes.
+
+**Type:** string (hex color)  
+**Format:** `"#AARRGGBB"`  
+**Default:** `"#FFFFFFFF"`
+
+### KeystrokeBackgroundColor
+
+Sets the background color of keystrokes.
+
+**Type:** string (hex color)  
+**Format:** `"#AARRGGBB"`  
+**Default:** `"#80000000"`
+
+### KeystrokeStrokeColor
+
+Sets the border color of keystrokes.
+
+**Type:** string (hex color)  
+**Format:** `"#AARRGGBB"`  
+**Default:** `"#00FFFFFF"`
+
+### KeystrokeStrokeThickness
+
+Sets the border thickness of keystrokes.
+
+**Type:** integer  
+**Default:** `0`
+
+### KeystrokeSwitchMonitorHotkey
+
+Sets the keyboard shortcut that moves keystrokes to the next monitor. It has the
+same properties as `ActivationShortcut`.
+
+**Type:** object  
+**Default:** not set
+
+### KeystrokeSwitchDisplayModeHotkey
+
+Sets the keyboard shortcut that switches to the next display mode. It has the
+same properties as `ActivationShortcut`.
+
+**Type:** object  
+**Default:** not set
 
 ## Examples
 

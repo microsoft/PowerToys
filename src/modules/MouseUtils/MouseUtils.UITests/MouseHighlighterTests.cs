@@ -60,6 +60,7 @@ public class MouseHighlighterTests : UITestBase
             nameof(RippleHeldIndicatorStaysAtPressWhenDisabled) => RippleConfiguration(showDragTrail: false),
             nameof(RippleRightReleasePulseIsDrawn) => RippleConfiguration(showReleasePulse: true),
             nameof(AutoActivateStartsVisible) => new HighlighterConfiguration(AutoActivate: true),
+            nameof(KeystrokeIsShownAtTheBottomAndDisappears) => new HighlighterConfiguration(ShowMouse: false, ShowKeystrokes: true),
             _ => new HighlighterConfiguration(),
         };
 
@@ -129,7 +130,7 @@ public class MouseHighlighterTests : UITestBase
             Assert.IsTrue(enabledWatcher.WaitForHidden(5_000), "Changed shortcut did not hide Mouse Highlighter.");
         }
 
-        MouseUtilsTestHelper.NavigateToMouseUtilities(this);
+        MouseUtilsTestHelper.NavigateToInputHighlighter(this);
         MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, false);
         Assert.IsTrue(
             NamedEventHelper.WaitUntilUnavailable(NamedEventHelper.MouseHighlighterToggle),
@@ -379,6 +380,47 @@ public class MouseHighlighterTests : UITestBase
             "Mouse Highlighter did not start visible when auto-activate was enabled.");
     }
 
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void KeystrokeIsShownAtTheBottomAndDisappears()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var monitor = MonitorInfo.GetPrimary();
+        Assert.IsNotNull(monitor, "No primary monitor was reported.");
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        Activate();
+
+        // CreateSettings gives keystrokes an opaque magenta background. Every 16th pixel is enough to find it.
+        int CountKeystrokePixels()
+        {
+            using var frame = CaptureMonitor(monitor);
+            var count = 0;
+            for (var y = monitor.Height * 2 / 3; y < monitor.Height; y += 4)
+            {
+                for (var x = monitor.Width / 3; x < monitor.Width * 2 / 3; x += 4)
+                {
+                    if (ColorDistance(frame.GetPixel(x, y), Color.Magenta) < 30)
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        const int MinimumPixels = 50;
+        Assert.IsTrue(CountKeystrokePixels() < MinimumPixels, "The bottom of the screen was already magenta.");
+
+        KeyboardHelper.SendKeys(Key.LCtrl);
+        var shown = WaitHelper.WaitForStable(CountKeystrokePixels, pixels => pixels >= MinimumPixels, 2_000, pollIntervalMS: 50);
+        Assert.IsTrue(shown.Succeeded, $"The pressed key was not shown; magenta pixels={shown.LastObservation}.");
+
+        var hidden = WaitHelper.WaitForStable(CountKeystrokePixels, pixels => pixels < MinimumPixels, 5_000, pollIntervalMS: 100);
+        Assert.IsTrue(hidden.Succeeded, $"The key stayed on screen after its duration; magenta pixels={hidden.LastObservation}.");
+    }
+
     private static HighlighterConfiguration RippleConfiguration(bool showDragTrail = true, bool showReleasePulse = true) => new(
         LeftColor: "#FFFF00FF",
         RightColor: "#FFFFFF00",
@@ -409,7 +451,12 @@ public class MouseHighlighterTests : UITestBase
             "ripple_intensity": { "value": {{configuration.RippleIntensity.ToString(System.Globalization.CultureInfo.InvariantCulture)}} },
             "ripple_duration_ms": { "value": {{configuration.RippleDurationMs}} },
             "ripple_show_drag_trail": { "value": {{configuration.RippleShowDragTrail.ToString().ToLowerInvariant()}} },
-            "ripple_show_release_pulse": { "value": {{configuration.RippleShowReleasePulse.ToString().ToLowerInvariant()}} }
+            "ripple_show_release_pulse": { "value": {{configuration.RippleShowReleasePulse.ToString().ToLowerInvariant()}} },
+            "show_mouse": { "value": {{configuration.ShowMouse.ToString().ToLowerInvariant()}} },
+            "show_keystrokes": { "value": {{configuration.ShowKeystrokes.ToString().ToLowerInvariant()}} },
+            "keystroke_timeout_ms": { "value": 1500 },
+            "keystroke_text_size": { "value": 48 },
+            "keystroke_background_color": { "value": "#FFFF00FF" }
           }
         }
         """;
@@ -629,5 +676,7 @@ public class MouseHighlighterTests : UITestBase
         double RippleIntensity = 0.7,
         int RippleDurationMs = 480,
         bool RippleShowDragTrail = true,
-        bool RippleShowReleasePulse = true);
+        bool RippleShowReleasePulse = true,
+        bool ShowMouse = true,
+        bool ShowKeystrokes = false);
 }

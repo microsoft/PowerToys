@@ -15,19 +15,20 @@ Mouse Utilities is a collection of tools designed to enhance mouse and cursor fu
 Mouse Utilities includes the following sub-modules:
 
 - **[Find My Mouse](findmymouse.md)**: Helps locate the mouse pointer by creating a visual spotlight effect when activated
-- **[Mouse Highlighter](mousehighlighter.md)**: Visualizes mouse clicks with customizable highlights
+- **[Input Highlighter](mousehighlighter.md)**: Highlights mouse clicks and shows keystrokes on screen (formerly Mouse Highlighter)
 - **[Mouse Jump](mousejump.md)**: Allows quick cursor movement to specific screen locations
 - **[Mouse Pointer Crosshairs](mousepointer.md)**: Displays crosshair lines that follow the mouse cursor
 - **[Mouse Button Lock](mousebuttonlock.md)**: A ClickLock equivalent for the left, right, and middle mouse buttons - hold a button to lock it down for hands-free dragging, then click any button to release (left is optional and off by default)
 
 ## Architecture
 
-Most of the sub-modules (Find My Mouse, Mouse Highlighter, Mouse Pointer Crosshairs, and Mouse Button Lock) run within the PowerToys Runner process as separate threads. Mouse Jump is more complex and runs as a separate process that communicates with the Runner via events.
+Most of the sub-modules (Find My Mouse, Input Highlighter, Mouse Pointer Crosshairs, and Mouse Button Lock) run within the PowerToys Runner process as separate threads. Mouse Jump is more complex and runs as a separate process that communicates with the Runner via events.
 
 ### Code Structure
 
 #### Settings UI
 - [MouseUtilsPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/MouseUtilsPage.xaml)
+- [InputHighlighterPage.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Views/InputHighlighterPage.xaml)
 - [MouseJumpPanel.xaml](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml)
 - [MouseJumpPanel.xaml.cs](/src/settings-ui/Settings.UI/SettingsXAML/Panels/MouseJumpPanel.xaml.cs)
 - [MouseUtilsViewModel.cs](/src/settings-ui/Settings.UI/ViewModels/MouseUtilsViewModel.cs)
@@ -49,7 +50,7 @@ Most of the sub-modules (Find My Mouse, Mouse Highlighter, Mouse Pointer Crossha
 
 ## Known Issues
 
-- Mouse Highlighter has a reported bug where the highlight color stays on after toggling opacity to 0
+- Input Highlighter has a reported bug where the highlight color stays on after toggling opacity to 0
 
 ## UI Test Automation
 
@@ -65,13 +66,13 @@ For more detailed implementation information, please refer to the individual uti
 3. `StartSonar()` is called to display a spotlight animation centered on the mouse pointer
 4. The animation automatically fades or can be cancelled by user input
 
-### Mouse Highlighter
+### Input Highlighter
 
-Mouse Highlighter visualizes mouse clicks by displaying a highlight effect around the cursor when clicked.
+Input Highlighter shows a highlight effect around the cursor when clicked, and can show the keys that are pressed.
 
 #### Key Components
 - Uses Windows Composition API for rendering
-- Main implementation in `MouseHighlighter.cpp`
+- Main implementation in `MouseHighlighter.cpp`, and in `Keystrokes` for the keyboard
 - Core logic handled by the `WndProc` function
 
 #### Activation Process
@@ -79,6 +80,7 @@ Mouse Highlighter visualizes mouse clicks by displaying a highlight effect aroun
 2. A mouse hook monitors for click events
 3. On click detection, the highlighter draws a circle or other visual indicator
 4. The highlight effect fades over time based on user settings
+5. If keystrokes are turned on, a keyboard hook reports pressed keys and the same overlay shows them
 
 ### Mouse Pointer Crosshairs
 
@@ -114,7 +116,7 @@ Allows quick mouse cursor repositioning to any screen location through a grid-ba
 
 ## Debugging
 
-### Find My Mouse, Mouse Highlighter, and Mouse Pointer Crosshairs
+### Find My Mouse, Input Highlighter, and Mouse Pointer Crosshairs
 - Debug by attaching to the Runner process directly
 - Set breakpoints in the respective utility code files (e.g., `FindMyMouse.cpp`, `MouseHighlighter.cpp`, `InclusiveCrosshairs.cpp`)
 - Call the respective utility by using the activation shortcut (e.g., double Ctrl press for Find My Mouse)
@@ -127,4 +129,4 @@ Allows quick mouse cursor repositioning to any screen location through a grid-ba
 
 ## Known Issues
 
-- Mouse Highlighter has a reported bug where the highlight color stays on after toggling opacity to 0
+- Input Highlighter has a reported bug where the highlight color stays on after toggling opacity to 0

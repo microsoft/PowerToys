@@ -69,6 +69,7 @@ public sealed class SettingsNavigationSmokeTests : UITestBase
         new NavigationCase("WindowingAndLayoutsNavItem", "WorkspacesNavItem"),
 
         // Input / Output
+        new NavigationCase("InputOutputNavItem", "InputHighlighterNavItem"),
         new NavigationCase("InputOutputNavItem", "KeyboardManagerNavItem"),
         new NavigationCase("InputOutputNavItem", "MouseUtilitiesNavItem"),
         new NavigationCase("InputOutputNavItem", "MouseWithoutBordersNavItem"),

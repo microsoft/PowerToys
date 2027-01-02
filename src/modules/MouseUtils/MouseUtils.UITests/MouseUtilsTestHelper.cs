@@ -19,16 +19,21 @@ internal static class MouseUtilsTestHelper
 
     internal const string InputOutputNavItemId = "InputOutputNavItem";
     internal const string MouseUtilitiesNavItemId = "MouseUtilitiesNavItem";
+    internal const string InputHighlighterNavItemId = "InputHighlighterNavItem";
 
-    internal static void NavigateToMouseUtilities(UITestBase testBase)
+    internal static void NavigateToMouseUtilities(UITestBase testBase) => NavigateTo(testBase, MouseUtilitiesNavItemId);
+
+    internal static void NavigateToInputHighlighter(UITestBase testBase) => NavigateTo(testBase, InputHighlighterNavItemId);
+
+    private static void NavigateTo(UITestBase testBase, string navItemId)
     {
-        Step(testBase, "Navigating to Mouse Utilities settings");
-        if (!testBase.Session.Has(By.AccessibilityId(MouseUtilitiesNavItemId), 500))
+        Step(testBase, $"Navigating to {navItemId}");
+        if (!testBase.Session.Has(By.AccessibilityId(navItemId), 500))
         {
             testBase.Session.Find<NavigationViewItem>(By.AccessibilityId(InputOutputNavItemId), 5_000).Click(msPostAction: 500);
         }
 
-        testBase.Session.Find<NavigationViewItem>(By.AccessibilityId(MouseUtilitiesNavItemId), 5_000).Click(msPostAction: 800);
+        testBase.Session.Find<NavigationViewItem>(By.AccessibilityId(navItemId), 5_000).Click(msPostAction: 800);
     }
 
     internal static ToggleSwitch SetModuleEnabled(UITestBase testBase, string toggleId, bool enabled)

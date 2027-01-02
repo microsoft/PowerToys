@@ -961,7 +961,7 @@ namespace PowerToysExtension.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Highlight mouse clicks.
+        ///   Looks up a localized string similar to Highlight mouse clicks and show keystrokes.
         /// </summary>
         internal static string MouseUtils_Highlighter_Subtitle {
             get {
@@ -970,7 +970,7 @@ namespace PowerToysExtension.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Toggle Mouse Highlighter.
+        ///   Looks up a localized string similar to Toggle Input Highlighter.
         /// </summary>
         internal static string MouseUtils_Highlighter_Title {
             get {

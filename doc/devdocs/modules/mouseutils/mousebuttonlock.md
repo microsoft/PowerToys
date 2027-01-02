@@ -22,7 +22,7 @@ A moving hold does not lock. Any cursor move beyond the dead-zone during the hol
 
 ## Architecture
 
-This is a native C++ in-process module, like the other Mouse Utilities (Find My Mouse, Mouse Highlighter, Mouse Pointer Crosshairs, CursorWrap). The C++ implementation was ported from the standalone reference app at https://github.com/owenpkent/windows-right-click-lock.
+This is a native C++ in-process module, like the other Mouse Utilities (Find My Mouse, Input Highlighter, Mouse Pointer Crosshairs, CursorWrap). The C++ implementation was ported from the standalone reference app at https://github.com/owenpkent/windows-right-click-lock.
 
 - `dllmain.cpp` implements `PowertoyModuleIface`. `enable()` spins up a dedicated thread that installs `WH_MOUSE_LL` and runs a message pump (low-level hook callbacks are delivered to the installing thread). `disable()` signals a terminate event, joins the thread, and releases any locked button.
 - The hook callback runs a small per-button state machine. On lock it suppresses the matching button-up (returns `1`), so the button stays held with the original click never completing. Any button-down releases every held button by injecting its synthetic up (`MOUSEEVENTF_LEFTUP` / `RIGHTUP` / `MIDDLEUP`); a same-button release tap is additionally suppressed and its paired up swallowed.

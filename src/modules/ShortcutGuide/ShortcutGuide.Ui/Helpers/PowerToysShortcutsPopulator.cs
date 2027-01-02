@@ -125,7 +125,19 @@ namespace ShortcutGuide.Helpers
 
             if (enabledModules.MouseHighlighter)
             {
-                content.Append(HotkeySettingsToYaml(SettingsRepository<MouseHighlighterSettings>.GetInstance(settingsUtils).SettingsConfig.Properties.ActivationShortcut, SettingsResourceLoader.GetString("MouseUtils_MouseHighlighter/Header"), SettingsResourceLoader.GetString("MouseHighlighter_ShortDescription")));
+                MouseHighlighterProperties mouseHighlighterProperties = SettingsRepository<MouseHighlighterSettings>.GetInstance(settingsUtils).SettingsConfig.Properties;
+                content.Append(HotkeySettingsToYaml(mouseHighlighterProperties.ActivationShortcut, SettingsResourceLoader.GetString("MouseUtils_MouseHighlighter/Header"), SettingsResourceLoader.GetString("MouseHighlighter_ShortDescription")));
+
+                // These shortcuts are empty until the user sets them.
+                if (mouseHighlighterProperties.KeystrokeSwitchMonitorHotkey?.IsEmpty() == false)
+                {
+                    content.Append(HotkeySettingsToYaml(mouseHighlighterProperties.KeystrokeSwitchMonitorHotkey, SettingsResourceLoader.GetString("MouseUtils_MouseHighlighter/Header"), SettingsResourceLoader.GetString("MouseUtils_InputHighlighter_SwitchMonitorHotkey/Header")));
+                }
+
+                if (mouseHighlighterProperties.KeystrokeSwitchDisplayModeHotkey?.IsEmpty() == false)
+                {
+                    content.Append(HotkeySettingsToYaml(mouseHighlighterProperties.KeystrokeSwitchDisplayModeHotkey, SettingsResourceLoader.GetString("MouseUtils_MouseHighlighter/Header"), SettingsResourceLoader.GetString("MouseUtils_InputHighlighter_SwitchDisplayModeHotkey/Header")));
+                }
             }
 
             if (enabledModules.MouseJump)
