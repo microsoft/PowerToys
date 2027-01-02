@@ -52,13 +52,10 @@
   With `AllowRunnerRestart=$true` declared on the borrowed Settings resource before baseline capture,
   test enabling and disabling Mouse Without Borders across `Use Service` (off/on) and PowerToys Runner
   elevation (standard-user vs. administrator), restoring original Runner elevation and settings
-  afterward. Expect mode-dependent processes: non-service mode launches `PowerToys.MouseWithoutBorders.exe`
-  (plus `PowerToys.MouseWithoutBordersHelper.exe` on active console sessions) without
-  `PowerToys.MouseWithoutBordersService.exe`; elevated service mode launches
-  `PowerToys.MouseWithoutBordersService.exe`, `LocalSystem` worker(s), and non-elevated
-  `PowerToys.MouseWithoutBordersHelper.exe`; and enabling MWB from non-elevated Settings while
-  `UseService=true` automatically resets `UseService` to `false` (`MouseWithoutBordersViewModel.cs`)
-  and runs non-service mode.
+  afterward.
+  - **MWB-ENABLE-ADMIN-MATRIX.non-service**: With `Use Service` off (in both standard-user and elevated Runner), enabling MWB launches `PowerToys.MouseWithoutBorders.exe` (plus `PowerToys.MouseWithoutBordersHelper.exe` on active console sessions) without `PowerToys.MouseWithoutBordersService.exe`, and disabling terminates them cleanly.
+  - **MWB-ENABLE-ADMIN-MATRIX.elevated-service**: With `Use Service` on in an elevated Runner, enabling MWB launches `PowerToys.MouseWithoutBordersService.exe`, `LocalSystem` worker(s), and non-elevated `PowerToys.MouseWithoutBordersHelper.exe`, and disabling stops them cleanly.
+  - **MWB-ENABLE-ADMIN-MATRIX.nonadmin-fallback**: Enabling MWB from non-elevated Settings while `UseService=true` automatically resets `UseService` to `false` (`MouseWithoutBordersViewModel.cs`) and runs non-service mode.
 
 ### Security key and pairing
 
@@ -162,12 +159,13 @@
 - [ ] **Group Policy enforcement including policy-defined IP mapping rules** [ID: MWB-GPO-POLICIES] [ADMIN: YES]
   In an authorized elevated session with `AllowRunnerRestart=$true` declared on the borrowed Settings
   resource before capture, preserve the exact existence, values, and kinds of touched registry values
-  under `HKLM\Software\Policies\PowerToys`, configure Mouse Without Borders Group Policy values
-  (enablement, service mode, clipboard sharing, file transfer, original UI, screensaver blocking,
-  subnet/IP validation, and policy-defined IP mapping rules applied even when user-defined `Name2IP`
-  is empty), restart Runner to reload policy, verify Settings UI InfoBars and control locking, then
-  restore the original registry values/kinds/existence, repeat the authorized Runner restart, and
-  reopen Settings to verify baseline enablement, control gating, and worker mode.
+  under `HKLM\Software\Policies\PowerToys`, apply Mouse Without Borders Group Policy values, reload
+  Runner (`Restart-PtRunner`), verify Settings UI InfoBars and control locking, and restore baseline
+  policy and runtime state.
+  - **MWB-GPO-POLICIES.enablement-and-service**: `ConfigureEnabledUtilityMouseWithoutBorders` and `MwbAllowServiceMode` lock the module enablement and `Use Service` toggles with GPO InfoBars and enforce Runner/worker state after restart.
+  - **MWB-GPO-POLICIES.behavior-and-ui**: `MwbClipboardSharingEnabled`, `MwbFileTransferEnabled`, `MwbUseOriginalUserInterface`, `MwbDisallowBlockingScreensaver`, `MwbSameSubnetOnly`, and `MwbValidateRemoteIp` lock their corresponding Settings cards with GPO InfoBars and override user settings.
+  - **MWB-GPO-POLICIES.ip-mapping-rules**: `MwbDisableUserDefinedIpMappingRules` and `MwbPolicyDefinedIpMappingRules` display the read-only policy IP mapping InfoBar and apply policy rules even when user-defined `Name2IP` is empty.
+  - **MWB-GPO-POLICIES.restore-readback**: Restoring the original touched registry values/kinds/existence, repeating authorized `Restart-PtRunner`, and reopening Settings restores baseline enablement, control gating, and worker mode.
 
 ### Remote input, clipboard sharing and drag-and-drop (two-PC)
 

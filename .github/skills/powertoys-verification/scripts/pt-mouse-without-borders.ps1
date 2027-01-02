@@ -8,6 +8,14 @@ Observations and settle waits only: never mutates settings.json, terminates proc
 exposes raw SecurityKey strings, or assigns verification verdicts.
 #>
 
+if (-not (Get-Command Read-PtSharedFileBytes -ErrorAction Ignore)) {
+    . "$PSScriptRoot\pt-file-io.ps1"
+}
+if (-not (Get-Command ConvertFrom-PtReportJson -ErrorAction Ignore) -or
+    -not (Get-Command Get-PtReportHash -ErrorAction Ignore)) {
+    . "$PSScriptRoot\pt-verification-report.ps1"
+}
+
 function Initialize-PtMwbNative {
     if (-not ('PtMwbSessionNative' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -101,14 +109,23 @@ function Get-PtMwbRedactedSettings {
             $json = $parsed
             break
         } catch {
-            $ex = $_.Exception
-            $isTransient = ($ex -is [System.IO.IOException]) -or
-                           ($ex -is [System.IO.InvalidDataException]) -or
-                           ($ex -is [System.ArgumentException]) -or
-                           ($ex.GetType().Name -ceq 'JsonException') -or
-                           ($ex.InnerException -and $ex.InnerException.GetType().Name -ceq 'JsonException')
+            $isTransient = $false
+            $cur = $_.Exception
+            while ($null -ne $cur) {
+                if (($cur -is [System.IO.IOException]) -or
+                    ($cur -is [System.IO.InvalidDataException]) -or
+                    ($cur -is [System.ArgumentException]) -or
+                    ($cur -is [System.Text.Json.JsonException])) {
+                    $isTransient = $true
+                    break
+                }
+                $cur = $cur.InnerException
+            }
             if (-not $isTransient) { throw }
             $lastError = $_
+            if ($attempt -lt $MaxReadAttempts) {
+                Write-Warning "Get-PtMwbRedactedSettings transient read failure on attempt $attempt/$MaxReadAttempts for '$Path': $($_.Exception.Message)"
+            }
         }
         if ($attempt -lt $MaxReadAttempts) { Start-Sleep -Milliseconds 150 }
     }
