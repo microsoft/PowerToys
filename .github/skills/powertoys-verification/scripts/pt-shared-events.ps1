@@ -73,6 +73,8 @@ function Get-PtSharedEventMap {
         'MouseCrosshairs.Trigger'   = 'Local\MouseCrosshairsTriggerEvent-0d4c7f92-0a5c-4f5c-b64b-8a2a2f7e0b21'
         'MouseHighlighter.Trigger'  = 'Local\MouseHighlighterTriggerEvent-1e3c9c3d-3fdf-4f9a-9a52-31c9b3c3a8f4'
         'MouseJump.Show'            = 'Local\MouseJumpEvent-aa0be051-3396-4976-b7ba-1a9cc7d236a5'
+        'MWB.ToggleEasyMouse'       = 'Local\PowerToysMWB-ToggleEasyMouseEvent-a9c8d7b6-e5f4-3c2a-1b0d-9e8f7a6b5c4d'
+        'MWB.Reconnect'             = 'Local\PowerToysMWB-ReconnectEvent-b8d7c6a5-f4e3-2b1c-0a9d-8e7f6a5b4c3d'
         'NewKeyboardManager.Open'       = 'Local\PowerToysOpenNewKeyboardManagerEvent-9c1d2e3f-4b5a-6c7d-8e9f-0a1b2c3d4e5f'
         'KeyboardManager.ReloadSettings' = 'PowerToys_KeyboardManager_Event_Settings'
         'Peek.Show'                 = 'Local\ShowPeekEvent'

@@ -22,10 +22,11 @@
 - Two-PC scenarios require two or more networked PCs running PowerToys on active physical console
   sessions (shipping Release binaries enforce console-session policy). Unavailable multi-PC hardware
   or non-elevated sessions do not cancel independent single-PC standard-user coverage.
-- See [pre-flight and restoration](../guides/pre-flight.md),
+- See the [Mouse Without Borders module profile](../modules/mouse-without-borders.md),
+  [pre-flight and restoration](../guides/pre-flight.md),
   [session safety](../guides/session-safety.md),
   [module lifecycle](../guides/module-lifecycle.md), and
-  [shortcut recording](../guides/shortcut-recorder.md) for shared operating contracts.
+  [shortcut recording](../guides/shortcut-recorder.md) for operating contracts.
 
 ## Mouse Without Borders (19 items)
 
@@ -76,7 +77,8 @@
   press the configured `Try reconnecting when connection is lost` shortcut (default `Win+Ctrl+Alt+R`)
   while `PowerToys.MouseWithoutBorders.exe` is running.
   - **MWB-REFRESH-CONNECTIONS.button**: Clicking `Refresh connections` completes over `SettingsSync` without displaying `SettingsSyncErrorInfoBar` and leaves `PowerToys.MouseWithoutBorders.exe` responsive.
-  - **MWB-REFRESH-CONNECTIONS.event-and-hotkey**: Signaling `MWBReconnectEvent` and invoking the configured `ReconnectShortcut` each initiate reconnect handling cleanly in the running MWB process without crashing or disconnecting the settings pipe.
+  - **MWB-REFRESH-CONNECTIONS.event**: Signaling `MWBReconnectEvent` initiates reconnect handling cleanly (`Reconnect initiated via command event.` logged) without crashing or breaking `SettingsSync`.
+  - **MWB-REFRESH-CONNECTIONS.hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), invoking the configured `ReconnectShortcut` (default `Win+Ctrl+Alt+R`) triggers reconnect handling via `InputHook`.
 
 ### Device layout and behavior settings
 
@@ -98,7 +100,8 @@
   and configured shortcut.
   - **MWB-EASY-MOUSE.modes**: Selecting each `Easy Mouse` ComboBox option (`Disabled=0`, `Enabled=1`, `Ctrl=2`, `Shift=3`) persists `properties.EasyMouse.value` and enables `Disable Easy Mouse when an application is running in full screen` only when Easy Mouse is not `Disabled`.
   - **MWB-EASY-MOUSE.fullscreen-excluded**: Toggling `Disable Easy Mouse when an application is running in full screen` gates the `Ignored fullscreen applications` expander; entering disposable executable lines persists `properties.EasyMouseFullscreenSwitchBlockExcludedApps.value` as an array and restores cleanly.
-  - **MWB-EASY-MOUSE.toggle-runtime**: With `EasyMouse` set to `Enabled` (`1`), signaling `MWBToggleEasyMouseEvent` toggles `properties.EasyMouse.value` between `0` and `1`, and pressing the configured `ToggleEasyMouseShortcut` (default `Win+Ctrl+Alt+E`) toggles `EasyMouse` live while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
+  - **MWB-EASY-MOUSE.toggle-event**: With `EasyMouse` set to `Enabled` (`1`), signaling `MWBToggleEasyMouseEvent` toggles `properties.EasyMouse.value` to `0` (`Disabled`) and back to `1` (`Enabled`), while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
+  - **MWB-EASY-MOUSE.toggle-hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), pressing the configured `ToggleEasyMouseShortcut` (default `Win+Ctrl+Alt+E`) toggles `EasyMouse` live between `1` and `0` while leaving `Ctrl` (`2`) and `Shift` (`3`) modes unchanged.
 
 ### Keyboard shortcuts
 
@@ -108,7 +111,8 @@
   activation of the rebound Easy Mouse shortcut, exercise `Switching between machines`, and restore
   all original bindings.
   - **MWB-SHORTCUTS-CUSTOM.cancel-draft**: Opening a shortcut editor, capturing a draft chord, and invoking Cancel leaves both the displayed binding and `MouseWithoutBorders\settings.json` unchanged.
-  - **MWB-SHORTCUTS-CUSTOM.save-and-live**: Saving a collision-checked temporary chord for `Turn Easy Mouse on or off` persists all six fields (`win`, `ctrl`, `alt`, `shift`, `code`, `key`), activates the new chord live to toggle `EasyMouse`, stops the old chord from toggling, and restores the original chord cleanly.
+  - **MWB-SHORTCUTS-CUSTOM.save-toggle-easy**: Saving a collision-checked temporary chord for `Turn Easy Mouse on or off` persists all six fields (`win`, `ctrl`, `alt`, `shift`, `code`, `key`) in `MouseWithoutBorders\settings.json` and restores the original chord cleanly.
+  - **MWB-SHORTCUTS-CUSTOM.live-rebound-hotkey**: On an active physical console session (`SessionId == WTSGetActiveConsoleSessionId()`), pressing the rebound `Turn Easy Mouse on or off` chord toggles `EasyMouse` live while the old chord no longer toggles it.
   - **MWB-SHORTCUTS-CUSTOM.other-shortcuts**: Saving collision-checked temporary chords for `Lock all machines`, `Control all computers at once`, and `Try reconnecting when connection is lost` persists their six-field shortcut objects in `MouseWithoutBorders\settings.json` and restores originals cleanly.
   - **MWB-SHORTCUTS-CUSTOM.switch-machine-combo**: Selecting each option in `Switching between machines` (`F1, F2, F3, F4` = `112`, `1, 2, 3, 4` = `49`, `Disabled` = `0`) persists `properties.HotKeySwitchMachine.value` and restores the original selection.
 
