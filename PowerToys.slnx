@@ -64,6 +64,7 @@
     </Project>
     <Project Path="src/common/UnitTests-CommonLib/UnitTests-CommonLib.vcxproj" Id="1a066c63-64b3-45f8-92fe-664e1cce8077" />
     <Project Path="src/common/UnitTests-CommonUtils/UnitTests-CommonUtils.vcxproj" Id="8b5cfb38-ccba-40a8-ad7a-89c57b070884" />
+    <Project Path="src/common/UnitTests-CommonUtils/PipeCallerAuthTestPeer.vcxproj" Id="7bae72d2-3100-4a66-9d24-71036fd6f2ac" />
     <Project Path="src/common/UnitTests-CommonUtils/ThumbnailProviderTestHelper.vcxproj" Id="f82a86e7-7c58-48c1-a923-5d735e17d5ab" />
     <Project Path="src/common/updating/UnitTests/UpdatingUnitTests.vcxproj" Id="a1b2c3d4-e5f6-7890-abcd-ef1234567890" />
     <Project Path="src/common/updating/updating.vcxproj" Id="17da04df-e393-4397-9cf0-84dabe11032e" />
@@ -166,6 +167,7 @@
     <Project Path="src/modules/AdvancedPaste/AdvancedPasteModuleInterface/AdvancedPasteModuleInterface.vcxproj" Id="fc373b24-3293-453c-aaf5-cf2909dcee6a" />
   </Folder>
   <Folder Name="/modules/AdvancedPaste/Tests/">
+    <Project Path="src/modules/AdvancedPaste/AdvancedPasteModuleInterface.UnitTests/AdvancedPasteModuleInterface.UnitTests.vcxproj" Id="cb7d31f1-7832-487a-8633-1c5fd145ce74" />
     <Project Path="src/modules/AdvancedPaste/AdvancedPaste.Cli.UnitTests/AdvancedPaste.Cli.UnitTests.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
@@ -229,6 +231,7 @@
     </Project>
   </Folder>
   <Folder Name="/modules/cmdNotFound/">
+    <Project Path="src/modules/cmdNotFound/CmdNotFound.UnitTests/CmdNotFound.UnitTests.vcxproj" Id="9b2e072a-670f-421e-974b-397e045631d5" />
     <Project Path="src/modules/cmdNotFound/CmdNotFoundModuleInterface/CmdNotFoundModuleInterface.vcxproj" Id="0014d652-901f-4456-8d65-06fc5f997fb0" />
   </Folder>
   <Folder Name="/modules/colorpicker/">
@@ -707,6 +710,10 @@
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="src/modules/FileLocksmith/Tests/FileLocksmithUI.UnitTests/FileLocksmithUI.UnitTests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/modules/Hosts/">
     <Project Path="src/modules/Hosts/Hosts/Hosts.csproj">
@@ -1123,6 +1130,7 @@
   <Folder Name="/modules/New+/">
     <Project Path="src/modules/NewPlus/NewShellExtensionContextMenu.win10/NewPlus.ShellExtension.win10.vcxproj" Id="0db0f63a-d2f8-4da3-a650-2d0b8724218e" />
     <Project Path="src/modules/NewPlus/NewShellExtensionContextMenu/NewShellExtensionContextMenu.vcxproj" Id="8acb33d9-c95b-47d4-8363-9731ee0930a0" />
+    <Project Path="src/modules/NewPlus/Tests/NewPlus.UnitTests/NewPlus.UnitTests.vcxproj" Id="df49b8ea-6eb0-487d-85f6-e4dfcd06dbf6" />
     <Project Path="src/modules/NewPlus/Tests/NewPlus.UITests/NewPlus.UITests.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />

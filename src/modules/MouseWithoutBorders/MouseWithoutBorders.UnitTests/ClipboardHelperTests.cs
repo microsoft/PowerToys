@@ -11,7 +11,7 @@ namespace MouseWithoutBorders.UnitTests;
 [DoNotParallelize]
 public sealed class ClipboardHelperTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"\\attacker\share\file.txt")]
     [DataRow(@"//attacker/share/file.txt")]
     [DataRow(@"\\?\UNC\attacker\share\file.txt")]
@@ -32,7 +32,7 @@ public sealed class ClipboardHelperTests
         Assert.IsNull(lease);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"\Device\HarddiskVolume3\Users")]
     [DataRow(@"\Device\HarddiskVolume3\mount\redirect")]
     [DataRow(@"\??\C:\Users")]

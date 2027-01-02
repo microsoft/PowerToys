@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Product Sources">
+      <UniqueIdentifier>{71A79B02-6F38-4D9C-8B41-3B58E20F4A1E}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="TestSupport.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\Helpers.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\helpers_filesystem.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\helpers_variables.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\newplus_icon_utilities.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\template_folder.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\NewShellExtensionContextMenu\template_item.h">
+      <Filter>Product Sources</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="TestSupport.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="DatedFileNameTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="EnvironmentVariablesTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TemplateFolderTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="IconUtilitiesTests.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\Helpers.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\new_utilities.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\newplus_icon_utilities.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\settings.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\template_folder.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\template_item.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\trace.cpp">
+      <Filter>Product Sources</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+  </ItemGroup>
+</Project>

@@ -17,8 +17,8 @@ namespace Microsoft.PowerToys.PowerRename.UITests;
 /// </summary>
 /// <remarks>
 /// The scope is the Settings/runner scope because the runner owns module enablement and therefore
-/// the context-menu registration. The PowerRename window itself is launched per test with its item
-/// list on the command line, which is how the shell extension starts it for a user selection.
+/// the context-menu registration. The autocomplete test launches the window directly with file
+/// arguments; the Explorer smoke exercises the shell's separate selection-pipe path.
 /// </remarks>
 public abstract class PowerRenameTestBase : UITestBase
 {
@@ -28,9 +28,6 @@ public abstract class PowerRenameTestBase : UITestBase
     protected const string ReplaceBoxAutomationId = "textBox_replace";
     protected const string ApplyButtonAutomationId = "button_rename";
     protected const string RegularExpressionsAutomationId = "checkBox_regex";
-    protected const string MatchAllOccurrencesAutomationId = "checkBox_matchAll";
-    protected const string CaseSensitiveAutomationId = "checkBox_case";
-    protected const string OriginalCountAutomationId = "OriginalCount";
     protected const string RenamedCountAutomationId = "RenamedCount";
     protected const int WindowTimeoutMS = 30_000;
     protected const int PreviewTimeoutMS = 30_000;
@@ -53,6 +50,7 @@ public abstract class PowerRenameTestBase : UITestBase
 
     private readonly List<string> temporaryFolders = new();
     private readonly Dictionary<string, byte[]?> moduleStateSnapshot = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly Dictionary<string, string> lastAppliedText = new(StringComparer.Ordinal);
 
     protected PowerRenameTestBase()
@@ -151,14 +149,6 @@ public abstract class PowerRenameTestBase : UITestBase
         return path;
     }
 
-    protected static string CreateSubFolder(string parent, string folderName)
-    {
-        var path = Path.Combine(parent, folderName);
-        Directory.CreateDirectory(path);
-        Assert.IsTrue(Directory.Exists(path), $"Fixture folder was not created at '{path}'.");
-        return path;
-    }
-
     /// <summary>Entry names directly under <paramref name="folder"/>, ordered for stable comparison.</summary>
     /// <remarks>Ordinal ordering on purpose: a case-only rename is a real PowerRename scenario.</remarks>
     protected static IReadOnlyList<string> EntryNames(string folder) =>
@@ -253,8 +243,7 @@ public abstract class PowerRenameTestBase : UITestBase
     // ---- PowerRename window --------------------------------------------------------------------
     /// <summary>
     /// Launch the PowerRename window over <paramref name="paths"/> and wait until its item list is
-    /// populated. The item list is passed on the command line, matching how the shell extension
-    /// starts the UI for an Explorer selection.
+    /// populated. This direct-argument path does not exercise the shell's selection pipe.
     /// </summary>
     /// <remarks>
     /// The returned session is process-scoped: a WinUI desktop app owns several top-level HWNDs, and
@@ -442,12 +431,6 @@ public abstract class PowerRenameTestBase : UITestBase
         }
     }
 
-    protected string GetSearchText(Session window) =>
-        window.Find<TextBox>(By.AccessibilityId(SearchBoxAutomationId)).Value;
-
-    protected string GetReplaceText(Session window) =>
-        window.Find<TextBox>(By.AccessibilityId(ReplaceBoxAutomationId)).Value;
-
     protected void SetOptionCheckBox(Session window, string automationId, bool value)
     {
         Step($"Setting checkbox '{automationId}' to {value}");
@@ -485,36 +468,10 @@ public abstract class PowerRenameTestBase : UITestBase
     private static bool GetToggleState(Element element) =>
         string.Equals(element.GetProperty("ToggleState"), "On", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Select an entry of the "Apply to" combo box; its popup lives in a separate window.</summary>
-    protected void SelectApplyTo(Session window, string itemAutomationId)
-    {
-        Step($"Selecting rename scope '{itemAutomationId}'");
-        var comboBox = window.Find<ComboBox>(By.AccessibilityId("comboBox_renameParts"), timeoutMS: PreviewTimeoutMS);
-        comboBox.Invoke(msPostAction: 400);
-        window.Find<Element>(By.AccessibilityId(itemAutomationId), timeoutMS: PreviewTimeoutMS)
-            .Invoke(msPostAction: 400);
-    }
-
     // ---- preview -------------------------------------------------------------------------------
     /// <summary>The per-item checkbox, whose UIA name is the item's original name.</summary>
     protected static CheckBox? FindRowCheckBox(Session window, string originalName, int timeoutMS = 2_000) =>
         FindExact<CheckBox>(window, originalName, timeoutMS);
-
-    /// <summary>Include or exclude a single preview row, guarded on its current toggle state.</summary>
-    protected void SetRowChecked(Session window, string originalName, bool value)
-    {
-        Step($"Setting the '{originalName}' row checkbox to {value}");
-        var row = FindRowCheckBox(window, originalName, PreviewTimeoutMS);
-        Assert.IsNotNull(row, $"The PowerRename item list did not contain a row for '{originalName}'.");
-        if (row!.IsChecked != value)
-        {
-            row.Invoke(msPostAction: 300);
-        }
-
-        Assert.IsTrue(
-            row.WaitForProperty("ToggleState", value ? "On" : "Off", timeoutMS: 5_000),
-            $"The '{originalName}' row did not settle to {(value ? "checked" : "unchecked")}.");
-    }
 
     /// <summary>Wait until the preview stops offering <paramref name="renamedName"/> for any row.</summary>
     protected void WaitForPreviewToDropName(Session window, string renamedName)
@@ -523,7 +480,8 @@ public abstract class PowerRenameTestBase : UITestBase
         Assert.IsTrue(
             WaitForPreview(
                 window,
-                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is null),
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is null,
+                allowReapply: false),
             $"The PowerRename preview still showed '{renamedName}'. {DescribeSurface(window)}");
     }
 
@@ -534,18 +492,16 @@ public abstract class PowerRenameTestBase : UITestBase
         Assert.IsTrue(
             WaitForPreview(
                 window,
-                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is not null),
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is not null,
+                allowReapply: true),
             $"The PowerRename preview never showed '{renamedName}'. {DescribeSurface(window)}");
     }
 
-    protected void WaitForOriginalCount(Session window, int count) =>
-        WaitForCount(window, OriginalCountAutomationId, count, "original");
-
     /// <summary>Wait until the "will be renamed" badge reads <paramref name="count"/>.</summary>
-    protected void WaitForRenamedCount(Session window, int count)
-        => WaitForCount(window, RenamedCountAutomationId, count, "renamed");
+    protected void WaitForRenamedCount(Session window, int count) =>
+        WaitForCount(window, RenamedCountAutomationId, count, "renamed", allowReapply: count > 0);
 
-    private void WaitForCount(Session window, string automationId, int count, string description)
+    private void WaitForCount(Session window, string automationId, int count, string description, bool allowReapply)
     {
         var badge = "(" + count.ToString(CultureInfo.InvariantCulture) + ")";
         Step($"Waiting for the {description} count badge to read '{badge}'");
@@ -553,15 +509,19 @@ public abstract class PowerRenameTestBase : UITestBase
             WaitForPreview(
                 window,
                 () => window.FindAll<TextBlock>(By.AccessibilityId(automationId), timeoutMS: 500)
-                    .Any(element => element.Name.Equals(badge, StringComparison.Ordinal))),
+                    .Any(element => element.Name.Equals(badge, StringComparison.Ordinal)),
+                allowReapply),
             $"The PowerRename header never reported {badge} {description} items. {DescribeSurface(window)}");
     }
 
     /// <summary>
-    /// Poll a preview condition, re-typing the search and replace terms every few seconds so terms the
-    /// rename engine never received are corrected instead of waited out.
+    /// Poll a preview condition until it holds across consecutive samples. When
+    /// <paramref name="allowReapply"/> is true, re-type the search and replace terms every few
+    /// seconds so terms the rename engine never received are corrected instead of waited out.
+    /// Waits for cleared/dropped previews must keep this false because clearing search to an empty
+    /// string would itself clear stale results and mask regressions.
     /// </summary>
-    private bool WaitForPreview(Session window, Func<bool> isReady)
+    private bool WaitForPreview(Session window, Func<bool> isReady, bool allowReapply)
     {
         const int requiredConsecutiveMatches = 3;
         var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(PreviewTimeoutMS);
@@ -580,7 +540,7 @@ public abstract class PowerRenameTestBase : UITestBase
             {
                 consecutiveMatches = 0;
 
-                if (DateTime.UtcNow >= nextNudge && lastAppliedText.Count > 0)
+                if (allowReapply && DateTime.UtcNow >= nextNudge && lastAppliedText.Count > 0)
                 {
                     ReapplySearchAndReplaceText(window);
                     nextNudge = DateTime.UtcNow + TimeSpan.FromSeconds(6);
@@ -640,7 +600,7 @@ public abstract class PowerRenameTestBase : UITestBase
             $"within {RenameTimeoutMS}ms of pressing Apply.");
     }
 
-    private static Element FindApplyButton(Session window) =>
+    protected static Element FindApplyButton(Session window) =>
         window.Find<Element>(By.AccessibilityId(ApplyButtonAutomationId), timeoutMS: PreviewTimeoutMS);
 
     // ---- lookup --------------------------------------------------------------------------------

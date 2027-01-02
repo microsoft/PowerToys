@@ -41,7 +41,7 @@ namespace ColorPicker.UnitTests.Helpers
         [TestMethod]
         public void Unsupported_extension_is_rejected_before_writing()
         {
-            Assert.ThrowsException<InvalidOperationException>(() => ExportedColors.ToFileContent(".docx"));
+            Assert.ThrowsExactly<InvalidOperationException>(() => ExportedColors.ToFileContent(".docx"));
         }
     }
 }

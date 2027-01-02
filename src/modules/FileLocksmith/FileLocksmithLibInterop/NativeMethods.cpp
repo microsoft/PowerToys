@@ -44,6 +44,7 @@ namespace winrt::PowerToys::FileLocksmithLib::Interop::implementation
                 hstring { result_cpp[i].name },
                 result_cpp[i].pid,
                 hstring{ result_cpp[i].user },
+                hstring{ result_cpp[i].user_sid },
                     winrt::com_array<hstring>
                 {
                     result_cpp[i].files.begin(), result_cpp[i].files.end()

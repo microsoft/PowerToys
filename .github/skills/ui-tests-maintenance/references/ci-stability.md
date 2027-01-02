@@ -241,21 +241,20 @@ restart), when the enabled-module set changes, or to recover from a terminal fai
 ## Principle 5a — Keep module lifecycle tests on real Release Settings IPC
 
 The Runner is the server for the Settings named pipe and owns module enable/disable lifecycle. Since
-the security hardening in #49527, a **Release** Runner accepts `PowerToys.Settings.exe` only when the
+the security hardening in #49527, the Runner accepts `PowerToys.Settings.exe` only when the
 client is in the Runner-relative `WinUI3Apps` directory, has the allow-listed basename and matching
 file version, and carries an intact Microsoft Authenticode signature chaining to `LocalMachine\Root`.
-Debug builds relax only the signature check; directory, basename, and version checks remain active.
+The same checks apply in Debug and Release.
 
 This creates a deceptive CI symptom:
 
 | Environment | Expected behavior |
 |---|---|
-| Local Debug Runner + unsigned Settings | Direct Settings lifecycle works because `_DEBUG` compiles out only the signature requirement. |
 | Installed Microsoft-signed Release build | Direct Settings lifecycle works through the production authentication path. |
-| Unsigned PR Release build without test setup | The switch may visibly change, but the Runner rejects the client before dispatch/persistence; module events/processes remain alive. |
+| Unsigned Debug or Release build | The switch may visibly change, but the Runner rejects the client before dispatch/persistence; module events/processes remain alive. |
 
-Do not treat an older green Settings-toggle test as proof that unsigned Release IPC is healthy. It
-may predate #49527, run against Debug, install officially signed bits, or assert only `ToggleState`
+Do not treat an older green Settings-toggle test as proof that unsigned IPC is healthy. It
+may predate signature enforcement, install officially signed bits, or assert only `ToggleState`
 without checking a Runner-owned effect. Establish the build configuration, signing path, and runtime
 assertion before comparing suites.
 

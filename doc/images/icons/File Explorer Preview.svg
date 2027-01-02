@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="file-explorer-preview-front" x1="44.5" y1="15.5" x2="147.5" y2="203.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFD96A"/>
+      <stop offset="0.5" stop-color="#FFCB3D"/>
+      <stop offset="0.75" stop-color="#F9BE1F"/>
+      <stop offset="1" stop-color="#F4B200"/>
+    </linearGradient>
+    <linearGradient id="file-explorer-preview-highlight" x1="3" y1="0" x2="189" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF" stop-opacity="0.27"/>
+      <stop offset="1" stop-color="#FFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="file-explorer-preview-back-fill" x1="0" y1="37" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E09F00"/>
+      <stop offset="0.45" stop-color="#D89A00"/>
+      <stop offset="1" stop-color="#C58D00"/>
+    </linearGradient>
+    <linearGradient id="file-explorer-preview-pane" x1="68.5" y1="107" x2="123.5" y2="201" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1699E4"/>
+      <stop offset="1" stop-color="#005BAE"/>
+    </linearGradient>
+    <path id="file-explorer-preview-back" d="M3 26.5A8 8 0 0 1 11 18.5H58.97A11 11 0 0 1 67.5 22.56L75.6 32.52A4 4 0 0 0 78.7 34H181A8 8 0 0 1 189 42V100H3Z"/>
+    <path id="file-explorer-preview-front-shape" d="M3 53.7A8 8 0 0 1 11 45.7H58C66 45.7 70 37.9 78 37.9H181A8 8 0 0 1 189 45.9V173.25A8 8 0 0 1 181 181.25H11A8 8 0 0 1 3 173.25Z"/>
+    <clipPath id="file-explorer-preview-front-clip">
+      <use href="#file-explorer-preview-front-shape"/>
+    </clipPath>
+    <filter id="file-explorer-preview-blur-pane" x="10" y="100" width="172" height="100" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <use href="#file-explorer-preview-back" fill="url(#file-explorer-preview-back-fill)"/>
+  <use href="#file-explorer-preview-front-shape" fill="url(#file-explorer-preview-front)"/>
+  <g clip-path="url(#file-explorer-preview-front-clip)">
+    <path d="M3 45.7H58C66 45.7 70 37.9 78 37.9H189" stroke="url(#file-explorer-preview-highlight)" stroke-width="7.5"/>
+    <path d="M34 151A24 24 0 0 1 58 127H134A24 24 0 0 1 158 151V190H34Z" fill="#000" fill-opacity="0.27" filter="url(#file-explorer-preview-blur-pane)"/>
+    <path d="M34 151A24 24 0 0 1 58 127H134A24 24 0 0 1 158 151V190H34Z" fill="url(#file-explorer-preview-pane)"/>
+  </g>
+  <rect x="57.25" y="150.25" width="77.5" height="7.75" rx="3.875" fill="#114A8B"/>
+</svg>

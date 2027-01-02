@@ -17,8 +17,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
-using Common.UI;
 using Mages.Core.Runtime.Converters;
+using ManagedCommon.Threading;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Telemetry;
 using PowerLauncher.Helper;
@@ -108,13 +108,15 @@ namespace PowerLauncher.ViewModel
         {
             Log.Info("RegisterHotkey()", GetType());
 
+            var dispatcher = Application.Current.Dispatcher;
+
             // Allow OOBE to call PowerToys Run.
-            NativeEventWaiter.WaitForEventLoop(Constants.PowerLauncherSharedEvent(), OnHotkey, Application.Current.Dispatcher, _nativeWaiterCancelToken);
+            NativeEventWaiter.WaitForEventLoop(Constants.PowerLauncherSharedEvent(), OnHotkey, action => dispatcher.BeginInvoke(action), _nativeWaiterCancelToken);
 
             if (_settings.StartedFromPowerToysRunner)
             {
                 // Allow runner to call PowerToys Run from the centralized keyboard hook.
-                NativeEventWaiter.WaitForEventLoop(Constants.PowerLauncherCentralizedHookSharedEvent(), OnCentralizedKeyboardHookHotKey, Application.Current.Dispatcher, _nativeWaiterCancelToken);
+                NativeEventWaiter.WaitForEventLoop(Constants.PowerLauncherCentralizedHookSharedEvent(), OnCentralizedKeyboardHookHotKey, action => dispatcher.BeginInvoke(action), _nativeWaiterCancelToken);
             }
 
             _settings.PropertyChanged += (s, e) =>

@@ -6,6 +6,26 @@ Grab and Move moves a window with modifier + left drag and resizes it with modif
 Settings supports choosing Alt or Windows as the modifier, showing window geometry, and excluding
 applications. Settings changes apply to the running module without a restart.
 
+### Local prototype: opposite-edge resizing
+
+Choose **Ctrl** (the default), **Shift**, or **Disabled** in **Opposite-edge resize modifier**.
+Hold the activation modifier and the selected additional modifier, then drag with either mouse button to resize
+the edge or corner opposite the nearest handle. Dragging down and right near the
+upper-left corner keeps that corner anchored and shrinks the window from the
+bottom-right. Dragging in the other direction enlarges it.
+
+The mode is selected at mouse-down and the opposite handle stays fixed for the
+gesture, even if the additional modifier is released or the pointer crosses the window's midpoint.
+Without the additional modifier, left drag still moves and right drag still resizes the nearest
+handle. Disabling modifier-assisted resizing also disables opposite-edge resizing.
+
+The `oppositeResizeModifier` integer setting uses 0 = Ctrl, 1 = Shift, and 2 = Disabled.
+Settings without this property default to Ctrl. Changes hot-reload for the next gesture.
+Only the selected additional modifier is accepted; the unselected key remains conflicting input.
+Keyboard shortcuts still pass through when no mouse gesture is claimed. Alt+Shift can switch input
+languages, Ctrl+Shift can switch keyboard layouts, and Ctrl+Alt can conflict with application shortcuts.
+Choose modifiers to suit the input configuration; this feature does not suppress language-switching shortcuts.
+
 ## Code structure
 
 | Location | Responsibility |
@@ -18,10 +38,59 @@ applications. Settings changes apply to the running module without a restart.
 | `.pipelines\umdf-hid-smoke` | Test-only driver build, signing, provisioning, cleanup and transport probe |
 | `.pipelines\umdf` | Shared UMDF build, fixture orchestration, ownership, trust and diagnostic primitives |
 
+## Touchpad move and resize
+
+With **Move windows with the touchpad** enabled, a fresh single-finger HID motion report
+qualifies the drag. The touchpad timer samples the Windows cursor and applies the normal drag
+threshold. This preserves pointer acceleration even on devices whose cursor updates are marked
+injected. The mouse hook still ignores injected events.
+
+The HID contact count limits the slots read for each frame. Only valid slots with their tip
+switch set count as fingers; unused slots can still contain old contact data.
+
+## Separate resize modes for touchpad and touchscreen
+
+**Move windows** enables one-finger movement. **Resize windows with two fingers**
+is a separate master switch shared by both devices. Resize works with Move off.
+
+The **Resize gesture** drop-down selects one gesture for both devices. Turning off
+two-finger resize disables the drop-down without changing the selection.
+Hold the activation modifier and place two fingers before starting a drag.
+
+- **Two-finger drag** uses the midpoint displacement to drag the nearest
+  edge or corner. The starting edge or corner stays fixed for the gesture.
+  A drag that starts inside the central eighth of each window dimension does not resize it.
+  The touchpad cursor follows a resize after it begins.
+- **Pinch to resize** changes the window width and height from the change in horizontal
+  and vertical separation. On a touchpad the starting cursor position anchors the
+  window. On a touchscreen the starting midpoint anchors the resize. Moving
+  both touchscreen contacts together without changing their separation leaves
+  the window in place. With Move enabled,
+  touchscreen pinch can resume one-finger movement after one finger lifts.
+
+Wheel events pass through to Windows and the target application. The mouse hook
+does not associate a wheel event with an individual touchpad or mouse.
+
+The same mode applies to both devices. The settings file stores `separateMove`,
+`separateResize`, and `separatePinch`. Move and resize are off by default;
+`separatePinch` selects pinch when true and drag when false.
+
+Standalone checks from a Visual Studio developer prompt in the module directory
+
+```cmd
+cl /nologo /std:c++20 /EHsc /I. ..\Tests\GestureTests.cpp TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\GestureTests.exe" user32.lib
+"%TEMP%\GestureTests.exe"
+```
+
+GestureSettingsTests.cs checks defaults, serialization, and IPC against the Release
+Settings library. GestureSwitchTests.cs checks drop-down selection and retention in
+the compiled view model using a local callback in place of the running PowerToys process.
+
 ## UI tests
 
-The suite uses `Microsoft.PowerToys.UITest` and winappcli, not WinAppDriver/Selenium. Its eight
-cases cover Alt move/resize, geometry visibility for both gestures, live modifier changes,
+The suite uses `Microsoft.PowerToys.UITest` and winappcli, not WinAppDriver/Selenium. Its
+cases cover Alt move/resize, Ctrl/Shift opposite-edge resizing with both buttons and key orders,
+early resize-modifier release, disabled opposite-edge mode, geometry visibility, live modifier changes,
 application exclusions, disable/re-enable behavior and repeated modifier selection while the
 inert fixture owns foreground, through the real Settings UI.
 
@@ -136,9 +205,8 @@ error logs. The test executable is:
 <repo>\<platform>\Debug\tests\GrabAndMove.UITests\net11.0-windows10.0.26100.0\GrabAndMove.UITests.exe
 ```
 
-**Runtime configuration and test configuration are separate.** A Release test executable can
-drive a Debug runtime, but it does not turn an unsigned Release Runner into a Debug Runner.
-The quickstart builds both in Debug to keep the runtime choice explicit.
+**Runtime configuration and test configuration are separate.** The quickstart builds both in
+Debug to keep the runtime choice explicit. A Debug runtime does not relax Settings IPC authentication.
 
 ### 2. Build and self-sign the native driver
 
@@ -300,22 +368,17 @@ OEM INFs or certificate-store entries. A failure before a journal was created ca
 report; inspect the original install error rather than interpreting a missing report as success.
 Restoring the disposable VM checkpoint is another way to return it to its original state.
 
-## Driver signing is not Release Settings IPC signing
+## Driver signing is not Settings IPC signing
 
 The bundle's certificate signs the virtual-HID binaries/catalog. It is not the Microsoft-publisher
-identity required by the Release Runner's authenticated Settings IPC.
+identity required by the Runner's authenticated Settings IPC.
 
-A locally unsigned Release runtime can open Settings while rejecting module enable/disable
-commands with `not-microsoft-signed`. Debug relaxes only that signature check; matching versions,
-filenames and the `WinUI3Apps` directory layout are still required.
+An unsigned Debug or Release runtime can open Settings while rejecting module enable/disable
+commands with `not-microsoft-signed`. The signature, version, filename, and `WinUI3Apps` directory
+checks apply in both configurations.
 
-For Release validation, use a matching officially signed runtime or the existing
-[`signSparsePackages.ps1 -RequiredAuthenticodeFile` companion-signing workflow](../../../.github/skills/ui-tests-maintenance/references/ci-stability.md#principle-5a--keep-module-lifecycle-tests-on-real-release-settings-ipc)
-for **both** `PowerToys.exe` and `PowerToys.Settings.exe` on the isolated execution machine.
-Keep its certificate marker separate from `driver-state.json` and remove that test trust with
-[removeTestSigningCertificates.ps1](../../../.pipelines/removeTestSigningCertificates.ps1).
-When signing a payload on a separate build host, use `-SkipLocalTrust` and export only the public
-certificate for the guest; do not install execution-machine trust on the build host.
+For authenticated Settings lifecycle validation, use a matching officially signed runtime with
+both `PowerToys.exe` and `PowerToys.Settings.exe` on the isolated execution machine.
 Never replace the Settings lifecycle assertions with a settings-file/restart fallback.
 
 ## Optional transport-only probe

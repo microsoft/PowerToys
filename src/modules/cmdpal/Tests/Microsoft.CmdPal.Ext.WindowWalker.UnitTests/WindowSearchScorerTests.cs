@@ -25,7 +25,7 @@ public class WindowSearchScorerTests
             FuzzyStringMatcher.ScoreFuzzy(query, title),
             FuzzyStringMatcher.ScoreFuzzy(query, processName ?? string.Empty));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("word budget")]
     [DataRow("budget word")]
     [DataRow("winword budget")]
@@ -76,7 +76,7 @@ public class WindowSearchScorerTests
         Assert.AreEqual(0, WindowSearchScorer.Score("explorer documents", "Downloads", "explorer"));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("word spreadsheet")]
     [DataRow("budget excel")]
     [DataRow("word budget nonexistentword")]
@@ -87,7 +87,7 @@ public class WindowSearchScorerTests
         Assert.AreEqual(0, score, $"Expected '{query}' not to match, but scored {score}.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("word")]
     [DataRow("budget")]
     [DataRow("winword")]
@@ -100,7 +100,7 @@ public class WindowSearchScorerTests
         Assert.AreEqual(LegacyScore(query, WordTitle, WordProcess), score);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("budget review", "Quarterly budget review - Word", DisplayName = "Single spaces in both")]
     [DataRow("budget   review", "Quarterly budget   review - Word", DisplayName = "Repeated spaces in both")]
     [DataRow("budget\treview", "Quarterly budget\treview - Word", DisplayName = "Tab in both")]
@@ -117,7 +117,7 @@ public class WindowSearchScorerTests
             $"'{query}' scored {score}, below the previous whole-query score of {LegacyScore(query, title, WordProcess)}.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("  word   budget  ", DisplayName = "Surrounding and repeated spaces")]
     [DataRow("word\tbudget", DisplayName = "Tab")]
     [DataRow("word\u00A0budget", DisplayName = "Non-breaking space")]
@@ -133,7 +133,7 @@ public class WindowSearchScorerTests
         Assert.AreEqual(expected, WindowSearchScorer.Score(query, WordTitle, WordProcess));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("budget\u00A0review", DisplayName = "Non-breaking space")]
     [DataRow("  budget   review ", DisplayName = "Surrounding and repeated spaces")]
     public void Score_WholeQueryMatch_SurvivesWhitespaceNormalization(string query)
@@ -148,7 +148,7 @@ public class WindowSearchScorerTests
             WindowSearchScorer.Score(query, title, WordProcess));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("   ")]

@@ -21,9 +21,18 @@ namespace
     };
 }
 
-template_item::template_item(const std::filesystem::path entry)
+template_item::template_item(std::filesystem::path entry)
+    : path(std::move(entry))
 {
-    path = entry;
+    file_attributes = GetFileAttributesW(path.c_str());
+    is_dir = (file_attributes != INVALID_FILE_ATTRIBUTES) && ((file_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0);
+}
+
+template_item::template_item(std::filesystem::path entry, DWORD attrs)
+    : path(std::move(entry))
+    , is_dir((attrs != INVALID_FILE_ATTRIBUTES) && ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0))
+    , file_attributes(attrs)
+{
 }
 
 std::wstring template_item::get_menu_title(const bool show_extension, const bool show_starting_digits, const bool show_resolved_variables) const
@@ -46,7 +55,7 @@ std::wstring template_item::get_menu_title(const bool show_extension, const bool
         return title;
     }
 
-    if (!helpers::filesystem::is_directory(path))
+    if (!is_dir)
     {
         std::wstring ext = path.extension();
         title = title.substr(0, title.length() - ext.length());
@@ -100,7 +109,7 @@ std::wstring template_item::remove_starting_digits_from_filename(std::wstring fi
         // If it's a file, we always keep it (e.g. 001231.txt or 001231).
         // If it's a folder, we only strip if it looks like it has an extension (which is actually part of the name for folders).
         // e.g. "0123.Name" -> Strip. "001231" -> Keep.
-        const bool is_folder = helpers::filesystem::is_directory(path);
+        const bool is_folder = is_dir;
         const bool has_extension = filename_path.has_extension();
 
         if (!is_folder || !has_extension)
@@ -159,10 +168,6 @@ std::wstring template_item::remove_starting_digits_from_filename(std::wstring fi
 
 std::wstring template_item::get_explorer_icon() const
 {
-    // Use the non-throwing filesystem query: this runs while Explorer builds the context menu, so a
-    // throwing directory check here could take down the shell extension. On error, treat as a file.
-    std::error_code ec;
-    const bool is_dir = std::filesystem::is_directory(path, ec) && !ec;
     return icon_utilities::get_explorer_icon(path, is_dir);
 }
 

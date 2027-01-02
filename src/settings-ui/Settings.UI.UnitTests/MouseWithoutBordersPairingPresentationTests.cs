@@ -41,7 +41,7 @@ public sealed class MouseWithoutBordersPairingPresentationTests
             """.Replace("\r\n", "\n"));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
@@ -86,7 +86,7 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         Assert.IsFalse(model.HasServiceModeError);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task ServiceModeChangeReportsFailureWithoutPublishingBeforeShutdown(bool shutdownFails)
@@ -145,7 +145,7 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         Assert.IsFalse(model.HasPairingError);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false, "unencrypted-key", "unencrypted-key", true, false, false)]
     [DataRow(false, false, "mwb-dpapi:v1:TEST", "", true, false, true)]
     [DataRow(true, false, "mwb-dpapi:v1:TEST", "********", false, true, false)]
@@ -169,7 +169,7 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         Assert.AreEqual(setupRequired, model.PairingSetupRequired);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("mwb-dpapi:v1:TEST", true)]
     [DataRow("mwb-dpapi:v1:", true)]
     [DataRow("mwb-dpapi:v1:!", true)]
@@ -452,7 +452,7 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         Assert.IsFalse(reload.Contains("storedKey", StringComparison.Ordinal));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("public Task ConnectToMachine(", "Setting.Values.MyKey = securityKey;")]
     [DataRow("public async Task<string> GenerateNewKey()", "Setting.Values.MyKey = key;")]
     public void PairingRequestSourceContractProtectsKeyBeforeChangingOtherState(string signature, string assignment)

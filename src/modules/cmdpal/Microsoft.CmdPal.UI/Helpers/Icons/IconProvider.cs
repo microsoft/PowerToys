@@ -26,6 +26,7 @@ public static partial class IconProvider
     private static IIconSourceProvider _provider64 = null!;
     private static IIconSourceProvider _provider256 = null!;
     private static IIconSourceProvider _providerUnbound = null!;
+    private static IIconLoaderService _loader = null!;
     private static ImageIconSource? _appIconFallbackSource;
 
     public static void Initialize(IServiceProvider serviceProvider)
@@ -36,6 +37,15 @@ public static partial class IconProvider
         _provider64 = serviceProvider.GetRequiredKeyedService<IIconSourceProvider>(WellKnownIconSize.Size64);
         _provider256 = serviceProvider.GetRequiredKeyedService<IIconSourceProvider>(WellKnownIconSize.Size256);
         _providerUnbound = serviceProvider.GetRequiredKeyedService<IIconSourceProvider>(WellKnownIconSize.Unbound);
+        _loader = serviceProvider.GetRequiredService<IIconLoaderService>();
+    }
+
+    internal static void SourceRequestedPreview(SourceRequestedEventArgs args, ImagePreviewDecode? decode = null)
+    {
+        var provider = decode is null
+            ? _providerUnbound
+            : new IconSourceProvider(_loader, decode.Bounds, isPriority: true, previewDecode: decode);
+        SourceRequestedCore(provider, args);
     }
 
     private static async void SourceRequestedCore(IIconSourceProvider service, SourceRequestedEventArgs args)
@@ -71,7 +81,8 @@ public static partial class IconProvider
                     args.Scale,
                     args.Diagnostics,
                     args,
-                    args.Theme);
+                    args.Theme,
+                    args.DecodeMode);
         }
         catch (Exception ex)
         {

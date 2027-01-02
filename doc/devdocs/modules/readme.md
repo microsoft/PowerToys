@@ -36,6 +36,12 @@ This section contains documentation for individual PowerToys modules, including 
 | [Workspaces](workspaces.md) | Tool for saving and restoring window layouts for different projects |
 | [ZoomIt](zoomit.md) | Screen zoom and annotation tool |
 
+## Cross-module guides
+
+| Guide | Description |
+|-------|-------------|
+| [Package identity](sparse-identity.md) | Giving a module package identity and a Start entry through the shared sparse package |
+
 ## Adding New Module Documentation
 
 When adding documentation for a new module:
