@@ -34,6 +34,7 @@ namespace ColorPicker
             _userSettings = userSettings;
 
             ExtendsContentIntoTitleBar = true;
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             SetTitleBar(AppTitleBar);
 
             // Keep the visible in-app title concise, but preserve the more descriptive native/UIA
