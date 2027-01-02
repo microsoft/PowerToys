@@ -52,7 +52,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         CultureInfo.CurrentUICulture = originalUiCulture;
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", 1)] // Common time queries should return results
     [DataRow("date", 1)] // Common date queries should return results
     [DataRow("now", 1)] // Now should return multiple results
@@ -74,12 +74,12 @@ public class QueryTests : CommandPaletteUnitTestBase
             $"Expected at least {expectedMinResultCount} results for query '{query}', but got {results.Count}");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "time")]
     [DataRow("date", "date")]
     [DataRow("year", "year")]
     [DataRow("now", "now")]
-    [DataRow("year", "year")]
+    [DataRow("month", "month")]
     public void BasicQueryTest(string input, string expectedMatchTerm)
     {
         var settings = new Settings();
@@ -100,7 +100,7 @@ public class QueryTests : CommandPaletteUnitTestBase
             $"Expected to match '{expectedMatchTerm}' in title or subtitle but got '{firstItem.Title}' - '{firstItem.Subtitle}'");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("unix", "Unix epoch time")]
     [DataRow("unix epoch time in milli", "Unix epoch time in milliseconds")]
     [DataRow("file", "Windows file time (Int64 number)")]
@@ -144,7 +144,7 @@ public class QueryTests : CommandPaletteUnitTestBase
             $"Expected to match '{expectedMatchTerm}' in title or subtitle but got '{firstItem.Title}' - '{firstItem.Subtitle}'");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("abcdefg")]
     [DataRow("timmmmeeee")]
     [DataRow("timtaaaetetaae::u1646408119")]
@@ -185,7 +185,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         Assert.IsTrue(firstItem!.Title.StartsWith("Error: Invalid input", StringComparison.CurrentCulture), $"Query '{query}' should return an error result for invalid input");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow(null)]
     public void EmptyQueryReturnsAllResults(string input)
@@ -200,7 +200,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         Assert.IsTrue(results.Length > 0, $"Empty query should return results");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time u", "Time UTC")]
     [DataRow("now u", "Now UTC")]
     [DataRow("iso utc", "ISO 8601 UTC")]
@@ -220,7 +220,7 @@ public class QueryTests : CommandPaletteUnitTestBase
         Assert.IsTrue(firstResult!.Subtitle.StartsWith(expectedSubtitle, StringComparison.CurrentCulture), $"Could not find result with subtitle starting with '{expectedSubtitle}' for query '{query}'");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time::12:30:45", "12:30 PM")]
     [DataRow("date::2023-12-25", "12/25/2023")]
     [DataRow("now::u1646408119", "132908817190000000")]

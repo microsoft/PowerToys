@@ -10,7 +10,7 @@ namespace Microsoft.Plugin.Folder.UnitTests
     [TestClass]
     public class EnvironmentHelperTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(@"%", true)]
         [DataRow(@"%P", true)]
         [DataRow(@"%PROGRAMDATA%", true)]

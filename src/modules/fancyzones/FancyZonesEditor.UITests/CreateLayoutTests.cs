@@ -36,7 +36,7 @@ public class CreateLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == name));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CreateWithCustomName")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CreateWithCustomName")]
     [TestCategory("FancyZones Editor #3")]
     public void CreateWithCustomName()
     {
@@ -64,7 +64,7 @@ public class CreateLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == name));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CreateGrid")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CreateGrid")]
     [TestCategory("FancyZones Editor #3")]
     public void CreateGrid()
     {
@@ -84,7 +84,7 @@ public class CreateLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Type == type.TypeToString()));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CreateCanvas")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CreateCanvas")]
     [TestCategory("FancyZones Editor #3")]
     public void CreateCanvas()
     {
@@ -104,7 +104,7 @@ public class CreateLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Type == type.TypeToString()));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CancelGridCreation")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CancelGridCreation")]
     [TestCategory("FancyZones Editor #3")]
     public void CancelGridCreation()
     {
@@ -122,7 +122,7 @@ public class CreateLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(0, data.CustomLayouts.Count);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CancelCanvasCreation")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CancelCanvasCreation")]
     [TestCategory("FancyZones Editor #3")]
     public void CancelCanvasCreation()
     {

@@ -17,21 +17,100 @@ public sealed class WindowControlTests
     {
         var root = new IntPtr(1);
         var child = new IntPtr(2);
-        Assert.IsTrue(WindowControl.IsExposedCaption(
+        Assert.IsNull(WindowControl.GetCaptionRejection(
             root,
             child,
             _ => root,
-            target => target == child ? 2 : 1));
+            _ => throw new AssertFailedException("A non-transparent child must not walk to its parent."),
+            target => (target == child ? 2 : 1, null)));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestWalksParentsThroughTransparentChildrenToCaption()
+    {
+        var root = new IntPtr(1);
+        var dock = new IntPtr(2);
+        var ribbon = new IntPtr(3);
+        var parents = new Dictionary<IntPtr, IntPtr>
+        {
+            [ribbon] = dock,
+            [dock] = root,
+        };
+
+        Assert.IsNull(WindowControl.GetCaptionRejection(
+            root,
+            ribbon,
+            _ => root,
+            child => parents[child],
+            target => (target == root ? 2 : -1, null)));
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(20)]
+    public void CaptionHitTestRejectsTransparentChildWhenAncestorReturnsNonCaption(int hit)
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsNotNull(WindowControl.GetCaptionRejection(
+            root,
+            child,
+            _ => root,
+            target => target == child ? root : IntPtr.Zero,
+            target => (target == child ? -1 : hit, null)));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestStopsAtRootWhenRootIsTransparent()
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsNotNull(WindowControl.GetCaptionRejection(
+            root,
+            child,
+            _ => root,
+            target => target == child ? root : throw new AssertFailedException("Must not walk past the root window."),
+            _ => (-1, null)));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestRejectsTransparentChainWithNoParent()
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsNotNull(WindowControl.GetCaptionRejection(
+            root,
+            child,
+            _ => root,
+            _ => IntPtr.Zero,
+            _ => (-1, null)));
     }
 
     [TestMethod]
     public void CaptionHitTestRejectsAnotherWindowsCaption()
     {
-        Assert.IsFalse(WindowControl.IsExposedCaption(
+        var rejection = WindowControl.GetCaptionRejection(
             new IntPtr(1),
             new IntPtr(2),
             _ => new IntPtr(3),
-            _ => throw new AssertFailedException("A foreign window must not be hit-tested or clicked.")));
+            _ => throw new AssertFailedException("A foreign window must not be walked."),
+            _ => throw new AssertFailedException("A foreign window must not be hit-tested or clicked."));
+        Assert.IsNotNull(rejection);
+        Assert.Contains("root mismatch", rejection);
+    }
+
+    [TestMethod]
+    [DataRow(null, "WM_NCHITTEST=0")]
+    [DataRow(1460, "timed out")]
+    [DataRow(5, "Win32 error 5")]
+    public void CaptionHitTestDistinguishesNowhereFromTimeoutAndFailure(int? error, string expected)
+    {
+        var window = new IntPtr(1);
+        var rejection = WindowControl.GetCaptionRejection(window, window, _ => window, _ => IntPtr.Zero, _ => (0, error));
+        Assert.IsNotNull(rejection);
+        Assert.Contains(expected, rejection);
     }
 
     [TestMethod]
@@ -42,7 +121,7 @@ public sealed class WindowControlTests
     public void CaptionHitTestRejectsClientContentAndCaptionButtons(int hit)
     {
         var window = new IntPtr(1);
-        Assert.IsFalse(WindowControl.IsExposedCaption(window, window, _ => window, _ => hit));
+        Assert.IsNotNull(WindowControl.GetCaptionRejection(window, window, _ => window, _ => IntPtr.Zero, _ => (hit, null)));
     }
 
     [TestMethod]
@@ -50,9 +129,10 @@ public sealed class WindowControlTests
     {
         Assert.IsFalse(WindowControl.TryClickExposedCaption(
             (0, 0, 800, 600),
-            (_, _) => false,
+            (_, _) => "covered",
             (_, _) => throw new AssertFailedException("No safe caption was found; the pointer must not move."),
-            () => Assert.Fail("No safe caption was found; no click is allowed.")));
+            () => Assert.Fail("No safe caption was found; no click is allowed."),
+            message => Assert.Contains("covered", message)));
     }
 
     [TestMethod]
@@ -64,37 +144,86 @@ public sealed class WindowControlTests
             (_, _) =>
             {
                 actions.Add("check");
-                return true;
+                return null;
             },
             (_, _) =>
             {
                 actions.Add("move");
                 return true;
             },
-            () => actions.Add("click")));
+            () => actions.Add("click"),
+            _ => Assert.Fail("A successful click should not log diagnostics.")));
         CollectionAssert.AreEqual(ExpectedCaptionClickActions, actions);
     }
 
     [TestMethod]
-    public void CaptionRecoveryDoesNotClickAfterOwnershipChanges()
+    public void CaptionRecoveryTriesAnotherPointAfterOwnershipChanges()
     {
+        var moves = new List<(int X, int Y)>();
+        var checks = new List<(int X, int Y)>();
+        var clicks = 0;
+        Assert.IsTrue(WindowControl.TryClickExposedCaption(
+            (0, 0, 800, 600),
+            (x, y) =>
+            {
+                checks.Add((x, y));
+                return moves.Count == 1 && moves[0] == (x, y) ? "covered" : null;
+            },
+            (x, y) =>
+            {
+                moves.Add((x, y));
+                return true;
+            },
+            () => clicks++,
+            _ => Assert.Fail("Recovered probes should not produce failure logs.")));
+
+        Assert.HasCount(2, moves);
+        Assert.AreNotEqual(moves[0], moves[1]);
+        CollectionAssert.AreEqual(new[] { moves[0], moves[0], moves[1], moves[1] }, checks);
+        Assert.AreEqual(1, clicks);
+    }
+
+    [TestMethod]
+    public void CaptionRecoveryReportsRejectedPointsOnceWithoutClicking()
+    {
+        var logs = new List<string>();
         var checks = 0;
         Assert.IsFalse(WindowControl.TryClickExposedCaption(
-            (0, 0, 800, 600),
-            (_, _) => ++checks == 1,
+            (0, 0, 800, 20),
+            (_, _) => (++checks) switch
+            {
+                1 => null,
+                2 => "root mismatch",
+                3 => "WM_NCHITTEST=1",
+                _ => "timed out",
+            },
             (_, _) => true,
-            () => Assert.Fail("Caption ownership changed after pointer movement.")));
-        Assert.AreEqual(2, checks);
+            () => Assert.Fail("No caption remained exposed."),
+            logs.Add));
+
+        Assert.HasCount(1, logs);
+        Assert.Contains("(600,12) post-move recheck: root mismatch", logs[0]);
+        Assert.Contains("(400,12) WM_NCHITTEST=1", logs[0]);
+        Assert.Contains("(200,12) timed out", logs[0]);
     }
 
     [TestMethod]
     public void CaptionRecoveryDoesNotClickWhenPointerDoesNotSettle()
     {
+        var moves = 0;
+        var logs = new List<string>();
         Assert.IsFalse(WindowControl.TryClickExposedCaption(
             (0, 0, 800, 600),
-            (_, _) => true,
-            (_, _) => false,
-            () => Assert.Fail("The pointer did not reach the verified caption point.")));
+            (_, _) => null,
+            (_, _) =>
+            {
+                moves++;
+                return false;
+            },
+            () => Assert.Fail("The pointer did not reach the verified caption point."),
+            logs.Add));
+        Assert.AreEqual(1, moves);
+        Assert.Contains("pointer did not settle", logs.Single());
     }
 
     [TestMethod]

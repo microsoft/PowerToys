@@ -158,8 +158,8 @@ public class ExternalCommandPermissionStoreTests
         protector.ContinueProtection.TrySetResult();
 
         Assert.IsTrue(await activeOperation);
-        await Assert.ThrowsExceptionAsync<ObjectDisposedException>(async () => await queuedOperation);
-        await Assert.ThrowsExceptionAsync<ObjectDisposedException>(async () => await store.GetAllAsync());
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(async () => await queuedOperation);
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(async () => await store.GetAllAsync());
     }
 
     private static ExternalCommandPermission CreatePermission(string commandId) =>

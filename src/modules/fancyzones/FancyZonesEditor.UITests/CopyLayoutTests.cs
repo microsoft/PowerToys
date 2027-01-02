@@ -48,7 +48,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         EditorTestData.WriteForCopyLayoutTests(Files);
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
     [TestCategory("FancyZones Editor #4")]
     public void CopyTemplate_FromEditLayoutWindow()
     {
@@ -66,7 +66,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
     [TestCategory("FancyZones Editor #4")]
     public void CopyTemplate_FromContextMenu()
     {
@@ -86,7 +86,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_DefaultLayout")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyTemplate_DefaultLayout")]
     [TestCategory("FancyZones Editor #13")]
     public void CopyTemplate_DefaultLayout()
     {
@@ -115,7 +115,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(defaultLayouts.Serialize(ExpectedDefaultLayouts), defaultLayouts.Serialize(defaultLayoutsData));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromEditLayoutWindow")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyCustomLayout_FromEditLayoutWindow")]
     [TestCategory("FancyZones Editor #4")]
     public void CopyCustomLayout_FromEditLayoutWindow()
     {
@@ -132,7 +132,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromContextMenu")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyCustomLayout_FromContextMenu")]
     [TestCategory("FancyZones Editor #4")]
     public void CopyCustomLayout_FromContextMenu()
     {
@@ -151,7 +151,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_DefaultLayout")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyCustomLayout_DefaultLayout")]
     [TestCategory("FancyZones Editor #13")]
     public void CopyCustomLayout_DefaultLayout()
     {
@@ -179,7 +179,7 @@ public class CopyLayoutTests : FancyZonesEditorTestBase
         Assert.AreEqual(defaultLayouts.Serialize(ExpectedDefaultLayouts), defaultLayouts.Serialize(defaultLayoutsData));
     }
 
-    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_Hotkey")]
+    [TestMethod(DisplayName = "FancyZonesEditor.Basic.CopyCustomLayout_Hotkey")]
     [TestCategory("FancyZones Editor #4")]
     public void CopyCustomLayout_Hotkey()
     {

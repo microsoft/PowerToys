@@ -103,7 +103,7 @@ namespace PowerDisplay
                 Logger.LogTrace("MainWindow constructor: HotkeyService initialized");
 
                 Logger.LogTrace("MainWindow constructor: Setting IsShownInSwitchers property");
-                this.SetIsShownInSwitchers(false);
+                this.AppWindow.IsShownInSwitchers = false;
                 Logger.LogTrace("MainWindow constructor: Set IsShownInSwitchers property successfully");
 
                 // Note: ViewModel handles all async initialization internally.

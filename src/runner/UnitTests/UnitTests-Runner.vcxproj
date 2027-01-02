@@ -51,6 +51,7 @@
     <ClCompile Include="GeneralSettingsReaderTests.cpp" />
     <ClCompile Include="SettingsCliTests.cpp" />
     <ClCompile Include="ModuleLoadingTests.cpp" />
+    <ClCompile Include="PowertoyModuleConfigTests.cpp" />
     <ClCompile Include="..\hotkey_conflict_detector.cpp" />
     <ClCompile Include="..\powertoy_module.cpp" />
     <ClCompile Include="..\sparse_package_reconcile.cpp" />

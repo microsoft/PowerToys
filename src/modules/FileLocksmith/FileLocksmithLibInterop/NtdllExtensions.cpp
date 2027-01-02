@@ -2,6 +2,8 @@
 
 #include "NtdllExtensions.h"
 #include <optional>
+#include <memory>
+#include <sddl.h>
 
 #define STATUS_INFO_LENGTH_MISMATCH ((LONG)0xC0000004)
 
@@ -431,53 +433,66 @@ std::vector<NtdllExtensions::HandleInfo> NtdllExtensions::handles(std::chrono::m
 // Returns the list of all processes.
 // On failure, returns an empty vector.
 
-std::wstring NtdllExtensions::pid_to_user(DWORD pid)
+NtdllExtensions::OwnerInfo NtdllExtensions::pid_to_owner(DWORD pid)
 {
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    std::wstring user;
-    std::wstring domain;
+    OwnerInfo owner;
 
-    if (process == nullptr)
+    std::unique_ptr<void, decltype(&CloseHandle)> process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), &CloseHandle);
+    if (!process)
     {
-        return user;
+        return owner;
     }
 
-    HANDLE token = nullptr;
-
-    if (!OpenProcessToken(process, TOKEN_QUERY, &token))
+    HANDLE raw_token = nullptr;
+    if (!OpenProcessToken(process.get(), TOKEN_QUERY, &raw_token))
     {
-        return user;
+        return owner;
     }
+    std::unique_ptr<void, decltype(&CloseHandle)> token(raw_token, &CloseHandle);
 
     DWORD token_size = 0;
-    const bool ok = GetTokenInformation(token, TokenUser, nullptr, 0, &token_size);
+    const bool ok = GetTokenInformation(token.get(), TokenUser, nullptr, 0, &token_size);
     if ((!ok && GetLastError() != ERROR_INSUFFICIENT_BUFFER) || !token_size)
     {
-        return user;
+        return owner;
     }
 
     std::vector<BYTE> token_buffer(token_size);
-    GetTokenInformation(token, TokenUser, token_buffer.data(), token_size, &token_size);
-    TOKEN_USER* user_ptr = reinterpret_cast<TOKEN_USER*>(token_buffer.data());
-    PSID psid = user_ptr->User.Sid;
+    if (!GetTokenInformation(token.get(), TokenUser, token_buffer.data(), token_size, &token_size))
+    {
+        return owner;
+    }
+
+    // The SID points into token_buffer.
+    PSID psid = reinterpret_cast<TOKEN_USER*>(token_buffer.data())->User.Sid;
+
+    // Read the SID before the name, so the SID is kept even if the name lookup fails.
+    LPWSTR sid_str = nullptr;
+    if (ConvertSidToStringSidW(psid, &sid_str))
+    {
+        owner.sid = sid_str;
+        LocalFree(sid_str);
+    }
+
     DWORD user_buf_size = 0;
     DWORD domain_buf_size = 0;
     SID_NAME_USE sid_name;
     LookupAccountSidW(nullptr, psid, nullptr, &user_buf_size, nullptr, &domain_buf_size, &sid_name);
     if (!user_buf_size || !domain_buf_size)
     {
-        return user;
+        return owner;
     }
 
-    user.resize(user_buf_size);
-    domain.resize(domain_buf_size);
-    LookupAccountSidW(nullptr, psid, user.data(), &user_buf_size, domain.data(), &domain_buf_size, &sid_name);
-    user.resize(user.size() - 1);
-    domain.resize(domain.size() - 1);
-    CloseHandle(token);
-    CloseHandle(process);
+    std::wstring domain(domain_buf_size, L'\0');
+    owner.name.resize(user_buf_size);
+    if (!LookupAccountSidW(nullptr, psid, owner.name.data(), &user_buf_size, domain.data(), &domain_buf_size, &sid_name))
+    {
+        owner.name.clear();
+        return owner;
+    }
+    owner.name.resize(wcslen(owner.name.c_str()));
 
-    return user;
+    return owner;
 }
 
 
@@ -501,7 +516,9 @@ std::vector<NtdllExtensions::ProcessInfo> NtdllExtensions::processes() noexcept
         item.name = unicode_to_str(info_ptr->ImageName);
         item.pid = static_cast<DWORD>(reinterpret_cast<uintptr_t>(info_ptr->UniqueProcessId));
         item.modules = process_modules(item.pid);
-        item.user = pid_to_user(item.pid);
+        auto owner = pid_to_owner(item.pid);
+        item.user = std::move(owner.name);
+        item.user_sid = std::move(owner.sid);
 
         result.push_back(item);
     }

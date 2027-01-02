@@ -73,7 +73,7 @@ Start-Sleep -Seconds 60
 
     It 'preserves setup and suite deadlines on <Platform>' -TestCases @(
         @{ Platform = 'x64Win10'; Expected = 'Prepare:900,Run:6180' }
-        @{ Platform = 'x64Win11'; Expected = 'Install:720,Prepare:900,Run:6180' }
+        @{ Platform = 'x64Win11'; Expected = 'Install:960,Prepare:900,Run:6180' }
     ) {
         param($Platform, $Expected)
         $script:phases = @()

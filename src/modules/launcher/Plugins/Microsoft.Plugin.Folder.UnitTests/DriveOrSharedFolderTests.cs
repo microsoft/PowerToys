@@ -18,7 +18,7 @@ namespace Microsoft.Plugin.Folder.UnitTests
     {
         private static readonly string[] DriverNames = new[] { "c:", "d:" };
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(@"\\test-server\testdir", true)]
         [DataRow(@"//test-server/testdir", true)]
         [DataRow(@"c:", true)]
@@ -49,7 +49,7 @@ namespace Microsoft.Plugin.Folder.UnitTests
             Assert.AreEqual(expectedSuccess, isDriveOrSharedFolder);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow('A', true)]
         [DataRow('C', true)]
         [DataRow('c', true)]
@@ -69,7 +69,7 @@ namespace Microsoft.Plugin.Folder.UnitTests
             Assert.AreEqual(expectedSuccess, isDriveOrSharedFolder);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("C:", true)]
         [DataRow("C:\test", true)]
         [DataRow("D:", false)]

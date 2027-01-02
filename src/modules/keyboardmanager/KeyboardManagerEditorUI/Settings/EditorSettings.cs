@@ -16,5 +16,7 @@ namespace KeyboardManagerEditorUI.Settings
         public Dictionary<ShortcutOperationType, List<string>> ShortcutsByOperationType { get; set; } = new Dictionary<ShortcutOperationType, List<string>>();
 
         public string ActiveProfile { get; set; } = string.Empty;
+
+        public MappingSortOrder SortOrder { get; set; } = MappingSortOrder.Default;
     }
 }

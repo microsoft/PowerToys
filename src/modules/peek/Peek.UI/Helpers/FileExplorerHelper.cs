@@ -7,13 +7,18 @@ using System.Runtime.InteropServices;
 
 using Peek.Common.Models;
 using Peek.UI.Extensions;
+using Peek.UI.Native;
 using SHDocVw;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.Accessibility;
 using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.Shell.Common;
 using Windows.Win32.UI.WindowsAndMessaging;
 
+using IFolderView = Peek.Common.Models.IFolderView;
 using IServiceProvider = Peek.Common.Models.IServiceProvider;
+using IShellItemArray = Peek.Common.Models.IShellItemArray;
 
 namespace Peek.UI.Helpers
 {
@@ -24,16 +29,18 @@ namespace Peek.UI.Helpers
 #pragma warning disable CsWinRT1033
         internal static IShellItemArray? GetSelectedItems(HWND foregroundWindowHandle)
         {
-            return GetItemsInternal(foregroundWindowHandle, onlySelectedFiles: true);
+            return GetItemsInternal(foregroundWindowHandle, onlySelectedFiles: true, out _);
         }
 
-        internal static IShellItemArray? GetItems(HWND foregroundWindowHandle)
+        internal static IShellItemArray? GetItems(HWND foregroundWindowHandle, out object? folderView)
         {
-            return GetItemsInternal(foregroundWindowHandle, onlySelectedFiles: false);
+            return GetItemsInternal(foregroundWindowHandle, onlySelectedFiles: false, out folderView);
         }
 
-        private static IShellItemArray? GetItemsInternal(HWND foregroundWindowHandle, bool onlySelectedFiles)
+        private static IShellItemArray? GetItemsInternal(HWND foregroundWindowHandle, bool onlySelectedFiles, out object? folderView)
         {
+            folderView = null;
+
             // If the caret is visible, we assume the user is typing and we don't want to interfere with that
             if (CaretVisible(foregroundWindowHandle))
             {
@@ -41,15 +48,15 @@ namespace Peek.UI.Helpers
             }
             else if (foregroundWindowHandle.IsDesktopWindow())
             {
-                return GetItemsFromDesktop(foregroundWindowHandle, onlySelectedFiles);
+                return GetItemsFromDesktop(foregroundWindowHandle, onlySelectedFiles, out folderView);
             }
             else
             {
-                return GetItemsFromFileExplorer(foregroundWindowHandle, onlySelectedFiles);
+                return GetItemsFromFileExplorer(foregroundWindowHandle, onlySelectedFiles, out folderView);
             }
         }
 
-        private static IShellItemArray? GetItemsFromDesktop(HWND foregroundWindowHandle, bool onlySelectedFiles)
+        private static IShellItemArray? GetItemsFromDesktop(HWND foregroundWindowHandle, bool onlySelectedFiles, out object? folderView)
         {
             const int SWC_DESKTOP = 8;
             const int SWFO_NEEDDISPATCH = 1;
@@ -63,12 +70,13 @@ namespace Peek.UI.Helpers
             var serviceProvider = (IServiceProvider)shellWindows.FindWindowSW(ref oNull1, ref oNull2, SWC_DESKTOP, out int pHWND, SWFO_NEEDDISPATCH);
             var shellBrowser = (IShellBrowser)serviceProvider.QueryService(PInvoke_PeekUI.SID_STopLevelBrowser, typeof(IShellBrowser).GUID);
 
-            IShellItemArray? shellItemArray = GetShellItemArray(shellBrowser, onlySelectedFiles);
+            IShellItemArray? shellItemArray = GetShellItemArray(shellBrowser, onlySelectedFiles, out folderView);
             return shellItemArray;
         }
 
-        private static IShellItemArray? GetItemsFromFileExplorer(HWND foregroundWindowHandle, bool onlySelectedFiles)
+        private static IShellItemArray? GetItemsFromFileExplorer(HWND foregroundWindowHandle, bool onlySelectedFiles, out object? folderView)
         {
+            folderView = null;
             IShellItemArray? shellItemArray = null;
 
             var activeTab = foregroundWindowHandle.GetActiveTab();
@@ -89,7 +97,7 @@ namespace Peek.UI.Helpers
 
                         if (activeTab == shellBrowserHandle)
                         {
-                            shellItemArray = GetShellItemArray(shellBrowser, onlySelectedFiles);
+                            shellItemArray = GetShellItemArray(shellBrowser, onlySelectedFiles, out folderView);
                             return shellItemArray;
                         }
                     }
@@ -99,10 +107,11 @@ namespace Peek.UI.Helpers
             return shellItemArray;
         }
 
-        private static IShellItemArray? GetShellItemArray(IShellBrowser shellBrowser, bool onlySelectedFiles)
+        private static IShellItemArray? GetShellItemArray(IShellBrowser shellBrowser, bool onlySelectedFiles, out object? folderView)
         {
             var shellViewObject = shellBrowser.QueryActiveShellView();
             var shellView = shellViewObject as IFolderView;
+            folderView = shellView;
             if (shellView != null)
             {
                 var selectionFlag = onlySelectedFiles ? (uint)_SVGIO.SVGIO_SELECTION : (uint)_SVGIO.SVGIO_ALLVIEW;
@@ -115,6 +124,57 @@ namespace Peek.UI.Helpers
             }
 
             return null;
+        }
+
+        internal static int GetStepsToNextRow(object folderView, int offset)
+        {
+            var view = (IFolderView)folderView;
+            view.GetCurrentViewMode(out var viewMode);
+            ((IFolderView2)folderView).GetGroupBy(out var groupBy, out _);
+
+            // Other views have one item per row or fill columns first, and groups have rows of their own.
+            if ((FOLDERVIEWMODE)viewMode is not (FOLDERVIEWMODE.FVM_ICON or FOLDERVIEWMODE.FVM_SMALLICON or FOLDERVIEWMODE.FVM_THUMBNAIL or FOLDERVIEWMODE.FVM_TILE) || groupBy.fmtid != Guid.Empty)
+            {
+                return 1;
+            }
+
+            ((Common.Models.IShellView)folderView).GetWindow(out var viewWindow);
+            var automation = (IUIAutomation)new CUIAutomation();
+            var itemsView = automation.ElementFromHandle(new HWND(viewWindow)).FindFirst(TreeScope.TreeScope_Descendants, automation.CreatePropertyCondition(UIA_PROPERTY_ID.UIA_ClassNamePropertyId, "UIItemsView"));
+            if (itemsView?.GetCurrentPattern(UIA_PATTERN_ID.UIA_GridPatternId) is not IUIAutomationGridPattern grid)
+            {
+                return 1;
+            }
+
+            view.GetFocusedItem(out var index);
+            view.ItemCount((uint)_SVGIO.SVGIO_ALLVIEW, out var count);
+            var columns = grid.CurrentColumnCount;
+            if (offset < 0)
+            {
+                return index < columns ? 0 : columns;
+            }
+
+            // Like File Explorer, go to the last item when the last row is shorter.
+            return index / columns == (count - 1) / columns ? 0 : Math.Min(columns, count - 1 - index);
+        }
+
+        internal static unsafe void SelectItem(object folderView, Common.Models.IShellItem item)
+        {
+            const _SVSIF flags = _SVSIF.SVSI_SELECT | _SVSIF.SVSI_DESELECTOTHERS | _SVSIF.SVSI_ENSUREVISIBLE | _SVSIF.SVSI_FOCUSED | _SVSIF.SVSI_NOTAKEFOCUS;
+
+            var itemIdList = IntPtr.Zero;
+            var itemUnknown = Marshal.GetIUnknownForObject(item);
+            try
+            {
+                Marshal.ThrowExceptionForHR(NativeMethods.SHGetIDListFromObject(itemUnknown, out itemIdList));
+                var childId = PInvoke_PeekUI.ILFindLastID((ITEMIDLIST*)itemIdList);
+                ((IFolderView)folderView).SelectAndPositionItems(1, (IntPtr)(&childId), IntPtr.Zero, (uint)flags);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(itemIdList);
+                Marshal.Release(itemUnknown);
+            }
         }
 #pragma warning restore CsWinRT1033
 

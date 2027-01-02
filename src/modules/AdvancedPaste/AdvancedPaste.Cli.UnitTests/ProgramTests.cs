@@ -67,7 +67,7 @@ public class ProgramTests
         Assert.AreEqual(powerToysFileVersion, cliFileVersion);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--action")]
     [DataRow("--format")]
     public async Task StdinToStdout_TransformsJson(string actionOption)
@@ -79,7 +79,7 @@ public class ProgramTests
         Assert.AreEqual(string.Empty, result.Stderr);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--input", "--output")]
     [DataRow("-i", "-o")]
     public async Task FileInputAndOutput_TransformsMarkdown(string inputOption, string outputOption)
@@ -146,7 +146,7 @@ public class ProgramTests
         Assert.AreEqual("hello", await clipboard.WrittenContent!.GetView().GetTextAsync());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("json", ".csv", "name,age\r\nAda,37", "\"Ada\"", true)]
     [DataRow("json", ".csv", "name,age\r\nAda,37", "\"Ada\"", false)]
     [DataRow("markdown", ".html", "<p>Hello <strong>world</strong></p>", "Hello **world**", true)]
@@ -203,7 +203,7 @@ public class ProgramTests
         Assert.AreEqual("plain-text", document.RootElement[0].GetProperty("name").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--json")]
     [DataRow("--json=true")]
     public async Task ProvidersListJson_ListsConfiguredIdsWithoutReadingClipboard(string jsonOption)
@@ -269,7 +269,7 @@ public class ProgramTests
         StringAssert.Contains(help, "service name");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "--help" })]
     [DataRow(new[] { "-h" })]
     [DataRow(new[] { "-?" })]
@@ -291,7 +291,7 @@ public class ProgramTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "--help" })]
     [DataRow(new[] { "-h" })]
     [DataRow(new[] { "-?" })]
@@ -340,7 +340,7 @@ public class ProgramTests
         Assert.AreEqual(0, CountOccurrences(result.Stdout, "Built-in actions:"));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("plain-text", "provider-id")]
     [DataRow("markdown", "provider-id")]
     [DataRow("json", "provider-id")]
@@ -433,7 +433,7 @@ public class ProgramTests
         File.Delete(runtime.OutputPath);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "--stdin", "--clipboard" })]
     [DataRow(new[] { "--input", "unused.csv", "--clipboard" })]
     [DataRow(new[] { "--input", "unused.csv", "--stdin" })]
@@ -490,7 +490,7 @@ public class ProgramTests
         Assert.AreEqual("empty_input", document.RootElement.GetProperty("code").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task DefaultInput_UsesClipboardEvenWithRedirectedStdin(bool stdout)
@@ -921,7 +921,7 @@ public class ProgramTests
         Assert.AreEqual("disabled_by_policy", document.RootElement.GetProperty("code").GetString());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new[] { "actions", "list", "--json" })]
     [DataRow(new[] { "providers", "list", "--json" })]
     [DataRow(new[] { "transform", "--action", "plain-text", "--clipboard", "--json" })]
@@ -1025,7 +1025,7 @@ public class ProgramTests
         Assert.AreEqual(input, reader.ReadToEnd());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new string[] { }, "help")]
     [DataRow(new[] { "transform", "--help" }, "help")]
     [DataRow(new[] { "transform", "--action", "plain-text", "--input", "-h", "--stdout" }, "transform")]
@@ -1059,7 +1059,7 @@ public class ProgramTests
         StringAssert.Contains(result.Stderr, "Usage:");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--help")]
     [DataRow("-h")]
     [DataRow("-?")]

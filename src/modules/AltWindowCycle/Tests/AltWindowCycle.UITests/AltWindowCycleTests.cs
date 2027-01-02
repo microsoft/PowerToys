@@ -43,7 +43,7 @@ public sealed class AltWindowCycleTests : UITestBase
 
     private WindowFixture Fixture => fixture ?? throw new InvalidOperationException("Window fixtures were not initialized.");
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RemoveCopiedApplication() => WindowFixture.RemoveApplicationCopy();
 
     protected override void PrepareTestState()

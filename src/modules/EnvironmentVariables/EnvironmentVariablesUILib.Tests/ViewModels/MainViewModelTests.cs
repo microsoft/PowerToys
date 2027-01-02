@@ -210,7 +210,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, false, false, true)]
         [DataRow(VariablesSetType.User, false, true, false)]
         [DataRow(VariablesSetType.User, true, false, true)]
@@ -235,7 +235,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Environment.Opens.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, true)]
         [DataRow(true, false)]
         public void ElevationSnapshot_ExistingVmKeepsCaptureWhileVariableReadsLatestHolder(bool firstElevation, bool secondElevation)
@@ -255,7 +255,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Work.SaveCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(EnvironmentState.Unchanged, false)]
         [DataRow(EnvironmentState.ChangedOnStartup, false)]
         [DataRow(EnvironmentState.EnvironmentMessageReceived, true)]
@@ -271,7 +271,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(expected, vm.IsInfoBarButtonVisible);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("list", false)]
         [DataRow("member", false)]
         [DataRow("variables", true)]
@@ -343,7 +343,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(1, fixture.Logger.Entries.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task DefaultReadFailure_PropagatesOutsideLoadCatchAndRetainsAlreadySubmittedRejectionWork(bool failFinalRead)
@@ -375,7 +375,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
                 }
             };
 
-            var observed = Assert.ThrowsException<InvalidOperationException>(() => vm.LoadEnvironmentVariables());
+            var observed = Assert.ThrowsExactly<InvalidOperationException>(() => vm.LoadEnvironmentVariables());
             fixture.Environment.BeforeOperation = null;
 
             Assert.AreSame(failure, observed);
@@ -415,7 +415,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, false)]
         [DataRow(VariablesSetType.User, true)]
         [DataRow(VariablesSetType.System, false)]
@@ -524,7 +524,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             };
             fixture.Environment.BeforeNotify = failNotify;
 
-            var observed = Assert.ThrowsException<System.IO.IOException>(() => vm.AddDefaultVariable(draft, VariablesSetType.User));
+            var observed = Assert.ThrowsExactly<System.IO.IOException>(() => vm.AddDefaultVariable(draft, VariablesSetType.User));
 
             Assert.AreSame(failure, observed);
             Assert.AreEqual(1, notifyAttempts);
@@ -811,7 +811,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void EditUnchanged_DefaultAndInactiveProfileSubmitNoWorkTelemetryOrSave(bool inProfile)
@@ -838,7 +838,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Environment.Notifications.Count);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User, "NEW")]
         [DataRow(VariablesSetType.User, "tmp")]
         [DataRow(VariablesSetType.System, "NEW")]
@@ -890,7 +890,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Service.Writes.Single().Length);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(VariablesSetType.User)]
         [DataRow(VariablesSetType.System)]
         public async Task EditDefault_RenameWriteFailureLosesOldValueAndRefreshesWithoutRollback(VariablesSetType type)
@@ -1042,7 +1042,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Work.DrainRefreshes();
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("valid", EnvironmentState.EnvironmentMessageReceived)]
         [DataRow("name", EnvironmentState.ProfileNameInvalid)]
         [DataRow("variable", EnvironmentState.ProfileNotApplicable)]
@@ -1083,7 +1083,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             CollectionAssert.AreEqual(new[] { old, added }, fixture.Service.Writes.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("active")]
         [DataRow("disabled")]
         [DataRow("enabled-noncurrent")]
@@ -1145,7 +1145,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreSame(selection == "active" ? other : active, fixture.Service.Writes.Single().Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true, false)]
         [DataRow(false, true)]
         [DataRow(true, true)]
@@ -1190,7 +1190,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, false, "new", null)]
         [DataRow(true, false, null, null)]
         [DataRow(false, true, "new", "after-original")]
@@ -1240,7 +1240,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Work.DrainRefreshes();
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("name", EnvironmentState.ProfileNameInvalid)]
         [DataRow("variable", EnvironmentState.ProfileNotApplicable)]
         [DataRow("mismatch", EnvironmentState.ChangedOnStartup)]
@@ -1276,7 +1276,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             CollectionAssert.AreEqual(new[] { rejected, later }, fixture.Service.Writes.Single());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void ReloadNoEnabledOrReadFailure_RetainsOldReferenceAndWarning(bool fail)
@@ -1354,7 +1354,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(1, fixture.Work.SaveCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task DeleteDefault_RemovesModelImmediatelyButFailedWriteCanReappearOnRefresh(bool failDelete)
@@ -1384,7 +1384,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(failDelete ? VariablesSetType.Duplicate : VariablesSetType.System, vm.AppliedVariables.Single().ParentType);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task EditVariable_NotificationFaultPreservesCommittedStateAndAttemptsRefresh(bool acceptRefresh)
@@ -1484,7 +1484,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             fixture.Environment.BeforeNotify = () => throw failure;
             vm.AddProfile(Profile("Test", true, "TMP", "new"));
 
-            var observed = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => fixture.Work.CompleteActionAsync(0));
+            var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Work.CompleteActionAsync(0));
 
             Assert.AreSame(failure, observed);
             Assert.AreEqual(1, fixture.Work.RefreshReceiptCount);
@@ -1516,7 +1516,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsFalse(vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP_PowerToys_Other").IsAppliedFromProfile);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("S", "U", "S;U")]
         [DataRow("S", "", "S;")]
         [DataRow("", "U", ";U")]
@@ -1629,7 +1629,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual("%SYSTEM%", system.Values);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false, "new", "original")]
         [DataRow(true, "original", "old")]
         public async Task SwitchDistinctProfiles_SharedValueAndBackupFollowWholeActionReleaseOrder(
@@ -1987,7 +1987,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task FreshRealServiceLoad_ReconstructsOwnershipAndEditabilityForElevation(bool elevated)
@@ -2256,7 +2256,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("missing", null)]
         [DataRow("[]", null)]
         [DataRow("null", typeof(NullReferenceException))]
@@ -2325,7 +2325,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task RealServiceReload_RawMismatchRejectsSubscribedProfileAndSerializesDisabledState(bool hasOldActive)
@@ -2470,7 +2470,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public async Task AddEnabledProfile_EffectFailurePersistsAndReconcilesWithoutRollback(bool failBackup)
@@ -2637,7 +2637,7 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.IsTrue(fixture.Work.IsQuiescent);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public async Task DisableProfile_EffectFailureSurvivesDisabledJsonAndFreshLoad(bool failBackupDelete)

@@ -4,9 +4,7 @@
 
 using System;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 
 // <summary>
@@ -21,28 +19,11 @@ namespace MouseWithoutBorders.Core;
 
 internal static class Encryption
 {
-#pragma warning disable SYSLIB0021
-    private static AesCryptoServiceProvider symAl;
-#pragma warning restore SYSLIB0021
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
     internal static string myKey;
 #pragma warning restore SA1307
     private static uint magicNumber;
     private static Random ran = new(); // Used for non encryption related functionality.
-    internal const int SymAlBlockSize = 16;
-
-    // Size (in bytes) of the random, per-connection PBKDF2 salt that is exchanged in the
-    // clear at the start of every encrypted stream. A unique random salt prevents an
-    // attacker from pre-computing a single brute-force/rainbow table that could be reused
-    // against every captured connection.
-    private const int SaltSize = 16;
-
-    // Number of PBKDF2 iterations used to derive the symmetric key from the shared secret.
-    // Use at least 100,000 iterations to strengthen the derived key against brute-force attempts.
-    private const int KeyDerivationIterations = 100000;
-
-    // Length (in bytes) of the derived AES-256 key.
-    private const int DerivedKeyLength = 32;
 
     internal static Random Ran
     {
@@ -81,106 +62,6 @@ internal static class Encryption
     internal static bool GeneratedKey { get; set; }
 
     internal static bool KeyCorrupted { get; set; }
-
-    internal static void InitEncryption()
-    {
-        try
-        {
-            if (symAl == null)
-            {
-#pragma warning disable SYSLIB0021 // No proper replacement for now
-                symAl = new AesCryptoServiceProvider();
-#pragma warning restore SYSLIB0021
-                symAl.KeySize = 256;
-                symAl.BlockSize = SymAlBlockSize * 8;
-                symAl.Padding = PaddingMode.Zeros;
-                symAl.Mode = CipherMode.CBC;
-                symAl.GenerateIV();
-            }
-        }
-        catch (Exception e)
-        {
-            Logger.Log(e);
-        }
-    }
-
-    private static void EnsurePairingKeyAvailable()
-    {
-        if (string.IsNullOrWhiteSpace(MyKey))
-        {
-            throw new CryptographicException("Pairing setup is required.");
-        }
-    }
-
-    private static byte[] GenLegalKey(byte[] salt)
-    {
-        return Rfc2898DeriveBytes.Pbkdf2(
-            Encryption.MyKey,
-            salt,
-            KeyDerivationIterations,
-            HashAlgorithmName.SHA512,
-            DerivedKeyLength);
-    }
-
-    internal static Stream GetEncryptedStream(Stream encryptedStream)
-    {
-        EnsurePairingKeyAvailable();
-
-        // A fresh random salt and IV are generated for every connection and sent in the
-        // clear ahead of the cipher text. Neither value is secret: deriving the symmetric
-        // key still requires the shared secret. The random salt prevents an attacker from
-        // pre-computing a brute-force/rainbow table that could be reused against every
-        // captured connection, and the random IV avoids reusing a fixed IV across sessions.
-        byte[] header = new byte[SaltSize + SymAlBlockSize];
-        RandomNumberGenerator.Fill(header);
-        ExchangeEncryptionHeader(encryptedStream, header, send: true);
-
-        byte[] salt = header[..SaltSize];
-        byte[] iv = header[SaltSize..];
-
-        ICryptoTransform encryptor = symAl.CreateEncryptor(GenLegalKey(salt), iv);
-        return new CryptoStream(encryptedStream, encryptor, CryptoStreamMode.Write);
-    }
-
-    internal static Stream GetDecryptedStream(Stream encryptedStream)
-    {
-        EnsurePairingKeyAvailable();
-
-        byte[] header = new byte[SaltSize + SymAlBlockSize];
-        ExchangeEncryptionHeader(encryptedStream, header, send: false);
-
-        byte[] salt = header[..SaltSize];
-        byte[] iv = header[SaltSize..];
-
-        ICryptoTransform decryptor = symAl.CreateDecryptor(GenLegalKey(salt), iv);
-        return new CryptoStream(encryptedStream, decryptor, CryptoStreamMode.Read);
-    }
-
-    // Sends or receives the cleartext salt + IV header. Mirrors the tolerant socket-close
-    // handling used elsewhere so an expected remote disconnect does not surface as an error.
-    private static void ExchangeEncryptionHeader(Stream stream, byte[] header, bool send)
-    {
-        try
-        {
-            if (send)
-            {
-                stream.Write(header, 0, header.Length);
-            }
-            else
-            {
-                stream.ReadExactly(header);
-            }
-        }
-        catch (IOException e)
-        {
-            Logger.Log($"{nameof(ExchangeEncryptionHeader)}: Exception {(send ? "writing" : "reading")} the encryption header to the socket stream: {Logger.FormatException(e)}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)");
-
-            if (e is not EndOfStreamException && e.InnerException is not (SocketException or ObjectDisposedException))
-            {
-                throw;
-            }
-        }
-    }
 
     internal static uint Get24BitHash(string st)
     {

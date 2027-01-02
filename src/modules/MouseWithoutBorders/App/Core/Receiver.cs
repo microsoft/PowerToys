@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Globalization;
-using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -315,7 +314,7 @@ internal static class Receiver
             case PackageType.ClipboardAsk:
                 Package.PackageReceived.ClipboardAsk++;
 
-                if (package.Des == Common.MachineID)
+                if (package.Des == Common.MachineID && Common.Sk is { } owner)
                 {
                     _ = Task.Run(() =>
                     {
@@ -326,13 +325,20 @@ internal static class Receiver
                             Thread.UpdateThreads(thread);
 
                             string remoteMachine = package.MachineName;
-                            System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine);
+                            using System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine, owner);
+                            var socket = client.Client;
+                            using var registration = owner.ConnectionLifetime.Register(static state => ((System.Net.Sockets.Socket)state).Dispose(), socket);
                             bool clientPushData = true;
 
-                            if (Clipboard.ShakeHand(ref remoteMachine, client.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref package.PostAction))
+                            using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteMachine, socket, isClient: true, ref clientPushData, ref package.PostAction, owner);
+                            if (stream != null && !owner.ConnectionLifetime.IsCancellationRequested)
                             {
-                                SocketStuff.SendClipboardData(client.Client, enStream);
+                                owner.SendClipboardData(stream);
                             }
+                        }
+                        catch (Exception e) when (Clipboard.IsConnectionCancellation(e, owner.ConnectionLifetime))
+                        {
+                            Logger.LogDebug("Clipboard push canceled.");
                         }
                         catch (Exception e)
                         {

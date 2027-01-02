@@ -137,6 +137,9 @@ namespace WorkspacesLauncherUI.Helpers
             using Bitmap bitmap = new(32, 32);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {
+                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
                 graphics.DrawImage(image, 0, 0, 32, 32);
             }
 

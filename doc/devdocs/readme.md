@@ -13,7 +13,7 @@ Welcome to the PowerToys developer documentation. This documentation provides in
    - .NET desktop development
    - Windows 11 SDK (10.0.22621.0)
    - Windows 11 SDK (10.0.26100.3916)
-1. .NET 8 SDK
+1. Install the exact .NET 11 SDK version specified in [`global.json`](../../global.json). SDK roll-forward is disabled.
 1. Node.js 20 or later (LTS), used to build the Monaco editor bundle (`winget install OpenJS.NodeJS.LTS`)
 1. Enable long paths in Windows (see [Enable Long Paths](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation#enabling-long-paths-in-windows-10-version-1607-and-later) for details)
 

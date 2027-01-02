@@ -26,6 +26,7 @@
     <ProjectPriFileName>PowerToys.PowerRename.pri</ProjectPriFileName>
     <RuntimeIdentifier>win10-x64;win10-arm64</RuntimeIdentifier>
     <WindowsAppSDKVerifyTransitiveDependencies>false</WindowsAppSDKVerifyTransitiveDependencies>
+    <PowerRenameScopeComponentTestBuild Condition="'$(PowerRenameScopeComponentTestBuild)' == ''">false</PowerRenameScopeComponentTestBuild>
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
   </PropertyGroup>
   <ItemGroup>
@@ -39,7 +40,6 @@
     <ConfigurationType>Application</ConfigurationType>
     <!-- Keep a private UCRT: PowerRenameLib's std::locale::global would otherwise change the C locale WinUI 3 uses. -->
     <EnableHybridCRT>false</EnableHybridCRT>
-    
     <CharacterSet>Unicode</CharacterSet>
     <DesktopCompatible>true</DesktopCompatible>
   </PropertyGroup>
@@ -61,6 +61,15 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
     <OutDir>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps\</OutDir>
+    <PowerRenameXamlHeaderDirectory>$(ProjectDir)\Generated Files\PowerRenameXAML</PowerRenameXamlHeaderDirectory>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PowerRenameScopeComponentTestBuild)' == 'true'">
+    <PowerRenameScopeComponentBuildRoot>$(RepoRoot)Generated Files\unit-test-pilot\evidence\ui02-component-host\build\$(Platform)\$(Configuration)\</PowerRenameScopeComponentBuildRoot>
+    <OutDir>$(PowerRenameScopeComponentBuildRoot)bin\</OutDir>
+    <IntDir>$(PowerRenameScopeComponentBuildRoot)obj\</IntDir>
+    <GeneratedFilesDir>$(PowerRenameScopeComponentBuildRoot)generated\</GeneratedFilesDir>
+    <PowerRenameXamlHeaderDirectory>$(GeneratedFilesDir)PowerRenameXAML</PowerRenameXamlHeaderDirectory>
+    <LinkIncremental>false</LinkIncremental>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -68,9 +77,26 @@
       <WarningLevel>Level4</WarningLevel>
       <AdditionalOptions>%(AdditionalOptions) /bigobj</AdditionalOptions>
       <!-- Need to add $(ProjectDir)\Generated Files\PowerRenameXAML files directly because of https://github.com/microsoft/microsoft-ui-xaml/issues/7652 -->
-      <AdditionalIncludeDirectories>$(ProjectDir)\Generated Files\PowerRenameXAML;$(RepoRoot)src\common\Telemetry;$(RepoRoot)src\;$(ProjectDir)..\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(PowerRenameXamlHeaderDirectory);$(RepoRoot)src\common\Telemetry;$(RepoRoot)src\;$(ProjectDir)..\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(PowerRenameScopeComponentTestBuild)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>POWERRENAME_SCOPE_COMPONENT_TESTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>%(AdditionalOptions) /sourceDependencies "$(IntDir)%(Filename).dependencies.json"</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <GenerateMapFile>true</GenerateMapFile>
+      <MapFileName>$(OutDir)PowerToys.PowerRename.map</MapFileName>
+      <AdditionalOptions>%(AdditionalOptions) /VERBOSE:LIB</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(PowerRenameScopeComponentTestBuild)' == 'true'">
+    <ClCompile Include="..\unittests\PowerRenameScopeComponentTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
     <ClCompile>
       <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -97,6 +123,7 @@
       <DependentUpon>PowerRenameXAML\ExplorerItem.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
+    <ClInclude Include="PowerRenameXAML\ExplorerItemState.h" />
     <ClInclude Include="ExplorerItemsSource.h">
       <DependentUpon>ExplorerItemsSource.idl</DependentUpon>
       <SubType>Code</SubType>
@@ -189,7 +216,11 @@
     </Image>
   </ItemGroup>
   <ItemGroup>
+    <PRIResource Include="Strings\en-us\Resources.resw">
+      <SubType>Designer</SubType>
+    </PRIResource>
     <_WildCardPRIResource Include="Strings\*\Resources.resw" />
+    <_WildCardPRIResource Remove="Strings\en-us\Resources.resw" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\common\logger\logger.vcxproj">
