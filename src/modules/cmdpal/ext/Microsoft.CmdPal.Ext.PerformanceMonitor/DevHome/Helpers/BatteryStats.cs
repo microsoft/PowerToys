@@ -8,7 +8,7 @@ using Windows.Win32.System.Power;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class BatteryStats
+internal sealed partial class BatteryStats : ISampledStats
 {
     // GetSystemPowerStatus returns 255 (0xFF) for percent / time when unknown.
     private const byte BatteryPercentUnknown = 255;
@@ -60,7 +60,12 @@ internal sealed partial class BatteryStats
         }
     }
 
-    public void GetData()
+    // The battery card has no chart.
+    void ISampledStats.ClearHistory()
+    {
+    }
+
+    public bool GetData()
     {
         if (!PInvoke.GetSystemPowerStatus(out SYSTEM_POWER_STATUS status))
         {
@@ -69,7 +74,7 @@ internal sealed partial class BatteryStats
             IsOnAcPower = false;
             ChargePercent = -1f;
             SecondsRemaining = -1;
-            return;
+            return false;
         }
 
         HasBattery = status.BatteryFlag != BatteryFlagUnknown && (status.BatteryFlag & BatteryFlagNoBattery) == 0;
@@ -83,5 +88,6 @@ internal sealed partial class BatteryStats
         SecondsRemaining = status.BatteryLifeTime != BatteryLifeTimeUnknown
             ? (int)status.BatteryLifeTime
             : -1;
+        return true;
     }
 }

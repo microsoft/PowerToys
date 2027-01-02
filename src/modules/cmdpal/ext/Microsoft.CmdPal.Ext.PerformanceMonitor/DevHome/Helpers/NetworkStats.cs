@@ -11,7 +11,7 @@ using Microsoft.CmdPal.Common;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class NetworkStats
+internal sealed partial class NetworkStats : ISampledStats
 {
     internal const string AllPhysicalAdaptersId = "all-physical-network-adapters";
     private const string PhysicalAdapterIdPrefix = "network-interface:";
@@ -63,7 +63,7 @@ internal sealed partial class NetworkStats
         _networkAdapters = [new(AllPhysicalAdaptersId, _allAdaptersName, new Data(), _allAdaptersHistory, 0)];
     }
 
-    public void GetData()
+    public bool GetData()
     {
         try
         {
@@ -75,6 +75,7 @@ internal sealed partial class NetworkStats
 
             ApplySnapshots(snapshots, elapsedSeconds);
             _lastTimestamp = timestamp;
+            return true;
         }
         catch (Exception ex)
         {
@@ -83,7 +84,24 @@ internal sealed partial class NetworkStats
                 _snapshotReadFailureLogged = true;
                 CoreLogger.LogError("Failed while reading physical network interface statistics.", ex);
             }
+
+            return false;
         }
+    }
+
+    public void ClearHistory()
+    {
+        ClearHistory(_allAdaptersHistory);
+        foreach (var history in _history.Values)
+        {
+            ClearHistory(history);
+        }
+    }
+
+    private static void ClearHistory(AdapterHistory history)
+    {
+        history.Sent.Clear();
+        history.Received.Clear();
     }
 
     internal void ApplySnapshots(IReadOnlyList<PhysicalNetworkInterfaceSnapshot> snapshots, double elapsedSeconds)

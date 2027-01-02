@@ -22,6 +22,14 @@ internal sealed class SampleHistory
         }
     }
 
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _values.Clear();
+        }
+    }
+
     public float[] Snapshot()
     {
         lock (_lock)

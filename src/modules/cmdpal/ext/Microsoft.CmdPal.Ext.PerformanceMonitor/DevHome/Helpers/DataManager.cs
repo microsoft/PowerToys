@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.CmdPal.Ext.PerformanceMonitor;
@@ -16,105 +17,89 @@ internal sealed partial class DataManager : IDisposable
     // per interval to keep one sample per second. The interval leaves room for timer jitter.
     internal const long MinimumSampleIntervalMilliseconds = 750;
 
-    private static readonly ConditionalWeakTable<object, StrongBox<long>> LastSampleTimes = new();
+    // The charts can't show a hole, so a new sample would look as if it directly followed the old
+    // ones. The limit leaves room for late samples on a busy system.
+    internal const long MaximumHistoryGapMilliseconds = 5_000;
+
+    private static readonly ConditionalWeakTable<object, SampleTimes> LastSampleTimes = new();
 
     private readonly SystemData _systemData = SystemData.Shared;
     private readonly DataType _dataType;
     private readonly Action _updateAction;
+
+    // Shared with every other view of the metric. The first sample creates it.
+    private readonly Lazy<ISampledStats> _stats;
+    private readonly Func<long> _clock;
+    private readonly double _interval;
+
     private Timer? _updateTimer;
     private bool _updateFailureLogged;
 
     private const int OneSecondInMilliseconds = 1000;
 
     public DataManager(DataType type, Action updateWidget)
+        : this(type, updateWidget, SystemData.Shared.GetStats(type), GetMilliseconds, OneSecondInMilliseconds)
     {
-        _updateAction = updateWidget;
+    }
+
+    internal DataManager(DataType type, Action updateWidget, Lazy<ISampledStats> stats, Func<long> clock, double interval)
+    {
         _dataType = type;
+        _updateAction = updateWidget;
+        _stats = stats;
+        _clock = clock;
+        _interval = interval;
     }
 
-    private void GetMemoryData()
+    // Environment.TickCount64 leaves out the time the PC was asleep, which is a gap too.
+    private static long GetMilliseconds() => (long)Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+
+    /// <summary>Samples <paramref name="stats"/> if it's due. Call it under the stats lock.</summary>
+    internal static void Sample(ISampledStats stats, long nowMilliseconds)
     {
-        lock (_systemData.MemoryStats)
+        // A failed read adds nothing to the history, so it's part of the gap.
+        if (!ShouldSample(stats, nowMilliseconds) || !stats.GetData())
         {
-            if (ShouldSample(_systemData.MemoryStats))
-            {
-                _systemData.MemoryStats.GetData();
-            }
+            return;
         }
+
+        // Rates in a sample after a gap are averages over the whole gap. Keep it only as the
+        // baseline for the next one.
+        ClearStaleHistory(stats, nowMilliseconds);
+        GetSampleTimes(stats).LastSample = nowMilliseconds;
     }
 
-    private void GetNetworkData()
+    /// <summary>
+    /// Clears the history if <paramref name="stats"/> has had no new sample for a while. Call it
+    /// under the stats lock.
+    /// </summary>
+    private static void ClearStaleHistory(ISampledStats stats, long nowMilliseconds)
     {
-        lock (_systemData.NetworkStats)
+        // Pages and dock bands share the sample time, so one that kept sampling also keeps the history.
+        if (GetSampleTimes(stats).LastSample is { } lastSample
+            && nowMilliseconds - lastSample > MaximumHistoryGapMilliseconds)
         {
-            if (ShouldSample(_systemData.NetworkStats))
-            {
-                _systemData.NetworkStats.GetData();
-            }
-        }
-    }
-
-    private void GetDiskData()
-    {
-        lock (_systemData.DiskStats)
-        {
-            if (ShouldSample(_systemData.DiskStats))
-            {
-                _systemData.DiskStats.GetData();
-            }
-        }
-    }
-
-    private void GetGPUData()
-    {
-        lock (_systemData.GPUStats)
-        {
-            if (ShouldSample(_systemData.GPUStats))
-            {
-                _systemData.GPUStats.GetData();
-            }
-        }
-    }
-
-    private void GetCPUData()
-    {
-        lock (_systemData.CpuStats)
-        {
-            if (ShouldSample(_systemData.CpuStats))
-            {
-                _systemData.CpuStats.GetData();
-            }
-        }
-    }
-
-    private void GetBatteryData()
-    {
-        lock (_systemData.BatteryStats)
-        {
-            if (ShouldSample(_systemData.BatteryStats))
-            {
-                _systemData.BatteryStats.GetData();
-            }
+            stats.ClearHistory();
         }
     }
 
     /// <summary>
     /// Returns whether <paramref name="stats"/> is due for a sample, and if so records
-    /// <paramref name="nowMilliseconds"/> as its sample time. Call it under the stats lock.
+    /// <paramref name="nowMilliseconds"/> as the time of the attempt. Call it under the stats lock.
     /// </summary>
     internal static bool ShouldSample(object stats, long nowMilliseconds)
     {
-        var lastSample = LastSampleTimes.GetValue(stats, static _ => new StrongBox<long>(long.MinValue));
-        if (lastSample.Value != long.MinValue && nowMilliseconds - lastSample.Value < MinimumSampleIntervalMilliseconds)
+        var times = GetSampleTimes(stats);
+        if (nowMilliseconds - times.LastAttempt < MinimumSampleIntervalMilliseconds)
         {
             return false;
         }
 
-        lastSample.Value = nowMilliseconds;
+        times.LastAttempt = nowMilliseconds;
         return true;
     }
 
-    private static bool ShouldSample(object stats) => ShouldSample(stats, Environment.TickCount64);
+    private static SampleTimes GetSampleTimes(object stats) => LastSampleTimes.GetValue(stats, static _ => new SampleTimes());
 
     private void Update(Timer timer)
     {
@@ -129,48 +114,10 @@ internal sealed partial class DataManager : IDisposable
 
         try
         {
-            switch (_dataType)
+            var stats = _stats.Value;
+            lock (stats)
             {
-                case DataType.CPU:
-                    {
-                        // CPU
-                        GetCPUData();
-                        break;
-                    }
-
-                case DataType.GPU:
-                    {
-                        // gpu
-                        GetGPUData();
-                        break;
-                    }
-
-                case DataType.Memory:
-                    {
-                        // memory
-                        GetMemoryData();
-                        break;
-                    }
-
-                case DataType.Network:
-                    {
-                        // network
-                        GetNetworkData();
-                        break;
-                    }
-
-                case DataType.Disk:
-                    {
-                        // disk
-                        GetDiskData();
-                        break;
-                    }
-
-                case DataType.Battery:
-                    {
-                        GetBatteryData();
-                        break;
-                    }
+                Sample(stats, _clock());
             }
 
             if (isTracked)
@@ -267,7 +214,18 @@ internal sealed partial class DataManager : IDisposable
 
     public void Start()
     {
-        var timer = new Timer(OneSecondInMilliseconds);
+        // The page publishes its chart right after this, so old samples have to go first. They can
+        // be another view's. Creating the counters is slow, and new ones have nothing stale.
+        if (_stats.IsValueCreated)
+        {
+            var stats = _stats.Value;
+            lock (stats)
+            {
+                ClearStaleHistory(stats, _clock());
+            }
+        }
+
+        var timer = new Timer(_interval);
         timer.Elapsed += (_, _) => Update(timer);
         if (Interlocked.CompareExchange(ref _updateTimer, timer, null) is not null)
         {
@@ -287,5 +245,13 @@ internal sealed partial class DataManager : IDisposable
     public void Dispose()
     {
         Stop();
+    }
+
+    // A read can fail without an exception, so the last attempt isn't always the last sample.
+    private sealed class SampleTimes
+    {
+        public long? LastAttempt { get; set; }
+
+        public long? LastSample { get; set; }
     }
 }

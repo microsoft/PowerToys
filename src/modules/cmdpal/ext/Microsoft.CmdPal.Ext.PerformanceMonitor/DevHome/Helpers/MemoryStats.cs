@@ -11,7 +11,7 @@ using Windows.Win32;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class MemoryStats : PerformanceCounterSourceBase, IDisposable
+internal sealed partial class MemoryStats : PerformanceCounterSourceBase, ISampledStats, IDisposable
 {
     private readonly PerformanceCounter? _memCommitted;
     private readonly PerformanceCounter? _memCommittedLimit;
@@ -97,11 +97,12 @@ internal sealed partial class MemoryStats : PerformanceCounterSourceBase, IDispo
         _memFree = CreatePerformanceCounter("Memory", "Free & Zero Page List Bytes");
     }
 
-    public void GetData()
+    public bool GetData()
     {
         Windows.Win32.System.SystemInformation.MEMORYSTATUSEX memStatus = default;
         memStatus.dwLength = (uint)Marshal.SizeOf<Windows.Win32.System.SystemInformation.MEMORYSTATUSEX>();
-        if (PInvoke.GlobalMemoryStatusEx(ref memStatus))
+        var hasUsage = PInvoke.GlobalMemoryStatusEx(ref memStatus);
+        if (hasUsage)
         {
             AllMem = memStatus.ullTotalPhys;
             var availableMem = memStatus.ullAvailPhys;
@@ -129,6 +130,17 @@ internal sealed partial class MemoryStats : PerformanceCounterSourceBase, IDispo
         catch (Exception ex)
         {
             LogFailureOnce(ref _memoryCounterReadFailureLogged, "Failed while reading memory performance counters.", ex);
+        }
+
+        // Only the usage has a history.
+        return hasUsage;
+    }
+
+    public void ClearHistory()
+    {
+        lock (MemChartValues)
+        {
+            MemChartValues.Clear();
         }
     }
 

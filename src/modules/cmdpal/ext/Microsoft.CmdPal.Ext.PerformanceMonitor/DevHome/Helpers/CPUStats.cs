@@ -16,7 +16,7 @@ using Windows.Win32.System.Power;
 
 namespace CoreWidgetProvider.Helpers;
 
-internal sealed partial class CPUStats : PerformanceCounterSourceBase, IDisposable
+internal sealed partial class CPUStats : PerformanceCounterSourceBase, ISampledStats, IDisposable
 {
     private static readonly Lazy<string> CachedProcessorName = new(ReadProcessorName);
 
@@ -88,7 +88,7 @@ internal sealed partial class CPUStats : PerformanceCounterSourceBase, IDisposab
         _procFrequency = CreatePerformanceCounter("Processor Information", "Processor Frequency", "_Total");
     }
 
-    public void GetData()
+    public bool GetData()
     {
         try
         {
@@ -131,10 +131,21 @@ internal sealed partial class CPUStats : PerformanceCounterSourceBase, IDisposab
             {
                 ChartHelper.AddNextChartValue(CpuUsage * 100, CpuChartValues, PerformanceChartData.HistoryLength);
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             LogFailureOnce(ref _cpuCounterReadFailureLogged, "Failed while reading CPU performance counters.", ex);
+            return false;
+        }
+    }
+
+    public void ClearHistory()
+    {
+        lock (CpuChartValues)
+        {
+            CpuChartValues.Clear();
         }
     }
 
