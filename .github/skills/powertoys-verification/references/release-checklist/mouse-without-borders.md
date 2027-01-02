@@ -5,6 +5,7 @@
 - `[ADMIN: NO]` - standard-user coverage, subject to the stated single-PC or two-PC prerequisites.
 - `[ADMIN: YES]` - requires an authorized elevated session (skipped with `SKIP-ADMIN` in a standard-user session).
 - `[ID: ...]` - stable case identifier used by the report.
+- `[CLARITY: VAGUE-THRESHOLDS]` - inherited release-baseline requirement lacks agreed numeric thresholds and needs human-defined criteria before treating timing/network stability as deterministic.
 
 ## Fixtures & conventions
 
@@ -148,7 +149,7 @@
   control/lock subconditions), toggle `Use Service` on and off, verify process identities, encrypted
   key storage, elevated-app and remote lock/unlock behavior, and `Uninstall service`.
   - **MWB-SERVICE-MODE-ADMIN.toggle-restart**: Toggling `Use Service` on and off restarts MWB processes each time; when enabled, `PowerToys.MouseWithoutBordersService.exe` and `PowerToys.MouseWithoutBorders.exe` run as `LocalSystem` while `PowerToys.MouseWithoutBordersHelper.exe` runs non-elevated.
-  - **MWB-SERVICE-MODE-ADMIN.key-encryption**: In service mode, `SecurityKey` is stored DPAPI-encrypted (`mwb-v...` prefix); elevated Settings loads and displays the decrypted key across page reloads, non-elevated Settings masks it and disables pairing controls, and mode transitions display `PairingSetupRequired` guidance until re-paired.
+  - **MWB-SERVICE-MODE-ADMIN.key-encryption**: In service mode, `SecurityKey` is stored DPAPI-encrypted (`mwb-dpapi:v1:...` / `mwb-dpapi:` prefix); elevated Settings loads and displays the decrypted key across page reloads, non-elevated Settings masks it and disables pairing controls, and mode transitions display `PairingSetupRequired` guidance until re-paired.
   - **MWB-SERVICE-MODE-ADMIN.elevated-remote-and-lock**: Across two connected PCs, elevated windows and remote lock/unlock (`Win+L`) are controllable only when `Use Service` (or elevated PowerToys for elevated windows) is enabled, and cannot be controlled or unlocked when disabled.
   - **MWB-SERVICE-MODE-ADMIN.uninstall-service**: With `Use Service` disabled in an elevated session, `Uninstall service` is enabled and removes the `PowerToys.MWB.Service` Windows service cleanly.
 
@@ -162,10 +163,11 @@
 
 ### Remote input, clipboard sharing and drag-and-drop (two-PC)
 
-- [ ] **Remote mouse/keyboard control, horizontal scrolling and network stability** [ID: MWB-REMOTE-INPUT] [ADMIN: NO]
+- [ ] **Remote mouse/keyboard control, horizontal scrolling and network stability** [ID: MWB-REMOTE-INPUT] [ADMIN: NO] [CLARITY: VAGUE-THRESHOLDS]
   Requires two to four networked PCs running installed PowerToys on active physical console sessions.
   Test remote pointer/keyboard delivery across connected PCs, horizontal scrolling, and behavior
-  under constrained LAN conditions.
+  under constrained LAN conditions (the degraded-network subcondition requires agreed bandwidth,
+  latency, duration, and delivery thresholds before assigning a deterministic PASS/FAIL).
   - **MWB-REMOTE-INPUT.mouse-keyboard**: Moving across screen edges or switching via `Ctrl+Alt+F1..F4` accurately delivers mouse movement, clicks, and keyboard input on the target PC (and across up to four connected PCs when available).
   - **MWB-REMOTE-INPUT.horizontal-scroll**: Horizontal mouse wheel / tilt scrolling works as expected on the active remote PC in an MWB session.
   - **MWB-REMOTE-INPUT.network-conditions**: Connection remains stable and responsive under degraded local network conditions (low bandwidth / high latency).

@@ -76,7 +76,7 @@ function Get-PtMwbRedactedSettings {
         FileSha256             = $fileSha256
         SecurityKeyLen         = $sk.Length
         SecurityKeySha256Pfx   = if ($skHash) { $skHash.Substring(0, [Math]::Min(16, $skHash.Length)) } else { '' }
-        SecurityKeyIsEncrypted = $sk.StartsWith('mwb-v', [StringComparison]::Ordinal)
+        SecurityKeyIsEncrypted = $sk.StartsWith('mwb-dpapi:', [StringComparison]::OrdinalIgnoreCase)
         UseService             = [bool]$p.UseService.value
         ShowOriginalUI         = [bool]$p.ShowOriginalUI.value
         WrapMouse              = [bool]$p.WrapMouse.value
@@ -107,8 +107,12 @@ function Get-PtMwbRedactedSettings {
 function Wait-PtMwbSettingsSettled {
     <#
     .SYNOPSIS
-    Wait until MouseWithoutBorders\settings.json stops changing across consecutive samples
-    (optionally matching ExpectedSha256), avoiding async FileSystemWatcher/ReopenSockets races.
+    Observe MouseWithoutBorders\settings.json until its SHA256 stays unchanged across
+    consecutive samples (optionally matching ExpectedSha256).
+    .NOTES
+    Post-write stability observer only — does not quiesce in-flight writers or verify
+    in-memory runtime adoption. Quiesce writers before file rollback and verify runtime
+    state separately. Retries only transient IOException sharing/rename races.
     #>
     [CmdletBinding()]
     param(
@@ -132,7 +136,7 @@ function Wait-PtMwbSettingsSettled {
                 $lastHash = $hash
                 $stableSince = [DateTime]::UtcNow
             }
-        } catch {
+        } catch [System.IO.IOException] {
             $lastHash = $null
             $stableSince = $null
         }
