@@ -72,7 +72,7 @@ internal sealed partial class DataManager : IDisposable
     }
 
     // Environment.TickCount64 leaves out the time the PC was asleep, which is a gap too.
-    private static long GetMilliseconds() => (long)Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+    internal static long GetMilliseconds() => (long)Stopwatch.GetElapsedTime(0).TotalMilliseconds;
 
     /// <summary>Samples <paramref name="stats"/> if it's due. Call it under the stats lock.</summary>
     internal static void Sample(ISampledStats stats, long nowMilliseconds)
